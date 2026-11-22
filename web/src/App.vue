@@ -303,8 +303,10 @@ const { loadOhms } = useLoadOhms()
 const {
   chains: filterChains,
   bypassAll: filterBypassAll,
+  analysisRequest: analysisFilterRequest,
   applyStoredGenerator: applyStoredGeneratorFilter,
-  restoringGenerator: restoringGeneratorFilter,
+  applyStoredAnalysis: applyStoredAnalysisFilter,
+  restoringGenerator: restoringFilterChains,
 } = useFilterChains()
 
 // The oscilloscope's capture-rate badge is off unless Configuration ▸ Diagnostics says otherwise.
@@ -642,6 +644,11 @@ watch(
       // moment they looked at a measurement that stores none. Only the generator pair is touched
       // -- the analysis chains are not applied yet and so are not stored anywhere.
       applyStoredGeneratorFilter(params?.generatorFilter)
+      // The analysis pair comes back the same way -- and only onto the screen: the server has
+      // already put it into the pipeline (MeasurementSaveService.ApplyAsync sets InputFilter from
+      // the stored row), so selecting a measurement filters the analyzer whether or not this
+      // client is looking.
+      applyStoredAnalysisFilter(params?.analysisFilter)
     }
     if (fftViewNeedsReset) {
       fftViewNeedsReset = false
@@ -3940,13 +3947,54 @@ watch(
     () => filterBypassAll.value.generatorRight,
   ],
   () => {
-    if (restoringGeneratorFilter.value) return
-    const kind = types.value.find((t) => t.id === currentTypeId.value)?.kind
-    if (kind !== FFT_SPECTRUM_KIND) return
+    if (!filterChainsAreTheOpenMeasurements()) return
     markDirty()
     void applyGeneratorLive()
   },
 )
+
+/**
+ * The analysis chains, which reach the analyzer through the pipeline rather than the generator.
+ *
+ * <p>Its own watcher rather than the one above, because the two push to different places and the
+ * distinction is worth keeping legible: a generator chain changes what is <em>played</em> and a
+ * filtered stimulus is heard the moment it is written, while an analysis chain changes what is
+ * <em>measured</em> and takes effect on the next record.</p>
+ *
+ * <p><b>Pushed even while nothing is running</b>, unlike the generator's: the pipeline holds the
+ * chain as live state, so sending it now is what makes the next Run measure through it. The
+ * request always carries both chains for the reason `analysisRequest` gives -- an omitted field
+ * would leave the analyzer filtering by a block that is no longer on screen.</p>
+ */
+watch(
+  [
+    () => filterChains.value.analysisLeft,
+    () => filterChains.value.analysisRight,
+    () => filterBypassAll.value.analysisLeft,
+    () => filterBypassAll.value.analysisRight,
+  ],
+  () => {
+    if (!filterChainsAreTheOpenMeasurements()) return
+    markDirty()
+    void withErrorReporting(async () => {
+      spectrumConfig.value = await api.setSpectrumConfig({ analysisFilter: analysisFilterRequest() })
+    })
+  },
+)
+
+/**
+ * Whether a chain edit belongs to the measurement that is open -- the gate both watchers share.
+ *
+ * <p>Two conditions, and each is a fault of its own if it is dropped. A <b>restore</b> writes the
+ * store, so without that half, selecting a measurement would mark it dirty and push its own chain
+ * straight back at the server. And the editor is only reachable from the FFT screen, so on any
+ * other kind the store holds whatever the last FFT measurement left: marking <i>that</i>
+ * measurement dirty would offer to save a setting it does not have.</p>
+ */
+function filterChainsAreTheOpenMeasurements(): boolean {
+  if (restoringFilterChains.value) return false
+  return types.value.find((t) => t.id === currentTypeId.value)?.kind === FFT_SPECTRUM_KIND
+}
 
 // Which runners hold the session. Read by the Measurements panel (`runner-active`), and the
 // reason a few controls stand down while a measurement is up: every runner ranges for itself,

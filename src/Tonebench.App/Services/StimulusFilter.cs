@@ -51,7 +51,7 @@ public static class StimulusFilter
     /// </summary>
     public static GeneratorConfig Apply(
         GeneratorConfig config,
-        GeneratorFilterSpec? filter,
+        ChannelFilterSpec? filter,
         double sampleRateHz)
     {
         ArgumentNullException.ThrowIfNull(config);

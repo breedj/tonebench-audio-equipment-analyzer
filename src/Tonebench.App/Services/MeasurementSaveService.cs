@@ -1719,6 +1719,11 @@ public sealed class MeasurementSaveService(
 
         spectrumPipeline.Options = spectrumPipeline.Options with
         {
+            // Applied like the weighting and the residual, rather than merely reported: the chain
+            // is what the next capture will be measured through, so selecting a measurement has to
+            // put its own back in the pipeline. A row that stores none clears it, which is what
+            // makes switching to an unfiltered measurement unfilter the analyzer.
+            InputFilter = parameters.AnalysisFilter,
             FftSize = parameters.FftSize,
             Window = parameters.Window,
             Averaging = parameters.Averaging,
@@ -1969,7 +1974,8 @@ public sealed class MeasurementSaveService(
             parameters.ChartHarmonicMarkerUnit,
             parameters.LoadOhms,
             parameters.ChartAnnotations,
-            parameters.GeneratorFilter);
+            parameters.GeneratorFilter,
+            parameters.AnalysisFilter);
 
     /// <summary>
     /// The live pipeline/device state as an <see cref="FftSpectrumParameters"/> snapshot, optionally
@@ -2004,14 +2010,14 @@ public sealed class MeasurementSaveService(
         // refused, as an invalid channel above is -- this is a save, and a measurement the user has
         // merely selected must not fail to open because a setting it carries is one this build
         // cannot read.
-        GeneratorFilterSpec? generatorFilter = session.GeneratorFilter;
+        ChannelFilterSpec? generatorFilter = session.GeneratorFilter;
         if (staged is not null
             && GeneratorEndpoints.TryMapFilter(staged.GeneratorLeft.Filter, "Left", out var leftFilter, out _)
             && GeneratorEndpoints.TryMapFilter(staged.GeneratorRight.Filter, "Right", out var rightFilter, out _))
         {
             generatorFilter = leftFilter is null && rightFilter is null
                 ? null
-                : new GeneratorFilterSpec(leftFilter, rightFilter);
+                : new ChannelFilterSpec(leftFilter, rightFilter);
         }
 
         return new FftSpectrumParameters(
@@ -2059,6 +2065,10 @@ public sealed class MeasurementSaveService(
             // it through spectrum-config the moment it is toggled.
             ScopeResidual = options.ScopeResidual,
             GeneratorFilter = generatorFilter,
+            // Live pipeline state, like the IMD spec and the weighting: the editor pushes it
+            // through spectrum-config the moment a block changes, so what the capture was measured
+            // through is read from the options rather than from anything the client staged.
+            AnalysisFilter = options.InputFilter,
         };
     }
 

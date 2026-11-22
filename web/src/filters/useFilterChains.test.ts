@@ -136,21 +136,68 @@ describe('the generator request', () => {
 })
 
 describe('which positions are applied', () => {
-  it('is the generator pair and nothing else, for now', () => {
-    // The whole of what the dialog's footer and the rail's own line are driven by. When the
-    // analysis path is built, this is the one place that changes.
-    expect(FILTER_POSITIONS.filter((p) => p.applied).map((p) => p.position)).toEqual([
-      'generatorLeft',
-      'generatorRight',
-    ])
+  it('is all four, and each note says where', () => {
+    // Both paths reach the analyzer now: the generator's chains are filtered into the stimulus
+    // before the DAC, the analysis chains into the capture before the FFT.
+    expect(FILTER_POSITIONS.every((p) => p.applied)).toBe(true)
     expect(positionIsApplied('generatorLeft')).toBe(true)
-    expect(positionIsApplied('analysisRight')).toBe(false)
+    expect(positionIsApplied('analysisRight')).toBe(true)
+
+    for (const spec of FILTER_POSITIONS) {
+      const where = spec.position.startsWith('analysis') ? 'capture' : 'stimulus'
+      expect(spec.note.toLowerCase()).toContain(where)
+    }
   })
 
-  it('gives a position that is not applied a note saying so', () => {
-    for (const spec of FILTER_POSITIONS) {
-      if (spec.applied) continue
-      expect(spec.note.toLowerCase()).toContain('not built yet')
-    }
+  it('tells the reader that an analysis chain changes the readings themselves', () => {
+    // The distinction the rail's amber line and the dialog's footer both rest on: a generator
+    // chain changes what the DUT is driven with, an analysis chain changes what every figure IS.
+    for (const spec of FILTER_POSITIONS.filter((p) => p.position.startsWith('analysis')))
+      expect(spec.note.toLowerCase()).toContain('reading')
+  })
+})
+
+describe('the analysis request', () => {
+  it('always carries both chains, so switching the last block off clears the filter', () => {
+    // The opposite of the generator's, which answers null when there is nothing to send.
+    // `spectrum-config` reads an absent field as "leave it alone", which is right for every other
+    // setting on it and wrong here: an omitted chain would leave the analyzer filtering by a block
+    // that is no longer on screen.
+    const { reset, add, analysisRequest } = useFilterChains()
+    for (const spec of FILTER_POSITIONS) reset(spec.position)
+
+    expect(analysisRequest()).toEqual({ left: undefined, right: undefined })
+
+    add('analysisLeft', 'lowpass', 48000)
+    expect(analysisRequest().left?.blocks).toHaveLength(1)
+    expect(analysisRequest().right).toBeUndefined()
+
+    reset('analysisLeft')
+    expect(analysisRequest().left).toBeUndefined()
+    for (const spec of FILTER_POSITIONS) reset(spec.position)
+  })
+
+  it('does not carry the generator chains', () => {
+    const { reset, add, analysisRequest } = useFilterChains()
+    for (const spec of FILTER_POSITIONS) reset(spec.position)
+    add('generatorLeft', 'notch', 48000)
+    expect(analysisRequest()).toEqual({ left: undefined, right: undefined })
+    for (const spec of FILTER_POSITIONS) reset(spec.position)
+  })
+
+  it('restores the analysis pair without touching the generator pair', () => {
+    const { reset, add, applyStoredAnalysis, chains } = useFilterChains()
+    for (const spec of FILTER_POSITIONS) reset(spec.position)
+
+    add('generatorLeft', 'peaking', 48000)
+    applyStoredAnalysis({
+      left: { blocks: [{ kind: 'Notch', frequencyHz: 50, q: 10, gainDb: 0, order: 2, bypassed: false }], bypassed: false },
+      right: null,
+    })
+
+    expect(chains.value.analysisLeft.map((b) => b.kind)).toEqual(['notch'])
+    expect(chains.value.analysisRight).toHaveLength(0)
+    expect(chains.value.generatorLeft.map((b) => b.kind)).toEqual(['peaking'])
+    for (const spec of FILTER_POSITIONS) reset(spec.position)
   })
 })

@@ -36,7 +36,7 @@ public static class GeneratorEndpoints
             // request takes the same path it took before any of this existed.
             var filter = leftFilter is null && rightFilter is null
                 ? null
-                : new GeneratorFilterSpec(leftFilter, rightFilter);
+                : new ChannelFilterSpec(leftFilter, rightFilter);
 
             try
             {

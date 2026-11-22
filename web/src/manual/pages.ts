@@ -670,6 +670,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/SettingsPage.vue')),
   },
   {
+    id: 'filter-chain',
+    title: 'Filter chains',
+    summary:
+      'Biquad filters on the stimulus and on the analysis path: what each position does, what an analysis filter does to a THD figure, and why no measurement is ever filtered.',
+    group: 'Reference',
+    component: manualPage(() => import('./pages/FilterChainPage.vue')),
+  },
+  {
     id: 'programmable-load',
     title: 'The programmable load',
     summary:

@@ -167,6 +167,22 @@ export function useFilterChains() {
   }
 
   /**
+   * The two analysis chains as `spectrum-config` wants them.
+   *
+   * <p><b>Always an object, never null — the opposite of the generator's.</b> That endpoint reads
+   * an absent field as "leave it alone", which is right for every other setting on it and wrong
+   * here: switching the last block off has to <i>clear</i> the chain, and an omitted field would
+   * leave the analyzer filtering by something that is no longer on screen. A pair of absent chains
+   * is what says "nothing".</p>
+   */
+  function analysisRequest(): { left?: FilterChainRequest; right?: FilterChainRequest } {
+    return {
+      left: toChainRequest(chains.value.analysisLeft, bypassAll.value.analysisLeft),
+      right: toChainRequest(chains.value.analysisRight, bypassAll.value.analysisRight),
+    }
+  }
+
+  /**
    * Puts a measurement's stored generator chains back into the editor.
    *
    * <p><b>Only the generator pair</b>: the analysis chains are not applied yet and so are not
@@ -184,6 +200,21 @@ export function useFilterChains() {
     })
   }
 
+  /**
+   * The analysis pair, on the same terms — and with the same flag, because the two restores happen
+   * in one breath and a watcher that fired between them would push half a chain.
+   */
+  function applyStoredAnalysis(stored: StoredGeneratorFilter | null | undefined) {
+    const left = fromStoredChain(stored?.left, () => nextId++)
+    const right = fromStoredChain(stored?.right, () => nextId++)
+    restoringGenerator.value = true
+    chains.value = { ...chains.value, analysisLeft: left.blocks, analysisRight: right.blocks }
+    bypassAll.value = { ...bypassAll.value, analysisLeft: left.bypassed, analysisRight: right.bypassed }
+    void Promise.resolve().then(() => {
+      restoringGenerator.value = false
+    })
+  }
+
   return {
     chains,
     bypassAll,
@@ -194,7 +225,9 @@ export function useFilterChains() {
     toggleAll,
     reset,
     generatorRequest,
+    analysisRequest,
     applyStoredGenerator,
+    applyStoredAnalysis,
     restoringGenerator,
   }
 }

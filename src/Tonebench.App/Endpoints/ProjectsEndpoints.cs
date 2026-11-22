@@ -296,4 +296,10 @@ public sealed record MeasurementTypeAppliedResponse(
     /// here is not an error, it is a <b>default</b>: the measurement keeps its chain in
     /// <c>params_json</c> and the editor comes up empty, which is the <c>ChirpStartHz</c> fault.</para>
     /// </summary>
-    GeneratorFilterSpec? GeneratorFilter = null);
+    ChannelFilterSpec? GeneratorFilter = null,
+    /// <summary>
+    /// The analysis filter chains — see <see cref="Tonebench.Data.FftSpectrumParameters.AnalysisFilter"/>.
+    /// Projected for the same reason the generator's is: the editor's store is the client's, so a
+    /// field stored and not projected reads back as a default with nothing failing.
+    /// </summary>
+    ChannelFilterSpec? AnalysisFilter = null);

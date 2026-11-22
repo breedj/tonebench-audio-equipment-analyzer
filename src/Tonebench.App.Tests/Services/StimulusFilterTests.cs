@@ -301,7 +301,7 @@ public class StimulusFilterTests
 
         var config = new GeneratorConfig(filtered, filtered);
         Assert.Null(StimulusFilter.Apply(config, null, Rate).Left.FilteredTable);
-        Assert.Null(StimulusFilter.Apply(config, new GeneratorFilterSpec(null, null), Rate).Right.FilteredTable);
+        Assert.Null(StimulusFilter.Apply(config, new ChannelFilterSpec(null, null), Rate).Right.FilteredTable);
     }
 
     // --------------------------------------------------------------- the session's boundary ----
@@ -320,7 +320,7 @@ public class StimulusFilterTests
         await session.ConfigureGeneratorAsync(
             new GeneratorConfig(Square(), ChannelGeneratorConfig.Off),
             CancellationToken.None,
-            filter: new GeneratorFilterSpec(chain, null));
+            filter: new ChannelFilterSpec(chain, null));
         Assert.NotNull(session.EffectiveGeneratorConfig.Left.FilteredTable);
 
         // What a runner does: the same call, with no chain.
@@ -344,7 +344,7 @@ public class StimulusFilterTests
             new GeneratorConfig(Tone(1000.0, -6.0), ChannelGeneratorConfig.Off),
             CancellationToken.None,
             new AcquisitionConfig(Rate, 2, 4096),
-            new GeneratorFilterSpec(chain, null));
+            new ChannelFilterSpec(chain, null));
 
         var tone = Assert.Single(session.EffectiveGeneratorConfig.Left.Tones);
 
@@ -416,10 +416,10 @@ public class StimulusFilterTests
             ],
             Bypassed: false);
 
-        string json = JsonSerializer.Serialize(new GeneratorFilterSpec(chain, null), options);
+        string json = JsonSerializer.Serialize(new ChannelFilterSpec(chain, null), options);
         Assert.Contains("HighPass", json, StringComparison.Ordinal);
 
-        var back = JsonSerializer.Deserialize<GeneratorFilterSpec>(json, options);
+        var back = JsonSerializer.Deserialize<ChannelFilterSpec>(json, options);
         Assert.NotNull(back);
         Assert.Null(back!.Right);
         Assert.Equal(2, back.Left!.Blocks.Count);
@@ -430,7 +430,7 @@ public class StimulusFilterTests
         Assert.True(back.Left.Blocks[1].Bypassed);
 
         // And on the parameters record it belongs to, which is how it is really stored.
-        var parameters = Minimal() with { GeneratorFilter = new GeneratorFilterSpec(chain, null) };
+        var parameters = Minimal() with { GeneratorFilter = new ChannelFilterSpec(chain, null) };
         var restored = JsonSerializer.Deserialize<FftSpectrumParameters>(
             JsonSerializer.Serialize(parameters, options), options);
         Assert.Equal(FilterKind.HighPass, restored!.GeneratorFilter!.Left!.Blocks[0].Kind);

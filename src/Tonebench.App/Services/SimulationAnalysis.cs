@@ -250,6 +250,11 @@ public sealed record SimulationAnalysis(
         // Unweighted, like every runner: a weighting changes what "noise" means, and a stored
         // result has to say which one produced it rather than inheriting the live screen's.
         Weighting = WeightingSpec.None,
+        // And unfiltered, on the same terms: the analysis chain is a live-screen setting,
+        // and a sweep measured through a low-pass would report the filter's own roll-off as
+        // the DUT's. Here rather than by construction because every runner inherits the live
+        // options with a `with`-expression -- RunnerAnalysisFilterTests is the audit.
+        InputFilter = null,
     };
 
     /// <summary>Applies a re-analysis request, leaving anything it did not ask about alone.</summary>

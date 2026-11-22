@@ -133,6 +133,27 @@ public sealed class SpectrumPipeline(
     private SampleRingBuffer?[] _ringBuffers = new SampleRingBuffer?[MaxChannels];
     private int _ringBufferFftSize;
     private double _sampleRateHz;
+
+    /// <summary>
+    /// One analysis cascade per channel, or null where no filter is in force.
+    ///
+    /// <para>Rebuilt by <see cref="EnsureInputCascades"/> whenever the chain or the sample rate
+    /// changes -- a filter is only a filter at a stated rate -- and held under its own lock rather
+    /// than <see cref="_sampleSetLock"/>, which the acquisition drain loop blocks on: designing a
+    /// cascade inside that one would hold it for the length of a design, and the 75-dropped-chunk
+    /// measurement is what that lock's own remarks are about.</para>
+    ///
+    /// <para>Stateful, so the cascades are the one thing here a flush has to <i>reset</i> as well
+    /// as empty: a cascade carrying the previous stimulus's ringing puts it at the front of the new
+    /// record, which is the fault the capture delay exists for arriving from inside the filter.</para>
+    /// </summary>
+    private readonly BiquadCascade?[] _inputCascades = new BiquadCascade?[MaxChannels];
+
+    private readonly object _inputFilterLock = new();
+    private ChannelFilterSpec? _inputFilterSpec;
+    private double _inputFilterRateHz;
+    private long _inputFilterSettlingFrames;
+    private double[]? _inputScratch;
     private int _channelCount;
     private uint _seq;
     private CancellationTokenSource? _cts;
@@ -296,6 +317,14 @@ public sealed class SpectrumPipeline(
         // Before anything else, so a tick already running is guaranteed to see the new value by the
         // time it reaches its commit check.
         Interlocked.Increment(ref _flushGeneration);
+
+        // The analysis cascades are reset here and their settling is added to the discard, which is
+        // two halves of one rule: a filter that kept its state would put the OLD stimulus's ringing
+        // at the front of the new record, and one reset without the extra discard would put its own
+        // start-up transient there instead. Both are the fault the capture delay exists for,
+        // arriving from inside the filter. Added rather than max'd -- the DUT settles and the
+        // filter settles, one after the other, on the same signal.
+        discardFrames += InputFilterSettleFrames();
 
         var ringBuffers = _ringBuffers;
 
@@ -713,6 +742,11 @@ public sealed class SpectrumPipeline(
             var ringBuffers = _ringBuffers;
             int channelCount = Math.Min(block.ChannelCount, MaxChannels);
 
+            // Before the set lock, because designing a cascade is not something to do while the
+            // acquisition drain loop is waiting on it. Answers null when nothing is filtered, which
+            // is what keeps the unfiltered append below exactly what it was.
+            var cascades = EnsureInputCascades();
+
             // One lock around the whole set, so a snapshot never sees this block in some channels'
             // buffers and not others -- see _sampleSetLock. Taken after EnsureRingBuffers, which
             // needs _ringBufferLock and must not nest inside this one.
@@ -724,13 +758,135 @@ public sealed class SpectrumPipeline(
                     // this line reads the DUT's volts. What input ranging needs -- the analyzer's
                     // own volts -- is put back on SpectrumMeters.AnalyzerPeakDbv, see ComputeMeters.
                     double scale = externalGain?.LinearScale(ch) ?? 1.0;
-                    ringBuffers[ch]?.AppendInterleaved(block.Samples, ch, block.ChannelCount, scale);
+
+                    if (cascades?[ch] is { SectionCount: > 0 } cascade)
+                        AppendFiltered(ringBuffers[ch], cascade, block, ch, scale);
+                    else
+                        ringBuffers[ch]?.AppendInterleaved(block.Samples, ch, block.ChannelCount, scale);
                 }
 
                 // Counted whether or not a discard swallowed them, and whether or not any channel is
                 // being processed: this is delivery, not analysis.
                 Interlocked.Add(ref _framesSinceFlush, block.FrameCount);
             }
+        }
+    }
+
+
+    /// <summary>
+    /// De-interleaves, scales and filters one channel of a block, then appends it.
+    ///
+    /// <para><b>Every sample goes through the cascade, including the ones the ring buffer is about
+    /// to discard.</b> Those are real signal -- the stimulus that was playing before the change the
+    /// discard was booked for -- so a filter in the input path would have seen them, and running
+    /// the state over them is what leaves it settled rather than cold at the first sample that
+    /// counts. The <i>filter's</i> own settling is covered by the extra discard
+    /// <see cref="FlushCore"/> books from <see cref="Biquad.SettlingFrames"/>.</para>
+    ///
+    /// <para>Into a scratch this instance owns rather than one rented per block: this runs on the
+    /// acquisition drain loop at up to 94 blocks a second, and the buffer is the same size every
+    /// time. It is only ever touched under <see cref="_sampleSetLock"/>, which Enqueue holds.</para>
+    /// </summary>
+    private void AppendFiltered(
+        SampleRingBuffer? ring,
+        BiquadCascade cascade,
+        PcmBlock block,
+        int channelIndex,
+        double scale)
+    {
+        if (ring is null)
+            return;
+
+        int frames = block.FrameCount;
+        var scratch = _inputScratch;
+        if (scratch is null || scratch.Length < frames)
+        {
+            scratch = new double[frames];
+            _inputScratch = scratch;
+        }
+
+        var samples = block.Samples;
+        int stride = block.ChannelCount;
+        int written = 0;
+        for (int i = channelIndex; i < samples.Length && written < frames; i += stride)
+            scratch[written++] = cascade.Process(samples[i] * scale);
+
+        ring.Append(scratch.AsSpan(0, written));
+    }
+
+    /// <summary>
+    /// The analysis cascades for the chain currently in the options, rebuilt when the chain or the
+    /// rate changes. Null when nothing is filtered, which is the path this class had before the
+    /// filter existed.
+    /// </summary>
+    private BiquadCascade?[]? EnsureInputCascades()
+    {
+        var spec = _options.InputFilter;
+        double rateHz = _sampleRateHz;
+
+        if (spec is null || spec.IsEmpty || rateHz <= 0.0)
+        {
+            if (_inputFilterSpec is null)
+                return null;
+
+            lock (_inputFilterLock)
+            {
+                Array.Clear(_inputCascades);
+                _inputFilterSpec = null;
+                _inputFilterSettlingFrames = 0;
+            }
+
+            return null;
+        }
+
+        lock (_inputFilterLock)
+        {
+            // Value equality on the record, so re-sending the same chain -- which the FFT screen
+            // does on every spectrum-config write -- does not throw the settled state away.
+            if (_inputFilterSpec != spec || _inputFilterRateHz != rateHz)
+            {
+                long settling = 0;
+                for (int ch = 0; ch < MaxChannels; ch++)
+                {
+                    var sections = spec.For(ch)?.Sections(rateHz) ?? [];
+                    _inputCascades[ch] = sections.Length > 0 ? new BiquadCascade(sections) : null;
+                    if (sections.Length > 0)
+                        settling = Math.Max(settling, Biquad.SettlingFrames(sections));
+                }
+
+                _inputFilterSpec = spec;
+                _inputFilterRateHz = rateHz;
+
+                // Bounded at a second: a cascade still ringing after that has a residue far below
+                // anything this analyzer can see, and an unbounded figure would make every flush
+                // wait for it. Two orders past the worst design the editor can compose.
+                _inputFilterSettlingFrames = settling == long.MaxValue
+                    ? 0
+                    : Math.Min(settling, (long)rateHz);
+            }
+
+            return _inputCascades;
+        }
+    }
+
+    /// <summary>
+    /// How many frames the analysis filter needs to settle -- what every flush adds to its own
+    /// discard, and what it resets the cascades for.
+    ///
+    /// <para>The filter's settling is the same kind of thing as the DUT's, which the capture delay
+    /// already covers: a transient that belongs <i>outside</i> the first record rather than at the
+    /// front of it. From the pole radii rather than guessed, because a gentle corner settles in a
+    /// fraction of a millisecond where a high-Q notch at the bottom of the band rings a hundred
+    /// times longer.</para>
+    /// </summary>
+    private int InputFilterSettleFrames()
+    {
+        lock (_inputFilterLock)
+        {
+            for (int ch = 0; ch < MaxChannels; ch++)
+                _inputCascades[ch]?.Reset();
+
+            return (int)Math.Min(_inputFilterSettlingFrames, int.MaxValue);
         }
     }
 

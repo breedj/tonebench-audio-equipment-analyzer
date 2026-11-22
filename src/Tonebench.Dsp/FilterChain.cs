@@ -56,23 +56,27 @@ public sealed record FilterChainSpec(IReadOnlyList<FilterBlockSpec> Blocks, bool
 }
 
 /// <summary>
-/// A filter chain per generator channel — the pair, because a generator has two and they are
-/// configured together.
+/// A filter chain per channel — the pair, because both paths that carry one have two channels and
+/// configure them together: the generator's stimulus before the DAC, and the analysis path before
+/// the FFT.
 ///
-/// <para>Here rather than on <c>ChannelGeneratorConfig</c>, which is the natural-looking home and
-/// is not available: <c>Tonebench.Device</c> references nothing, so a chain cannot travel inside a
-/// generator config without the spec being duplicated into that assembly, and a data record defined
-/// twice is a field added to one of them. It travels <i>beside</i> the config instead.</para>
+/// <para>On the generator side it travels <i>beside</i> <c>ChannelGeneratorConfig</c> rather than
+/// inside it, which is the natural-looking home and is not available: <c>Tonebench.Device</c>
+/// references nothing, so a chain cannot live in a generator config without the spec being
+/// duplicated into that assembly, and a data record defined twice is a field added to one of
+/// them.</para>
 ///
-/// <para><b>That is also what makes every measurement unfiltered by construction.</b> A runner
-/// calls <c>ConfigureGeneratorAsync</c> without one, so there is no chain to bypass and nothing to
-/// restore afterwards — where a chain held as session state would need every runner to switch it
-/// off and switch it back, which is a line each of them could forget. It matters: an
-/// output-referred level probe that read a filtered level would drive the DUT harder than asked,
-/// and a filtered chirp played against an unfiltered reference would report the filter as DUT
-/// response.</para>
+/// <para><b>What makes a measurement unfiltered is different on each side, and both are worth
+/// knowing.</b> On the generator it is <i>by construction</i>: a runner calls
+/// <c>ConfigureGeneratorAsync</c> without a chain, so there is none to bypass and nothing to
+/// restore. On the analysis side the chain rides on <c>SpectrumPipelineOptions</c>, which every
+/// runner inherits with a <c>with</c>-expression — so each of them has to switch it off by hand,
+/// exactly as each switches the weighting off, and <c>RunnerAnalysisFilterTests</c> is the audit
+/// that a ninth runner cannot forget. It matters either way: an output-referred level probe that
+/// read a filtered level would drive the DUT harder than asked, and a sweep measured through a
+/// low-pass would report the filter's own roll-off as the DUT's.</para>
 /// </summary>
-public sealed record GeneratorFilterSpec(FilterChainSpec? Left, FilterChainSpec? Right)
+public sealed record ChannelFilterSpec(FilterChainSpec? Left, FilterChainSpec? Right)
 {
     /// <summary>Whether neither channel is filtered, which is what every caller gates on.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

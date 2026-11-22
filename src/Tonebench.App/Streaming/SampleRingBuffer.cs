@@ -135,6 +135,38 @@ internal sealed class SampleRingBuffer(int capacity)
     }
 
     /// <summary>
+    /// Appends one channel's samples, already de-interleaved, scaled and filtered.
+    ///
+    /// <para>The analysis filter's path. <see cref="AppendInterleaved"/> is left exactly as it was
+    /// and stays the unfiltered one, so <b>a session with no analysis filter is byte-identical to
+    /// one built before any of this existed</b>: same loop, same arithmetic, no scratch buffer and
+    /// no second copy.</para>
+    ///
+    /// <para>The discard is honoured here the same way, and that matters more than it looks: those
+    /// samples predate the change that booked it, so they must not land in the window — but the
+    /// <i>filter</i> has already seen them by the time they arrive here, which is what settles its
+    /// state on the signal that is really playing. See <c>SpectrumPipeline.Enqueue</c>.</para>
+    /// </summary>
+    public void Append(ReadOnlySpan<double> samples)
+    {
+        lock (_lock)
+        {
+            int cap = _buffer.Length;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                if (_discardRemaining > 0)
+                {
+                    _discardRemaining--;
+                    continue;
+                }
+
+                _buffer[_writeIndex % cap] = samples[i];
+                _writeIndex++;
+            }
+        }
+    }
+
+    /// <summary>
     /// Copies the most recent <see cref="Capacity"/> samples into <paramref name="destination"/>
     /// (must be exactly <see cref="Capacity"/> long), oldest first. Only meaningful once
     /// <see cref="IsFull"/> is true.

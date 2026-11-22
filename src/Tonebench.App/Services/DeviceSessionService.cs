@@ -428,11 +428,11 @@ public sealed class DeviceSessionService(
     /// The filter chains that came with <see cref="_requestedGeneratorConfig"/>, so a re-apply
     /// reproduces the stimulus that was actually playing.
     ///
-    /// <para>Beside the config rather than on it, for the reason <see cref="GeneratorFilterSpec"/>
+    /// <para>Beside the config rather than on it, for the reason <see cref="ChannelFilterSpec"/>
     /// gives — and <b>written only where the config is</b>: the two are one request, and a chain
     /// that outlived the config it arrived with would filter the next stimulus by itself.</para>
     /// </summary>
-    private GeneratorFilterSpec? _requestedGeneratorFilter;
+    private ChannelFilterSpec? _requestedGeneratorFilter;
 
     /// <summary>
     /// The last generator config that actually played something — i.e. with a channel enabled. Null
@@ -650,7 +650,7 @@ public sealed class DeviceSessionService(
     /// The filter chains the generator is being played through, or null for an unfiltered
     /// stimulus — what a save records beside <see cref="EffectiveGeneratorConfig"/>.
     /// </summary>
-    public GeneratorFilterSpec? GeneratorFilter => _requestedGeneratorFilter;
+    public ChannelFilterSpec? GeneratorFilter => _requestedGeneratorFilter;
 
     /// <summary>The acquisition config currently driving the device stream, or null when nothing has started one.</summary>
     public AcquisitionConfig? StreamConfig => _streamConfig;
@@ -2000,7 +2000,7 @@ public sealed class DeviceSessionService(
         GeneratorConfig config,
         CancellationToken ct,
         AcquisitionConfig? streamConfigHint = null,
-        GeneratorFilterSpec? filter = null)
+        ChannelFilterSpec? filter = null)
     {
         await _sessionLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -2060,7 +2060,7 @@ public sealed class DeviceSessionService(
         GeneratorConfig config,
         CancellationToken ct,
         AcquisitionConfig? streamConfigHint = null,
-        GeneratorFilterSpec? filter = null)
+        ChannelFilterSpec? filter = null)
     {
         _lastSampleRateHz = streamConfigHint?.SampleRateHz ?? _streamConfig?.SampleRateHz ?? _lastSampleRateHz;
 

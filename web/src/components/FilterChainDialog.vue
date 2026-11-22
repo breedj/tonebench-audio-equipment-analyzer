@@ -8,9 +8,13 @@
  * slider and a readable curve side by side, and those rails are already short of height (a section
  * was taken off the oscilloscope's on 2026-11-21 to buy some).</p>
  *
- * <p><b>Half of it is applied and half is not, and the footer says which.</b> A generator chain is
- * filtered into the stimulus before it reaches the DAC and stored with the measurement; an analysis
- * chain changes nothing yet.</p>
+ * <p><b>Both halves are applied, and they are not the same kind of thing — which the footer says
+ * per position rather than once.</b> A generator chain is filtered into the stimulus before it
+ * reaches the DAC: it changes what the DUT is driven with. An analysis chain is applied to the
+ * capture before the FFT: it changes what every reading on the screen <i>is</i> — a low-pass takes
+ * H3 down further than H2, so the THD figure reads low, and a notch on the fundamental leaves
+ * nothing to measure against. That one is amber for the same reason the external gain is: a
+ * setting nobody remembers switching on is this feature's real hazard.</p>
  */
 import { computed, ref, watch } from 'vue'
 import FilterBlockCard from './FilterBlockCard.vue'
@@ -247,14 +251,14 @@ const ceilingNote = computed(
       <span
         class="text-[11px]"
         :class="
-          positionSpec.applied
-            ? 'text-neutral-500'
-            : 'text-amber-700 dark:text-amber-400'
+          positionSpec.position.startsWith('analysis')
+            ? 'text-amber-700 dark:text-amber-400'
+            : 'text-neutral-500'
         "
         >{{
-          positionSpec.applied
-            ? 'Saved with this measurement. No measurement run is ever filtered.'
-            : 'Preview only — the analysis path is not filtered yet'
+          positionSpec.position.startsWith('analysis')
+            ? 'Changes what every reading is. Saved with this measurement; no measurement run is filtered.'
+            : 'Saved with this measurement. No measurement run is ever filtered.'
         }}</span
       >
       <button type="button" class="btn-secondary" @click="reset(position)">Reset</button>

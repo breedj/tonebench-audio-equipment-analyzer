@@ -134,14 +134,14 @@ export const FILTER_POSITIONS: readonly FilterPositionSpec[] = [
   {
     position: 'analysisLeft',
     label: 'Analysis L',
-    note: 'Would be applied to the capture before the FFT — not built yet',
-    applied: false,
+    note: 'Applied to the capture before the FFT — every reading is of the filtered trace',
+    applied: true,
   },
   {
     position: 'analysisRight',
     label: 'Analysis R',
-    note: 'Would be applied to the capture before the FFT — not built yet',
-    applied: false,
+    note: 'Applied to the capture before the FFT — every reading is of the filtered trace',
+    applied: true,
   },
 ] as const
 

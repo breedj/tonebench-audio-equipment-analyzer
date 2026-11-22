@@ -263,6 +263,11 @@ public sealed class ClockDriftRunner(
                 AverageCount = 1,
                 RetainComplexSpectrum = true,
                 Weighting = WeightingSpec.None,
+                // And unfiltered, on the same terms: the analysis chain is a live-screen setting,
+                // and a sweep measured through a low-pass would report the filter's own roll-off as
+                // the DUT's. Here rather than by construction because every runner inherits the live
+                // options with a `with`-expression -- RunnerAnalysisFilterTests is the audit.
+                InputFilter = null,
             };
 
             if (!session.Acquiring)

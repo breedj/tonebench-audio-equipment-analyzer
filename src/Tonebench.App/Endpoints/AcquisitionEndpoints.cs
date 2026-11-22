@@ -109,6 +109,25 @@ public static class AcquisitionEndpoints
             if (!TryMergeWeighting(current.Weighting, request.Weighting, out var weighting, out var weightingError))
                 return Results.BadRequest(weightingError);
 
+            // The analysis chains, validated the same way the generator's are and refused with the
+            // same messages -- one mapping, so a block the generator would refuse cannot be
+            // accepted here. An absent `analysisFilter` leaves the chain alone, like every other
+            // field on this request; an explicitly empty one clears it, which is how the editor
+            // switches a chain off.
+            var analysis = current.InputFilter;
+            if (request.AnalysisFilter is { } requested)
+            {
+                if (!GeneratorEndpoints.TryMapFilter(requested.Left, "Analysis left", out var analysisLeft, out string analysisError)
+                    || !GeneratorEndpoints.TryMapFilter(requested.Right, "Analysis right", out var analysisRight, out analysisError))
+                {
+                    return Results.BadRequest(analysisError);
+                }
+
+                analysis = analysisLeft is null && analysisRight is null
+                    ? null
+                    : new ChannelFilterSpec(analysisLeft, analysisRight);
+            }
+
             pipeline.Options = current with
             {
                 Intermodulation = intermodulation,
@@ -124,6 +143,7 @@ public static class AcquisitionEndpoints
                 ProcessLeft = request.ProcessLeft ?? current.ProcessLeft,
                 ProcessRight = request.ProcessRight ?? current.ProcessRight,
                 ScopeResidual = request.ScopeResidual ?? current.ScopeResidual,
+                InputFilter = analysis,
             };
 
             // Which frequency is coherent depends on the FFT size, so a size change has to re-snap
@@ -225,7 +245,16 @@ public sealed record SpectrumConfigRequest(
     /// <summary>Null leaves the weighting alone; see <see cref="WeightingConfigRequest"/>.</summary>
     WeightingConfigRequest? Weighting = null,
     /// <summary>Send the scope tail with its fundamental removed as well — see <see cref="SpectrumPipelineOptions.ScopeResidual"/>. Null leaves it alone.</summary>
-    bool? ScopeResidual = null);
+    bool? ScopeResidual = null,
+    /// <summary>
+    /// The analysis filter chains, applied to the capture before the FFT — see
+    /// <see cref="SpectrumPipelineOptions.InputFilter"/>. Null leaves them alone; a pair whose two
+    /// chains are both absent clears them, which is how the editor switches one off.
+    /// </summary>
+    AnalysisFilterRequest? AnalysisFilter = null);
+
+/// <summary>The analysis filter's two chains. Mirrors <see cref="ChannelFilterSpec"/> on the wire.</summary>
+public sealed record AnalysisFilterRequest(FilterChainRequest? Left = null, FilterChainRequest? Right = null);
 
 /// <summary>
 /// The combined weighting curve, log-spaced from <see cref="DefaultLoHz"/> to <see cref="DefaultHiHz"/>

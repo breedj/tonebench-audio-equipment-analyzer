@@ -3074,6 +3074,11 @@ export interface SpectrumConfigRequest {
   intermodulation?: IntermodulationConfigRequest
   /** Send the scope tail with its fundamental removed as well — see SpectrumConfig.scopeResidual. Omitted leaves it alone. */
   scopeResidual?: boolean
+  /**
+   * The analysis filter chains, applied to the capture before the FFT. Omitted leaves them alone;
+   * a pair whose two chains are both absent clears them, which is how a chain is switched off.
+   */
+  analysisFilter?: { left?: FilterChainRequest; right?: FilterChainRequest }
 }
 
 // Projects / measurement-types / measurements — mirrors Tonebench.App/Endpoints/ProjectsEndpoints.cs,
@@ -3468,6 +3473,12 @@ export interface MeasurementTypeAppliedResponse {
    * what every row a runner writes means.
    */
   generatorFilter?: StoredGeneratorFilter | null
+  /**
+   * The analysis filter chains the capture was measured THROUGH — see
+   * `FftSpectrumParameters.AnalysisFilter`. Worth more than the generator's as a record: these
+   * change what the stored figures mean.
+   */
+  analysisFilter?: StoredGeneratorFilter | null
 }
 
 /** Mirrors `GeneratorFilterSpec`. */

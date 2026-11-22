@@ -131,6 +131,11 @@ internal static class SteppedCaptureSupport
             // and THD+N figures are defined over the plain band, and the weighting is restored
             // with the rest of the saved options afterwards.
             Weighting = WeightingSpec.None,
+            // And unfiltered, on the same terms: the analysis chain is a live-screen setting,
+            // and a sweep measured through a low-pass would report the filter's own roll-off as
+            // the DUT's. Here rather than by construction because every runner inherits the live
+            // options with a `with`-expression -- RunnerAnalysisFilterTests is the audit.
+            InputFilter = null,
 
             CapturePreview = capturePreview,
 

@@ -5,6 +5,24 @@ namespace Tonebench.App.Streaming;
 /// <summary>Live-reconfigurable knobs for <see cref="SpectrumPipeline"/>. Reassign <see cref="SpectrumPipeline.Options"/> to change these mid-stream.</summary>
 public sealed record SpectrumPipelineOptions
 {
+    /// <summary>
+    /// A filter chain per input channel, applied to the capture <b>before</b> the FFT — so the
+    /// spectrum, every reading taken from it, the oscilloscope view, the time-domain levels and the
+    /// THD residual all agree about one trace.
+    ///
+    /// <para><b>This changes what the readings are.</b> THD, THD+N, SNR and the noise figures are
+    /// defined over what reaches the analyzer, so a low-pass takes H3 down further than H2 and the
+    /// THD figure reads low; a notch on the fundamental makes the fundamental itself unmeasurable.
+    /// That is the point of the feature and it is also why it is never on during a measurement:
+    /// every runner switches it off in its own <c>Options with</c>, exactly as each switches the
+    /// weighting off, and <c>RunnerAnalysisFilterTests</c> is the audit that a ninth cannot
+    /// forget.</para>
+    ///
+    /// <para>Null is unfiltered, and the pipeline's own path for null is the one it had before this
+    /// existed — no scratch buffer, no cascade, the same append.</para>
+    /// </summary>
+    public ChannelFilterSpec? InputFilter { get; init; }
+
     /// <summary>Power-of-two FFT length. Larger values raise frequency resolution and per-tick CPU cost, not frame rate — see <see cref="TargetFrameRateHz"/>.</summary>
     public int FftSize { get; init; } = 65536;
 

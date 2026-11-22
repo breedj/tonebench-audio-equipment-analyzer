@@ -202,13 +202,24 @@ public sealed record FftSpectrumParameters(
     /// this field that looks odd and is forced: <c>Tonebench.Device</c> references nothing, so a
     /// <see cref="FilterChainSpec"/> cannot live on a <c>ChannelGeneratorConfig</c> without the
     /// record being defined twice, and a data record defined twice is a field added to one of
-    /// them. The pair travels alongside instead, and <see cref="GeneratorFilterSpec"/> says so.</para>
+    /// them. The pair travels alongside instead, and <see cref="ChannelFilterSpec"/> says so.</para>
     ///
     /// <para>Null means no filter, which is what every row saved before this existed means and
     /// what every row a runner writes means — a measurement is never filtered on the generator
     /// side, by construction rather than by a bypass each runner has to remember.</para>
     /// </summary>
-    GeneratorFilterSpec? GeneratorFilter = null)
+    ChannelFilterSpec? GeneratorFilter = null,
+    /// <summary>
+    /// The analysis filter chains at save time, per channel — what the capture was measured
+    /// <i>through</i>.
+    ///
+    /// <para>Worth more than the generator's as a record, because this one changes what the stored
+    /// figures mean: the spectrum, the THD, the noise and the levels in this row were all taken
+    /// through these blocks, so a reader without them cannot tell a DUT that rolls off from a
+    /// measurement that was filtered. Null means unfiltered, which is what every row saved before
+    /// this existed means and what every row a runner writes means.</para>
+    /// </summary>
+    ChannelFilterSpec? AnalysisFilter = null)
 {
     /// <summary>
     /// Set only on a result imported from a circuit simulation -- see migration 014. Null means a

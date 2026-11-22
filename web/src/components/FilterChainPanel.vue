@@ -45,13 +45,23 @@ const rows = computed(() =>
   }),
 )
 
-// Split, because the two halves mean different things: an applied block changes every reading on
-// the screen, and a preview block changes nothing at all.
-const appliedCount = computed(() =>
-  rows.value.filter((row) => row.applied).reduce((total, row) => total + row.live, 0),
+/**
+ * Split, because the two halves do different things and only one of them changes the numbers.
+ *
+ * <p>A generator block changes what the DUT is driven with; an analysis block changes what every
+ * reading on the screen <i>is</i>. The analysis line wins when both are live, because it is the one
+ * a reader would otherwise be wrong about: a THD figure taken through a low-pass is not the DUT's
+ * THD, and nothing else on screen says so.</p>
+ */
+const analysisCount = computed(() =>
+  rows.value
+    .filter((row) => row.position.startsWith('analysis'))
+    .reduce((total, row) => total + row.live, 0),
 )
-const previewCount = computed(() =>
-  rows.value.filter((row) => !row.applied).reduce((total, row) => total + row.live, 0),
+const generatorCount = computed(() =>
+  rows.value
+    .filter((row) => row.position.startsWith('generator'))
+    .reduce((total, row) => total + row.live, 0),
 )
 </script>
 
@@ -60,7 +70,7 @@ const previewCount = computed(() =>
     title="Filter chain"
     size="xs"
     panel-id="filter-chain"
-    hint="Biquad filters built as a chain of blocks, with a live response curve. The two generator chains are applied to the stimulus before it reaches the DAC and are saved with the measurement; the two analysis chains are drawn but not applied yet. No measurement run is ever filtered — a runner's generator carries no chain at all."
+    hint="Biquad filters built as a chain of blocks, with a live response curve. The generator chains are applied to the stimulus before it reaches the DAC; the analysis chains are applied to the capture before the FFT, so every level, THD and noise figure is of the filtered trace. Both are saved with the measurement. No measurement run is ever filtered — a sweep or a response measures through neither."
   >
     <ul class="flex flex-col gap-1">
       <li
@@ -82,19 +92,20 @@ const previewCount = computed(() =>
          it counts the APPLIED blocks rather than every composed one: a reader needs to know that a
          filter is in the stimulus, which is the setting nobody remembers switching on. -->
     <p
-      v-if="appliedCount > 0"
+      v-if="analysisCount > 0"
       class="mt-2 text-[11px] text-amber-700 dark:text-amber-400"
     >
-      {{ appliedCount }} block{{ appliedCount === 1 ? '' : 's' }} in the stimulus. Levels and
-      distortion are measured through {{ appliedCount === 1 ? 'it' : 'them' }}.
+      {{ analysisCount }} block{{ analysisCount === 1 ? '' : 's' }} on the analysis path: every
+      level, THD and noise figure is of the filtered trace.
     </p>
-    <p v-else class="mt-2 text-[11px] text-neutral-500">
-      {{
-        previewCount === 0
-          ? 'Nothing filtered.'
-          : `${previewCount} block${previewCount === 1 ? '' : 's'} composed on the analysis side, which is not filtered yet.`
-      }}
+    <p
+      v-else-if="generatorCount > 0"
+      class="mt-2 text-[11px] text-amber-700 dark:text-amber-400"
+    >
+      {{ generatorCount }} block{{ generatorCount === 1 ? '' : 's' }} in the stimulus. The DUT is
+      driven through {{ generatorCount === 1 ? 'it' : 'them' }}.
     </p>
+    <p v-else class="mt-2 text-[11px] text-neutral-500">Nothing filtered.</p>
 
     <button type="button" class="btn-panel-accent mt-2" @click="dialogOpen = true">
       Edit filter chain

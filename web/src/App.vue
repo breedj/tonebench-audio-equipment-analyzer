@@ -43,6 +43,7 @@ import GeneratorPanel from './components/GeneratorPanel.vue'
 import SpectrumConfigPanel from './components/SpectrumConfigPanel.vue'
 import BandwidthWeightingPanel from './components/BandwidthWeightingPanel.vue'
 import FilterChainPanel from './components/FilterChainPanel.vue'
+import { useFilterChains } from './filters/useFilterChains'
 import SpectrumChart from './components/SpectrumChart.vue'
 import SpectrogramChart from './components/SpectrogramChart.vue'
 import OscilloscopeChart from './components/OscilloscopeChart.vue'
@@ -299,6 +300,12 @@ const { config: spectrumConfig, load: reloadSpectrumConfig } = useSpectrumConfig
 const { selectedMetrics, applyLoaded: applyLoadedMetrics } = useMetricSelection()
 // For the report's Metrics element — the power tiles need the load the Generator pane names.
 const { loadOhms } = useLoadOhms()
+const {
+  chains: filterChains,
+  bypassAll: filterBypassAll,
+  applyStoredGenerator: applyStoredGeneratorFilter,
+  restoringGenerator: restoringGeneratorFilter,
+} = useFilterChains()
 
 // The oscilloscope's capture-rate badge is off unless Configuration ▸ Diagnostics says otherwise.
 // Loaded here rather than waiting for that dialog to be opened, or a bench that had switched it on
@@ -630,6 +637,11 @@ watch(
     // ApplyAsync hands back null for those kinds, which is what used to land here instead.
     if (kind === FFT_SPECTRUM_KIND) {
       applyLoadedAnnotations(parseAnnotations(params?.chartAnnotations, LEGACY_SPECTRUM_FRAME))
+      // The generator's filter chains, on the same gate and for the same reason: the editor's
+      // store is shared, so writing it for every kind would clear what a reader had composed the
+      // moment they looked at a measurement that stores none. Only the generator pair is touched
+      // -- the analysis chains are not applied yet and so are not stored anywhere.
+      applyStoredGeneratorFilter(params?.generatorFilter)
     }
     if (fftViewNeedsReset) {
       fftViewNeedsReset = false
@@ -3902,6 +3914,39 @@ function applyGeneratorLive() {
 function onSampleRateChange() {
   if (status.value?.acquiring) return runFromCurrentSettings()
 }
+
+/**
+ * The generator's filter chains are a setting of the measurement, so editing one marks it dirty
+ * and pushes the stimulus — the rule every control bound outside its panel's own `form` follows,
+ * and which this project has paid for three times.
+ *
+ * <p>Both halves matter and for different reasons. <b>Dirty</b>, because the chain is stored in
+ * <code>FftSpectrumParameters.GeneratorFilter</code>: without it the Save button never appears and
+ * the edit is discarded at the next measurement switch with nothing said. <b>Live</b>, because the
+ * chain is filtered into the stimulus — a block switched on while a tone is playing has to be
+ * heard, exactly as moving its level is. <code>applyGeneratorLive</code> is a no-op while nothing
+ * is playing, so this costs nothing when idle.</p>
+ *
+ * <p>The four sources are read as separate getters rather than as one array: the store replaces an
+ * array on every edit, so each compares by identity, where a fresh tuple would fire on every
+ * re-run of the effect whatever the values — the mistake the s-plane chart's zoom watcher already
+ * made once.</p>
+ */
+watch(
+  [
+    () => filterChains.value.generatorLeft,
+    () => filterChains.value.generatorRight,
+    () => filterBypassAll.value.generatorLeft,
+    () => filterBypassAll.value.generatorRight,
+  ],
+  () => {
+    if (restoringGeneratorFilter.value) return
+    const kind = types.value.find((t) => t.id === currentTypeId.value)?.kind
+    if (kind !== FFT_SPECTRUM_KIND) return
+    markDirty()
+    void applyGeneratorLive()
+  },
+)
 
 // Which runners hold the session. Read by the Measurements panel (`runner-active`), and the
 // reason a few controls stand down while a measurement is up: every runner ranges for itself,
@@ -7632,6 +7677,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 :ranges="ranges"
                 :device-kind="status?.deviceKind"
                 :restore="fftGeneratorRestore"
+                filtered
                 @change="applyGeneratorLive"
               />
               <SpectrumConfigPanel

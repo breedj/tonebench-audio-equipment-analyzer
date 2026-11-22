@@ -1968,7 +1968,8 @@ public sealed class MeasurementSaveService(
             parameters.ChartOtherPeaksSort,
             parameters.ChartHarmonicMarkerUnit,
             parameters.LoadOhms,
-            parameters.ChartAnnotations);
+            parameters.ChartAnnotations,
+            parameters.GeneratorFilter);
 
     /// <summary>
     /// The live pipeline/device state as an <see cref="FftSpectrumParameters"/> snapshot, optionally
@@ -1995,6 +1996,22 @@ public sealed class MeasurementSaveService(
             && GeneratorEndpoints.TryMapChannel(staged.GeneratorRight, "Right", out var right, out _))
         {
             generator = new GeneratorConfig(left, right) { SnapToBin = staged.SnapToBin ?? true };
+        }
+
+        // The chains ride on the staged generator's own channels, so they are read from the same
+        // place and by the same rule: what the client staged where it staged one, and what the
+        // session is actually playing where it did not. An invalid chain is dropped rather than
+        // refused, as an invalid channel above is -- this is a save, and a measurement the user has
+        // merely selected must not fail to open because a setting it carries is one this build
+        // cannot read.
+        GeneratorFilterSpec? generatorFilter = session.GeneratorFilter;
+        if (staged is not null
+            && GeneratorEndpoints.TryMapFilter(staged.GeneratorLeft.Filter, "Left", out var leftFilter, out _)
+            && GeneratorEndpoints.TryMapFilter(staged.GeneratorRight.Filter, "Right", out var rightFilter, out _))
+        {
+            generatorFilter = leftFilter is null && rightFilter is null
+                ? null
+                : new GeneratorFilterSpec(leftFilter, rightFilter);
         }
 
         return new FftSpectrumParameters(
@@ -2041,6 +2058,7 @@ public sealed class MeasurementSaveService(
             // Live pipeline state, like the IMD spec: the oscilloscope's Residual checkbox pushes
             // it through spectrum-config the moment it is toggled.
             ScopeResidual = options.ScopeResidual,
+            GeneratorFilter = generatorFilter,
         };
     }
 

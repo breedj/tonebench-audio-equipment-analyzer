@@ -1,7 +1,22 @@
 namespace Tonebench.Device;
 
 /// <summary>One generator tone: frequency and amplitude.</summary>
-public readonly record struct GeneratorTone(double FrequencyHz, double AmplitudeDbv);
+/// <param name="PhaseRad">
+/// Where in its own cycle this tone starts, in radians — <c>cos(2*pi*f*t + phase)</c>.
+///
+/// <para><b>Zero for everything that composes a stimulus, and written only by the generator's
+/// filter.</b> A filter acting on a sum of sinusoids scales each by |H| and advances it by arg H,
+/// so a tone list is filtered exactly in closed form — no table, no sample ever computed — and this
+/// is where the second half of that lands. Nothing else sets it: tones are cosines starting at
+/// their own peak, which is what makes <c>OutputRangeSelector</c>'s "the worst case is the sum of
+/// the peaks" true.</para>
+///
+/// <para>Defaulting to 0 is what makes it safe under the <c>ResolveDutyPercent</c> trap: the
+/// source-generated JSON resolver leaves an unset <c>init</c> member at the type's <c>default</c>
+/// rather than at its initializer, and here those are the same value — so a document written
+/// before this existed reads back as an unshifted tone, which is what it was.</para>
+/// </param>
+public readonly record struct GeneratorTone(double FrequencyHz, double AmplitudeDbv, double PhaseRad = 0.0);
 
 /// <summary>
 /// Which stimulus a channel's generator produces. Exactly one is active per channel — this is a
@@ -393,6 +408,25 @@ public sealed record ChannelGeneratorConfig(bool Enabled, IReadOnlyList<Generato
 
     /// <summary>Parameters for <see cref="GeneratorKind.Arbitrary"/>.</summary>
     public ArbitrarySettings? Arbitrary { get; init; }
+
+    /// <summary>
+    /// One period of this channel's stimulus, already filtered — set only when a filter chain is
+    /// in force and only for the kinds that repeat.
+    ///
+    /// <para><b>Present means "play this instead".</b> Every synthesizer reads it before it looks
+    /// at <see cref="Kind"/> at all, so the kind and its settings stay intact underneath: status,
+    /// the scope's stimulus trigger, the effective tone list, the Gen tile and the Save path all go
+    /// on reading what the stimulus <i>is</i>, while what reaches the DAC is what the filter made
+    /// of it. The tone-shaped kinds never get one — a filter scales their tone list in closed form
+    /// instead, which is exact and costs nothing.</para>
+    ///
+    /// <para>Never serialized and never set by a request, like <see cref="ArbitrarySettings.Table"/>
+    /// and for the same two reasons: it is megabytes, and a stored copy would go on playing a
+    /// filter whose settings had since changed. <c>DeviceSessionService</c> fills it in when the
+    /// generator is configured, because that is the only place that knows the rate.</para>
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FilteredStimulusTable? FilteredTable { get; init; }
 
     public static ChannelGeneratorConfig Off { get; } = new(Enabled: false, Tones: []) { Kind = GeneratorKind.Off };
 }

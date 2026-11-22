@@ -1,16 +1,86 @@
 import { ref } from 'vue'
+import type { FilterChainRequest, StoredFilterChain, StoredGeneratorFilter } from '../api/client'
 import { defaultBlock, FILTER_POSITIONS, type FilterBlockState, type FilterKind, type FilterPosition } from './chain'
+
+/**
+ * The client's kind names against the server's, which are the C# enum's own spelling.
+ *
+ * <p>One table, in one direction each — not a pair that could drift. The server accepts either
+ * spelling on the way in (its enum parser is case-insensitive), so only the <em>read</em> side
+ * strictly needs this; writing the C# spelling anyway keeps a stored chain and a sent chain
+ * looking the same, which is worth more than the two characters it saves.</p>
+ */
+const SERVER_KIND: Record<FilterKind, string> = {
+  lowpass: 'LowPass',
+  highpass: 'HighPass',
+  peaking: 'Peaking',
+  notch: 'Notch',
+}
+
+const CLIENT_KIND: Record<string, FilterKind> = {
+  lowpass: 'lowpass',
+  highpass: 'highpass',
+  peaking: 'peaking',
+  notch: 'notch',
+}
+
+/** A chain as the generator endpoint wants it, or undefined where there is nothing to send. */
+export function toChainRequest(
+  blocks: readonly FilterBlockState[],
+  allBypassed: boolean,
+): FilterChainRequest | undefined {
+  if (blocks.length === 0) return undefined
+  return {
+    blocks: blocks.map((b) => ({
+      kind: SERVER_KIND[b.kind],
+      frequencyHz: b.frequencyHz,
+      q: b.q,
+      gainDb: b.gainDb,
+      order: b.order,
+      bypassed: b.bypassed,
+    })),
+    bypassed: allBypassed,
+  }
+}
+
+/**
+ * A stored chain read back into the editor's own shape.
+ *
+ * <p>An unknown kind is <b>dropped</b> rather than guessed at: a block this build cannot draw is
+ * one it cannot apply either, and keeping it as a low-pass would be a filter nobody composed. The
+ * ids are allocated fresh, since they are the editor's own bookkeeping and never stored.</p>
+ */
+export function fromStoredChain(chain: StoredFilterChain | null | undefined, nextId: () => number): {
+  blocks: FilterBlockState[]
+  bypassed: boolean
+} {
+  if (!chain?.blocks) return { blocks: [], bypassed: false }
+  const blocks: FilterBlockState[] = []
+  for (const block of chain.blocks) {
+    const kind = CLIENT_KIND[String(block.kind).toLowerCase()]
+    if (!kind) continue
+    blocks.push({
+      id: nextId(),
+      kind,
+      frequencyHz: block.frequencyHz,
+      q: block.q,
+      gainDb: block.gainDb,
+      order: block.order,
+      bypassed: block.bypassed,
+    })
+  }
+  return { blocks, bypassed: chain.bypassed === true }
+}
 
 /**
  * The chains being edited, one per position.
  *
- * <p><b>A module singleton rather than a per-measurement setting, deliberately, and only for this
- * phase.</b> Nothing here reaches the device yet: the editor's whole purpose at this point is to
- * settle the gesture — whether a log slider beside a live curve is the right way to tune a filter —
- * and a chain that was stored per measurement would have to be migrated the moment the UI review
- * changes what a block carries. So it lives for the session, the dialog says so on screen, and the
- * storage decision (`params_json`, per kind, per screen) is taken with phase 2, when there is
- * something applied for it to be a record <em>of</em>.</p>
+ * <p><b>A module singleton, and the generator pair is restored into it from the open
+ * measurement.</b> The two generator chains are applied — filtered into the stimulus before it
+ * reaches the DAC — and stored in `FftSpectrumParameters.GeneratorFilter`, so `applyStoredGenerator`
+ * is what puts a measurement's own back on screen. The two analysis chains are not applied yet and
+ * are not stored: they live for the session, and the editor says so rather than leaving it to be
+ * discovered.</p>
  *
  * <p>Shared the way `useLoadOhms` is shared: one store edited from one place, so the rail's summary
  * and the dialog cannot disagree about what the chain is.</p>
@@ -29,6 +99,15 @@ function noBypass(): Record<FilterPosition, boolean> {
 
 const chains = ref(emptyChains())
 const bypassAll = ref(noBypass())
+
+/**
+ * True while `applyStoredGenerator` is writing, so a restore does not read as an edit.
+ *
+ * <p>In the store rather than at the caller, which is the `applyLoadedLive` lesson: a flag that
+ * lives with the write cannot be forgotten by the next caller. Cleared in a microtask, after the
+ * watchers that read the chains have run.</p>
+ */
+const restoringGenerator = ref(false)
 
 /**
  * Ids are allocated across every position and never reused, so a card keeps its own place as blocks
@@ -75,5 +154,47 @@ export function useFilterChains() {
     bypassAll.value = { ...bypassAll.value, [position]: false }
   }
 
-  return { chains, bypassAll, add, remove, update, toggle, toggleAll, reset }
+  /**
+   * The two generator chains as the generator endpoint wants them, or null where neither is set.
+   *
+   * <p>Null rather than a pair of empties, so an unfiltered request is byte-identical to one sent
+   * before any of this existed — and so the server takes its own unfiltered path.</p>
+   */
+  function generatorRequest(): { left?: FilterChainRequest; right?: FilterChainRequest } | null {
+    const left = toChainRequest(chains.value.generatorLeft, bypassAll.value.generatorLeft)
+    const right = toChainRequest(chains.value.generatorRight, bypassAll.value.generatorRight)
+    return left || right ? { left, right } : null
+  }
+
+  /**
+   * Puts a measurement's stored generator chains back into the editor.
+   *
+   * <p><b>Only the generator pair</b>: the analysis chains are not applied yet and so are not
+   * stored, and clearing them here would throw away what a reader had composed while looking at a
+   * measurement that has nothing to say about them.</p>
+   */
+  function applyStoredGenerator(stored: StoredGeneratorFilter | null | undefined) {
+    const left = fromStoredChain(stored?.left, () => nextId++)
+    const right = fromStoredChain(stored?.right, () => nextId++)
+    restoringGenerator.value = true
+    chains.value = { ...chains.value, generatorLeft: left.blocks, generatorRight: right.blocks }
+    bypassAll.value = { ...bypassAll.value, generatorLeft: left.bypassed, generatorRight: right.bypassed }
+    void Promise.resolve().then(() => {
+      restoringGenerator.value = false
+    })
+  }
+
+  return {
+    chains,
+    bypassAll,
+    add,
+    remove,
+    update,
+    toggle,
+    toggleAll,
+    reset,
+    generatorRequest,
+    applyStoredGenerator,
+    restoringGenerator,
+  }
 }

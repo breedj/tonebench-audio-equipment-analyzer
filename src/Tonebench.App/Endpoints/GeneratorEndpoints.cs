@@ -1,5 +1,6 @@
 using Tonebench.App.Services;
 using Tonebench.Device;
+using Tonebench.Dsp;
 
 namespace Tonebench.App.Endpoints;
 
@@ -23,10 +24,23 @@ public static class GeneratorEndpoints
                 ? new AcquisitionConfig(sampleRateHz, request.ChannelCount ?? 2, request.BlockFrameCount ?? 4096)
                 : null;
 
+            if (!TryMapFilter(request.Left.Filter, "Left", out var leftFilter, out error)
+                || !TryMapFilter(request.Right.Filter, "Right", out var rightFilter, out error))
+            {
+                return Results.BadRequest(error);
+            }
+
             var config = new GeneratorConfig(left, right) { SnapToBin = request.SnapToBin ?? true };
+
+            // Null rather than an empty pair when neither channel is filtered, so an unfiltered
+            // request takes the same path it took before any of this existed.
+            var filter = leftFilter is null && rightFilter is null
+                ? null
+                : new GeneratorFilterSpec(leftFilter, rightFilter);
+
             try
             {
-                await session.ConfigureGeneratorAsync(config, ct, streamConfigHint);
+                await session.ConfigureGeneratorAsync(config, ct, streamConfigHint, filter);
             }
             catch (InvalidOperationException ex)
             {
@@ -38,6 +52,77 @@ public static class GeneratorEndpoints
 
             return Results.Ok(session.GetStatus());
         });
+    }
+
+    /// <summary>
+    /// Maps one channel's filter chain, refusing a block this build cannot realise.
+    ///
+    /// <para><b>Every bound here is checked although the arithmetic would survive without it</b>,
+    /// because what it would produce is a filter rather than an error: a Q of zero divides by zero
+    /// and fills the coefficients with NaN, which reaches the DAC as silence, and an order of zero
+    /// gives a cascade with no sections, which is unity — a block that is on screen, listed in the
+    /// chain, and doing nothing. Both read as "the filter is broken" rather than as "that setting
+    /// is not a filter".</para>
+    ///
+    /// <para>The one bound that is <em>not</em> here is the corner frequency's ceiling, which is
+    /// 0.45 of the sample rate and so cannot be judged without knowing the rate — a request may
+    /// carry no rate hint at all. <see cref="StimulusFilter"/> refuses that one, where the rate is
+    /// known.</para>
+    /// </summary>
+    /// <remarks>Public so the mapping and its validation can be unit-tested without the host.</remarks>
+    public static bool TryMapFilter(
+        FilterChainRequest? request, string channelName, out FilterChainSpec? chain, out string error)
+    {
+        chain = null;
+        error = string.Empty;
+
+        if (request?.Blocks is not { Count: > 0 } blocks)
+            return true;
+
+        var specs = new List<FilterBlockSpec>(blocks.Count);
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            string where = $"{channelName} channel, filter block {i + 1}";
+
+            if (!EnumParsing.TryParse(block.Kind, FilterKind.LowPass, out FilterKind kind, out error))
+            {
+                error = $"{where}: {error}";
+                return false;
+            }
+
+            if (!double.IsFinite(block.FrequencyHz) || block.FrequencyHz <= 0.0)
+            {
+                error = $"{where}: frequency must be a positive number of hertz.";
+                return false;
+            }
+
+            double q = block.Q ?? 0.707;
+            if (!double.IsFinite(q) || q <= 0.0 || q > 100.0)
+            {
+                error = $"{where}: Q must be between 0 and 100.";
+                return false;
+            }
+
+            double gainDb = block.GainDb ?? 0.0;
+            if (!double.IsFinite(gainDb) || Math.Abs(gainDb) > 60.0)
+            {
+                error = $"{where}: gain must be between -60 and 60 dB.";
+                return false;
+            }
+
+            int order = block.Order ?? 2;
+            if (order is < 1 or > 8)
+            {
+                error = $"{where}: order must be between 1 and 8.";
+                return false;
+            }
+
+            specs.Add(new FilterBlockSpec(kind, block.FrequencyHz, q, gainDb, order, block.Bypassed ?? false));
+        }
+
+        chain = new FilterChainSpec(specs, request.Bypassed ?? false);
+        return true;
     }
 
     /// <summary>
@@ -381,7 +466,26 @@ public sealed record GeneratorChannelRequest(
     PeriodicWaveRequest? Wave = null,
     ToneBurstRequest? Burst = null,
     DcLevelRequest? Dc = null,
-    ArbitraryRequest? Arbitrary = null);
+    ArbitraryRequest? Arbitrary = null,
+    /// <summary>
+    /// This channel's filter chain, applied to the stimulus before it reaches the DAC. Absent or
+    /// empty is unfiltered, which is what every caller but the generator panel sends.
+    /// </summary>
+    FilterChainRequest? Filter = null);
+
+/// <summary>One block of a generator filter chain. See <see cref="FilterBlockSpec"/>.</summary>
+public sealed record FilterBlockRequest(
+    string Kind,
+    double FrequencyHz,
+    double? Q = null,
+    double? GainDb = null,
+    int? Order = null,
+    bool? Bypassed = null);
+
+/// <summary>A generator filter chain. See <see cref="FilterChainSpec"/>.</summary>
+public sealed record FilterChainRequest(
+    IReadOnlyList<FilterBlockRequest>? Blocks = null,
+    bool? Bypassed = null);
 
 /// <summary>
 /// <c>SampleRateHz</c>/<c>ChannelCount</c>/<c>BlockFrameCount</c> are only a hint for starting a

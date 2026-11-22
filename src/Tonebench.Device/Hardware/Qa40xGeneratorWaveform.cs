@@ -62,6 +62,13 @@ internal sealed class Qa40xGeneratorWaveform(Random random, double sampleRateHz)
         if (!channel.Enabled)
             return 0.0;
 
+        // A filtered stimulus is played from its own table, before the kind is looked at: the
+        // chain was applied once, offline, to one period, and the kind underneath is left intact so
+        // everything that reads it -- status, the stimulus trigger, the Gen tile -- goes on
+        // answering what the stimulus is. See FilteredStimulusTable.
+        if (channel.FilteredTable is { } filtered)
+            return FilteredStimulus.Sample(filtered, frameIndex);
+
         double t = frameIndex / sampleRateHz;
 
         return channel.Kind switch
@@ -107,7 +114,9 @@ internal sealed class Qa40xGeneratorWaveform(Random random, double sampleRateHz)
         for (int i = 0; i < tones.Count; i++)
         {
             var tone = tones[i];
-            sum += PeakVolts(tone.AmplitudeDbv) * Math.Cos(2.0 * Math.PI * tone.FrequencyHz * t);
+            // The phase is zero for everything that composes a stimulus and non-zero only where
+            // the generator's filter has shifted a tone -- see GeneratorTone.PhaseRad.
+            sum += PeakVolts(tone.AmplitudeDbv) * Math.Cos((2.0 * Math.PI * tone.FrequencyHz * t) + tone.PhaseRad);
         }
 
         return sum;

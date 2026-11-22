@@ -2884,6 +2884,22 @@ export interface GeneratorTone {
 }
 
 /** Only the block matching `kind` needs to be sent; the server fills the rest from its own defaults. */
+/** One block of a generator filter chain. Mirrors `FilterBlockRequest`. */
+export interface FilterBlockRequest {
+  kind: string
+  frequencyHz: number
+  q?: number
+  gainDb?: number
+  order?: number
+  bypassed?: boolean
+}
+
+/** A generator filter chain. Mirrors `FilterChainRequest`. */
+export interface FilterChainRequest {
+  blocks?: FilterBlockRequest[]
+  bypassed?: boolean
+}
+
 export interface GeneratorChannelRequest {
   enabled: boolean
   tones: GeneratorTone[]
@@ -2895,6 +2911,11 @@ export interface GeneratorChannelRequest {
   burst?: Partial<ToneBurstSettings>
   dc?: Partial<DcLevelSettings>
   arbitrary?: Partial<ArbitrarySettings>
+  /**
+   * This channel's filter chain, applied to the stimulus before it reaches the DAC. Absent is
+   * unfiltered, which is what every screen but the FFT generator panel sends.
+   */
+  filter?: FilterChainRequest
 }
 
 export interface GeneratorRequest {
@@ -3441,6 +3462,24 @@ export interface MeasurementTypeAppliedResponse {
   scopeResidual?: boolean | null
   /** The unit the generator panel's level boxes are typed in — see generatorLevel.ts. Null means dBV; the tones are always dBV. */
   generatorLevelUnit?: string | null
+  /**
+   * The generator's filter chains at save time, per channel — the blocks the stimulus was played
+   * through. Null means unfiltered, which is what every row saved before this existed means and
+   * what every row a runner writes means.
+   */
+  generatorFilter?: StoredGeneratorFilter | null
+}
+
+/** Mirrors `GeneratorFilterSpec`. */
+export interface StoredGeneratorFilter {
+  left?: StoredFilterChain | null
+  right?: StoredFilterChain | null
+}
+
+/** Mirrors `FilterChainSpec`. Its `kind` is the C# enum's spelling (`LowPass`), not the editor's. */
+export interface StoredFilterChain {
+  blocks: { kind: string; frequencyHz: number; q: number; gainDb: number; order: number; bypassed: boolean }[]
+  bypassed: boolean
 }
 
 /**

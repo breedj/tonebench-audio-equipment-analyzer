@@ -53,6 +53,13 @@ internal sealed class SignalSynthesizer(Random random, double sampleRateHz)
         if (!channel.Enabled)
             return 0.0;
 
+        // A filtered stimulus is played from its own table, before the kind is looked at: the
+        // chain was applied once, offline, to one period, and the kind underneath is left intact so
+        // everything that reads it -- status, the stimulus trigger, the Gen tile -- goes on
+        // answering what the stimulus is. See FilteredStimulusTable.
+        if (channel.FilteredTable is { } filtered)
+            return FilteredStimulus.Sample(filtered, frameIndex);
+
         return channel.Kind switch
         {
             GeneratorKind.Off => 0.0,
@@ -173,7 +180,12 @@ internal sealed class SignalSynthesizer(Random random, double sampleRateHz)
         foreach (var tone in tones)
         {
             double peakV = DbvToPeakV(tone.AmplitudeDbv);
-            sum += peakV * Math.Cos(2.0 * Math.PI * tone.FrequencyHz * t);
+
+            // With the tone's own phase, so a filtered stimulus is the same stimulus here as on
+            // hardware -- see GeneratorTone.PhaseRad. The fake harmonic stack below deliberately
+            // does not carry it: that stack is this simulator's idea of an analog stage rather than
+            // part of the stimulus, so it is generated from the tone the DUT is being driven with.
+            sum += peakV * Math.Cos((2.0 * Math.PI * tone.FrequencyHz * t) + tone.PhaseRad);
 
             if (!profile.HarmonicsEnabled)
                 continue;
@@ -203,7 +215,7 @@ internal sealed class SignalSynthesizer(Random random, double sampleRateHz)
         for (int i = 0; i < tones.Count; i++)
         {
             var tone = tones[i];
-            sum += DbvToPeakV(tone.AmplitudeDbv) * Math.Cos(2.0 * Math.PI * tone.FrequencyHz * t);
+            sum += DbvToPeakV(tone.AmplitudeDbv) * Math.Cos((2.0 * Math.PI * tone.FrequencyHz * t) + tone.PhaseRad);
         }
 
         return sum;

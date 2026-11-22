@@ -154,24 +154,21 @@ public sealed record OscilloscopeRequest(
         if (channel is null)
             return null;
 
-        if (PeriodicWave.IsWaveKind(channel.Kind))
-        {
-            int frames = PeriodicWave.PeriodFrames(channel.Wave?.FrequencyHz ?? 0.0, SampleRateHz);
-            return frames > 0 ? frames : null;
-        }
+        // StimulusPeriod is the one definition of which stimuli repeat and how long their period
+        // is, because the generator's filter asks the same question: it can only pre-filter a
+        // stimulus it can filter circularly. Two copies would be a filter that pre-filtered
+        // something this trigger thinks is not periodic, or a loop whose joint clicks once per
+        // repeat because one of the two was wrong about its length.
+        if (StimulusPeriod.Frames(channel, SampleRateHz) is { } frames)
+            return frames;
 
-        if (channel.Kind == GeneratorKind.Arbitrary)
-            return ArbitraryPeriodFrames(channel.Arbitrary, projectFilePath);
-
-        return channel.Kind switch
-        {
-            GeneratorKind.EchoChirp when channel.Chirp is { RepeatFrames: > 1 } chirp => chirp.RepeatFrames,
-            GeneratorKind.PinkNoise or GeneratorKind.WhiteNoise when channel.Noise is { PeriodFrames: > 1 } noise =>
-                noise.PeriodFrames,
-            GeneratorKind.ToneBurst when channel.Burst is not null =>
-                ToneBurst.BurstPeriodFrames(channel.Burst, SampleRateHz) is > 1 and var burst ? burst : null,
-            _ => null,
-        };
+        // The one case that helper cannot answer, because it is the only period that is not in the
+        // settings: an arbitrary waveform's is its resampled table's own length, so with no table
+        // loaded yet the file has to be read. Here rather than there for the layering -- loading is
+        // the App layer's -- and because this runs inside Validate, whose refusal names the file.
+        return channel.Kind == GeneratorKind.Arbitrary
+            ? ArbitraryPeriodFrames(channel.Arbitrary, projectFilePath)
+            : null;
     }
 
     /// <summary>

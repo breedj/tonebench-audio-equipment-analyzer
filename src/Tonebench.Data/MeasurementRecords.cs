@@ -193,7 +193,22 @@ public sealed record FftSpectrumParameters(
     /// between screens, but nothing on the FFT screen stored it, so its value came from whichever
     /// sweep measurement had last been opened.</para>
     /// </summary>
-    double? LoadOhms = null)
+    double? LoadOhms = null,
+    /// <summary>
+    /// The generator's filter chains at save time, per channel — the blocks the stimulus was
+    /// played through.
+    ///
+    /// <para>Beside <see cref="Generator"/> rather than inside it, which is the one thing about
+    /// this field that looks odd and is forced: <c>Tonebench.Device</c> references nothing, so a
+    /// <see cref="FilterChainSpec"/> cannot live on a <c>ChannelGeneratorConfig</c> without the
+    /// record being defined twice, and a data record defined twice is a field added to one of
+    /// them. The pair travels alongside instead, and <see cref="GeneratorFilterSpec"/> says so.</para>
+    ///
+    /// <para>Null means no filter, which is what every row saved before this existed means and
+    /// what every row a runner writes means — a measurement is never filtered on the generator
+    /// side, by construction rather than by a bypass each runner has to remember.</para>
+    /// </summary>
+    GeneratorFilterSpec? GeneratorFilter = null)
 {
     /// <summary>
     /// Set only on a result imported from a circuit simulation -- see migration 014. Null means a

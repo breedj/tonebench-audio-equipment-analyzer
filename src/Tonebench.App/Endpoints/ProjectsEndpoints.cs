@@ -2,6 +2,7 @@
 using Microsoft.Data.Sqlite;
 using Tonebench.App.Services;
 using Tonebench.Data;
+using Tonebench.Dsp;
 
 namespace Tonebench.App.Endpoints;
 
@@ -286,4 +287,13 @@ public sealed record MeasurementTypeAppliedResponse(
     /// <summary>The Generator panel's Load field — see <see cref="Tonebench.Data.FftSpectrumParameters.LoadOhms"/>.</summary>
     double? LoadOhms = null,
     /// <summary>The chart's annotations, so selecting a measurement puts the notes it was saved with back on the chart — see <see cref="Tonebench.Data.FftSpectrumParameters.ChartAnnotations"/>.</summary>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null);
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>
+    /// The generator's filter chains — see <see cref="Tonebench.Data.FftSpectrumParameters.GeneratorFilter"/>.
+    ///
+    /// <para>On this record because the editor's store is the client's, so the only way a stored
+    /// chain gets back on screen is through the applied response. A field stored and not projected
+    /// here is not an error, it is a <b>default</b>: the measurement keeps its chain in
+    /// <c>params_json</c> and the editor comes up empty, which is the <c>ChirpStartHz</c> fault.</para>
+    /// </summary>
+    GeneratorFilterSpec? GeneratorFilter = null);

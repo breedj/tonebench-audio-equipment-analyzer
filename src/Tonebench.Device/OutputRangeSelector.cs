@@ -123,6 +123,15 @@ public static class OutputRangeSelector
         if (!channel.Enabled)
             return 0.0;
 
+        // A filtered stimulus is played from its table, so its table's peak is the figure the DAC
+        // has to clear -- and it is measured rather than derived, which is the whole point.
+        // Band-limiting a square RAISES its peak (Gibbs overshoot, about 9 % for a sharp corner),
+        // so a range taken from the unfiltered level would clip the very stimulus the filter was
+        // added to clean up, with nothing on screen saying so. A filter that attenuates goes the
+        // other way and buys a quieter range for free.
+        if (channel.FilteredTable is { } filtered)
+            return filtered.PeakVolts;
+
         return channel.Kind switch
         {
             GeneratorKind.Off => 0.0,

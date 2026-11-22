@@ -425,6 +425,16 @@ public sealed class DeviceSessionService(
     private GeneratorConfig _requestedGeneratorConfig = GeneratorConfig.Off;
 
     /// <summary>
+    /// The filter chains that came with <see cref="_requestedGeneratorConfig"/>, so a re-apply
+    /// reproduces the stimulus that was actually playing.
+    ///
+    /// <para>Beside the config rather than on it, for the reason <see cref="GeneratorFilterSpec"/>
+    /// gives — and <b>written only where the config is</b>: the two are one request, and a chain
+    /// that outlived the config it arrived with would filter the next stimulus by itself.</para>
+    /// </summary>
+    private GeneratorFilterSpec? _requestedGeneratorFilter;
+
+    /// <summary>
     /// The last generator config that actually played something — i.e. with a channel enabled. Null
     /// until the first one.
     ///
@@ -635,6 +645,12 @@ public sealed class DeviceSessionService(
 
     /// <summary>The effective (already bin-snapped, if snapping is on) generator config — what the device is actually playing.</summary>
     public GeneratorConfig EffectiveGeneratorConfig => _generatorConfig;
+
+    /// <summary>
+    /// The filter chains the generator is being played through, or null for an unfiltered
+    /// stimulus — what a save records beside <see cref="EffectiveGeneratorConfig"/>.
+    /// </summary>
+    public GeneratorFilterSpec? GeneratorFilter => _requestedGeneratorFilter;
 
     /// <summary>The acquisition config currently driving the device stream, or null when nothing has started one.</summary>
     public AcquisitionConfig? StreamConfig => _streamConfig;
@@ -1207,6 +1223,7 @@ public sealed class DeviceSessionService(
         _deviceLost = false;
         _generatorConfig = GeneratorConfig.Off;
         _requestedGeneratorConfig = GeneratorConfig.Off;
+        _requestedGeneratorFilter = null;
 
         // Cleared with the rest: it seeds a range on *this* analyzer's ladder, and the one being
         // stood up in its place may not have the same rungs.
@@ -1722,8 +1739,11 @@ public sealed class DeviceSessionService(
         }
     }
 
+    // With the chain it arrived with: a re-apply (an FFT size or sample-rate change) has to
+    // reproduce the stimulus that was playing, and at a new rate the table has to be rebuilt --
+    // a filter is only a filter at a stated rate.
     private Task ReapplyGeneratorCoreAsync(CancellationToken ct) =>
-        ConfigureGeneratorCoreAsync(_requestedGeneratorConfig, ct);
+        ConfigureGeneratorCoreAsync(_requestedGeneratorConfig, ct, filter: _requestedGeneratorFilter);
 
     /// <summary>
     /// The one writer of <see cref="SpectrumPipelineOptions.Multitone"/>: the snapped comb of the
@@ -1965,12 +1985,27 @@ public sealed class DeviceSessionService(
     /// changes take effect on it automatically (<see cref="Hardware.Qa40xUsbDevice.ChunkPump.BuildTxChunk"/>
     /// reads the live generator config on every chunk).
     /// </summary>
-    public async Task ConfigureGeneratorAsync(GeneratorConfig config, CancellationToken ct, AcquisitionConfig? streamConfigHint = null)
+    /// <param name="filter">
+    /// The generator's filter chains, or null for an unfiltered stimulus.
+    ///
+    /// <para><b>Defaulting to null is the boundary that keeps every measurement unfiltered.</b>
+    /// Only the generator endpoint passes one; every runner calls this without one, so there is no
+    /// chain to bypass and nothing to restore — where a chain held as session state would need a
+    /// line in each of the eight runners, any of which could be forgotten. What that would cost is
+    /// not subtle: an output-referred level probe reading a filtered level drives the DUT harder
+    /// than asked, and a filtered chirp deconvolved against an unfiltered reference reports the
+    /// filter as DUT response.</para>
+    /// </param>
+    public async Task ConfigureGeneratorAsync(
+        GeneratorConfig config,
+        CancellationToken ct,
+        AcquisitionConfig? streamConfigHint = null,
+        GeneratorFilterSpec? filter = null)
     {
         await _sessionLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await ConfigureGeneratorCoreAsync(config, ct, streamConfigHint);
+            await ConfigureGeneratorCoreAsync(config, ct, streamConfigHint, filter);
         }
         catch (Qa40xDeviceLostException ex)
         {
@@ -2021,7 +2056,11 @@ public sealed class DeviceSessionService(
         }
     }
 
-    private async Task ConfigureGeneratorCoreAsync(GeneratorConfig config, CancellationToken ct, AcquisitionConfig? streamConfigHint = null)
+    private async Task ConfigureGeneratorCoreAsync(
+        GeneratorConfig config,
+        CancellationToken ct,
+        AcquisitionConfig? streamConfigHint = null,
+        GeneratorFilterSpec? filter = null)
     {
         _lastSampleRateHz = streamConfigHint?.SampleRateHz ?? _streamConfig?.SampleRateHz ?? _lastSampleRateHz;
 
@@ -2036,6 +2075,7 @@ public sealed class DeviceSessionService(
         RequireGeneratorRateUsable(config, generatorRateHz, _lastSampleRateHz);
 
         _requestedGeneratorConfig = config;
+        _requestedGeneratorFilter = filter;
 
         if (config.Left.Enabled || config.Right.Enabled)
             _lastVoicedGeneratorConfig = config;
@@ -2052,6 +2092,19 @@ public sealed class DeviceSessionService(
         config = SnapTones(config);
         SetMultitoneSpec(config);
         WarmPeriodicNoise(config, generatorRateHz);
+
+        // After the two above, and before the output range below, and both halves of that matter.
+        // After, because the filter has to be applied to the stimulus that is really going to be
+        // played -- the snapped tone frequencies, the quantised square period, the warmed noise
+        // table -- and filtering an unsnapped tone would apply the gain at a frequency a bin away.
+        // Before, because a filtered stimulus is played from its own table and its MEASURED peak is
+        // what the range has to clear: band-limiting a square raises that peak, so a range derived
+        // from the unfiltered level clips the very stimulus the filter was added to clean up.
+        //
+        // Throws InvalidOperationException for a stimulus with no repeat, which every caller of
+        // ConfigureGeneratorAsync already turns into a refusal carrying its message. Silence would
+        // be the wrong answer: a stimulus that is not being filtered has to say so.
+        config = StimulusFilter.Apply(config, filter, generatorRateHz);
 
         // Silencing a generator there is no device to silence is a success, not a 409: deviceControl's
         // stopRun (Stop, and every measurement switch) disables both channels unconditionally, and

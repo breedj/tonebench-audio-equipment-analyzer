@@ -8,10 +8,9 @@
  * slider and a readable curve side by side, and those rails are already short of height (a section
  * was taken off the oscilloscope's on 2026-11-21 to buy some).</p>
  *
- * <p><b>Nothing here is applied.</b> The curve is computed from the same cookbook sections the
- * device will use, but no chain reaches the generator or the analysis path yet — which the footer
- * says in as many words, because a preview a reader believes is applied is worse than no preview.
- * What this phase is for is settling the gesture.</p>
+ * <p><b>Half of it is applied and half is not, and the footer says which.</b> A generator chain is
+ * filtered into the stimulus before it reaches the DAC and stored with the measurement; an analysis
+ * chain changes nothing yet.</p>
  */
 import { computed, ref, watch } from 'vue'
 import FilterBlockCard from './FilterBlockCard.vue'
@@ -240,9 +239,24 @@ const ceilingNote = computed(
       <span class="min-w-0 flex-1 truncate text-[12px] text-neutral-500" :title="summary">{{
         summary
       }}</span>
-      <!-- Said plainly rather than left to be discovered: the curve is arithmetic, not a
-           measurement, and nothing in this dialog reaches the analyzer yet. -->
-      <span class="text-[11px] text-amber-700 dark:text-amber-400">Preview only — not in the signal path yet</span>
+      <!-- Per position rather than one line for the dialog, because the two halves differ: a
+           generator chain is filtered into the stimulus and stored with the measurement, and an
+           analysis chain is still only drawn. It says what the note beside the tabs does not --
+           that note already says where the chain is applied, so repeating it here would spend the
+           footer on a second copy of one sentence. -->
+      <span
+        class="text-[11px]"
+        :class="
+          positionSpec.applied
+            ? 'text-neutral-500'
+            : 'text-amber-700 dark:text-amber-400'
+        "
+        >{{
+          positionSpec.applied
+            ? 'Saved with this measurement. No measurement run is ever filtered.'
+            : 'Preview only — the analysis path is not filtered yet'
+        }}</span
+      >
       <button type="button" class="btn-secondary" @click="reset(position)">Reset</button>
       <button type="button" class="btn-primary" @click="emit('close')">Done</button>
     </template>

@@ -9,6 +9,7 @@ import type {
   StoredGeneratorConfig,
 } from '../api/client'
 import { useLoadOhms } from '../composables/useLoadOhms'
+import { useFilterChains } from '../filters/useFilterChains'
 import { useGeneratorStimulus, type GeneratorStimulusStore } from '../composables/useGeneratorStimulus'
 import { canSnapToBin as canSnapToBinKind, snapToBinOnLoad } from '../measurements/snapToBin'
 import { useStagedSampleRate } from '../composables/useStagedSampleRate'
@@ -61,12 +62,30 @@ const props = withDefaults(
      * stays editable from every screen that uses it.</p>
      */
     showLoad?: boolean
+    /**
+     * Whether this screen's generator carries the filter chain editor's own chains.
+     *
+     * <p>A prop rather than the store read here, and off by default, because <b>only the FFT
+     * screen stores one</b> (<code>FftSpectrumParameters.GeneratorFilter</code>). A filtered
+     * stimulus the measurement does not record is a measurement whose own settings cannot
+     * reproduce it, which is worse than one that is simply not filtered — so the oscilloscope's
+     * instance of this panel passes nothing and is exactly what it was.</p>
+     *
+     * <p>Here rather than at App.vue's three call sites for <code>buildRequest</code>, which is
+     * the seam this panel's own remarks already name: Run, a live edit and the measurement-type
+     * save all pass through it, and a chain added at two of the three would be a stimulus that
+     * changed when it was saved.</p>
+     */
+    filtered?: boolean
   }>(),
-  { stimulus: () => useGeneratorStimulus(), showLoad: true },
+  { stimulus: () => useGeneratorStimulus(), showLoad: true, filtered: false },
 )
 
 // Shared with both channels' Metrics panels — one amplifier load, edited here instead of twice.
 const { loadOhms } = useLoadOhms()
+
+// The filter editor's own chains, read only where this screen is the one that stores them.
+const { generatorRequest: generatorFilterRequest } = useFilterChains()
 
 // Forwarded to App.vue, which pushes the edit live if a generator is already playing (see
 // applyGeneratorLive) — otherwise a no-op, since the value is already staged in this component's
@@ -170,9 +189,10 @@ function buildRequest(): { left: GeneratorChannelRequest; right: GeneratorChanne
   // for exactly this reason -- unmounted, `shared` would be null, this would return null, and
   // App.vue would skip the generator call altogether rather than sending the silence.
   const voiced = generatorUsable.value
+  const filter = props.filtered ? generatorFilterRequest() : null
   return {
-    left: { ...shared, enabled: voiced && leftEnabled.value },
-    right: { ...shared, enabled: voiced && rightEnabled.value },
+    left: { ...shared, enabled: voiced && leftEnabled.value, filter: filter?.left },
+    right: { ...shared, enabled: voiced && rightEnabled.value, filter: filter?.right },
     snapToBin: snapToBin.value,
   }
 }

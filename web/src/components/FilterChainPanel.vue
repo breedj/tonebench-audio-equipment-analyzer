@@ -38,13 +38,21 @@ const rows = computed(() =>
       position: spec.position,
       label: spec.label,
       note: spec.note,
+      applied: spec.applied,
       live,
       summary: chainSummary(blocks, off),
     }
   }),
 )
 
-const liveCount = computed(() => rows.value.reduce((total, row) => total + row.live, 0))
+// Split, because the two halves mean different things: an applied block changes every reading on
+// the screen, and a preview block changes nothing at all.
+const appliedCount = computed(() =>
+  rows.value.filter((row) => row.applied).reduce((total, row) => total + row.live, 0),
+)
+const previewCount = computed(() =>
+  rows.value.filter((row) => !row.applied).reduce((total, row) => total + row.live, 0),
+)
 </script>
 
 <template>
@@ -52,7 +60,7 @@ const liveCount = computed(() => rows.value.reduce((total, row) => total + row.l
     title="Filter chain"
     size="xs"
     panel-id="filter-chain"
-    hint="Biquad filters on the stimulus and on the analysis path, built as a chain of blocks with a live response curve. Nothing is applied yet — this is a preview while the editor is settled."
+    hint="Biquad filters built as a chain of blocks, with a live response curve. The two generator chains are applied to the stimulus before it reaches the DAC and are saved with the measurement; the two analysis chains are drawn but not applied yet. No measurement run is ever filtered — a runner's generator carries no chain at all."
   >
     <ul class="flex flex-col gap-1">
       <li
@@ -70,12 +78,21 @@ const liveCount = computed(() => rows.value.reduce((total, row) => total + row.l
       </li>
     </ul>
 
-    <!-- State stays on screen; the explanation is on the header icon. This line is the former. -->
-    <p class="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+    <!-- State stays on screen; the explanation is on the header icon. This line is the former, and
+         it counts the APPLIED blocks rather than every composed one: a reader needs to know that a
+         filter is in the stimulus, which is the setting nobody remembers switching on. -->
+    <p
+      v-if="appliedCount > 0"
+      class="mt-2 text-[11px] text-amber-700 dark:text-amber-400"
+    >
+      {{ appliedCount }} block{{ appliedCount === 1 ? '' : 's' }} in the stimulus. Levels and
+      distortion are measured through {{ appliedCount === 1 ? 'it' : 'them' }}.
+    </p>
+    <p v-else class="mt-2 text-[11px] text-neutral-500">
       {{
-        liveCount === 0
-          ? 'Nothing filtered. Preview only — no chain reaches the analyzer yet.'
-          : `${liveCount} block${liveCount === 1 ? '' : 's'} composed. Preview only — not in the signal path yet.`
+        previewCount === 0
+          ? 'Nothing filtered.'
+          : `${previewCount} block${previewCount === 1 ? '' : 's'} composed on the analysis side, which is not filtered yet.`
       }}
     </p>
 

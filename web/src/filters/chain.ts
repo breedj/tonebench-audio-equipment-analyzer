@@ -106,14 +106,49 @@ export interface FilterPositionSpec {
   label: string
   /** What this position does to the signal, for the line beside the tabs. */
   note: string
+  /**
+   * Whether a chain here reaches the analyzer, or is still only drawn.
+   *
+   * <p>A field rather than a sentence in a template, so the dialog, the rail's summary and the
+   * tests all read one answer. The generator side is applied: a chain there is filtered into the
+   * stimulus before it reaches the DAC, stored with the measurement, and left off every
+   * measurement a runner takes. The analysis side is not built yet — a chain there changes nothing
+   * and is not stored, which the editor has to say rather than leave to be discovered.</p>
+   */
+  applied: boolean
 }
 
 export const FILTER_POSITIONS: readonly FilterPositionSpec[] = [
-  { position: 'generatorLeft', label: 'Generator L', note: 'Applied to the stimulus before the DAC' },
-  { position: 'generatorRight', label: 'Generator R', note: 'Applied to the stimulus before the DAC' },
-  { position: 'analysisLeft', label: 'Analysis L', note: 'Applied to the capture before the FFT' },
-  { position: 'analysisRight', label: 'Analysis R', note: 'Applied to the capture before the FFT' },
+  {
+    position: 'generatorLeft',
+    label: 'Generator L',
+    note: 'Applied to the stimulus before the DAC',
+    applied: true,
+  },
+  {
+    position: 'generatorRight',
+    label: 'Generator R',
+    note: 'Applied to the stimulus before the DAC',
+    applied: true,
+  },
+  {
+    position: 'analysisLeft',
+    label: 'Analysis L',
+    note: 'Would be applied to the capture before the FFT — not built yet',
+    applied: false,
+  },
+  {
+    position: 'analysisRight',
+    label: 'Analysis R',
+    note: 'Would be applied to the capture before the FFT — not built yet',
+    applied: false,
+  },
 ] as const
+
+/** Whether a chain at this position reaches the analyzer. */
+export function positionIsApplied(position: FilterPosition): boolean {
+  return FILTER_POSITIONS.find((p) => p.position === position)?.applied === true
+}
 
 /** The lowest corner the editor offers. Below this a filter is doing nothing an analyzer can see. */
 export const MIN_FREQUENCY_HZ = 10

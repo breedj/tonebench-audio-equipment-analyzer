@@ -42,6 +42,7 @@ import { type ProjectDialogMode, type ProjectForm } from './projects/projectDial
 import GeneratorPanel from './components/GeneratorPanel.vue'
 import SpectrumConfigPanel from './components/SpectrumConfigPanel.vue'
 import BandwidthWeightingPanel from './components/BandwidthWeightingPanel.vue'
+import FilterChainPanel from './components/FilterChainPanel.vue'
 import SpectrumChart from './components/SpectrumChart.vue'
 import SpectrogramChart from './components/SpectrogramChart.vue'
 import OscilloscopeChart from './components/OscilloscopeChart.vue'
@@ -7640,6 +7641,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 @sample-rate-change="onSampleRateChange"
               />
               <BandwidthWeightingPanel @error="reportError" />
+              <FilterChainPanel />
             </template>
 
             <template #status>

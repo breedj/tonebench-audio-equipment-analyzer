@@ -40,6 +40,7 @@ describe('panelIconFor', () => {
   it('gives every panel title in the app a deliberate icon', () => {
     const titles = [
       'Display',
+      'Filter chain',
       'Measurements',
       // The oscilloscope's readout under the chart, against the rail's own panel above.
       'Selected measurements',

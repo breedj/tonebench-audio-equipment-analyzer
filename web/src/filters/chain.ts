@@ -1,0 +1,319 @@
+/**
+ * The filter chain as the editor holds it: the block model, what each kind offers, how a slider's
+ * travel maps to the value it sets, and how that value is written and read back.
+ *
+ * <p>A module rather than anything inside the components, for this project's usual reason —
+ * nothing in a <code>.vue</code> is testable here, the suite running on
+ * <code>environment: 'node'</code> — and because every rule in it is the kind that is quietly
+ * wrong rather than visibly broken: a linear frequency slider still drags, it just cannot be
+ * aimed.</p>
+ */
+import {
+  maxFrequencyHz,
+  responseAt,
+  sectionsFor,
+  type BiquadSection,
+  type FilterBlock,
+  type FilterKind,
+} from './biquad'
+
+export type { FilterKind, FilterBlock, BiquadSection }
+export { maxFrequencyHz }
+
+/** A block in a chain: what it is, plus the two things only the editor cares about. */
+export interface FilterBlockState extends FilterBlock {
+  /** Stable while the chain is edited, so a card keeps its place as blocks come and go. */
+  id: number
+  /** Bypassed blocks stay in the chain, drawn dimmed, and contribute no sections. */
+  bypassed: boolean
+}
+
+/**
+ * Which properties a kind reads, which is also which sliders its card shows.
+ *
+ * <p><b>A low-pass and a high-pass carry Order and no Q</b>, and that is a decision rather than an
+ * omission: an order-n Butterworth has its section Qs determined by the alignment, so a Q control
+ * beside the order would either be ignored or would mean the filter is no longer a Butterworth.
+ * The cost is that a resonant second-order corner cannot be asked for, which is a real want and is
+ * the first thing to revisit if the UI review calls for it.</p>
+ */
+export interface FilterKindSpec {
+  kind: FilterKind
+  label: string
+  hasQ: boolean
+  hasGain: boolean
+  hasOrder: boolean
+  /** What this kind is for, in a sentence — the tile's tooltip. */
+  title: string
+}
+
+export const FILTER_KINDS: readonly FilterKindSpec[] = [
+  {
+    kind: 'lowpass',
+    label: 'Low-pass',
+    hasQ: false,
+    hasGain: false,
+    hasOrder: true,
+    title: 'Passes everything below the corner. Order sets the slope: 6 dB an octave per order.',
+  },
+  {
+    kind: 'highpass',
+    label: 'High-pass',
+    hasQ: false,
+    hasGain: false,
+    hasOrder: true,
+    title: 'Passes everything above the corner. Order sets the slope: 6 dB an octave per order.',
+  },
+  {
+    kind: 'peaking',
+    label: 'Peaking',
+    hasQ: true,
+    hasGain: true,
+    hasOrder: false,
+    title: 'Lifts or cuts a band around its frequency. Q sets how wide, gain how far — a tone control.',
+  },
+  {
+    kind: 'notch',
+    label: 'Notch',
+    hasQ: true,
+    hasGain: false,
+    hasOrder: false,
+    title: 'Removes one frequency and leaves the rest. A high Q is a narrow notch — mains hum.',
+  },
+] as const
+
+export function kindSpec(kind: FilterKind): FilterKindSpec {
+  const spec = FILTER_KINDS.find((k) => k.kind === kind)
+  if (!spec) throw new Error(`No such filter kind: ${kind}`)
+  return spec
+}
+
+/**
+ * The orders offered, as segmented buttons rather than a slider.
+ *
+ * <p>Six integers, and what order changes is the <em>slope</em> — which is read as a shape rather
+ * than felt for, so a reader picks it rather than dialling it. A slider with six stops is harder
+ * to aim than six buttons and says less. 5 and 7 are left out because nobody asks for them and
+ * eight buttons do not fit the rail's width.</p>
+ */
+export const FILTER_ORDERS: readonly number[] = [1, 2, 3, 4, 6, 8] as const
+
+/** Where a chain can sit. Nothing is applied yet — these name the positions the design shows. */
+export type FilterPosition = 'generatorLeft' | 'generatorRight' | 'analysisLeft' | 'analysisRight'
+
+export interface FilterPositionSpec {
+  position: FilterPosition
+  label: string
+  /** What this position does to the signal, for the line beside the tabs. */
+  note: string
+}
+
+export const FILTER_POSITIONS: readonly FilterPositionSpec[] = [
+  { position: 'generatorLeft', label: 'Generator L', note: 'Applied to the stimulus before the DAC' },
+  { position: 'generatorRight', label: 'Generator R', note: 'Applied to the stimulus before the DAC' },
+  { position: 'analysisLeft', label: 'Analysis L', note: 'Applied to the capture before the FFT' },
+  { position: 'analysisRight', label: 'Analysis R', note: 'Applied to the capture before the FFT' },
+] as const
+
+/** The lowest corner the editor offers. Below this a filter is doing nothing an analyzer can see. */
+export const MIN_FREQUENCY_HZ = 10
+
+export const Q_RANGE = { min: 0.1, max: 20 } as const
+export const GAIN_RANGE_DB = { min: -24, max: 24, step: 0.5 } as const
+
+/**
+ * How many stops a continuous slider has.
+ *
+ * <p>The travel is an integer 0…1000 rather than the value itself, because both frequency and Q
+ * are mapped <b>logarithmically</b> and an <code>&lt;input type="range"&gt;</code> steps linearly.
+ * A thousand stops is finer than the three significant figures the value is snapped to, so the
+ * slider is never the thing that limits what can be set.</p>
+ */
+export const SLIDER_STEPS = 1000
+
+/**
+ * Frequency is logarithmic, and that is the whole reason this module exists.
+ *
+ * <p>Linear from 10 Hz to 86 kHz puts 20–200 Hz — a loudspeaker's whole bass end, and where a
+ * rumble filter and a mains notch both live — inside the first per cent of the travel, where it
+ * cannot be aimed at all. Logarithmic gives every octave the same width, which is also how the
+ * curve beside it is drawn, so a given distance along the slider is the same distance along the
+ * chart.</p>
+ */
+export function frequencyFromSlider(travel: number, sampleRateHz: number): number {
+  const max = maxFrequencyHz(sampleRateHz)
+  const t = Math.min(Math.max(travel, 0), SLIDER_STEPS) / SLIDER_STEPS
+  return MIN_FREQUENCY_HZ * Math.pow(max / MIN_FREQUENCY_HZ, t)
+}
+
+export function sliderFromFrequency(freqHz: number, sampleRateHz: number): number {
+  const max = maxFrequencyHz(sampleRateHz)
+  const clamped = Math.min(Math.max(freqHz, MIN_FREQUENCY_HZ), max)
+  const t = Math.log(clamped / MIN_FREQUENCY_HZ) / Math.log(max / MIN_FREQUENCY_HZ)
+  return Math.round(t * SLIDER_STEPS)
+}
+
+/**
+ * Q is logarithmic too, for the same reason in miniature: 0.5 to 2 is where almost every useful
+ * setting lives, and on a linear 0.1–20 slider that is the first tenth of the travel.
+ */
+export function qFromSlider(travel: number): number {
+  const t = Math.min(Math.max(travel, 0), SLIDER_STEPS) / SLIDER_STEPS
+  return Q_RANGE.min * Math.pow(Q_RANGE.max / Q_RANGE.min, t)
+}
+
+export function sliderFromQ(q: number): number {
+  const clamped = Math.min(Math.max(q, Q_RANGE.min), Q_RANGE.max)
+  const t = Math.log(clamped / Q_RANGE.min) / Math.log(Q_RANGE.max / Q_RANGE.min)
+  return Math.round(t * SLIDER_STEPS)
+}
+
+/**
+ * Three significant figures, which is what makes a dragged value typable back.
+ *
+ * <p>A log slider lands on 1437.2183 Hz, and a box holding that is a figure nobody can retype and
+ * nobody can reach again — the rule Autoset already follows ("a drag that landed on 0.5873 would
+ * put a figure in the box that nobody could type back") and `roundVoltsForWindow` before it. Three
+ * figures is finer than the chart can show and coarse enough to say out loud.</p>
+ */
+export function snapSignificant(value: number, figures = 3): number {
+  if (!Number.isFinite(value) || value === 0) return value
+  const magnitude = Math.floor(Math.log10(Math.abs(value)))
+  const scale = Math.pow(10, magnitude - (figures - 1))
+  return Math.round(value / scale) * scale
+}
+
+/** `2.00 kHz`, `120 Hz`, `20.0 Hz` — the unit on the figure, never on the label. */
+export function formatFrequency(freqHz: number): string {
+  if (!Number.isFinite(freqHz)) return '—'
+  if (freqHz >= 10000) return `${(freqHz / 1000).toFixed(1)} kHz`
+  if (freqHz >= 1000) return `${(freqHz / 1000).toFixed(2)} kHz`
+  if (freqHz >= 100) return `${freqHz.toFixed(0)} Hz`
+  return `${freqHz.toFixed(1)} Hz`
+}
+
+export function formatQ(q: number): string {
+  if (!Number.isFinite(q)) return '—'
+  return q < 1 ? q.toFixed(3) : q.toFixed(2)
+}
+
+export function formatGain(gainDb: number): string {
+  if (!Number.isFinite(gainDb)) return '—'
+  return `${gainDb > 0 ? '+' : ''}${gainDb.toFixed(1)} dB`
+}
+
+/**
+ * Reads back what `formatFrequency` writes, and what a user types instead.
+ *
+ * <p>Accepts the unit the box shows (`1.44 kHz`), the bare number in hertz (`1440`), and the
+ * shorthand (`1.44k`). Answers null for anything it cannot read, so the caller leaves the value
+ * where it was rather than inventing one — the `clampNumberField` rule: a box being retyped passes
+ * through states that are not numbers, and none of them may move the setting.</p>
+ */
+export function parseFrequency(text: string): number | null {
+  const trimmed = text.trim()
+  if (trimmed === '') return null
+  const kilo = /k/i.test(trimmed)
+  const value = Number.parseFloat(trimmed.replace(/[^0-9.+-]/g, ''))
+  if (!Number.isFinite(value)) return null
+  return kilo ? value * 1000 : value
+}
+
+export function parseNumber(text: string): number | null {
+  const value = Number.parseFloat(text.trim())
+  return Number.isFinite(value) ? value : null
+}
+
+/** Clamps a typed frequency into what this rate can realise, so the slider and the box agree. */
+export function clampFrequency(freqHz: number, sampleRateHz: number): number {
+  return Math.min(Math.max(freqHz, MIN_FREQUENCY_HZ), maxFrequencyHz(sampleRateHz))
+}
+
+export function clampQ(q: number): number {
+  return Math.min(Math.max(q, Q_RANGE.min), Q_RANGE.max)
+}
+
+export function clampGain(gainDb: number): number {
+  return Math.min(Math.max(gainDb, GAIN_RANGE_DB.min), GAIN_RANGE_DB.max)
+}
+
+/**
+ * A new block of this kind, at settings that show what the kind does rather than at zero.
+ *
+ * <p>1 kHz is the middle of the band on a log axis and the frequency every analyzer here defaults
+ * to; a peaking block arrives at +6 dB because one at 0 dB draws a flat line and reads as a block
+ * that did not work.</p>
+ */
+export function defaultBlock(kind: FilterKind, id: number, sampleRateHz: number): FilterBlockState {
+  return {
+    id,
+    kind,
+    frequencyHz: clampFrequency(1000, sampleRateHz),
+    q: kind === 'notch' ? 4 : 0.707,
+    gainDb: kind === 'peaking' ? 6 : 0,
+    order: 2,
+    bypassed: false,
+  }
+}
+
+/** Every section the chain contributes, in order, with the bypassed blocks left out. */
+export function chainSections(
+  blocks: readonly FilterBlockState[],
+  sampleRateHz: number,
+  allBypassed = false,
+): BiquadSection[] {
+  if (allBypassed) return []
+  const sections: BiquadSection[] = []
+  for (const block of blocks) {
+    if (block.bypassed) continue
+    sections.push(...sectionsFor(block, sampleRateHz))
+  }
+  return sections
+}
+
+/** What the chain adds up to, for the rail's summary and the dialog's footer. */
+export function chainSummary(blocks: readonly FilterBlockState[], allBypassed = false): string {
+  if (allBypassed) return 'Bypassed'
+  const live = blocks.filter((b) => !b.bypassed)
+  if (blocks.length === 0) return 'No filter'
+  if (live.length === 0) return 'All blocks bypassed'
+  return live.map((b) => `${kindSpec(b.kind).label} ${formatFrequency(b.frequencyHz)}`).join(' → ')
+}
+
+/**
+ * The little response curve on a kind's tile, as an SVG path.
+ *
+ * <p><b>Computed from the real arithmetic, not drawn by hand</b>, which is the rule
+ * <code>scope/mathFigures.ts</code> already follows: a figure derived from the thing it depicts
+ * cannot come to disagree with it, where a hand-drawn one silently can. The nominal settings are
+ * chosen so each shape fills the box — a corner a third of the way along, a peak that reaches the
+ * top — rather than to be representative of anything.</p>
+ *
+ * @param width  the box, in the same units the caller's viewBox uses
+ * @param height the box
+ */
+export function kindFigurePath(kind: FilterKind, width = 40, height = 16): string {
+  const RATE = 48000
+  const NOMINAL: Record<FilterKind, FilterBlock> = {
+    lowpass: { kind: 'lowpass', frequencyHz: 1500, q: 0.707, gainDb: 0, order: 2 },
+    highpass: { kind: 'highpass', frequencyHz: 1500, q: 0.707, gainDb: 0, order: 2 },
+    peaking: { kind: 'peaking', frequencyHz: 1000, q: 1.2, gainDb: 11, order: 2 },
+    notch: { kind: 'notch', frequencyHz: 1000, q: 1.6, gainDb: 0, order: 2 },
+  }
+  const sections = sectionsFor(NOMINAL[kind], RATE)
+  const LO = 20
+  const HI = 20000
+  const decades = Math.log10(HI / LO)
+  const SPAN_DB = 13
+  const points: string[] = []
+  const STEPS = 28
+  for (let i = 0; i <= STEPS; i++) {
+    const freq = LO * Math.pow(HI / LO, i / STEPS)
+    const { magnitudeDb } = responseAt(sections, freq, RATE)
+    const x = (Math.log10(freq / LO) / decades) * (width - 2) + 1
+    // 0 dB sits a little above the middle, so a cut has somewhere to go and a boost fits.
+    const y = Math.min(Math.max(height / 2 - 1 - (magnitudeDb / SPAN_DB) * (height / 2 - 1), 1), height - 1)
+    points.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`)
+  }
+  return points.join(' ')
+}

@@ -150,6 +150,9 @@ const BY_TITLE: Record<string, PanelIconSpec> = {
   vertical: { icon: 'rangeY', tone: 'violet' },
   generator: { icon: 'sine', tone: 'orange' },
   advanced: { icon: 'sliders', tone: 'amber' },
+  // The filter editor's way in. Violet is the dialog's own accent and the ink its chain curve is
+  // drawn in, so the panel, the button and the curve are one colour.
+  'filter chain': { icon: 'sliders', tone: 'violet' },
   'weighting': { icon: 'sliders', tone: 'cyan' },
 
   display: { icon: 'eye', tone: 'pink' },

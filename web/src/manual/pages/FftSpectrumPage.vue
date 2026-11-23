@@ -622,6 +622,33 @@ const { showPage } = useManual()
       </tbody>
     </table>
 
+    <h2>Filter patch panel</h2>
+
+    <p>
+      Four lines, one per position, each saying what that patch comes to, and a button that opens
+      the canvas. <strong>The summary is the point of the panel.</strong> A filter nobody remembers
+      switching on is this feature’s one real hazard, so the rail says in amber how many blocks
+      are in the path and which side they are on — and <em>Nothing filtered</em> when they are
+      not. Every position gets a line whether or not it holds anything, so you can see that three of
+      the four are empty rather than having to infer it from their absence.
+    </p>
+
+    <p>
+      When both sides are live the <strong>analysis</strong> line is the one shown, because it is
+      the one you could otherwise be wrong about: every level, THD, SNR and noise figure on this
+      screen is then a figure of the filtered trace rather than of what the analyzer captured. A
+      block is counted only if something reaches the output, so a patch with its last wire pulled
+      reads as nothing filtered.
+    </p>
+
+    <p>
+      <button type="button" class="manual-link" @click="showPage('filter-chain')">
+        Filter patches
+      </button>
+      is the whole of it — the canvas, the blocks, what a junction does, and what an analysis
+      filter does to a distortion figure.
+    </p>
+
     <h2>What the views show</h2>
 
     <h3>Metric tiles</h3>

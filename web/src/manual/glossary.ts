@@ -80,6 +80,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['fft-spectrum'],
   },
   {
+    term: 'Biquad',
+    aliases: ['IIR', 'second-order section', 'cascade'],
+    definition:
+      'The two-pole, two-zero section every kind on the filter canvas but Response and Impulse is built from, and the unit a filter’s order is counted in: an 8th-order low-pass is four of them in series. It is recursive, so it carries state and costs the same handful of multiplies per sample whatever its corner — which is why a patch of them is free to run where a long kernel is not.',
+    see: ['filter-chain'],
+  },
+  {
     term: 'BNC',
     definition:
       'The bayonet coaxial connectors on the analyzer’s front panel — four in and four out, a + and a − for each channel. Both halves of a pair are live inputs, so a − input left unterminated picks up hum; short it to ground with a plug when you are only using the +.',
@@ -96,6 +103,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     definition:
       'A decay surface that normalises every frequency to its own starting level and counts time in periods of that frequency. That deliberately throws away the frequency response, so what is left is how long each frequency rings relative to its own cycle: ten cycles of ringing is the same defect at 40 Hz and at 4 kHz.',
     see: ['impulse-response'],
+  },
+  {
+    term: 'Butterworth',
+    aliases: ['maximally flat'],
+    definition:
+      'The low-pass and high-pass alignment the filter canvas uses, and the one most crossovers and anti-aliasing filters are: as flat as a filter of its order can be in the passband, 6 dB an octave per order beyond the corner, and −3 dB at the corner at every order. Its sections’ Qs are fixed by the alignment, which is why those blocks offer an order and no Q — n/2 identical 0.707 sections is a different filter, not an nth-order Butterworth.',
+    see: ['filter-chain', 'sim-butterworth'],
   },
   {
     term: 'Calibration standards',
@@ -123,6 +137,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     definition:
       'How much of what came back is genuinely a response to what was sent, from 0 to 1, computed across several averages. It falls where noise, distortion, a drifting DUT or a DUT that is oscillating on its own contribute to the output, so it is the honest companion of the gain curve: 0.999 over the band and a dip in one place says the dip is real; a collapse says the curve there means nothing. With a single average it cannot say anything, being 1 by construction.',
     see: ['frequency-response'],
+  },
+  {
+    term: 'Convolution',
+    aliases: ['convolved', 'overlap-save'],
+    definition:
+      'Filtering by multiplying a signal against a stored impulse response sample by sample and summing — what the Response and Impulse blocks do, and what deconvolving a chirp undoes. It can realise any response at all, including ones no arrangement of biquads can; the price is that the cost grows with the length of what it is filtering against.',
+    see: ['filter-chain', 'impulse-response'],
   },
   {
     term: 'Crest factor',
@@ -387,6 +408,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['imd-vs-amplitude'],
   },
   {
+    term: 'Kernel',
+    aliases: ['taps', 'tap', 'filter length', 'FIR'],
+    definition:
+      'The stored impulse response a convolution block filters with; its length in samples is its tap count. Longer follows a wanted curve more closely and reaches lower in frequency, and costs proportionally more — the card prints the count and what it delays by.',
+    see: ['filter-chain'],
+  },
+  {
     term: 'Leakage',
     aliases: ['spectral leakage', 'skirt'],
     definition:
@@ -394,10 +422,23 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['fft-spectrum'],
   },
   {
+    term: 'Linear phase',
+    aliases: ['constant group delay'],
+    definition:
+      'A filter whose phase falls as a straight line against frequency, which is to say it delays every frequency by the same time, so it changes a waveform’s shape only by what its magnitude does. Only a symmetric kernel can manage it, and the Response block is the one kind on the filter canvas that is linear phase. The delay is half the kernel’s length, which is real latency rather than a free lunch.',
+    see: ['filter-chain'],
+  },
+  {
     term: 'Loopback',
     definition:
       'The analyzer’s output wired straight back to its input, with no DUT. It measures the instrument itself, and it is the first thing to do when a result looks wrong: whatever a loopback shows is the floor everything else is measured on top of.',
     see: ['wiring-loopback'],
+  },
+  {
+    term: 'Minimum phase',
+    definition:
+      'A filter whose phase is the least any causal filter of that magnitude could have, which is what a biquad and any cascade of them is. Its phase is therefore not a free choice: the magnitude decides it, so two minimum-phase filters that measure the same magnitude measure the same phase. A loudspeaker or an amplifier is close to minimum phase over most of its band, which is what makes a pole-zero fit of one mean anything.',
+    see: ['filter-chain', 'frequency-response'],
   },
   {
     term: 'Multitone',

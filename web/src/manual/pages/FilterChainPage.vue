@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import SettingsTable from '../components/SettingsTable.vue'
+import { useManual } from '../useManual'
+
+const { showPage } = useManual()
 
 /**
  * The filter patch editor. The page exists mostly for two paragraphs — what an analysis filter does
@@ -60,6 +63,66 @@ import SettingsTable from '../components/SettingsTable.vue'
       ]"
     />
 
+    <h2>Setting one up</h2>
+
+    <p>
+      Start on the <strong>position</strong>, because it decides what the patch is for: a
+      <em>Generator</em> patch changes what the DUT is driven with, and an <em>Analysis</em> patch
+      changes what every number on the screen is. The four tabs at the top of the dialog are those
+      positions, and each keeps its own patch — switching tabs does not carry blocks across.
+    </p>
+
+    <p>
+      Then pick a kind from the palette, which the table above says arrives already wired — so a
+      one-block patch takes one press and no dragging. Drag its frequency slider and the violet
+      curve follows while you drag; the teal curve is that one block on its own, which is how you
+      tell what it is contributing from what the patch as a whole is doing. The figure beside each
+      slider is editable, so a corner you already know can be typed rather than hunted for.
+    </p>
+
+    <p>
+      <strong>Nothing is applied until the analyzer next configures itself</strong>, which is the
+      next Run, or the next change to the generator while it is running. The rail’s summary is
+      what says whether a patch is in the path right now.
+    </p>
+
+    <p>
+      <strong>Bypass all</strong> takes the whole patch out in one press and leaves it composed, so
+      a reading can be taken with and without the filter without pulling wires. A single block’s
+      own bypass button does the same for that block — the curve redraws with it out, so you can
+      see what it was worth. <strong>Reset</strong> empties the position’s patch.
+    </p>
+
+    <p>
+      <strong>The patch is only a patch at a stated sample rate</strong>, which is why the response
+      card names the rate it is drawn at: a corner above 45 % of it cannot be realised, and the
+      whole curve moves when the rate does. Build a patch at 192 kHz, drop the capture rate to
+      48 kHz, and a block near the top of the band can stop being realisable — which is refused
+      by name, with the ceiling given.
+    </p>
+
+    <h2>Checking that the patch is the curve</h2>
+
+    <p>
+      Worth doing once, because it is the only check that proves the drawn response is the filter
+      the analyzer actually applies rather than a picture beside it. Put a patch on
+      <strong>Generator L</strong> — a low-pass at 2 kHz is a good first one — join the
+      generator output to the left input with a cable, and run a
+      <button type="button" class="manual-link" @click="showPage('frequency-response')">
+        frequency response
+      </button>. The measured curve is the patch’s own response, because the loopback itself is
+      flat: —3 dB at the corner, 6 dB an octave per order beyond it. That it comes out of the
+      measurement at all is the point — the stimulus really was filtered on its way to the DAC.
+    </p>
+
+    <p>
+      For an <strong>analysis</strong> patch the equivalent is a single tone: a notch at 1 kHz
+      against a 1 kHz tone drops the level on the spectrum by the notch’s own depth, while the
+      generator and the cable are untouched. Note the two cannot be checked against each other at
+      once — a generator patch and an analysis patch in series is the product of the two, and
+      neither curve on the dialog shows that.
+    </p>
+
     <h2>A junction sums</h2>
     <p>
       Several wires out of one output is a <strong>split</strong>; several wires into one input is a
@@ -101,6 +164,26 @@ import SettingsTable from '../components/SettingsTable.vue'
       The filters are a <strong>live-screen</strong> tool: for listening to what a block does, for
       taking hum out of a trace you are reading, and for building a stimulus the DUT could not
       otherwise be given.
+    </p>
+
+    <h2>The oscilloscope’s trigger has its own</h2>
+
+    <p>
+      A patch is the FFT screen’s, so it cannot help an oscilloscope trigger that is firing on
+      the wrong thing — and that is the commonest reason anyone goes looking for a filter here.
+      The oscilloscope answers it on its own screen, with two switches on the trigger path:
+      <button type="button" class="manual-link" @click="showPage('oscilloscope')">
+        LF reject and HF reject
+      </button>.
+    </p>
+
+    <p>
+      They are deliberately not a patch and deliberately not on this canvas. What a trigger reject
+      is for is making one feature of the signal the loudest thing the <em>scanner</em> sees, which
+      a single pole does as well as a steep skirt and with the least delay of any filter of that
+      slope — so there is nothing for a chain of blocks to add. And like a patch on this canvas
+      they filter nothing that is kept: the record the oscilloscope draws, measures and stores is
+      the one the analyzer delivered.
     </p>
 
     <h2>What an analysis filter does to the numbers</h2>

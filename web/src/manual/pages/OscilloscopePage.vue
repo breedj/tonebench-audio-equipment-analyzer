@@ -607,6 +607,18 @@ const { showPage } = useManual()
       does nothing under it; the setting is kept and comes back with the source.
     </p>
 
+    <p>
+      <strong>These two switches are the whole of this screen’s filtering</strong>, and that is
+      on purpose rather than for want of the machinery. The
+      <button type="button" class="manual-link" @click="showPage('filter-chain')">
+        filter patches
+      </button>
+      are the FFT screen’s: they filter a stimulus or a capture before the FFT, where the
+      question is what a reading is <em>of</em>. Here the question is what the trigger fires on,
+      which a single pole answers with the least delay of any filter of that slope — so a chain
+      of blocks would buy a sharper corner and pay for it in exactly the quantity that matters.
+    </p>
+
     <h2>The advanced triggers</h2>
 
     <p>

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import fixture from './agreement.fixture.json'
-import { MAGNITUDE_FLOOR_DB, responseAt, sectionsFor, type FilterBlock, type FilterKind } from './biquad'
-import { patchResponder, TERMINAL, wiresForCascade, type FilterWire, type PatchNode } from './graph'
+import { MAGNITUDE_FLOOR_DB, type FilterBlock, type FilterKind } from './biquad'
+import { rememberKernel } from './convolution'
+import {
+  blockResponder,
+  patchResponder,
+  TERMINAL,
+  wiresForCascade,
+  type FilterWire,
+  type PatchNode,
+} from './graph'
 
 /**
  * The other half of the agreement test.
@@ -37,6 +45,24 @@ interface FixtureBlock {
   gainDb: number
   order: number
   bypassed: boolean
+  /** Read by the graphic equaliser and null for every other kind. */
+  equaliser: { gainsDb: number[]; startHz: number; bandsPerOctave: number } | null
+  /** Read by the FIR and null for every other kind. */
+  response: { points: { freqHz: number; gainDb: number }[]; taps: number } | null
+  /**
+   * Read by the loaded impulse response and null for every other kind.
+   *
+   * <p>The one fixture entry carrying coefficients rather than settings: its taps come from a file
+   * on the bench, so there is no design for this side to repeat — what is pinned is that both
+   * sides turn one set of taps into the same complex response.</p>
+   */
+  convolution: {
+    path: string
+    channel: 'Left' | 'Right' | 'Mix'
+    maxTaps: number
+    normalise: boolean
+    taps: number[]
+  } | null
 }
 
 interface FixtureCase {
@@ -60,6 +86,52 @@ function toBlock(block: FixtureBlock, id: number): PatchNode {
     gainDb: block.gainDb,
     order: block.order,
     bypassed: block.bypassed,
+    ...(block.equaliser ? { equaliser: block.equaliser } : {}),
+    ...(block.response ? { response: block.response } : {}),
+    ...(block.convolution
+      ? {
+          convolution: {
+            path: block.convolution.path,
+            channel: block.convolution.channel,
+            maxTaps: block.convolution.maxTaps,
+            normalise: block.convolution.normalise,
+          },
+        }
+      : {}),
+  }
+}
+
+/**
+ * Puts the fixture's taps where the editor reads them from.
+ *
+ * <p>`blockTransfer` answers a convolution block from the kernel cache, because its taps come from
+ * a file rather than from the block — so a fixture case has to seed that cache before it can be
+ * evaluated. <b>Which is the honest test rather than a workaround</b>: it exercises the path the
+ * app uses, and a client that read the taps from somewhere else would fail here.</p>
+ *
+ * <p>Seeded per rate, because the cache is keyed by rate: one set of taps at two rates is two
+ * entries and two different filters, which is exactly what a loaded kernel is.</p>
+ */
+function seedKernels(testCase: FixtureCase): void {
+  for (const block of testCase.blocks) {
+    if (!block.convolution) continue
+    const spec = {
+      path: block.convolution.path,
+      channel: block.convolution.channel,
+      maxTaps: block.convolution.maxTaps,
+      normalise: block.convolution.normalise,
+    }
+    rememberKernel(spec, testCase.sampleRateHz, {
+      path: spec.path,
+      taps: block.convolution.taps,
+      sampleRateHz: testCase.sampleRateHz,
+      sourceRateHz: testCase.sampleRateHz,
+      sourceFrames: block.convolution.taps.length,
+      truncated: false,
+      fadedTaps: 0,
+      normalisationDb: 0,
+      peakTapIndex: 0,
+    })
   }
 }
 
@@ -84,7 +156,37 @@ describe('the filter agreement fixture', () => {
     expect(cases.length).toBeGreaterThanOrEqual(20)
     expect(new Set(cases.map((c) => c.sampleRateHz))).toEqual(new Set([48000, 192000]))
     const kinds = new Set(cases.flatMap((c) => c.blocks.map((b) => b.kind)))
-    expect(kinds).toEqual(new Set(['lowpass', 'highpass', 'peaking', 'notch']))
+    expect(kinds).toEqual(
+      new Set(['lowpass', 'highpass', 'peaking', 'notch', 'graphiceq', 'response', 'convolution']),
+    )
+    // The FIR is a whole second design the browser has to reproduce, so it is covered at more than
+    // one kernel length and in a patch that sums as well as in a chain.
+    const firCases = cases.filter((c) => c.blocks.some((b) => b.response))
+    expect(new Set(firCases.map((c) => c.blocks.find((b) => b.response)!.response!.taps)).size)
+      .toBeGreaterThanOrEqual(3)
+    expect(firCases.some((c) => c.edges !== null)).toBe(true)
+    expect(firCases.some((c) => c.blocks.length > 1)).toBe(true)
+    // The loaded impulse response is the one kind whose taps the fixture carries rather than
+    // describes, so what has to be covered is that there ARE taps and that one appears beside
+    // another block -- where its transfer is a factor of a product rather than the whole answer.
+    // An ASYMMETRIC kernel is the load-bearing part: a symmetric one has linear phase, so the
+    // shortcut the designed FIR is evaluated with would give the right answer here too and the
+    // case would pass against a client that used it.
+    const irCases = cases.filter((c) => c.blocks.some((b) => b.convolution))
+    expect(irCases.length).toBeGreaterThanOrEqual(2)
+    for (const c of irCases) {
+      const taps = c.blocks.find((b) => b.convolution)!.convolution!.taps
+      expect(taps.length).toBeGreaterThan(8)
+      const symmetric = taps.every(
+        (v, i) => Math.abs(v - taps[taps.length - 1 - i]) < 1e-12,
+      )
+      expect(symmetric).toBe(false)
+    }
+    expect(irCases.some((c) => c.blocks.length > 1)).toBe(true)
+    // And the equaliser at both spacings, which is where its derived Q and band table live.
+    const eqCases = cases.filter((c) => c.blocks.some((b) => b.equaliser))
+    expect(new Set(eqCases.map((c) => c.blocks.find((b) => b.equaliser)!.equaliser!.bandsPerOctave)))
+      .toEqual(new Set([1, 3]))
     const orders = new Set(cases.flatMap((c) => c.blocks.map((b) => b.order)))
     // Both sides of the Butterworth ladder's own fault line: cosine and sine agree at even orders.
     expect([...orders].some((o) => o % 2 === 1)).toBe(true)
@@ -107,6 +209,7 @@ describe('the filter agreement fixture', () => {
   it.each(cases.map((c) => [`${c.name} at ${c.sampleRateHz} S/s`, c] as const))(
     'draws %s exactly as the analyzer applies it',
     (_name, testCase) => {
+      seedKernels(testCase)
       const blocks = testCase.blocks.map((block, i) => toBlock(block, i + 1))
       const wires = testCase.edges === null ? wiresForCascade(blocks) : testCase.edges.map(toWire)
       const respond = patchResponder(
@@ -130,9 +233,13 @@ describe('the filter agreement fixture', () => {
   )
 
   it('agrees block by block as well as patch by patch', () => {
-    // The cases above would pass with a `sectionsFor` that was wrong about one kind and right about
-    // the whole -- which cannot happen, but costs one loop to rule out, and a single block on its
-    // own is what the teal curve beside the patch is.
+    // The cases above would pass with a design that was wrong about one kind and right about the
+    // whole -- which cannot happen, but costs one loop to rule out, and a single block on its own
+    // is what the teal curve beside the patch is.
+    //
+    // Through `blockResponder` rather than through `sectionsFor`: a FIR has no sections at all, so
+    // a comparison against those would be comparing the patch's real answer with a flat line, and
+    // would pass only because a FIR's passband happens to be near 0 dB.
     for (const testCase of cases) {
       if (testCase.chainBypassed) continue
       for (const block of testCase.blocks) {
@@ -142,9 +249,24 @@ describe('the filter agreement fixture', () => {
           q: block.q,
           gainDb: block.gainDb,
           order: block.order,
+          ...(block.equaliser ? { equaliser: block.equaliser } : {}),
+          ...(block.response ? { response: block.response } : {}),
+          // The convolution settings too: without them this block reads as having no file, which
+          // is unity -- so the comparison below would be 0 dB against the patch's real answer.
+          ...(block.convolution
+            ? {
+                convolution: {
+                  path: block.convolution.path,
+                  channel: block.convolution.channel,
+                  maxTaps: block.convolution.maxTaps,
+                  normalise: block.convolution.normalise,
+                },
+              }
+            : {}),
         }
+        seedKernels(testCase)
         const alone = toBlock({ ...block, bypassed: false }, 1)
-        const sections = sectionsFor(single, testCase.sampleRateHz)
+        const onItsOwn = blockResponder(single, testCase.sampleRateHz)
         const asAPatchOfOne = patchResponder(
           [alone],
           wiresForCascade([alone]),
@@ -152,8 +274,7 @@ describe('the filter agreement fixture', () => {
         ).responseAt
 
         for (const freq of [21.5, 464, 4640]) {
-          const alone2 = responseAt(sections, freq, testCase.sampleRateHz)
-          expect(asAPatchOfOne(freq).magnitudeDb).toBeCloseTo(alone2.magnitudeDb, 9)
+          expect(asAPatchOfOne(freq).magnitudeDb).toBeCloseTo(onItsOwn(freq).magnitudeDb, 9)
         }
       }
     }

@@ -348,6 +348,7 @@ try
     app.MapAppEndpoints();
     app.MapDeviceEndpoints();
     app.MapGeneratorEndpoints();
+    app.MapFiltersEndpoints();
     app.MapAcquisitionEndpoints();
     app.MapDiagnosticsEndpoints();
     app.MapSweepEndpoints();

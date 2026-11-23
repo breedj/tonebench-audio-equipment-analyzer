@@ -773,3 +773,15 @@
 .filter-patch .vue-flow__panel {
   margin: 8px;
 }
+
+/* An upright range input, for the graphic equaliser's bands: the line its handles make IS the
+   response, which a column of horizontal sliders cannot show. `writing-mode: vertical-lr` with
+   `direction: rtl` is the standard spelling (Chromium 111+), which puts the larger value at the
+   top where a reader expects a boost to be. */
+.tb-range-v {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 14px;
+  height: 84px;
+  padding: 0;
+}

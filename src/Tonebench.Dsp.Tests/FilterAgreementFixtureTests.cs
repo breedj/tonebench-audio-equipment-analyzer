@@ -43,13 +43,44 @@ public class FilterAgreementFixtureTests
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
     };
 
+    private sealed record FixtureEqualiser(
+        IReadOnlyList<double> GainsDb,
+        double StartHz,
+        int BandsPerOctave);
+
+    private sealed record FixtureResponsePoint(double FreqHz, double GainDb);
+
+    private sealed record FixtureResponse(IReadOnlyList<FixtureResponsePoint> Points, int Taps);
+
+    /// <summary>
+    /// A loaded impulse response, with its <b>taps written out</b> — the one fixture entry that
+    /// carries coefficients rather than settings, and it has to.
+    ///
+    /// <para>Every other kind is a design the client repeats: given a corner and a rate it builds
+    /// the same sections, so the fixture need only say what was asked for. This kind's
+    /// coefficients come from a file on the bench, which no fixture and no browser can read — so
+    /// what there is to pin is the <i>evaluation</i>: that both sides turn one set of taps into the
+    /// same complex response. That is a real risk rather than a formality, because the two
+    /// convolved kinds are evaluated differently on purpose — a designed kernel is symmetric and
+    /// half of it answers for all of it, where a measured one has whatever phase was measured and
+    /// needs the plain sum over every tap.</para>
+    /// </summary>
+    private sealed record FixtureConvolution(
+        string Path, string Channel, int MaxTaps, bool Normalise, IReadOnlyList<double> Taps);
+
     private sealed record FixtureBlock(
         string Kind,
         double FrequencyHz,
         double Q,
         double GainDb,
         int Order,
-        bool Bypassed);
+        bool Bypassed,
+        /// <summary>Read by the graphic equaliser and null for every other kind.</summary>
+        FixtureEqualiser? Equaliser,
+        /// <summary>Read by the FIR and null for every other kind.</summary>
+        FixtureResponse? Response,
+        /// <summary>Read by the loaded impulse response and null for every other kind.</summary>
+        FixtureConvolution? Convolution);
 
     private sealed record FixturePoint(double FreqHz, double MagnitudeDb, double PhaseDeg);
 
@@ -217,6 +248,85 @@ public class FilterAgreementFixtureTests
 
             // A diamond: one block feeding two branches that rejoin. Four nodes, two paths, and the
             // shared block's response has to be applied once rather than once per path.
+            // ---- the two kinds that are not one biquad. A graphic equaliser IS sections, so what
+            // it tests is the band table and the derived Q; a FIR is a whole second design, which
+            // the browser has to reproduce to draw.
+            ("a graphic equaliser, octave bands", false,
+            [
+                new(FilterKind.GraphicEq, 0.0, Equaliser: new GraphicEqSettings(
+                    [6.0, 3.0, 0.0, -4.5, -2.0, 0.0, 2.5, 5.0, 1.0, -3.0], 31.25)),
+            ], null),
+
+            ("a graphic equaliser, third-octave bands", false,
+            [
+                new(FilterKind.GraphicEq, 0.0, Equaliser: new GraphicEqSettings(
+                    [.. Enumerable.Range(0, 31).Select(i => Math.Round(6.0 * Math.Sin(i * 0.7), 3))],
+                    1000.0 / Math.Pow(2.0, 17.0 / 3.0),
+                    3)),
+            ], null),
+
+            ("a linear-phase response filter", false,
+            [
+                new(FilterKind.Response, 0.0, Response: new ResponseFilterSettings(
+                    [
+                        new ResponsePoint(20.0, 0.0),
+                        new ResponsePoint(1000.0, 0.0),
+                        new ResponsePoint(4000.0, -12.0),
+                        new ResponsePoint(20000.0, -12.0),
+                    ],
+                    255)),
+            ], null),
+
+            ("a short response filter, tilted", false,
+            [
+                new(FilterKind.Response, 0.0, Response: new ResponseFilterSettings(
+                    [new ResponsePoint(30.0, 8.0), new ResponsePoint(15000.0, -8.0)],
+                    127)),
+            ], null),
+
+            // A FIR beside a biquad in one chain, which is the path where a list is no longer a
+            // cascade and the response becomes a product of each block's own transfer.
+            ("a FIR in a chain with a biquad", false,
+            [
+                new(FilterKind.HighPass, 120.0, Order: 2),
+                new(FilterKind.Response, 0.0, Response: new ResponseFilterSettings(
+                    [new ResponsePoint(50.0, 4.0), new ResponsePoint(9000.0, -6.0)], 101)),
+            ], null),
+
+            // And a FIR wired into a patch that SUMS, which is both new things at once.
+            ("a FIR summed with a dry path", false,
+            [
+                new(FilterKind.Response, 0.0, Response: new ResponseFilterSettings(
+                    [new ResponsePoint(40.0, 0.0), new ResponsePoint(1200.0, 0.0), new ResponsePoint(5000.0, -18.0),
+                     new ResponsePoint(20000.0, -18.0)],
+                    151)),
+            ], [new(terminal, 0), new(0, terminal), new(terminal, terminal)]),
+
+            // A LOADED impulse response, whose taps are written into the fixture rather than
+            // designed from it -- see FixtureConvolution. Deliberately NOT symmetric: a decaying
+            // oscillation with a reflection behind it, i.e. what a measured response looks like, so
+            // a client evaluating it with the symmetric shortcut gets a different phase and fails.
+            ("a loaded impulse response", false,
+            [
+                new(FilterKind.Convolution, 0.0, Convolution: new ConvolutionSettings(
+                    "cabinet.wav", ConvolutionChannel.Left, 2048, true)
+                {
+                    Taps = AsymmetricKernel(96),
+                }),
+            ], null),
+
+            // And one in a chain beside a biquad, which is where its transfer has to be a factor of
+            // a product rather than the whole answer.
+            ("a loaded impulse response with a biquad", false,
+            [
+                new(FilterKind.Convolution, 0.0, Convolution: new ConvolutionSettings(
+                    "cabinet.wav", ConvolutionChannel.Left, 2048, true)
+                {
+                    Taps = AsymmetricKernel(64),
+                }),
+                new(FilterKind.HighPass, 90.0, Order: 2),
+            ], null),
+
             ("a diamond", false,
             [
                 new(FilterKind.HighPass, 40.0, Order: 2),
@@ -268,7 +378,24 @@ public class FilterAgreementFixtureTests
                         b.Q,
                         b.GainDb,
                         b.Order,
-                        b.Bypassed))],
+                        b.Bypassed,
+                        b.Equaliser is null
+                            ? null
+                            : new FixtureEqualiser(
+                                b.Equaliser.GainsDb, b.Equaliser.StartHz, b.Equaliser.BandsPerOctave),
+                        b.Response is null
+                            ? null
+                            : new FixtureResponse(
+                                [.. b.Response.Points.Select(p => new FixtureResponsePoint(p.FreqHz, p.GainDb))],
+                                b.Response.Taps),
+                        b.Convolution is null
+                            ? null
+                            : new FixtureConvolution(
+                                b.Convolution.Path,
+                                b.Convolution.Channel.ToString(),
+                                b.Convolution.ResolvedMaxTaps,
+                                b.Convolution.Normalise,
+                                b.Convolution.Taps ?? [])))],
                     edges is null ? null : [.. edges.Select(e => new FixtureEdge(e.From, e.To))],
                     points));
             }
@@ -281,6 +408,40 @@ public class FilterAgreementFixtureTests
             cases);
     }
 
+    /// <summary>
+    /// A kernel that is deliberately not symmetric: a 700 Hz oscillation decaying over about a
+    /// millisecond with one reflection behind it, normalised to unit peak tap.
+    ///
+    /// <para>Asymmetry is the whole point of it. A symmetric kernel has linear phase, so the
+    /// shortcut a designed FIR is evaluated with — half the taps answering for all of them — gives
+    /// the right answer and the fixture would pass against a client that used it here. This one
+    /// does not: its phase is whatever the taps say, which is what a measured response is.</para>
+    ///
+    /// <para>Written in terms of a <i>sample index</i> rather than a time, so one set of taps is
+    /// one filter and the fixture's two rates exercise the same coefficients at two rates — which
+    /// is exactly what a loaded kernel does, since the file is resampled rather than redesigned.</para>
+    /// </summary>
+    private static double[] AsymmetricKernel(int taps)
+    {
+        var kernel = new double[taps];
+        for (int n = 0; n < taps; n++)
+            kernel[n] = Math.Exp(-n / 18.0) * Math.Sin(2.0 * Math.PI * n / 11.0);
+
+        kernel[Math.Min(taps - 1, 13)] += 0.6;
+
+        double peak = 0.0;
+        foreach (double v in kernel)
+            peak = Math.Max(peak, Math.Abs(v));
+
+        if (peak > 0.0)
+        {
+            for (int n = 0; n < taps; n++)
+                kernel[n] /= peak;
+        }
+
+        return kernel;
+    }
+
     /// <summary>The client's spelling of a kind — the one mapping between the two implementations.</summary>
     private static string ClientKindName(FilterKind kind) => kind switch
     {
@@ -288,6 +449,9 @@ public class FilterAgreementFixtureTests
         FilterKind.HighPass => "highpass",
         FilterKind.Peaking => "peaking",
         FilterKind.Notch => "notch",
+        FilterKind.GraphicEq => "graphiceq",
+        FilterKind.Response => "response",
+        FilterKind.Convolution => "convolution",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "No client spelling for this kind."),
     };
 

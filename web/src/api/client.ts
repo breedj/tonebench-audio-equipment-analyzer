@@ -2892,6 +2892,50 @@ export interface FilterBlockRequest {
   gainDb?: number
   order?: number
   bypassed?: boolean
+  /** Read by `GraphicEq` and nothing else. */
+  equaliser?: { gainsDb: number[]; startHz: number; bandsPerOctave: number }
+  /** Read by `Response` and nothing else. */
+  response?: { points: { freqHz: number; gainDb: number }[]; taps: number }
+  /** Read by `Convolution` and nothing else. The taps never travel in this direction. */
+  convolution?: ConvolutionRequest
+}
+
+/**
+ * A loaded impulse response's settings. Mirrors `ConvolutionRequest`.
+ *
+ * <p>The path is a file on the analyzer's machine rather than an upload, for `ArbitrarySettings`'
+ * two reasons: the browser cannot read one, and a kernel posted on every reconfigure would be
+ * tens of kilobytes per request.</p>
+ */
+export interface ConvolutionRequest {
+  path: string
+  channel: 'Left' | 'Right' | 'Mix'
+  maxTaps: number
+  normalise: boolean
+}
+
+/** Which file to read as a kernel, and at what rate. Mirrors `ImpulseKernelRequest`. */
+export interface ImpulseKernelRequest {
+  path: string
+  channel: 'Left' | 'Right' | 'Mix'
+  maxTaps: number
+  normalise: boolean
+  /** The rate the editor is previewing at. Absent, the bench's own is used. */
+  sampleRateHz?: number
+}
+
+/** The kernel and what reading the file came to. Mirrors `ImpulseKernelResponse`. */
+export interface ImpulseKernelResponse {
+  /** The path in its STORED form, so the editor holds the same one the measurement will. */
+  path: string
+  taps: number[]
+  sampleRateHz: number
+  sourceRateHz: number
+  sourceFrames: number
+  truncated: boolean
+  fadedTaps: number
+  normalisationDb: number
+  peakTapIndex: number
 }
 
 /**
@@ -3511,7 +3555,20 @@ export interface StoredGeneratorFilter {
 
 /** Mirrors `FilterChainSpec`. Its `kind` is the C# enum's spelling (`LowPass`), not the editor's. */
 export interface StoredFilterChain {
-  blocks: { kind: string; frequencyHz: number; q: number; gainDb: number; order: number; bypassed: boolean }[]
+  blocks: {
+    kind: string
+    frequencyHz: number
+    q: number
+    gainDb: number
+    order: number
+    bypassed: boolean
+    /** Read by `GraphicEq` and nothing else. */
+    equaliser?: { gainsDb: number[]; startHz: number; bandsPerOctave: number } | null
+    /** Read by `Response` and nothing else. */
+    response?: { points: { freqHz: number; gainDb: number }[]; taps: number } | null
+    /** Read by `Convolution` and nothing else. */
+    convolution?: ConvolutionRequest | null
+  }[]
   bypassed: boolean
   /**
    * Null or absent for a cascade in `blocks` order — which is what every chain stored before the
@@ -4566,6 +4623,21 @@ export const api = {
    * restart. Rejects with the server's message (503) when there's still nothing to connect to.
    */
   connectDevice: () => request<DeviceStatus>('/device/connect', { method: 'POST' }),
+
+  /**
+   * Reads a `.wav` as a filter kernel: the taps themselves, plus every figure the card shows about
+   * what reading it came to.
+   *
+   * <p>The taps rather than a sampled response, so the editor's curve <em>is</em> the filter rather
+   * than an interpolation of it — see `FiltersEndpoints`, where that trade is written down. Rejects
+   * with the server's message (400) for a file that is missing, unreadable, or not one this can
+   * use, which is the one thing the card has to be able to say.</p>
+   */
+  loadImpulseKernel: (request_: ImpulseKernelRequest) =>
+    request<ImpulseKernelResponse>('/filters/impulse', {
+      method: 'POST',
+      body: JSON.stringify(request_),
+    }),
 
   getDeviceRanges: () => request<DeviceRanges>('/device/ranges'),
 

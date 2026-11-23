@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { responseAt, sectionsFor } from './biquad'
-import { TERMINAL, wiresForCascade, type FilterWire } from './graph'
+import { blockResponder, TERMINAL, wiresForCascade, type FilterWire } from './graph'
 import {
   chainSummary,
   clampFrequency,
@@ -205,13 +205,21 @@ describe('formatting and parsing', () => {
 })
 
 describe('the kind table', () => {
-  it('names every kind once, and each of them reads at least one property', () => {
+  it('names every kind once, and says which card body each takes', () => {
     const kinds = FILTER_KINDS.map((k) => k.kind)
     expect(new Set(kinds).size).toBe(kinds.length)
     for (const spec of FILTER_KINDS) {
-      expect(spec.hasQ || spec.hasGain || spec.hasOrder).toBe(true)
+      expect(['biquad', 'equaliser', 'response', 'convolution']).toContain(spec.controls)
       expect(spec.label.length).toBeGreaterThan(0)
       expect(spec.title.length).toBeGreaterThan(0)
+
+      // The three flags are the BIQUAD card's own sliders, so only that body's kinds must set one;
+      // the other two carry their settings in a block of their own instead.
+      if (spec.controls === 'biquad') {
+        expect(spec.hasQ || spec.hasGain || spec.hasOrder).toBe(true)
+      } else {
+        expect(spec.hasQ || spec.hasGain || spec.hasOrder).toBe(false)
+      }
     }
   })
 
@@ -267,13 +275,39 @@ describe('defaultBlock', () => {
     for (const rate of [48000, 96000, 192000]) {
       for (const spec of FILTER_KINDS) {
         const b = defaultBlock(spec.kind, 1, rate)
-        expect(sectionsFor(b, rate).length).toBeGreaterThan(0)
         expect(b.bypassed).toBe(false)
         expect(b.frequencyHz).toBe(clampFrequency(b.frequencyHz, rate))
         expect(clampQ(b.q)).toBe(b.q)
         expect(clampGain(b.gainDb)).toBe(b.gainDb)
+
+        if (spec.controls === 'biquad') {
+          expect(sectionsFor(b, rate).length).toBeGreaterThan(0)
+        }
       }
     }
+  })
+
+  it('carries settings only for the kind that reads them', () => {
+    // A block never holds a shape it is not, which is what keeps a stored block the size of itself
+    // -- and what makes an endpoint that refuses an empty equaliser refuse it for an equaliser.
+    const lowpass = defaultBlock('lowpass', 1, RATE)
+    expect(lowpass.equaliser).toBeUndefined()
+    expect(lowpass.response).toBeUndefined()
+
+    const eq = defaultBlock('graphiceq', 2, RATE)
+    expect(eq.equaliser?.gainsDb).toHaveLength(10)
+    expect(eq.response).toBeUndefined()
+    // Flat, which is where a graphic equaliser starts -- and unlike a peaking block, its own ten
+    // sliders are the evidence that it is there.
+    expect(eq.equaliser?.gainsDb.every((g) => g === 0)).toBe(true)
+
+    const fir = defaultBlock('response', 3, RATE)
+    expect(fir.equaliser).toBeUndefined()
+    expect(fir.response?.points.length).toBeGreaterThan(1)
+    // And this one DOES arrive doing something, for the reason the peaking block does.
+    const curve = blockResponder(fir, RATE)
+    expect(curve(500).magnitudeDb).toBeCloseTo(0, 0)
+    expect(curve(12000).magnitudeDb).toBeLessThan(-8)
   })
 
   it('keeps the id it was given, so a card keeps its place as blocks come and go', () => {

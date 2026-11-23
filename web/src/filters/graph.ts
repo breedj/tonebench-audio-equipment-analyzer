@@ -20,7 +20,9 @@
  * component is testable here, and every rule in this file is the kind that is quietly wrong rather
  * than visibly broken — a cycle that is not caught does not throw, it hangs.</p>
  */
-import { responseAt, sectionsFor, transferAt, type FilterBlock, type FilterResponsePoint } from './biquad'
+import { sectionsFor, transferAt, type FilterBlock, type FilterResponsePoint } from './biquad'
+import { cachedKernel, kernelTransferAt } from './convolution'
+import { kernelFor, symmetricTransferAt } from './fir'
 
 /**
  * The source at a wire's `from`, and the sink at its `to`.
@@ -60,6 +62,20 @@ export const TERMINAL_HEIGHT = 44
 
 export function isTerminal(id: number): boolean {
   return id === TERMINAL
+}
+
+/**
+ * How wide this node's card has to be.
+ *
+ * <p>Only the graphic equaliser asks for more than the standard width, and only because its own
+ * control surface is a slider per band: thirty-one of them in 280 px is nine pixels each, which is
+ * not a slider anybody can aim. Everything else keeps the one width, so a patch of ordinary blocks
+ * lays out exactly as it did.</p>
+ */
+export function nodeWidthFor(block: Pick<PatchNode, 'kind' | 'equaliser'>): number {
+  if (block.kind !== 'graphiceq') return NODE_WIDTH
+  const bands = block.equaliser?.gainsDb.length ?? 10
+  return Math.max(NODE_WIDTH, 44 + bands * 17)
 }
 
 /** The wires a plain cascade is: source into the first block, each into the next, the last out. */
@@ -223,7 +239,7 @@ export function patchResponder(
 ) {
   const order = topologicalOrder(nodes, wires)
   const index = new Map(nodes.map((n, i) => [n.id, i]))
-  const sections = nodes.map((n) => (n.bypassed ? [] : sectionsFor(n, sampleRateHz)))
+  const transfers = nodes.map((n) => blockTransfer(n, sampleRateHz))
   const inputs = nodes.map<number[]>(() => [])
   const sinkInputs: number[] = []
 
@@ -261,7 +277,7 @@ export function patchResponder(
           xi += im[from]
         }
       }
-      const h = transferAt(sections[node], freqHz, sampleRateHz)
+      const h = transfers[node](freqHz)
       re[node] = xr * h.re - xi * h.im
       im[node] = xr * h.im + xi * h.re
     }
@@ -295,10 +311,52 @@ export function patchResponder(
   }
 }
 
-/** One block on its own, which is always a cascade — the teal curve beside the patch's own. */
-export function blockResponder(block: FilterBlock, sampleRateHz: number) {
+/**
+ * One block's own transfer, with everything that does not depend on the frequency worked out once.
+ *
+ * <p><b>A closure rather than a function of the block</b>, because a FIR block has to be
+ * <em>designed</em> before it can be evaluated and the chart asks for it at a few hundred columns:
+ * designing per column would be a few hundred designs per redraw. Here it is one, and a slider on
+ * another node does not touch it.</p>
+ */
+export function blockTransfer(
+  block: FilterBlock & { bypassed?: boolean },
+  sampleRateHz: number,
+): (freqHz: number) => { re: number; im: number } {
+  if (block.bypassed) return () => ({ re: 1, im: 0 })
+
+  if (block.kind === 'response') {
+    const kernel = kernelFor(block.response, sampleRateHz)
+    if (!kernel) return () => ({ re: 1, im: 0 })
+    return (freqHz) => symmetricTransferAt(kernel, freqHz, sampleRateHz)
+  }
+
+  if (block.kind === 'convolution') {
+    // Whatever has been fetched for this file at this rate. Unity where nothing has -- the file is
+    // unchosen, the fetch is in flight, or it failed -- which is the same answer the server gives a
+    // block whose taps it could not fill, so the curve and the filter agree about a block that is
+    // not there. The card is what says WHY, since a flat line cannot.
+    const loaded = cachedKernel(block.convolution, sampleRateHz)
+    if (typeof loaded !== 'object') return () => ({ re: 1, im: 0 })
+    return (freqHz) => kernelTransferAt(loaded.taps, freqHz, sampleRateHz)
+  }
+
   const sections = sectionsFor(block, sampleRateHz)
-  return (freqHz: number): FilterResponsePoint => responseAt(sections, freqHz, sampleRateHz)
+  return (freqHz) => transferAt(sections, freqHz, sampleRateHz)
+}
+
+/** One block on its own — the teal curve beside the patch's own. */
+export function blockResponder(block: FilterBlock, sampleRateHz: number) {
+  const transfer = blockTransfer({ ...block, bypassed: false }, sampleRateHz)
+  return (freqHz: number): FilterResponsePoint => {
+    const { re, im } = transfer(freqHz)
+    const magnitude = Math.hypot(re, im)
+    return {
+      magnitudeDb:
+        magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,
+      phaseDeg: (Math.atan2(im, re) * 180) / Math.PI,
+    }
+  }
 }
 
 /**
@@ -374,6 +432,21 @@ export function autoLayout(
     depth.set(id, deepest + 1)
   }
 
+  // A column is as wide as its widest node, so a thirty-one-band equaliser pushes what follows it
+  // along rather than being overlapped by it.
+  const columnWidth = new Map<number, number>()
+  for (const node of nodes) {
+    const column = depth.get(node.id) ?? 0
+    columnWidth.set(column, Math.max(columnWidth.get(column) ?? NODE_WIDTH, nodeWidthFor(node)))
+  }
+
+  const columnLeft = new Map<number, number>()
+  let x = 0
+  for (const column of [...columnWidth.keys()].sort((a, b) => a - b)) {
+    columnLeft.set(column, x)
+    x += columnWidth.get(column)! + NODE_GAP_X
+  }
+
   const row = new Map<number, number>()
   const at: Record<number, { x: number; y: number }> = {}
   for (const node of nodes) {
@@ -381,7 +454,7 @@ export function autoLayout(
     const taken = row.get(column) ?? 0
     row.set(column, taken + 1)
     at[node.id] = {
-      x: column * (NODE_WIDTH + NODE_GAP_X),
+      x: columnLeft.get(column) ?? 0,
       y: taken * (NODE_HEIGHT + NODE_GAP_Y),
     }
   }

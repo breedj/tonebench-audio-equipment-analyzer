@@ -1883,6 +1883,28 @@ public sealed class DeviceSessionService(
     }
 
     /// <summary>
+    /// A generator filter pair with its impulse responses read, skipping any channel that is not
+    /// playing. See the call site in <see cref="ConfigureGeneratorCoreAsync"/>, where the reasoning
+    /// is.
+    /// </summary>
+    private ChannelFilterSpec? ResolveKernels(ChannelFilterSpec? filter, double rateHz)
+    {
+        if (filter is null)
+            return null;
+
+        var left = StimulusFilter.PlaysNothing(_requestedGeneratorConfig.Left)
+            ? filter.Left
+            : ImpulseKernelLoader.Resolve(filter.Left, rateHz, projectFile?.Path);
+        var right = StimulusFilter.PlaysNothing(_requestedGeneratorConfig.Right)
+            ? filter.Right
+            : ImpulseKernelLoader.Resolve(filter.Right, rateHz, projectFile?.Path);
+
+        return ReferenceEquals(left, filter.Left) && ReferenceEquals(right, filter.Right)
+            ? filter
+            : new ChannelFilterSpec(left, right);
+    }
+
+    /// <summary>
     /// Rewrites every tone frequency to the nearest coherent bin for the current FFT size and sample
     /// rate. No-op when <see cref="GeneratorConfig.SnapToBin"/> is off. Applies to the *effective*
     /// tone list, so a multitone comb gets snapped tone by tone as well.
@@ -2075,6 +2097,12 @@ public sealed class DeviceSessionService(
         RequireGeneratorRateUsable(config, generatorRateHz, _lastSampleRateHz);
 
         _requestedGeneratorConfig = config;
+
+        // The chain's impulse-response paths go to their STORED form here, whether or not either
+        // channel is playing: this is the one place that knows the open project, params_json is
+        // written from what this field holds, and a measurement saved before its first Run must
+        // store the same thing as one saved after -- ResolveArbitrary's own rule, one layer up.
+        filter = ImpulseKernelLoader.ForStorage(filter, projectFile?.Path);
         _requestedGeneratorFilter = filter;
 
         if (config.Left.Enabled || config.Right.Enabled)
@@ -2104,7 +2132,18 @@ public sealed class DeviceSessionService(
         // Throws InvalidOperationException for a stimulus with no repeat, which every caller of
         // ConfigureGeneratorAsync already turns into a refusal carrying its message. Silence would
         // be the wrong answer: a stimulus that is not being filtered has to say so.
-        config = StimulusFilter.Apply(config, filter, generatorRateHz);
+        // An impulse-response block's taps are read HERE rather than carried on the chain, and at
+        // the generator's own rate: a kernel is resampled to the clock it will be played at, so one
+        // resolved when the chain was accepted would be the wrong filter after a rate change. The
+        // endpoint has already proved the file reads, so what this can still throw is a file that
+        // has gone since -- a WaveFileException, which every caller of ConfigureGeneratorAsync
+        // already turns into a refusal carrying its message, exactly as ResolveArbitrary's does.
+        //
+        // Per channel, and ONLY for a channel that is playing: silencing the generator must never
+        // fail, so a chain whose file has been deleted must not be read on the way to switching it
+        // off. StimulusFilter.PlaysNothing is that test, read from there rather than repeated, since
+        // the two agreeing is the whole of what makes this safe.
+        config = StimulusFilter.Apply(config, ResolveKernels(filter, generatorRateHz), generatorRateHz);
 
         // Silencing a generator there is no device to silence is a success, not a 409: deviceControl's
         // stopRun (Stop, and every measurement switch) disables both channels unconditionally, and

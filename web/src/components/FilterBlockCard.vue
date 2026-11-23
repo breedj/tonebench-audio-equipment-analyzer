@@ -15,6 +15,9 @@
  * rule.</p>
  */
 import { computed } from 'vue'
+import FilterConvolutionBody from './FilterConvolutionBody.vue'
+import FilterEqualiserBody from './FilterEqualiserBody.vue'
+import FilterResponseBody from './FilterResponseBody.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useNumberDrafts } from '../composables/useNumberDrafts'
 import type { SegmentedOption } from '../panels/segmented'
@@ -191,6 +194,33 @@ function commitGain(event: Event) {
       </button>
     </div>
 
+    <!-- One body per `controls`, which the kind table names: the four with a corner take the
+         sliders below, and the two that do not take a body of their own. A test on the kind here
+         instead would be a branch a seventh kind could fall through. -->
+    <FilterEqualiserBody
+      v-if="spec.controls === 'equaliser' && props.block.equaliser"
+      :eq="props.block.equaliser"
+      :label="spec.label"
+      @update="emit('update', { equaliser: $event })"
+    />
+
+    <FilterResponseBody
+      v-else-if="spec.controls === 'response' && props.block.response"
+      :response="props.block.response"
+      :label="spec.label"
+      :sample-rate-hz="props.sampleRateHz"
+      @update="emit('update', { response: $event })"
+    />
+
+    <FilterConvolutionBody
+      v-else-if="spec.controls === 'convolution' && props.block.convolution"
+      :convolution="props.block.convolution"
+      :label="spec.label"
+      :sample-rate-hz="props.sampleRateHz"
+      @update="emit('update', { convolution: $event })"
+    />
+
+    <template v-else-if="spec.controls === 'biquad'">
     <label class="tb-field">
       <span class="tb-field-row">
         <span>Frequency</span>
@@ -292,5 +322,6 @@ function commitGain(event: Event) {
         :group-label="`${spec.label} order`"
       />
     </div>
+    </template>
   </div>
 </template>

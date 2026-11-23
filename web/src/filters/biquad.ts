@@ -27,8 +27,62 @@
  * its Butterworth cascade and its warning about identical sections are the part worth keeping.</p>
  */
 
-/** What a filter block can be. Four kinds to start with; shelves and the rest follow the UI. */
-export type FilterKind = 'lowpass' | 'highpass' | 'peaking' | 'notch'
+/** What a filter block can be. */
+export type FilterKind =
+  | 'lowpass'
+  | 'highpass'
+  | 'peaking'
+  | 'notch'
+  | 'graphiceq'
+  | 'response'
+  | 'convolution'
+
+/**
+ * A loaded impulse response. Mirrors `ConvolutionSettings`.
+ *
+ * <p>The taps are deliberately not here: they are a property of the file and the rate rather than
+ * of the block, so they are fetched and cached by `convolution.ts` instead of being carried in a
+ * spec that gets stored.</p>
+ */
+export interface ConvolutionSpec {
+  path: string
+  channel: 'Left' | 'Right' | 'Mix'
+  maxTaps: number
+  normalise: boolean
+}
+
+/**
+ * A graphic equaliser's bands. Mirrors `GraphicEqSettings`.
+ *
+ * <p>The count of `gainsDb` is the band count, and the Q is derived from the spacing rather than
+ * stored — a graphic equaliser's bands are meant to meet, and a stored Q would be a second way to
+ * say the same thing.</p>
+ */
+export interface GraphicEqSpec {
+  gainsDb: number[]
+  startHz: number
+  bandsPerOctave: number
+}
+
+/** The ten-band set's lowest centre, five octaves below 1 kHz. */
+export const EQ_DEFAULT_START_HZ = 31.25
+
+/** The widest cut or boost a band is offered. */
+export const EQ_MAX_GAIN_DB = 18
+
+/** The centre of band `index`, counted from 0. */
+export function eqCentreHz(eq: GraphicEqSpec, index: number): number {
+  const start = eq.startHz > 0 ? eq.startHz : EQ_DEFAULT_START_HZ
+  const per = eq.bandsPerOctave === 3 ? 3 : 1
+  return start * Math.pow(2, index / per)
+}
+
+/** The Q that makes bands of this spacing meet at their −3 dB points. */
+export function eqQ(eq: GraphicEqSpec): number {
+  const per = eq.bandsPerOctave === 3 ? 3 : 1
+  const ratio = Math.pow(2, 1 / per)
+  return Math.sqrt(ratio) / (ratio - 1)
+}
 
 /**
  * One second-order section, normalised so a0 is 1.
@@ -55,6 +109,12 @@ export interface FilterBlock {
   gainDb: number
   /** Read by `lowpass` and `highpass`. */
   order: number
+  /** Read by `graphiceq` and nothing else. */
+  equaliser?: GraphicEqSpec
+  /** Read by `response` and nothing else — see `fir.ts`, which designs its kernel. */
+  response?: { points: { freqHz: number; gainDb: number }[]; taps: number }
+  /** Read by `convolution` and nothing else — see `convolution.ts`, which fetches its kernel. */
+  convolution?: ConvolutionSpec
 }
 
 /**
@@ -145,6 +205,31 @@ function onePole(w0: number, highPass: boolean): BiquadSection {
  * backstop, not the rule.</p>
  */
 export function sectionsFor(block: FilterBlock, sampleRateHz: number): BiquadSection[] {
+  // The two kinds that carry no corner of their own come FIRST, before the guard below: both leave
+  // `frequencyHz` at zero, which that guard reads as unrealisable — so an equaliser asked for here
+  // would have come back silently flat.
+  if (block.kind === 'response') return []
+
+  if (block.kind === 'graphiceq') {
+    const eq = block.equaliser
+    if (!eq || eq.gainsDb.length === 0) return []
+
+    const q = eqQ(eq)
+    const sections: BiquadSection[] = []
+    for (let i = 0; i < eq.gainsDb.length; i++) {
+      // A band at 0 dB is exactly unity, so leaving it out is not an approximation — it is what
+      // makes a flat equaliser cost nothing.
+      if (eq.gainsDb[i] === 0) continue
+      sections.push(
+        ...sectionsFor(
+          { kind: 'peaking', frequencyHz: eqCentreHz(eq, i), q, gainDb: eq.gainsDb[i], order: 2 },
+          sampleRateHz,
+        ),
+      )
+    }
+    return sections
+  }
+
   const w0 = (2 * Math.PI * block.frequencyHz) / sampleRateHz
   if (!(w0 > 0) || w0 >= Math.PI) return []
   const cosW = Math.cos(w0)

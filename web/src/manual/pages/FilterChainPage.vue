@@ -166,8 +166,94 @@ import SettingsTable from '../components/SettingsTable.vue'
         ],
         ['Peaking', 'Lifts or cuts a band around its frequency. Q sets how wide, gain how far — a tone control.'],
         ['Notch', 'Removes one frequency and leaves the rest. A high Q is a narrow notch; 50 or 60 Hz is the usual reason.'],
+        [
+          'Graphic EQ',
+          'A level per band, at centres an octave or a third of an octave apart — ten or thirty-one of them. Peaking sections underneath, so it is minimum phase and costs nothing more than the same thing built by hand; what it saves is the ten cards that would be.',
+        ],
+        [
+          'Response',
+          'A curve drawn as points, realised as a linear-phase FIR. The only kind that delays every frequency by the same amount. Longer kernels follow the curve more closely and delay by more — the delay is half the kernel, and the card prints it.',
+        ],
+        [
+          'Impulse',
+          'A measured impulse response from a .wav file, convolved with the signal: a cabinet, a crossover, a transducer, a headphone correction. Its phase is the measured phase, not linear.',
+        ],
       ]"
     />
+
+    <h2>Graphic EQ</h2>
+    <p>
+      The sliders are the response: the line the handles make is roughly what the filter does, which
+      is the whole reason a graphic equaliser is laid out this way and why these are upright. Ten
+      bands an octave apart start at 31.25 Hz; thirty-one a third of an octave apart start at
+      19.7 Hz, so both sets land on the round numbers — 125, 250, 500, 1k, 2k, 4k. Switching between
+      them reads the curve you have at each new centre rather than starting again from flat.
+    </p>
+    <p>
+      <strong>A band's own reading is not the gain you set</strong>, and that is the instrument
+      rather than a fault: the Q is derived from the spacing so that neighbouring bands
+      <em>meet</em>, which means a band two octaves away still pulls on this one. Measured on the
+      simulator with bands at +6, \u22129 and +4.5 dB, the response at each of those centres read 5.65,
+      \u22128.62 and 4.16 dB. One band on its own reaches its gain exactly. A band at 0 dB is left out
+      of the cascade altogether, so a flat equaliser really does nothing at all.
+    </p>
+
+    <h2>Response: a curve you draw</h2>
+    <p>
+      Points, each a frequency and a level, joined linearly in dB against log frequency and held flat
+      outside the first and last. The kernel is designed from that curve by frequency sampling with
+      a symmetric window, so it is <strong>linear phase</strong> — every frequency delayed by the
+      same amount, which no arrangement of biquads can give. That delay is half the kernel's length
+      and the card prints it in milliseconds: it is the one thing about this kind that reaches past
+      itself, since two channels filtered differently are no longer comparable.
+    </p>
+    <p>
+      Longer kernels follow the curve more closely, and what they cannot do is follow it at the
+      bottom of the band: a kernel is a time window, so shaping anything below roughly
+      <em>rate / taps</em> needs more taps. 255 taps at 48 kS/s is 5.3 ms, which reaches down to
+      about 200 Hz.
+    </p>
+
+    <h2>Impulse: a response you measured</h2>
+    <p>
+      A <code>.wav</code> on the analyzer's own machine — a file rather than an upload, because the
+      browser cannot read one and a kernel posted on every reconfigure would be tens of kilobytes a
+      request. A file that lives beside the project is stored relative to it, so copying the project
+      folder to another machine keeps the filter working.
+    </p>
+    <p>
+      <strong>Its phase is whatever was measured</strong>, which is the whole difference from
+      Response beside it. The card reports what reading the file came to, and each line of that is
+      something the settings cannot say: the rate it was resampled from, whether the tap limit cut
+      the response short, what normalising took off, and how far into the kernel the response
+      actually starts.
+    </p>
+    <SettingsTable
+      :rows="[
+        ['Channel', 'Which channel of the file is the impulse response. Right falls back to the only channel of a mono file rather than refusing.'],
+        [
+          'Normalise',
+          'Scales the kernel so its loudest frequency from 10 Hz up sits at 0 dB — so the filter only ever takes away. Below 10 Hz it may be above unity: the scaling never looks there, neither input can read it, and a kernel’s gain there is usually a trimming artefact.',
+        ],
+        [
+          'Keep',
+          'How much of the response to keep, 16 to 8192 taps. Past the limit it is truncated and faded out over the last sixteenth — a hard cut leaves a step whose own spectrum is ripple across the whole band, which would be ours rather than the file’s.',
+        ],
+      ]"
+    />
+    <p>
+      <strong>Leading silence is kept, and the card says how much there is.</strong> A measured
+      response usually begins with whatever delay the measurement had in it, and that delay is part
+      of what was measured — trimming it here would quietly change the filter's phase, and on a
+      two-channel measurement it would change the two channels by different amounts. The cost is
+      that the silence spends taps from the limit, so <em>Onset</em> is worth a glance: a response
+      whose peak sits a millisecond in is one to trim in an editor first.
+    </p>
+    <p>
+      It is not a reverb convolver, and 8192 taps is where that is said: 43 ms at 192 kS/s is a
+      cabinet, a crossover or a transducer, and is not a room. A file longer than that is used as
+      far as the limit and the card says it was truncated.
+    </p>
 
     <p>
       Frequency and Q are set on <strong>logarithmic</strong> sliders, so every octave is the same
@@ -190,6 +276,15 @@ import SettingsTable from '../components/SettingsTable.vue'
       other stimulus can be filtered — including the periodic noise a measurement composes for
       itself. A corner above 45 % of the sample rate is refused too, with the ceiling named: drop
       the capture rate under a patch built at a higher one and a block can stop being realisable.
+    </p>
+    <p>
+      An <strong>Impulse</strong> block whose file cannot be read is refused by name rather than
+      quietly passing the signal through, which is the one answer that would be worse: a block doing
+      nothing draws the same flat curve as one working on a flat response, and the curve cannot say
+      which. On the generator that refusal stops the run; on the analysis path, where an exception
+      would stop the stream, the block passes through and says so on its card and in the log.
+      <strong>Silencing the generator always works</strong>, even with a chain whose file has gone —
+      Stop and every measurement switch disable both channels, and those must never fail.
     </p>
 
     <h2>Levels through a generator patch</h2>

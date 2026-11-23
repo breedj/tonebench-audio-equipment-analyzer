@@ -85,6 +85,24 @@ public sealed record FilterChainSpec(
     public static FilterChainSpec None { get; } = new([]);
 
     /// <summary>
+    /// Element-wise over the blocks, the wires and the layout, where a record would compare all three by reference — see
+    /// <see cref="FilterSpecEquality"/>, which is where that fault and what it cost are written
+    /// down.
+    /// </summary>
+    public bool Equals(FilterChainSpec? other) =>
+        other is not null
+        && Bypassed == other.Bypassed
+        && FilterSpecEquality.Sequence(Blocks, other.Blocks)
+        && FilterSpecEquality.Sequence(Edges, other.Edges)
+        && FilterSpecEquality.Sequence(Layout, other.Layout);
+
+    public override int GetHashCode() => HashCode.Combine(
+        Bypassed,
+        FilterSpecEquality.Hash(Blocks),
+        FilterSpecEquality.Hash(Edges),
+        FilterSpecEquality.Hash(Layout));
+
+    /// <summary>
     /// Whether the blocks are wired as a patch rather than run as a cascade in list order.
     ///
     /// <para>The one place the two meanings of <see cref="Edges"/> are told apart, so no reader
@@ -92,6 +110,19 @@ public sealed record FilterChainSpec(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsGraph => Edges is not null;
+
+    /// <summary>
+    /// Whether this is one cascade of biquad sections — no wiring, and every block a kind that is
+    /// sections.
+    ///
+    /// <para>The gate on <see cref="Sections"/> and on the fast paths that read it, and the reason
+    /// it is not simply <c>!IsGraph</c>: a <see cref="FilterKind.Response"/> block is a FIR, which
+    /// is not a cascade at any length, so a straight list holding one has no section list either.
+    /// What this guards is a guarantee rather than a speed: a chain of biquads takes the same
+    /// operations in the same order it did before any of the rest of this existed.</para>
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsCascade => !IsGraph && Blocks.All(b => b.IsCascade);
 
     /// <summary>
     /// Whether this patch leaves the signal alone.
@@ -235,12 +266,14 @@ public sealed record FilterChainSpec(
     /// and it answers both; this stays because the cascade is the fast path and is what keeps a
     /// linear chain's arithmetic identical to the day before the canvas existed.</para>
     /// </summary>
-    /// <exception cref="InvalidOperationException">If this is a patch rather than a cascade.</exception>
+    /// <exception cref="InvalidOperationException">If this is not a cascade of biquads.</exception>
     public BiquadSection[] Sections(double sampleRateHz)
     {
-        if (IsGraph)
+        if (!IsCascade)
             throw new InvalidOperationException(
-                "A wired patch has no single cascade. Use FilterGraphProcessor, which answers for both forms.");
+                IsGraph
+                    ? "A wired patch has no single cascade. Use FilterGraphProcessor, which answers for every form."
+                    : "A chain holding a FIR block has no single cascade. Use FilterGraphProcessor.");
 
         if (IsEmpty)
             return [];
@@ -270,8 +303,23 @@ public sealed record FilterChainSpec(
         if (Bypassed)
             return (1.0, 0.0);
 
-        if (!IsGraph)
+        if (IsCascade)
             return Biquad.TransferAt(Sections(sampleRateHz), freqHz, sampleRateHz);
+
+        if (!IsGraph)
+        {
+            // A straight list holding something that is not a cascade: the product of each block's
+            // own transfer, in list order, which is what a line of them is.
+            double lr = 1.0;
+            double li = 0.0;
+            foreach (var block in Blocks)
+            {
+                var (br, bi) = FilterStage.TransferAt(block, freqHz, sampleRateHz);
+                (lr, li) = ((lr * br) - (li * bi), (lr * bi) + (li * br));
+            }
+
+            return (lr, li);
+        }
 
         int[]? order = TopologicalOrder();
         if (order is null)
@@ -299,8 +347,7 @@ public sealed record FilterChainSpec(
                 }
             }
 
-            var (hr, hi) = Biquad.TransferAt(
-                Biquad.Sections(Blocks[node], sampleRateHz), freqHz, sampleRateHz);
+            var (hr, hi) = FilterStage.TransferAt(Blocks[node], freqHz, sampleRateHz);
             re[node] = xr * hr - xi * hi;
             im[node] = xr * hi + xi * hr;
         }
@@ -357,7 +404,7 @@ public sealed record FilterChainSpec(
     /// at −340 dBV. The graph path applies the same floor for the same reason.</para>
     public (double Gain, double PhaseRad) GainAt(double freqHz, double sampleRateHz)
     {
-        if (!IsGraph)
+        if (IsCascade)
             return Biquad.GainAt(Sections(sampleRateHz), freqHz, sampleRateHz);
 
         var point = ResponseAt(freqHz, sampleRateHz);

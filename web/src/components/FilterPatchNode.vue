@@ -19,7 +19,7 @@
 import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
 import FilterBlockCard from './FilterBlockCard.vue'
-import { NODE_WIDTH } from '../filters/graph'
+import { nodeWidthFor } from '../filters/graph'
 import type { FilterPosition } from '../filters/chain'
 import { useFilterChains } from '../filters/useFilterChains'
 
@@ -36,6 +36,9 @@ const blocks = computed(() => chains.value[props.data.position])
 const index = computed(() => blocks.value.findIndex((b) => b.id === blockId.value))
 const block = computed(() => blocks.value[index.value])
 
+/** As wide as this kind's body needs — see `nodeWidthFor`, which the layout reads too. */
+const width = computed(() => (block.value ? nodeWidthFor(block.value) : 0))
+
 function select() {
   selectedId.value = selectedId.value === blockId.value ? null : blockId.value
 }
@@ -44,7 +47,7 @@ function select() {
 <template>
   <!-- A node whose block has gone renders nothing rather than throwing: Vue Flow removes the node
        on the next tick, and one frame of a hole is better than a render error. -->
-  <div v-if="block" :style="{ width: `${NODE_WIDTH}px` }">
+  <div v-if="block" :style="{ width: `${width}px` }">
     <Handle type="target" :position="Position.Left" title="Input — wires arriving here are summed" />
     <Handle type="source" :position="Position.Right" title="Output — drag to another block's input" />
 

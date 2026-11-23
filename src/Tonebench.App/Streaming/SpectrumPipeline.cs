@@ -2,6 +2,7 @@
 using System.Numerics;
 using Tonebench.App.Diagnostics;
 using Tonebench.App.Services;
+using Tonebench.Data;
 using Tonebench.Device;
 using Tonebench.Dsp;
 using Tonebench.Dsp.Fft;
@@ -30,7 +31,8 @@ namespace Tonebench.App.Streaming;
 /// </remarks>
 public sealed class SpectrumPipeline(
     SpectrumBroadcastHub hub, ILogger<SpectrumPipeline> logger, DiagnosticRecorder? diagnostics = null,
-    UserWeightingSetting? userWeighting = null, ExternalGainSetting? externalGain = null)
+    UserWeightingSetting? userWeighting = null, ExternalGainSetting? externalGain = null,
+    CurrentProjectFile? projectFile = null)
 {
     private const int MaxChannels = 2;
 
@@ -56,6 +58,10 @@ public sealed class SpectrumPipeline(
     // looking phase difference even once both channels were snapshotted back-to-back: back-to-back
     // shrank the race window to microseconds but did not close it.
     private readonly object _sampleSetLock = new();
+
+    // Which spec the "could not read an impulse response" warning has already been written for, by
+    // reference: this is asked per block of audio, and a log line per block would be the whole file.
+    private ChannelFilterSpec? _kernelFailureSpec;
 
     // Retained across StopAsync (so a stopped acquisition can still be saved) and cleared only by
     // Flush() (so restarting acquisition drops the stale trace). Holds ampPower -- peak-volts
@@ -790,6 +796,12 @@ public sealed class SpectrumPipeline(
     /// <para>Into a scratch this instance owns rather than one rented per block: this runs on the
     /// acquisition drain loop at up to 94 blocks a second, and the buffer is the same size every
     /// time. It is only ever touched under <see cref="_sampleSetLock"/>, which Enqueue holds.</para>
+    ///
+    /// <para><b>The channel is de-interleaved first and filtered as a block</b>, rather than a
+    /// sample at a time through the stage. A convolution cannot answer one sample at a time without
+    /// buffering a block first, and that buffering is latency — which on one node of a patch
+    /// misaligns it from every branch beside it. The biquads do not care: a whole block through one
+    /// node and then the next is the same arithmetic in the same order.</para>
     /// </summary>
     private void AppendFiltered(
         SampleRingBuffer? ring,
@@ -813,8 +825,9 @@ public sealed class SpectrumPipeline(
         int stride = block.ChannelCount;
         int written = 0;
         for (int i = channelIndex; i < samples.Length && written < frames; i += stride)
-            scratch[written++] = processor.ProcessSample(samples[i] * scale);
+            scratch[written++] = samples[i] * scale;
 
+        processor.Process(scratch.AsSpan(0, written));
         ring.Append(scratch.AsSpan(0, written));
     }
 
@@ -825,8 +838,8 @@ public sealed class SpectrumPipeline(
     /// </summary>
     private FilterGraphProcessor?[]? EnsureInputProcessors()
     {
-        var spec = _options.InputFilter;
         double rateHz = _sampleRateHz;
+        var spec = ResolveKernels(_options.InputFilter, rateHz);
 
         if (spec is null || spec.IsEmpty || rateHz <= 0.0)
         {
@@ -873,6 +886,44 @@ public sealed class SpectrumPipeline(
             }
 
             return _inputProcessors;
+        }
+    }
+
+    /// <summary>
+    /// An impulse-response block's taps filled in, at the rate the analysis is running at.
+    ///
+    /// <para><b>At the point of use rather than where the chain was accepted, because the kernel is
+    /// resampled to the rate it runs at</b> -- see <see cref="ImpulseKernelLoader.Resolve"/>. A
+    /// chain with no convolution in it comes back as the object that went in, so the equality test
+    /// below is unaffected and an unfiltered session pays one kind check per block.</para>
+    ///
+    /// <para><b>A file that cannot be read is passed through and logged once, where the generator's
+    /// equivalent refuses.</b> That asymmetry is deliberate: this runs on the acquisition thread,
+    /// and an exception there stops the stream -- so the choice is between a block that quietly does
+    /// nothing and an analyzer that stops, and the endpoint has already refused the case this can
+    /// reach (a file deleted after the chain was accepted). Once per spec, because this is asked
+    /// per block of audio.</para>
+    /// </summary>
+    private ChannelFilterSpec? ResolveKernels(ChannelFilterSpec? spec, double rateHz)
+    {
+        if (spec is null || rateHz <= 0.0)
+            return spec;
+
+        try
+        {
+            return ImpulseKernelLoader.Resolve(spec, rateHz, projectFile?.Path);
+        }
+        catch (Exception ex) when (ex is WaveFileException or IOException or UnauthorizedAccessException)
+        {
+            if (!ReferenceEquals(_kernelFailureSpec, spec))
+            {
+                _kernelFailureSpec = spec;
+                logger.LogWarning(
+                    "Analysis filter: an impulse response could not be read, so that block is "
+                    + "passing the signal through. {Message}", ex.Message);
+            }
+
+            return spec;
         }
     }
 

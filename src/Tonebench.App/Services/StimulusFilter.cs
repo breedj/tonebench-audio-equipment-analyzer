@@ -92,7 +92,7 @@ public static class StimulusFilter
         // measurement switch disable both channels unconditionally and must never fail, so a chain
         // that cannot be applied would otherwise make it impossible to stop the analyzer. The same
         // rule ResolveArbitrary follows for a file that has been moved.
-        if (!channel.Enabled || channel.Kind == GeneratorKind.Off)
+        if (PlaysNothing(channel))
             return channel.FilteredTable is null ? channel : channel with { FilteredTable = null };
 
         RequireRealisable(chain, sampleRateHz);
@@ -109,6 +109,23 @@ public static class StimulusFilter
             return ApplyClosedForm(channel, chain, sampleRateHz);
 
         return ApplyTable(channel, chain, sampleRateHz);
+    }
+
+    /// <summary>
+    /// Whether this channel is silent, and so whether anything about its filter may be allowed to
+    /// fail.
+    ///
+    /// <para><b>Public and named once because two things read it</b>: this type, which leaves a
+    /// silent channel unfiltered, and <c>DeviceSessionService</c>, which must not read an impulse
+    /// response's file for one. They cannot be allowed to disagree — Stop and every measurement
+    /// switch disable both channels unconditionally and must never fail, so a chain whose
+    /// <c>.wav</c> has been deleted would otherwise make it impossible to stop the analyzer.
+    /// Measured: it was, until a test asked.</para>
+    /// </summary>
+    public static bool PlaysNothing(ChannelGeneratorConfig channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return !channel.Enabled || channel.Kind == GeneratorKind.Off;
     }
 
     /// <summary>
@@ -130,16 +147,67 @@ public static class StimulusFilter
     {
         foreach (var block in chain.Blocks)
         {
-            if (block.Bypassed || Biquad.Sections(block, sampleRateHz).Length > 0)
+            if (block.Bypassed)
                 continue;
 
-            throw new InvalidOperationException(
-                $"A filter block at {block.FrequencyHz:0.##} Hz cannot be realised at " +
-                $"{sampleRateHz / 1000.0:0.#} kS/s: the highest corner this rate can carry is " +
-                $"{Biquad.MaxFrequencyHz(sampleRateHz) / 1000.0:0.##} kHz. Lower the block's " +
-                "frequency, raise the capture rate, or bypass the block.");
+            switch (block.Kind)
+            {
+                // A FIR is designed from the wanted response across the whole band, so it has no
+                // corner to put above the ceiling -- nothing to refuse.
+                case FilterKind.Response:
+                    continue;
+
+                // A loaded impulse response has no corner either, but it does have the one failure
+                // this method exists to catch: taps that were never filled in read as unity, so the
+                // block would sit in the chain doing nothing. Unreachable from the app -- the
+                // endpoint reads the file and DeviceSessionService resolves the kernel before this
+                // -- which is exactly why it is worth refusing rather than assuming.
+                case FilterKind.Convolution:
+                    if (block.Convolution is { Taps.Length: > 0 })
+                        continue;
+                    throw new InvalidOperationException(
+                        "An impulse response block has no kernel loaded"
+                        + (block.Convolution is { Path.Length: > 0 } c ? $": {c.Path}" : ".")
+                        + " The file could not be read, so the block would pass the signal through.");
+
+                // An equaliser has a centre per band, and a band this rate cannot carry would be
+                // silently skipped. Only a band that is DOING something is worth refusing: a flat
+                // one is unity whatever the rate, which is why an empty cascade is not the test.
+                case FilterKind.GraphicEq when block.Equaliser is { } eq:
+                {
+                    for (int i = 0; i < eq.GainsDb.Count; i++)
+                    {
+                        if (eq.GainsDb[i] == 0.0)
+                            continue;
+                        if (Biquad.Sections(
+                                new FilterBlockSpec(FilterKind.Peaking, eq.CentreHz(i), eq.Q, eq.GainsDb[i]),
+                                sampleRateHz).Length > 0)
+                        {
+                            continue;
+                        }
+
+                        throw Unrealisable(eq.CentreHz(i), sampleRateHz, $"the {eq.CentreHz(i):0.#} Hz band");
+                    }
+
+                    continue;
+                }
+
+                case FilterKind.GraphicEq:
+                    continue;
+
+                default:
+                    if (Biquad.Sections(block, sampleRateHz).Length > 0)
+                        continue;
+                    throw Unrealisable(block.FrequencyHz, sampleRateHz, "a filter block");
+            }
         }
     }
+
+    private static InvalidOperationException Unrealisable(double freqHz, double sampleRateHz, string what) =>
+        new($"{what} at {freqHz:0.##} Hz cannot be realised at " +
+            $"{sampleRateHz / 1000.0:0.#} kS/s: the highest corner this rate can carry is " +
+            $"{Biquad.MaxFrequencyHz(sampleRateHz) / 1000.0:0.##} kHz. Lower the frequency, " +
+            "raise the capture rate, or bypass the block.");
 
     /// <summary>
     /// A tone list or a DC level, scaled and shifted exactly.

@@ -91,6 +91,39 @@ public static class GeneratorEndpoints
                 return false;
             }
 
+            // The two kinds that carry no corner of their own are mapped and validated apart, and
+            // the frequency check below does not apply to them: both leave it unset, which that
+            // check reads as a block nobody filled in.
+            if (kind == FilterKind.GraphicEq)
+            {
+                if (!TryMapEqualiser(block.Equaliser, where, out var equaliser, out error))
+                    return false;
+
+                specs.Add(new FilterBlockSpec(
+                    kind, 0.0, Bypassed: block.Bypassed ?? false, Equaliser: equaliser));
+                continue;
+            }
+
+            if (kind == FilterKind.Response)
+            {
+                if (!TryMapResponse(block.Response, where, out var response, out error))
+                    return false;
+
+                specs.Add(new FilterBlockSpec(
+                    kind, 0.0, Bypassed: block.Bypassed ?? false, Response: response));
+                continue;
+            }
+
+            if (kind == FilterKind.Convolution)
+            {
+                if (!TryMapConvolution(block.Convolution, where, out var convolution, out error))
+                    return false;
+
+                specs.Add(new FilterBlockSpec(
+                    kind, 0.0, Bypassed: block.Bypassed ?? false, Convolution: convolution));
+                continue;
+            }
+
             if (!double.IsFinite(block.FrequencyHz) || block.FrequencyHz <= 0.0)
             {
                 error = $"{where}: frequency must be a positive number of hertz.";
@@ -166,6 +199,158 @@ public static class GeneratorEndpoints
         }
 
         chain = mapped;
+        return true;
+    }
+
+    /// <summary>
+    /// A loaded impulse response's settings.
+    ///
+    /// <para><b>Whether the <i>file</i> reads is not decided here</b>, and that is the one thing
+    /// worth noticing about this method: it checks the bounds and nothing else, because reading a
+    /// file needs the open project and a sample rate, neither of which this mapping has.
+    /// <c>ImpulseKernelLoader.Prepare</c> is the step that reads it, run by each endpoint once the
+    /// whole chain has mapped.</para>
+    /// </summary>
+    private static bool TryMapConvolution(
+        ConvolutionRequest? request, string where, out ConvolutionSettings? convolution, out string error)
+    {
+        convolution = null;
+        error = string.Empty;
+
+        if (request is null || string.IsNullOrWhiteSpace(request.Path))
+        {
+            error = $"{where}: an impulse response block needs a file.";
+            return false;
+        }
+
+        if (!EnumParsing.TryParse(
+                request.Channel, ConvolutionChannel.Left, out ConvolutionChannel channel, out error))
+        {
+            error = $"{where}: {error}";
+            return false;
+        }
+
+        int maxTaps = request.MaxTaps ?? ConvolutionSettings.DefaultMaxTaps;
+        if (maxTaps < ConvolutionSettings.MinTapsLimit || maxTaps > ConvolutionSettings.MaxTapsLimit)
+        {
+            error = $"{where}: the tap limit must be between {ConvolutionSettings.MinTapsLimit} and "
+                + $"{ConvolutionSettings.MaxTapsLimit}.";
+            return false;
+        }
+
+        convolution = new ConvolutionSettings(
+            request.Path, channel, maxTaps, request.Normalise ?? true);
+        return true;
+    }
+
+    /// <summary>
+    /// A graphic equaliser's bands. The count of its gains is the band count, so an empty list is
+    /// refused rather than read as a block that does nothing.
+    /// </summary>
+    private static bool TryMapEqualiser(
+        GraphicEqRequest? request, string where, out GraphicEqSettings? equaliser, out string error)
+    {
+        equaliser = null;
+        error = string.Empty;
+
+        if (request?.GainsDb is not { Count: > 0 } gains)
+        {
+            error = $"{where}: a graphic equaliser needs at least one band.";
+            return false;
+        }
+
+        if (gains.Count > 64)
+        {
+            error = $"{where}: a graphic equaliser carries at most 64 bands.";
+            return false;
+        }
+
+        foreach (double gain in gains)
+        {
+            if (!double.IsFinite(gain) || Math.Abs(gain) > GraphicEqSettings.MaxGainDb)
+            {
+                error = $"{where}: every band must be between -{GraphicEqSettings.MaxGainDb:0.#} " +
+                        $"and {GraphicEqSettings.MaxGainDb:0.#} dB.";
+                return false;
+            }
+        }
+
+        double startHz = request.StartHz ?? GraphicEqSettings.DefaultStartHz;
+        if (!double.IsFinite(startHz) || startHz <= 0.0 || startHz > 100000.0)
+        {
+            error = $"{where}: the lowest band's centre must be a positive number of hertz.";
+            return false;
+        }
+
+        int bandsPerOctave = request.BandsPerOctave ?? 1;
+        if (!GraphicEqSettings.IsBandSpacing(bandsPerOctave))
+        {
+            error = $"{where}: bands per octave must be 1 or 3.";
+            return false;
+        }
+
+        equaliser = new GraphicEqSettings([.. gains], startHz, bandsPerOctave);
+        return true;
+    }
+
+    /// <summary>
+    /// A wanted response. The points have to <b>rise</b> in frequency rather than being sorted here:
+    /// a list that does not is one the editor did not write, and sorting it would answer for a
+    /// filter nobody composed.
+    /// </summary>
+    private static bool TryMapResponse(
+        ResponseFilterRequest? request, string where, out ResponseFilterSettings? response, out string error)
+    {
+        response = null;
+        error = string.Empty;
+
+        if (request?.Points is not { Count: > 0 } points)
+        {
+            error = $"{where}: a response filter needs at least one point.";
+            return false;
+        }
+
+        if (points.Count > 32)
+        {
+            error = $"{where}: a response filter carries at most 32 points.";
+            return false;
+        }
+
+        var mapped = new List<ResponsePoint>(points.Count);
+        double previousHz = 0.0;
+        foreach (var point in points)
+        {
+            if (point.FreqHz is not { } freqHz || !double.IsFinite(freqHz) || freqHz <= 0.0)
+            {
+                error = $"{where}: every point needs a positive frequency.";
+                return false;
+            }
+
+            if (freqHz <= previousHz)
+            {
+                error = $"{where}: the points must rise in frequency.";
+                return false;
+            }
+
+            double gainDb = point.GainDb ?? 0.0;
+            if (!double.IsFinite(gainDb) || Math.Abs(gainDb) > 60.0)
+            {
+                error = $"{where}: every point must be between -60 and 60 dB.";
+                return false;
+            }
+
+            mapped.Add(new ResponsePoint(freqHz, gainDb));
+            previousHz = freqHz;
+        }
+
+        int taps = request.Taps ?? ResponseFilterSettings.DefaultTaps;
+        if (taps < FirDesign.MinTaps || taps > FirDesign.MaxTaps)
+        {
+            error = $"{where}: the kernel must be between {FirDesign.MinTaps} and {FirDesign.MaxTaps} taps.";
+            return false;
+        }
+
+        response = new ResponseFilterSettings(mapped, taps);
         return true;
     }
 
@@ -517,14 +702,37 @@ public sealed record GeneratorChannelRequest(
     /// </summary>
     FilterChainRequest? Filter = null);
 
-/// <summary>One block of a generator filter chain. See <see cref="FilterBlockSpec"/>.</summary>
+/// <summary>A graphic equaliser's bands. Mirrors <see cref="GraphicEqSettings"/>.</summary>
+public sealed record GraphicEqRequest(
+    IReadOnlyList<double>? GainsDb = null,
+    double? StartHz = null,
+    int? BandsPerOctave = null);
+
+/// <summary>One point of a wanted response. Mirrors <see cref="ResponsePoint"/>.</summary>
+public sealed record ResponsePointRequest(double? FreqHz = null, double? GainDb = null);
+
+/// <summary>A wanted response and its kernel length. Mirrors <see cref="ResponseFilterSettings"/>.</summary>
+public sealed record ResponseFilterRequest(
+    IReadOnlyList<ResponsePointRequest>? Points = null,
+    int? Taps = null);
+
+/// <summary>
+/// One block of a generator filter chain. See <see cref="FilterBlockSpec"/>.
+///
+/// <para><paramref name="FrequencyHz"/> is unread by the two kinds that carry no corner of their
+/// own, which send their settings in <paramref name="Equaliser"/> or <paramref name="Response"/>
+/// instead.</para>
+/// </summary>
 public sealed record FilterBlockRequest(
     string Kind,
     double FrequencyHz,
     double? Q = null,
     double? GainDb = null,
     int? Order = null,
-    bool? Bypassed = null);
+    bool? Bypassed = null,
+    GraphicEqRequest? Equaliser = null,
+    ResponseFilterRequest? Response = null,
+    ConvolutionRequest? Convolution = null);
 
 /// <summary>
 /// One wire of a patch. Mirrors <see cref="FilterEdge"/> on the wire, with both ends nullable so a
@@ -541,6 +749,16 @@ public sealed record FilterNodeLayoutRequest(double? X = null, double? Y = null)
 /// mirrors: <paramref name="Edges"/> absent is a cascade in <paramref name="Blocks"/> order, and
 /// present — empty included — is a wired patch.
 /// </summary>
+/// <summary>
+/// A loaded impulse response, on the wire. See <see cref="ConvolutionSettings"/>, which this maps
+/// onto; the taps are never on the wire in this direction — the server reads the file.
+/// </summary>
+public sealed record ConvolutionRequest(
+    string? Path = null,
+    string? Channel = null,
+    int? MaxTaps = null,
+    bool? Normalise = null);
+
 public sealed record FilterChainRequest(
     IReadOnlyList<FilterBlockRequest>? Blocks = null,
     bool? Bypassed = null,

@@ -1,6 +1,9 @@
 import { ref } from 'vue'
 import type { FilterChainRequest, StoredFilterChain, StoredGeneratorFilter } from '../api/client'
+import { EQ_DEFAULT_START_HZ } from './biquad'
 import { defaultBlock, FILTER_POSITIONS, type FilterBlockState, type FilterKind, type FilterPosition } from './chain'
+import { DEFAULT_MAX_TAPS, resolveMaxTaps } from './convolution'
+import { DEFAULT_TAPS } from './fir'
 import { autoLayout, isTerminal, TERMINAL, wiresForCascade, type FilterWire } from './graph'
 
 /**
@@ -16,6 +19,9 @@ const SERVER_KIND: Record<FilterKind, string> = {
   highpass: 'HighPass',
   peaking: 'Peaking',
   notch: 'Notch',
+  graphiceq: 'GraphicEq',
+  response: 'Response',
+  convolution: 'Convolution',
 }
 
 const CLIENT_KIND: Record<string, FilterKind> = {
@@ -23,6 +29,9 @@ const CLIENT_KIND: Record<string, FilterKind> = {
   highpass: 'highpass',
   peaking: 'peaking',
   notch: 'notch',
+  graphiceq: 'graphiceq',
+  response: 'response',
+  convolution: 'convolution',
 }
 
 /**
@@ -55,6 +64,9 @@ export function toChainRequest(
   }
 
   return {
+    // Only the settings the kind reads are sent, so a block never carries a shape it is not --
+    // and so an endpoint that refuses an empty equaliser refuses it for a block that claims to be
+    // one rather than for every block in the patch.
     blocks: blocks.map((b) => ({
       kind: SERVER_KIND[b.kind],
       frequencyHz: b.frequencyHz,
@@ -62,6 +74,9 @@ export function toChainRequest(
       gainDb: b.gainDb,
       order: b.order,
       bypassed: b.bypassed,
+      ...(b.kind === 'graphiceq' && b.equaliser ? { equaliser: b.equaliser } : {}),
+      ...(b.kind === 'response' && b.response ? { response: b.response } : {}),
+      ...(b.kind === 'convolution' && b.convolution ? { convolution: b.convolution } : {}),
     })),
     bypassed: allBypassed,
     edges,
@@ -111,6 +126,41 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
       bypassed: block.bypassed,
       x: at && Number.isFinite(at.x) ? at.x : 0,
       y: at && Number.isFinite(at.y) ? at.y : 0,
+      ...(kind === 'graphiceq' && block.equaliser
+        ? {
+            equaliser: {
+              gainsDb: [...block.equaliser.gainsDb],
+              // Resolved rather than read: the server's serializer leaves a field a stored document
+              // does not mention at zero, and a start of zero puts every band at DC.
+              startHz: block.equaliser.startHz > 0 ? block.equaliser.startHz : EQ_DEFAULT_START_HZ,
+              bandsPerOctave: block.equaliser.bandsPerOctave === 3 ? 3 : 1,
+            },
+          }
+        : {}),
+      ...(kind === 'response' && block.response
+        ? {
+            response: {
+              points: block.response.points.map((p) => ({ freqHz: p.freqHz, gainDb: p.gainDb })),
+              taps: block.response.taps > 0 ? block.response.taps : DEFAULT_TAPS,
+            },
+          }
+        : {}),
+      // The taps are not read back: they are not stored, and the one that matters is the one the
+      // server builds at the rate it runs at. The path is what travels, in whatever form it was
+      // stored -- relative to the project where it lives with it.
+      ...(kind === 'convolution' && block.convolution
+        ? {
+            convolution: {
+              path: block.convolution.path ?? '',
+              channel:
+                block.convolution.channel === 'Right' || block.convolution.channel === 'Mix'
+                  ? block.convolution.channel
+                  : ('Left' as const),
+              maxTaps: resolveMaxTaps(block.convolution.maxTaps ?? DEFAULT_MAX_TAPS),
+              normalise: block.convolution.normalise !== false,
+            },
+          }
+        : {}),
     })
   })
 

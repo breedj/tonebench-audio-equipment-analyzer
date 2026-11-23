@@ -37,6 +37,7 @@ import {
   maxFrequencyHz,
   type FilterPosition,
 } from '../filters/chain'
+import { kernelVersion } from '../filters/convolution'
 import { blockResponder, patchResponder, validatePatch } from '../filters/graph'
 import { useFilterChains } from '../filters/useFilterChains'
 
@@ -94,7 +95,12 @@ watch(position, () => {
 })
 
 const chainCurve = computed(
-  () => patchResponder(blocks.value, patchWires.value, props.sampleRateHz, allOff.value).responseAt,
+  // kernelVersion is read so a loaded impulse response's taps arriving redraws this: the kernel
+  // cache is a plain Map on purpose (see convolution.ts), so that counter is the dependency.
+  () => (
+    kernelVersion.value,
+    patchResponder(blocks.value, patchWires.value, props.sampleRateHz, allOff.value).responseAt
+  ),
 )
 
 /**
@@ -103,7 +109,8 @@ const chainCurve = computed(
  * to switch it back on.
  */
 const soloCurve = computed(() =>
-  selected.value ? blockResponder(selected.value, props.sampleRateHz) : null,
+  // kernelVersion for the reason chainCurve reads it.
+  selected.value ? (kernelVersion.value, blockResponder(selected.value, props.sampleRateHz)) : null,
 )
 
 const soloLabel = computed(() =>

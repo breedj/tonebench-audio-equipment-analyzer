@@ -7,6 +7,17 @@ namespace Tonebench.App.Endpoints;
 
 public static class AcquisitionEndpoints
 {
+    /// <summary>
+    /// A rate to <b>validate</b> an impulse response at, which is not the rate it will run at.
+    ///
+    /// <para>All this has to be is a rate the file can be read for, because what the check answers
+    /// is "does this file load" — the kernel that is actually used is built at the rate in force
+    /// when it runs, in <c>SpectrumPipeline</c>. A bench with nothing attached yet has no rate at
+    /// all, hence the fallback.</para>
+    /// </summary>
+    private static double ValidationRateHz(DeviceSessionService session) =>
+        session.GeneratorSampleRateHz > 0.0 ? session.GeneratorSampleRateHz : 48000.0;
+
     public static void MapAcquisitionEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/acquisition");
@@ -126,6 +137,20 @@ public static class AcquisitionEndpoints
                 analysis = analysisLeft is null && analysisRight is null
                     ? null
                     : new ChannelFilterSpec(analysisLeft, analysisRight);
+
+                // An impulse response's path goes to its stored form and its file is read once, so
+                // a chain naming a file that cannot be read is refused to the person who just chose
+                // it. The rate here is only one the file has to be readable AT -- the kernel that
+                // is used is built at the rate in force, in the pipeline. See Prepare.
+                try
+                {
+                    analysis = ImpulseKernelLoader.Prepare(
+                        analysis, ValidationRateHz(session), session.ProjectFilePath);
+                }
+                catch (WaveFileException ex)
+                {
+                    return Results.BadRequest(ex.Message);
+                }
             }
 
             pipeline.Options = current with

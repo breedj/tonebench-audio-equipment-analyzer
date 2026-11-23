@@ -10,13 +10,14 @@
  */
 import {
   maxFrequencyHz,
-  responseAt,
-  sectionsFor,
   type BiquadSection,
   type FilterBlock,
   type FilterKind,
 } from './biquad'
-import { singlePathOrder, type FilterWire, type PatchNode } from './graph'
+import { EQ_DEFAULT_START_HZ } from './biquad'
+import { DEFAULT_MAX_TAPS, kernelFileName, kernelTransferAt } from './convolution'
+import { DEFAULT_TAPS, resolveTaps } from './fir'
+import { blockTransfer, singlePathOrder, type FilterWire, type PatchNode } from './graph'
 
 export type { FilterKind, FilterBlock, BiquadSection }
 export { maxFrequencyHz }
@@ -53,6 +54,15 @@ export interface FilterKindSpec {
   hasQ: boolean
   hasGain: boolean
   hasOrder: boolean
+  /**
+   * Which card body this kind takes.
+   *
+   * <p>`biquad` is the four with a frequency and its sliders; `equaliser` is a row of band sliders;
+   * `response` is a table of breakpoints; `convolution` is a file and what to do with it. A field
+   * rather than a test on the kind, so an eighth kind has to say which it is rather than falling
+   * into whichever branch came first.</p>
+   */
+  controls: 'biquad' | 'equaliser' | 'response' | 'convolution'
   /** What this kind is for, in a sentence — the tile's tooltip. */
   title: string
 }
@@ -64,6 +74,7 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: false,
     hasGain: false,
     hasOrder: true,
+    controls: 'biquad',
     title: 'Passes everything below the corner. Order sets the slope: 6 dB an octave per order.',
   },
   {
@@ -72,6 +83,7 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: false,
     hasGain: false,
     hasOrder: true,
+    controls: 'biquad',
     title: 'Passes everything above the corner. Order sets the slope: 6 dB an octave per order.',
   },
   {
@@ -80,6 +92,7 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: true,
     hasGain: true,
     hasOrder: false,
+    controls: 'biquad',
     title: 'Lifts or cuts a band around its frequency. Q sets how wide, gain how far — a tone control.',
   },
   {
@@ -88,7 +101,38 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: true,
     hasGain: false,
     hasOrder: false,
+    controls: 'biquad',
     title: 'Removes one frequency and leaves the rest. A high Q is a narrow notch — mains hum.',
+  },
+  {
+    kind: 'graphiceq',
+    label: 'Graphic EQ',
+    hasQ: false,
+    hasGain: false,
+    hasOrder: false,
+    controls: 'equaliser',
+    title:
+      'A level per band, at centres an octave or a third of an octave apart. Peaking sections, so it is minimum phase and costs nothing — what it saves is the ten cards the same thing would be.',
+  },
+  {
+    kind: 'response',
+    label: 'Response',
+    hasQ: false,
+    hasGain: false,
+    hasOrder: false,
+    controls: 'response',
+    title:
+      'A curve drawn as points, realised as a linear-phase FIR: every frequency is delayed by the same amount, which none of the others can do. Longer kernels follow the curve more closely and delay more.',
+  },
+  {
+    kind: 'convolution',
+    label: 'Impulse',
+    hasQ: false,
+    hasGain: false,
+    hasOrder: false,
+    controls: 'convolution',
+    title:
+      'A measured impulse response from a .wav file, convolved with the signal — a cabinet, a crossover, a transducer, a headphone correction. Its phase is the measured phase, not linear.',
   },
 ] as const
 
@@ -305,7 +349,62 @@ export function defaultBlock(
     bypassed: false,
     x: at.x,
     y: at.y,
+    // Only the kind that reads it carries one, so a block never holds settings for a shape it is
+    // not -- which is what keeps a stored block's JSON the size of the block.
+    ...(kind === 'graphiceq'
+      ? { equaliser: { gainsDb: new Array(10).fill(0), startHz: EQ_DEFAULT_START_HZ, bandsPerOctave: 1 } }
+      : {}),
+    // A curve that does something, for the reason a peaking block arrives at +6 dB: a flat one
+    // draws a flat line and reads as a block that did not work.
+    ...(kind === 'response'
+      ? {
+          response: {
+            points: [
+              { freqHz: 20, gainDb: 0 },
+              { freqHz: 2000, gainDb: 0 },
+              { freqHz: 6000, gainDb: -12 },
+              { freqHz: 20000, gainDb: -12 },
+            ],
+            taps: DEFAULT_TAPS,
+          },
+        }
+      : {}),
+    // No file, which every reader answers as unity -- there is nothing sensible to default to, and
+    // a path invented here would name a file nobody chose. The card says to choose one.
+    ...(kind === 'convolution'
+      ? {
+          convolution: {
+            path: '',
+            channel: 'Left' as const,
+            maxTaps: DEFAULT_MAX_TAPS,
+            normalise: true,
+          },
+        }
+      : {}),
   }
+}
+
+/**
+ * How a block is named in a summary.
+ *
+ * <p>The two kinds with no corner of their own are named by what they <em>have</em> instead — how
+ * many bands, how many taps — rather than by a frequency they do not carry, which would read as
+ * 0.0 Hz.</p>
+ */
+export function blockLabel(block: FilterBlockState): string {
+  const spec = kindSpec(block.kind)
+  if (block.kind === 'graphiceq') {
+    return `${spec.label} (${block.equaliser?.gainsDb.length ?? 0} bands)`
+  }
+  if (block.kind === 'response') {
+    return `${spec.label} (${resolveTaps(block.response?.taps ?? DEFAULT_TAPS)} taps)`
+  }
+  if (block.kind === 'convolution') {
+    // The file's own name, which is the only thing about this block worth a summary line -- the
+    // tap limit is a ceiling rather than what was loaded, and what WAS loaded is on the card.
+    return `${spec.label} (${kernelFileName(block.convolution?.path) ?? 'no file'})`
+  }
+  return `${spec.label} ${formatFrequency(block.frequencyHz)}`
 }
 
 /**
@@ -336,7 +435,7 @@ export function chainSummary(
   return path
     .map((id) => byId.get(id)!)
     .filter((b) => !b.bypassed)
-    .map((b) => `${kindSpec(b.kind).label} ${formatFrequency(b.frequencyHz)}`)
+    .map(blockLabel)
     .join(' → ')
 }
 
@@ -352,15 +451,98 @@ export function chainSummary(
  * @param width  the box, in the same units the caller's viewBox uses
  * @param height the box
  */
+const figureCache = new Map<string, string>()
+
+/**
+ * The kernel the impulse tile's figure is drawn from: a damped resonance with two reflections
+ * behind it, at 48 kS/s.
+ *
+ * <p><b>A kernel rather than a curve, so the figure is still computed from the real arithmetic</b>
+ * — `kernelTransferAt` draws it exactly as it draws a file the bench loads, which is the rule every
+ * other tile follows and the reason none of them can drift from what it depicts.</p>
+ *
+ * <p>What it comes out as is a resonant hump with comb ripple over it, which is what a measured
+ * cabinet or transducer response looks like and is unmistakable beside the six smooth shapes
+ * around it. The figures are chosen for that picture rather than to be any real device: a 900 Hz
+ * resonance decaying over about 3 ms, and reflections at 1.1 and 2.3 ms.</p>
+ */
+const NOMINAL_IMPULSE: readonly number[] = (() => {
+  const rate = 48000
+  const taps = 192
+  const kernel = new Array<number>(taps).fill(0)
+  for (let n = 0; n < taps; n++) {
+    const t = n / rate
+    kernel[n] = Math.exp(-t / 0.0011) * Math.sin(2 * Math.PI * 900 * t)
+  }
+
+  // Two reflections, which is where the ripple comes from. Opposite signs so the comb has both a
+  // null and a lift inside the drawn decade rather than one gentle tilt.
+  kernel[Math.round(0.0011 * rate)] += 0.55
+  kernel[Math.round(0.0023 * rate)] -= 0.35
+
+  // To unit peak response, so the figure sits in its box whatever those figures are changed to.
+  let peak = 0
+  for (let i = 1; i <= 256; i++) {
+    const { re, im } = kernelTransferAt(kernel, (i * rate) / 2 / 256, rate)
+    peak = Math.max(peak, Math.hypot(re, im))
+  }
+
+  return peak > 0 ? kernel.map((v) => v / peak) : kernel
+})()
+
 export function kindFigurePath(kind: FilterKind, width = 40, height = 16): string {
+  const key = `${kind}:${width}:${height}`
+  const cached = figureCache.get(key)
+  if (cached !== undefined) return cached
+
   const RATE = 48000
   const NOMINAL: Record<FilterKind, FilterBlock> = {
     lowpass: { kind: 'lowpass', frequencyHz: 1500, q: 0.707, gainDb: 0, order: 2 },
     highpass: { kind: 'highpass', frequencyHz: 1500, q: 0.707, gainDb: 0, order: 2 },
     peaking: { kind: 'peaking', frequencyHz: 1000, q: 1.2, gainDb: 11, order: 2 },
     notch: { kind: 'notch', frequencyHz: 1000, q: 1.6, gainDb: 0, order: 2 },
+    graphiceq: {
+      kind: 'graphiceq',
+      frequencyHz: 0,
+      q: 0.707,
+      gainDb: 0,
+      order: 2,
+      equaliser: { gainsDb: [9, 4, -2, -7, -3, 3, 8, 10, 5, 0], startHz: 31.25, bandsPerOctave: 1 },
+    },
+    response: {
+      kind: 'response',
+      frequencyHz: 0,
+      q: 0.707,
+      gainDb: 0,
+      order: 2,
+      response: {
+        points: [
+          { freqHz: 20, gainDb: 10 },
+          { freqHz: 300, gainDb: 10 },
+          { freqHz: 900, gainDb: -10 },
+          { freqHz: 20000, gainDb: -10 },
+        ],
+        taps: 127,
+      },
+    },
+    // Its figure does not come from here -- see NOMINAL_IMPULSE, which is what it is drawn from.
+    // The entry exists so the table stays total: an eighth kind must say what it draws rather than
+    // fall through to whichever branch came first.
+    convolution: { kind: 'convolution', frequencyHz: 0, q: 0.707, gainDb: 0, order: 2 },
   }
-  const sections = sectionsFor(NOMINAL[kind], RATE)
+
+  // Through the same seam a node on the canvas uses, so a kind that is not sections -- the FIR --
+  // draws its own real response rather than a flat line. Memoised because a design is not free and
+  // this is read from a template.
+  //
+  // The one exception is the loaded impulse response, whose coefficients are a FILE: there is
+  // nothing in the block for a figure to be derived from, and a block with no file is unity, which
+  // would draw this tile as a flat line -- the one shape that says nothing. It is still computed
+  // rather than drawn, from a nominal kernel; see NOMINAL_IMPULSE.
+  const transfer =
+    kind === 'convolution'
+      ? (freqHz: number) => kernelTransferAt(NOMINAL_IMPULSE, freqHz, RATE)
+      : blockTransfer(NOMINAL[kind], RATE)
   const LO = 20
   const HI = 20000
   const decades = Math.log10(HI / LO)
@@ -369,11 +551,15 @@ export function kindFigurePath(kind: FilterKind, width = 40, height = 16): strin
   const STEPS = 28
   for (let i = 0; i <= STEPS; i++) {
     const freq = LO * Math.pow(HI / LO, i / STEPS)
-    const { magnitudeDb } = responseAt(sections, freq, RATE)
+    const { re, im } = transfer(freq)
+    const magnitudeDb = 20 * Math.log10(Math.max(Math.hypot(re, im), 1e-12))
     const x = (Math.log10(freq / LO) / decades) * (width - 2) + 1
     // 0 dB sits a little above the middle, so a cut has somewhere to go and a boost fits.
     const y = Math.min(Math.max(height / 2 - 1 - (magnitudeDb / SPAN_DB) * (height / 2 - 1), 1), height - 1)
     points.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`)
   }
-  return points.join(' ')
+
+  const path = points.join(' ')
+  figureCache.set(key, path)
+  return path
 }

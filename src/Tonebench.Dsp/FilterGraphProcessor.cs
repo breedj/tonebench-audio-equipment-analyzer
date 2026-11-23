@@ -4,29 +4,31 @@ namespace Tonebench.Dsp;
 /// The stateful form of a patch: the one thing every caller that may be handed either a cascade or
 /// a wired graph uses, so neither has to ask which it got.
 ///
-/// <para><b>A cascade goes straight through to one <see cref="BiquadCascade"/>.</b> That is not an
-/// optimisation but the guarantee: a linear chain's arithmetic is the same operation in the same
-/// order as the day before the canvas existed, so every figure already measured through one — and
-/// every one stored in a <c>params_json</c> — still means what it said. The graph path exists
-/// beside it and is reached only by a patch that has wires.</para>
+/// <para><b>A cascade of biquads goes straight through to one <see cref="BiquadCascade"/>.</b> That
+/// is not an optimisation but the guarantee: a linear chain's arithmetic is the same operation in
+/// the same order as the day before the canvas existed, so every figure already measured through
+/// one — and every one stored in a <c>params_json</c> — still means what it said. The general path
+/// exists beside it and is reached by a patch that has wires, or by a chain that holds a block
+/// which is not a cascade at all.</para>
 ///
-/// <para><b>A graph is realised node by node in topological order, with one cascade and one value
-/// per node.</b> Each sample: every node takes the sum of what arrives at it — the input sample
-/// where a wire comes from the source, otherwise the predecessor's output for this sample — and
-/// hands on its own cascade's answer. That is what a signal-flow graph is, and it is why there is
-/// no Sum block: a junction sums. The cost is one cascade step per node per sample, against one per
-/// section for a chain of the same length, which is the same work.</para>
+/// <para><b>A graph is realised node by node in topological order, a BLOCK at a time.</b> Each
+/// node's input block is the sum of what arrives at it — the input block where a wire comes from
+/// the source, otherwise the predecessor's output block — and its stage filters that. Block rather
+/// than sample by sample, and that is what made a convolution possible at all: an FFT-based stage
+/// cannot answer one sample at a time without first buffering a block, and that buffering is
+/// latency, which on one node of a patch misaligns it from every branch beside it. It costs the
+/// biquads nothing: running a whole block through one node and then the next is the same arithmetic
+/// in the same order, since each node's state depends only on its own input sequence.</para>
 ///
-/// <para>A <b>bypassed</b> node holds an empty cascade, so it passes its input through at no cost
-/// rather than being skipped by every reader in turn — which is also what keeps bypassing a node in
-/// the middle of a line from breaking the line.</para>
+/// <para>A <b>bypassed</b> node has no stage and copies its input through, so it does not break the
+/// line it sits in.</para>
 /// </summary>
 public sealed class FilterGraphProcessor
 {
-    /// <summary>The cascade, where this is a cascade. Null for a graph.</summary>
+    /// <summary>The cascade, where this is a cascade of biquads. Null for anything else.</summary>
     private readonly BiquadCascade? _linear;
 
-    private readonly BiquadCascade[] _nodes;
+    private readonly IFilterStage?[] _stages;
 
     /// <summary>Node indices, every node after everything that feeds it.</summary>
     private readonly int[] _order;
@@ -34,53 +36,56 @@ public sealed class FilterGraphProcessor
     /// <summary>
     /// Per node, where its input comes from: <see cref="FilterChainSpec.Terminal"/> for the source,
     /// otherwise another node's index.
-    ///
-    /// <para>Precomputed rather than scanned out of the edge list per sample, which at 192 kS/s is
-    /// the difference between a handful of adds and a scan of every wire per node per sample.</para>
     /// </summary>
     private readonly int[][] _nodeInputs;
 
     private readonly int[] _sinkInputs;
     private readonly bool _sinkWired;
 
-    /// <summary>Each node's output for the sample being processed.</summary>
-    private readonly double[] _values;
+    /// <summary>Each node's output for the block being processed, and the sink's own sum.</summary>
+    private double[][] _outputs;
+    private double[] _sum;
 
     private FilterGraphProcessor(BiquadCascade linear, long settlingFrames)
     {
         _linear = linear;
-        _nodes = [];
+        _stages = [];
         _order = [];
         _nodeInputs = [];
         _sinkInputs = [];
-        _values = [];
+        _outputs = [];
+        _sum = [];
         SettlingFrames = settlingFrames;
     }
 
     private FilterGraphProcessor(
-        BiquadCascade[] nodes,
+        IFilterStage?[] stages,
         int[] order,
         int[][] nodeInputs,
         int[] sinkInputs,
         bool sinkWired,
         long settlingFrames)
     {
-        _nodes = nodes;
+        _stages = stages;
         _order = order;
         _nodeInputs = nodeInputs;
         _sinkInputs = sinkInputs;
         _sinkWired = sinkWired;
-        _values = new double[nodes.Length];
+        _outputs = new double[stages.Length][];
+        for (int i = 0; i < stages.Length; i++)
+            _outputs[i] = [];
+        _sum = [];
         SettlingFrames = settlingFrames;
     }
 
     /// <summary>
-    /// How many frames this patch's impulse response takes to fall to about −140 dB, from its
-    /// slowest pole anywhere in it.
+    /// How many frames this patch's impulse response takes to fall to about −140 dB, from the
+    /// slowest node in it.
     ///
     /// <para>The same rule <see cref="Biquad.SettlingFrames"/> applies to a cascade, one level up —
-    /// and for a cascade it is the <i>same number</i>, since the slowest pole among every section
-    /// is the slowest pole among every block.</para>
+    /// and for a cascade of biquads it is the <i>same number</i>, since the slowest pole among
+    /// every section is the slowest pole among every block. A FIR's is exact rather than estimated:
+    /// an impulse response that is <c>taps</c> long is over after <c>taps − 1</c> samples.</para>
     /// </summary>
     public long SettlingFrames { get; }
 
@@ -90,7 +95,7 @@ public sealed class FilterGraphProcessor
     /// anything at all.
     ///
     /// <para>Null for a patch whose wires form a <b>loop</b> too, which is the same answer
-    /// <see cref="FilterChainSpec.TransferAt"/> gives one: a loop has no response these sections can
+    /// <see cref="FilterChainSpec.TransferAt"/> gives one: a loop has no response these stages can
     /// realise, so the two agree that it is unity and the endpoint's own
     /// <see cref="FilterChainSpec.Validate"/> is what stops one being sent in the first
     /// place.</para>
@@ -100,7 +105,7 @@ public sealed class FilterGraphProcessor
         if (spec is null || spec.IsEmpty)
             return null;
 
-        if (!spec.IsGraph)
+        if (spec.IsCascade)
         {
             var sections = spec.Sections(sampleRateHz);
             return sections.Length == 0
@@ -113,14 +118,18 @@ public sealed class FilterGraphProcessor
             return null;
 
         int n = spec.Blocks.Count;
-        var nodes = new BiquadCascade[n];
+        var stages = new IFilterStage?[n];
         long settling = 0;
         for (int i = 0; i < n; i++)
         {
-            var sections = Biquad.Sections(spec.Blocks[i], sampleRateHz);
-            nodes[i] = new BiquadCascade(sections);
-            long own = Biquad.SettlingFrames(sections);
-            settling = own == long.MaxValue ? long.MaxValue : Math.Max(settling, own);
+            var stage = FilterStage.For(spec.Blocks[i], sampleRateHz);
+            stages[i] = stage;
+            if (stage is null)
+                continue;
+
+            settling = stage.SettlingFrames == long.MaxValue
+                ? long.MaxValue
+                : Math.Max(settling, stage.SettlingFrames);
         }
 
         var inputs = new List<int>[n];
@@ -129,7 +138,7 @@ public sealed class FilterGraphProcessor
         var sink = new List<int>();
         bool sinkWired = false;
 
-        foreach (var edge in spec.Edges!)
+        foreach (var edge in Wires(spec))
         {
             bool fromOk = edge.From == FilterChainSpec.Terminal || (edge.From >= 0 && edge.From < n);
             if (!fromOk)
@@ -146,29 +155,47 @@ public sealed class FilterGraphProcessor
             }
         }
 
+        // A patch with every stage bypassed is NOT answered null here, and that is deliberate: it
+        // is a filter that does nothing rather than no filter, so it still walks. Reading it as
+        // "nothing to do" needs a test for whether the signal reaches the sink exactly once AND
+        // from the source -- and a cheaper test that skipped the second half would call a sink fed
+        // only by an orphan a pass-through where TransferAt calls it silence, which is the one
+        // thing the curve and the filter may not disagree about.
         var nodeInputs = new int[n][];
         for (int i = 0; i < n; i++)
             nodeInputs[i] = [.. inputs[i]];
 
         return new FilterGraphProcessor(
-            nodes, order, nodeInputs, [.. sink], sinkWired, settling);
+            stages, order, nodeInputs, [.. sink], sinkWired, settling);
+    }
+
+    /// <summary>The wires, which for a chain with no wiring of its own are the line it is.</summary>
+    private static IEnumerable<FilterEdge> Wires(FilterChainSpec spec)
+    {
+        if (spec.Edges is not null)
+            return spec.Edges;
+
+        var line = new List<FilterEdge>(spec.Blocks.Count + 1);
+        for (int i = 0; i < spec.Blocks.Count; i++)
+            line.Add(new FilterEdge(i == 0 ? FilterChainSpec.Terminal : i - 1, i));
+        line.Add(new FilterEdge(spec.Blocks.Count - 1, FilterChainSpec.Terminal));
+        return line;
     }
 
     /// <summary>
     /// Clears every node's state, so the next sample is filtered as if nothing had come before.
     ///
-    /// <para>What every flush has to call. A cascade carrying state from before a stimulus change
+    /// <para>What every flush has to call. A stage carrying state from before a stimulus change
     /// puts the <i>old</i> signal's ringing at the front of the new record — the same class of
     /// fault the capture delay exists for, arriving from inside the filter rather than from the
-    /// DUT — which is why a flush both resets this and books
-    /// <see cref="SettlingFrames"/> of discard.</para>
+    /// DUT — which is why a flush both resets this and books <see cref="SettlingFrames"/> of
+    /// discard.</para>
     /// </summary>
     public void Reset()
     {
         _linear?.Reset();
-        foreach (var node in _nodes)
-            node.Reset();
-        Array.Clear(_values);
+        foreach (var stage in _stages)
+            stage?.Reset();
     }
 
     /// <summary>A block, in place.</summary>
@@ -180,44 +207,76 @@ public sealed class FilterGraphProcessor
             return;
         }
 
-        for (int i = 0; i < samples.Length; i++)
-            samples[i] = ProcessSample(samples[i]);
-    }
+        if (samples.Length == 0)
+            return;
 
-    /// <summary>One sample through the whole patch.</summary>
-    public double ProcessSample(double sample)
-    {
-        if (_linear is not null)
-            return _linear.Process(sample);
+        EnsureBuffers(samples.Length);
 
         foreach (int node in _order)
         {
-            double x = 0.0;
-            foreach (int from in _nodeInputs[node])
-                x += from == FilterChainSpec.Terminal ? sample : _values[from];
-            _values[node] = _nodes[node].Process(x);
+            var buffer = _outputs[node].AsSpan(0, samples.Length);
+            Gather(_nodeInputs[node], samples, buffer);
+            _stages[node]?.Process(buffer, buffer);
         }
 
-        // Nothing wired to the sink is pass-through, never silence — the same answer
+        // Nothing wired to the sink is pass-through, never silence -- the same answer
         // FilterChainSpec.TransferAt gives, so the curve and the filter agree about a patch whose
         // last wire has just been deleted.
         if (!_sinkWired)
-            return sample;
+            return;
 
-        double y = 0.0;
-        foreach (int from in _sinkInputs)
-            y += from == FilterChainSpec.Terminal ? sample : _values[from];
-        return y;
+        var sum = _sum.AsSpan(0, samples.Length);
+        Gather(_sinkInputs, samples, sum);
+        sum.CopyTo(samples);
+    }
+
+    /// <summary>
+    /// Sums what arrives from <paramref name="from"/> into <paramref name="into"/>, which it
+    /// overwrites. The source's own block is <paramref name="samples"/>.
+    /// </summary>
+    private void Gather(int[] from, ReadOnlySpan<double> samples, Span<double> into)
+    {
+        if (from.Length == 0)
+        {
+            into.Clear();
+            return;
+        }
+
+        var first = from[0] == FilterChainSpec.Terminal
+            ? samples
+            : _outputs[from[0]].AsSpan(0, into.Length);
+        first.CopyTo(into);
+
+        for (int i = 1; i < from.Length; i++)
+        {
+            var next = from[i] == FilterChainSpec.Terminal
+                ? samples
+                : _outputs[from[i]].AsSpan(0, into.Length);
+            for (int j = 0; j < into.Length; j++)
+                into[j] += next[j];
+        }
+    }
+
+    private void EnsureBuffers(int length)
+    {
+        if (_sum.Length < length)
+            _sum = new double[length];
+
+        for (int i = 0; i < _outputs.Length; i++)
+        {
+            if (_outputs[i].Length < length)
+                _outputs[i] = new double[length];
+        }
     }
 
     /// <summary>
     /// Filters one period of a periodic signal <b>circularly</b>, through either form: the answer
     /// is what the patch would be producing if that period had been repeating for ever.
     ///
-    /// <para>A cascade is handed to <see cref="BiquadCascade.FilterPeriodic"/> unchanged, which is
-    /// what keeps a linear chain's filtered table identical to the day before the canvas existed.
-    /// A graph runs the same way — warm-up laps thrown away for the state they leave behind, then
-    /// one output lap over the same samples with every node settled.</para>
+    /// <para>A cascade of biquads is handed to <see cref="BiquadCascade.FilterPeriodic"/> unchanged,
+    /// which is what keeps a linear chain's filtered table identical to the day before the canvas
+    /// existed. Anything else runs the same way — warm-up laps thrown away for the state they leave
+    /// behind, then one output lap over the same samples with every node settled.</para>
     ///
     /// <para>See <see cref="BiquadCascade.FilterPeriodic"/> for why this is circular and where the
     /// lap count comes from; both are the same reasoning, and <paramref name="maxLaps"/> bounds the
@@ -232,7 +291,7 @@ public sealed class FilterGraphProcessor
         if (period.Length == 0)
             return;
 
-        if (spec is not null && !spec.IsGraph)
+        if (spec is not null && spec.IsCascade)
         {
             if (spec.IsEmpty)
                 return;
@@ -250,13 +309,18 @@ public sealed class FilterGraphProcessor
             : (settling + period.Length - 1) / period.Length;
         int laps = (int)Math.Clamp(wanted, 1, maxLaps);
 
-        for (int lap = 0; lap < laps; lap++)
+        // Every lap has to see the SAME samples, so the period is kept and copied in each time --
+        // the warm-up laps are only ever for the state they leave behind.
+        var original = period.ToArray();
+        var lap = new double[period.Length];
+        for (int i = 0; i < laps; i++)
         {
-            for (int i = 0; i < period.Length; i++)
-                processor.ProcessSample(period[i]);
+            original.CopyTo(lap, 0);
+            processor.Process(lap);
         }
 
-        for (int i = 0; i < period.Length; i++)
-            period[i] = processor.ProcessSample(period[i]);
+        original.CopyTo(lap, 0);
+        processor.Process(lap);
+        lap.CopyTo(period);
     }
 }

@@ -455,6 +455,26 @@ export const SCOPE_TOGGLE_ICONS: Record<string, ScopeToggleShape[]> = {
     { t: 'path', d: 'M20,5 V19' },
   ],
 
+  /**
+   * The trigger coupling: a slope and the band it keeps, drawn as the response rather than as the
+   * signal.
+   *
+   * <p>A <em>response</em> here where the two couplings above draw a <em>wave</em>, and that is the
+   * honest difference between the pairs: AC and DC coupling are about where a waveform sits, which
+   * only a waveform can show, while an LF or HF reject is about which frequencies the scanner still
+   * sees — so the shape that says it is the skirt and the flat it leaves. The dashed floor is the
+   * part that is cut.</p>
+   */
+  rejectLf: [
+    { t: 'path', d: 'M3,19 H21', dash: true },
+    { t: 'path', d: 'M3,18 C7,18 8,5 12,5 H21' },
+  ],
+
+  rejectHf: [
+    { t: 'path', d: 'M3,19 H21', dash: true },
+    { t: 'path', d: 'M3,5 H12 C16,5 17,18 21,18' },
+  ],
+
   /** Auto timeout: how long it waits before giving up and drawing what it has. */
   valueTimeout: [
     { t: 'path', d: 'M3,12 H14', dash: true },

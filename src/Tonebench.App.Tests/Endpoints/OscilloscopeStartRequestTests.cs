@@ -41,7 +41,11 @@ public class OscilloscopeStartRequestTests
             ProcessRight: true,
             GeneratorLeft: null,
             GeneratorRight: null,
-            SnapToBin: null);
+            SnapToBin: null,
+            TriggerLfReject: true,
+            TriggerLfRejectHz: 120.0,
+            TriggerHfReject: true,
+            TriggerHfRejectHz: 8_000.0);
 
     [Fact]
     public void EveryFieldOnTheWireReachesTheMeasurement()
@@ -73,6 +77,7 @@ public class OscilloscopeStartRequestTests
         Assert.Equal(120e-6, measurement.PulseWidthHiSeconds);
         Assert.Equal(0.4, measurement.DropoutSeconds);
         Assert.Equal(0.25, measurement.AutoTimeoutSeconds);
+        Assert.Equal(new ScopeTriggerReject(true, 120.0, true, 8_000.0), measurement.Reject);
         Assert.Equal(RecordAccumulation.Average, measurement.Accumulation);
         Assert.Equal(8, measurement.AverageCount);
         Assert.False(measurement.ProcessLeft);
@@ -99,12 +104,13 @@ public class OscilloscopeStartRequestTests
     {
         // The wire record carries three fields the measurement does not -- the two generator
         // channels and the bin snap, which are folded into one GeneratorConfig before the mapping --
-        // and the measurement carries the GeneratorConfig itself. Hence 22 against 20. A field added
-        // to either without the other fails here rather than defaulting silently, which is exactly
-        // what it did the first time: the dropout timeout was added to the measurement record and
-        // this refused to compile until it was on the wire too.
-        Assert.Equal(22, ConstructorParameterCount(typeof(OscilloscopeStartRequest)));
-        Assert.Equal(20, ConstructorParameterCount(typeof(OscilloscopeRequest)));
+        // and the measurement carries the GeneratorConfig itself. The trigger coupling is four
+        // fields on the wire and one record on the measurement, so that is three more: 26 against
+        // 21. A field added to either without the other fails here rather than defaulting silently,
+        // which is exactly what it did the first time: the dropout timeout was added to the
+        // measurement record and this refused to compile until it was on the wire too.
+        Assert.Equal(26, ConstructorParameterCount(typeof(OscilloscopeStartRequest)));
+        Assert.Equal(21, ConstructorParameterCount(typeof(OscilloscopeRequest)));
     }
 
     [Fact]

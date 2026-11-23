@@ -1293,6 +1293,17 @@ public sealed record OscilloscopeParameters(
     double? PulseWidthHiSeconds = null,
     /// <summary>The dropout trigger's timeout, in seconds: how long an absence of edges had to last.</summary>
     double? DropoutSeconds = null,
+    /// <summary>
+    /// The trigger coupling the capture was taken with — what the scanner was allowed to see, which
+    /// is never what these samples are.
+    ///
+    /// <para>One field rather than four, mirroring the request: a stored measurement has to be able
+    /// to say what produced it, and <c>OscilloscopeStartRequestTests</c> audits that every run
+    /// setting is a field here by <b>name</b>. Absent on anything saved before it existed, which
+    /// reads as neither leg on — and each corner inside it is resolved rather than read, for the
+    /// source-generated serializer's own reason.</para>
+    /// </summary>
+    ScopeTriggerReject Reject = default,
     bool Spliced = false,
     bool Forced = false,
     bool Rolled = false,

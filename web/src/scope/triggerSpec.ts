@@ -468,3 +468,84 @@ export function suggestedHysteresis(maxV: number, minV: number): number | null {
   const span = Math.abs(maxV - minV)
   return span > 0 ? span * 0.02 : null
 }
+
+/**
+ * The trigger coupling's bounds and defaults, mirroring `ScopeTriggerReject`.
+ *
+ * <p>A client-side copy for the same reason every other bound here has one: the panel refuses a
+ * figure before the run rather than letting the server refuse it afterwards, and the refusal names
+ * the control a reader is looking at. `rejectProblem` is the one place the checks live, and the
+ * endpoint's own `Validate` is what makes it a backstop rather than the only guard.</p>
+ */
+export const SCOPE_REJECT: Readonly<{
+  defaultLfHz: number
+  defaultHfHz: number
+  minHz: number
+  maxHz: number
+}> = Object.freeze({
+  defaultLfHz: 100,
+  defaultHfHz: 20000,
+  minHz: 1,
+  maxHz: 100000,
+})
+
+/**
+ * What is wrong with the staged coupling, or null.
+ *
+ * <p>Each leg only where it is switched on: a corner left over from a reject that is now off is a
+ * figure nothing reads, and refusing a run over it would be refusing a setting that is not in the
+ * path.</p>
+ */
+export function rejectProblem(
+  lfReject: boolean,
+  lfHz: number,
+  hfReject: boolean,
+  hfHz: number,
+): string | null {
+  const bounds = (hz: number, what: string): string | null =>
+    Number.isFinite(hz) && hz >= SCOPE_REJECT.minHz && hz <= SCOPE_REJECT.maxHz
+      ? null
+      : `The ${what} corner must be between ${SCOPE_REJECT.minHz} Hz and ${
+          SCOPE_REJECT.maxHz / 1000
+        } kHz.`
+
+  if (lfReject) {
+    const problem = bounds(lfHz, 'LF reject')
+    if (problem) return problem
+  }
+  if (hfReject) {
+    const problem = bounds(hfHz, 'HF reject')
+    if (problem) return problem
+  }
+
+  // Both on with the high-pass above the low-pass is a band-STOP: it passes nothing in between, so
+  // the scanner sees a trickle of what is outside the gap and triggers on noise. Silent without
+  // this, which is why it is refused rather than clamped.
+  if (lfReject && hfReject && lfHz >= hfHz) {
+    return 'The LF reject’s corner must be below the HF reject’s, or the two leave no band for the trigger to see.'
+  }
+
+  return null
+}
+
+/**
+ * Roughly how far the coupling moves the trigger point, in seconds — the group delay at DC, which
+ * is the worst case for either leg, with the two legs added.
+ *
+ * <p><b>A bound rather than the figure</b>, and that is what a reader needs: the true delay depends
+ * on the signal's own frequency, which nothing here knows. A causal filter delays, so the crossing
+ * the scanner finds is later than the one in the samples — on a repetitive waveform that is a
+ * constant offset and harmless, on a single shot t = 0 moves. Mirrors
+ * `ScopeTriggerReject.WorstCaseDelaySeconds`.</p>
+ */
+export function rejectDelaySeconds(
+  lfReject: boolean,
+  lfHz: number,
+  hfReject: boolean,
+  hfHz: number,
+): number {
+  let delay = 0
+  if (lfReject && lfHz > 0) delay += 1 / (2 * Math.PI * lfHz)
+  if (hfReject && hfHz > 0) delay += 1 / (2 * Math.PI * hfHz)
+  return delay
+}

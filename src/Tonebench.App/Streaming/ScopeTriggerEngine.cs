@@ -82,6 +82,34 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
     private double[] _scan = new double[4096];
 
     /// <summary>
+    /// The trigger coupling in force, and the block just written seen through it.
+    ///
+    /// <para><b>Filtered in <see cref="Write"/> rather than in <see cref="ScanForTrigger"/>, and
+    /// that is forced rather than preferred.</b> A one-pole filter is state over a sample sequence,
+    /// so it has to see every sample exactly once and in order — while the scan runs in chunks and
+    /// <i>rewinds</i> (a hit whose pre-trigger history is not there yet sends it back to
+    /// <c>hit.Index + 2</c>), so filtering there would run some samples twice and others not at
+    /// all.</para>
+    ///
+    /// <para><b>One block's worth is enough, which is the thing worth noticing.</b> Every scan
+    /// covers only the samples this Write added — <c>Advance</c> is called with the write head
+    /// before and after, and a rewind stays inside that range — so there is no second ring to keep
+    /// in step with the capture buffer, and no way for the two to come to disagree about which
+    /// sample is which. <see cref="_rejectedFrom"/> is the absolute index of
+    /// <c>_rejected[0]</c>.</para>
+    ///
+    /// <para>The filter runs on <b>every</b> block whatever the state, so its own state stays
+    /// continuous across a fill, a hold and a discard — a filter restarted per scan would put its
+    /// settling transient in front of every record.</para>
+    /// </summary>
+    private BiquadCascade? _reject;
+    private ScopeTriggerReject _rejectSpec;
+    private double _rejectRateHz;
+    private double[] _rejected = [];
+    private long _rejectedFrom;
+    private int _rejectedCount;
+
+    /// <summary>
     /// The deepest block this engine has been handed, which is what the capture buffer's depth has
     /// to be sized against — see <see cref="RequiredCapacity"/> for what it costs to leave it out.
     ///
@@ -291,6 +319,8 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
     /// <summary>Puts a validated spec and its scanner into service: armed, and scanning from here on.</summary>
     private void Take(ScopeCaptureSpec spec, IScanTrigger scanner)
     {
+        TakeReject(spec);
+
         _spec = spec;
         _buffer.EnsureCapacity(RequiredCapacity(spec.RecordFrames));
 
@@ -300,6 +330,37 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
 
         lock (_handoff)
             _state = spec.Mode == ScopeRunMode.Roll ? ScopeEngineState.Rolling : ScopeEngineState.Waiting;
+    }
+
+    /// <summary>
+    /// Puts the trigger coupling into service, <b>keeping the filter's state where nothing about it
+    /// changed</b>.
+    ///
+    /// <para>That condition is the whole of this method. A retune is a knob being turned, and every
+    /// turn of every knob comes through here — so rebuilding unconditionally would restart the
+    /// filter on each one, and a one-pole restarted from zero reads its own settling step as
+    /// signal. Dragging the trigger level, which is how a level is set, would then false-fire for
+    /// as long as the drag lasted.</para>
+    ///
+    /// <para>A <see cref="TriggerSource.Stimulus"/> trigger reads no samples at all, so nothing is
+    /// built for one however the reject is set: the setting is kept, and comes back when the source
+    /// does.</para>
+    /// </summary>
+    private void TakeReject(ScopeCaptureSpec spec)
+    {
+        var wanted = spec.Trigger.Source == TriggerSource.Stimulus
+            ? ScopeTriggerReject.None
+            : spec.Reject;
+
+        if (_reject is not null && wanted == _rejectSpec && spec.SampleRateHz == _rejectRateHz)
+            return;
+
+        _rejectSpec = wanted;
+        _rejectRateHz = spec.SampleRateHz;
+
+        var sections = wanted.Sections(spec.SampleRateHz);
+        _reject = sections.Length == 0 ? null : new BiquadCascade(sections);
+        _rejectedCount = 0;
     }
 
     /// <summary>Takes up a queued retune. Called at the top of <see cref="Write"/> and nowhere else.</summary>
@@ -485,6 +546,10 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         _buffer.Write(interleaved, scale, startsAfterDiscontinuity);
         long to = _buffer.Newest;
 
+        // Before Advance, and before the discontinuity reset below so the filter sees this block
+        // from zero state rather than carrying the far side of the splice into it.
+        RejectThisBlock(interleaved, scale, from, frames, channels, startsAfterDiscontinuity);
+
         if (startsAfterDiscontinuity)
         {
             // The flag marks the splice. It does not bound the wrong levels that follow one: after
@@ -497,6 +562,47 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
             _droppedSeen = droppedTotal;
 
         Advance(from, to);
+    }
+
+    /// <summary>
+    /// This block's trigger channel through the coupling filter, into <see cref="_rejected"/>.
+    ///
+    /// <para><b>The scaling is applied here too</b>, because the trigger level is in volts and the
+    /// buffer scales on its own way in: a scanner fed raw counts would compare them against a
+    /// voltage. Taking the same <paramref name="scale"/> the buffer took is what keeps the filtered
+    /// copy and the samples it stands for the same signal.</para>
+    ///
+    /// <para>A splice resets the filter, for the reason the scanner is reset on one: the samples
+    /// either side are not adjacent, so running state across the join is a transient the filter
+    /// invented. The block after it is then filtered from zero state, and the discontinuity holdoff
+    /// — which is a whole record — is what keeps that settling out of a trigger decision.</para>
+    /// </summary>
+    private void RejectThisBlock(
+        ReadOnlySpan<float> interleaved, ReadOnlySpan<double> scale,
+        long from, int frames, int channels, bool startsAfterDiscontinuity)
+    {
+        _rejectedCount = 0;
+        var reject = _reject;
+        if (reject is null || frames <= 0)
+            return;
+
+        if (startsAfterDiscontinuity)
+            reject.Reset();
+
+        int channel = _spec.TriggerChannel;
+        if (channel < 0 || channel >= channels)
+            return;
+
+        if (_rejected.Length < frames)
+            _rejected = new double[frames];
+
+        double gain = scale.IsEmpty ? 1.0 : scale[channel];
+        for (int f = 0; f < frames; f++)
+            _rejected[f] = interleaved[(f * channels) + channel] * gain;
+
+        reject.Process(_rejected.AsSpan(0, frames));
+        _rejectedFrom = from;
+        _rejectedCount = frames;
     }
 
     private void Advance(long from, long to)
@@ -525,8 +631,21 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
             if (count > _scan.Length)
                 _scan = new double[count];
 
-            if (!_buffer.CopyRange(_spec.TriggerChannel, start, _scan.AsSpan(0, count)))
+            // The filtered copy where the coupling is on, the buffer where it is not. Both are
+            // the same samples at the same absolute indices -- see RejectThisBlock, which is why
+            // this can be an offset into one array rather than a second ring to index.
+            if (_rejectedCount > 0)
+            {
+                long offset = start - _rejectedFrom;
+                if (offset < 0 || offset + count > _rejectedCount)
+                    return;
+
+                _rejected.AsSpan((int)offset, count).CopyTo(_scan.AsSpan(0, count));
+            }
+            else if (!_buffer.CopyRange(_spec.TriggerChannel, start, _scan.AsSpan(0, count)))
+            {
                 return;
+            }
 
             if (scanner.Scan(_scan.AsSpan(0, count), start, out var hit))
             {

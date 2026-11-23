@@ -25,6 +25,9 @@ import {
   triggerSourceProblem,
   windowIndicator,
   windowLevelsProblem,
+  rejectDelaySeconds,
+  rejectProblem,
+  SCOPE_REJECT,
 } from './triggerSpec'
 
 describe('the dropdowns', () => {
@@ -486,5 +489,68 @@ describe('the Trigger panel\u2019s lists', () => {
       expect(list, list).toMatch(/v-model="/)
       expect(list, list).toMatch(/:options="/)
     }
+  })
+})
+
+describe('the trigger coupling', () => {
+  const panel = () =>
+    readFileSync(new URL('../components/ScopeConfigPanel.vue', import.meta.url), 'utf8')
+
+  it('bounds each corner, and only where its leg is on', () => {
+    // Off: anything at all, because nothing reads it.
+    expect(rejectProblem(false, 1e9, false, -5)).toBeNull()
+
+    expect(rejectProblem(true, 1e9, false, 20000)).toMatch(/LF reject/)
+    expect(rejectProblem(false, 100, true, 0.1)).toMatch(/HF reject/)
+    expect(rejectProblem(true, 100, true, 20000)).toBeNull()
+    expect(rejectProblem(true, SCOPE_REJECT.minHz, true, SCOPE_REJECT.maxHz)).toBeNull()
+  })
+
+  /**
+   * Both legs on with the high-pass above the low-pass is a band-stop: it passes nothing in
+   * between, so the scanner sees a trickle of what is outside the gap and triggers on noise.
+   */
+  it('refuses a pair that leaves no band', () => {
+    expect(rejectProblem(true, 10000, true, 1000)).toMatch(/no band/)
+    expect(rejectProblem(true, 1000, true, 1000)).toMatch(/no band/)
+    expect(rejectProblem(true, 1000, true, 10000)).toBeNull()
+  })
+
+  /** The delay is 1/(2*pi*fc) per leg, and the two add — the same figure the server reports. */
+  it('reports the delay each leg costs, as a bound', () => {
+    expect(rejectDelaySeconds(false, 100, false, 20000)).toBe(0)
+    expect(rejectDelaySeconds(true, 100, false, 20000) * 1e6).toBeCloseTo(1591.5, 1)
+    expect(rejectDelaySeconds(false, 100, true, 20000) * 1e6).toBeCloseTo(7.96, 2)
+    expect(rejectDelaySeconds(true, 100, true, 20000) * 1e6).toBeCloseTo(1591.5 + 7.96, 1)
+  })
+
+  /**
+   * The four settings live in `form` rather than as `defineModel`s, and that is the decision this
+   * pins: everything in `form` is carried by both watchers through one `deep` dependency, which
+   * sidesteps the trap this project has paid for three times — a control bound outside `form` has
+   * to be listed by hand in the retune watcher <em>and</em> in the dirty one, and missing from
+   * either is silent.
+   *
+   * <p>Asserted as text because the fault lives in a <code>.vue</code> against a real component,
+   * and this suite runs on <code>environment: 'node'</code>.</p>
+   */
+  it('keeps the coupling in the form, so both watchers carry it', () => {
+    const source = panel()
+
+    for (const field of ['lfReject', 'lfRejectHz', 'hfReject', 'hfRejectHz']) {
+      expect(source, field).toMatch(new RegExp(`^\\s{2}${field}:`, 'm'))
+      expect(source, field).not.toMatch(new RegExp(`defineModel<[^>]*>\\('${field}'`))
+      expect(source, field).toMatch(new RegExp(`form\\.${field}`))
+    }
+  })
+
+  /** And every one of them reaches the request and the stored document. */
+  it('sends the coupling and stores it', () => {
+    const source = panel()
+
+    expect(source).toMatch(/triggerLfReject: form\.lfReject/)
+    expect(source).toMatch(/triggerHfReject: form\.hfReject/)
+    expect(source).toMatch(/reject: \{/)
+    expect(source).toMatch(/stored\.reject\?\.lfReject/)
   })
 })

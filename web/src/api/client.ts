@@ -1490,6 +1490,14 @@ export interface OscilloscopeStartRequest {
   pulseWidthHiSeconds?: number
   /** The dropout trigger's timeout in seconds: how long an absence of qualifying edges has to last. */
   dropoutSeconds?: number
+  /**
+   * The trigger coupling: a high-pass and a low-pass on the SCANNER's path only. The record is
+   * never filtered by them — see `ScopeTriggerReject`.
+   */
+  triggerLfReject?: boolean
+  triggerLfRejectHz?: number
+  triggerHfReject?: boolean
+  triggerHfRejectHz?: number
   holdoffSeconds?: number
   autoTimeoutSeconds?: number
   /** Normal, Average or Envelope — see scope/acquisition.ts. */
@@ -2018,6 +2026,17 @@ export interface OscilloscopeParameters {
   pulseWidthHiSeconds?: number | null
   /** The dropout trigger's timeout in seconds. Null on every other kind. */
   dropoutSeconds?: number | null
+  /**
+   * The trigger coupling the capture was taken with — what the scanner was allowed to see, which is
+   * never what these samples are. Absent on anything saved before it existed, which reads as
+   * neither leg on. One object rather than four fields, mirroring `ScopeTriggerReject`.
+   */
+  reject?: {
+    lfReject?: boolean
+    lfHz?: number
+    hfReject?: boolean
+    hfHz?: number
+  } | null
   holdoffSeconds: number
   processLeft: boolean
   processRight: boolean

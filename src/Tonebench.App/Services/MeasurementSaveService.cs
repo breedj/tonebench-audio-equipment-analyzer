@@ -1039,6 +1039,18 @@ public sealed class MeasurementSaveService(
                 PulseWidthLoSeconds: request.TriggerKind == Dsp.TriggerKind.PulseWidth ? request.PulseWidthLoSeconds : null,
                 PulseWidthHiSeconds: request.TriggerKind == Dsp.TriggerKind.PulseWidth ? request.PulseWidthHiSeconds : null,
                 DropoutSeconds: request.TriggerKind == Dsp.TriggerKind.Dropout ? request.DropoutSeconds : null,
+
+                // The coupling as it was applied: each corner RESOLVED, so the document says the
+                // figure that was actually in the path rather than the zero an unstated one would
+                // have been, and a leg that was off carries its corner too -- unlike the per-kind
+                // trigger figures above. The difference is that those name a setting of a kind the
+                // capture was not using at all, where this is one control's two halves and a
+                // reader who switches the reject on expects the corner they left there.
+                Reject: request.Reject with
+                {
+                    LfHz = request.Reject.ResolvedLfHz,
+                    HfHz = request.Reject.ResolvedHfHz,
+                },
                 ProcessLeft: request.ProcessLeft,
                 ProcessRight: request.ProcessRight,
                 Spliced: record.Spliced,

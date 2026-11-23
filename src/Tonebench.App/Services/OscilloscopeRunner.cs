@@ -792,7 +792,12 @@ public sealed class OscilloscopeRunner(
             // Read off the staged generator's settings rather than measured, because every periodic
             // stimulus here is built to an exact frame count. Zero where the source is not the
             // stimulus, which is where the engine does not look at it.
-            StimulusPeriodFrames: request.StimulusPeriodFrames(projectFilePath) ?? 0);
+            StimulusPeriodFrames: request.StimulusPeriodFrames(projectFilePath) ?? 0,
+
+            // Straight through: the coupling is a property of the capture, and the engine is where
+            // it is converted into coefficients -- at the rate in force, which is the one thing a
+            // corner in hertz needs and the request does not carry twice.
+            Reject: request.Reject);
     }
 
     private sealed record ParkedRun(

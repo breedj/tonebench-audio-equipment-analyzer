@@ -72,7 +72,13 @@ public sealed record OscilloscopeRequest(
     int AverageCount = 16,
     bool ProcessLeft = true,
     bool ProcessRight = true,
-    GeneratorConfig? Generator = null)
+    GeneratorConfig? Generator = null,
+
+    /// <summary>
+    /// What the trigger scanner is allowed to see — see <see cref="ScopeTriggerReject"/>. Nothing
+    /// by default, which is what every capture before this existed was.
+    /// </summary>
+    ScopeTriggerReject Reject = default)
 {
     /// <summary>
     /// The longest record the scope will take, in seconds.
@@ -211,6 +217,23 @@ public sealed record OscilloscopeRequest(
     /// stimulus stored relative to it can be found. Defaults to null, which every caller that has
     /// no project — and every test — is right to leave alone.
     /// </param>
+    /// <summary>
+    /// A reject corner, bounded. The ceiling is <see cref="ScopeTriggerReject.MaxHz"/> rather than
+    /// the rate's own, which <c>Biquad.Sections</c> applies on its way to the coefficients: a
+    /// corner above that answers an empty cascade, which is <i>unity</i> — a reject that is on,
+    /// drawn as on, and doing nothing.
+    /// </summary>
+    private static void RequireRejectCorner(double hz, string what)
+    {
+        if (!double.IsFinite(hz) || hz < ScopeTriggerReject.MinHz || hz > ScopeTriggerReject.MaxHz)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(Reject), hz,
+                $"The {what} corner must be between {ScopeTriggerReject.MinHz:0.#} Hz and "
+                + $"{ScopeTriggerReject.MaxHz / 1000.0:0.#} kHz.");
+        }
+    }
+
     public void Validate(string? projectFilePath = null)
     {
         if (!(SampleRateHz > 0.0))
@@ -328,6 +351,30 @@ public sealed record OscilloscopeRequest(
             throw new ArgumentException("The trigger watches the right channel, which is not being captured.", nameof(TriggerSource));
         if (TriggerSource == TriggerSource.Math)
             throw new ArgumentOutOfRangeException(nameof(TriggerSource), TriggerSource, "That trigger source is not implemented yet.");
+
+        // Each leg only where it is switched on: a corner left over from a reject that is now off
+        // is a figure nothing reads, and refusing a run over it would be refusing a setting that
+        // is not in the path. Named by the control, which is what a reader has in front of them.
+        //
+        // NOT refused alongside TriggerSource.Stimulus, deliberately. That source reads no samples,
+        // so a reject does nothing to it -- but the setting belongs to the capture rather than to
+        // the source, and refusing the pair would mean a reader who switches source has to switch
+        // the reject off and back on again. The engine simply builds no filter for one.
+        if (Reject.LfReject)
+            RequireRejectCorner(Reject.ResolvedLfHz, "LF reject");
+        if (Reject.HfReject)
+            RequireRejectCorner(Reject.ResolvedHfHz, "HF reject");
+
+        // Both legs on with the high-pass above the low-pass is a band-STOP, which passes nothing
+        // in between and is never what the two switches are reached for. It is also silent: the
+        // scanner sees a trickle of whatever is outside the gap and triggers on noise.
+        if (Reject.LfReject && Reject.HfReject && Reject.ResolvedLfHz >= Reject.ResolvedHfHz)
+        {
+            throw new ArgumentException(
+                "The LF reject's corner must be below the HF reject's, or the two leave no band for "
+                + "the trigger to see.",
+                nameof(Reject));
+        }
 
         if (TriggerSource == TriggerSource.Stimulus)
         {

@@ -53,7 +53,15 @@ public readonly record struct ScopeCaptureSpec(
     /// How many frames the stimulus repeats in, for <see cref="TriggerSource.Stimulus"/>. Zero
     /// everywhere else, and the source is refused without it.
     /// </summary>
-    long StimulusPeriodFrames = 0);
+    long StimulusPeriodFrames = 0,
+
+    /// <summary>
+    /// What the <i>scanner</i> is allowed to see — see <see cref="ScopeTriggerReject"/>. The record
+    /// is never filtered by it, which is the whole point of the pair being separate: this decides
+    /// what qualifies, and the samples that are kept, measured, drawn and stored are the ones the
+    /// analyzer delivered.
+    /// </summary>
+    ScopeTriggerReject Reject = default);
 
 /// <summary>
 /// One captured record: the samples, and everything needed to say what they are.

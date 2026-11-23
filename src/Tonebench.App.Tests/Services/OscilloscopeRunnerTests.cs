@@ -335,6 +335,76 @@ public class OscilloscopeRunnerTests
         Assert.Throws<ArgumentException>(() => request.Validate());
     }
 
+    /// <summary>
+    /// A coupling corner is bounded, and only the leg that is switched on is judged — a figure left
+    /// behind by a reject that is now off is not in the path and refusing a run over it would be
+    /// refusing a setting nothing reads.
+    /// </summary>
+    [Fact]
+    public void ARejectCornerIsBounded_AndOnlyWhereItsLegIsOn()
+    {
+        var request = Request();
+
+        // Off: anything at all, including nonsense, because nothing reads it.
+        (request with { Reject = new ScopeTriggerReject(LfHz: 1e9, HfHz: -5.0) }).Validate();
+
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(
+            () => (request with { Reject = new ScopeTriggerReject(LfReject: true, LfHz: 1e9) }).Validate());
+        Assert.Contains("LF reject", ex.Message, StringComparison.Ordinal);
+
+        ex = Assert.Throws<ArgumentOutOfRangeException>(
+            () => (request with { Reject = new ScopeTriggerReject(HfReject: true, HfHz: 0.1) }).Validate());
+        Assert.Contains("HF reject", ex.Message, StringComparison.Ordinal);
+
+        // And inside the bounds it is accepted.
+        (request with { Reject = new ScopeTriggerReject(true, 100.0, true, 20_000.0) }).Validate();
+    }
+
+    /// <summary>
+    /// Both legs on with the high-pass above the low-pass is a band-<i>stop</i>, which leaves the
+    /// scanner nothing but what is outside the gap — a trigger on noise, and silent without this.
+    /// </summary>
+    [Fact]
+    public void BothRejectsTogetherMustLeaveABand()
+    {
+        var request = Request();
+
+        var ex = Assert.Throws<ArgumentException>(
+            () => (request with { Reject = new ScopeTriggerReject(true, 10_000.0, true, 1_000.0) }).Validate());
+        Assert.Contains("no band", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Equal corners are the same fault: a one-pole pair meeting at a point passes nothing.
+        Assert.Throws<ArgumentException>(
+            () => (request with { Reject = new ScopeTriggerReject(true, 1_000.0, true, 1_000.0) }).Validate());
+
+        (request with { Reject = new ScopeTriggerReject(true, 1_000.0, true, 10_000.0) }).Validate();
+    }
+
+    /// <summary>
+    /// The coupling is <b>not</b> refused alongside the stimulus source, although that source reads
+    /// no samples: the setting belongs to the capture rather than to the source, so a reader who
+    /// switches source does not have to switch the reject off and on again. The engine simply
+    /// builds no filter for one.
+    /// </summary>
+    [Fact]
+    public void TheCouplingIsNotRefusedUnderTheStimulusSource()
+    {
+        var request = Request() with
+        {
+            TriggerSource = TriggerSource.Stimulus,
+            Reject = new ScopeTriggerReject(LfReject: true, LfHz: 100.0),
+            Generator = new GeneratorConfig(
+                new ChannelGeneratorConfig(true, [])
+                {
+                    Kind = GeneratorKind.Square,
+                    Wave = new PeriodicWaveSettings { FrequencyHz = 1_000.0 },
+                },
+                new ChannelGeneratorConfig(false, [])),
+        };
+
+        request.Validate();
+    }
+
     [Fact]
     public void AWindowTriggerNeedsTwoDifferentLevels()
     {

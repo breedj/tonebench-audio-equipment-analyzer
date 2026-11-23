@@ -518,6 +518,23 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
+          <td>LF reject</td>
+          <td>
+            A high-pass <strong>on the trigger path only</strong>, with its corner beside it. Takes
+            mains hum and a drifting baseline out of the scanner’s view, so the trigger fires on
+            the signal rather than on what the signal is sitting on. 100 Hz by default, which is
+            above the mains rather than on it — a one-pole corner at 50 Hz only halves it.
+          </td>
+        </tr>
+        <tr>
+          <td>HF reject</td>
+          <td>
+            A low-pass on the trigger path only. Takes hiss and switching noise out, so a slow
+            waveform triggers once a cycle rather than on every noise excursion through the level.
+            20 kHz by default, so nothing a reader is looking at is cut.
+          </td>
+        </tr>
+        <tr>
           <td>Holdoff (ms)</td>
           <td>How long after a capture the trigger refuses to fire again — for a waveform with several qualifying edges per cycle.</td>
         </tr>
@@ -533,6 +550,61 @@ const { showPage } = useManual()
       running, so nothing here needs a stop and a start: the settings are handed to the capture in
       flight, within one record. The only exception is the sample rate, which re-clocks the
       analyzer and therefore restarts the run.
+    </p>
+
+    <h2>Trigger coupling</h2>
+
+    <p>
+      <strong>The record is never filtered by these.</strong> What they change is what the
+      <em>scanner</em> sees — which is the gap a filter on the trace cannot close: quietening the
+      picture leaves the trigger scanning the raw samples, so a signal riding on hum still fires on
+      the hum. Every bench scope answers this with two switches on the trigger path, and so does
+      this one. The samples that are kept, measured, drawn and stored are the ones the analyzer
+      delivered, hum and all.
+    </p>
+
+    <p>
+      <strong>What hum actually does to a trigger is worth knowing, because the obvious picture is
+      wrong.</strong> It does not make the trigger fire at the hum’s rate: the last crossing before
+      any moment is almost always the fast component’s, so the trigger lands on your signal either
+      way. What the hum does is move <em>where</em> on the signal’s cycle that crossing falls — the
+      sum crosses the level where <em>signal = level — hum</em>, and the hum has moved by the next
+      record. That is the complaint: the trace will not stand still.
+    </p>
+
+    <p>
+      <strong>Both filters are first order, and that is fixed rather than a default.</strong> A
+      single pole is 6 dB an octave with the least group delay any causal filter of that slope can
+      have, and a trigger reject has no use for a sharp skirt: what it is for is making one feature
+      the loudest thing the scanner sees, which a gentle slope does as well as a steep one.
+    </p>
+
+    <p>
+      <strong>It moves the trigger point, and the panel says by how much.</strong> A causal filter
+      delays, so the crossing the scanner finds is later than the one in the samples — by
+      <em>1/(2&#960;f<sub>c</sub>)</em> at the far side of the corner, falling toward zero on the
+      other. On a repeating waveform that is a fixed offset and harmless: the trace stands still,
+      just not quite where an unfiltered trigger would have put it. <strong>On a single shot t = 0
+      moves.</strong> Set sensibly the figure is small — an LF reject at 100 Hz is 1.59 ms at worst
+      and an HF reject at 20 kHz is 8 µs — and it is worth watching when a reject is set close to
+      the signal.
+    </p>
+
+    <p>
+      <strong>Use it with the hysteresis rather than instead of it.</strong> The two answer different
+      halves: a reject is a <em>frequency</em> and hysteresis is a <em>level</em>, and what is left
+      after a one-pole reject is a residue that can still cross the level where the signal passes
+      through it. Measured on a 100 Hz signal under 0.9 V of 40 kHz noise, an HF reject at 1 kHz
+      leaves 23 mV — enough to trigger at the falling edge as well as the rising one, which reads
+      as a trace flipping between two positions. A hysteresis past the residue removes it; hysteresis
+      alone cannot touch the 0.9 V it started from.
+    </p>
+
+    <p>
+      Switching both on leaves a band for the trigger to see, and the LF corner has to be below the
+      HF one — the other way round passes nothing in between, which is refused rather than left to
+      be discovered. The <strong>stimulus</strong> source reads no samples at all, so the coupling
+      does nothing under it; the setting is kept and comes back with the source.
     </p>
 
     <h2>The advanced triggers</h2>

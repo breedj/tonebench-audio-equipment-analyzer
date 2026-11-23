@@ -710,7 +710,17 @@ public sealed record OscilloscopeStartRequest(
     bool? ProcessRight,
     GeneratorChannelRequest? GeneratorLeft,
     GeneratorChannelRequest? GeneratorRight,
-    bool? SnapToBin)
+    bool? SnapToBin,
+
+    /// <summary>
+    /// The trigger coupling. Four fields rather than a nested object, so an absent one reads as
+    /// "off" and "the default corner" by the same rule every other optional field on this record
+    /// follows.
+    /// </summary>
+    bool? TriggerLfReject = null,
+    double? TriggerLfRejectHz = null,
+    bool? TriggerHfReject = null,
+    double? TriggerHfRejectHz = null)
 {
     public OscilloscopeRequest ToMeasurement(
         ScopeRunMode mode,
@@ -742,5 +752,10 @@ public sealed record OscilloscopeStartRequest(
             AverageCount ?? 16,
             ProcessLeft ?? true,
             ProcessRight ?? true,
-            generator);
+            generator,
+            new ScopeTriggerReject(
+                TriggerLfReject ?? false,
+                TriggerLfRejectHz ?? ScopeTriggerReject.DefaultLfHz,
+                TriggerHfReject ?? false,
+                TriggerHfRejectHz ?? ScopeTriggerReject.DefaultHfHz));
 }

@@ -32,7 +32,10 @@ import {
 } from '../scope/acquisition'
 import {
   DEFAULT_SCOPE_TRIGGER,
+  rejectDelaySeconds,
+  rejectProblem,
   SCOPE_PULSE_CONDITIONS,
+  SCOPE_REJECT,
   SCOPE_RUN_MODES,
   SCOPE_RUN_MODE_HINTS,
   SCOPE_TRIGGER_KINDS,
@@ -255,6 +258,21 @@ const form = reactive({
    * listener would hear.</p>
    */
   dropoutMs: 20,
+
+  /**
+   * The trigger coupling — see `ScopeTriggerReject`, which is where what it does is written down.
+   *
+   * <p><b>In `form` rather than as `defineModel`s, and that is the decision.</b> The four models
+   * this panel does declare are the ones the <em>chart</em> also needs, and the chart draws nothing
+   * from these: the record it draws is never filtered by them. Everything in `form` is carried by
+   * both watchers through one `deep` dependency, which sidesteps the trap this project has paid for
+   * three times — a control bound outside `form` has to be listed by hand in the retune watcher
+   * <em>and</em> in the dirty one, and missing from either is silent.</p>
+   */
+  lfReject: false,
+  lfRejectHz: SCOPE_REJECT.defaultLfHz,
+  hfReject: false,
+  hfRejectHz: SCOPE_REJECT.defaultHfHz,
 })
 
 /** The rates this analyzer can capture at, newest-first as the device reports them. */
@@ -329,6 +347,16 @@ function applyStoredParams(paramsJson: string) {
   // as "shorter than 50 us" reopens saying that, not "between 0 and 50".
   if (typeof stored.dropoutSeconds === 'number' && stored.dropoutSeconds > 0)
     form.dropoutMs = stored.dropoutSeconds * 1000
+
+  // The coupling. Read as a whole rather than field by field, so a measurement saved before it
+  // existed comes back with neither leg on rather than half of one; the corners fall back to the
+  // defaults, which is what an absent figure means everywhere here.
+  form.lfReject = stored.reject?.lfReject === true
+  form.hfReject = stored.reject?.hfReject === true
+  if (typeof stored.reject?.lfHz === 'number' && stored.reject.lfHz > 0)
+    form.lfRejectHz = stored.reject.lfHz
+  if (typeof stored.reject?.hfHz === 'number' && stored.reject.hfHz > 0)
+    form.hfRejectHz = stored.reject.hfHz
 
   if (stored.triggerKind === 'PulseWidth') {
     const condition = pulseConditionFor(stored.pulseWidthLoSeconds, stored.pulseWidthHiSeconds)
@@ -453,6 +481,30 @@ watch(
  * switching back to a triggered mode, and leaving them live offers four controls that do nothing.</p>
  */
 const rolling = computed(() => mode.value === 'Roll')
+
+/**
+ * How far the coupling moves the trigger point, as a bound — see `rejectDelaySeconds`.
+ *
+ * <p>Shown rather than corrected, and shown as a <em>time</em> rather than left to be reasoned
+ * about: a causal filter delays, so t = 0 is later than the crossing in the samples. On a
+ * repetitive waveform that is a constant offset and harmless; on a single shot the trace moves.</p>
+ */
+const rejectDelayUs = computed(
+  () => rejectDelaySeconds(form.lfReject, form.lfRejectHz, form.hfReject, form.hfRejectHz) * 1e6,
+)
+
+/**
+ * True where the coupling is set but cannot reach the scanner, which is only ever the one source
+ * that reads no samples at all.
+ *
+ * <p>Said rather than hidden, and the controls stay live: the setting belongs to the capture rather
+ * than to the source, so switching the source back brings it with it. A control that silently did
+ * nothing would be the worse answer — it is the same shape as the hysteresis under Roll, which is
+ * disabled and left where it is.</p>
+ */
+const rejectIdle = computed(
+  () => sourceIsStimulus.value && (form.lfReject || form.hfReject),
+)
 
 /** Disabled under Single and Roll, which produce no records to combine. */
 const canAccumulate = computed(() => modeCanAccumulate(mode.value))
@@ -597,6 +649,8 @@ const invalid = computed(() => {
   if (!form.processLeft && !form.processRight) return 'At least one channel must be captured.'
   if (!Number.isFinite(triggerLevelV.value)) return 'The trigger level must be a voltage.'
   if (!(triggerHysteresisV.value >= 0)) return 'The hysteresis must be zero or a positive voltage.'
+  const reject = rejectProblem(form.lfReject, form.lfRejectHz, form.hfReject, form.hfRejectHz)
+  if (reject) return reject
   if (!(form.holdoffMs >= 0)) return 'The holdoff must be zero or a positive time.'
   if (mode.value === 'Auto' && !(form.autoTimeoutMs > 0)) return 'Auto mode needs a timeout above zero.'
   // The stimulus problem first: under that source every other check is about a control the run
@@ -635,6 +689,15 @@ function buildParamsJson(): string {
     pulseWidthLoSeconds: kindIsPulse.value ? pulseBounds.value.loS : undefined,
     pulseWidthHiSeconds: kindIsPulse.value ? (pulseBounds.value.hiS ?? undefined) : undefined,
     dropoutSeconds: kindIsDropout.value ? form.dropoutMs / 1000 : undefined,
+    // The whole control, corners and all -- unlike the per-kind figures above, which name a
+    // setting of a kind the capture was not using. These are one control's two halves, and a
+    // reader who switches the reject back on expects the corner they left there.
+    reject: {
+      lfReject: form.lfReject,
+      lfHz: form.lfRejectHz,
+      hfReject: form.hfReject,
+      hfHz: form.hfRejectHz,
+    },
     holdoffSeconds: form.holdoffMs / 1000,
     processLeft: form.processLeft,
     processRight: form.processRight,
@@ -670,6 +733,13 @@ function buildRequest(single = false): OscilloscopeStartRequest {
     averageCount: clampAverageCount(averageCount.value),
     processLeft: form.processLeft,
     processRight: form.processRight,
+    // Sent whether or not the source reads samples: the engine builds no filter for a stimulus
+    // trigger, and leaving it out here instead would mean a reader who switches source has to
+    // switch the reject off and on again to get it back.
+    triggerLfReject: form.lfReject,
+    triggerLfRejectHz: form.lfRejectHz,
+    triggerHfReject: form.hfReject,
+    triggerHfRejectHz: form.hfRejectHz,
   }
 }
 
@@ -833,6 +903,33 @@ function onPreTriggerChange(event: Event) {
   const typed = Number((event.target as HTMLInputElement).value)
   form.preTriggerPercent = clampNumberField(typed, 0, 100)
   ;(event.target as HTMLInputElement).value = String(form.preTriggerPercent)
+}
+
+/**
+ * A reject corner, clamped on commit.
+ *
+ * <p>`:value` + `@change` rather than `v-model.number` for the reason every converting box on these
+ * rails uses it: the panel re-renders while a figure is being typed beside it, and a `v-model`
+ * number box is re-stamped with the committed figure between keystrokes. The clamp is here rather
+ * than as a `min`/`max` pair for `numberField.test.ts`' own rule — a `min` that is not a multiple of
+ * the `step` makes the spinner offer absurd values.</p>
+ */
+function rejectHzFrom(event: Event, current: number): number {
+  const typed = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(typed)) return current
+
+  const clamped = clampNumberField(typed, SCOPE_REJECT.minHz, SCOPE_REJECT.maxHz)
+  return typeof clamped === 'number' ? clamped : current
+}
+
+function onLfRejectHzChange(event: Event) {
+  form.lfRejectHz = rejectHzFrom(event, form.lfRejectHz)
+  ;(event.target as HTMLInputElement).value = String(form.lfRejectHz)
+}
+
+function onHfRejectHzChange(event: Event) {
+  form.hfRejectHz = rejectHzFrom(event, form.hfRejectHz)
+  ;(event.target as HTMLInputElement).value = String(form.hfRejectHz)
 }
 
 function onHoldoffChange(event: Event) {
@@ -1140,6 +1237,69 @@ function onAutoTimeoutChange(event: Event) {
         />
       </label>
     </div>
+
+    <!-- The trigger coupling: what the SCANNER sees, which is never what the record holds. Two
+         switches rather than a chain on the filter canvas, which is what a bench scope offers and
+         is the whole of what this is for -- see ScopeTriggerReject. -->
+    <div class="tb-rule">Trigger coupling</div>
+    <div class="space-y-1.5">
+      <div class="grid grid-cols-[1fr_auto] items-center gap-2">
+        <label class="tb-check-row">
+          <input
+            v-model="form.lfReject"
+            type="checkbox"
+            class="tb-check"
+            :disabled="rolling"
+            title="A high-pass on the trigger path only: takes mains hum and a drifting baseline out of the scanner’s view, so the trigger fires on the signal rather than on what it is sitting on."
+          />
+          <span class="flex items-center gap-1.5"><ScopeToggleIcon name="rejectLf" :size="14" />LF reject</span>
+        </label>
+        <input
+          :value="form.lfRejectHz"
+          type="number"
+          step="10"
+          class="tb-input w-[74px]"
+          :disabled="rolling || !form.lfReject"
+          aria-label="LF reject corner in Hz"
+          title="Where the high-pass starts. Well above the hum rather than on it: a one-pole corner at 50 Hz only halves it."
+          @change="onLfRejectHzChange"
+        />
+      </div>
+      <div class="grid grid-cols-[1fr_auto] items-center gap-2">
+        <label class="tb-check-row">
+          <input
+            v-model="form.hfReject"
+            type="checkbox"
+            class="tb-check"
+            :disabled="rolling"
+            title="A low-pass on the trigger path only: takes hiss and switching noise out, so a slow waveform triggers once a cycle rather than on every noise excursion through the level."
+          />
+          <span class="flex items-center gap-1.5"><ScopeToggleIcon name="rejectHf" :size="14" />HF reject</span>
+        </label>
+        <input
+          :value="form.hfRejectHz"
+          type="number"
+          step="1000"
+          class="tb-input w-[74px]"
+          :disabled="rolling || !form.hfReject"
+          aria-label="HF reject corner in Hz"
+          title="Where the low-pass starts. The top of the audio band by default, so noise is cut and nothing a reader is looking at is."
+          @change="onHfRejectHzChange"
+        />
+      </div>
+    </div>
+    <p v-if="rejectIdle" class="text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+      The stimulus trigger reads no samples, so the coupling does nothing here. It comes back with
+      the source.
+    </p>
+    <p
+      v-else-if="rejectDelayUs > 0"
+      class="text-[10px] leading-snug text-neutral-500"
+    >
+      Moves the trigger point by up to {{ rejectDelayUs.toFixed(rejectDelayUs < 10 ? 2 : 0) }} µs —
+      a fixed offset on a repeating waveform, and a shift of t = 0 on a single shot. The record
+      itself is never filtered.
+    </p>
 
     <label v-if="mode === 'Auto'" class="tb-field">
       <span class="flex items-center gap-1.5"><ScopeToggleIcon name="valueTimeout" :size="14" />Auto timeout (ms)</span>

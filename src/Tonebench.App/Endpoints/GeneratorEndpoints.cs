@@ -121,7 +121,51 @@ public static class GeneratorEndpoints
             specs.Add(new FilterBlockSpec(kind, block.FrequencyHz, q, gainDb, order, block.Bypassed ?? false));
         }
 
-        chain = new FilterChainSpec(specs, request.Bypassed ?? false);
+        // Absent edges mean a cascade in list order and an EMPTY list means a patch with nothing
+        // wired, so the two must not be collapsed -- see FilterChainSpec.IsGraph, which is the one
+        // place that distinction is made. The canvas always sends a list; the editor that predated
+        // it sent none, and both still read as what they meant.
+        List<FilterEdge>? edges = null;
+        if (request.Edges is { } wires)
+        {
+            edges = new List<FilterEdge>(wires.Count);
+            foreach (var wire in wires)
+            {
+                if (wire.From is not { } from || wire.To is not { } to)
+                {
+                    error = $"{channelName} channel: a wire is missing one of its two ends.";
+                    return false;
+                }
+
+                edges.Add(new FilterEdge(from, to));
+            }
+        }
+
+        // A missing position is not refused -- the node lands at the origin and is dragged, which
+        // is what a chain stored before the canvas existed gets anyway.
+        List<FilterNodeLayout>? layout = null;
+        if (request.Layout is { } positions)
+        {
+            layout = new List<FilterNodeLayout>(positions.Count);
+            foreach (var at in positions)
+                layout.Add(new FilterNodeLayout(
+                    double.IsFinite(at.X ?? 0.0) ? at.X ?? 0.0 : 0.0,
+                    double.IsFinite(at.Y ?? 0.0) ? at.Y ?? 0.0 : 0.0));
+        }
+
+        var mapped = new FilterChainSpec(specs, request.Bypassed ?? false, edges, layout);
+
+        // The patch's own refusals -- a loop, a duplicate wire, a wire naming a block that is not
+        // there. Here rather than deeper down because this is the seam a client crosses, and
+        // because what an unvalidated patch produces is a filter rather than an error: a loop
+        // reads as unity, so the block would sit on the canvas doing nothing.
+        if (mapped.Validate() is { } problem)
+        {
+            error = $"{channelName} channel: {problem}";
+            return false;
+        }
+
+        chain = mapped;
         return true;
     }
 
@@ -482,10 +526,26 @@ public sealed record FilterBlockRequest(
     int? Order = null,
     bool? Bypassed = null);
 
-/// <summary>A generator filter chain. See <see cref="FilterChainSpec"/>.</summary>
+/// <summary>
+/// One wire of a patch. Mirrors <see cref="FilterEdge"/> on the wire, with both ends nullable so a
+/// client that omits one is told so rather than having it read as block 0 — which is a valid index,
+/// so the omission would arrive as a self-wire and be refused by a message about a loop.
+/// </summary>
+public sealed record FilterEdgeRequest(int? From = null, int? To = null);
+
+/// <summary>Where a node sits. Mirrors <see cref="FilterNodeLayout"/>.</summary>
+public sealed record FilterNodeLayoutRequest(double? X = null, double? Y = null);
+
+/// <summary>
+/// A generator filter chain or patch. See <see cref="FilterChainSpec"/>, whose two forms this
+/// mirrors: <paramref name="Edges"/> absent is a cascade in <paramref name="Blocks"/> order, and
+/// present — empty included — is a wired patch.
+/// </summary>
 public sealed record FilterChainRequest(
     IReadOnlyList<FilterBlockRequest>? Blocks = null,
-    bool? Bypassed = null);
+    bool? Bypassed = null,
+    IReadOnlyList<FilterEdgeRequest>? Edges = null,
+    IReadOnlyList<FilterNodeLayoutRequest>? Layout = null);
 
 /// <summary>
 /// <c>SampleRateHz</c>/<c>ChannelCount</c>/<c>BlockFrameCount</c> are only a hint for starting a

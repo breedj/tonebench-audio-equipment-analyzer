@@ -180,6 +180,22 @@ const SHIPPED: Library[] = [
     package: { manifest: 'npm', id: 'vue' },
   },
   {
+    name: 'Vue Flow',
+    version: '1.48.2',
+    url: 'https://vueflow.dev/',
+    licence: 'MIT',
+    role: 'The patch canvas in the filter editor: the nodes, the wires between them, and the pan and zoom over them. Its own stylesheet is not used — the canvas is themed to this app\u2019s own surfaces.',
+    package: { manifest: 'npm', id: '@vue-flow/core' },
+  },
+  {
+    name: 'Vue Flow Background',
+    version: '1.3.2',
+    url: 'https://vueflow.dev/examples/misc/background.html',
+    licence: 'MIT',
+    role: 'The dot grid behind the patch canvas, which is what makes panning and zooming legible. Vue Flow\u2019s Controls add-on is deliberately not used: zoom buttons are chrome, and this app has its own.',
+    package: { manifest: 'npm', id: '@vue-flow/background' },
+  },
+  {
     name: 'vis-graph3d',
     version: '7.0.4',
     url: 'https://visjs.github.io/vis-graph3d/',

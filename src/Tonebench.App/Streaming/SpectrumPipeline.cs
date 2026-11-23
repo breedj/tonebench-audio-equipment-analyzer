@@ -137,17 +137,18 @@ public sealed class SpectrumPipeline(
     /// <summary>
     /// One analysis cascade per channel, or null where no filter is in force.
     ///
-    /// <para>Rebuilt by <see cref="EnsureInputCascades"/> whenever the chain or the sample rate
+    /// <para>Rebuilt by <see cref="EnsureInputProcessors"/> whenever the patch or the sample rate
     /// changes -- a filter is only a filter at a stated rate -- and held under its own lock rather
     /// than <see cref="_sampleSetLock"/>, which the acquisition drain loop blocks on: designing a
     /// cascade inside that one would hold it for the length of a design, and the 75-dropped-chunk
     /// measurement is what that lock's own remarks are about.</para>
     ///
-    /// <para>Stateful, so the cascades are the one thing here a flush has to <i>reset</i> as well
+    /// <para>Stateful, so these are the one thing here a flush has to <i>reset</i> as well
     /// as empty: a cascade carrying the previous stimulus's ringing puts it at the front of the new
     /// record, which is the fault the capture delay exists for arriving from inside the filter.</para>
     /// </summary>
-    private readonly BiquadCascade?[] _inputCascades = new BiquadCascade?[MaxChannels];
+    private readonly FilterGraphProcessor?[] _inputProcessors =
+        new FilterGraphProcessor?[MaxChannels];
 
     private readonly object _inputFilterLock = new();
     private ChannelFilterSpec? _inputFilterSpec;
@@ -318,7 +319,7 @@ public sealed class SpectrumPipeline(
         // time it reaches its commit check.
         Interlocked.Increment(ref _flushGeneration);
 
-        // The analysis cascades are reset here and their settling is added to the discard, which is
+        // The analysis filters are reset here and their settling is added to the discard, which is
         // two halves of one rule: a filter that kept its state would put the OLD stimulus's ringing
         // at the front of the new record, and one reset without the extra discard would put its own
         // start-up transient there instead. Both are the fault the capture delay exists for,
@@ -745,7 +746,7 @@ public sealed class SpectrumPipeline(
             // Before the set lock, because designing a cascade is not something to do while the
             // acquisition drain loop is waiting on it. Answers null when nothing is filtered, which
             // is what keeps the unfiltered append below exactly what it was.
-            var cascades = EnsureInputCascades();
+            var processors = EnsureInputProcessors();
 
             // One lock around the whole set, so a snapshot never sees this block in some channels'
             // buffers and not others -- see _sampleSetLock. Taken after EnsureRingBuffers, which
@@ -759,8 +760,11 @@ public sealed class SpectrumPipeline(
                     // own volts -- is put back on SpectrumMeters.AnalyzerPeakDbv, see ComputeMeters.
                     double scale = externalGain?.LinearScale(ch) ?? 1.0;
 
-                    if (cascades?[ch] is { SectionCount: > 0 } cascade)
-                        AppendFiltered(ringBuffers[ch], cascade, block, ch, scale);
+                    // Null where there is nothing to do, which EnsureInputProcessors answers
+                    // for: an unfiltered channel takes AppendInterleaved, the path this class had
+                    // before any of this existed, with no scratch and no per-sample call.
+                    if (processors?[ch] is { } processor)
+                        AppendFiltered(ringBuffers[ch], processor, block, ch, scale);
                     else
                         ringBuffers[ch]?.AppendInterleaved(block.Samples, ch, block.ChannelCount, scale);
                 }
@@ -789,7 +793,7 @@ public sealed class SpectrumPipeline(
     /// </summary>
     private void AppendFiltered(
         SampleRingBuffer? ring,
-        BiquadCascade cascade,
+        FilterGraphProcessor processor,
         PcmBlock block,
         int channelIndex,
         double scale)
@@ -809,17 +813,17 @@ public sealed class SpectrumPipeline(
         int stride = block.ChannelCount;
         int written = 0;
         for (int i = channelIndex; i < samples.Length && written < frames; i += stride)
-            scratch[written++] = cascade.Process(samples[i] * scale);
+            scratch[written++] = processor.ProcessSample(samples[i] * scale);
 
         ring.Append(scratch.AsSpan(0, written));
     }
 
     /// <summary>
-    /// The analysis cascades for the chain currently in the options, rebuilt when the chain or the
-    /// rate changes. Null when nothing is filtered, which is the path this class had before the
+    /// The analysis processors for the patch currently in the options, rebuilt when the patch or
+    /// the rate changes. Null when nothing is filtered, which is the path this class had before the
     /// filter existed.
     /// </summary>
-    private BiquadCascade?[]? EnsureInputCascades()
+    private FilterGraphProcessor?[]? EnsureInputProcessors()
     {
         var spec = _options.InputFilter;
         double rateHz = _sampleRateHz;
@@ -831,7 +835,7 @@ public sealed class SpectrumPipeline(
 
             lock (_inputFilterLock)
             {
-                Array.Clear(_inputCascades);
+                Array.Clear(_inputProcessors);
                 _inputFilterSpec = null;
                 _inputFilterSettlingFrames = 0;
             }
@@ -848,10 +852,13 @@ public sealed class SpectrumPipeline(
                 long settling = 0;
                 for (int ch = 0; ch < MaxChannels; ch++)
                 {
-                    var sections = spec.For(ch)?.Sections(rateHz) ?? [];
-                    _inputCascades[ch] = sections.Length > 0 ? new BiquadCascade(sections) : null;
-                    if (sections.Length > 0)
-                        settling = Math.Max(settling, Biquad.SettlingFrames(sections));
+                    // One call for both forms: a cascade goes straight through to a single
+                    // BiquadCascade, so a linear chain's arithmetic here is what it was before the
+                    // canvas existed, and a wired patch is realised node by node.
+                    var processor = FilterGraphProcessor.For(spec.For(ch), rateHz);
+                    _inputProcessors[ch] = processor;
+                    if (processor is not null)
+                        settling = Math.Max(settling, processor.SettlingFrames);
                 }
 
                 _inputFilterSpec = spec;
@@ -865,13 +872,13 @@ public sealed class SpectrumPipeline(
                     : Math.Min(settling, (long)rateHz);
             }
 
-            return _inputCascades;
+            return _inputProcessors;
         }
     }
 
     /// <summary>
     /// How many frames the analysis filter needs to settle -- what every flush adds to its own
-    /// discard, and what it resets the cascades for.
+    /// discard, and what it resets the filters for.
     ///
     /// <para>The filter's settling is the same kind of thing as the DUT's, which the capture delay
     /// already covers: a transient that belongs <i>outside</i> the first record rather than at the
@@ -884,7 +891,7 @@ public sealed class SpectrumPipeline(
         lock (_inputFilterLock)
         {
             for (int ch = 0; ch < MaxChannels; ch++)
-                _inputCascades[ch]?.Reset();
+                _inputProcessors[ch]?.Reset();
 
             return (int)Math.Min(_inputFilterSettlingFrames, int.MaxValue);
         }

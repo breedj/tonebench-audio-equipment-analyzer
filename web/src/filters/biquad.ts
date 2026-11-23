@@ -216,6 +216,28 @@ export function responseAt(
   freqHz: number,
   sampleRateHz: number,
 ): FilterResponsePoint {
+  const { re, im } = transferAt(sections, freqHz, sampleRateHz)
+  const magnitude = Math.hypot(re, im)
+  return {
+    magnitudeDb: magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,
+    phaseDeg: (Math.atan2(im, re) * 180) / Math.PI,
+  }
+}
+
+/**
+ * The same answer as a complex number: `H(e^jw)`, the product of every section's own.
+ *
+ * <p>The more fundamental of the two, and `responseAt` is the reader-facing wrapper over it.
+ * <b>A patch needs this one and cannot use the other</b>: propagating a response through a patch
+ * means <em>adding</em> transfers where wires meet, and dB and degrees cannot be added — nor could
+ * a floored magnitude be un-floored afterwards, so a notch deep enough to reach the floor on one
+ * branch would come back as a real level on the branch beside it.</p>
+ */
+export function transferAt(
+  sections: readonly BiquadSection[],
+  freqHz: number,
+  sampleRateHz: number,
+): { re: number; im: number } {
   const w = (2 * Math.PI * freqHz) / sampleRateHz
   const cos1 = Math.cos(w)
   const sin1 = Math.sin(w)
@@ -239,9 +261,5 @@ export function responseAt(
     im = pi
   }
 
-  const magnitude = Math.hypot(re, im)
-  return {
-    magnitudeDb: magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,
-    phaseDeg: (Math.atan2(im, re) * 180) / Math.PI,
-  }
+  return { re, im }
 }

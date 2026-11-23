@@ -97,14 +97,18 @@ public static class StimulusFilter
 
         RequireRealisable(chain, sampleRateHz);
 
-        var sections = chain.Sections(sampleRateHz);
-        if (sections.Length == 0)
+        // A patch whose wires form a loop has no response these sections can realise, so it is
+        // unity -- the same answer FilterChainSpec.TransferAt and FilterGraphProcessor.For both
+        // give one, so the curve, the filter and this agree. It cannot arrive from the app, whose
+        // endpoint refuses a loop by name; this is the backstop, and it leaves the stimulus alone
+        // rather than building a table that is a copy of it.
+        if (chain.IsGraph && chain.TopologicalOrder() is null)
             return channel.FilteredTable is null ? channel : channel with { FilteredTable = null };
 
         if (StimulusPeriod.HasClosedFormFilter(channel.Kind))
-            return ApplyClosedForm(channel, sections, sampleRateHz);
+            return ApplyClosedForm(channel, chain, sampleRateHz);
 
-        return ApplyTable(channel, sections, sampleRateHz);
+        return ApplyTable(channel, chain, sampleRateHz);
     }
 
     /// <summary>
@@ -148,7 +152,7 @@ public static class StimulusFilter
     /// </summary>
     private static ChannelGeneratorConfig ApplyClosedForm(
         ChannelGeneratorConfig channel,
-        BiquadSection[] sections,
+        FilterChainSpec chain,
         double sampleRateHz)
     {
         if (channel.Kind == GeneratorKind.DcLevel)
@@ -159,7 +163,7 @@ public static class StimulusFilter
             // DC needs the SIGNED response, not the magnitude: H(0) is real, and a chain that
             // inverts reads as a phase of 180 degrees rather than as a negative gain. A high-pass
             // answers 0 here, which is the right answer -- it removes DC, which is what it is for.
-            var (gain, phaseRad) = Biquad.GainAt(sections, 0.0, sampleRateHz);
+            var (gain, phaseRad) = chain.GainAt(0.0, sampleRateHz);
             double signed = gain * Math.Cos(phaseRad);
             return channel with { Dc = dc with { Volts = dc.Volts * signed }, FilteredTable = null };
         }
@@ -167,7 +171,7 @@ public static class StimulusFilter
         var tones = new List<GeneratorTone>(channel.Tones.Count);
         foreach (var tone in channel.Tones)
         {
-            var (gain, phaseRad) = Biquad.GainAt(sections, tone.FrequencyHz, sampleRateHz);
+            var (gain, phaseRad) = chain.GainAt(tone.FrequencyHz, sampleRateHz);
             if (gain <= 0.0)
                 continue;
 
@@ -190,13 +194,13 @@ public static class StimulusFilter
     /// </summary>
     private static ChannelGeneratorConfig ApplyTable(
         ChannelGeneratorConfig channel,
-        BiquadSection[] sections,
+        FilterChainSpec chain,
         double sampleRateHz)
     {
         double[]? period = StimulusPeriod.Synthesize(channel, sampleRateHz)
             ?? throw new InvalidOperationException(ContinuousNoiseRefusal);
 
-        BiquadCascade.FilterPeriodic(period, sections);
+        FilterGraphProcessor.FilterPeriodic(chain, sampleRateHz, period);
 
         var samples = new float[period.Length];
         double peak = 0.0;
@@ -218,7 +222,7 @@ public static class StimulusFilter
             // under a 300 Hz low-pass went on reporting its unfiltered -0.906 dBV fundamental while
             // playing one some 20 dB below, which the Gen tile, the status bar and the scope's
             // trigger would all have believed.
-            Tones = ScaleReportedTones(channel.Tones, sections, sampleRateHz),
+            Tones = ScaleReportedTones(channel.Tones, chain, sampleRateHz),
         };
     }
 
@@ -232,7 +236,7 @@ public static class StimulusFilter
     /// </summary>
     private static IReadOnlyList<GeneratorTone> ScaleReportedTones(
         IReadOnlyList<GeneratorTone> tones,
-        BiquadSection[] sections,
+        FilterChainSpec chain,
         double sampleRateHz)
     {
         if (tones.Count == 0)
@@ -241,7 +245,7 @@ public static class StimulusFilter
         var scaled = new List<GeneratorTone>(tones.Count);
         foreach (var tone in tones)
         {
-            double gain = Biquad.GainAt(sections, tone.FrequencyHz, sampleRateHz).Gain;
+            double gain = chain.GainAt(tone.FrequencyHz, sampleRateHz).Gain;
             if (gain <= 0.0)
                 continue;
 

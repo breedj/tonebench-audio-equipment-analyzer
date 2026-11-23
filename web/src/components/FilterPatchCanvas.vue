@@ -1,0 +1,319 @@
+<script setup lang="ts">
+/**
+ * The patch canvas: blocks as nodes, wires between them, and the two terminals that say where the
+ * signal comes from and goes to.
+ *
+ * <p><b>A junction sums, and that is why there is no Sum block.</b> Many wires out of one output is
+ * a split, many wires into one input is a sum, and every node stays a filter — which is what keeps
+ * the block card, the kinds and the arithmetic below exactly as they were. The one consequence a
+ * reader has to be told rather than shown is that two parallel branches of unity come to +6 dB; the
+ * curve above draws it the instant the second wire lands.</p>
+ *
+ * <p><b>A refused wire is refused as a gesture</b>, not as a patch: `isValidConnection` asks
+ * `wireIsAllowed` for every handle the pointer passes over, so the handle says no before the drop
+ * and the footer says why while the drag is still going. A patch that was accepted and then
+ * reported invalid would leave a reader to work out which of several wires is the problem.</p>
+ *
+ * <p><b>Vue Flow's own theme is deliberately not imported</b> — only its base stylesheet, which is
+ * layout. This app's rule is four surface tones and no `dark:bg-*` anywhere, and a canvas carrying
+ * a library's default palette would be the one thing on screen that does not follow the page. The
+ * handles, the wires and the pane are styled in `style.css` under `.filter-patch`.</p>
+ */
+import { computed, ref } from 'vue'
+import {
+  ConnectionMode,
+  Panel,
+  Position,
+  useVueFlow,
+  VueFlow,
+  type Connection,
+  type Edge,
+  type EdgeChange,
+  type Node,
+  type NodeChange,
+} from '@vue-flow/core'
+import { Background } from '@vue-flow/background'
+// The BASE stylesheet only -- layout, transforms and hit areas. `theme-default.css` is a palette
+// and is deliberately never imported; see the `.filter-patch` rules in style.css.
+import '@vue-flow/core/dist/style.css'
+import FilterPatchNode from './FilterPatchNode.vue'
+import FilterPatchTerminal from './FilterPatchTerminal.vue'
+import { useAppTheme } from '../composables/useAppTheme'
+import type { FilterPosition } from '../filters/chain'
+import {
+  isTerminal,
+  NODE_GAP_X,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  TERMINAL,
+  TERMINAL_HEIGHT,
+  TERMINAL_WIDTH,
+  wireIsAllowed,
+  type FilterWire,
+} from '../filters/graph'
+import { useFilterChains } from '../filters/useFilterChains'
+
+const props = defineProps<{
+  position: FilterPosition
+  sampleRateHz: number
+  /** What the source and the sink are, at this position — the stimulus or the capture. */
+  sourceLabel: string
+  sinkLabel: string
+  sourceNote: string
+  sinkNote: string
+}>()
+
+const { chains, wires, connect, disconnect, move, remove } = useFilterChains()
+const { isDark } = useAppTheme()
+const { zoomIn, zoomOut, fitView } = useVueFlow()
+
+/** Why the wire under the pointer cannot be made, while a connection is being dragged. */
+const refusal = ref<string | null>(null)
+
+/**
+ * Whether a wire is being dragged right now.
+ *
+ * <p>Needed because `isValidConnection` is <b>not</b> only asked about a candidate — see its own
+ * remarks — so without this the refusal line would appear while the store was merely rebuilding
+ * its edges, which is on every change to the patch.</p>
+ */
+const connecting = ref(false)
+
+const blocks = computed(() => chains.value[props.position])
+const patchWires = computed(() => wires.value[props.position])
+
+const SOURCE_ID = 'patch-source'
+const SINK_ID = 'patch-sink'
+
+/** A node id back to an editor id, with either terminal reading as {@link TERMINAL}. */
+function idOf(nodeId: string): number {
+  return nodeId === SOURCE_ID || nodeId === SINK_ID ? TERMINAL : Number(nodeId)
+}
+
+function nodeIdOf(id: number, end: 'from' | 'to'): string {
+  if (!isTerminal(id)) return String(id)
+  return end === 'from' ? SOURCE_ID : SINK_ID
+}
+
+function wireId(wire: FilterWire): string {
+  return `w:${wire.from}:${wire.to}`
+}
+
+/**
+ * Where the terminals sit: outside the patch's own extent, at its vertical middle.
+ *
+ * <p>Derived rather than stored and <b>not draggable</b>, which is the trade: they move when a node
+ * is dragged past the current extreme, and in exchange there is nothing about them in
+ * `params_json` — a terminal is not part of the filter, and a stored position for one would be a
+ * field the arithmetic never reads sitting in the record that says what the filter is.</p>
+ */
+const extent = computed(() => {
+  if (blocks.value.length === 0) {
+    return { left: -(TERMINAL_WIDTH + NODE_GAP_X), right: NODE_GAP_X, middle: 0 }
+  }
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const block of blocks.value) {
+    minX = Math.min(minX, block.x)
+    maxX = Math.max(maxX, block.x)
+    minY = Math.min(minY, block.y)
+    maxY = Math.max(maxY, block.y)
+  }
+  return {
+    left: minX - TERMINAL_WIDTH - NODE_GAP_X,
+    right: maxX + NODE_WIDTH + NODE_GAP_X,
+    middle: (minY + maxY + NODE_HEIGHT) / 2 - TERMINAL_HEIGHT / 2,
+  }
+})
+
+const nodes = computed<Node[]>(() => [
+  {
+    id: SOURCE_ID,
+    type: 'terminal',
+    position: { x: extent.value.left, y: extent.value.middle },
+    data: { kind: 'source', label: props.sourceLabel, note: props.sourceNote },
+    draggable: false,
+    deletable: false,
+    selectable: false,
+    connectable: true,
+  },
+  {
+    id: SINK_ID,
+    type: 'terminal',
+    position: { x: extent.value.right, y: extent.value.middle },
+    data: { kind: 'sink', label: props.sinkLabel, note: props.sinkNote },
+    draggable: false,
+    deletable: false,
+    selectable: false,
+    connectable: true,
+  },
+  // The node data carries only what the node cannot read for itself, so a slider being dragged
+  // never travels through Vue Flow's diff -- see FilterPatchNode.
+  ...blocks.value.map<Node>((block) => ({
+    id: String(block.id),
+    type: 'block',
+    position: { x: block.x, y: block.y },
+    data: { position: props.position, sampleRateHz: props.sampleRateHz },
+    dragHandle: '.patch-grip',
+  })),
+])
+
+const edges = computed<Edge[]>(() =>
+  patchWires.value.map<Edge>((wire) => ({
+    id: wireId(wire),
+    source: nodeIdOf(wire.from, 'from'),
+    target: nodeIdOf(wire.to, 'to'),
+    // The dry path is drawn dashed, because it is the one wire that carries the signal rather than
+    // a filtered copy of it -- and because it runs the whole width of the patch behind everything
+    // else, where a solid line would read as a block's own output.
+    class: isTerminal(wire.from) && isTerminal(wire.to) ? 'patch-wire-dry' : '',
+  })),
+)
+
+/**
+ * Whether this wire may exist — asked of a candidate during a drag, and <b>of every wire in the
+ * patch each time Vue Flow rebuilds its edges</b>.
+ *
+ * <p>That second half is a library behaviour worth knowing, because getting it wrong is silent:
+ * `setEdges` hands each edge to this predicate through `createGraphEdges`, and an edge that
+ * answers false is <i>dropped</i> with an error on a hook nothing here listens to by default — no
+ * console warning, no exception, just a canvas with nodes and no wires. Which is exactly what this
+ * did at first, because `wireIsAllowed` adds the candidate to the patch and asks whether the result
+ * is valid: for a wire that is <b>already there</b> that is a duplicate, so every stored wire
+ * refused itself.</p>
+ *
+ * <p>So a wire the patch already holds passes by definition — it is there. `onConnect` keeps the
+ * strict check, so dropping a duplicate adds nothing rather than a second copy.</p>
+ */
+function isValidConnection(connection: Connection): boolean {
+  const wire: FilterWire = { from: idOf(connection.source), to: idOf(connection.target) }
+  if (patchWires.value.some((w) => w.from === wire.from && w.to === wire.to)) return true
+
+  const problem = wireIsAllowed(blocks.value, patchWires.value, wire)
+  if (connecting.value) refusal.value = problem
+  return problem === null
+}
+
+function onConnectStart() {
+  connecting.value = true
+  refusal.value = null
+}
+
+function onConnectEnd() {
+  connecting.value = false
+  refusal.value = null
+}
+
+/**
+ * A wire Vue Flow refused to create, said out loud.
+ *
+ * <p>Its error hook is where a dropped edge goes, and nothing listens to it by default — which is
+ * how a canvas can end up with every node and no wires and say nothing at all. This is the backstop
+ * that makes that state report itself rather than having to be measured.</p>
+ */
+function onFlowError(error: Error) {
+  refusal.value = `The canvas refused a wire: ${error.message}`
+}
+
+function onConnect(connection: Connection) {
+  const wire: FilterWire = { from: idOf(connection.source), to: idOf(connection.target) }
+  if (wireIsAllowed(blocks.value, patchWires.value, wire) !== null) return
+  connect(props.position, wire)
+  refusal.value = null
+}
+
+function onNodesChange(changes: NodeChange[]) {
+  for (const change of changes) {
+    // Written back on the drop rather than per pointer move: the store is what the curve and the
+    // layout read, and rewriting it mid-drag would recompute both on every frame.
+    if (change.type === 'position' && change.dragging === false && change.position) {
+      move(props.position, Number(change.id), change.position.x, change.position.y)
+    }
+    if (change.type === 'remove' && change.id !== SOURCE_ID && change.id !== SINK_ID) {
+      remove(props.position, Number(change.id))
+    }
+  }
+}
+
+function onEdgesChange(changes: EdgeChange[]) {
+  for (const change of changes) {
+    if (change.type !== 'remove') continue
+    const parts = change.id.split(':')
+    if (parts.length !== 3) continue
+    disconnect(props.position, { from: Number(parts[1]), to: Number(parts[2]) })
+  }
+}
+
+/** Dots in the page's own ink rather than a literal, which `patternColor` cannot take as a variable. */
+const dotColor = computed(() => (isDark.value ? '#3a4150' : '#d8d5d0'))
+</script>
+
+<template>
+  <div class="filter-patch h-full w-full overflow-hidden rounded-lg" :style="{ background: 'var(--surface-plot)' }">
+    <VueFlow
+      :nodes="nodes"
+      :edges="edges"
+      :connection-mode="ConnectionMode.Strict"
+      :is-valid-connection="isValidConnection"
+      :delete-key-code="'Delete'"
+      :min-zoom="0.3"
+      :max-zoom="1.4"
+      :default-viewport="{ zoom: 0.8 }"
+      :connection-position="Position.Right"
+      fit-view-on-init
+      @connect="onConnect"
+      @connect-start="onConnectStart"
+      @connect-end="onConnectEnd"
+      @error="onFlowError"
+      @nodes-change="onNodesChange"
+      @edges-change="onEdgesChange"
+    >
+      <Background variant="dots" :gap="22" :size="1.4" :pattern-color="dotColor" />
+
+      <template #node-block="nodeProps">
+        <FilterPatchNode :id="nodeProps.id" :data="nodeProps.data" />
+      </template>
+
+      <template #node-terminal="nodeProps">
+        <FilterPatchTerminal :data="nodeProps.data" />
+      </template>
+
+      <!-- Our own controls rather than @vue-flow/controls: they are chrome, and this app has its
+           own button idiom, so a library's would be the one row on screen that does not match. -->
+      <Panel position="bottom-right">
+        <div class="flex items-center gap-1">
+          <button type="button" class="tb-segment" title="Zoom out" @click="zoomOut()">−</button>
+          <button type="button" class="tb-segment" title="Zoom in" @click="zoomIn()">+</button>
+          <button
+            type="button"
+            class="tb-segment"
+            title="Frame the whole patch"
+            @click="fitView({ padding: 0.15 })"
+          >
+            Fit
+          </button>
+        </div>
+      </Panel>
+
+      <Panel v-if="blocks.length === 0" position="top-center">
+        <span
+          class="rounded-md px-3 py-1.5 text-[12px] text-neutral-500"
+          :style="{ background: 'var(--surface-panel)' }"
+        >
+          Nothing in this patch yet. Add a block above — it arrives wired between the source and the
+          output.
+        </span>
+      </Panel>
+
+      <Panel v-if="refusal" position="top-left">
+        <span
+          class="rounded-md px-2 py-1 text-[11px] text-amber-700 dark:text-amber-400"
+          :style="{ background: 'var(--surface-panel)' }"
+          >{{ refusal }}</span
+        >
+      </Panel>
+    </VueFlow>
+  </div>
+</template>

@@ -53,11 +53,22 @@ public class FilterAgreementFixtureTests
 
     private sealed record FixturePoint(double FreqHz, double MagnitudeDb, double PhaseDeg);
 
+    /// <summary>
+    /// One wire, by index into the case's blocks, with −1 for a terminal — see
+    /// <see cref="FilterEdge"/>, whose spelling this is.
+    /// </summary>
+    private sealed record FixtureEdge(int From, int To);
+
     private sealed record FixtureCase(
         string Name,
         double SampleRateHz,
         bool ChainBypassed,
         IReadOnlyList<FixtureBlock> Blocks,
+        /// <summary>
+        /// Null for a cascade in <see cref="Blocks"/> order, which is what the client must read an
+        /// absent field as; present — empty included — for a wired patch.
+        /// </summary>
+        IReadOnlyList<FixtureEdge>? Edges,
         IReadOnlyList<FixturePoint> Points);
 
     private sealed record Fixture(string Note, IReadOnlyList<FixtureCase> Cases);
@@ -93,6 +104,15 @@ public class FilterAgreementFixtureTests
     /// bypassed block inside a live chain, a wholly bypassed chain, and both sample rates — since
     /// the design depends on the rate and a mapping that dropped it would pass at one.
     ///
+    /// <para>The <b>wired</b> cases are chosen the same way, against what a propagation could get
+    /// wrong rather than against what a reader would patch: a split summed back together (an
+    /// addition of two complex numbers, which a magnitude-only propagation fails), two bypassed
+    /// branches summed (+6.02 dB, which an implementation that read "every block bypassed" as unity
+    /// fails), a dry path straight across, an orphan node, a patch with nothing wired at all (which
+    /// is unity rather than silence), a diamond (whose shared block must be applied once rather than
+    /// once per path), and a line wired against its own list order — the four in the middle being
+    /// the ones a reader of the block list rather than of the wires would fail.</para>
+    ///
     /// <para><b>No point sits on a notch's own centre</b>, deliberately: the magnitude there is
     /// exactly the floor on both sides, but the phase is <c>atan2</c> of two numbers that are zero
     /// to within rounding, so its sign is arbitrary and would make this test flap. What the depth
@@ -100,34 +120,118 @@ public class FilterAgreementFixtureTests
     /// </summary>
     private static Fixture Build()
     {
-        var chains = new (string Name, bool Bypassed, FilterBlockSpec[] Blocks)[]
+        const int terminal = FilterChainSpec.Terminal;
+        var chains = new (string Name, bool Bypassed, FilterBlockSpec[] Blocks, FilterEdge[]? Edges)[]
         {
-            ("second-order low-pass", false, [new(FilterKind.LowPass, 1000.0)]),
-            ("first-order low-pass", false, [new(FilterKind.LowPass, 320.0, Order: 1)]),
-            ("third-order low-pass", false, [new(FilterKind.LowPass, 2500.0, Order: 3)]),
-            ("eighth-order low-pass", false, [new(FilterKind.LowPass, 7000.0, Order: 8)]),
-            ("fourth-order high-pass", false, [new(FilterKind.HighPass, 80.0, Order: 4)]),
-            ("first-order high-pass", false, [new(FilterKind.HighPass, 22.0, Order: 1)]),
-            ("peaking, boost, wide", false, [new(FilterKind.Peaking, 900.0, Q: 0.4, GainDb: 11.5)]),
-            ("peaking, cut, narrow", false, [new(FilterKind.Peaking, 3300.0, Q: 12.0, GainDb: -18.0)]),
-            ("notch", false, [new(FilterKind.Notch, 1500.0, Q: 4.0)]),
-            ("notch, very narrow", false, [new(FilterKind.Notch, 55.0, Q: 20.0)]),
+            ("second-order low-pass", false, [new(FilterKind.LowPass, 1000.0)], null),
+            ("first-order low-pass", false, [new(FilterKind.LowPass, 320.0, Order: 1)], null),
+            ("third-order low-pass", false, [new(FilterKind.LowPass, 2500.0, Order: 3)], null),
+            ("eighth-order low-pass", false, [new(FilterKind.LowPass, 7000.0, Order: 8)], null),
+            ("fourth-order high-pass", false, [new(FilterKind.HighPass, 80.0, Order: 4)], null),
+            ("first-order high-pass", false, [new(FilterKind.HighPass, 22.0, Order: 1)], null),
+            ("peaking, boost, wide", false, [new(FilterKind.Peaking, 900.0, Q: 0.4, GainDb: 11.5)], null),
+            ("peaking, cut, narrow", false, [new(FilterKind.Peaking, 3300.0, Q: 12.0, GainDb: -18.0)], null),
+            ("notch", false, [new(FilterKind.Notch, 1500.0, Q: 4.0)], null),
+            ("notch, very narrow", false, [new(FilterKind.Notch, 55.0, Q: 20.0)], null),
             ("a chain of four", false,
             [
                 new(FilterKind.HighPass, 30.0, Order: 3),
                 new(FilterKind.Peaking, 220.0, Q: 1.8, GainDb: 6.5),
                 new(FilterKind.Notch, 1700.0, Q: 8.0),
                 new(FilterKind.LowPass, 9000.0, Order: 4),
-            ]),
+            ], null),
             ("a chain with a bypassed block in it", false,
             [
                 new(FilterKind.HighPass, 120.0, Order: 2),
                 new(FilterKind.Peaking, 800.0, Q: 2.0, GainDb: -9.0, Bypassed: true),
                 new(FilterKind.LowPass, 6000.0, Order: 2),
+            ], null),
+            ("a wholly bypassed chain", true, [new(FilterKind.LowPass, 1000.0), new(FilterKind.Notch, 50.0, Q: 6.0)], null),
+            ("an empty chain", false, [], null),
+            ("a block above this rate's ceiling", false, [new(FilterKind.LowPass, 30000.0)], null),
+
+            // ---- wired patches. Each one is something the propagation could get wrong on its own.
+            ("a line of three, wired", false,
+            [
+                new(FilterKind.HighPass, 60.0, Order: 2),
+                new(FilterKind.Peaking, 500.0, Q: 1.1, GainDb: 4.0),
+                new(FilterKind.LowPass, 8000.0, Order: 3),
+            ], [new(terminal, 0), new(0, 1), new(1, 2), new(2, terminal)]),
+
+            // Wired against the list order. It does NOT catch an implementation that ignored the
+            // edges and ran the list -- a cascade's response is a product, so the order cannot
+            // change it, which is exactly what this pins: a topological sort that comes back in a
+            // non-trivial order must change nothing. What catches a reader of the list rather than
+            // of the wires is the sum, the dry path, the orphan and the unwired patch below.
+            ("a line wired against the list order", false,
+            [
+                new(FilterKind.LowPass, 2000.0, Order: 4),
+                new(FilterKind.Peaking, 300.0, Q: 3.0, GainDb: -7.0),
+                new(FilterKind.HighPass, 90.0, Order: 3),
+            ], [new(terminal, 2), new(2, 1), new(1, 0), new(0, terminal)]),
+
+            // A crossover summed back together: the one case where the answer is an addition of two
+            // complex numbers rather than a product, so a magnitude-only propagation fails it.
+            ("a split summed back together", false,
+            [
+                new(FilterKind.LowPass, 1200.0, Order: 4),
+                new(FilterKind.HighPass, 1200.0, Order: 4),
+            ], [new(terminal, 0), new(terminal, 1), new(0, terminal), new(1, terminal)]),
+
+            // Dry plus wet. The wire straight across is the only thing that expresses it.
+            ("dry plus a notch", false,
+            [
+                new(FilterKind.Notch, 400.0, Q: 2.5),
+            ], [new(terminal, 0), new(0, terminal), new(terminal, terminal)]),
+
+            // Two pass-through branches summed: +6.02 dB flat. An implementation that read "every
+            // block bypassed" as unity reads 0 dB here.
+            ("two bypassed branches summed", false,
+            [
+                new(FilterKind.LowPass, 1000.0, Bypassed: true),
+                new(FilterKind.LowPass, 1000.0, Bypassed: true),
+            ], [new(terminal, 0), new(terminal, 1), new(0, terminal), new(1, terminal)]),
+
+            // A block wired to the sink and not to the source: its output is zero, so the patch is
+            // the line beside it.
+            ("a line with an orphan node", false,
+            [
+                new(FilterKind.LowPass, 1500.0, Order: 2),
+                new(FilterKind.HighPass, 700.0, Order: 2),
+            ], [new(terminal, 0), new(0, terminal), new(1, terminal)]),
+
+            // Nothing wired to the sink: pass-through, never silence.
+            ("a patch with nothing wired", false,
+            [
+                new(FilterKind.LowPass, 1000.0),
+            ], []),
+
+            // A bypassed node inside a wired line still passes through, so this is the two live
+            // blocks in series.
+            ("a wired line with a bypassed node in it", false,
+            [
+                new(FilterKind.HighPass, 150.0, Order: 2),
+                new(FilterKind.Notch, 900.0, Q: 6.0, Bypassed: true),
+                new(FilterKind.LowPass, 5000.0, Order: 2),
+            ], [new(terminal, 0), new(0, 1), new(1, 2), new(2, terminal)]),
+
+            // A diamond: one block feeding two branches that rejoin. Four nodes, two paths, and the
+            // shared block's response has to be applied once rather than once per path.
+            ("a diamond", false,
+            [
+                new(FilterKind.HighPass, 40.0, Order: 2),
+                new(FilterKind.LowPass, 800.0, Order: 2),
+                new(FilterKind.Peaking, 2500.0, Q: 1.6, GainDb: 8.0),
+                new(FilterKind.LowPass, 12000.0, Order: 2),
+            ],
+            [
+                new(terminal, 0),
+                new(0, 1),
+                new(0, 2),
+                new(1, 3),
+                new(2, 3),
+                new(3, terminal),
             ]),
-            ("a wholly bypassed chain", true, [new(FilterKind.LowPass, 1000.0), new(FilterKind.Notch, 50.0, Q: 6.0)]),
-            ("an empty chain", false, []),
-            ("a block above this rate's ceiling", false, [new(FilterKind.LowPass, 30000.0)]),
         };
 
         // Three per decade from 10 Hz, plus a few awkward ones: none of them lands on a centre
@@ -141,12 +245,16 @@ public class FilterAgreementFixtureTests
         var cases = new List<FixtureCase>();
         foreach (double rate in new[] { 48000.0, 192000.0 })
         {
-            foreach (var (name, bypassed, blocks) in chains)
+            foreach (var (name, bypassed, blocks, edges) in chains)
             {
-                var spec = new FilterChainSpec(blocks, bypassed);
-                var sections = spec.Sections(rate);
+                // The spec's own response, which answers for a cascade and for a patch -- and for a
+                // cascade it is the same arithmetic in the same order Biquad.ResponseAt does, so
+                // every case written before the canvas existed still produces the same figures.
+                var spec = new FilterChainSpec(blocks, bypassed, edges);
+                Assert.Null(spec.Validate());
+
                 var points = freqs
-                    .Select(f => Biquad.ResponseAt(sections, f, rate))
+                    .Select(f => spec.ResponseAt(f, rate))
                     .Zip(freqs, (r, f) => new FixturePoint(f, r.MagnitudeDb, r.PhaseDeg))
                     .ToList();
 
@@ -161,6 +269,7 @@ public class FilterAgreementFixtureTests
                         b.GainDb,
                         b.Order,
                         b.Bypassed))],
+                    edges is null ? null : [.. edges.Select(e => new FixtureEdge(e.From, e.To))],
                     points));
             }
         }

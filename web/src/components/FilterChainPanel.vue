@@ -16,6 +16,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import FilterChainDialog from './FilterChainDialog.vue'
 import { useStagedSampleRate } from '../composables/useStagedSampleRate'
 import { chainSummary, FILTER_POSITIONS } from '../filters/chain'
+import { patchIsUnity } from '../filters/graph'
 import { useFilterChains } from '../filters/useFilterChains'
 
 /**
@@ -26,21 +27,25 @@ import { useFilterChains } from '../filters/useFilterChains'
  * it — so this panel cannot be handed a figure that goes stale.
  */
 const { stagedSampleRateHz } = useStagedSampleRate()
-const { chains, bypassAll } = useFilterChains()
+const { chains, wires, bypassAll } = useFilterChains()
 const dialogOpen = ref(false)
 
 const rows = computed(() =>
   FILTER_POSITIONS.map((spec) => {
     const blocks = chains.value[spec.position]
+    const patchWires = wires.value[spec.position]
     const off = bypassAll.value[spec.position]
-    const live = off ? 0 : blocks.filter((b) => !b.bypassed).length
+    // Nothing is in the path unless something reaches the output, which is what makes a patch with
+    // its last wire pulled read as "nothing filtered" rather than counting blocks that cannot be
+    // heard. An unwired block beside a wired branch is still counted, which errs toward warning.
+    const inThePath = !off && !patchIsUnity(blocks, patchWires)
     return {
       position: spec.position,
       label: spec.label,
       note: spec.note,
       applied: spec.applied,
-      live,
-      summary: chainSummary(blocks, off),
+      live: inThePath ? blocks.filter((b) => !b.bypassed).length : 0,
+      summary: chainSummary(blocks, off, patchWires),
     }
   }),
 )
@@ -67,10 +72,10 @@ const generatorCount = computed(() =>
 
 <template>
   <CollapsibleSection
-    title="Filter chain"
+    title="Filter patch"
     size="xs"
     panel-id="filter-chain"
-    hint="Biquad filters built as a chain of blocks, with a live response curve. The generator chains are applied to the stimulus before it reaches the DAC; the analysis chains are applied to the capture before the FFT, so every level, THD and noise figure is of the filtered trace. Both are saved with the measurement. No measurement run is ever filtered — a sweep or a response measures through neither."
+    hint="Biquad filters wired as a patch on a canvas, with a live response curve. A junction sums, so a split and a sum need no block of their own — and two parallel branches of unity come to +6 dB. The generator patches are applied to the stimulus before it reaches the DAC; the analysis patches are applied to the capture before the FFT, so every level, THD and noise figure is of the filtered trace. Both are saved with the measurement. No measurement run is ever filtered — a sweep or a response measures through neither."
   >
     <ul class="flex flex-col gap-1">
       <li
@@ -108,7 +113,7 @@ const generatorCount = computed(() =>
     <p v-else class="mt-2 text-[11px] text-neutral-500">Nothing filtered.</p>
 
     <button type="button" class="btn-panel-accent mt-2" @click="dialogOpen = true">
-      Edit filter chain
+      Edit filter patch
     </button>
 
     <FilterChainDialog

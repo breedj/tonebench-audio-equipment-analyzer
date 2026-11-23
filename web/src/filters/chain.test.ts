@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { responseAt, sectionsFor } from './biquad'
+import { TERMINAL, wiresForCascade, type FilterWire } from './graph'
 import {
-  chainSections,
   chainSummary,
   clampFrequency,
   clampGain,
@@ -34,7 +34,7 @@ import {
 const RATE = 48000
 
 function state(over: Partial<FilterBlockState> = {}): FilterBlockState {
-  return { id: 1, kind: 'lowpass', frequencyHz: 1000, q: 0.707, gainDb: 0, order: 2, bypassed: false, ...over }
+  return { id: 1, kind: 'lowpass', frequencyHz: 1000, q: 0.707, gainDb: 0, order: 2, bypassed: false, x: 0, y: 0, ...over }
 }
 
 describe('the frequency slider', () => {
@@ -281,42 +281,37 @@ describe('defaultBlock', () => {
   })
 })
 
-describe('chainSections', () => {
-  it('leaves a bypassed block out while keeping it in the chain', () => {
-    const blocks = [state({ id: 1 }), state({ id: 2, bypassed: true }), state({ id: 3, order: 4 })]
-    // order 2 is one section, order 4 is two; the bypassed order-2 block contributes none.
-    expect(chainSections(blocks, RATE)).toHaveLength(3)
-  })
-
-  it('answers nothing at all when the whole chain is bypassed', () => {
-    expect(chainSections([state(), state({ id: 2 })], RATE, true)).toEqual([])
-  })
-
-  it('reads as unity when there is nothing in it, so a bypassed chain is a flat line', () => {
-    expect(responseAt(chainSections([], RATE), 1000, RATE).magnitudeDb).toBeCloseTo(0, 12)
-    expect(responseAt(chainSections([state()], RATE, true), 1000, RATE).magnitudeDb).toBeCloseTo(0, 12)
-  })
-
-  it('multiplies its blocks, so two of one block is twice it in dB', () => {
-    const one = chainSections([state({ frequencyHz: 1000 })], RATE)
-    const two = chainSections([state({ id: 1, frequencyHz: 1000 }), state({ id: 2, frequencyHz: 1000 })], RATE)
-    expect(responseAt(two, 4000, RATE).magnitudeDb).toBeCloseTo(responseAt(one, 4000, RATE).magnitudeDb * 2, 9)
-  })
-})
-
 describe('chainSummary', () => {
-  it('tells an empty chain from one whose blocks are all switched off', () => {
+  it('tells an empty patch from one whose blocks are all switched off', () => {
     expect(chainSummary([])).toBe('No filter')
-    expect(chainSummary([state({ bypassed: true })])).toBe('All blocks bypassed')
+    const off = [state({ bypassed: true })]
+    expect(chainSummary(off, false, wiresForCascade(off))).toBe('All blocks bypassed')
     expect(chainSummary([state()], true)).toBe('Bypassed')
   })
 
-  it('names each live block with its own frequency', () => {
-    const summary = chainSummary([
+  it('says so when the blocks are there and nothing reaches the output', () => {
+    // Its own line rather than "no filter": the blocks are there, and what they are not is wired.
+    expect(chainSummary([state()], false, [])).toBe('Nothing wired to the output')
+  })
+
+  it('counts a patch it cannot write as a chain of arrows', () => {
+    const blocks = [state({ id: 1 }), state({ id: 2 })]
+    const split: FilterWire[] = [
+      { from: TERMINAL, to: 1 },
+      { from: TERMINAL, to: 2 },
+      { from: 1, to: TERMINAL },
+      { from: 2, to: TERMINAL },
+    ]
+    expect(chainSummary(blocks, false, split)).toBe('2 blocks, 4 wires')
+  })
+
+  it('names each live block with its own frequency, in wiring order', () => {
+    const blocks = [
       state({ id: 1, kind: 'highpass', frequencyHz: 20 }),
       state({ id: 2, kind: 'notch', frequencyHz: 50, bypassed: true }),
       state({ id: 3, kind: 'lowpass', frequencyHz: 20000 }),
-    ])
+    ]
+    const summary = chainSummary(blocks, false, wiresForCascade(blocks))
     expect(summary).toBe('High-pass 20.0 Hz → Low-pass 20.0 kHz')
   })
 })

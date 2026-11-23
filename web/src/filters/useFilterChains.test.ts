@@ -1,20 +1,37 @@
 import { describe, expect, it } from 'vitest'
 import type { StoredFilterChain } from '../api/client'
 import { FILTER_POSITIONS, positionIsApplied, type FilterBlockState } from './chain'
+import { wiresForCascade, type FilterWire } from './graph'
 import { fromStoredChain, toChainRequest, useFilterChains } from './useFilterChains'
 
 function block(over: Partial<FilterBlockState> = {}): FilterBlockState {
-  return { id: 1, kind: 'lowpass', frequencyHz: 1000, q: 0.707, gainDb: 0, order: 2, bypassed: false, ...over }
+  return {
+    id: 1,
+    kind: 'lowpass',
+    frequencyHz: 1000,
+    q: 0.707,
+    gainDb: 0,
+    order: 2,
+    bypassed: false,
+    x: 0,
+    y: 0,
+    ...over,
+  }
+}
+
+/** A line through whatever blocks are given, which is what every call below used to imply. */
+function line(blocks: FilterBlockState[]): FilterWire[] {
+  return wiresForCascade(blocks)
 }
 
 describe('toChainRequest', () => {
   it('writes the server spelling of a kind', () => {
-    const request = toChainRequest([block({ kind: 'highpass' })], false)
+    const request = toChainRequest([block({ kind: 'highpass' })], false, line([block({ kind: 'highpass' })]))
     expect(request?.blocks?.[0].kind).toBe('HighPass')
   })
 
   it('carries every property the block was composed with, bypass included', () => {
-    const request = toChainRequest([block({ kind: 'peaking', q: 3, gainDb: -9, bypassed: true })], false)
+    const request = toChainRequest([block({ kind: 'peaking', q: 3, gainDb: -9, bypassed: true })], false, line([block({ kind: 'peaking', q: 3, gainDb: -9, bypassed: true })]))
     expect(request?.blocks?.[0]).toEqual({
       kind: 'Peaking',
       frequencyHz: 1000,
@@ -29,16 +46,16 @@ describe('toChainRequest', () => {
     // A bypassed block contributes no sections either side, so dropping it would change nothing
     // about the sound — and would make a saved measurement forget a block the user is about to
     // switch back on.
-    expect(toChainRequest([block({ bypassed: true })], false)?.blocks).toHaveLength(1)
+    expect(toChainRequest([block({ bypassed: true })], false, line([block({ bypassed: true })]))?.blocks).toHaveLength(1)
   })
 
   it('answers undefined for an empty chain, so an unfiltered request carries no field at all', () => {
-    expect(toChainRequest([], false)).toBeUndefined()
+    expect(toChainRequest([], false, [])).toBeUndefined()
   })
 
   it('carries the whole-chain bypass separately from each block’s own', () => {
-    expect(toChainRequest([block()], true)?.bypassed).toBe(true)
-    expect(toChainRequest([block()], false)?.bypassed).toBe(false)
+    expect(toChainRequest([block()], true, line([block()]))?.bypassed).toBe(true)
+    expect(toChainRequest([block()], false, line([block()]))?.bypassed).toBe(false)
   })
 })
 
@@ -78,15 +95,25 @@ describe('fromStoredChain', () => {
 
   it('reads nothing at all as an empty chain', () => {
     let id = 1
-    expect(fromStoredChain(null, () => id++)).toEqual({ blocks: [], bypassed: false })
-    expect(fromStoredChain(undefined, () => id++)).toEqual({ blocks: [], bypassed: false })
+    expect(fromStoredChain(null, () => id++)).toEqual({ blocks: [], wires: [], bypassed: false })
+    expect(fromStoredChain(undefined, () => id++)).toEqual({ blocks: [], wires: [], bypassed: false })
   })
 
-  it('round-trips what the editor sends', () => {
+  it('round-trips what the editor sends, wires and positions included', () => {
     let id = 1
-    const composed = [block({ id: 1, kind: 'peaking', frequencyHz: 220, q: 1.8, gainDb: 6.5 })]
-    const { blocks } = fromStoredChain(toChainRequest(composed, false) as StoredFilterChain, () => id++)
-    expect(blocks[0]).toEqual({ ...composed[0], id: 1 })
+    const composed = [
+      block({ id: 1, kind: 'peaking', frequencyHz: 220, q: 1.8, gainDb: 6.5, x: 352, y: 48 }),
+      block({ id: 2, kind: 'notch', frequencyHz: 50, q: 12, x: 704, y: 48 }),
+    ]
+    const sent = toChainRequest(composed, false, line(composed)) as StoredFilterChain
+    const back = fromStoredChain(sent, () => id++)
+
+    expect(back.blocks).toEqual([
+      { ...composed[0], id: 1 },
+      { ...composed[1], id: 2 },
+    ])
+    // The wires travel by index and come back on the ids the restore allocated.
+    expect(back.wires).toEqual(line(back.blocks))
   })
 })
 

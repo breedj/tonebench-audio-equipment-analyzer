@@ -1,0 +1,71 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * App.vue's two filter watchers, read as text.
+ *
+ * <p><b>A control bound outside the panel that watches it has to be added to the watcher by hand,
+ * and this project has paid for forgetting three times</b> — the oscilloscope's accumulation
+ * models, its math axes, and the FFT screen's Load field. The symptom is always the same shape and
+ * always quiet: with autosave off the Save button never appears, the edit is discarded at the next
+ * measurement switch, and nothing on screen says so.</p>
+ *
+ * <p>The wires are the fourth candidate and the worst of them, because a rewire changes the filter
+ * as much as a slider does: drag away the one wire that reaches the output and the patch becomes
+ * pass-through with every block still on screen. Left out of the <i>generator</i> watcher the
+ * stimulus goes on being filtered by a patch that is no longer wired; left out of the
+ * <i>analysis</i> one the analyzer does.</p>
+ *
+ * <p>As text, because the fault lives in a `.vue` and the suite runs on `environment: 'node'` —
+ * the same technique `display.test.ts` uses for the scope's own dirty watcher and
+ * `storedDisplayDefaults.test.ts` for the display restores.</p>
+ */
+const APP = readFileSync(new URL('../App.vue', import.meta.url), 'utf8')
+
+/** The body of the `watch([...], ...)` whose source list mentions this field. */
+function watcherNaming(field: string): string {
+  const at = APP.indexOf(`() => filterChains.value.${field},`)
+  expect(at, `no watcher reads filterChains.${field}`).toBeGreaterThan(-1)
+  const open = APP.lastIndexOf('watch(', at)
+  const close = APP.indexOf('\n)', at)
+  expect(open).toBeGreaterThan(-1)
+  expect(close).toBeGreaterThan(open)
+  return APP.slice(open, close)
+}
+
+describe('the filter watchers', () => {
+  it.each([
+    ['generatorLeft', 'generatorRight'],
+    ['analysisLeft', 'analysisRight'],
+  ])('watches the wires of %s and %s as well as their blocks', (left, right) => {
+    const body = watcherNaming(left)
+
+    for (const position of [left, right]) {
+      expect(body).toContain(`() => filterChains.value.${position},`)
+      expect(body).toContain(`() => filterWires.value.${position},`)
+      expect(body).toContain(`() => filterBypassAll.value.${position},`)
+    }
+  })
+
+  it('reads each source as its own getter rather than as one array', () => {
+    // A fresh tuple compares unequal every time, so the watcher would fire on every re-run of the
+    // effect whatever the values -- the mistake the s-plane chart's zoom watcher made once.
+    const body = watcherNaming('generatorLeft')
+    expect(body).not.toMatch(/\[\s*filterChains\.value/)
+    expect(body.match(/\(\) => filter/g)?.length).toBe(6)
+  })
+
+  it('gates both watchers on the measurement that is open', () => {
+    // A restore writes the store, so without the gate selecting a measurement would mark it dirty
+    // and push its own patch straight back at the server.
+    for (const field of ['generatorLeft', 'analysisLeft']) {
+      expect(watcherNaming(field)).toContain('filterChainsAreTheOpenMeasurements()')
+    }
+  })
+
+  it('marks the measurement dirty from both, so a rewire is a change that can be saved', () => {
+    for (const field of ['generatorLeft', 'analysisLeft']) {
+      expect(watcherNaming(field)).toContain('markDirty()')
+    }
+  })
+})

@@ -15,15 +15,22 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAppTheme } from '../composables/useAppTheme'
-import { MAGNITUDE_FLOOR_DB, responseAt, type BiquadSection } from '../filters/biquad'
+import { MAGNITUDE_FLOOR_DB, type FilterResponsePoint } from '../filters/biquad'
 import { maxFrequencyHz } from '../filters/chain'
 
 const props = withDefaults(
   defineProps<{
-    /** The whole chain's sections, bypassed blocks already left out. */
-    chain: readonly BiquadSection[]
+    /**
+     * The whole patch's response at a frequency.
+     *
+     * <p><b>A function rather than a section list, and it has to be:</b> a patch with a split has
+     * no single cascade — that is what makes it a patch — so there are no coefficients to hand over.
+     * The caller builds it with `patchResponder`, which works out everything that does not depend
+     * on the frequency once, since this is called per pixel column on every slider step.</p>
+     */
+    chain: (freqHz: number) => FilterResponsePoint
     /** The selected block alone, or null when nothing is selected. */
-    solo?: readonly BiquadSection[] | null
+    solo?: ((freqHz: number) => FilterResponsePoint) | null
     view?: 'magnitude' | 'phase'
     sampleRateHz: number
     /** Where there is nothing to measure — a test, the first render — these are what it draws at. */
@@ -156,18 +163,14 @@ const xLabels = computed(() =>
  * (−180°, 180°] rather than anything the filter does. Drawing the join would put a vertical line
  * across the plot that reads as a feature of the response; a gap cannot be misread.</p>
  */
-function pathFor(sections: readonly BiquadSection[]): string {
-  if (sections.length === 0 && !phase.value) {
-    // An empty cascade is unity, which is a flat line at 0 dB rather than nothing to draw.
-    return `M${xOf(LO_HZ).toFixed(1)} ${yOf(0).toFixed(1)} L${xOf(HI_HZ).toFixed(1)} ${yOf(0).toFixed(1)}`
-  }
+function pathFor(respond: (freqHz: number) => FilterResponsePoint): string {
   const steps = Math.max(Math.round(plotW.value), 64)
   const parts: string[] = []
   let previous: number | null = null
   let open = false
   for (let i = 0; i <= steps; i++) {
     const freq = LO_HZ * Math.pow(HI_HZ / LO_HZ, i / steps)
-    const point = responseAt(sections, freq, props.sampleRateHz)
+    const point = respond(freq)
     const value = phase.value ? point.phaseDeg : point.magnitudeDb
     const wrapped = phase.value && previous !== null && Math.abs(value - previous) > 180
     const drawable = Number.isFinite(value) && value > MAGNITUDE_FLOOR_DB && inWindow(value)

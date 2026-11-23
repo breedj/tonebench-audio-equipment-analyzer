@@ -16,16 +16,26 @@ import {
   type FilterBlock,
   type FilterKind,
 } from './biquad'
+import { singlePathOrder, type FilterWire, type PatchNode } from './graph'
 
 export type { FilterKind, FilterBlock, BiquadSection }
 export { maxFrequencyHz }
 
-/** A block in a chain: what it is, plus the two things only the editor cares about. */
-export interface FilterBlockState extends FilterBlock {
-  /** Stable while the chain is edited, so a card keeps its place as blocks come and go. */
+/**
+ * A block in a patch: what it is, plus the three things only the editor cares about.
+ *
+ * <p>Structurally a {@link PatchNode}, which is what lets the editor's own array be handed straight
+ * to the graph arithmetic — see `graph.ts`, which declares that shape rather than importing this one
+ * so the arithmetic does not depend on the editor's model.</p>
+ */
+export interface FilterBlockState extends FilterBlock, PatchNode {
+  /** Stable while the patch is edited, so a card keeps its identity as wires come and go. */
   id: number
-  /** Bypassed blocks stay in the chain, drawn dimmed, and contribute no sections. */
+  /** A bypassed node stays wired and passes its input through, so it does not break the line it is in. */
   bypassed: boolean
+  /** Where it sits on the canvas. Stored, because a patch that rearranged itself on reload is broken. */
+  x: number
+  y: number
 }
 
 /**
@@ -279,7 +289,12 @@ export function clampGain(gainDb: number): number {
  * to; a peaking block arrives at +6 dB because one at 0 dB draws a flat line and reads as a block
  * that did not work.</p>
  */
-export function defaultBlock(kind: FilterKind, id: number, sampleRateHz: number): FilterBlockState {
+export function defaultBlock(
+  kind: FilterKind,
+  id: number,
+  sampleRateHz: number,
+  at: { x: number; y: number } = { x: 0, y: 0 },
+): FilterBlockState {
   return {
     id,
     kind,
@@ -288,31 +303,41 @@ export function defaultBlock(kind: FilterKind, id: number, sampleRateHz: number)
     gainDb: kind === 'peaking' ? 6 : 0,
     order: 2,
     bypassed: false,
+    x: at.x,
+    y: at.y,
   }
 }
 
-/** Every section the chain contributes, in order, with the bypassed blocks left out. */
-export function chainSections(
+/**
+ * What the patch adds up to, for the rail's summary and the dialog's footer.
+ *
+ * <p>The arrow chain where the patch is one unbranched path, which is the shape nearly every patch
+ * has and the one a reader can read at a glance; counts where it is not, because a split cannot be
+ * written as a chain of arrows and a summary that pretended otherwise would name a filter nobody
+ * built. <b>Nothing wired to the output is its own line</b> rather than being folded into "no
+ * filter": the blocks are there, and what they are not is connected.</p>
+ */
+export function chainSummary(
   blocks: readonly FilterBlockState[],
-  sampleRateHz: number,
   allBypassed = false,
-): BiquadSection[] {
-  if (allBypassed) return []
-  const sections: BiquadSection[] = []
-  for (const block of blocks) {
-    if (block.bypassed) continue
-    sections.push(...sectionsFor(block, sampleRateHz))
-  }
-  return sections
-}
-
-/** What the chain adds up to, for the rail's summary and the dialog's footer. */
-export function chainSummary(blocks: readonly FilterBlockState[], allBypassed = false): string {
+  wires: readonly FilterWire[] = [],
+): string {
   if (allBypassed) return 'Bypassed'
-  const live = blocks.filter((b) => !b.bypassed)
   if (blocks.length === 0) return 'No filter'
+
+  const live = blocks.filter((b) => !b.bypassed)
   if (live.length === 0) return 'All blocks bypassed'
-  return live.map((b) => `${kindSpec(b.kind).label} ${formatFrequency(b.frequencyHz)}`).join(' → ')
+  if (!wires.some((w) => w.to === -1)) return 'Nothing wired to the output'
+
+  const path = singlePathOrder(blocks, wires)
+  if (path === null) return `${blocks.length} blocks, ${wires.length} wires`
+
+  const byId = new Map(blocks.map((b) => [b.id, b]))
+  return path
+    .map((id) => byId.get(id)!)
+    .filter((b) => !b.bypassed)
+    .map((b) => `${kindSpec(b.kind).label} ${formatFrequency(b.frequencyHz)}`)
+    .join(' → ')
 }
 
 /**

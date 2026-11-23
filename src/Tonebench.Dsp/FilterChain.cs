@@ -1,46 +1,247 @@
 namespace Tonebench.Dsp;
 
 /// <summary>
-/// An ordered chain of filter blocks: what the editor composes, what a measurement stores, and what
-/// is applied.
+/// One wire of a patch, naming its two ends by <b>index into <see cref="FilterChainSpec.Blocks"/></b>
+/// — or <see cref="FilterChainSpec.Terminal"/> at either end, which is the source where it is a
+/// <see cref="From"/> and the sink where it is a <see cref="To"/>.
 ///
-/// <para><b>Ordered rather than a graph, for now.</b> The patch canvas brings edges, a split and a
-/// sum; until then a chain is a list, and the two are not the same thing — a list has one path from
-/// source to sink, so its response really is the product of its blocks, where a graph's is a sum
-/// over paths and needs a topological walk. Writing the list first is not wasted: the walk's
-/// per-node arithmetic is this product, applied node by node.</para>
+/// <para><b>By index rather than by an id on the block</b>, which is the decision that made the
+/// canvas a change to this one record rather than to every record and reader below it: a block
+/// needed no new field, so <see cref="FilterBlockSpec"/>, <see cref="Biquad.Sections"/>, the stored
+/// shape and the agreement fixture are all untouched. The index <i>is</i> the node's identity in
+/// this record; the editor's own numeric ids are its bookkeeping and are mapped to indices on the
+/// way out, exactly as its lowercase kind names are mapped to the enum's.</para>
 ///
-/// <para><b>Whether a chain is applied at all is the caller's.</b> This record says what the filter
+/// <para>One value stands for both terminals because an edge says which it meant by where it sits:
+/// <c>(Terminal, 0)</c> is the source into the first block, <c>(2, Terminal)</c> is the third block
+/// into the sink, and <c>(Terminal, Terminal)</c> is a legal wire straight across — the dry half of
+/// a dry/wet blend.</para>
+/// </summary>
+public sealed record FilterEdge(int From, int To);
+
+/// <summary>
+/// Where a node sits on the canvas, parallel to <see cref="FilterChainSpec.Blocks"/> by index.
+///
+/// <para>Stored, because a patch that rearranged itself on reload would be broken — and kept apart
+/// from the block it positions because it is the only thing here that no arithmetic reads. A null
+/// layout, or one of the wrong length, means "lay it out", which is what every chain stored before
+/// the canvas existed gets.</para>
+/// </summary>
+public sealed record FilterNodeLayout(double X, double Y);
+
+/// <summary>
+/// A patch of filter blocks: what the editor composes, what a measurement stores, and what is
+/// applied.
+///
+/// <para><b>A list and a graph in one record, told apart by whether <see cref="Edges"/> is
+/// null.</b> Null means the blocks are a cascade in list order — which is what every chain stored
+/// before the canvas existed says, so there is no migration and a stored chain reads back to the
+/// sample. Non-null means the blocks are nodes and the edges are the wiring, and an <i>empty</i>
+/// list is a real state: a patch with nothing wired. One field with two meanings is the hazard
+/// this project has paid for before (<c>ResolveDutyPercent</c>), so it is spelled out in
+/// <see cref="IsGraph"/> and nowhere assumed.</para>
+///
+/// <para><b>A node's input is the sum of every wire arriving at it, and that is why there is no Sum
+/// block.</b> Summing at a junction is what a signal-flow graph means, so a split is many wires out
+/// of one output and a sum is many wires into one input — and every node stays a <i>filter</i>,
+/// which is what keeps <see cref="FilterKind"/>, <see cref="FilterBlockSpec"/>,
+/// <see cref="Biquad.Sections"/> and the editor's own block card exactly as they were. An explicit
+/// Sum node would have had to be a node with no filter in it, and then every reader of a block
+/// would have needed an arm for a kind that has no frequency. The cost is the one thing a reader
+/// has to be told rather than shown: two parallel branches of unity <b>sum to +6 dB</b>, which is
+/// arithmetic rather than a fault, and the response curve draws it the instant the second wire
+/// lands.</para>
+///
+/// <para><b>Whether a patch is applied at all is the caller's.</b> This record says what the filter
 /// <i>is</i>; every runner runs with one bypassed and restores it afterwards, the rule
 /// <c>Weighting</c> already follows, because an output-referred level probe that read a filtered
 /// level would drive the DUT harder than asked and a filtered chirp played against an unfiltered
 /// reference would report the filter as DUT response.</para>
 /// </summary>
-/// <param name="Blocks">In order from the source. An empty list is unity.</param>
+/// <param name="Blocks">
+/// The nodes. In order from the source where <paramref name="Edges"/> is null; in no particular
+/// order where it is not, the wiring deciding the order instead. An empty list is unity.
+/// </param>
 /// <param name="Bypassed">
-/// The whole chain switched out of the path while every block keeps its settings — the editor's
+/// The whole patch switched out of the path while every block keeps its settings — the editor's
 /// "Bypass all". Separate from a block's own <see cref="FilterBlockSpec.Bypassed"/> so the two can
 /// be undone independently.
 /// </param>
-public sealed record FilterChainSpec(IReadOnlyList<FilterBlockSpec> Blocks, bool Bypassed = false)
+/// <param name="Edges">Null for a cascade in list order; otherwise the wiring.</param>
+/// <param name="Layout">Where each node sits, or null to lay it out.</param>
+public sealed record FilterChainSpec(
+    IReadOnlyList<FilterBlockSpec> Blocks,
+    bool Bypassed = false,
+    IReadOnlyList<FilterEdge>? Edges = null,
+    IReadOnlyList<FilterNodeLayout>? Layout = null)
 {
+    /// <summary>
+    /// The source at an edge's <see cref="FilterEdge.From"/>, and the sink at its
+    /// <see cref="FilterEdge.To"/>.
+    /// </summary>
+    public const int Terminal = -1;
+
     /// <summary>A chain that does nothing, which is what a null chain means everywhere.</summary>
     public static FilterChainSpec None { get; } = new([]);
 
     /// <summary>
-    /// Whether this chain leaves the signal alone — no blocks, every block bypassed, or the whole
-    /// chain bypassed.
+    /// Whether the blocks are wired as a patch rather than run as a cascade in list order.
+    ///
+    /// <para>The one place the two meanings of <see cref="Edges"/> are told apart, so no reader
+    /// decides it for itself.</para>
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsGraph => Edges is not null;
+
+    /// <summary>
+    /// Whether this patch leaves the signal alone.
     ///
     /// <para>What the callers gate on, so that <b>an unfiltered session costs nothing and is
     /// byte-identical to one built before any of this existed</b>: the table is never built, the
     /// tones are never scaled, and the acquisition path never allocates a scratch buffer.</para>
+    ///
+    /// <para><b>Every block bypassed is unity for a cascade and is not for a patch</b>, which is
+    /// the one place the two forms genuinely differ here. A bypassed node still passes its input
+    /// through — it has to, or bypassing one in the middle of a line would break the line — so a
+    /// patch that splits into two bypassed branches and sums them is ×2, not unity. What <i>is</i>
+    /// unity whatever the blocks say is a patch with <b>nothing wired to the sink</b>, which also
+    /// answers the question a deleted wire raises: the analyzer passes the signal through rather
+    /// than going silent with nothing on screen saying why.</para>
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsEmpty => Bypassed || Blocks.Count == 0 || Blocks.All(b => b.Bypassed);
+    public bool IsEmpty => Bypassed
+        || Blocks.Count == 0
+        || (IsGraph ? !HasSinkWire() : Blocks.All(b => b.Bypassed));
 
-    /// <summary>Every section this chain contributes at this rate, in order, bypassed blocks left out.</summary>
+    private bool HasSinkWire()
+    {
+        foreach (var edge in Edges!)
+        {
+            if (edge.To == Terminal)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// What is wrong with this patch, in a sentence a reader can act on, or null if nothing is.
+    ///
+    /// <para>A cascade cannot be invalid, so this only ever has anything to say about a graph. The
+    /// three refusals are the three a patch can produce and none of them has a sensible reading:
+    /// a <b>loop</b> has no response at all (the propagation would not terminate, and the filter it
+    /// describes is a feedback network these sections cannot realise); a <b>duplicate wire</b>
+    /// would double that branch, which is a drag that landed twice rather than anything anybody
+    /// meant; and an <b>index out of range</b> is a patch that names a block that is not
+    /// there.</para>
+    ///
+    /// <para>A node with no input is <i>not</i> refused and must not be: a block dropped on the
+    /// canvas and not yet wired is the ordinary state while a patch is being built, and its output
+    /// is zero, which adds nothing wherever it goes.</para>
+    /// </summary>
+    public string? Validate()
+    {
+        if (Edges is null)
+            return null;
+
+        if (Layout is not null && Layout.Count != Blocks.Count)
+            return $"The patch has {Blocks.Count} block(s) and {Layout.Count} position(s).";
+
+        var seen = new HashSet<(int, int)>();
+        foreach (var edge in Edges)
+        {
+            if (!IsEndpoint(edge.From) || !IsEndpoint(edge.To))
+                return $"A wire names block {Math.Max(edge.From, edge.To) + 1}, which is not in the patch.";
+
+            if (edge.From != Terminal && edge.From == edge.To)
+                return $"Block {edge.From + 1} is wired to itself.";
+
+            if (!seen.Add((edge.From, edge.To)))
+                return "Two wires join the same pair of blocks. Remove one.";
+        }
+
+        return TopologicalOrder() is null
+            ? "The wires form a loop. A patch has to run from the source to the sink."
+            : null;
+    }
+
+    private bool IsEndpoint(int index) => index == Terminal || (index >= 0 && index < Blocks.Count);
+
+    /// <summary>
+    /// The blocks in an order where every node comes after everything that feeds it, or null if the
+    /// wires form a loop.
+    ///
+    /// <para>List order for a cascade, which is the same statement — a list is a patch whose only
+    /// wires run from each block to the next. Kahn's algorithm over the block-to-block edges alone:
+    /// nothing runs into the source and nothing runs out of the sink, so neither terminal can be
+    /// part of a loop.</para>
+    /// </summary>
+    public int[]? TopologicalOrder()
+    {
+        int n = Blocks.Count;
+        if (Edges is null)
+        {
+            var straight = new int[n];
+            for (int i = 0; i < n; i++)
+                straight[i] = i;
+            return straight;
+        }
+
+        var indegree = new int[n];
+        var successors = new List<int>[n];
+        for (int i = 0; i < n; i++)
+            successors[i] = [];
+
+        foreach (var edge in Edges)
+        {
+            if (edge.From == Terminal || edge.To == Terminal)
+                continue;
+            if (edge.From < 0 || edge.From >= n || edge.To < 0 || edge.To >= n)
+                continue;
+
+            successors[edge.From].Add(edge.To);
+            indegree[edge.To]++;
+        }
+
+        var order = new List<int>(n);
+        var ready = new Queue<int>();
+        for (int i = 0; i < n; i++)
+        {
+            if (indegree[i] == 0)
+                ready.Enqueue(i);
+        }
+
+        while (ready.Count > 0)
+        {
+            int node = ready.Dequeue();
+            order.Add(node);
+            foreach (int next in successors[node])
+            {
+                if (--indegree[next] == 0)
+                    ready.Enqueue(next);
+            }
+        }
+
+        return order.Count == n ? [.. order] : null;
+    }
+
+    /// <summary>
+    /// Every section this chain contributes at this rate, in order, bypassed blocks left out.
+    ///
+    /// <para><b>A cascade only.</b> A patch with a split has no single cascade — that is what makes
+    /// it a patch — so this <b>throws</b> rather than answering for one path or concatenating them
+    /// all, either of which would be applied as a filter nobody composed.
+    /// <see cref="FilterGraphProcessor"/> is what every caller that may be handed either form uses,
+    /// and it answers both; this stays because the cascade is the fast path and is what keeps a
+    /// linear chain's arithmetic identical to the day before the canvas existed.</para>
+    /// </summary>
+    /// <exception cref="InvalidOperationException">If this is a patch rather than a cascade.</exception>
     public BiquadSection[] Sections(double sampleRateHz)
     {
+        if (IsGraph)
+            throw new InvalidOperationException(
+                "A wired patch has no single cascade. Use FilterGraphProcessor, which answers for both forms.");
+
         if (IsEmpty)
             return [];
 
@@ -50,13 +251,125 @@ public sealed record FilterChainSpec(IReadOnlyList<FilterBlockSpec> Blocks, bool
         return [.. sections];
     }
 
-    /// <summary>The chain's response at one frequency — the product of its sections.</summary>
-    public FilterResponsePoint ResponseAt(double freqHz, double sampleRateHz) =>
-        Biquad.ResponseAt(Sections(sampleRateHz), freqHz, sampleRateHz);
+    /// <summary>
+    /// The patch's response at one frequency, as a complex number.
+    ///
+    /// <para>For a cascade, the product of its sections. For a graph, <b>one complex value per node
+    /// in topological order</b>: the source is 1, a node's input is the sum of its predecessors'
+    /// outputs, its output is that times its own <c>H(f)</c>, and the sink sums whatever arrives.
+    /// Exact for a network of linear time-invariant blocks and linear in the number of wires —
+    /// where enumerating the paths from source to sink and adding their products is the same answer
+    /// at exponential cost, a split-and-rejoin per stage doubling the count.</para>
+    ///
+    /// <para>A bypassed node is <c>H = 1</c> rather than absent, which is what
+    /// <see cref="Biquad.Sections"/> already answers for one, so bypassing a node in a line leaves
+    /// the line intact.</para>
+    /// </summary>
+    public (double Re, double Im) TransferAt(double freqHz, double sampleRateHz)
+    {
+        if (Bypassed)
+            return (1.0, 0.0);
+
+        if (!IsGraph)
+            return Biquad.TransferAt(Sections(sampleRateHz), freqHz, sampleRateHz);
+
+        int[]? order = TopologicalOrder();
+        if (order is null)
+            return (1.0, 0.0);
+
+        int n = Blocks.Count;
+        var re = new double[n];
+        var im = new double[n];
+        foreach (int node in order)
+        {
+            double xr = 0.0;
+            double xi = 0.0;
+            foreach (var edge in Edges!)
+            {
+                if (edge.To != node)
+                    continue;
+                if (edge.From == Terminal)
+                {
+                    xr += 1.0;
+                }
+                else if (edge.From >= 0 && edge.From < n)
+                {
+                    xr += re[edge.From];
+                    xi += im[edge.From];
+                }
+            }
+
+            var (hr, hi) = Biquad.TransferAt(
+                Biquad.Sections(Blocks[node], sampleRateHz), freqHz, sampleRateHz);
+            re[node] = xr * hr - xi * hi;
+            im[node] = xr * hi + xi * hr;
+        }
+
+        double sr = 0.0;
+        double si = 0.0;
+        bool wired = false;
+        foreach (var edge in Edges!)
+        {
+            if (edge.To != Terminal)
+                continue;
+
+            wired = true;
+            if (edge.From == Terminal)
+            {
+                sr += 1.0;
+            }
+            else if (edge.From >= 0 && edge.From < n)
+            {
+                sr += re[edge.From];
+                si += im[edge.From];
+            }
+        }
+
+        // Nothing wired to the sink is pass-through, never silence: a deleted wire must not make
+        // the analyzer go quiet with nothing on screen saying why.
+        return wired ? (sr, si) : (1.0, 0.0);
+    }
+
+    /// <summary>The patch's response at one frequency, in dB and degrees, for a reader.</summary>
+    public FilterResponsePoint ResponseAt(double freqHz, double sampleRateHz)
+    {
+        var (re, im) = TransferAt(freqHz, sampleRateHz);
+        double magnitude = Math.Sqrt(re * re + im * im);
+        double db = magnitude > 0.0
+            ? Math.Max(20.0 * Math.Log10(magnitude), Biquad.MagnitudeFloorDb)
+            : Biquad.MagnitudeFloorDb;
+        return new FilterResponsePoint(db, Math.Atan2(im, re) * 180.0 / Math.PI);
+    }
+
+    /// <summary>
+    /// The linear gain and phase shift this patch applies to a steady sinusoid, which is the
+    /// closed-form stimulus path's whole arithmetic.
+    ///
+    /// <para>Exact for a patch as well as for a cascade, and for the same reason: a network of
+    /// linear blocks acting on a sinusoid scales it and shifts it, whatever the network's
+    /// shape.</para>
+    /// </summary>
+    /// <para>A cascade is handed to <see cref="Biquad.GainAt"/> unchanged rather than recomputed
+    /// here, which keeps the arithmetic bit-for-bit what it was before the canvas existed — and
+    /// carries with it the one piece of behaviour that looks like rounding and is not: a magnitude
+    /// that reaches <see cref="Biquad.MagnitudeFloorDb"/> answers a gain of <b>exactly zero</b>, so
+    /// a tone sitting dead on a notch is <i>dropped</i> from the effective list rather than quoted
+    /// at −340 dBV. The graph path applies the same floor for the same reason.</para>
+    public (double Gain, double PhaseRad) GainAt(double freqHz, double sampleRateHz)
+    {
+        if (!IsGraph)
+            return Biquad.GainAt(Sections(sampleRateHz), freqHz, sampleRateHz);
+
+        var point = ResponseAt(freqHz, sampleRateHz);
+        double gain = point.MagnitudeDb <= Biquad.MagnitudeFloorDb
+            ? 0.0
+            : Math.Pow(10.0, point.MagnitudeDb / 20.0);
+        return (gain, point.PhaseDeg * Math.PI / 180.0);
+    }
 }
 
 /// <summary>
-/// A filter chain per channel — the pair, because both paths that carry one have two channels and
+/// A filter patch per channel — the pair, because both paths that carry one have two channels and
 /// configure them together: the generator's stimulus before the DAC, and the analysis path before
 /// the FFT.
 ///
@@ -82,6 +395,6 @@ public sealed record ChannelFilterSpec(FilterChainSpec? Left, FilterChainSpec? R
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsEmpty => (Left is null || Left.IsEmpty) && (Right is null || Right.IsEmpty);
 
-    /// <summary>This channel's chain, or null. 0 is left, 1 is right, as everywhere else here.</summary>
+    /// <summary>This channel's patch, or null. 0 is left, 1 is right, as everywhere else here.</summary>
     public FilterChainSpec? For(int channelIndex) => channelIndex == 0 ? Left : Right;
 }

@@ -241,6 +241,29 @@ public static class Biquad
         double freqHz,
         double sampleRateHz)
     {
+        var (re, im) = TransferAt(sections, freqHz, sampleRateHz);
+        double magnitude = Math.Sqrt(re * re + im * im);
+        double db = magnitude > 0.0
+            ? Math.Max(20.0 * Math.Log10(magnitude), MagnitudeFloorDb)
+            : MagnitudeFloorDb;
+        return new FilterResponsePoint(db, Math.Atan2(im, re) * 180.0 / Math.PI);
+    }
+
+    /// <summary>
+    /// The same answer as a complex number: <c>H(e^jw)</c>, the product of every section's own.
+    ///
+    /// <para>The more fundamental of the two, and <see cref="ResponseAt"/> is the reader-facing
+    /// wrapper over it. <b>A graph needs this one and cannot use the other</b>: propagating a
+    /// response through a patch means adding transfers where wires meet, and dB and degrees cannot
+    /// be added — nor could a floored magnitude be un-floored afterwards, so a notch deep enough to
+    /// reach <see cref="MagnitudeFloorDb"/> on one branch would come back as a real level on the
+    /// branch beside it.</para>
+    /// </summary>
+    public static (double Re, double Im) TransferAt(
+        ReadOnlySpan<BiquadSection> sections,
+        double freqHz,
+        double sampleRateHz)
+    {
         double w = 2.0 * Math.PI * freqHz / sampleRateHz;
         double cos1 = Math.Cos(w);
         double sin1 = Math.Sin(w);
@@ -265,11 +288,7 @@ public static class Biquad
             im = pi;
         }
 
-        double magnitude = Math.Sqrt(re * re + im * im);
-        double db = magnitude > 0.0
-            ? Math.Max(20.0 * Math.Log10(magnitude), MagnitudeFloorDb)
-            : MagnitudeFloorDb;
-        return new FilterResponsePoint(db, Math.Atan2(im, re) * 180.0 / Math.PI);
+        return (re, im);
     }
 
     /// <summary>

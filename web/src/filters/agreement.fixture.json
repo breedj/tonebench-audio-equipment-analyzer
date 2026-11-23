@@ -15,6 +15,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -117,6 +118,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -219,6 +221,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -321,6 +324,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -423,6 +427,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -525,6 +530,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -627,6 +633,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -729,6 +736,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -831,6 +839,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -933,6 +942,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1059,6 +1069,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1177,6 +1188,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1287,6 +1299,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1380,6 +1393,7 @@
       "sampleRateHz": 48000,
       "chainBypassed": false,
       "blocks": [],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1482,6 +1496,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1571,6 +1586,1165 @@
       ]
     },
     {
+      "name": "a line of three, wired",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "highpass",
+          "frequencyHz": 60,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "peaking",
+          "frequencyHz": 500,
+          "q": 1.1,
+          "gainDb": 4,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 8000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 3,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": 2
+        },
+        {
+          "from": 2,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -31.128117346133365,
+          "phaseDeg": 166.72634070422475
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -17.89326872702486,
+          "phaseDeg": 150.5869056916268
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -5.763517914764195,
+          "phaseDeg": 111.82442424413183
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -0.38639210739097285,
+          "phaseDeg": 56.52871642597661
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0.7345372275277549,
+          "phaseDeg": 30.640959181995154
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 3.8897389139878547,
+          "phaseDeg": 8.759675688755733
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 1.0843649615344197,
+          "phaseDeg": -19.803795808151335
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0.19260330001763334,
+          "phaseDeg": -31.782528746399368
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -0.07186444660286283,
+          "phaseDeg": -67.58665563371994
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -8.130369748523838,
+          "phaseDeg": -173.62862327569349
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -24.832734323088772,
+          "phaseDeg": 135.15960249837912
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -42.46658515571973,
+          "phaseDeg": 112.44741469799224
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -18.295995636631698,
+          "phaseDeg": 151.31735631864115
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -2.5518970072073923,
+          "phaseDeg": 88.28579652444812
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 3.695242102175735,
+          "phaseDeg": 12.317830436110722
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0.07709991624740953,
+          "phaseDeg": -44.6820636431537
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -2.5780625063576528,
+          "phaseDeg": -130.98542555963394
+        }
+      ]
+    },
+    {
+      "name": "a line wired against the list order",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 2000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 4,
+          "bypassed": false
+        },
+        {
+          "kind": "peaking",
+          "frequencyHz": 300,
+          "q": 3,
+          "gainDb": -7,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "highpass",
+          "frequencyHz": 90,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 3,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 2
+        },
+        {
+          "from": 2,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -57.25581896211079,
+          "phaseDeg": -104.03065005939739
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -37.31381697286145,
+          "phaseDeg": -120.39018145723104
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -17.366111162211947,
+          "phaseDeg": -158.29999435168676
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -1.9700585012355278,
+          "phaseDeg": 106.80296118287079
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -1.4537597228996622,
+          "phaseDeg": 15.455275031582287
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -0.9041962807633206,
+          "phaseDeg": 2.639644356877009
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.10856538955545583,
+          "phaseDeg": -62.15518073631668
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -4.48308811810131,
+          "phaseDeg": 171.61946502834252
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -30.139116990969267,
+          "phaseDeg": 67.78374867916934
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -61.24467997123488,
+          "phaseDeg": 27.0789959570401
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -84.45441379335527,
+          "phaseDeg": 13.843237600626292
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -107.98320928183664,
+          "phaseDeg": 7.027421622464792
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -37.92665346850758,
+          "phaseDeg": -119.67004530351589
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -9.818735588152624,
+          "phaseDeg": 172.94425997235388
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -1.136161145373741,
+          "phaseDeg": 7.205094766269767
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -16.083110654729957,
+          "phaseDeg": 106.28892473698419
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -50.180704474851936,
+          "phaseDeg": 37.36933506224481
+        }
+      ]
+    },
+    {
+      "name": "a split summed back together",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1200,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 4,
+          "bypassed": false
+        },
+        {
+          "kind": "highpass",
+          "frequencyHz": 1200,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 4,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": -1,
+          "to": 1
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": 1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 4.154439013868739E-08,
+          "phaseDeg": -1.2451213076062342
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 8.877020378453741E-07,
+          "phaseDeg": -2.6771048168860956
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 1.925699625404952E-05,
+          "phaseDeg": -5.778513426954807
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0.00041544762011491525,
+          "phaseDeg": -12.46321001197813
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0.008870267303813018,
+          "phaseDeg": -26.892189409678895
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0.18855690115129675,
+          "phaseDeg": -59.10987607374908
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 2.507345371393263,
+          "phaseDeg": -143.06216120600246
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0.7512967870624516,
+          "phaseDeg": 87.63957148387126
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0.03441371414753887,
+          "phaseDeg": 37.941674504626235
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0.0009611273946923172,
+          "phaseDeg": 15.378750239134545
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 6.642291604392451E-05,
+          "phaseDeg": 7.8763639545196575
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 4.424617546325711E-06,
+          "phaseDeg": 4.000287438620918
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 8.079612211085026E-07,
+          "phaseDeg": -2.61484117834247
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 6.544568459579468E-05,
+          "phaseDeg": -7.847210543075997
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 0.1531037168795866,
+          "phaseDeg": -55.91181638448364
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0.1729191781099333,
+          "phaseDeg": 57.75499486533655
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0.0034346557294824558,
+          "phaseDeg": 21.173800875709208
+        }
+      ]
+    },
+    {
+      "name": "dry plus a notch",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "notch",
+          "frequencyHz": 400,
+          "q": 2.5,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": -1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 6.020273954373151,
+          "phaseDeg": -0.286575794114724
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 6.019086664366259,
+          "phaseDeg": -0.6174053420297565
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 6.01340794390873,
+          "phaseDeg": -1.3453457133233084
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 5.983819310223297,
+          "phaseDeg": -3.0349184406741974
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 5.738989685687357,
+          "phaseDeg": -8.22394384250407
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 3.162199274378794,
+          "phaseDeg": 19.446423720369452
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 5.905412095612145,
+          "phaseDeg": 5.335478813386768
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 6.001577692296161,
+          "phaseDeg": 2.185810277028634
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 6.016912392484554,
+          "phaseDeg": 0.963615744537409
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 6.019991635729807,
+          "phaseDeg": 0.39147026214331737
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 6.020440274240809,
+          "phaseDeg": 0.20055506600420853
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 6.020558729233944,
+          "phaseDeg": 0.1018668473870696
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6.019156594676025,
+          "phaseDeg": -0.6029743362230706
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 6.007047676207048,
+          "phaseDeg": -1.8458032592658282
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 1.923002967061322,
+          "phaseDeg": 18.15711184304268
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 6.012124062841236,
+          "phaseDeg": 1.460344113788507
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 6.019447596419397,
+          "phaseDeg": 0.5387833821185123
+        }
+      ]
+    },
+    {
+      "name": "two bypassed branches summed",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": true
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": true
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": -1,
+          "to": 1
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": 1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        }
+      ]
+    },
+    {
+      "name": "a line with an orphan node",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1500,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "highpass",
+          "frequencyHz": 700,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": 1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -8.468961039956465E-09,
+          "phaseDeg": -0.5384611749269314
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -1.809591802263775E-07,
+          "phaseDeg": -1.157753845556185
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -3.925569051010415E-06,
+          "phaseDeg": -2.4992217298307557
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -8.469272786279953E-05,
+          "phaseDeg": -5.3925137590374215
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -0.0018096874276577468,
+          "phaseDeg": -11.655314409182337
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -0.03912675438778197,
+          "phaseDeg": -25.736350012817653
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.7777513633683224,
+          "phaseDeg": -59.37446556564638
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -7.225291332173969,
+          "phaseDeg": -117.71440353367822
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -20.14914108910439,
+          "phaseDeg": -153.7482790129534
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -35.664464589319635,
+          "phaseDeg": -169.54292330565215
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -47.2684449634298,
+          "phaseDeg": -174.65985037144407
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -59.03282193261666,
+          "phaseDeg": -177.2899400685462
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -1.6470388788695346E-07,
+          "phaseDeg": -1.1308257671203663
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -1.3341262446016022E-05,
+          "phaseDeg": -3.3942539996122245
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -0.031661576437386596,
+          "phaseDeg": -24.33756011621833
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -13.23581834445095,
+          "phaseDeg": -139.29704026785913
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -30.135237681106638,
+          "phaseDeg": -165.55349367134266
+        }
+      ]
+    },
+    {
+      "name": "a patch with nothing wired",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        }
+      ]
+    },
+    {
+      "name": "a wired line with a bypassed node in it",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "highpass",
+          "frequencyHz": 150,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "notch",
+          "frequencyHz": 900,
+          "q": 6,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": true
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 5000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": 2
+        },
+        {
+          "from": 2,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -47.04429178328578,
+          "phaseDeg": 174.434063822769
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -33.74849105465269,
+          "phaseDeg": 167.97185486491708
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -20.423014477535155,
+          "phaseDeg": 153.46038078862253
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -7.826777045095133,
+          "phaseDeg": 118.94760393426294
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -0.9233343647351678,
+          "phaseDeg": 59.15363105979422
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -0.04740238810141452,
+          "phaseDeg": 19.76748528472367
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.00821800425886003,
+          "phaseDeg": -3.608499477853685
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -0.12983727525274927,
+          "phaseDeg": -29.924025620624402
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -2.37137548926978,
+          "phaseDeg": -81.00546255672258
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -14.331198729491884,
+          "phaseDeg": -141.08535252909226
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -25.7845251033312,
+          "phaseDeg": -160.78478845955286
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -37.53826464687026,
+          "phaseDeg": -170.3521191688229
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -34.157093616654414,
+          "phaseDeg": 168.25506271846476
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -15.2035535847902,
+          "phaseDeg": 143.21806663320513
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -0.058435573497597586,
+          "phaseDeg": 21.713356106661685
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -0.5774792924764254,
+          "phaseDeg": -50.531200769722304
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -9.192962441421756,
+          "phaseDeg": -124.79100039044532
+        }
+      ]
+    },
+    {
+      "name": "a diamond",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "highpass",
+          "frequencyHz": 40,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 800,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "peaking",
+          "frequencyHz": 2500,
+          "q": 1.6,
+          "gainDb": 8,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 12000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 0,
+          "to": 2
+        },
+        {
+          "from": 1,
+          "to": 3
+        },
+        {
+          "from": 2,
+          "to": 3
+        },
+        {
+          "from": 3,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -18.079175688656104,
+          "phaseDeg": 158.8460896863552
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -5.114328005126989,
+          "phaseDeg": 132.0342323433597
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 4.102059702280526,
+          "phaseDeg": 75.82148739193389
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 5.8691034442593715,
+          "phaseDeg": 29.021003169095177
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 5.80594695323253,
+          "phaseDeg": 4.472378515072189
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 4.72063055857666,
+          "phaseDeg": -16.695897829322448
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.7326893978360355,
+          "phaseDeg": -17.320035295101345
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 5.75804335898156,
+          "phaseDeg": 9.914420492589286
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 1.265028731096149,
+          "phaseDeg": -46.05386808596702
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -1.1539659010342525,
+          "phaseDeg": -76.54262490853408
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -7.7598040601848535,
+          "phaseDeg": -124.01837493333747
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -18.817461728058277,
+          "phaseDeg": -153.3630185954207
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -5.49285055177394,
+          "phaseDeg": 133.26169522392254
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 5.35032458498508,
+          "phaseDeg": 53.285297844946676
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 4.88465060734489,
+          "phaseDeg": -15.136377239872177
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 4.815132469187294,
+          "phaseDeg": -42.21456138860995
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -0.11619685498768835,
+          "phaseDeg": -59.18669318793183
+        }
+      ]
+    },
+    {
       "name": "second-order low-pass",
       "sampleRateHz": 192000,
       "chainBypassed": false,
@@ -1584,6 +2758,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1686,6 +2861,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1788,6 +2964,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1890,6 +3067,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -1992,6 +3170,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2094,6 +3273,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2196,6 +3376,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2298,6 +3479,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2400,6 +3582,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2502,6 +3685,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2628,6 +3812,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2746,6 +3931,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2856,6 +4042,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -2949,6 +4136,7 @@
       "sampleRateHz": 192000,
       "chainBypassed": false,
       "blocks": [],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -3051,6 +4239,7 @@
           "bypassed": false
         }
       ],
+      "edges": null,
       "points": [
         {
           "freqHz": 10,
@@ -3136,6 +4325,1165 @@
           "freqHz": 7777,
           "magnitudeDb": -0.014233135128613806,
           "phaseDeg": -19.75240123099223
+        }
+      ]
+    },
+    {
+      "name": "a line of three, wired",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "highpass",
+          "frequencyHz": 60,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "peaking",
+          "frequencyHz": 500,
+          "q": 1.1,
+          "gainDb": 4,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 8000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 3,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": 2
+        },
+        {
+          "from": 2,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -31.12803510029942,
+          "phaseDeg": 166.71392109679854
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -17.89319269602292,
+          "phaseDeg": 150.56020758789086
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -5.763473198848347,
+          "phaseDeg": 111.76695239851922
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -0.38631348041259445,
+          "phaseDeg": 56.40562603798464
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0.7350148508033828,
+          "phaseDeg": 30.375814273459607
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 3.889869310512055,
+          "phaseDeg": 8.180261582413754
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 1.0869708169976364,
+          "phaseDeg": -21.049392160079556
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0.1943858239120297,
+          "phaseDeg": -34.41252193178928
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -0.1185546525286573,
+          "phaseDeg": -72.5161374354913
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -6.884410058026351,
+          "phaseDeg": -166.69269174681784
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -16.848300651791067,
+          "phaseDeg": 153.23963534944954
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -23.267629123921843,
+          "phaseDeg": 138.12857091095407
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -18.295919211219058,
+          "phaseDeg": 151.29127872367087
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -2.5518638411300505,
+          "phaseDeg": 88.20799277746242
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 3.6955716438183135,
+          "phaseDeg": 11.767208632034672
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0.0736609216302512,
+          "phaseDeg": -48.393574008236776
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -2.639729608071086,
+          "phaseDeg": -131.83478952787553
+        }
+      ]
+    },
+    {
+      "name": "a line wired against the list order",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 2000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 4,
+          "bypassed": false
+        },
+        {
+          "kind": "peaking",
+          "frequencyHz": 300,
+          "q": 3,
+          "gainDb": -7,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "highpass",
+          "frequencyHz": 90,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 3,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 2
+        },
+        {
+          "from": 2,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -57.25554014093193,
+          "phaseDeg": -104.03486418801688
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -37.313551684418606,
+          "phaseDeg": -120.39923597104914
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -17.365912854741165,
+          "phaseDeg": -158.31947206021385
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -1.9701127375259748,
+          "phaseDeg": 106.76248923835965
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -1.454168179418521,
+          "phaseDeg": 15.370400562593488
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -0.9048269326211136,
+          "phaseDeg": 2.469992747718379
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.10936681506927866,
+          "phaseDeg": -62.47784819288564
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -4.4645596766575775,
+          "phaseDeg": 171.83706184340915
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -29.302214626521597,
+          "phaseDeg": 69.5567121772923
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -56.21798573069895,
+          "phaseDeg": 31.344897352348102
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -70.70044568858413,
+          "phaseDeg": 20.59761522480459
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -79.35096310490165,
+          "phaseDeg": 16.0433343656909
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -37.92638738044984,
+          "phaseDeg": -119.67888957515194
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -9.81861700696299,
+          "phaseDeg": 172.9179725356036
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -1.1368651378251144,
+          "phaseDeg": 7.04355037918245
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -15.813775421431814,
+          "phaseDeg": 107.30905824014327
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -47.35976226226812,
+          "phaseDeg": 40.5969389016331
+        }
+      ]
+    },
+    {
+      "name": "a split summed back together",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1200,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 4,
+          "bypassed": false
+        },
+        {
+          "kind": "highpass",
+          "frequencyHz": 1200,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 4,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": -1,
+          "to": 1
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": 1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 4.186587184197854E-08,
+          "phaseDeg": -1.247527352485498
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 8.945816302894504E-07,
+          "phaseDeg": -2.682277053276894
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 1.940606021172006E-05,
+          "phaseDeg": -5.78966817862865
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0.0004186457383621111,
+          "phaseDeg": -12.487173845462983
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0.008936751631670972,
+          "phaseDeg": -26.942952353076684
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0.18977170341765215,
+          "phaseDeg": -59.21187927758649
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 2.5101517565592846,
+          "phaseDeg": -143.1710446171927
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0.7629955703085967,
+          "phaseDeg": 88.06387893492825
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0.03840767363670282,
+          "phaseDeg": 39.022942738138795
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0.0017381004968006761,
+          "phaseDeg": 17.843280504170767
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0.00032809547278236305,
+          "phaseDeg": 11.747712652117146
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0.0001211931786470664,
+          "phaseDeg": 9.155348660764274
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 8.142228629898441E-07,
+          "phaseDeg": -2.6198931737174753
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 6.595163564299056E-05,
+          "phaseDeg": -7.862344837564878
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 0.15411206721789855,
+          "phaseDeg": -56.009454144870425
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0.1808196998775334,
+          "phaseDeg": 58.44949469563833
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0.004817935003843694,
+          "phaseDeg": 23.056104669798696
+        }
+      ]
+    },
+    {
+      "name": "dry plus a notch",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "notch",
+          "frequencyHz": 400,
+          "q": 2.5,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": -1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 6.020273814618001,
+          "phaseDeg": -0.28663722229804844
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 6.019086014210208,
+          "phaseDeg": -0.617537927243353
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 6.013404824761103,
+          "phaseDeg": -1.3456370699839055
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 5.9838026815474,
+          "phaseDeg": -3.0356001906106362
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 5.73884244438003,
+          "phaseDeg": -8.225987889367213
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 3.160748056577985,
+          "phaseDeg": 19.44689556245568
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 5.905061419905428,
+          "phaseDeg": 5.343435417962945
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 6.001332328035217,
+          "phaseDeg": 2.1998172751832232
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 6.016686830722719,
+          "phaseDeg": 0.9926313862895124
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 6.019778436626564,
+          "phaseDeg": 0.45492289629184524
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 6.020243635674881,
+          "phaseDeg": 0.29960650978144493
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 6.020383491362153,
+          "phaseDeg": 0.2335138554097095
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6.01915597463937,
+          "phaseDeg": -0.6031038085398135
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 6.007041740055294,
+          "phaseDeg": -1.8462065514015231
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 1.921805249362728,
+          "phaseDeg": 18.15410992663364
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 6.011891603082749,
+          "phaseDeg": 1.480205798195165
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 6.0192292540512895,
+          "phaseDeg": 0.5876044755378572
+        }
+      ]
+    },
+    {
+      "name": "two bypassed branches summed",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": true
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": true
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": -1,
+          "to": 1
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": 1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 0
+        }
+      ]
+    },
+    {
+      "name": "a line with an orphan node",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1500,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "highpass",
+          "frequencyHz": 700,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": 1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -8.571730382495325E-09,
+          "phaseDeg": -0.5400893191147521
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -1.8315699732368768E-07,
+          "phaseDeg": -1.1612543556659705
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -3.973218271018316E-06,
+          "phaseDeg": -2.5067763098692746
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -8.571713923213905E-05,
+          "phaseDeg": -5.408794611158773
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -0.0018312171487820615,
+          "phaseDeg": -11.69029065994801
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -0.03955455259437017,
+          "phaseDeg": -25.810538281077342
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.7825474956742801,
+          "phaseDeg": -59.48377151608221
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -7.180297418594971,
+          "phaseDeg": -117.49736506092422
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -19.69385601453744,
+          "phaseDeg": -153.00332702005636
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -33.11099063794054,
+          "phaseDeg": -167.86438199770816
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -40.35072069004581,
+          "phaseDeg": -172.03364255225551
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -44.67579212638122,
+          "phaseDeg": -173.79719988428207
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -1.667040120597458E-07,
+          "phaseDeg": -1.1342448700219825
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -1.3503070806324751E-05,
+          "phaseDeg": -3.404511256704989
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -0.03201176013957414,
+          "phaseDeg": -24.4081561501882
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -13.065233639014773,
+          "phaseDeg": -138.83391826401612
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -28.68534885730533,
+          "phaseDeg": -164.26637529048907
+        }
+      ]
+    },
+    {
+      "name": "a patch with nothing wired",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 1000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0,
+          "phaseDeg": 0
+        }
+      ]
+    },
+    {
+      "name": "a wired line with a bypassed node in it",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "highpass",
+          "frequencyHz": 150,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "notch",
+          "frequencyHz": 900,
+          "q": 6,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": true
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 5000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": 2
+        },
+        {
+          "from": 2,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -47.04377087001028,
+          "phaseDeg": 174.42843611733207
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -33.747978776710845,
+          "phaseDeg": 167.95975557811363
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -20.422545596438546,
+          "phaseDeg": 153.4342818876505
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -7.826534387256011,
+          "phaseDeg": 118.89186339965498
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -0.9234419322381118,
+          "phaseDeg": 59.0382906111753
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -0.04749150716714609,
+          "phaseDeg": 19.52131372675776
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.009081171959529606,
+          "phaseDeg": -4.137288745219273
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -0.14505510234295235,
+          "phaseDeg": -30.992456505766878
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -2.4072864263884437,
+          "phaseDeg": -81.32178951034109
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -12.414871727024902,
+          "phaseDeg": -135.8017680292443
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -19.449421853645802,
+          "phaseDeg": -151.79962904920657
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -23.743544622817986,
+          "phaseDeg": -158.2724654427849
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -34.156580823488206,
+          "phaseDeg": 168.24324478468995
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -15.203135657372053,
+          "phaseDeg": 143.182673871365
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -0.05852151886455126,
+          "phaseDeg": 21.47987669194979
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -0.624708699869581,
+          "phaseDeg": -51.756388210593286
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -8.405998085763814,
+          "phaseDeg": -121.47618370186565
+        }
+      ]
+    },
+    {
+      "name": "a diamond",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "highpass",
+          "frequencyHz": 40,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 800,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "peaking",
+          "frequencyHz": 2500,
+          "q": 1.6,
+          "gainDb": 8,
+          "order": 2,
+          "bypassed": false
+        },
+        {
+          "kind": "lowpass",
+          "frequencyHz": 12000,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 0,
+          "to": 2
+        },
+        {
+          "from": 1,
+          "to": 3
+        },
+        {
+          "from": 2,
+          "to": 3
+        },
+        {
+          "from": 3,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -18.079142009562606,
+          "phaseDeg": 158.8325646868905
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -5.114308446397154,
+          "phaseDeg": 132.00516754376414
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 4.102032370312264,
+          "phaseDeg": 75.75899298907493
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 5.868990602401479,
+          "phaseDeg": 28.886638514477337
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 5.80540319703874,
+          "phaseDeg": 4.184026818012224
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 4.717728040015114,
+          "phaseDeg": -17.30738439217202
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.7271067402217292,
+          "phaseDeg": -18.537135517797058
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 5.789041591428604,
+          "phaseDeg": 6.795784851320431
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 1.2976714839222039,
+          "phaseDeg": -52.718363905602395
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -1.4975116443206433,
+          "phaseDeg": -83.64401047327415
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -5.382591787995712,
+          "phaseDeg": -113.67658205398853
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -8.880098013849079,
+          "phaseDeg": -129.3960818372798
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -5.492830142045984,
+          "phaseDeg": 133.23330516086406
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 5.350274720311791,
+          "phaseDeg": 53.20056834458054
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 4.882035456272511,
+          "phaseDeg": -15.71795865197957
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 4.8766094801243245,
+          "phaseDeg": -46.36039614136401
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -0.34288957240363377,
+          "phaseDeg": -68.42139591146422
         }
       ]
     }

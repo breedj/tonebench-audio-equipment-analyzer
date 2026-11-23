@@ -671,9 +671,9 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
   },
   {
     id: 'filter-chain',
-    title: 'Filter chains',
+    title: 'Filter patches',
     summary:
-      'Biquad filters on the stimulus and on the analysis path: what each position does, what an analysis filter does to a THD figure, and why no measurement is ever filtered.',
+      'Biquad filters wired on a canvas, on the stimulus and on the analysis path: how a junction sums, what an analysis filter does to a THD figure, and why no measurement is ever filtered.',
     group: 'Reference',
     component: manualPage(() => import('./pages/FilterChainPage.vue')),
   },

@@ -302,6 +302,7 @@ const { selectedMetrics, applyLoaded: applyLoadedMetrics } = useMetricSelection(
 const { loadOhms } = useLoadOhms()
 const {
   chains: filterChains,
+  wires: filterWires,
   bypassAll: filterBypassAll,
   analysisRequest: analysisFilterRequest,
   applyStoredGenerator: applyStoredGeneratorFilter,
@@ -3934,15 +3935,24 @@ function onSampleRateChange() {
  * heard, exactly as moving its level is. <code>applyGeneratorLive</code> is a no-op while nothing
  * is playing, so this costs nothing when idle.</p>
  *
- * <p>The four sources are read as separate getters rather than as one array: the store replaces an
+ * <p>The sources are read as separate getters rather than as one array: the store replaces an
  * array on every edit, so each compares by identity, where a fresh tuple would fire on every
  * re-run of the effect whatever the values — the mistake the s-plane chart's zoom watcher already
  * made once.</p>
+ *
+ * <p><b>The wires are in the list, and leaving them out is a whole fault of its own</b> — the third
+ * time this project has paid for a control bound outside the panel that watches it. A rewire
+ * changes the filter as much as a slider does: drag the one wire that reaches the output away and
+ * the patch becomes pass-through, with the blocks still on screen. Without it here that would
+ * neither reach the analyzer nor mark the measurement dirty, so the stimulus would go on being
+ * filtered by a patch that is no longer wired. `filterWatchers.test.ts` reads this file for it.</p>
  */
 watch(
   [
     () => filterChains.value.generatorLeft,
     () => filterChains.value.generatorRight,
+    () => filterWires.value.generatorLeft,
+    () => filterWires.value.generatorRight,
     () => filterBypassAll.value.generatorLeft,
     () => filterBypassAll.value.generatorRight,
   ],
@@ -3970,6 +3980,8 @@ watch(
   [
     () => filterChains.value.analysisLeft,
     () => filterChains.value.analysisRight,
+    () => filterWires.value.analysisLeft,
+    () => filterWires.value.analysisRight,
     () => filterBypassAll.value.analysisLeft,
     () => filterBypassAll.value.analysisRight,
   ],

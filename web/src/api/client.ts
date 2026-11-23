@@ -2894,10 +2894,32 @@ export interface FilterBlockRequest {
   bypassed?: boolean
 }
 
-/** A generator filter chain. Mirrors `FilterChainRequest`. */
+/**
+ * One wire of a patch, by index into `blocks`, with −1 for a terminal. Mirrors `FilterEdgeRequest`.
+ *
+ * <p>−1 as a `from` is the source and as a `to` is the sink, so a wire that is −1 at both ends is
+ * the dry path straight across.</p>
+ */
+export interface FilterEdgeRequest {
+  from: number
+  to: number
+}
+
+/** Where a node sits on the canvas, parallel to `blocks` by index. Mirrors `FilterNodeLayoutRequest`. */
+export interface FilterNodeLayoutRequest {
+  x: number
+  y: number
+}
+
+/**
+ * A generator filter chain or patch. Mirrors `FilterChainRequest`, whose two forms it carries:
+ * `edges` absent is a cascade in `blocks` order, and present — empty included — is a wired patch.
+ */
 export interface FilterChainRequest {
   blocks?: FilterBlockRequest[]
   bypassed?: boolean
+  edges?: FilterEdgeRequest[]
+  layout?: FilterNodeLayoutRequest[]
 }
 
 export interface GeneratorChannelRequest {
@@ -3491,6 +3513,14 @@ export interface StoredGeneratorFilter {
 export interface StoredFilterChain {
   blocks: { kind: string; frequencyHz: number; q: number; gainDb: number; order: number; bypassed: boolean }[]
   bypassed: boolean
+  /**
+   * Null or absent for a cascade in `blocks` order — which is what every chain stored before the
+   * canvas existed says, and what the editor reads as a line. Present, empty included, for a wired
+   * patch.
+   */
+  edges?: FilterEdgeRequest[] | null
+  /** Where each node sits, or null to lay it out. */
+  layout?: FilterNodeLayoutRequest[] | null
 }
 
 /**

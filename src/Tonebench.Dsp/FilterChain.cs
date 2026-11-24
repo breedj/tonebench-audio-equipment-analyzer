@@ -69,11 +69,25 @@ public sealed record FilterNodeLayout(double X, double Y);
 /// </param>
 /// <param name="Edges">Null for a cascade in list order; otherwise the wiring.</param>
 /// <param name="Layout">Where each node sits, or null to lay it out.</param>
+/// <param name="SourceAt">
+/// Where the source terminal sits, or <b>null to derive it</b> — outside the blocks’ own extent, at
+/// their vertical middle, which is what every chain stored before 2026-11-24 gets and what a fresh
+/// patch opens with.
+///
+/// <para>Stored from the day the terminals became draggable (asked for: "can the input and output
+/// block also get handles to move / drag them"). The pair is two fields rather than two more
+/// entries in <paramref name="Layout"/>, which is parallel to <paramref name="Blocks"/> by index
+/// and whose length is checked against it: a terminal is not a block, and appending one would make
+/// that check mean two different things.</para>
+/// </param>
+/// <param name="SinkAt">Where the sink terminal sits, on the same terms as <paramref name="SourceAt"/>.</param>
 public sealed record FilterChainSpec(
     IReadOnlyList<FilterBlockSpec> Blocks,
     bool Bypassed = false,
     IReadOnlyList<FilterEdge>? Edges = null,
-    IReadOnlyList<FilterNodeLayout>? Layout = null)
+    IReadOnlyList<FilterNodeLayout>? Layout = null,
+    FilterNodeLayout? SourceAt = null,
+    FilterNodeLayout? SinkAt = null)
 {
     /// <summary>
     /// The source at an edge's <see cref="FilterEdge.From"/>, and the sink at its
@@ -85,22 +99,35 @@ public sealed record FilterChainSpec(
     public static FilterChainSpec None { get; } = new([]);
 
     /// <summary>
-    /// Element-wise over the blocks, the wires and the layout, where a record would compare all three by reference — see
-    /// <see cref="FilterSpecEquality"/>, which is where that fault and what it cost are written
-    /// down.
+    /// Element-wise over the blocks and the wires, where a record would compare both by reference
+    /// — see <see cref="FilterSpecEquality"/>, which is where that fault and what it cost are
+    /// written down.
     /// </summary>
+    ///
+    /// <remarks>
+    /// <para><b>The three layout fields are deliberately left out, and that is a correction made
+    /// 2026-11-24 rather than an omission.</b> <see cref="Layout"/> used to count, under a test
+    /// called <c>TheLayoutCounts_SoMovingANodeIsAChange</c> — but the one consumer of this
+    /// equality is <c>SpectrumPipeline</c>, which keys its cascades on it <i>precisely</i> so that a
+    /// re-sent chain keeps its settled state. So dragging a node on the canvas made the analyzer
+    /// rebuild its filters and put a settling transient into whatever record was being filled,
+    /// which is the exact fault <see cref="FilterSpecEquality"/> itself was written for, arriving
+    /// from the one field that had been let through.</para>
+    ///
+    /// <para>Where a node sits is not what the filter does. The client still marks the measurement
+    /// dirty when a node moves — that is App.vue’s own watcher over the editor’s state, which sees
+    /// the x and y — so a drag is still saved; it simply no longer counts as a different filter.</para>
+    /// </remarks>
     public bool Equals(FilterChainSpec? other) =>
         other is not null
         && Bypassed == other.Bypassed
         && FilterSpecEquality.Sequence(Blocks, other.Blocks)
-        && FilterSpecEquality.Sequence(Edges, other.Edges)
-        && FilterSpecEquality.Sequence(Layout, other.Layout);
+        && FilterSpecEquality.Sequence(Edges, other.Edges);
 
     public override int GetHashCode() => HashCode.Combine(
         Bypassed,
         FilterSpecEquality.Hash(Blocks),
-        FilterSpecEquality.Hash(Edges),
-        FilterSpecEquality.Hash(Layout));
+        FilterSpecEquality.Hash(Edges));
 
     /// <summary>
     /// Whether the blocks are wired as a patch rather than run as a cascade in list order.

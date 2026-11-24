@@ -2983,6 +2983,9 @@ export interface FilterChainRequest {
   bypassed?: boolean
   edges?: FilterEdgeRequest[]
   layout?: FilterNodeLayoutRequest[]
+  /** Where the two terminals were dragged to, or absent to derive them. See `FilterChainSpec.SourceAt`. */
+  sourceAt?: FilterNodeLayoutRequest | null
+  sinkAt?: FilterNodeLayoutRequest | null
 }
 
 export interface GeneratorChannelRequest {
@@ -3597,6 +3600,17 @@ export interface StoredFilterChain {
   edges?: FilterEdgeRequest[] | null
   /** Where each node sits, or null to lay it out. */
   layout?: FilterNodeLayoutRequest[] | null
+  /**
+   * Where the two terminals sit, or null to derive them — outside the blocks' own extent, at
+   * their vertical middle, which is what every chain stored before they became draggable says.
+   *
+   * <p>Looser than what is <i>sent</i> (`FilterNodeLayoutRequest`, where both are required),
+   * because this is what comes back: the server's own record has two nullable doubles, and a
+   * `params_json` is a file somebody can edit. `fromStoredChain` reads a coordinate that is not a
+   * number as "not placed", which is the derived position.</p>
+   */
+  sourceAt?: { x?: number | null; y?: number | null } | null
+  sinkAt?: { x?: number | null; y?: number | null } | null
 }
 
 /**

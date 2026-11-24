@@ -27,7 +27,7 @@ import { useFilterChains } from '../filters/useFilterChains'
  * it — so this panel cannot be handed a figure that goes stale.
  */
 const { stagedSampleRateHz } = useStagedSampleRate()
-const { chains, wires, bypassAll, droppedKinds } = useFilterChains()
+const { chains, wires, bypassAll, droppedKinds, setAllBypassed } = useFilterChains()
 const dialogOpen = ref(false)
 
 const rows = computed(() =>
@@ -68,6 +68,31 @@ const generatorCount = computed(() =>
     .filter((row) => row.position.startsWith('generator'))
     .reduce((total, row) => total + row.live, 0),
 )
+
+/**
+ * The rail’s one switch for the whole feature, asked for 2026-11-24.
+ *
+ * <p><b>It bypasses rather than deletes</b>, which is the whole of what makes it worth having: a
+ * patch is minutes of work and the question a reader has at the bench is "is this filter in the
+ * path right now", which is exactly what the dialog’s per-position Bypass all answers one position
+ * at a time. This is that for all four at once, so the comparison — with and without — is one
+ * press rather than four and a dialog.</p>
+ *
+ * <p><b>Lit means bypassed</b>, as it does on a block’s own toggle and on the dialog’s button, so
+ * the three cannot come to mean opposite things on one feature. It reads as "switched out".</p>
+ */
+const anyBlocks = computed(() => rows.value.some((row) => chains.value[row.position].length > 0))
+
+/**
+ * Whether anything is actually filtering, which is NOT `bypassAll` — a position can be live with
+ * its blocks all individually bypassed, or with nothing wired to the output. `row.live` is already
+ * that test (it reads `patchIsUnity`), so the button agrees with the summary beside it rather than
+ * with a flag the summary may contradict.
+ */
+const anythingLive = computed(() => rows.value.some((row) => row.live > 0))
+
+/** Bypassed when every position carries the flag, which is the state the press produces. */
+const allBypassed = computed(() => rows.value.every((row) => bypassAll.value[row.position]))
 </script>
 
 <template>
@@ -126,9 +151,31 @@ const generatorCount = computed(() =>
       writes the chain without {{ droppedKinds.length === 1 ? 'it' : 'them' }}.
     </p>
 
-    <button type="button" class="btn-panel-accent mt-2" @click="dialogOpen = true">
-      Edit filter patch
-    </button>
+    <div class="mt-2 flex items-center gap-2">
+      <button type="button" class="btn-panel-accent min-w-0 flex-1" @click="dialogOpen = true">
+        Edit filter patch
+      </button>
+
+      <!-- Disabled with nothing composed, rather than hidden: a control that comes and goes is one
+           a reader has to find twice, and the furniture rule keeps this panel's height steady. -->
+      <button
+        type="button"
+        class="tb-segment shrink-0"
+        :class="allBypassed ? 'tb-segment-on' : ''"
+        :disabled="!anyBlocks"
+        :aria-pressed="allBypassed"
+        :title="
+          anyBlocks
+            ? allBypassed
+              ? 'Put every patch back in the path. Nothing was changed while they were out.'
+              : 'Switch every patch out of the path, keeping every block and wire as it is'
+            : 'Nothing is composed to switch'
+        "
+        @click="setAllBypassed(anythingLive)"
+      >
+        Bypass all
+      </button>
+    </div>
 
     <FilterChainDialog
       :open="dialogOpen"

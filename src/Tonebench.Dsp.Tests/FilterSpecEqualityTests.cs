@@ -91,17 +91,42 @@ public class FilterSpecEqualityTests
             new FilterChainSpec(blocks, Edges: [new FilterEdge(-1, 0)]));
     }
 
+    /// <summary>
+    /// <b>Where a node sits is not what the filter does</b>, so moving one is NOT a change here —
+    /// which is the reverse of what this test asserted until 2026-11-24, when the terminals became
+    /// draggable and the same question had to be answered for two more fields.
+    ///
+    /// <para>The one consumer of this equality is <c>SpectrumPipeline</c>, which keys its cascades
+    /// on it precisely so a re-sent chain keeps its settled state. With the layout counting, a node
+    /// dragged on the canvas while the analyzer was running rebuilt every cascade and put a
+    /// settling transient into the record being filled — the exact fault
+    /// <c>FilterSpecEquality</c> was written for, arriving through the one field that had been let
+    /// through. Nothing is lost by dropping it: App.vue’s own watcher sees the x and y, so a drag
+    /// still marks the measurement dirty and is still saved.</para>
+    /// </summary>
     [Fact]
-    public void TheLayoutCounts_SoMovingANodeIsAChange()
+    public void WhereANodeSits_IsNotPartOfWhatTheFilterDoes()
     {
         var blocks = new[] { new FilterBlockSpec(FilterKind.LowPass, 1000.0) };
 
         Assert.Equal(
             new FilterChainSpec(blocks, Layout: [new FilterNodeLayout(10.0, 20.0)]),
-            new FilterChainSpec(blocks, Layout: [new FilterNodeLayout(10.0, 20.0)]));
+            new FilterChainSpec(blocks, Layout: [new FilterNodeLayout(10.0, 21.0)]));
+
+        // And the two terminals, which are the same statement about the same canvas.
+        Assert.Equal(
+            new FilterChainSpec(blocks, SourceAt: new FilterNodeLayout(0.0, 0.0)),
+            new FilterChainSpec(blocks, SourceAt: new FilterNodeLayout(400.0, 90.0)));
+        Assert.Equal(
+            new FilterChainSpec(blocks, SinkAt: null),
+            new FilterChainSpec(blocks, SinkAt: new FilterNodeLayout(400.0, 90.0)));
+
+        // What the filter IS still counts, which is the half this must not have cost.
         Assert.NotEqual(
             new FilterChainSpec(blocks, Layout: [new FilterNodeLayout(10.0, 20.0)]),
-            new FilterChainSpec(blocks, Layout: [new FilterNodeLayout(10.0, 21.0)]));
+            new FilterChainSpec(
+                [new FilterBlockSpec(FilterKind.LowPass, 2000.0)],
+                Layout: [new FilterNodeLayout(10.0, 20.0)]));
     }
 
     /// <summary>

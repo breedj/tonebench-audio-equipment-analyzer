@@ -16,7 +16,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAppTheme } from '../composables/useAppTheme'
 import { MAGNITUDE_FLOOR_DB, type FilterResponsePoint } from '../filters/biquad'
-import { maxFrequencyHz } from '../filters/chain'
+import { maxFrequencyHz, RESPONSE_DB_DEFAULT } from '../filters/chain'
 
 const props = withDefaults(
   defineProps<{
@@ -33,11 +33,34 @@ const props = withDefaults(
     solo?: ((freqHz: number) => FilterResponsePoint) | null
     view?: 'magnitude' | 'phase'
     sampleRateHz: number
+    /**
+     * The level window, in dB, under the magnitude view.
+     *
+     * <p>Props rather than constants since 2026-11-24 (asked for: "can the min and max of the axis
+     * of the response be changed?"). A fixed +30…−50 is right for a tone control and wrong for
+     * the two things this editor is most often pointed at: a notch, whose depth runs off the bottom
+     * — the reported case, a 1 kHz notch drawn as a spike into the floor — and a gentle shelf,
+     * which is a flat line across the middle of an 80 dB window.</p>
+     *
+     * <p><b>The phase axis takes no such pair and must not be given one.</b> Phase comes from
+     * `Math.atan2`, so it is in (−180°, 180°] by construction: that window is not a choice, it is
+     * the whole range the quantity has, and a control for it could only ever hide part of a curve
+     * that is already complete.</p>
+     */
+    dbTop?: number
+    dbBottom?: number
     /** Where there is nothing to measure — a test, the first render — these are what it draws at. */
     width?: number
     height?: number
   }>(),
-  { solo: null, view: 'magnitude', width: 506, height: 412 },
+  {
+    solo: null,
+    view: 'magnitude',
+    dbTop: RESPONSE_DB_DEFAULT.top,
+    dbBottom: RESPONSE_DB_DEFAULT.bottom,
+    width: 506,
+    height: 412,
+  },
 )
 
 /**
@@ -91,9 +114,32 @@ const LO_HZ = 10
 const DECADES = 4
 const HI_HZ = LO_HZ * Math.pow(10, DECADES)
 
-/** The level window. +30 dB covers the gain slider's ceiling with room; −50 shows a skirt leaving. */
-const DB_TOP = 30
-const DB_SPAN = 80
+/**
+ * The level window the caller asked for, as a top and a span.
+ *
+ * <p>Computed rather than constant, and read by everything that places a y: the curve, the
+ * gridlines, the labels and the break test. A pair that reached only some of those would draw a
+ * curve against a scale the labels disagree with, which is the one failure a wrong axis can have
+ * that a reader cannot see.</p>
+ */
+const dbTop = computed(() => props.dbTop)
+const dbSpan = computed(() => Math.max(props.dbTop - props.dbBottom, 1))
+
+/**
+ * The gridline spacing: the window over about eight lines, snapped to a 1-2-5 decade ladder.
+ *
+ * <p>A fixed 10 dB is right for the 80 dB default and useless either side of it — a 10 dB window
+ * would carry two lines and a 400 dB one forty. This is `panels/stepperGrid.ts`’ own reasoning
+ * for its own ladder: a round number of decibels is what a graticule is read in.</p>
+ */
+const dbStep = computed(() => {
+  const wanted = dbSpan.value / 8
+  const decade = Math.pow(10, Math.floor(Math.log10(wanted)))
+  for (const mul of [1, 2, 5]) {
+    if (wanted <= mul * decade) return mul * decade
+  }
+  return 10 * decade
+})
 
 const PAD_LEFT = 42
 const PAD_RIGHT = 6
@@ -109,13 +155,15 @@ function xOf(freqHz: number): number {
 }
 
 function yOf(value: number): number {
-  const t = phase.value ? (180 - value) / 360 : (DB_TOP - value) / DB_SPAN
+  const t = phase.value ? (180 - value) / 360 : (dbTop.value - value) / dbSpan.value
   return PAD_TOP + plotH.value * Math.min(Math.max(t, 0), 1)
 }
 
 /** Whether a value is inside the window, so a curve is broken rather than pinned to the edge. */
 function inWindow(value: number): boolean {
-  return phase.value ? value >= -180 && value <= 180 : value <= DB_TOP && value >= DB_TOP - DB_SPAN
+  return phase.value
+    ? value >= -180 && value <= 180
+    : value <= dbTop.value && value >= dbTop.value - dbSpan.value
 }
 
 const verticals = computed(() => {
@@ -138,8 +186,16 @@ const horizontals = computed(() => {
       out.push({ y: yOf(deg), label: `${deg}°`, zero: deg === 0 })
     }
   } else {
-    for (let db = DB_TOP; db >= DB_TOP - DB_SPAN; db -= 10) {
-      out.push({ y: yOf(db), label: String(db), zero: db === 0 })
+    // From the first whole step at or below the top, so the lines land on round figures whatever
+    // the window is rather than being counted down from a typed one.
+    const step = dbStep.value
+    const first = Math.floor(dbTop.value / step) * step
+    const floor = dbTop.value - dbSpan.value
+    for (let db = first; db >= floor - 1e-9; db -= step) {
+      // Rounded for the label only: a step of 0.1 accumulates a tail of binary noise over forty
+      // lines, and `-0` prints with a sign.
+      const shown = Math.round(db * 1e6) / 1e6
+      out.push({ y: yOf(db), label: String(shown === 0 ? 0 : shown), zero: shown === 0 })
     }
   }
   return out

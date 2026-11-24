@@ -63,7 +63,8 @@ const props = defineProps<{
   sinkNote: string
 }>()
 
-const { chains, wires, connect, disconnect, move, remove } = useFilterChains()
+const { chains, wires, connect, disconnect, move, remove, terminals, placeTerminal } =
+  useFilterChains()
 const { isDark } = useAppTheme()
 const { zoomIn, zoomOut, fitView } = useVueFlow()
 
@@ -100,12 +101,17 @@ function wireId(wire: FilterWire): string {
 }
 
 /**
- * Where the terminals sit: outside the patch's own extent, at its vertical middle.
+ * Where a terminal sits when nobody has put it anywhere: outside the patch’s own extent, at its
+ * vertical middle, so it follows the blocks as they are added and moved.
  *
- * <p>Derived rather than stored and <b>not draggable</b>, which is the trade: they move when a node
- * is dragged past the current extreme, and in exchange there is nothing about them in
- * `params_json` — a terminal is not part of the filter, and a stored position for one would be a
- * field the arithmetic never reads sitting in the record that says what the filter is.</p>
+ * <p><b>Derived is the default and a dragged position overrides it</b> (asked for 2026-11-24).
+ * Until then they were derived and nothing else, on the argument that a stored position would be a
+ * field the arithmetic never reads sitting in the record that says what the filter is — which
+ * was already untrue of `Layout`, whose whole job is that. What is true, and is why they are two
+ * fields of their own rather than two more entries in it, is that a terminal is not a block: that
+ * array is parallel to `Blocks` by index and its length is checked against it.</p>
+ *
+ * <p>A derived terminal is still the ordinary case, and the one a patch opens in.</p>
  */
 const extent = computed(() => {
   if (blocks.value.length === 0) {
@@ -128,13 +134,19 @@ const extent = computed(() => {
   }
 })
 
+/** The placed position if there is one, otherwise where the extent puts it. */
+const placed = computed(() => terminals.value[props.position])
+
 const nodes = computed<Node[]>(() => [
   {
     id: SOURCE_ID,
     type: 'terminal',
-    position: { x: extent.value.left, y: extent.value.middle },
+    position: placed.value.source ?? { x: extent.value.left, y: extent.value.middle },
     data: { kind: 'source', label: props.sourceLabel, note: props.sourceNote },
-    draggable: false,
+    // Draggable by its own grip, as a block is: a terminal is a wide target and a press anywhere
+    // on it would drag instead of working the handle a wire is pulled from.
+    draggable: true,
+    dragHandle: '.patch-grip',
     deletable: false,
     selectable: false,
     connectable: true,
@@ -142,9 +154,10 @@ const nodes = computed<Node[]>(() => [
   {
     id: SINK_ID,
     type: 'terminal',
-    position: { x: extent.value.right, y: extent.value.middle },
+    position: placed.value.sink ?? { x: extent.value.right, y: extent.value.middle },
     data: { kind: 'sink', label: props.sinkLabel, note: props.sinkNote },
-    draggable: false,
+    draggable: true,
+    dragHandle: '.patch-grip',
     deletable: false,
     selectable: false,
     connectable: true,
@@ -229,7 +242,18 @@ function onNodesChange(changes: NodeChange[]) {
     // Written back on the drop rather than per pointer move: the store is what the curve and the
     // layout read, and rewriting it mid-drag would recompute both on every frame.
     if (change.type === 'position' && change.dragging === false && change.position) {
-      move(props.position, Number(change.id), change.position.x, change.position.y)
+      // A terminal writes to its own record rather than through `move`, which is indexed by block
+      // id -- and `Number(SOURCE_ID)` is NaN, so without this arm a dragged terminal would have
+      // been written against a block that does not exist and silently sprung back.
+      if (change.id === SOURCE_ID || change.id === SINK_ID) {
+        placeTerminal(
+          props.position,
+          change.id === SOURCE_ID ? 'source' : 'sink',
+          { x: change.position.x, y: change.position.y },
+        )
+      } else {
+        move(props.position, Number(change.id), change.position.x, change.position.y)
+      }
     }
     if (change.type === 'remove' && change.id !== SOURCE_ID && change.id !== SINK_ID) {
       remove(props.position, Number(change.id))

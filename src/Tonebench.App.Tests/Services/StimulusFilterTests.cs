@@ -362,6 +362,38 @@ public class StimulusFilterTests
 
     // ------------------------------------------------------------------------ the wire ----
 
+    /// <summary>
+    /// The two terminal positions survive the wire, and an absent one stays absent.
+    ///
+    /// <para>Null is a real state and the ordinary one: a terminal nobody has dragged is
+    /// <b>derived</b> from the blocks’ extent on the canvas, so it follows the patch as it grows.
+    /// Mapping an absent position to the origin would pin both terminals on top of the first block
+    /// the day somebody opened a patch stored before they were draggable.</para>
+    /// </summary>
+    [Fact]
+    public void TheTerminalPositions_SurviveTheWire_AndAnAbsentOneStaysAbsent()
+    {
+        Assert.True(GeneratorEndpoints.TryMapFilter(Request(), "Left", out var plain, out _));
+        Assert.Null(plain!.SourceAt);
+        Assert.Null(plain.SinkAt);
+
+        var placed = Request() with
+        {
+            SourceAt = new FilterNodeLayoutRequest(-220.0, 64.0),
+            SinkAt = new FilterNodeLayoutRequest(880.0, 64.0),
+        };
+        Assert.True(GeneratorEndpoints.TryMapFilter(placed, "Left", out var mapped, out _));
+        Assert.Equal(new FilterNodeLayout(-220.0, 64.0), mapped!.SourceAt);
+        Assert.Equal(new FilterNodeLayout(880.0, 64.0), mapped.SinkAt);
+
+        // A coordinate that is not a number reads as the origin rather than refusing the patch: a
+        // position is not part of the filter, and a chain that would not open because a node was
+        // somewhere silly is the worse answer.
+        var silly = Request() with { SourceAt = new FilterNodeLayoutRequest(double.NaN, 64.0) };
+        Assert.True(GeneratorEndpoints.TryMapFilter(silly, "Left", out var held, out _));
+        Assert.Equal(new FilterNodeLayout(0.0, 64.0), held!.SourceAt);
+    }
+
     [Fact]
     public void TheWireMappingRefusesWhatWouldBeAFilterRatherThanAnError()
     {

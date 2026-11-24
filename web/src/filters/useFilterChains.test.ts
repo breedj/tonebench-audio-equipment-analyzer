@@ -120,13 +120,50 @@ describe('fromStoredChain', () => {
 
   it('reads nothing at all as an empty chain', () => {
     let id = 1
-    expect(fromStoredChain(null, () => id++)).toEqual({ blocks: [], wires: [], bypassed: false, dropped: [] })
-    expect(fromStoredChain(undefined, () => id++)).toEqual({
+    const empty = {
       blocks: [],
       wires: [],
       bypassed: false,
       dropped: [],
+      terminals: { source: null, sink: null },
+    }
+    expect(fromStoredChain(null, () => id++)).toEqual(empty)
+    expect(fromStoredChain(undefined, () => id++)).toEqual(empty)
+  })
+
+  it('reads a terminal nobody dragged as not placed, so it stays derived', () => {
+    let id = 1
+    expect(fromStoredChain(stored, () => id++).terminals).toEqual({ source: null, sink: null })
+  })
+
+  it('reads a dragged terminal back where it was put', () => {
+    let id = 1
+    const { terminals } = fromStoredChain(
+      { ...stored, sourceAt: { x: -220, y: 64 }, sinkAt: { x: 880, y: 64 } },
+      () => id++,
+    )
+    expect(terminals).toEqual({ source: { x: -220, y: 64 }, sink: { x: 880, y: 64 } })
+  })
+
+  it('reads a coordinate that is not a number as not placed rather than as NaN', () => {
+    let id = 1
+    const { terminals } = fromStoredChain(
+      { ...stored, sourceAt: { x: Number.NaN, y: 64 }, sinkAt: { x: 880 } },
+      () => id++,
+    )
+    expect(terminals).toEqual({ source: null, sink: null })
+  })
+
+  it('sends a dragged terminal and omits one that was not', () => {
+    const composed = [block({ id: 1, kind: 'notch', frequencyHz: 50, x: 0, y: 0 })]
+    const sent = toChainRequest(composed, false, line(composed), {
+      source: { x: -220, y: 64 },
+      sink: null,
     })
+    expect(sent?.sourceAt).toEqual({ x: -220, y: 64 })
+    // Absent rather than null, so a patch nobody rearranged is byte-identical on the wire to one
+    // from before the terminals could be moved.
+    expect('sinkAt' in (sent ?? {})).toBe(false)
   })
 
   it('round-trips what the editor sends, wires and positions included', () => {

@@ -211,6 +211,53 @@ export const Q_RANGE = { min: 0.1, max: 20 } as const
 export const GAIN_RANGE_DB = { min: -24, max: 24, step: 0.5 } as const
 
 /**
+ * The response chart’s level window: what the two boxes accept, and how far apart they must stay.
+ *
+ * <p>±200 dB is the bound the Bode and crosstalk rails already use — a filter’s stopband really
+ * does reach there, and a reader who wants to see a notch’s floor is asking for exactly that. The
+ * <b>10 dB</b> minimum span is the narrowest window whose gridlines are still a decade apart, so an
+ * axis cannot be collapsed to a line by typing.</p>
+ */
+export const RESPONSE_DB_WINDOW = { min: -200, max: 200, minSpan: 10, step: 10 } as const
+
+/** What the chart opens at: +30 covers the gain slider’s ceiling, −50 shows a skirt leaving. */
+export const RESPONSE_DB_DEFAULT = { top: 30, bottom: -50 } as const
+
+/**
+ * A typed pair held legal, <b>computed as one value rather than settled by two assignments</b>.
+ *
+ * <p>That is `charts/dbWindow.ts`’s own lesson arriving one chart along, and it is worth repeating
+ * because the failure reads as sensible arithmetic: a bound written to a ref and then read back on
+ * the next line hands out the value being replaced, so the second clamp is taken against the window
+ * that is going away. Measured on the crosstalk rail in 2026-10-28 as a window five times too
+ * tall.</p>
+ *
+ * <p><paramref>moved</paramref> says which box the reader just typed in, and it is the one that
+ * keeps its figure: the other is pushed out of the way. Pushing the box somebody is looking at
+ * would make it impossible to type a value the pair does not already allow — set Top to −40 with
+ * Bottom at −50 and the only legal answer is to move Bottom down, not to refuse the Top.</p>
+ */
+export function clampDbWindow(
+  top: number,
+  bottom: number,
+  moved: 'top' | 'bottom',
+): { top: number; bottom: number } {
+  const { min, max, minSpan } = RESPONSE_DB_WINDOW
+  const held = (value: number, fallback: number) =>
+    Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
+
+  if (moved === 'top') {
+    const t = held(top, RESPONSE_DB_DEFAULT.top)
+    // The floor binds before the span, so a Top typed at the very bottom of the range still leaves
+    // a legal window rather than one whose two ends disagree about how tall it is.
+    return { top: Math.max(t, min + minSpan), bottom: Math.min(held(bottom, RESPONSE_DB_DEFAULT.bottom), Math.max(t, min + minSpan) - minSpan) }
+  }
+
+  const b = Math.min(held(bottom, RESPONSE_DB_DEFAULT.bottom), max - minSpan)
+  return { top: Math.max(held(top, RESPONSE_DB_DEFAULT.top), b + minSpan), bottom: b }
+}
+
+/**
  * How many stops a continuous slider has.
  *
  * <p>The travel is an integer 0…1000 rather than the value itself, because both frequency and Q

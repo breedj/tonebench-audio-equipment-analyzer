@@ -186,7 +186,23 @@ public static class GeneratorEndpoints
                     double.IsFinite(at.Y ?? 0.0) ? at.Y ?? 0.0 : 0.0));
         }
 
-        var mapped = new FilterChainSpec(specs, request.Bypassed ?? false, edges, layout);
+        // The two terminals, on the layout's own terms: a non-finite coordinate reads as the
+        // origin rather than refusing, since a position is not part of the filter and a patch that
+        // would not open because a node was somewhere silly would be the worse answer.
+        static FilterNodeLayout? TerminalAt(FilterNodeLayoutRequest? at) =>
+            at is null
+                ? null
+                : new FilterNodeLayout(
+                    double.IsFinite(at.X ?? 0.0) ? at.X ?? 0.0 : 0.0,
+                    double.IsFinite(at.Y ?? 0.0) ? at.Y ?? 0.0 : 0.0);
+
+        var mapped = new FilterChainSpec(
+            specs,
+            request.Bypassed ?? false,
+            edges,
+            layout,
+            TerminalAt(request.SourceAt),
+            TerminalAt(request.SinkAt));
 
         // The patch's own refusals -- a loop, a duplicate wire, a wire naming a block that is not
         // there. Here rather than deeper down because this is the seam a client crosses, and
@@ -763,7 +779,11 @@ public sealed record FilterChainRequest(
     IReadOnlyList<FilterBlockRequest>? Blocks = null,
     bool? Bypassed = null,
     IReadOnlyList<FilterEdgeRequest>? Edges = null,
-    IReadOnlyList<FilterNodeLayoutRequest>? Layout = null);
+    IReadOnlyList<FilterNodeLayoutRequest>? Layout = null,
+    /// <summary>Where the source terminal was dragged to, or null to derive it. See <see cref="FilterChainSpec.SourceAt"/>.</summary>
+    FilterNodeLayoutRequest? SourceAt = null,
+    /// <summary>Where the sink terminal was dragged to, or null to derive it.</summary>
+    FilterNodeLayoutRequest? SinkAt = null);
 
 /// <summary>
 /// <c>SampleRateHz</c>/<c>ChannelCount</c>/<c>BlockFrameCount</c> are only a hint for starting a

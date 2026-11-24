@@ -47,10 +47,27 @@ const CLIENT_KIND: Record<string, FilterKind> = {
  * output, i.e. a filter nobody built. The canvas removes a node's wires with the node, so this is a
  * backstop.</p>
  */
+/**
+ * Where the two terminals were dragged to, or null for either one that has not been.
+ *
+ * <p>Null is a real state and the ordinary one: a terminal nobody has moved is <b>derived</b> from
+ * the blocks’ own extent, so it follows the patch as it grows instead of being left behind by it.
+ * A stored position is only ever what somebody put there.</p>
+ */
+export interface TerminalPlacement {
+  source: { x: number; y: number } | null
+  sink: { x: number; y: number } | null
+}
+
+export function noTerminals(): TerminalPlacement {
+  return { source: null, sink: null }
+}
+
 export function toChainRequest(
   blocks: readonly FilterBlockState[],
   allBypassed: boolean,
   wires: readonly FilterWire[],
+  terminals: TerminalPlacement = noTerminals(),
 ): FilterChainRequest | undefined {
   if (blocks.length === 0) return undefined
 
@@ -81,6 +98,10 @@ export function toChainRequest(
     bypassed: allBypassed,
     edges,
     layout: blocks.map((b) => ({ x: b.x, y: b.y })),
+    // Omitted rather than sent as null where nothing was dragged, so a patch nobody has rearranged
+    // is byte-identical on the wire to one from before the terminals could be moved.
+    ...(terminals.source ? { sourceAt: terminals.source } : {}),
+    ...(terminals.sink ? { sinkAt: terminals.sink } : {}),
   }
 }
 
@@ -114,8 +135,12 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
   bypassed: boolean
   /** The stored kind names this build does not know, in the order they were met, without repeats. */
   dropped: string[]
+  /** Where the terminals were dragged to, with null for either one that was left to be derived. */
+  terminals: TerminalPlacement
 } {
-  if (!chain?.blocks) return { blocks: [], wires: [], bypassed: false, dropped: [] }
+  if (!chain?.blocks) {
+    return { blocks: [], wires: [], bypassed: false, dropped: [], terminals: noTerminals() }
+  }
 
   const blocks: FilterBlockState[] = []
   /** Stored index to the id it ended up with, or absent where the block was dropped. */
@@ -208,7 +233,18 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
     }
   }
 
-  return { blocks, wires, bypassed: chain.bypassed === true, dropped }
+  // A coordinate that is not a number reads as "not placed", which is the derived position: the
+  // same answer a missing field gets, and the one that cannot put a node at NaN.
+  const at = (p: { x?: number | null; y?: number | null } | null | undefined) =>
+    p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: Number(p.x), y: Number(p.y) } : null
+
+  return {
+    blocks,
+    wires,
+    bypassed: chain.bypassed === true,
+    dropped,
+    terminals: { source: at(chain.sourceAt), sink: at(chain.sinkAt) },
+  }
 }
 
 /**
@@ -238,6 +274,12 @@ function noBypass(): Record<FilterPosition, boolean> {
   const flags = {} as Record<FilterPosition, boolean>
   for (const spec of FILTER_POSITIONS) flags[spec.position] = false
   return flags
+}
+
+function noTerminalsByPosition(): Record<FilterPosition, TerminalPlacement> {
+  const out = {} as Record<FilterPosition, TerminalPlacement>
+  for (const spec of FILTER_POSITIONS) out[spec.position] = noTerminals()
+  return out
 }
 
 const chains = ref(emptyChains())
@@ -275,6 +317,16 @@ const restoringGenerator = ref(false)
  * project written by this build can produce.</p>
  */
 const droppedKinds = ref<string[]>([])
+
+/**
+ * Where each position’s two terminals were dragged to.
+ *
+ * <p>Its own record rather than a field on the blocks, because a terminal is not a block: it has no
+ * kind, no settings and no wires of its own beyond the one end it offers, and every reader of a
+ * block would have needed an arm for a node that has none of them — which is the same argument
+ * that keeps a junction from needing a `Sum` block.</p>
+ */
+const terminals = ref<Record<FilterPosition, TerminalPlacement>>(noTerminalsByPosition())
 
 /**
  * Ids are allocated across every position and never reused, so a node keeps its identity as wires
@@ -394,11 +446,46 @@ export function useFilterChains() {
     bypassAll.value = { ...bypassAll.value, [position]: !bypassAll.value[position] }
   }
 
+  /**
+   * Every position at once — the rail’s own switch, asked for 2026-11-24.
+   *
+   * <p><b>One write of the whole record, not four calls to `toggleAll`</b>, and that is the point
+   * rather than economy: `bypassAll` is replaced, so four separate writes are four renders and
+   * four trips through both of App.vue’s filter watchers — which push to the generator and the
+   * analyzer. Setting them together is one push carrying one state.</p>
+   *
+   * <p>Bypassing is what a position with no blocks gets too, and leaving it out would make the flag
+   * disagree with the button the moment a block is added to it.</p>
+   */
+  function setAllBypassed(off: boolean) {
+    const next = { ...bypassAll.value }
+    for (const spec of FILTER_POSITIONS) next[spec.position] = off
+    bypassAll.value = next
+  }
+
   /** Empties one position and clears its bypass, which is what the dialog's Reset means. */
   function reset(position: FilterPosition) {
     chains.value = { ...chains.value, [position]: [] }
     wires.value = { ...wires.value, [position]: [] }
     bypassAll.value = { ...bypassAll.value, [position]: false }
+    // Back to derived with the blocks they were placed around: a terminal left where it was would
+    // sit a long way from an empty patch, with nothing on the canvas to say why.
+    terminals.value = { ...terminals.value, [position]: noTerminals() }
+  }
+
+  /**
+   * Where a terminal was dragged to. Replaced rather than mutated, so the watchers that push the
+   * patch see it — the same reason every other write in this store replaces its record.
+   */
+  function placeTerminal(
+    position: FilterPosition,
+    which: 'source' | 'sink',
+    at: { x: number; y: number },
+  ) {
+    terminals.value = {
+      ...terminals.value,
+      [position]: { ...terminals.value[position], [which]: at },
+    }
   }
 
   /**
@@ -408,8 +495,8 @@ export function useFilterChains() {
    * before any of this existed — and so the server takes its own unfiltered path.</p>
    */
   function generatorRequest(): { left?: FilterChainRequest; right?: FilterChainRequest } | null {
-    const left = toChainRequest(chains.value.generatorLeft, bypassAll.value.generatorLeft, wires.value.generatorLeft)
-    const right = toChainRequest(chains.value.generatorRight, bypassAll.value.generatorRight, wires.value.generatorRight)
+    const left = toChainRequest(chains.value.generatorLeft, bypassAll.value.generatorLeft, wires.value.generatorLeft, terminals.value.generatorLeft)
+    const right = toChainRequest(chains.value.generatorRight, bypassAll.value.generatorRight, wires.value.generatorRight, terminals.value.generatorRight)
     return left || right ? { left, right } : null
   }
 
@@ -424,8 +511,8 @@ export function useFilterChains() {
    */
   function analysisRequest(): { left?: FilterChainRequest; right?: FilterChainRequest } {
     return {
-      left: toChainRequest(chains.value.analysisLeft, bypassAll.value.analysisLeft, wires.value.analysisLeft),
-      right: toChainRequest(chains.value.analysisRight, bypassAll.value.analysisRight, wires.value.analysisRight),
+      left: toChainRequest(chains.value.analysisLeft, bypassAll.value.analysisLeft, wires.value.analysisLeft, terminals.value.analysisLeft),
+      right: toChainRequest(chains.value.analysisRight, bypassAll.value.analysisRight, wires.value.analysisRight, terminals.value.analysisRight),
     }
   }
 
@@ -441,6 +528,11 @@ export function useFilterChains() {
     // this names what the measurement now on screen lost, so a stale name from the previous one
     // would be a warning about a file nobody is looking at.
     droppedKinds.value = [...new Set([...left.dropped, ...right.dropped])]
+    terminals.value = {
+      ...terminals.value,
+      [leftPosition]: left.terminals,
+      [rightPosition]: right.terminals,
+    }
 
     restoringGenerator.value = true
     chains.value = { ...chains.value, [leftPosition]: left.blocks, [rightPosition]: right.blocks }
@@ -478,6 +570,9 @@ export function useFilterChains() {
     disconnect,
     toggle,
     toggleAll,
+    setAllBypassed,
+    terminals,
+    placeTerminal,
     reset,
     generatorRequest,
     analysisRequest,

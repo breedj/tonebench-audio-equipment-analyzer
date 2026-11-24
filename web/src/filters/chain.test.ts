@@ -3,6 +3,7 @@ import { responseAt, sectionsFor } from './biquad'
 import { blockResponder, TERMINAL, wiresForCascade, type FilterWire } from './graph'
 import {
   chainSummary,
+  clampDbWindow,
   clampFrequency,
   clampGain,
   clampQ,
@@ -21,8 +22,10 @@ import {
   MIN_FREQUENCY_HZ,
   parseFrequency,
   parseNumber,
-  qFromSlider,
   Q_RANGE,
+  qFromSlider,
+  RESPONSE_DB_DEFAULT,
+  RESPONSE_DB_WINDOW,
   SLIDER_STEPS,
   sliderFromFrequency,
   sliderFromQ,
@@ -392,5 +395,55 @@ describe('kindFigurePath', () => {
   it('gives each kind a figure of its own, so the tiles are not four of one picture', () => {
     const paths = FILTER_KINDS.map((k) => kindFigurePath(k.kind))
     expect(new Set(paths).size).toBe(paths.length)
+  })
+})
+
+describe('clampDbWindow', () => {
+  it('leaves an ordinary pair alone', () => {
+    expect(clampDbWindow(30, -50, 'top')).toEqual({ top: 30, bottom: -50 })
+    expect(clampDbWindow(30, -50, 'bottom')).toEqual({ top: 30, bottom: -50 })
+  })
+
+  it('pushes the OTHER box, never the one being typed in', () => {
+    // Set Top below Bottom and the only legal answer is to move Bottom down. Refusing the Top
+    // instead would make a window the pair does not already allow impossible to type.
+    expect(clampDbWindow(-40, -50, 'top')).toEqual({ top: -40, bottom: -50 })
+    expect(clampDbWindow(-45, -50, 'top')).toEqual({ top: -45, bottom: -55 })
+    expect(clampDbWindow(30, 25, 'bottom')).toEqual({ top: 35, bottom: 25 })
+  })
+
+  it('keeps the two at least a minimum span apart, so an axis cannot be typed into a line', () => {
+    const { top, bottom } = clampDbWindow(0, 0, 'top')
+    expect(top - bottom).toBe(RESPONSE_DB_WINDOW.minSpan)
+  })
+
+  it('holds both inside the allowed range, and still leaves a legal window at either end', () => {
+    const low = clampDbWindow(RESPONSE_DB_WINDOW.min, RESPONSE_DB_WINDOW.min, 'top')
+    expect(low.bottom).toBeGreaterThanOrEqual(RESPONSE_DB_WINDOW.min)
+    expect(low.top - low.bottom).toBeGreaterThanOrEqual(RESPONSE_DB_WINDOW.minSpan)
+
+    const high = clampDbWindow(RESPONSE_DB_WINDOW.max, RESPONSE_DB_WINDOW.max, 'bottom')
+    expect(high.top).toBeLessThanOrEqual(RESPONSE_DB_WINDOW.max)
+    expect(high.top - high.bottom).toBeGreaterThanOrEqual(RESPONSE_DB_WINDOW.minSpan)
+  })
+
+  it('reads an emptied box as the default rather than as zero', () => {
+    // `v-model.number` hands back the original string when it cannot parse one, and NaN through
+    // this would otherwise blank the plot — the numberField rule, one chart along.
+    expect(clampDbWindow(Number.NaN, -50, 'top')).toEqual({
+      top: RESPONSE_DB_DEFAULT.top,
+      bottom: -50,
+    })
+    expect(clampDbWindow(30, Number.NaN, 'bottom')).toEqual({
+      top: 30,
+      bottom: RESPONSE_DB_DEFAULT.bottom,
+    })
+  })
+
+  it('opens on a window the default pair already satisfies', () => {
+    expect(clampDbWindow(RESPONSE_DB_DEFAULT.top, RESPONSE_DB_DEFAULT.bottom, 'top')).toEqual({
+      top: RESPONSE_DB_DEFAULT.top,
+      bottom: RESPONSE_DB_DEFAULT.bottom,
+    })
   })
 })

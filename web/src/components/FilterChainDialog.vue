@@ -27,14 +27,17 @@ import FilterResponseChart from './FilterResponseChart.vue'
 import Modal from './Modal.vue'
 import PickerFigureWell from './PickerFigureWell.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
+import { useNumberDrafts } from '../composables/useNumberDrafts'
 import type { SegmentedOption } from '../panels/segmented'
 import {
   chainSummary,
+  clampDbWindow,
   FILTER_KINDS,
   FILTER_POSITIONS,
   kindFigurePath,
   kindSpec,
   maxFrequencyHz,
+  RESPONSE_DB_DEFAULT,
   type FilterPosition,
 } from '../filters/chain'
 import { kernelVersion } from '../filters/convolution'
@@ -147,6 +150,40 @@ function addBlock(kind: Parameters<typeof add>[1]) {
   selectedId.value = add(position.value, kind, props.sampleRateHz).id
 }
 
+/**
+ * The response chart’s level window, and the two boxes that set it.
+ *
+ * <p>Asked for 2026-11-24. <b>Here rather than in the chart</b>, because the chart draws what it is
+ * handed and a control that lived inside it would be a setting the dialog could not read — which
+ * is what the phase view needs, since it has no such pair and must not grow one.</p>
+ *
+ * <p><b>Session state, deliberately not stored.</b> It is where somebody is looking while composing
+ * a filter, not a property of the filter: storing it would put a field in `params_json` that the
+ * arithmetic never reads, which is the same argument the terminals’ own positions lost — and
+ * unlike those, nothing on screen is missing when it resets.</p>
+ */
+const dbWindow = ref<{ top: number; bottom: number }>({ ...RESPONSE_DB_DEFAULT })
+const drafts = useNumberDrafts()
+
+/**
+ * A typed bound committed, with the pair held legal in `clampDbWindow` — one value, never two
+ * assignments.
+ *
+ * <p>The box is written back from the committed pair whatever happened, so one the clamp pushed
+ * shows the figure the axis really has rather than what was typed into it: the `clampNumberField`
+ * pattern every number box on a rail already follows.</p>
+ */
+function commitDb(which: 'top' | 'bottom', event: Event) {
+  drafts.end(which)
+  const raw = Number((event.target as HTMLInputElement).value)
+  dbWindow.value = clampDbWindow(
+    which === 'top' ? raw : dbWindow.value.top,
+    which === 'bottom' ? raw : dbWindow.value.bottom,
+    which,
+  )
+  ;(event.target as HTMLInputElement).value = String(dbWindow.value[which])
+}
+
 const ceilingNote = computed(
   () => `Preview at ${(props.sampleRateHz / 1000).toFixed(0)} kS/s · corners up to ${
     maxFrequencyHz(props.sampleRateHz) >= 1000
@@ -193,7 +230,44 @@ const ceilingNote = computed(
            a node is dragged, and its axis needs the full width to carry three decades. -->
       <section class="dialog-card flex h-[244px] shrink-0 flex-col gap-2 p-3">
         <div class="flex items-center gap-2">
-          <h2 class="text-[13px] font-semibold">Response</h2>
+          <h2 class="shrink-0 text-[13px] font-semibold">Response</h2>
+
+          <!-- Magnitude only. Phase is atan2's own (−180°, 180°], which is the whole range the
+               quantity has rather than a choice, so a window for it could only hide part of a
+               curve that is already complete. -->
+          <div
+            v-if="view === 'magnitude'"
+            class="ml-3 flex shrink-0 items-center gap-1.5 text-[11px] text-neutral-500"
+          >
+            <label class="flex items-center gap-1">
+              <span>Top</span>
+              <input
+                type="text"
+                class="tb-field-value w-[52px] rounded-md px-1 text-right"
+                :style="{ background: 'var(--surface-control)' }"
+                :value="drafts.show('top', dbWindow.top)"
+                aria-label="Response top, dB"
+                @input="drafts.type('top', $event)"
+                @change="commitDb('top', $event)"
+                @blur="commitDb('top', $event)"
+              />
+            </label>
+            <label class="flex items-center gap-1">
+              <span>Bottom</span>
+              <input
+                type="text"
+                class="tb-field-value w-[52px] rounded-md px-1 text-right"
+                :style="{ background: 'var(--surface-control)' }"
+                :value="drafts.show('bottom', dbWindow.bottom)"
+                aria-label="Response bottom, dB"
+                @input="drafts.type('bottom', $event)"
+                @change="commitDb('bottom', $event)"
+                @blur="commitDb('bottom', $event)"
+              />
+            </label>
+            <span>dB</span>
+          </div>
+
           <span class="ml-auto"></span>
           <span class="flex items-center gap-1.5 text-[11px] text-neutral-500">
             <span
@@ -223,17 +297,27 @@ const ceilingNote = computed(
             :chain="chainCurve"
             :solo="soloCurve"
             :view="view"
+            :db-top="dbWindow.top"
+            :db-bottom="dbWindow.bottom"
             :sample-rate-hz="props.sampleRateHz"
           />
         </div>
       </section>
 
       <section class="dialog-card flex min-h-0 flex-1 flex-col gap-2 p-3">
-        <div class="flex items-center gap-2">
-          <h2 class="shrink-0 text-[13px] font-semibold">Patch</h2>
+        <!--
+          WRAPS, and the right-hand group wraps as ONE. Seven palette buttons are each `shrink-0`
+          because a figure and a label cannot be squeezed, so at a narrow dialog the row overran and
+          the preview note was drawn on top of the last two buttons -- reported from the bench,
+          where it read as "the text and the buttons are overlapping". A row that cannot shrink has
+          to be allowed to wrap; `items-start` so the two lines sit against the top rather than the
+          palette floating in the middle of a two-line row.
+        -->
+        <div class="flex flex-wrap items-start gap-2">
+          <h2 class="shrink-0 py-1 text-[13px] font-semibold">Patch</h2>
 
           <!-- The palette sits with the canvas, because that is where a block lands. -->
-          <div class="ml-2 flex min-w-0 items-center gap-1.5">
+          <div class="ml-2 flex min-w-0 flex-wrap items-center gap-1.5">
             <button
               v-for="spec in FILTER_KINDS"
               :key="spec.kind"
@@ -258,21 +342,24 @@ const ceilingNote = computed(
             </button>
           </div>
 
-          <span class="ml-auto"></span>
-          <span v-if="problem" class="truncate text-[11px] text-amber-700 dark:text-amber-400">{{
-            problem
-          }}</span>
-          <span class="text-[11px] text-neutral-500">{{ ceilingNote }}</span>
-          <button
-            type="button"
-            class="tb-segment shrink-0"
-            :class="allOff ? 'tb-segment-on' : ''"
-            :aria-pressed="allOff"
-            title="Switch the whole patch out of the path, keeping every block and wire as it is"
-            @click="toggleAll(position)"
-          >
-            Bypass all
-          </button>
+          <!-- One group, so the note and the button move to the next line together rather than
+               the button being orphaned on a line of its own. -->
+          <div class="ml-auto flex min-w-0 items-center gap-2">
+            <span v-if="problem" class="truncate text-[11px] text-amber-700 dark:text-amber-400">{{
+              problem
+            }}</span>
+            <span class="shrink-0 text-[11px] text-neutral-500">{{ ceilingNote }}</span>
+            <button
+              type="button"
+              class="tb-segment shrink-0"
+              :class="allOff ? 'tb-segment-on' : ''"
+              :aria-pressed="allOff"
+              title="Switch the whole patch out of the path, keeping every block and wire as it is"
+              @click="toggleAll(position)"
+            >
+              Bypass all
+            </button>
+          </div>
         </div>
 
         <!-- The canvas is always rendered, empty patch or not: it is where the two terminals

@@ -217,4 +217,88 @@ public class BiquadTests
         Assert.True(ringing > gentle, $"a high-Q notch at 50 Hz should ring longer than a 1 kHz corner, got {ringing} against {gentle}");
         Assert.NotEqual(long.MaxValue, ringing);
     }
+
+    /// <summary>
+    /// A representative block of every kind the enum names, for the audit below. A kind added
+    /// without an entry here fails that audit by name, which is the point: the table is the thing
+    /// somebody has to fill in, and filling it in is what forces the decision about what the new
+    /// kind realises.
+    /// </summary>
+    private static FilterBlockSpec Representative(FilterKind kind) => kind switch
+    {
+        FilterKind.LowPass or FilterKind.HighPass => Block(kind, freqHz: 1000.0, order: 4),
+        FilterKind.Peaking => Block(kind, freqHz: 1000.0, gainDb: 6.0),
+        FilterKind.Notch => Block(kind, freqHz: 1000.0, q: 8.0),
+        FilterKind.GraphicEq => new FilterBlockSpec(
+            kind, 0.0, Equaliser: new GraphicEqSettings([0.0, 6.0, 0.0])),
+        FilterKind.Response => new FilterBlockSpec(
+            kind,
+            0.0,
+            Response: new ResponseFilterSettings(
+                [new ResponsePoint(20.0, 0.0), new ResponsePoint(1000.0, -6.0)], Taps: 63)),
+        FilterKind.Convolution => new FilterBlockSpec(
+            kind,
+            0.0,
+            Convolution: new ConvolutionSettings("ir.wav") { Taps = [0.5, 0.25] }),
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(kind),
+            kind,
+            "Add a representative block for this kind, and then decide what it realises: sections "
+                + "from Biquad.Sections, or a stage from FilterStage.For."),
+    };
+
+    /// <summary>
+    /// Every kind the enum names realises something, and <b>no kind falls through to a low-pass</b>.
+    ///
+    /// <para>This is the audit for the missing-switch-arm fault, which this project has paid for
+    /// twice already — <c>ChirpStartHz</c>, where a field left out of a mapping was a silent
+    /// <i>default</i> rather than an error, and <c>GeneratorChannelPanel.currentConfig</c>, where a
+    /// stimulus kind with no arm played the record's default level. <c>Biquad.Sections</c> had
+    /// exactly that shape until 2026-11-24: <c>LowPass</c> and <c>HighPass</c> shared the
+    /// <c>default:</c> arm, so a seventh kind added without an arm would have been designed as a
+    /// <b>fourth-order low-pass</b> — a filter of plausible order rather than an error, with
+    /// nothing on screen contradicting it.</para>
+    ///
+    /// <para><b>The agreement fixture could not have caught it</b>, which is why this test is worth
+    /// more than it looks: <c>web/src/filters/biquad.ts</c> has the same tail
+    /// (<c>const highPass = block.kind === 'highpass'</c>), so both implementations would have
+    /// agreed about being wrong and <c>agreement.test.ts</c> would have passed.</para>
+    /// </summary>
+    [Fact]
+    public void EveryFilterKind_IsRealisable_AndNoneFallsThroughToALowPass()
+    {
+        foreach (FilterKind kind in Enum.GetValues<FilterKind>())
+        {
+            var spec = Representative(kind);
+
+            var sections = Biquad.Sections(spec, Rate);
+            var stage = FilterStage.For(spec, Rate);
+
+            Assert.True(
+                sections.Length > 0 || stage is not null,
+                $"{kind} realises nothing: Biquad.Sections came back empty and FilterStage.For "
+                    + "answered null, so a block of this kind would sit in the patch doing nothing. "
+                    + "Give it sections, or a stage.");
+
+            // The two convolved kinds have no sections at any length and say so; everything else
+            // is biquads, and a kind that answers empty HERE while FilterStage.For builds a stage
+            // is one that has quietly become a third sort of thing.
+            Assert.Equal(spec.IsCascade, sections.Length > 0);
+        }
+    }
+
+    /// <summary>
+    /// And a kind the enum does not name is refused rather than designed. Reachable only in
+    /// process — both endpoints map a kind through <c>EnumParsing.TryParse</c>, so an unknown
+    /// name is a 400 naming the block — which is what makes a throw affordable here: the cascade
+    /// is built inside <c>SpectrumPipeline.Enqueue</c>, on the acquisition consumer thread.
+    /// </summary>
+    [Fact]
+    public void AKindTheEnumDoesNotName_IsRefused_RatherThanDesignedAsALowPass()
+    {
+        var bogus = new FilterBlockSpec((FilterKind)99, 1000.0);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => Biquad.Sections(bogus, Rate));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FilterStage.For(bogus, Rate));
+    }
 }

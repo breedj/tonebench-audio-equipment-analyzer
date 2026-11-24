@@ -69,3 +69,29 @@ describe('the filter watchers', () => {
     }
   })
 })
+
+/**
+ * And the rail panel really renders what the restore reported, read the same way and for the same
+ * reason: a value a store computes and nothing renders passes its own test — which is exactly how
+ * the eye view’s four readings reached the client and stopped, formatted by a function nothing
+ * imported.
+ */
+describe('a stored kind this build does not know', () => {
+  const PANEL = readFileSync(new URL('../components/FilterChainPanel.vue', import.meta.url), 'utf8')
+
+  it('is read from the store by the panel', () => {
+    expect(PANEL).toMatch(/useFilterChains\(\)/)
+    expect(PANEL).toContain('droppedKinds')
+  })
+
+  it('is named on screen rather than counted, and says that saving loses it', () => {
+    const at = PANEL.indexOf('droppedKinds.length > 0')
+    expect(at, 'the panel never tests whether anything was dropped').toBeGreaterThan(-1)
+
+    const line = PANEL.slice(at, PANEL.indexOf('</p>', at))
+    // The names themselves, since they are the only clue to what went.
+    expect(line).toContain('droppedKinds.join')
+    // And what it costs, which a reader has to be told BEFORE the next save rather than after.
+    expect(line).toMatch(/[Ss]aving/)
+  })
+})

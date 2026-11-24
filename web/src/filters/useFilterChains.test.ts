@@ -93,10 +93,40 @@ describe('fromStoredChain', () => {
     expect(blocks).toHaveLength(2)
   })
 
+  it('reports which kinds it dropped, by the name the file stored', () => {
+    // The whole of what dropping can honestly promise: the next write stores the chain WITHOUT the
+    // block, so the loss is in the file from then on. A count would not say which build wrote it.
+    let id = 1
+    const { dropped } = fromStoredChain(
+      {
+        blocks: [
+          ...stored.blocks,
+          { kind: 'Allpass', frequencyHz: 1000, q: 1, gainDb: 0, order: 2, bypassed: false },
+          { kind: 'Allpass', frequencyHz: 2000, q: 1, gainDb: 0, order: 2, bypassed: false },
+          { kind: 'Tilt', frequencyHz: 3000, q: 1, gainDb: 0, order: 2, bypassed: false },
+        ],
+        bypassed: false,
+      },
+      () => id++,
+    )
+    // Without repeats: two blocks of one unknown kind are one thing to be told.
+    expect(dropped).toEqual(['Allpass', 'Tilt'])
+  })
+
+  it('reports nothing dropped for a chain this build fully understands', () => {
+    let id = 1
+    expect(fromStoredChain(stored, () => id++).dropped).toEqual([])
+  })
+
   it('reads nothing at all as an empty chain', () => {
     let id = 1
-    expect(fromStoredChain(null, () => id++)).toEqual({ blocks: [], wires: [], bypassed: false })
-    expect(fromStoredChain(undefined, () => id++)).toEqual({ blocks: [], wires: [], bypassed: false })
+    expect(fromStoredChain(null, () => id++)).toEqual({ blocks: [], wires: [], bypassed: false, dropped: [] })
+    expect(fromStoredChain(undefined, () => id++)).toEqual({
+      blocks: [],
+      wires: [],
+      bypassed: false,
+      dropped: [],
+    })
   })
 
   it('round-trips what the editor sends, wires and positions included', () => {

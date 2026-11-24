@@ -474,7 +474,21 @@ public static class Biquad
                 ];
             }
 
-            default:
+            // Named rather than left to the default arm, which THROWS. A kind added to the enum
+            // without an arm here used to fall through to this one and be applied as a LOW-PASS --
+            // silently, since a low-pass of plausible order is a filter rather than an error, and
+            // the client's evaluator has the same tail, so the agreement fixture would have agreed
+            // about being wrong. That is the missing-switch-arm fault this project has paid for
+            // twice (ChirpStartHz, GeneratorChannelPanel.currentConfig), and EveryFilterKind_IsRealisable
+            // is the audit that now fails the day a member is added.
+            //
+            // Unreachable from any client: both seams map a kind through EnumParsing.TryParse, so
+            // an unknown NAME is a 400 naming the block, and a stored chain reaches the device only
+            // by being written back through those same seams. So this throw costs the acquisition
+            // thread nothing -- EnsureInputProcessors builds the cascade inside Enqueue -- and
+            // guards only an in-process caller and a future kind.
+            case FilterKind.LowPass:
+            case FilterKind.HighPass:
             {
                 bool highPass = spec.Kind == FilterKind.HighPass;
                 double[] qs = ButterworthQs(spec.Order);
@@ -490,6 +504,13 @@ public static class Biquad
 
                 return [.. sections];
             }
+
+            default:
+                throw new ArgumentOutOfRangeException(
+                    nameof(spec),
+                    spec.Kind,
+                    $"No sections are defined for filter kind {spec.Kind}. Add an arm to "
+                        + "Biquad.Sections, and a stage to FilterStage.For if it is not biquads.");
         }
     }
 

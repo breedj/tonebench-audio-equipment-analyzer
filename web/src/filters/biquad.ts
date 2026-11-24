@@ -208,7 +208,11 @@ export function sectionsFor(block: FilterBlock, sampleRateHz: number): BiquadSec
   // The two kinds that carry no corner of their own come FIRST, before the guard below: both leave
   // `frequencyHz` at zero, which that guard reads as unrealisable — so an equaliser asked for here
   // would have come back silently flat.
-  if (block.kind === 'response') return []
+  // Both convolved kinds, named together as `Biquad.Sections` names them: neither has sections at
+  // any length, and the caller builds a stage instead. `convolution` used to reach the tail below
+  // and come back empty only because its frequency is zero, which the `w0 > 0` guard reads as
+  // unrealisable -- right by accident rather than by saying so.
+  if (block.kind === 'response' || block.kind === 'convolution') return []
 
   if (block.kind === 'graphiceq') {
     const eq = block.equaliser
@@ -267,7 +271,15 @@ export function sectionsFor(block: FilterBlock, sampleRateHz: number): BiquadSec
     ]
   }
 
-  const highPass = block.kind === 'highpass'
+  // Exhaustive by construction: with every other kind returned above, what is left here is
+  // 'lowpass' | 'highpass', and this assignment is a COMPILE ERROR the day the union grows. The
+  // C# side throws for the same reason (Biquad.Sections' default arm, and
+  // EveryFilterKind_IsRealisable_AndNoneFallsThroughToALowPass) -- a kind with no arm used to be
+  // designed as a fourth-order LOW-PASS on both sides, which is a filter of plausible order rather
+  // than an error, and because both implementations had the same tail the agreement fixture would
+  // have agreed about being wrong.
+  const remaining: 'lowpass' | 'highpass' = block.kind
+  const highPass = remaining === 'highpass'
   const sections = butterworthQs(block.order).map((q) => {
     const alpha = sinW / (2 * q)
     return highPass ? highPassPair(cosW, alpha) : lowPassPair(cosW, alpha)

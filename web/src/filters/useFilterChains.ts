@@ -97,22 +97,41 @@ export function toChainRequest(
  * one also shifts every later index, so the wires are mapped through the blocks that <i>survived</i>
  * rather than through the stored positions — a wire to a dropped block is dropped with it.</p>
  *
+ * <p><b>Which kinds were dropped is reported</b>, in `dropped`, and that is the whole of what this
+ * can honestly promise. A chain carrying a kind only a NEWER build knows is read here as the blocks
+ * this one understood, and the next write stores exactly that — so the block is gone from the
+ * file, not merely from the screen. Saying so is not the same as surviving it: surviving it means
+ * carrying the unknown block’s stored JSON through the editor opaquely and writing it back, which
+ * is the `unknownKinds` answer the project transfer gives for measurement kinds and is deliberately
+ * not built here. The panel says which kinds went, so the loss is visible before a save rather than
+ * discovered afterwards.</p>
+ *
  * <p>The ids are allocated fresh, since they are the editor's own bookkeeping and never stored.</p>
  */
 export function fromStoredChain(chain: StoredFilterChain | null | undefined, nextId: () => number): {
   blocks: FilterBlockState[]
   wires: FilterWire[]
   bypassed: boolean
+  /** The stored kind names this build does not know, in the order they were met, without repeats. */
+  dropped: string[]
 } {
-  if (!chain?.blocks) return { blocks: [], wires: [], bypassed: false }
+  if (!chain?.blocks) return { blocks: [], wires: [], bypassed: false, dropped: [] }
 
   const blocks: FilterBlockState[] = []
   /** Stored index to the id it ended up with, or absent where the block was dropped. */
   const idAt = new Map<number, number>()
 
+  const dropped: string[] = []
+
   chain.blocks.forEach((block, storedIndex) => {
     const kind = CLIENT_KIND[String(block.kind).toLowerCase()]
-    if (!kind) return
+    if (!kind) {
+      // The name as stored rather than a count, because it is the only clue to what was lost --
+      // and a reader who sees "shelf" knows which build wrote the file.
+      const name = String(block.kind)
+      if (!dropped.includes(name)) dropped.push(name)
+      return
+    }
     const id = nextId()
     idAt.set(storedIndex, id)
     const at = chain.layout?.[storedIndex]
@@ -189,7 +208,7 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
     }
   }
 
-  return { blocks, wires, bypassed: chain.bypassed === true }
+  return { blocks, wires, bypassed: chain.bypassed === true, dropped }
 }
 
 /**
@@ -246,6 +265,16 @@ const selectedId = ref<number | null>(null)
  * watchers that read the patches have run.</p>
  */
 const restoringGenerator = ref(false)
+
+/**
+ * The stored filter kinds this build did not know when the open measurement was read back, so the
+ * panel can say which blocks are missing from the picture.
+ *
+ * <p>Module level beside the patches themselves, because it describes the same restore and has to
+ * be read by the rail panel and the dialog alike. Empty is the ordinary state, and the only state a
+ * project written by this build can produce.</p>
+ */
+const droppedKinds = ref<string[]>([])
 
 /**
  * Ids are allocated across every position and never reused, so a node keeps its identity as wires
@@ -407,6 +436,12 @@ export function useFilterChains() {
   ) {
     const left = fromStoredChain(stored?.left, () => nextId++)
     const right = fromStoredChain(stored?.right, () => nextId++)
+
+    // Replaced rather than appended to, and on EVERY restore including one that dropped nothing:
+    // this names what the measurement now on screen lost, so a stale name from the previous one
+    // would be a warning about a file nobody is looking at.
+    droppedKinds.value = [...new Set([...left.dropped, ...right.dropped])]
+
     restoringGenerator.value = true
     chains.value = { ...chains.value, [leftPosition]: left.blocks, [rightPosition]: right.blocks }
     wires.value = { ...wires.value, [leftPosition]: left.wires, [rightPosition]: right.wires }
@@ -433,6 +468,7 @@ export function useFilterChains() {
     chains,
     wires,
     bypassAll,
+    droppedKinds,
     selectedId,
     add,
     remove,

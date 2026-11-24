@@ -27,7 +27,7 @@ import { useFilterChains } from '../filters/useFilterChains'
  * it — so this panel cannot be handed a figure that goes stale.
  */
 const { stagedSampleRateHz } = useStagedSampleRate()
-const { chains, wires, bypassAll } = useFilterChains()
+const { chains, wires, bypassAll, droppedKinds } = useFilterChains()
 const dialogOpen = ref(false)
 
 const rows = computed(() =>
@@ -111,6 +111,20 @@ const generatorCount = computed(() =>
       driven through {{ generatorCount === 1 ? 'it' : 'them' }}.
     </p>
     <p v-else class="mt-2 text-[11px] text-neutral-500">Nothing filtered.</p>
+
+    <!-- A stored block this build does not know, which only a file written by a NEWER one can hold.
+         Its own line rather than folded into the counts above: those say what is being applied,
+         and this says what is missing from them. Red rather than amber because the next save
+         stores the chain WITHOUT it -- the loss is in the file from then on, not just on screen. -->
+    <p
+      v-if="droppedKinds.length > 0"
+      class="mt-2 text-[11px] text-red-700 dark:text-red-400"
+    >
+      This measurement stores {{ droppedKinds.length === 1 ? 'a filter block' : 'filter blocks' }}
+      this build does not know ({{ droppedKinds.join(', ') }}), so
+      {{ droppedKinds.length === 1 ? 'it is' : 'they are' }} not drawn and not applied. Saving
+      writes the chain without {{ droppedKinds.length === 1 ? 'it' : 'them' }}.
+    </p>
 
     <button type="button" class="btn-panel-accent mt-2" @click="dialogOpen = true">
       Edit filter patch

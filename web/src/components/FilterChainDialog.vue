@@ -37,6 +37,7 @@ import {
   kindFigurePath,
   kindSpec,
   maxFrequencyHz,
+  parseNumber,
   RESPONSE_DB_DEFAULT,
   type FilterPosition,
 } from '../filters/chain'
@@ -175,12 +176,17 @@ const drafts = useNumberDrafts()
  */
 function commitDb(which: 'top' | 'bottom', event: Event) {
   drafts.end(which)
-  const raw = Number((event.target as HTMLInputElement).value)
-  dbWindow.value = clampDbWindow(
-    which === 'top' ? raw : dbWindow.value.top,
-    which === 'bottom' ? raw : dbWindow.value.bottom,
-    which,
-  )
+  // `parseNumber`, never `Number`: `Number('')` is ZERO, so an emptied box would commit 0 dB
+  // rather than leaving the axis alone -- measured in the app, where clearing Top took the window
+  // to 0. Unreadable means "no change", which is what every other number box in this editor does.
+  const typed = parseNumber((event.target as HTMLInputElement).value)
+  if (typed !== null) {
+    dbWindow.value = clampDbWindow(
+      which === 'top' ? typed : dbWindow.value.top,
+      which === 'bottom' ? typed : dbWindow.value.bottom,
+      which,
+    )
+  }
   ;(event.target as HTMLInputElement).value = String(dbWindow.value[which])
 }
 

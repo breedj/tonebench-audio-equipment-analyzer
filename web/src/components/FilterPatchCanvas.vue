@@ -237,26 +237,55 @@ function onConnect(connection: Connection) {
   refusal.value = null
 }
 
+/**
+ * Where each node has got to during the drag in progress, so the drop can commit it.
+ *
+ * <p><b>This exists because the drop carries no position</b>, which is not what it looks like from
+ * the handler below. Vue Flow emits a position change <i>per pointer move</i> with
+ * <code>dragging: true</code> and the position on it, and then on drag stop emits one with
+ * <code>dragging: false</code> and <b>no position at all</b> — `updateNodePositions(dragItems,
+ * false, false)`, where the second argument is `changed` and is what attaches it.</p>
+ *
+ * <p>So a handler that waits for `dragging === false && change.position` matches <b>neither</b>,
+ * and that is what this one did from the day the canvas was written: <b>a node dragged by hand was
+ * never stored</b>, on screen for the session and back where it started on the next reload, with
+ * the `Layout` the record carries dead weight. Found 2026-11-24 by measuring it — the block moved
+ * to (38.75, 45) on screen while `params_json` still read `[{x: 0, y: 0}]` — rather than by
+ * reading either side, because each reads correctly on its own.</p>
+ *
+ * <p>Keeping the last moved position and committing it on the drop is the original intent, which
+ * was right: the store is what the curve and the layout read, and writing per frame would recompute
+ * both on every pointer move.</p>
+ */
+const draggingTo = new Map<string, { x: number; y: number }>()
+
 function onNodesChange(changes: NodeChange[]) {
   for (const change of changes) {
-    // Written back on the drop rather than per pointer move: the store is what the curve and the
-    // layout read, and rewriting it mid-drag would recompute both on every frame.
-    if (change.type === 'position' && change.dragging === false && change.position) {
-      // A terminal writes to its own record rather than through `move`, which is indexed by block
-      // id -- and `Number(SOURCE_ID)` is NaN, so without this arm a dragged terminal would have
-      // been written against a block that does not exist and silently sprung back.
-      if (change.id === SOURCE_ID || change.id === SINK_ID) {
-        placeTerminal(
-          props.position,
-          change.id === SOURCE_ID ? 'source' : 'sink',
-          { x: change.position.x, y: change.position.y },
-        )
-      } else {
-        move(props.position, Number(change.id), change.position.x, change.position.y)
+    if (change.type === 'position') {
+      if (change.position) {
+        draggingTo.set(change.id, { x: change.position.x, y: change.position.y })
+      }
+
+      if (change.dragging === false) {
+        const at = draggingTo.get(change.id)
+        draggingTo.delete(change.id)
+        // A drop that moved nothing -- a click on the grip -- has nothing to write.
+        if (!at) continue
+
+        // A terminal writes to its own record rather than through `move`, which is indexed by block
+        // id -- and `Number(SOURCE_ID)` is NaN, so without this arm a dragged terminal would be
+        // written against a block that does not exist.
+        if (change.id === SOURCE_ID || change.id === SINK_ID) {
+          placeTerminal(props.position, change.id === SOURCE_ID ? 'source' : 'sink', at)
+        } else {
+          move(props.position, Number(change.id), at.x, at.y)
+        }
       }
     }
+
     if (change.type === 'remove' && change.id !== SOURCE_ID && change.id !== SINK_ID) {
       remove(props.position, Number(change.id))
+      draggingTo.delete(change.id)
     }
   }
 }

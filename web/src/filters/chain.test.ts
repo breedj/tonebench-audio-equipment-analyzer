@@ -427,9 +427,10 @@ describe('clampDbWindow', () => {
     expect(high.top - high.bottom).toBeGreaterThanOrEqual(RESPONSE_DB_WINDOW.minSpan)
   })
 
-  it('reads an emptied box as the default rather than as zero', () => {
-    // `v-model.number` hands back the original string when it cannot parse one, and NaN through
-    // this would otherwise blank the plot — the numberField rule, one chart along.
+  it('falls back rather than placing a bound at NaN', () => {
+    // The backstop. What keeps an EMPTIED box from committing a bound is the caller, which parses
+    // with `parseNumber` and leaves the window alone on null — `Number('')` is zero, not NaN, so
+    // this guard never sees that case and a dialog that used `Number` took the window to 0 dB.
     expect(clampDbWindow(Number.NaN, -50, 'top')).toEqual({
       top: RESPONSE_DB_DEFAULT.top,
       bottom: -50,
@@ -438,6 +439,12 @@ describe('clampDbWindow', () => {
       top: 30,
       bottom: RESPONSE_DB_DEFAULT.bottom,
     })
+  })
+
+  it('is not what stops an emptied box: that is parseNumber, which answers null', () => {
+    expect(parseNumber('')).toBeNull()
+    expect(parseNumber('   ')).toBeNull()
+    expect(Number('')).toBe(0)
   })
 
   it('opens on a window the default pair already satisfies', () => {

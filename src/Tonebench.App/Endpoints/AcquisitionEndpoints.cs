@@ -173,6 +173,14 @@ public static class AcquisitionEndpoints
                 MainsExclusion = MergeMainsExclusion(current.MainsExclusion, request.ExcludeMains, mainsFrequency.Hz),
             };
 
+            // A stopped capture's figures were computed under the options it was analysed with, so
+            // without this a weighting, a bandwidth or the mains notch changed while stopped took
+            // effect and showed nothing -- not the tiles, not even the qualifier naming which of
+            // them applied. No-op while running, where the next tick does it anyway. Unconditional
+            // rather than gated on which fields moved: every field above feeds either the analysis
+            // or the frame, and a list of "the ones that matter" is a list that goes stale.
+            pipeline.ReanalyseRetained();
+
             // Which frequency is coherent depends on the FFT size, so a size change has to re-snap
             // the generator or the tone silently drifts back off-bin.
             if (fftSize != current.FftSize)

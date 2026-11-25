@@ -352,4 +352,40 @@ public class MainsNotchTests
         Assert.Equal(SpectrumMetrics.NoiseDensityV2PerHz(psd, band), SpectrumMetrics.NoiseDensityV2PerHz(psd, band, MainsNotch.None));
         Assert.Equal(psd.Integrate(band), psd.Integrate(MainsNotch.None, band));
     }
+    /// <summary>
+    /// The measured tone is never hum, however exactly it lands on a line -- see
+    /// <see cref="MainsNotch.SignalBin"/>. Its whole lobe is spared, not just its centre bin.
+    /// </summary>
+    [Fact]
+    public void TheSignalBin_AndItsWholeLobe_AreNeverCovered()
+    {
+        // 1 kHz on 50 Hz lines at 1.46 Hz bins: harmonic 20, dead on a line.
+        const double binSizeHz = 1.46484375;
+        int halfWidth = 5;
+        int toneBin = (int)Math.Round(1000.0 / binSizeHz);
+
+        var unprotected = new MainsNotch(50.0, binSizeHz, halfWidth);
+        var spared = new MainsNotch(50.0, binSizeHz, halfWidth, toneBin);
+
+        Assert.True(unprotected.Covers(toneBin), "the tone really does land on a line");
+        Assert.False(spared.Covers(toneBin));
+
+        // The lobe either side of it, which is what carries the tone's own skirts.
+        for (int offset = -halfWidth; offset <= halfWidth; offset++)
+            Assert.False(spared.Covers(toneBin + offset), $"offset {offset} should be spared");
+
+        // And nothing else moves: the line below it is still hum.
+        int lineBelow = (int)Math.Round(950.0 / binSizeHz);
+        Assert.True(spared.Covers(lineBelow));
+    }
+
+    /// <summary>A negative signal bin means "no tone to spare", which is the default.</summary>
+    [Fact]
+    public void WithNoSignalBin_EveryLineIsStillCovered()
+    {
+        const double binSizeHz = 1.46484375;
+        var notch = new MainsNotch(50.0, binSizeHz, 5, -1);
+        Assert.True(notch.Covers((int)Math.Round(1000.0 / binSizeHz)));
+    }
+
 }

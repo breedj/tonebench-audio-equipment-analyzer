@@ -33,7 +33,7 @@ public class MainsExclusionAnalysisTests
         };
 
     /// <summary>A tone, a white floor and 50 Hz hum with three harmonics — the simulator's own shape.</summary>
-    private static double[] Samples(bool withHum = true, double humDbv = -60.0)
+    private static double[] Samples(bool withHum = true, double humDbv = -60.0, double toneHz = ToneHz)
     {
         var samples = new double[FftSize];
         var random = new Random(4242);
@@ -44,7 +44,7 @@ public class MainsExclusionAnalysisTests
             double u1 = 1.0 - random.NextDouble();
             double u2 = random.NextDouble();
             samples[n] = sigma * Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
-            samples[n] += 0.1 * Math.Cos(2.0 * Math.PI * ToneHz * n / SampleRateHz);
+            samples[n] += 0.1 * Math.Cos(2.0 * Math.PI * toneHz * n / SampleRateHz);
         }
 
         if (withHum)
@@ -63,6 +63,63 @@ public class MainsExclusionAnalysisTests
 
     private static RecordAnalysis Analyze(double[] samples, SpectrumPipelineOptions options) =>
         SpectrumRecordAnalyzer.Analyze(samples, SampleRateHz, options, new FftFlatBackend());
+
+    /// <summary>
+    /// A test tone that lands <b>on</b> a mains multiple stays in the band RMS.
+    ///
+    /// <para>The bug this exists for, found by driving the running app on 2026-11-25 and not by any
+    /// test, because every test here used <see cref="ToneHz"/> = 997 -- chosen, as its own comment
+    /// says, to be clear of every mains harmonic. On a 50 Hz bench that is the unusual case: 100,
+    /// 200, 500, 1k, 2k, 5k and 10k are all multiples of 50, so the tone almost anyone types lands
+    /// on a line. 1 kHz is the <i>twentieth</i> harmonic, and the notch deleted it: a -6 dBV tone's
+    /// band RMS read -100.6 dBV, which reads as a dead input.</para>
+    ///
+    /// <para>Asserted against the <i>unnotched</i> figure rather than a constant, because what the
+    /// notch may do to the band RMS is take out the hum -- a decibel or so here -- and what it may
+    /// not do is take out the tone.</para>
+    /// </summary>
+    [Fact]
+    public void AToneSittingOnAMainsHarmonic_StaysInTheBandRms()
+    {
+        const double onGridToneHz = 1000.0;   // 50 Hz x 20
+        var samples = Samples(withHum: true, toneHz: onGridToneHz);
+
+        var plain = Analyze(samples, Options(excludeMains: false));
+        var notched = Analyze(samples, Options(excludeMains: true));
+
+        Assert.True(notched.Noise.MainsExcluded);
+        Assert.True(
+            notched.Noise.BandRmsDbv > plain.Noise.BandRmsDbv - 1.0,
+            $"the tone was notched out: band RMS {plain.Noise.BandRmsDbv:F2} -> {notched.Noise.BandRmsDbv:F2} dBV");
+
+        // And it is still the tone that is being reported, not a noise floor standing in for it.
+        Assert.NotNull(notched.Meters);
+        Assert.Equal(onGridToneHz, notched.Meters!.FundamentalFreqHz, 0);
+    }
+
+    /// <summary>
+    /// Sparing the tone changes the <i>noise</i> figures by nothing at all, which is what makes it
+    /// safe: THD+N, SNR and the density already take the fundamental out by their own notch or
+    /// harmonic list, so there is nothing for this to put back.
+    /// </summary>
+    [Fact]
+    public void SparingTheTone_LeavesTheNoiseFiguresWhereTheyWere()
+    {
+        var samples = Samples(withHum: true, toneHz: 1000.0);
+        var notched = Analyze(samples, Options(excludeMains: true));
+
+        // The same record with the tone one bin off the grid: its noise figures must agree, because
+        // the only thing SignalBin can change is whether the tone itself was counted.
+        double offGridHz = 1000.0 + (SampleRateHz / FftSize);
+        var offGrid = Analyze(Samples(withHum: true, toneHz: offGridHz), Options(excludeMains: true));
+
+        Assert.True(
+            Math.Abs(notched.Noise.NoiseDensityDbvPerRootHz - offGrid.Noise.NoiseDensityDbvPerRootHz) < 1.0,
+            $"density {notched.Noise.NoiseDensityDbvPerRootHz:F2} vs {offGrid.Noise.NoiseDensityDbvPerRootHz:F2} dBV/sqrt(Hz)");
+        Assert.True(
+            Math.Abs(notched.Meters!.SnrDb - offGrid.Meters!.SnrDb) < 1.0,
+            $"SNR {notched.Meters.SnrDb:F2} vs {offGrid.Meters.SnrDb:F2} dB");
+    }
 
     [Fact]
     public void WithTheExclusionOn_EveryNoiseFigureImproves_AndTheFrameSaysItWasDone()

@@ -56,6 +56,38 @@ public readonly ref struct PsdSpectrum
     }
 
     /// <summary>
+    /// The PSD of a trace already held in the <i>amplitude-power</i> normalisation -- that is
+    /// <c>(2|X|/S1)^2</c>, what <see cref="AmplitudeSpectrum.Compute"/> produces once squared, and
+    /// what the pipeline averages, weights and retains for the display.
+    ///
+    /// <para>The two normalisations differ by the constant <c>S1^2 / (2 * fs * S2)</c>, <b>halved at
+    /// DC and Nyquist</b> where <see cref="Compute"/> takes no doubling. That asymmetry is the
+    /// whole reason this is a method rather than a multiply at the call site: get it wrong and only
+    /// two bins of several hundred thousand are affected, both of them outside every measurement
+    /// band, so nothing on screen would say so.</para>
+    ///
+    /// <para>This is the only place the two normalisations are related in code. <see cref="Compute"/>
+    /// is the definition, and PsdSpectrumTests pins this against it bin for bin -- a drift between
+    /// them would silently rescale every noise figure taken from a re-analysed capture, which is
+    /// the one caller this exists for (see SpectrumPipeline.ReanalyseRetained).</para>
+    /// </summary>
+    public static PsdSpectrum FromAmplitudePower(
+        ReadOnlySpan<double> amplitudePower, double sampleRateHz, double binSizeHz, WindowSums sums, Span<double> destination)
+    {
+        if (destination.Length != amplitudePower.Length)
+            throw new ArgumentException("Destination must match the amplitude-power length.", nameof(destination));
+        if (amplitudePower.Length < 2)
+            throw new ArgumentException("Need at least a DC and a Nyquist bin.", nameof(amplitudePower));
+
+        int nyquist = amplitudePower.Length - 1;
+        double scale = sums.S1 * sums.S1 / (2.0 * sampleRateHz * sums.S2);
+        for (int k = 0; k < amplitudePower.Length; k++)
+            destination[k] = amplitudePower[k] * (k == 0 || k == nyquist ? 0.5 * scale : scale);
+
+        return new PsdSpectrum(destination, sampleRateHz, binSizeHz, sums);
+    }
+
+    /// <summary>
     /// Wraps an already-computed PSD — e.g. the output of averaging several <see cref="Compute"/>
     /// results across ticks — without recomputing anything from a complex spectrum.
     /// <paramref name="valuesV2PerHz"/> is used as-is, in V²/Hz.

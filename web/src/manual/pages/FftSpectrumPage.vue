@@ -660,6 +660,20 @@ const { showPage } = useManual()
       almost nothing in practice, and why the density is the figure to prefer when you have a choice.
     </p>
     <p>
+      <strong>The tone you are measuring is never removed</strong>, however exactly it lands on a
+      mains line — and on a 50 Hz bench that is the usual case rather than a curiosity, since 100,
+      200, 500 Hz, 1, 2, 5 and 10 kHz are all multiples of 50. A 1 kHz tone is the twentieth mains
+      harmonic. The analyzer spares the measured fundamental and the whole of its lobe, so
+      <strong>RMS dBV(bw)</strong> still carries it; the noise figures are unchanged by that, because
+      they take the fundamental out by their own notch in any case.
+    </p>
+    <p>
+      Ticking it does not need a new measurement. The figures for the capture on screen are worked
+      out again from the record you already have, so the tiles and the <strong>hum excl.</strong> tag
+      change the moment you tick the box, with the analyzer stopped. The same is true of
+      <strong>Weighting</strong> and of the two <strong>Bandwidth</strong> boxes.
+    </p>
+    <p>
       Each line is removed along with its own width, which follows the <strong>window</strong>: ±5
       bins under Hann, ±7 under Kaiser 7. Two consequences. A <strong>rectangular</strong> window
       spreads a line across the whole band instead of confining it to a lobe, so there is little left

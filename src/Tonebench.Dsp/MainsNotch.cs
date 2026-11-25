@@ -31,7 +31,32 @@ namespace Tonebench.Dsp;
 /// How far either side of a line counts as part of it. Always from
 /// <see cref="HalfWidthBinsFor(WindowSums)"/> in production - see its remarks.
 /// </param>
-public readonly record struct MainsNotch(double FrequencyHz, double BinSizeHz, int HalfWidthBins)
+/// <param name="SignalBin">
+/// The bin of the measured tone, which is never treated as hum however close it lands to a line;
+/// -1 for none.
+///
+/// <para><b>The common case, not an edge one.</b> Every round test frequency on a 50 Hz bench is a
+/// multiple of 50 -- 100, 200, 500, 1k, 2k, 5k, 10k -- so a 1 kHz tone sits on the <i>twentieth</i>
+/// mains harmonic and, at 1.46 Hz bins, 0.34 of a bin from its centre: well inside a 5-bin lobe.
+/// Without this the notch deletes the tone, and <see cref="SpectrumMetrics.BandRmsVrms"/> -- the one
+/// figure with no fundamental notch of its own, meant to carry tone, distortion and noise alike --
+/// read <b>-100.6 dBV for a -6 dBV tone</b> on the bench: a 94 dB error that looks exactly like a
+/// dead input. Found by driving the running app on 2026-11-25; no synthetic test had put a tone on
+/// a mains multiple.</para>
+///
+/// <para>It changes nothing for the noise figures, and that asymmetry is the point: THD+N, SNR and
+/// the density already exclude the fundamental by their own notch or harmonic list, so sparing it
+/// here puts nothing back into them. Only the band RMS moves, which is exactly where the tone
+/// belongs.</para>
+///
+/// <para>The fundamental alone, deliberately -- its own harmonics land on mains multiples too, but
+/// a harmonic is by definition below the tone and contributes nothing a band RMS can see.</para>
+///
+/// <para>Note <c>default</c> leaves this 0 rather than -1, which is harmless: bin 0 is DC, and
+/// <see cref="Covers"/> never covers harmonic 0 anyway.</para>
+/// </param>
+public readonly record struct MainsNotch(
+    double FrequencyHz, double BinSizeHz, int HalfWidthBins, int SignalBin = -1)
 {
     /// <summary>
     /// The disabled value, whose <see cref="Covers"/> is false for every bin. This is
@@ -57,6 +82,12 @@ public readonly record struct MainsNotch(double FrequencyHz, double BinSizeHz, i
     public bool Covers(int bin)
     {
         if (!IsEnabled)
+            return false;
+
+        // The measured tone is signal, whatever it happens to coincide with -- see SignalBin. Its
+        // whole lobe is spared, not just its centre bin, or the notch would eat the skirts of the
+        // very tone the band RMS exists to report.
+        if (SignalBin >= 0 && Math.Abs(bin - SignalBin) <= HalfWidthBins)
             return false;
 
         double spacing = FrequencyHz / BinSizeHz;
@@ -98,7 +129,8 @@ public readonly record struct MainsNotch(double FrequencyHz, double BinSizeHz, i
     /// <para>At the record lengths a noise measurement is taken with this never bites: 50 Hz at
     /// 1.46 Hz bins is 34 bins apart against an 11-bin requirement.</para>
     /// </summary>
-    public static bool TryCreate(double frequencyHz, double binSizeHz, WindowSums sums, out MainsNotch notch)
+    public static bool TryCreate(
+        double frequencyHz, double binSizeHz, WindowSums sums, out MainsNotch notch, int signalBin = -1)
     {
         notch = None;
         if (!(frequencyHz > 0.0) || !(binSizeHz > 0.0))
@@ -109,7 +141,7 @@ public readonly record struct MainsNotch(double FrequencyHz, double BinSizeHz, i
         if (spacing < 2.0 * halfWidth + 1.0)
             return false;
 
-        notch = new MainsNotch(frequencyHz, binSizeHz, halfWidth);
+        notch = new MainsNotch(frequencyHz, binSizeHz, halfWidth, signalBin);
         return true;
     }
 }

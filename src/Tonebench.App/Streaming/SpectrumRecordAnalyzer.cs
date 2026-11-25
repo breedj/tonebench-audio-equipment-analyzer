@@ -187,7 +187,7 @@ internal static class SpectrumRecordAnalyzer
         // for that and this record is long enough to resolve them. Nothing above or below it is
         // touched: the fundamental, the harmonics, THD, the other-peaks list, IMD and multitone are
         // all measured on the *unweighted* psd, so the hum stays measured, drawn and listed.
-        var mains = MainsNotchFor(psd, options);
+        var mains = MainsNotchFor(psd, options, fundamentalBin);
 
         // Harmonics may be counted past the measurement band -- see
         // SpectrumPipelineOptions.HarmonicMaxFreqHz. Everything else below stays on `band`.
@@ -261,7 +261,13 @@ internal static class SpectrumRecordAnalyzer
     internal static NoiseFigures ComputeNoiseFigures(PsdSpectrum psdWeighted, SpectrumMeters? meters, double enbwHz, SpectrumPipelineOptions options)
     {
         var band = psdWeighted.BandOf(options.MeasurementLoFreqHz, options.MeasurementHiFreqHz);
-        var mains = MainsNotchFor(psdWeighted, options);
+        // The fundamental's bin, so a test tone that lands on a mains multiple is not notched out
+        // of the band RMS -- see MainsNotch.SignalBin. Null meters means no tone was found, and
+        // then there is nothing to protect.
+        int signalBin = meters is { } found && found.BinSizeHz > 0f
+            ? (int)Math.Round(found.FundamentalFreqHz / found.BinSizeHz)
+            : -1;
+        var mains = MainsNotchFor(psdWeighted, options, signalBin);
         double densityV2PerHz = meters is { Harmonics.Length: > 0 }
             ? SpectrumMetrics.NoiseDensityV2PerHz(
                 psdWeighted, meters.Harmonics, band, options.NotchOctaves, HarmonicAnalyzer.DefaultSkirtHalfWidthBins, mains)
@@ -293,9 +299,9 @@ internal static class SpectrumRecordAnalyzer
     /// THD+N that notched the hum beside a band RMS that did not would be two figures of two
     /// different measurements.</para>
     /// </summary>
-    internal static MainsNotch MainsNotchFor(PsdSpectrum psd, SpectrumPipelineOptions options) =>
+    internal static MainsNotch MainsNotchFor(PsdSpectrum psd, SpectrumPipelineOptions options, int signalBin = -1) =>
         options.MainsExclusion is { Excluded: true } spec
-            && MainsNotch.TryCreate(spec.FrequencyHz, psd.BinSizeHz, psd.Sums, out var notch)
+            && MainsNotch.TryCreate(spec.FrequencyHz, psd.BinSizeHz, psd.Sums, out var notch, signalBin)
                 ? notch
                 : MainsNotch.None;
 

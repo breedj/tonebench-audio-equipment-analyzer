@@ -624,10 +624,151 @@ public sealed class SpectrumPipeline(
     public void SendRetainedSnapshotTo(Guid clientId) =>
         SendRetained(clientId, viewport: null, withFigures: true);
 
-    private void SendRetained(Guid clientId, SpectrumViewport? viewport, bool withFigures)
+    /// <summary>
+    /// The same snapshot, to every attached client at once, at the span they would see on a fresh
+    /// connection. Used by <see cref="ReanalyseRetained"/>: a re-analysis changes figures that are
+    /// already on screen, so there is no one client to send them to.
+    ///
+    /// <para>It gives up any zoom a client had dragged, which is the one thing it costs -- the
+    /// chart asks for its window back on the next viewport message, and the alternative is
+    /// remembering a window per client purely so a settings change can honour it.</para>
+    /// </summary>
+    public void BroadcastRetained() => SendRetained(clientId: null, viewport: null, withFigures: true);
+
+    /// <summary>
+    /// Re-runs the analysis on the retained capture under the options now in force, and pushes the
+    /// result to every attached client.
+    ///
+    /// <para>Without it, a stopped capture's figures were whatever its record produced when it was
+    /// analysed, so ticking <b>Exclude mains hum</b>, changing the weighting or moving the
+    /// measurement bandwidth while stopped changed nothing on screen -- not the tiles, and not even
+    /// the qualifier that says which of them applied. The setting had taken effect; the only way to
+    /// see it was to run again, which reads as a control that does nothing. Reported from the bench
+    /// on 2026-11-25 against the mains notch, and true of the weighting since it was written.</para>
+    ///
+    /// <para><b>No-op while running</b>, like <see cref="SendRetained"/>, and for two reasons: the
+    /// next tick analyses under the new options anyway, and this would race the worker for the very
+    /// slots it is writing.</para>
+    ///
+    /// <para>The retained trace carries the weighting it was captured with -- ProcessChannel weights
+    /// <c>ampPower</c> in place -- so that is divided back out before the current one goes on. Exact
+    /// except where the old gain was <b>zero</b>, which is reachable: A-weighting really is zero at
+    /// DC. Those bins are left at zero rather than turned into infinities, which is honest (what was
+    /// multiplied by zero is not coming back) and costs nothing, since they sit below the first
+    /// drawn bin and below every measurement band. The old gains are built into a buffer of their
+    /// own through <see cref="PowerGainsFor"/> rather than <see cref="ResolvePowerGain"/>, whose
+    /// cache holds exactly one table -- resolving the current spec would overwrite the captured
+    /// one and leave the earlier span pointing at the wrong numbers.</para>
+    ///
+    /// <para>One thing it cannot undo: a user weighting table re-imported since the capture means
+    /// the division uses today's table rather than the one that was applied. That trace was already
+    /// wrong before this ran, and running the measurement again is the answer.</para>
+    /// </summary>
+    public void ReanalyseRetained()
     {
         if (_worker is not null)
             return;
+
+        var options = Options;
+        bool any = false;
+
+        lock (_retainedLock)
+        {
+            for (int ch = 0; ch < MaxChannels; ch++)
+            {
+                var retained = _retained[ch];
+                if (retained.AmpPower is not { Length: >= 3 } ampPower)
+                    continue;
+                if (retained.BinSizeHz <= 0.0 || retained.SampleRateHz <= 0.0)
+                    continue;
+
+                int specLen = ampPower.Length;
+                double sampleRateHz = retained.SampleRateHz;
+                double binSizeHz = retained.BinSizeHz;
+                var sums = retained.Sums;
+
+                double[]? capturedGain = PowerGainsFor(retained.Weighting, specLen, binSizeHz);
+                double[]? currentGain = PowerGainsFor(options.Weighting, specLen, binSizeHz);
+
+                double[] raw = ArrayPool<double>.Shared.Rent(specLen);
+                double[] psdBuf = ArrayPool<double>.Shared.Rent(specLen);
+                double[] psdWeightedBuf = ArrayPool<double>.Shared.Rent(specLen);
+                try
+                {
+                    var rawSpan = raw.AsSpan(0, specLen);
+                    for (int i = 0; i < specLen; i++)
+                        rawSpan[i] = capturedGain is null ? ampPower[i]
+                            : capturedGain[i] > 0.0 ? ampPower[i] / capturedGain[i]
+                            : 0.0;
+
+                    // The stored trace is the weighted one, as a tick's is -- the display, Save and
+                    // the sweep preview all read it expecting that.
+                    for (int i = 0; i < specLen; i++)
+                        ampPower[i] = currentGain is null ? rawSpan[i] : rawSpan[i] * currentGain[i];
+
+                    var psd = PsdSpectrum.FromAmplitudePower(
+                        rawSpan, sampleRateHz, binSizeHz, sums, psdBuf.AsSpan(0, specLen));
+                    var psdWeighted = currentGain is null
+                        ? psd
+                        : PsdSpectrum.FromAmplitudePower(
+                            ampPower.AsSpan(0, specLen), sampleRateHz, binSizeHz, sums, psdWeightedBuf.AsSpan(0, specLen));
+
+                    var meters = SpectrumRecordAnalyzer.ComputeMeters(
+                        psd, psdWeighted, retained.PeakDbv, retained.TotalRmsDbv, options,
+                        retained.AveragesTaken, retained.ExternalGainDb);
+                    var noise = SpectrumRecordAnalyzer.ComputeNoiseFigures(
+                        psdWeighted, meters, sums.EnbwHz(sampleRateHz), options);
+
+                    retained.Meters = meters;
+                    retained.Noise = noise;
+                    retained.Weighting = options.Weighting;
+                    any = true;
+                }
+                finally
+                {
+                    ArrayPool<double>.Shared.Return(psdWeightedBuf);
+                    ArrayPool<double>.Shared.Return(psdBuf);
+                    ArrayPool<double>.Shared.Return(raw);
+                }
+            }
+        }
+
+        if (any)
+            BroadcastRetained();
+    }
+
+    /// <summary>
+    /// The per-bin power gains of <paramref name="spec"/>, or null when it weighs nothing, in a
+    /// buffer of its own.
+    ///
+    /// <para>Deliberately not <see cref="ResolvePowerGain"/>, which caches one table and returns a
+    /// span into it: a caller that needs two specs at once -- the capture's and the current one --
+    /// would find the first span rewritten by the second call, with nothing to say so.</para>
+    /// </summary>
+    private double[]? PowerGainsFor(WeightingSpec spec, int specLen, double binSizeHz)
+    {
+        var curve = BuildCurve(spec, userWeighting);
+        if (curve is null)
+            return null;
+
+        var gains = new double[specLen];
+        WeightingTable.FillPowerGains(curve, binSizeHz, gains);
+        return gains;
+    }
+
+    private void SendRetained(Guid? clientId, SpectrumViewport? viewport, bool withFigures)
+    {
+        if (_worker is not null)
+            return;
+
+        // One client, or everyone -- see BroadcastRetained.
+        void Emit(byte[] frame)
+        {
+            if (clientId is { } id)
+                hub.Send(id, frame);
+            else
+                hub.Broadcast(frame);
+        }
 
         int maxColumns = Options.DisplayColumns;
         double displayLoFreqHz = Options.DisplayLoFreqHz;
@@ -648,7 +789,7 @@ public sealed class SpectrumPipeline(
 
                 // Ahead of the spectrum frame it describes, exactly as a tick sends them.
                 if (withFigures && retained.Noise is { } noise)
-                    hub.Send(clientId, StreamFrame.EncodeNoiseFigures(channel, retained.Seq, noise, held: false));
+                    Emit(StreamFrame.EncodeNoiseFigures(channel, retained.Seq, noise, held: false));
 
                 int overviewLoBin = Math.Clamp((int)Math.Round(displayLoFreqHz / retained.BinSizeHz), 1, specLen - 2);
 
@@ -670,7 +811,7 @@ public sealed class SpectrumPipeline(
                     hiBin = specLen - 1;
                 }
 
-                hub.Send(clientId, BuildSpectrumFrame(
+                Emit(BuildSpectrumFrame(
                     channel, retained.Seq, retained.AmpPower, retained.BinSizeHz, loBin, hiBin, maxColumns, zoomed));
 
                 if (!withFigures || retained.Meters is not { } meters)
@@ -679,16 +820,16 @@ public sealed class SpectrumPipeline(
                 // `held: false` throughout: the snapshot does not record whether the capture that
                 // produced it was a single shot, and that flag means "your SINGLE has completed" —
                 // a claim this is in no position to make to a client that was not there for it.
-                hub.Send(clientId, StreamFrame.EncodeMeters(
+                Emit(StreamFrame.EncodeMeters(
                     channel, retained.Seq, meters.FundamentalFreqHz, meters.BinSizeHz,
                     meters.ThdPercent, meters.ThdNPercent, meters.SnrDb, meters.FundamentalDbv,
                     meters.NoiseFloorDbv, meters.PeakDbv, meters.TotalRmsDbv, meters.Harmonics,
                     meters.OtherPeaks, (uint)meters.AveragesTaken, held: false));
 
                 if (meters.Intermodulation is { } intermodulation)
-                    hub.Send(clientId, StreamFrame.EncodeIntermodulation(channel, retained.Seq, intermodulation, held: false));
+                    Emit(StreamFrame.EncodeIntermodulation(channel, retained.Seq, intermodulation, held: false));
                 if (meters.Multitone is { } multitone)
-                    hub.Send(clientId, StreamFrame.EncodeMultitone(channel, retained.Seq, multitone, held: false));
+                    Emit(StreamFrame.EncodeMultitone(channel, retained.Seq, multitone, held: false));
             }
         }
     }
@@ -1325,7 +1466,8 @@ public sealed class SpectrumPipeline(
 
             UpdateRetainedSnapshot(
                 channelIndex, ampPower, binSizeHz, n, options.Window, window.Sums, meters, noise, options.Weighting,
-                seq, previewFft, previewScope, retainedComplex);
+                seq, previewFft, previewScope, retainedComplex,
+                peakDbv, totalRmsDbv, averagesTaken, (float)(externalGain?.GainDb(channelIndex) ?? 0.0));
 
             // Only now, once the trace this signal refers to is actually retained. `held` is the
             // "your capture is ready" flag SingleShotComplete exposes, and ThdSweepRunner reads
@@ -1759,7 +1901,8 @@ public sealed class SpectrumPipeline(
         int channelIndex, ReadOnlySpan<double> ampPower, double binSizeHz, int fftSize,
         WindowType windowType, WindowSums sums, SpectrumMeters? meters, NoiseFigures noise, WeightingSpec weighting, uint seq,
         SweepPreviewSeries? previewFft, SweepPreviewSeries? previewScope,
-        ReadOnlySpan<Complex> complexSpectrum)
+        ReadOnlySpan<Complex> complexSpectrum,
+        float peakDbv, float totalRmsDbv, int averagesTaken, float externalGainDb)
     {
         lock (_retainedLock)
         {
@@ -1777,6 +1920,10 @@ public sealed class SpectrumPipeline(
             retained.Meters = meters;
             retained.Noise = noise;
             retained.Weighting = weighting;
+            retained.PeakDbv = peakDbv;
+            retained.TotalRmsDbv = totalRmsDbv;
+            retained.AveragesTaken = averagesTaken;
+            retained.ExternalGainDb = externalGainDb;
             retained.Seq = seq;
             retained.PreviewFft = previewFft;
             retained.PreviewScope = previewScope;
@@ -1937,6 +2084,15 @@ public sealed class SpectrumPipeline(
         public SpectrumMeters? Meters;
         public NoiseFigures? Noise;
         public WeightingSpec Weighting = WeightingSpec.None;
+
+        // What ComputeMeters needs that the spectrum cannot give back, kept so the capture can be
+        // analysed again under different options -- see ReanalyseRetained. Held here rather than
+        // read off Meters because a re-analysis may legitimately produce no meters at all, and
+        // taking them from a record that can be null would lose them the first time it did.
+        public float PeakDbv;
+        public float TotalRmsDbv;
+        public int AveragesTaken;
+        public float ExternalGainDb;
         public uint Seq;
         public SweepPreviewSeries? PreviewFft;
         public SweepPreviewSeries? PreviewScope;

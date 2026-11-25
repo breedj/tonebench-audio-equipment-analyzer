@@ -64,6 +64,23 @@ const { chains, wires, bypassAll, selectedId, add, toggleAll, reset } = useFilte
 const position = ref<FilterPosition>('generatorLeft')
 const view = ref<'magnitude' | 'phase'>('magnitude')
 
+/**
+ * The canvas, for the one thing this dialog has to tell it: that the patch under it has just been
+ * emptied.
+ *
+ * <p>Everything else the canvas can see for itself — a position change is a prop, and the dialog
+ * opening is the pane gaining a size. A reset is neither: the nodes it leaves are the <i>same</i>
+ * two terminals the empty patch always has, so nothing the canvas watches changes shape, and the
+ * viewport is left framing wherever the blocks that were just thrown away used to be.</p>
+ */
+const canvas = ref<{ fit: () => Promise<void> } | null>(null)
+
+/** Empty this position's patch, and reframe the canvas on what is left of it. */
+function resetPatch(): void {
+  reset(position.value)
+  void canvas.value?.fit()
+}
+
 const blocks = computed(() => chains.value[position.value])
 const patchWires = computed(() => wires.value[position.value])
 const allOff = computed(() => bypassAll.value[position.value])
@@ -373,6 +390,7 @@ const ceilingNote = computed(
              canvas would change height the moment the first block landed. -->
         <div class="min-h-0 flex-1">
           <FilterPatchCanvas
+            ref="canvas"
             :position="position"
             :sample-rate-hz="props.sampleRateHz"
             :source-label="terminals.source"
@@ -402,7 +420,7 @@ const ceilingNote = computed(
             : 'Saved with this measurement. No measurement run is ever filtered.'
         }}</span
       >
-      <button type="button" class="btn-secondary" @click="reset(position)">Reset</button>
+      <button type="button" class="btn-secondary" @click="resetPatch">Reset</button>
       <button type="button" class="btn-primary" @click="emit('close')">Done</button>
     </template>
   </Modal>

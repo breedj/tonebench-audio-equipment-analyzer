@@ -95,3 +95,70 @@ describe('a stored kind this build does not know', () => {
     expect(line).toMatch(/[Ss]aving/)
   })
 })
+
+/**
+ * The canvas has to frame its own patch, and the three events that call for it are all invisible
+ * to anything a unit test can reach — so this reads the two components as text, which is the only
+ * thing that can.
+ *
+ * The fault it is written against: the canvas is always rendered inside a `<dialog>`, so while
+ * that dialog is closed its pane is `display: none` and measures 0 x 0. Vue Flow's
+ * `fit-view-on-init` therefore frames nothing, and what a reader meets on opening is the raw
+ * graph coordinates at the default zoom — the source terminal at a negative x, clipped off the
+ * left edge. Reported from a bench 2026-11-25.
+ */
+describe('the patch canvas frames itself', () => {
+  const CANVAS = readFileSync(new URL('../components/FilterPatchCanvas.vue', import.meta.url), 'utf8')
+  const DIALOG = readFileSync(new URL('../components/FilterChainDialog.vue', import.meta.url), 'utf8')
+
+  it('fits when the pane gains a size, which is the dialog opening', () => {
+    expect(CANVAS).toContain('new ResizeObserver')
+    expect(CANVAS).toContain('paneObserver.observe(root.value)')
+
+    // Only the transition, or a pan is thrown away on every window resize.
+    expect(CANVAS).toContain('if (visible === paneVisible) return')
+
+    // And it is disconnected, since this canvas outlives nothing but is mounted for a session.
+    expect(CANVAS).toContain('paneObserver?.disconnect()')
+  })
+
+  it('fits when the position changes, since that is a different patch entirely', () => {
+    expect(CANVAS).toMatch(/watch\(\(\) => props\.position, fit\)/)
+  })
+
+  it('fits when the patch is reset, which is the one case the canvas cannot see', () => {
+    // A reset leaves the SAME two terminals an empty patch always has, so nothing the canvas
+    // watches changes shape -- the dialog has to say so.
+    expect(CANVAS).toContain('defineExpose({ fit })')
+    expect(DIALOG).toContain('ref="canvas"')
+    expect(DIALOG).toMatch(/function resetPatch\(\)/)
+    expect(DIALOG).toContain('canvas.value?.fit()')
+    expect(DIALOG).toContain('@click="resetPatch"')
+
+    // And the old direct call is gone, or Reset empties the patch without reframing it.
+    expect(DIALOG).not.toContain('@click="reset(position)"')
+  })
+
+  it('waits for the nodes to be laid out before measuring them', () => {
+    // nextTick for the nodes to reach Vue Flow, a rendering frame for it to measure them. A fit
+    // taken before the measurement frames them at zero size, which is the same fault one step on.
+    const body = CANVAS.slice(CANVAS.indexOf('async function fit('))
+    expect(body.slice(0, 200)).toContain('await nextTick()')
+    expect(body.slice(0, 200)).toContain('requestAnimationFrame')
+  })
+
+  it('uses one fit everywhere, and never zooms in past the working zoom', () => {
+    // The Fit button and the automatic fits have to land in the same place, or pressing Fit after
+    // opening moves the view.
+    expect(CANVAS).toMatch(/const FIT = \{ padding: [\d.]+, maxZoom: ([\d.]+) \} as const/)
+    expect(CANVAS).toContain('fitView(FIT)')
+    expect(CANVAS).not.toMatch(/fitView\(\{/)
+
+    // maxZoom is the default viewport's own zoom: a fit zooms OUT for a large patch and never in
+    // past the working zoom for a small one -- an empty patch would otherwise hit the 1.4 cap.
+    const fitZoom = CANVAS.match(/maxZoom: ([\d.]+) \} as const/)?.[1]
+    const defaultZoom = CANVAS.match(/:default-viewport="\{ zoom: ([\d.]+) \}"/)?.[1]
+    expect(fitZoom).toBeDefined()
+    expect(fitZoom).toBe(defaultZoom)
+  })
+})

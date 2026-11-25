@@ -19,7 +19,7 @@
  * a library's default palette would be the one thing on screen that does not follow the page. The
  * handles, the wires and the pane are styled in `style.css` under `.filter-patch`.</p>
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ConnectionMode,
   Panel,
@@ -67,6 +67,79 @@ const { chains, wires, connect, disconnect, move, remove, terminals, placeTermin
   useFilterChains()
 const { isDark } = useAppTheme()
 const { zoomIn, zoomOut, fitView } = useVueFlow()
+
+/**
+ * How every fit frames the patch — the <b>Fit</b> button's and the automatic ones alike, so the
+ * two can never land in different places and pressing Fit after opening does nothing.
+ *
+ * <p><b>`maxZoom` is the default viewport's own zoom</b>, which is the rule rather than a number:
+ * a fit should zoom <i>out</i> to bring a large patch into view and never <i>in</i> past the
+ * working zoom just because the patch is small. Without it an empty patch — two terminals a few
+ * hundred pixels apart — is blown up to the 1.4 maximum.</p>
+ */
+const FIT = { padding: 0.15, maxZoom: 0.8 } as const
+
+/** The pane itself, watched for the moment it gains a size. See {@link fit}. */
+const root = ref<HTMLElement | null>(null)
+
+/**
+ * Frame the patch, once the nodes it is made of have actually been laid out.
+ *
+ * <p><b>`fit-view-on-init` cannot do this and the reason is the dialog.</b> This canvas is always
+ * rendered — see its mount site — and the dialog around it is a `&lt;dialog&gt;`, so while it is
+ * closed the pane is `display: none` and measures <b>0 × 0</b>. The one fit Vue Flow performs on
+ * init therefore frames nothing, and what a reader meets on opening is the raw graph coordinates
+ * at the default zoom: the source terminal sits at a negative x and is clipped off the left edge.
+ * Reported from a bench 2026-11-25 in exactly those words.</p>
+ *
+ * <p>Two frames of waiting, and both are needed: `nextTick` for the nodes a change has just
+ * produced to reach Vue Flow, and a rendering frame for it to measure them. A fit taken before the
+ * measurement frames the nodes at zero size, which is the same fault one step along.</p>
+ */
+async function fit(): Promise<void> {
+  await nextTick()
+  requestAnimationFrame(() => fitView(FIT))
+}
+
+defineExpose({ fit })
+
+/**
+ * A different position is a different patch, so the view that framed the last one says nothing
+ * about this one — an empty analysis patch viewed through a generator patch's panned viewport is
+ * off screen entirely.
+ */
+watch(() => props.position, fit)
+
+/**
+ * The pane going from no size to a size <i>is</i> the dialog opening, which is the one event this
+ * component can see and the parent cannot hand it cleanly: the dialog's `open` is several
+ * components above and the canvas is never remounted.
+ *
+ * <p>Only the transition, never every resize — refitting on each one would throw away a pan the
+ * reader had made every time the window moved. Going back to no size arms it again, so the next
+ * open fits too.</p>
+ */
+let paneObserver: ResizeObserver | null = null
+let paneVisible = false
+
+onMounted(() => {
+  if (!root.value || typeof ResizeObserver === 'undefined') return
+
+  paneObserver = new ResizeObserver((entries) => {
+    const box = entries[0]?.contentRect
+    const visible = !!box && box.width > 0 && box.height > 0
+    if (visible === paneVisible) return
+
+    paneVisible = visible
+    if (visible) void fit()
+  })
+  paneObserver.observe(root.value)
+})
+
+onBeforeUnmount(() => {
+  paneObserver?.disconnect()
+  paneObserver = null
+})
 
 /** Why the wire under the pointer cannot be made, while a connection is being dragged. */
 const refusal = ref<string | null>(null)
@@ -304,7 +377,11 @@ const dotColor = computed(() => (isDark.value ? '#3a4150' : '#d8d5d0'))
 </script>
 
 <template>
-  <div class="filter-patch h-full w-full overflow-hidden rounded-lg" :style="{ background: 'var(--surface-plot)' }">
+  <div
+    ref="root"
+    class="filter-patch h-full w-full overflow-hidden rounded-lg"
+    :style="{ background: 'var(--surface-plot)' }"
+  >
     <VueFlow
       :nodes="nodes"
       :edges="edges"
@@ -343,7 +420,7 @@ const dotColor = computed(() => (isDark.value ? '#3a4150' : '#d8d5d0'))
             type="button"
             class="tb-segment"
             title="Frame the whole patch"
-            @click="fitView({ padding: 0.15 })"
+            @click="fitView(FIT)"
           >
             Fit
           </button>

@@ -183,6 +183,11 @@ export type SimulatedDutModel =
   | 'ClassAbCrossover'
   | 'SolidStateClipping'
   | 'TransformerCoreSaturation'
+  // The two that depend on the signal's SLOPE and on its SIZE IN CODES rather than on its
+  // amplitude: a slew limiter, whose distortion rises with frequency, and an undithered converter,
+  // whose distortion is the only one here that gets better as the level rises.
+  | 'SlewRateLimited'
+  | 'QuantisedOutput'
   // Linear DUTs with a shape of their own: the RIAA curve (the one DUT that is not unity across the
   // band) and a processor with real latency.
   | 'PhonoRiaa'

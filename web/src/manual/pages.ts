@@ -585,6 +585,20 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/sim/OutputTransformerPage.vue')),
   },
   {
+    id: 'sim-slew-limited',
+    title: 'Slew limited (2 kHz at 1 V)',
+    summary: 'Distortion that depends on the slope: the power-bandwidth wall, and the only way this analyzer can measure a slew rate.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/SlewLimitedPage.vue')),
+  },
+  {
+    id: 'sim-quantised',
+    title: '12-bit (undithered)',
+    summary: 'The one model that gets better as the level rises: one dB of distortion down for every dB up.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/QuantisedPage.vue')),
+  },
+  {
     id: 'sim-fixture-8-ohm',
     title: 'Fixture: 8 Ω',
     summary: 'The impedance calibration target: 8.000 Ω at 0.00° from end to end, or something is wrong.',

@@ -337,6 +337,60 @@ public enum SimulatedDutModel
     /// contributing to it.</para>
     /// </summary>
     SecondOrderLowPass = 23,
+
+    /// <summary>
+    /// A stage that cannot follow a fast edge: its output moves at most
+    /// <see cref="SimulatedDut.SlewRateVoltsPerMicrosecond"/>, whatever its input does.
+    ///
+    /// <para><b>The mirror of <see cref="TransformerCoreSaturation"/>, and the second model for a
+    /// THD-vs-<i>frequency</i> sweep.</b> The core's distortion rises towards the bottom of the band
+    /// and is gone by a couple of hundred hertz; this one is nothing at the bottom and rises towards
+    /// the top, because what it limits is the <i>slope</i> — <c>2πfA</c> for a sine, so it depends on
+    /// the frequency and the amplitude together and on neither alone. At 1 V peak the onset is
+    /// <b>1.99 kHz</b>, which leaves a 20 Hz–20 kHz sweep 3.3 octaves of rise, the same span the
+    /// core model falls over from the other end.</para>
+    ///
+    /// <para><b>Exactly unity below the onset</b>, and not approximately: the limit is a clamp on
+    /// the step between samples, so while the signal's own slope stays under it the clamp never
+    /// binds and the output is the input sample for sample. Above it the sine's steep parts become
+    /// straight ramps — the triangle every slew-limited stage draws on a scope.</para>
+    ///
+    /// <para><b>What it is for is a procedure this analyzer documents and could not demonstrate.</b>
+    /// A square wave cannot measure slew rate here: the QA403's DAC rolls off near 86 kHz, so the
+    /// fastest edge it can produce rises in about 4 µs against a 5.2 µs sample interval, and a rate
+    /// read off one is the analyzer's rather than the DUT's. The honest measurement is the power
+    /// bandwidth — a THD-vs-frequency sweep at constant amplitude, where slew limiting reads as
+    /// distortion climbing steeply from the frequency it takes off at, which bounds the rate at
+    /// <c>2πfA</c>. This model is that curve with a known answer behind it.</para>
+    /// </summary>
+    SlewRateLimited = 24,
+
+    /// <summary>
+    /// A <see cref="SimulatedDut.QuantiserBits"/>-bit converter with no dither: the signal rounded
+    /// to the nearest step of <see cref="SimulatedDut.QuantiserStepVolts"/> and clipped at
+    /// <see cref="SimulatedDut.QuantiserFullScaleVolts"/>.
+    ///
+    /// <para><b>The one model whose distortion gets better as the level rises, and the only one
+    /// whose THD-vs-amplitude curve is a straight line falling 1 dB per dB.</b> Quantisation error
+    /// is bounded by half a step whatever the signal is doing, so it is a fixed quantity in volts —
+    /// and a fixed quantity under a rising signal is a ratio that falls exactly as fast as the
+    /// signal climbs. Every other nonlinear model here gets worse with level
+    /// (<see cref="TriodeSingleEnded"/>, <see cref="SolidStateClipping"/>) or has a hump
+    /// (<see cref="ClassAbCrossover"/>); this one is the straight line those are read against.</para>
+    ///
+    /// <para><b>Undithered, which is the whole of what makes it worth having.</b> With no dither the
+    /// error is not noise: it is a deterministic function of the signal, so on a coherent tone it
+    /// lands as <i>harmonics</i> rather than as a floor — and the lower the level, the fewer the
+    /// codes and the louder those harmonics. At the bottom of a 1 mV–1 V sweep the tone spans about
+    /// three steps and the spectrum is a comb; at the top it spans two thousand and the error is
+    /// close enough to white to read as a floor. The simulator's own noise is added <b>after</b> the
+    /// DUT, so it dithers nothing — which is why the harmonics survive to be seen.</para>
+    ///
+    /// <para>Full scale is the same ±1 V rail <see cref="SolidStateClipping"/> clips at, so the two
+    /// can be compared directly: the same drive, one running out of voltage and the other out of
+    /// resolution.</para>
+    /// </summary>
+    QuantisedOutput = 25,
 }
 
 public static class SimulatedDutModelExtensions

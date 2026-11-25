@@ -172,6 +172,20 @@ const DUT_MODELS: { value: SimulatedDutModel; label: string; title: string; grou
     group: 'Distorting — for THD and IMD',
   },
   {
+    value: 'SlewRateLimited',
+    label: 'Slew limited (2 kHz at 1 V)',
+    title:
+      'A stage that cannot follow a fast edge: its output moves at most 0.0125 V/µs, so distortion depends on the slope — 2πfA — and rises towards the top of the band rather than with level alone. The mirror of the saturating transformer, and the other model for a THD-vs-frequency sweep. At 1 V peak the onset is 1.99 kHz; at a quarter of the level it is four times higher. Exactly unity below it.',
+    group: 'Distorting — for THD and IMD',
+  },
+  {
+    value: 'QuantisedOutput',
+    label: '12-bit (undithered)',
+    title:
+      'A 12-bit converter with no dither, full scale at the same ±1 V rail the solid-state model clips at: the one model whose distortion gets BETTER as the level rises, because the error is half a step whatever the signal is doing. A THD-vs-amplitude sweep draws the straight line the others are read against, and at the bottom of it the error is a comb of harmonics rather than a floor — which is what dither exists to prevent.',
+    group: 'Distorting — for THD and IMD',
+  },
+  {
     value: 'ImpedanceResistive',
     label: 'Fixture: 8 Ω',
     title:

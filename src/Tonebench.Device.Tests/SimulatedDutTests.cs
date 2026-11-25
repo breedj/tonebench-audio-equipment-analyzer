@@ -80,6 +80,304 @@ public class SimulatedDutTests
         return Math.Sqrt(sum) / harmonics[0];
     }
 
+
+    // ------------------------------------------------------------------ the slew-rate limiter ----
+
+    /// <summary>
+    /// Below its onset the limiter is <b>exactly</b> unity, which is the property that makes the
+    /// model usable: every linear measurement run against it has to read the same as a straight
+    /// wire until the slope budget is actually reached.
+    ///
+    /// <para>Not approximately unity, as the crossover and the triode are at low level — while the
+    /// signal's own slope stays inside the budget the clamp never binds, so the output is the input
+    /// sample for sample to within a rounding of the addition.</para>
+    /// </summary>
+    [Fact]
+    public async Task SlewLimiter_BelowItsOnset_IsExactlyUnity()
+    {
+        const double PeakV = 1.0;
+        const double GentleHz = 500.0;
+
+        // A quarter of the way to the onset -- and a ROUND frequency, because the helper measures
+        // half a second and a tone that is not a whole number of periods in it leaks the
+        // fundamental into every harmonic bin. 1989.4 Hz / 4 reads 0.13 % THD that is not there.
+        Assert.True(SimulatedDut.SlewOnsetHz(PeakV) > 3.0 * GentleHz);
+
+        var gentle = await HarmonicsAsync(SimulatedDutModel.SlewRateLimited, GentleHz, PeakV, orders: 5);
+        // 1e-7 rather than zero: the clamp never binds, but `last + (x - last)` is not bitwise `x`
+        // for doubles, so what is left is the addition's own rounding -- measured at 6.6e-9, which
+        // is -164 dB and some 140 dB below anything this model is read for.
+        Assert.True(Thd(gentle) < 1e-7, $"THD a quarter of the way to the onset reads {Thd(gentle):E2}");
+
+        Assert.Equal(0.0, await GainDbAsync(SimulatedDutModel.SlewRateLimited, GentleHz, dbv: -3.0), 0.0005);
+    }
+
+    /// <summary>
+    /// <b>The onset follows the amplitude, which is the whole of what a slew limit is.</b> What it
+    /// bounds is the slope, <c>2πfA</c> for a sine — so the same frequency distorts at one level and
+    /// not at another, and the same level distorts at one frequency and not at another. Nothing else
+    /// in this simulator behaves that way: the triode and the clipper depend on the amplitude alone,
+    /// the core on the frequency alone.
+    ///
+    /// <para>Asserted as the <i>crossing</i> rather than as a curve: at four times the onset for
+    /// 1 V peak a quarter-volt tone is still perfectly clean, because its own onset is four times
+    /// higher. One comparison, and it fails for a model that read either axis on its own.</para>
+    /// </summary>
+    [Fact]
+    public async Task SlewLimiter_TheOnsetMovesWithTheAmplitude()
+    {
+        const double LoudV = 1.0;
+        const double QuietV = 0.25;
+        const double FreqHz = 4000.0;
+
+        // Twice the loud tone's own onset, and half the quiet one's.
+        Assert.True(SimulatedDut.SlewOnsetHz(LoudV) < FreqHz);
+
+        var loud = await HarmonicsAsync(SimulatedDutModel.SlewRateLimited, FreqHz, LoudV, orders: 5);
+
+        // The same frequency, a quarter of the amplitude: a quarter of the slope, half its own
+        // onset away, and nothing to measure.
+        var quiet = await HarmonicsAsync(SimulatedDutModel.SlewRateLimited, FreqHz, QuietV, orders: 5);
+
+        Assert.True(Thd(loud) > 0.05, $"THD at twice the onset reads only {Thd(loud):P3}");
+        Assert.True(Thd(quiet) < 1e-7, $"a quarter of the amplitude still reads {Thd(quiet):E2}");
+        Assert.True(
+            SimulatedDut.SlewOnsetHz(QuietV) > FreqHz,
+            "the quiet tone's own onset should be above the frequency being tested");
+    }
+
+    /// <summary>
+    /// And it is <b>odd-symmetric</b>: a symmetric clamp on a symmetric signal produces a symmetric
+    /// waveform, so what comes back is odd harmonics and nothing else. A second harmonic here would
+    /// mean the limiter had become asymmetric, which is a different fault in a different stage.
+    /// </summary>
+    [Fact]
+    public async Task SlewLimiter_ProducesOddHarmonicsOnly()
+    {
+        var limited = await HarmonicsAsync(SimulatedDutModel.SlewRateLimited, 4000.0, peakV: 1.0, orders: 5);
+
+        Assert.True(Dbc(limited, 3) > -40.0, $"H3 reads {Dbc(limited, 3):F1} dBc, which is nothing like a limited sine");
+        Assert.True(Dbc(limited, 2) < -100.0, $"H2 at {Dbc(limited, 2):F1} dBc from a symmetric clamp");
+    }
+
+    /// <summary>
+    /// It is the <b>mirror of the core-saturation model</b>, and the pair is why it was worth
+    /// adding: on one THD-vs-frequency sweep at one drive, one of them falls away towards the top
+    /// of the band and the other climbs, so a reader meets both shapes against the same axis.
+    /// </summary>
+    [Fact]
+    public async Task SlewLimiter_RisesWithFrequencyWhereTheCoreFalls()
+    {
+        const double PeakV = 1.0;
+
+        var slewLow = await HarmonicsAsync(SimulatedDutModel.SlewRateLimited, 50.0, PeakV, orders: 3);
+        var slewHigh = await HarmonicsAsync(SimulatedDutModel.SlewRateLimited, 4000.0, PeakV, orders: 3);
+        var coreLow = await HarmonicsAsync(SimulatedDutModel.TransformerCoreSaturation, 50.0, PeakV, orders: 3);
+        var coreHigh = await HarmonicsAsync(SimulatedDutModel.TransformerCoreSaturation, 4000.0, PeakV, orders: 3);
+
+        Assert.True(Thd(slewHigh) > 100.0 * Thd(slewLow), $"the limiter reads {Thd(slewHigh):P3} at 4 kHz against {Thd(slewLow):E2} at 50 Hz");
+        Assert.True(Thd(coreLow) > 100.0 * Thd(coreHigh), "the core should fall with frequency");
+    }
+
+    /// <summary>
+    /// Bounded by its own input, which every model in this family has to be: the output only ever
+    /// moves <i>towards</i> a value the input has already reached, so no drive the generator can
+    /// produce turns into something larger downstream.
+    /// </summary>
+    [Fact]
+    public void SlewLimiter_IsBoundedByWhateverItIsGiven()
+    {
+        var dut = SimulatedDut.For(SimulatedDutModel.SlewRateLimited, SampleRateHz)!;
+
+        // A square at the top of what the generator can do, which is the worst case there is: every
+        // edge asks for an infinite slope.
+        const double PeakV = 8.0;
+        double worst = 0.0;
+        for (int i = 0; i < 4096; i++)
+            worst = Math.Max(worst, Math.Abs(dut.Process(i % 48 < 24 ? PeakV : -PeakV)));
+
+        Assert.True(worst <= PeakV + 1e-12, $"the limiter reached {worst:F4} V from a {PeakV:F1} V input");
+
+        // And it really does limit: a step takes the budget's own number of samples to arrive.
+        var fresh = SimulatedDut.For(SimulatedDutModel.SlewRateLimited, SampleRateHz)!;
+        double perSample = SimulatedDut.SlewRateVoltsPerMicrosecond * 1.0e6 / SampleRateHz;
+        Assert.Equal(perSample, fresh.Process(PeakV), 9);
+        Assert.Equal(2.0 * perSample, fresh.Process(PeakV), 9);
+    }
+
+    // ------------------------------------------------------------------------- the quantiser ----
+
+    /// <summary>
+    /// Every sample it produces is a multiple of one step, which is the definition and the thing
+    /// every other claim here rests on.
+    /// </summary>
+    [Fact]
+    public async Task Quantiser_EmitsNothingBetweenItsCodes()
+    {
+        var samples = await ToneCaptureAsync(
+            SimulatedDutModel.QuantisedOutput, 1000.0, dbv: -10.0, seconds: 0.05, channel: 0);
+
+        double step = SimulatedDut.QuantiserStepVolts;
+        foreach (double v in samples)
+        {
+            double codes = v / step;
+            Assert.Equal(Math.Round(codes), codes, 6);
+        }
+    }
+
+    /// <summary>
+    /// <b>The one model whose distortion improves as the level rises.</b> Quantisation error is
+    /// bounded by half a step whatever the signal is doing, so it is a fixed quantity in volts —
+    /// and a fixed quantity under a rising signal is a ratio that falls exactly as fast as the
+    /// signal climbs. Measured as the error itself rather than as a harmonic sum, because that is
+    /// what the claim is about: the error's RMS holds at <c>Δ/√12</c> across 40 dB of drive while
+    /// the signal moves by 40.
+    /// </summary>
+    [Fact]
+    public async Task Quantiser_ErrorHoldsAtOneStepOverRootTwelveWhateverTheLevel()
+    {
+        double step = SimulatedDut.QuantiserStepVolts;
+        double expectedRms = step / Math.Sqrt(12.0);
+
+        foreach (double dbv in new[] { -60.0, -50.0, -40.0, -30.0, -20.0, -10.0, -4.0 })
+        {
+            var quantised = await ToneCaptureAsync(
+                SimulatedDutModel.QuantisedOutput, 1000.0, dbv, seconds: 0.2, channel: 0);
+            var straight = await ToneCaptureAsync(
+                SimulatedDutModel.StraightWire, 1000.0, dbv, seconds: 0.2, channel: 0);
+
+            double sum = 0.0;
+            int n = Math.Min(quantised.Length, straight.Length);
+            for (int i = 0; i < n; i++)
+            {
+                double error = quantised[i] - straight[i];
+                Assert.True(
+                    Math.Abs(error) <= (step / 2.0) + 1e-12,
+                    $"an error of {error:E3} V is more than half a step");
+                sum += error * error;
+            }
+
+            double rms = Math.Sqrt(sum / n);
+            // 2.5 dB rather than a tight bound, and the scatter is the point rather than slack:
+            // measured across these seven levels it reads -0.11, +1.26, +0.20, -0.21, -1.94, +0.40
+            // and +0.59 dB -- either way and not converging, because an UNDITHERED error is
+            // deterministic rather than random. The statistical figure is what a dithered converter
+            // would give; this one gives whatever that particular tone's samples happen to land on
+            // between the codes, which is the same fact as the harmonics below.
+            Assert.True(
+                Math.Abs(20.0 * Math.Log10(rms / expectedRms)) < 2.5,
+                $"at {dbv:F0} dBV the error RMS is {rms:E3} V against {expectedRms:E3} predicted");
+        }
+    }
+
+    /// <summary>
+    /// Undithered, which is what makes it worth having: the error is a deterministic function of
+    /// the signal rather than noise, so on a coherent tone it lands as <b>harmonics</b>. At the
+    /// bottom of the default amplitude sweep the tone spans a handful of codes and the comb is
+    /// enormous; at the top it spans two thousand and there is little left to see.
+    /// </summary>
+    [Fact]
+    public async Task Quantiser_DistortsFarMoreAtTheBottomOfASweepThanAtTheTop()
+    {
+        var quiet = await HarmonicsAsync(SimulatedDutModel.QuantisedOutput, 1000.0, peakV: 0.0014, orders: 9);
+        var loud = await HarmonicsAsync(SimulatedDutModel.QuantisedOutput, 1000.0, peakV: 1.0, orders: 9);
+
+        Assert.True(Thd(quiet) > 0.02, $"THD at the bottom of the sweep is only {Thd(quiet):P2}");
+        Assert.True(Thd(quiet) > 50.0 * Thd(loud), $"quiet {Thd(quiet):P2} against loud {Thd(loud):P4}");
+    }
+
+    /// <summary>
+    /// A tone smaller than half a step never reaches a code at all, so the output is <b>exactly
+    /// zero</b> — the idle-channel behaviour every undithered converter has, and the reason dither
+    /// exists. With the simulator's own noise off there is nothing to make it reappear.
+    /// </summary>
+    [Fact]
+    public async Task Quantiser_BelowHalfAStep_IsSilent()
+    {
+        // A quarter of a step, peak: nothing to round to.
+        double peakV = SimulatedDut.QuantiserStepVolts / 4.0;
+        double dbv = 20.0 * Math.Log10(peakV / Math.Sqrt(2.0));
+
+        var samples = await ToneCaptureAsync(
+            SimulatedDutModel.QuantisedOutput, 1000.0, dbv, seconds: 0.05, channel: 0);
+
+        foreach (double v in samples)
+            Assert.Equal(0.0, v, 12);
+    }
+
+    /// <summary>
+    /// It runs out of codes at the same ±1 V rail <see cref="SimulatedDutModel.SolidStateClipping"/>
+    /// runs out of voltage at, so the two can be driven identically and compared — and so the model
+    /// stays bounded like every other one here.
+    /// </summary>
+    [Fact]
+    public async Task Quantiser_ClipsAtTheSameRailTheSolidStateModelDoes()
+    {
+        var samples = await ToneCaptureAsync(
+            SimulatedDutModel.QuantisedOutput, 1000.0, dbv: 6.0, seconds: 0.05, channel: 0);
+
+        double peak = 0.0;
+        foreach (double v in samples)
+            peak = Math.Max(peak, Math.Abs(v));
+
+        Assert.Equal(SimulatedDut.QuantiserFullScaleVolts, peak, 6);
+        Assert.Equal(SimulatedDut.ClipRailVolts, SimulatedDut.QuantiserFullScaleVolts, 12);
+    }
+
+    /// <summary>
+    /// And at an ordinary measurement level it is unity gain, as every DUT model here has to be:
+    /// rounding is unity on average, so the fundamental comes back where it went in.
+    /// </summary>
+    [Fact]
+    public async Task Quantiser_IsUnityGainAtOrdinaryLevels()
+    {
+        Assert.Equal(0.0, await GainDbAsync(SimulatedDutModel.QuantisedOutput, 1000.0, dbv: -10.0), 0.02);
+    }
+
+    /// <summary>
+    /// Both of the new models distort on their own, so both switch the synthesizer's additive
+    /// harmonic stack off — the rule every nonlinear model follows, and the one a new one is most
+    /// likely to be added without.
+    /// </summary>
+    [Theory]
+    [InlineData(SimulatedDutModel.SlewRateLimited)]
+    [InlineData(SimulatedDutModel.QuantisedOutput)]
+    public void TheNewNonlinearModels_SupplyTheirOwnDistortion(SimulatedDutModel model)
+    {
+        Assert.True(SimulatedDut.For(model, SampleRateHz)!.SuppliesOwnDistortion);
+        Assert.Equal(0, model.MeasuredChannel());
+    }
+
+    /// <summary>
+    /// <b>An undithered quantiser's distortion depends on how the tone sits against the sample
+    /// rate, and 1 kHz at 48 kS/s is the worst case there is.</b> The error is a function of the
+    /// signal rather than noise, so where the signal's own period is a whole number of samples the
+    /// error repeats on that period too and every bit of it lands on the tone's own harmonics.
+    /// 1000 Hz at 48 kS/s is exactly 48 samples; move the tone two hertz and the error no longer
+    /// closes on itself, so it spreads and the harmonic reading falls.
+    ///
+    /// <para>Measured here: at 10 mV RMS, <b>0.717 % at 1000 Hz against 0.149 % at 1002</b>, and at
+    /// 100 mV 0.050 % against 0.005 % — a factor of ten from two hertz. Worth pinning because it
+    /// reads as a measurement fault and is not one, and because it is why the manual's own computed
+    /// curve (which analyses a tone snapped to its record, 996.09 Hz) and a 1 kHz sweep on the app
+    /// do not have to agree to the digit.</para>
+    /// </summary>
+    [Fact]
+    public async Task Quantiser_DistortsMostWhereTheToneClosesOnTheSampleRate()
+    {
+        var locked = await HarmonicsAsync(SimulatedDutModel.QuantisedOutput, 1000.0, peakV: 0.01 * Math.Sqrt(2.0), orders: 9);
+        var loose = await HarmonicsAsync(SimulatedDutModel.QuantisedOutput, 1002.0, peakV: 0.01 * Math.Sqrt(2.0), orders: 9);
+
+        // 1000 Hz at 48 kS/s is a period of exactly 48 samples; 1002 Hz is not.
+        Assert.Equal(48.0, SampleRateHz / 1000.0, 9);
+        Assert.True(
+            Thd(locked) > 3.0 * Thd(loose),
+            $"locked {Thd(locked):P3} against loose {Thd(loose):P3}: the lock should pile the error onto the harmonics");
+
+        // And it is the same error either way -- what moves is where it lands, not how big it is.
+        Assert.True(Thd(locked) < 0.02, $"even locked, 10 mV through 12 bits reads {Thd(locked):P3}");
+    }
+
     private static async Task<double[]> ToneCaptureAsync(
         SimulatedDutModel model, double freqHz, double dbv, double seconds, int channel, bool harmonics = false)
     {

@@ -31,6 +31,8 @@ export const DISTORTING_DUTS: readonly SimulatedDutModel[] = [
   'ClassAbCrossover',
   'SolidStateClipping',
   'TransformerCoreSaturation',
+  'SlewRateLimited',
+  'QuantisedOutput',
 ]
 
 /** The fixtures for the impedance screen: a reference resistor with a load, on the right input. */
@@ -43,7 +45,8 @@ export const IMPEDANCE_FIXTURES: readonly SimulatedDutModel[] = [
   'ImpedanceOpen',
 ]
 
-const DISTORTING_LIST = 'SE triode, Class AB (crossover), Solid state (clips at −3 dBV) or Output transformer (saturating)'
+const DISTORTING_LIST =
+  'SE triode, Class AB (crossover), Solid state (clips at −3 dBV), Output transformer (saturating), Slew limited (2 kHz at 1 V) or 12-bit (undithered)'
 
 const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
   StraightWire: 'Straight wire',
@@ -64,6 +67,8 @@ const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
   ClassAbCrossover: 'Class AB (crossover)',
   SolidStateClipping: 'Solid state (clips at −3 dBV)',
   TransformerCoreSaturation: 'Output transformer (saturating)',
+  SlewRateLimited: 'Slew limited (2 kHz at 1 V)',
+  QuantisedOutput: '12-bit (undithered)',
   ImpedanceResistive: 'Fixture: 8 Ω',
   ImpedanceReactive: 'Fixture: 6 Ω + 1 mH',
   ImpedanceCapacitive: 'Fixture: 47 µF',

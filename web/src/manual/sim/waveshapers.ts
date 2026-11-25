@@ -16,6 +16,17 @@ export const CLIP_K3 = 4e-5
 export const CORE_CORNER_HZ = 30
 export const CORE_FLUX_LIMIT_VOLTS = 1.26
 
+export const SLEW_RATE_VOLTS_PER_US = 0.0125
+
+export const QUANTISER_BITS = 12
+export const QUANTISER_FULL_SCALE_VOLTS = 1
+export const QUANTISER_STEP_VOLTS = (2 * QUANTISER_FULL_SCALE_VOLTS) / 2 ** QUANTISER_BITS
+
+/** The frequency the budget is reached at for a peak amplitude — `SimulatedDut.SlewOnsetHz`. */
+export function slewOnsetHz(peakV: number): number {
+  return peakV > 0 ? (SLEW_RATE_VOLTS_PER_US * 1e6) / (2 * Math.PI * peakV) : Infinity
+}
+
 /** SE triode: `y = v + k2 v² − k3 v³` on the input limited at the rail. `SimulatedDut.TriodeK2`. */
 export function triode(x: number): number {
   const v = Math.min(Math.max(x, -TRIODE_RAIL_VOLTS), TRIODE_RAIL_VOLTS)
@@ -57,6 +68,27 @@ export function coreSaturation(sampleRateHz: number): (x: number) => number {
     const lost = flux - phi * Math.tanh(flux / phi)
     return x - lost
   }
+}
+
+/**
+ * Slew limited: the output moves at most the budget per sample, whatever the input does. Stateful,
+ * so it is a factory like `coreSaturation` — one limiter per run, carrying its own last output.
+ *
+ * Exactly unity while the signal's own slope stays inside the budget: the clamp simply never binds.
+ */
+export function slewLimit(sampleRateHz: number): (x: number) => number {
+  const step = (SLEW_RATE_VOLTS_PER_US * 1e6) / sampleRateHz
+  let last = 0
+  return (x: number) => {
+    last += Math.min(Math.max(x - last, -step), step)
+    return last
+  }
+}
+
+/** Undithered quantiser: clipped at full scale, then rounded to the nearest step. Memoryless. */
+export function quantise(x: number): number {
+  const limited = Math.min(Math.max(x, -QUANTISER_FULL_SCALE_VOLTS), QUANTISER_FULL_SCALE_VOLTS)
+  return Math.round(limited / QUANTISER_STEP_VOLTS) * QUANTISER_STEP_VOLTS
 }
 
 export interface HarmonicReading {
@@ -159,6 +191,35 @@ export function thdVsAmplitude(
     gainDb.push([vrms, 20 * Math.log10(r.fundamentalPeakV / (vrms * Math.SQRT2))])
   }
   return { thd, d2, d3, d5, gainDb }
+}
+
+/**
+ * THD against frequency for the slew limiter at one drive — the other THD-vs-frequency curve, and
+ * the mirror of the core's. A fresh limiter per point; it needs no settling at all, its only state
+ * being one sample.
+ *
+ * `maxHarmonicHz` defaults to the rate's own Nyquist rather than to the screen's band, because a
+ * harmonic above it folds back and is measured as an alias — which at 4 kHz on 48 kS/s reads as
+ * distortion the model does not have.
+ */
+export function slewThdVsFrequency(
+  vrms: number,
+  fromHz: number,
+  toHz: number,
+  stepsPerOctave = 5,
+  sampleRateHz = 192_000,
+): { thd: Point[]; d3: Point[] } {
+  const count = Math.round(Math.log2(toHz / fromHz) * stepsPerOctave) + 1
+  const thd: Point[] = []
+  const d3: Point[] = []
+  for (let i = 0; i < count; i++) {
+    const f = fromHz * Math.pow(2, i / stepsPerOctave)
+    const r = harmonicsOfSine(
+      slewLimit(sampleRateHz), vrms * Math.SQRT2, f, sampleRateHz, 8, 0.5 * sampleRateHz)
+    thd.push([f, r.thdPercent])
+    d3.push([f, r.harmonicsPercent[1] ?? 0])
+  }
+  return { thd, d3 }
 }
 
 /**

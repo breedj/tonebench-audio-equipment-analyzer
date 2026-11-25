@@ -243,6 +243,19 @@ internal enum Waveshaper
 
     /// <summary>A flux limit behind a one-pole integrator — distortion that grows towards LF. See <see cref="SimulatedDutModel.TransformerCoreSaturation"/>.</summary>
     CoreSaturation,
+
+    /// <summary>
+    /// A limit on how far the output may move between samples — distortion that grows towards HF.
+    /// See <see cref="SimulatedDutModel.SlewRateLimited"/>.
+    ///
+    /// <para>Stateful, like <see cref="CoreSaturation"/> and unlike the three above it: what it
+    /// clamps is the step from the <i>previous output</i>, so it carries one sample of memory. That
+    /// is what the enum's "or nearly so" covers.</para>
+    /// </summary>
+    SlewLimit,
+
+    /// <summary>Rounded to a step and clipped at full scale — distortion that falls with level. See <see cref="SimulatedDutModel.QuantisedOutput"/>.</summary>
+    Quantiser,
 }
 
 /// <summary>
@@ -288,6 +301,18 @@ internal sealed class SimulatedDut
     private double _flux;
 
     /// <summary>
+    /// The slew limiter's budget, in volts per <i>sample</i>, and the output it is measured from.
+    ///
+    /// <para>Precomputed because it is the rate divided by the sample rate and nothing else, and a
+    /// division per sample on the simulator's synthesis path is the sort of thing the transfer-loop
+    /// rule exists about. It is a <b>per-sample</b> figure, so the same stage limits at the same
+    /// volts per microsecond at every rate — which is what makes the model's onset frequency a
+    /// property of the model rather than of the capture.</para>
+    /// </summary>
+    private readonly double _slewStepVolts;
+    private double _slewLast;
+
+    /// <summary>
     /// A self-oscillating pole pair added to the through path, or null for a DUT that does not sing.
     /// Only its denominator is used — see <see cref="NextOscillatorSample"/>.
     /// </summary>
@@ -322,6 +347,7 @@ internal sealed class SimulatedDut
         _railVolts = railVolts;
         _shaper = shaper;
         _fluxCoefficient = 1.0 - Math.Exp(-2.0 * Math.PI * CoreCornerHz / sampleRateHz);
+        _slewStepVolts = SlewRateVoltsPerMicrosecond * 1.0e6 / sampleRateHz;
 
         int delaySamples = (int)Math.Round(throughDelayMs * sampleRateHz / 1000.0);
         if (delaySamples > 0)
@@ -457,6 +483,14 @@ internal sealed class SimulatedDut
                 model, sampleRateHz, [], reflectionMs: 0.0, reflectionGain: 0.0,
                 shaper: Waveshaper.CoreSaturation),
 
+            SimulatedDutModel.SlewRateLimited => new SimulatedDut(
+                model, sampleRateHz, [], reflectionMs: 0.0, reflectionGain: 0.0,
+                shaper: Waveshaper.SlewLimit),
+
+            SimulatedDutModel.QuantisedOutput => new SimulatedDut(
+                model, sampleRateHz, [], reflectionMs: 0.0, reflectionGain: 0.0,
+                shaper: Waveshaper.Quantiser),
+
             SimulatedDutModel.PhonoRiaa => new SimulatedDut(
                 model, sampleRateHz,
                 [Biquad.RiaaPlayback(sampleRateHz)],
@@ -584,6 +618,61 @@ internal sealed class SimulatedDut
     /// <c>A</c>, with <c>A_f = A |LP(f)|</c> and |LP(20 Hz)| = 0.83.
     /// </summary>
     public const double CoreFluxLimitVolts = 1.26;
+
+    /// <summary>
+    /// How fast <see cref="SimulatedDutModel.SlewRateLimited"/> can move, in volts per microsecond.
+    ///
+    /// <para>A sine of peak <c>A</c> at <c>f</c> has a steepest slope of <c>2πfA</c>, so this rate
+    /// is reached at <b>1.99 kHz for a 1 V peak tone</b> — which is the figure the value is chosen
+    /// for rather than the other way round. It leaves a 20 Hz–20 kHz sweep 3.3 octaves of rising
+    /// distortion, the mirror of the 3.3 octaves <see cref="CoreCornerHz"/> leaves falling from the
+    /// other end, so the two models make a matched pair on one screen.</para>
+    ///
+    /// <para><b>It is slow for a real amplifier, and deliberately.</b> A power stage swinging 30 V
+    /// at 20 V/µs has its onset above 100 kHz; every DUT model here is unity gain, so the same
+    /// <i>relative</i> story at 1 V needs a rate about thirty times smaller, and a model whose
+    /// effect sat above the audio band would demonstrate nothing. The same trade
+    /// <see cref="ClipRailVolts"/> makes.</para>
+    /// </summary>
+    public const double SlewRateVoltsPerMicrosecond = 0.0125;
+
+    /// <summary>
+    /// The frequency <see cref="SlewRateVoltsPerMicrosecond"/> is reached at, for a peak amplitude
+    /// of <paramref name="peakVolts"/> — the onset the model is read against, and the figure a
+    /// power-bandwidth measurement recovers.
+    /// </summary>
+    public static double SlewOnsetHz(double peakVolts) =>
+        peakVolts > 0.0 ? SlewRateVoltsPerMicrosecond * 1.0e6 / (2.0 * Math.PI * peakVolts) : double.PositiveInfinity;
+
+    /// <summary>
+    /// How many bits <see cref="SimulatedDutModel.QuantisedOutput"/> keeps.
+    ///
+    /// <para>12, chosen so the default 1 mV–1 V amplitude sweep spans the whole of what a quantiser
+    /// does: at the bottom the tone is about three steps and the error is a comb of harmonics, at
+    /// the top two thousand and it is near enough a floor. A converter good enough to be realistic
+    /// would put its own noise under the simulator's and draw a flat line.</para>
+    /// </summary>
+    public const int QuantiserBits = 12;
+
+    /// <summary>
+    /// Where <see cref="SimulatedDutModel.QuantisedOutput"/> runs out of codes, in volts peak.
+    ///
+    /// <para>The same rail <see cref="ClipRailVolts"/> uses, so the two models can be driven
+    /// identically and compared: one runs out of voltage, the other out of resolution.</para>
+    /// </summary>
+    public const double QuantiserFullScaleVolts = ClipRailVolts;
+
+    /// <summary>
+    /// One least significant bit, in volts: 488.28 µV at 12 bits over ±1 V.
+    ///
+    /// <para><b>2^N steps spanning ±full scale, which is 2^N + 1 codes rather than a real
+    /// converter's 2^N.</b> One code in four thousand, and taken deliberately: it keeps the
+    /// transfer curve odd-symmetric, so the clipping at the rails adds no even harmonics of its
+    /// own and what the spectrum shows is the quantisation alone. A real converter's asymmetric top
+    /// code would put a half-LSB offset and a second-harmonic term on top of the thing being
+    /// demonstrated.</para>
+    /// </summary>
+    public const double QuantiserStepVolts = 2.0 * QuantiserFullScaleVolts / (1 << QuantiserBits);
 
     /// <summary>
     /// Where the four classic low-pass filters put their corner. 2 kHz on purpose: an octave above
@@ -762,6 +851,24 @@ internal sealed class SimulatedDut
 
             case Waveshaper.Clipper:
                 return SignalSynthesizer.SoftClip(x - (ClipK3 * x * x * x), ClipRailVolts, ClipKneeFraction);
+
+            case Waveshaper.SlewLimit:
+                // Exactly unity below the onset, and not approximately: while the signal's own
+                // slope stays inside the budget the clamp never binds and the output is the input
+                // sample for sample. Above it the steep parts become straight ramps -- which is
+                // also why this is bounded for free, the output only ever moving towards a value
+                // the input already reached.
+                _slewLast += Math.Clamp(x - _slewLast, -_slewStepVolts, _slewStepVolts);
+                return _slewLast;
+
+            case Waveshaper.Quantiser:
+            {
+                // Clipped first, then rounded: a converter runs out of codes before it runs out of
+                // resolution, and rounding an unclipped signal would leave the model unbounded in
+                // a family whose every other member is bounded by construction.
+                double limited = Math.Clamp(x, -QuantiserFullScaleVolts, QuantiserFullScaleVolts);
+                return Math.Round(limited / QuantiserStepVolts) * QuantiserStepVolts;
+            }
 
             case Waveshaper.CoreSaturation:
             {

@@ -14,11 +14,16 @@ function status(over: Partial<DeviceStatus> = {}): DeviceStatus {
   } as DeviceStatus
 }
 
+// Every model the union names. Hand-written, so it drifts: it was missing the first- and
+// second-order low-pass pair until the slew limiter and the quantiser were added beside them, and
+// a model it does not list is simply not covered by the sweep below rather than failing anything.
 const ALL_MODELS: SimulatedDutModel[] = [
   'StraightWire', 'TubeAmplifier', 'Loudspeaker', 'BandpassFilter', 'MarginallyStable', 'Oscillating',
   'PhonoRiaa', 'DigitalProcessor', 'TriodeSingleEnded', 'ClassAbCrossover', 'SolidStateClipping',
-  'TransformerCoreSaturation', 'ImpedanceResistive', 'ImpedanceReactive', 'ImpedanceLoudspeaker',
+  'TransformerCoreSaturation', 'SlewRateLimited', 'QuantisedOutput',
+  'ImpedanceResistive', 'ImpedanceReactive', 'ImpedanceLoudspeaker',
   'ImpedanceCapacitive', 'ImpedanceShort', 'ImpedanceOpen',
+  'FirstOrderLowPass', 'SecondOrderLowPass',
   'ButterworthLowPass', 'ChebyshevLowPass', 'BesselLowPass', 'EllipticLowPass',
 ]
 

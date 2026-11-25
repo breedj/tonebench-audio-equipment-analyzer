@@ -3,7 +3,20 @@ import { burstDecaySlice, impedanceCurves, smoothedMagnitude } from './curves'
 import * as m from './models'
 import type { Cascade } from './biquad'
 import { oscillatorSpectrum } from './oscillator'
-import { clipper, coreSaturation, crossover, harmonicsOfSine, thdVsAmplitude, triode } from './waveshapers'
+import {
+  CLIP_RAIL_VOLTS,
+  QUANTISER_FULL_SCALE_VOLTS,
+  QUANTISER_STEP_VOLTS,
+  clipper,
+  coreSaturation,
+  crossover,
+  harmonicsOfSine,
+  quantise,
+  slewLimit,
+  slewOnsetHz,
+  thdVsAmplitude,
+  triode,
+} from './waveshapers'
 
 // Every figure here was measured through the app against the simulator on 2026-09-11 (24 kHz
 // span, 1/24-octave smoothing on the response screens; the impedance screen's defaults; the THD
@@ -144,5 +157,87 @@ describe('nonlinear models against the app', () => {
     expect(s.lines[0]!.dbv).toBeCloseTo(-9.0, 1)
     expect(s.lines[1]!.dbv).toBeLessThan(-100)
     expect(s.lines[2]!.dbv - s.lines[0]!.dbv).toBeCloseTo(-52.7, 0)
+  })
+})
+
+describe('the slew limiter and the quantiser against the app', () => {
+  // Both figures measured through the real simulator on 2026-11-25, at 48 kS/s with the harmonic
+  // stack off, by `SimulatedDutTests.ProbeFigures`. These two shapers are a second implementation
+  // of `SimulatedDut.Shape`, so what this pins is that the manual's computed pictures are the
+  // filter the app applies.
+  const RATE = 48_000
+
+  it('slew limiter: exactly nothing below the onset', () => {
+    // 1 V RMS is 1.414 V peak, whose onset is 1407 Hz — so 1 kHz is below it and the clamp never
+    // binds. Exactly zero, not nearly: the app reads 0.0000 % there too.
+    expect(slewOnsetHz(Math.SQRT2)).toBeCloseTo(1407, -1)
+
+    const r = harmonicsOfSine(slewLimit(RATE), Math.SQRT2, 1000, RATE, 4, 24_000)
+    expect(r.thdPercent).toBeLessThan(1e-6)
+    expect(20 * Math.log10(r.fundamentalPeakV / Math.SQRT2)).toBeCloseTo(0, 5)
+  })
+
+  it('slew limiter: 9.4 % and −1.17 dB at 2 kHz, 1 V RMS', () => {
+    // The app reads THD 9.44 %, D3 9.15 %, gain −1.167 dB. A third of an octave above the onset and
+    // already most of the way to a triangle.
+    const r = harmonicsOfSine(slewLimit(RATE), Math.SQRT2, 2000, RATE, 4, 24_000)
+    expect(r.thdPercent).toBeCloseTo(9.4, 0)
+    expect(r.harmonicsPercent[1]!).toBeCloseTo(9.2, 0)
+    expect(20 * Math.log10(r.fundamentalPeakV / Math.SQRT2)).toBeCloseTo(-1.17, 1)
+  })
+
+  it('slew limiter: the level falls 6 dB an octave once it is fully limited', () => {
+    // What climbs past the onset is the gain loss rather than the distortion: the output is a
+    // triangle of amplitude SR/4f. The app reads −7.02 dB at 4 kHz and this reads −6.88; the THD
+    // there is NOT pinned, because at 48 kS/s a 4 kHz triangle is twelve samples a cycle and its
+    // exact harmonic content depends on where those samples land — 11.2 % against 13.1 %, the same
+    // waveform read two ways. The level does not care, which is why this is the figure to check.
+    const gainAt = (f: number) =>
+      20 * Math.log10(harmonicsOfSine(slewLimit(RATE), Math.SQRT2, f, RATE, 4, 24_000).fundamentalPeakV / Math.SQRT2)
+
+    expect(gainAt(4000)).toBeCloseTo(-6.9, 0)
+    // Doubling the frequency costs about another 6 dB: 1/f, which is the power bandwidth.
+    expect(gainAt(8000) - gainAt(4000)).toBeCloseTo(-6, 0)
+  })
+
+  it('quantiser: 5.1 %, 0.148 % and 0.0048 % at 1, 10 and 100 mV RMS', () => {
+    // The app reads 5.06 / 0.149 / 0.0051 % for the same tone at 1002 Hz. Not at 1000 Hz, where it
+    // reads 6.47 / 0.717 / 0.050: at 48 kS/s a 1 kHz tone is exactly 48 samples a period, so an
+    // undithered error repeats on the tone's own period and every bit of it lands on its harmonics.
+    // This analyses 996.09 Hz — the tone snapped to its own record — which is not locked, and
+    // agrees with the app's unlocked figures to about a percent.
+    for (const [vrms, expected] of [[0.001, 5.08], [0.01, 0.148], [0.1, 0.0048]] as const) {
+      const r = harmonicsOfSine(quantise, vrms * Math.SQRT2, 1000, RATE, 8)
+      expect(r.thdPercent / expected).toBeCloseTo(1, 1)
+      // Odd only: rounding is symmetric about zero.
+      expect(r.harmonicsPercent[0]!).toBeLessThan(1e-9)
+    }
+  })
+
+  it('quantiser: one step, and silence below half of one', () => {
+    expect(QUANTISER_STEP_VOLTS * 1e6).toBeCloseTo(488.28, 1)
+
+    // A quarter of a step never reaches a code.
+    for (let i = 0; i < 64; i++) {
+      expect(Math.abs(quantise((QUANTISER_STEP_VOLTS / 4) * Math.sin(i)))).toBe(0)
+    }
+
+    // And it runs out of codes at the same rail the solid-state model clips at.
+    expect(quantise(5)).toBeCloseTo(QUANTISER_FULL_SCALE_VOLTS, 9)
+    expect(QUANTISER_FULL_SCALE_VOLTS).toBe(CLIP_RAIL_VOLTS)
+  })
+
+  it('quantiser: the error is half a step whatever the level, which is the whole curve', () => {
+    // The claim behind the one-dB-per-dB fall: a fixed quantity in volts under a rising signal is a
+    // ratio that falls as fast as the signal climbs.
+    for (const peak of [0.002, 0.02, 0.2, 0.9]) {
+      let worst = 0
+      for (let i = 0; i < 4096; i++) {
+        const x = peak * Math.sin((2 * Math.PI * 997 * i) / RATE)
+        worst = Math.max(worst, Math.abs(quantise(x) - x))
+      }
+      expect(worst).toBeLessThanOrEqual(QUANTISER_STEP_VOLTS / 2 + 1e-12)
+      expect(worst).toBeGreaterThan(QUANTISER_STEP_VOLTS / 4)
+    }
   })
 })

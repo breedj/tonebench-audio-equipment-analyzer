@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { FilterChainRequest, StoredFilterChain, StoredGeneratorFilter } from '../api/client'
 import { EQ_DEFAULT_START_HZ } from './biquad'
 import { defaultBlock, FILTER_POSITIONS, type FilterBlockState, type FilterKind, type FilterPosition } from './chain'
@@ -409,6 +409,54 @@ function noProvenance(): Record<FilterPosition, { name: string; signature: strin
 }
 
 /**
+ * Which library entry a position's patch came from, or null.
+ *
+ * <p>Null the moment the patch stops matching what was loaded, so the name cannot outlive being
+ * true — see `loadedFrom`, where that rule and why it is a comparison rather than a flag are
+ * written down. Moving a node does not count, which is `patchSignature`'s own exclusion.</p>
+ */
+function chainName(position: FilterPosition): string | null {
+  const from = loadedFrom.value[position]
+  if (!from) return null
+
+  const now = patchSignature(chains.value[position], bypassAll.value[position], wires.value[position])
+  return now === from.signature ? from.name : null
+}
+
+/**
+ * Every position's name at once, for the two watchers that push a patch.
+ *
+ * <p><b>A computed rather than a function, because a name has to be watchable.</b> The save service
+ * reads the <i>session's</i> chain, not this store, so a name that never reached the analyzer never
+ * reaches `params_json` either — and naming a patch changes none of the three things those
+ * watchers already track. That is the fault their own comment warns about, met by the first field
+ * added after it was written.</p>
+ *
+ * <p><b>Module level, like every other ref here.</b> Declared inside `useFilterChains` it is a
+ * fresh computed per caller, which `the store is one store` catches by name — that audit reads
+ * the whole returned surface for exactly this, and this is the field it was right about.</p>
+ */
+const chainNames = computed(() => {
+  const names = {} as Record<FilterPosition, string | null>
+  for (const spec of FILTER_POSITIONS) names[spec.position] = chainName(spec.position)
+  return names
+})
+
+/** Records that a position now holds that entry, with the signature it has at this moment. */
+function noteLoadedFrom(position: FilterPosition, name: string | null) {
+  loadedFrom.value = {
+    ...loadedFrom.value,
+    [position]: name
+      ? {
+          name,
+          signature: patchSignature(
+            chains.value[position], bypassAll.value[position], wires.value[position]),
+        }
+      : null,
+  }
+}
+
+/**
  * True while a restore is writing, so it does not read as an edit.
  *
  * <p>In the store rather than at the caller, which is the `applyLoadedLive` lesson: a flag that
@@ -620,6 +668,43 @@ export function useFilterChains() {
     // Back to derived with the blocks they were placed around: a terminal left where it was would
     // sit a long way from an empty patch, with nothing on the canvas to say why.
     terminals.value = { ...terminals.value, [position]: noTerminals() }
+    // `chainName` would answer null anyway, the signature no longer matching, but a stale record
+    // of an entry nothing holds is worth not keeping.
+    noteLoadedFrom(position, null)
+  }
+
+  /**
+   * Puts a saved patch into one position, replacing whatever was there.
+   *
+   * <p>Answers the stored kind names this build does not know, so the caller can say what was left
+   * out. They are <em>not</em> written to `droppedKinds`, whose own message is about the
+   * measurement on screen having lost blocks — a library entry is a different source, and a
+   * warning that named the wrong one would be worse than none.</p>
+   *
+   * <p><b>The name is the caller's, not the chain's own.</b> The endpoint stamps an entry's name
+   * onto the chain it saves, so the two agree for anything this app wrote; taking it from the
+   * caller means a hand-edited document whose inner name disagrees with the entry it sits under
+   * cannot make the editor claim the wrong provenance.</p>
+   *
+   * <p><b>No `restoringGenerator` flag</b>, unlike `applyStored`: that one is suppressing a push of
+   * half a pair, where this is a deliberate change to a live position and has to reach the
+   * analyzer. The four writes are one synchronous block, so the watchers see them together.</p>
+   */
+  function loadInto(
+    position: FilterPosition,
+    chain: StoredFilterChain,
+    name: string | null,
+  ): string[] {
+    const loaded = fromStoredChain(chain, () => nextId++)
+
+    chains.value = { ...chains.value, [position]: loaded.blocks }
+    wires.value = { ...wires.value, [position]: loaded.wires }
+    bypassAll.value = { ...bypassAll.value, [position]: loaded.bypassed }
+    terminals.value = { ...terminals.value, [position]: loaded.terminals }
+
+    // After the four writes, so the signature is of the patch that is now there.
+    noteLoadedFrom(position, name)
+    return loaded.dropped
   }
 
   /**
@@ -634,35 +719,6 @@ export function useFilterChains() {
     terminals.value = {
       ...terminals.value,
       [position]: { ...terminals.value[position], [which]: at },
-    }
-  }
-
-  /**
-   * Which library entry this position's patch came from, or null.
-   *
-   * <p>Null the moment the patch stops matching what was loaded, so the name cannot outlive being
-   * true — see `loadedFrom`, where that rule and why it is a comparison rather than a flag are
-   * written down. Moving a node does not count, which is `patchSignature`'s own exclusion.</p>
-   */
-  function chainName(position: FilterPosition): string | null {
-    const from = loadedFrom.value[position]
-    if (!from) return null
-
-    const now = patchSignature(chains.value[position], bypassAll.value[position], wires.value[position])
-    return now === from.signature ? from.name : null
-  }
-
-  /** Records that this position now holds that entry, with the signature it has at this moment. */
-  function noteLoadedFrom(position: FilterPosition, name: string | null) {
-    loadedFrom.value = {
-      ...loadedFrom.value,
-      [position]: name
-        ? {
-            name,
-            signature: patchSignature(
-              chains.value[position], bypassAll.value[position], wires.value[position]),
-          }
-        : null,
     }
   }
 
@@ -746,7 +802,9 @@ export function useFilterChains() {
     bypassAll,
     droppedKinds,
     chainName,
+    chainNames,
     noteLoadedFrom,
+    loadInto,
     selectedId,
     insertAt,
     armInsert,

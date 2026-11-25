@@ -27,6 +27,7 @@ import FilterResponseChart, { type ResponseView } from './FilterResponseChart.vu
 import FilterPositionBar from './FilterPositionBar.vue'
 import Modal from './Modal.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
+import { useFilterLibrary } from '../filters/useFilterLibrary'
 import { useNumberDrafts } from '../composables/useNumberDrafts'
 import type { SegmentedOption } from '../panels/segmented'
 import {
@@ -46,7 +47,7 @@ import {
 } from '../filters/chain'
 import { kernelVersion } from '../filters/convolution'
 import { blockResponder, blockTransfer, patchResponder, validatePatch } from '../filters/graph'
-import { useFilterChains } from '../filters/useFilterChains'
+import { toChainRequest, useFilterChains } from '../filters/useFilterChains'
 
 /**
  * Vue Flow and its four d3 packages are some 130 kB that most sessions never open, so the canvas is
@@ -66,6 +67,10 @@ const {
   chains,
   wires,
   bypassAll,
+  terminals: allTerminals,
+  chainName,
+  noteLoadedFrom,
+  loadInto,
   selectedId,
   add,
   armInsert,
@@ -75,6 +80,22 @@ const {
   update,
   reset,
 } = useFilterChains()
+
+const {
+  entries: savedChains,
+  busy: libraryBusy,
+  error: libraryError,
+  load: readLibrary,
+  save: saveToLibrary,
+  remove: removeFromLibrary,
+  find: findSaved,
+} = useFilterLibrary()
+
+/** The server's own limit, so the box cannot be filled past what a save would refuse. */
+const MAX_CHAIN_NAME = 60
+
+/** For "Save as..." and "Load saved...", where a literal "..." would be three full stops. */
+const HELLIP = '\u2026'
 
 const position = ref<FilterPosition>('generatorLeft')
 const view = ref<ResponseView>('magnitude')
@@ -94,6 +115,101 @@ const canvas = ref<{ fit: () => Promise<void> } | null>(null)
 function resetPatch(): void {
   reset(position.value)
   void canvas.value?.fit()
+}
+
+/**
+ * The library: which saved patch this position holds, and the three things you can do about it.
+ *
+ * <p><b>It lives in this row and must not make it taller.</b> The body's height is
+ * `calc(100vh-220px)` against a measured 178 px of chrome, so a control that grew the header would
+ * push the canvas off the bottom — which is why this is a select and two buttons at the end of
+ * a row that already exists rather than a section of its own.</p>
+ */
+const naming = ref(false)
+const draftName = ref('')
+
+/**
+ * What loading an entry left out, if anything.
+ *
+ * <p>Its own line rather than `droppedKinds`, whose message is about the <i>measurement</i> having
+ * lost blocks. A library entry is a different source, and a warning naming the wrong one would be
+ * worse than none.</p>
+ */
+const libraryNote = ref<string | null>(null)
+
+/** The entry this position holds, or null once it has been edited into something else. */
+const loadedName = computed(() => chainName(position.value))
+
+/** Nothing composed is nothing to save, so the button says so rather than the endpoint. */
+const nothingToSave = computed(() => blocks.value.length === 0)
+
+/**
+ * Read on every open, because another window may have saved one — and the naming form is closed
+ * with it, so the dialog never opens half way through an interaction nobody started.
+ */
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) return
+    naming.value = false
+    libraryNote.value = null
+    void readLibrary()
+  },
+  { immediate: true },
+)
+
+/** A different position is a different patch, so whatever was being typed about the last one goes. */
+watch(position, () => {
+  naming.value = false
+  libraryNote.value = null
+})
+
+/**
+ * Loads the picked entry into this position.
+ *
+ * <p>The select is put back to its placeholder straight away: it is an action, not a value — it
+ * says "load this", and leaving a name selected would read as "this position is that entry", which
+ * is what the name beside the buttons says and may stop being true the moment a slider moves.</p>
+ */
+function pickSaved(event: Event): void {
+  const select = event.target as HTMLSelectElement
+  const found = findSaved(select.value)
+  select.value = ''
+  if (!found) return
+
+  const dropped = loadInto(position.value, found.chain, found.name)
+  libraryNote.value =
+    dropped.length > 0
+      ? `Loaded without ${dropped.length === 1 ? 'a block' : 'blocks'} this build does not know (${dropped.join(', ')}).`
+      : null
+  void canvas.value?.fit()
+}
+
+function beginNaming(): void {
+  draftName.value = loadedName.value ?? ''
+  naming.value = true
+}
+
+/** Saves this position's patch under the typed name, and records that it now holds that entry. */
+async function confirmName(): Promise<void> {
+  const name = draftName.value.trim()
+  if (name === '') return
+
+  const request = toChainRequest(
+    blocks.value, allOff.value, patchWires.value, allTerminals.value[position.value])
+  if (!request) return
+
+  if (await saveToLibrary(name, request)) {
+    noteLoadedFrom(position.value, name)
+    naming.value = false
+  }
+}
+
+/** Deletes the entry this position was loaded from. The patch itself is left exactly as it is. */
+async function deleteSaved(): Promise<void> {
+  const name = loadedName.value
+  if (!name) return
+  if (await removeFromLibrary(name)) noteLoadedFrom(position.value, null)
 }
 
 const blocks = computed(() => chains.value[position.value])
@@ -336,7 +452,113 @@ const ceilingNote = computed(
     <template #under-header>
       <div class="flex items-center gap-3 px-4 py-2">
         <FilterPositionBar v-model="position" :filled="filledPositions" />
-        <span class="truncate text-[12px] text-neutral-500">{{ positionSpec.note }}</span>
+
+        <!-- The position's note, or whatever the library has to say instead.
+             In its place rather than on a line of its own, because this row's height is
+             load-bearing: the body is sized against a measured 178 px of chrome. The note is
+             informational and an error is urgent, so the urgent one takes the space while it
+             lasts. -->
+        <span
+          v-if="libraryError || libraryNote"
+          class="truncate text-[12px]"
+          :class="libraryError ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'"
+          :title="libraryError ?? libraryNote ?? ''"
+          >{{ libraryError ?? libraryNote }}</span
+        >
+        <span v-else class="truncate text-[12px] text-neutral-500">{{ positionSpec.note }}</span>
+
+        <!-- Saved patches. A palette: picking one loads it here, and what a measurement stores is
+             still the patch itself with the name beside it as provenance. -->
+        <div class="ml-auto flex shrink-0 items-center gap-1.5">
+          <template v-if="naming">
+            <input
+              v-model="draftName"
+              type="text"
+              class="tb-input h-7 w-40 text-[12px]"
+              :maxlength="MAX_CHAIN_NAME"
+              placeholder="Name this patch"
+              aria-label="Name for the saved patch"
+              @keyup.enter="confirmName"
+              @keyup.esc="naming = false"
+            />
+            <button
+              type="button"
+              class="tb-segment h-7 shrink-0"
+              :disabled="libraryBusy || draftName.trim() === ''"
+              :title="
+                findSaved(draftName)
+                  ? 'Replace the saved patch of that name'
+                  : 'Save this patch under that name'
+              "
+              @click="confirmName"
+            >
+              {{ findSaved(draftName) ? 'Replace' : 'Save' }}
+            </button>
+            <button type="button" class="tb-segment h-7 shrink-0" @click="naming = false">
+              Cancel
+            </button>
+          </template>
+
+          <template v-else>
+            <!-- `:value="''"` rather than a v-model: this is an action, so it goes back to its
+                 placeholder the moment it is used. A name left selected would read as "this
+                 position is that entry", which is what the label beside it says and which stops
+                 being true as soon as a slider moves. -->
+            <select
+              :value="''"
+              class="tb-input h-7 w-40 text-[12px]"
+              :disabled="libraryBusy || savedChains.length === 0"
+              aria-label="Load a saved filter patch"
+              :title="
+                savedChains.length === 0
+                  ? 'Nothing has been saved to the library yet'
+                  : 'Load a saved patch into this position'
+              "
+              @change="pickSaved"
+            >
+              <option value="">
+                {{ savedChains.length === 0 ? 'No saved patches' : 'Load saved' + HELLIP }}
+              </option>
+              <option v-for="saved in savedChains" :key="saved.name" :value="saved.name">
+                {{ saved.name }}
+              </option>
+            </select>
+
+            <!-- Which entry this position holds, and nothing when it holds none. Truncated rather
+                 than wrapped, this row's height being what it is. -->
+            <span
+              v-if="loadedName"
+              class="max-w-[140px] truncate text-[12px] font-semibold"
+              :title="`This patch is the saved chain ${loadedName}. Editing it stops it being that one.`"
+              >{{ loadedName }}</span
+            >
+
+            <button
+              type="button"
+              class="tb-segment h-7 shrink-0"
+              :disabled="libraryBusy || nothingToSave"
+              :title="
+                nothingToSave
+                  ? 'There is nothing in this patch to save'
+                  : 'Save this patch to the library under a name'
+              "
+              @click="beginNaming"
+            >
+              Save as{{ HELLIP }}
+            </button>
+
+            <button
+              v-if="loadedName"
+              type="button"
+              class="tb-segment h-7 shrink-0"
+              :disabled="libraryBusy"
+              :title="`Delete the saved chain ${loadedName}. This patch is left exactly as it is.`"
+              @click="deleteSaved"
+            >
+              Delete
+            </button>
+          </template>
+        </div>
       </div>
     </template>
 

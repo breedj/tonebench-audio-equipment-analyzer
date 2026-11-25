@@ -47,12 +47,34 @@ describe('the filter watchers', () => {
     }
   })
 
+  /**
+   * <b>And which saved chain each patch came from</b>, which was the first field added after this
+   * suite was written and went straight into the hole it guards.
+   *
+   * <p>Saving a patch to the library under a name writes only the provenance: none of the three
+   * above changes, so neither watcher fired. And `MeasurementSaveService` reads the <i>session's</i>
+   * chain rather than this store, so a name that never reached the analyzer never reached
+   * `params_json` either — measured in the running app, where a patch saved as "Hum notch"
+   * stored `name: null`.</p>
+   */
+  it.each([
+    ['generatorLeft', 'generatorRight'],
+    ['analysisLeft', 'analysisRight'],
+  ])('watches which saved chain %s and %s came from', (left, right) => {
+    const body = watcherNaming(left)
+
+    for (const position of [left, right]) {
+      expect(body).toContain(`() => filterChainNames.value.${position},`)
+    }
+  })
+
   it('reads each source as its own getter rather than as one array', () => {
     // A fresh tuple compares unequal every time, so the watcher would fire on every re-run of the
     // effect whatever the values -- the mistake the s-plane chart's zoom watcher made once.
     const body = watcherNaming('generatorLeft')
     expect(body).not.toMatch(/\[\s*filterChains\.value/)
-    expect(body.match(/\(\) => filter/g)?.length).toBe(6)
+    // Four sources per position now: the blocks, the wires, the bypass and the saved name.
+    expect(body.match(/\(\) => filter/g)?.length).toBe(8)
   })
 
   it('gates both watchers on the measurement that is open', () => {

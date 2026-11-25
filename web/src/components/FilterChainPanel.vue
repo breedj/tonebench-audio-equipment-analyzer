@@ -27,7 +27,7 @@ import { useFilterChains } from '../filters/useFilterChains'
  * it — so this panel cannot be handed a figure that goes stale.
  */
 const { stagedSampleRateHz } = useStagedSampleRate()
-const { chains, wires, bypassAll, droppedKinds, setAllBypassed } = useFilterChains()
+const { chains, wires, bypassAll, droppedKinds, chainName, setAllBypassed } = useFilterChains()
 const dialogOpen = ref(false)
 
 const rows = computed(() =>
@@ -46,6 +46,12 @@ const rows = computed(() =>
       applied: spec.applied,
       live: inThePath ? blocks.filter((b) => !b.bypassed).length : 0,
       summary: chainSummary(blocks, off, patchWires),
+      // Which saved chain this position holds, and null the moment it has been edited into
+      // something else -- see `chainName`, where that rule lives. Worth a place on the rail
+      // because with several saved patches it is the one thing a reader cannot otherwise confirm
+      // without opening the dialog, and it is provenance rather than a figure, so it reads before
+      // the count rather than after it.
+      saved: chainName(spec.position),
     }
   }),
 )
@@ -107,13 +113,17 @@ const allBypassed = computed(() => rows.value.every((row) => bypassAll.value[row
         v-for="row in rows"
         :key="row.position"
         class="flex items-baseline justify-between gap-2 text-[12px]"
-        :title="row.note"
+        :title="
+          row.saved
+            ? `${row.note} This patch is the saved chain ${row.saved}; editing it stops it being that one.`
+            : row.note
+        "
       >
         <span class="shrink-0 text-neutral-500">{{ row.label }}</span>
         <span
           class="min-w-0 truncate text-right tabular-nums"
           :class="row.live > 0 ? 'font-medium' : 'text-neutral-400 dark:text-neutral-500'"
-          >{{ row.summary }}</span
+          >{{ row.saved ? `${row.saved} · ${row.summary}` : row.summary }}</span
         >
       </li>
     </ul>

@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { api, ApiError, type ResponsePhaseKindName, type SimulatedProfileRequest, type StagedMeasurementConfig, type ThdSweepPoint } from './api/client'
 import { imdSpecFromStimulus, type ImdPresetId } from './imd/presets'
@@ -305,6 +305,7 @@ const {
   chains: filterChains,
   wires: filterWires,
   bypassAll: filterBypassAll,
+  chainNames: filterChainNames,
   analysisRequest: analysisFilterRequest,
   applyStoredGenerator: applyStoredGeneratorFilter,
   applyStoredAnalysis: applyStoredAnalysisFilter,
@@ -3958,6 +3959,11 @@ watch(
     () => filterWires.value.generatorRight,
     () => filterBypassAll.value.generatorLeft,
     () => filterBypassAll.value.generatorRight,
+    // Which library entry each patch came from. It changes none of the three above -- saving one
+    // under a name writes only the provenance -- and the save service reads the SESSION's chain,
+    // so without this the name would never reach params_json at all.
+    () => filterChainNames.value.generatorLeft,
+    () => filterChainNames.value.generatorRight,
   ],
   () => {
     if (!filterChainsAreTheOpenMeasurements()) return
@@ -3987,6 +3993,10 @@ watch(
     () => filterWires.value.analysisRight,
     () => filterBypassAll.value.analysisLeft,
     () => filterBypassAll.value.analysisRight,
+    // The provenance, for the generator watcher's reason: it changes none of the three above, and
+    // the save reads the session's chain rather than this store.
+    () => filterChainNames.value.analysisLeft,
+    () => filterChainNames.value.analysisRight,
   ],
   () => {
     if (!filterChainsAreTheOpenMeasurements()) return

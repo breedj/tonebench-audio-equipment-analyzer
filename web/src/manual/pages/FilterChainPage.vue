@@ -166,6 +166,73 @@ const { showPage } = useManual()
       delay is the same at every frequency.
     </p>
 
+    <h2>Saving a patch and using it again</h2>
+
+    <p>
+      A patch you have composed can be saved by name and loaded into any position later, on any
+      measurement and in any project. The controls are at the right-hand end of the editor’s
+      header: a list to <strong>load</strong> from, <strong>Save as…</strong> to put the patch
+      you are editing into it, and <strong>Delete</strong> while the patch you are looking at came
+      from an entry. The name in force is shown beside them, and on the rail beside the position it
+      belongs to.
+    </p>
+
+    <SettingsTable
+      :rows="[
+        [
+          'Load saved…',
+          'Replaces the patch at the position you are editing with the saved one. The list goes back to its placeholder straight away, because it is an action rather than a setting — what says which entry a position holds is the name beside it.',
+        ],
+        [
+          'Save as…',
+          'Names the patch and stores it. Typing a name that already exists turns the button into Replace. Fifty entries is the limit, and reaching it refuses the save rather than quietly dropping somebody else’s chain to make room.',
+        ],
+        [
+          'Delete',
+          'Removes the entry from the library. The patch on screen is left exactly as it is, and so is every measurement that was ever saved with it.',
+        ],
+      ]"
+    />
+
+    <p>
+      <strong>The name is a record of where the patch came from, and nothing is ever looked up by
+      it.</strong> A measurement stores the whole patch — every block, every wire — and keeps
+      the name beside it. So deleting a saved chain, or renaming it, changes nothing about any
+      measurement that used it, and a project opened on another bench measures exactly what it
+      measured here even though that bench’s library is empty. The name tells you where the
+      patch came from; the patch itself is what is applied.
+    </p>
+
+    <p>
+      <strong>Editing a patch drops the name</strong>, because it has stopped being that entry.
+      Moving a block around the canvas does not count — where a block sits is not what the filter
+      does — but changing a corner, a Q, a wire or the bypass does. Save it again, under the same
+      name or a new one, to put it back.
+    </p>
+
+    <p>
+      The library belongs to the bench rather than to a project, like the loopback references and
+      the impedance fixture. One caveat: an <em>Impulse</em> block remembers its <code>.wav</code>
+      by a path relative to the project it was composed in, so loading that entry into a different
+      project may not find the file. It says so by name when that happens.
+    </p>
+
+    <h2>Composing without a measurement open</h2>
+
+    <p>
+      The pink <strong>Filter designer</strong> button in the title bar opens the same editor from
+      anywhere — with another measurement on screen, or with no project open at all. It is for
+      building a patch and saving it to the library.
+    </p>
+
+    <p>
+      <strong>It applies to nothing.</strong> It edits a workspace of its own rather than any of the
+      four positions, so nothing done there reaches a measurement, the analyzer or the stimulus, and
+      the measurement on screen is untouched. That is also why it shows no position strip: there is
+      one workspace, and the patch belongs to no position until you save it and load it into one
+      from a measurement’s own rail.
+    </p>
+
     <h2>Checking that the patch is the curve</h2>
 
     <p>

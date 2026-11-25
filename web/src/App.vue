@@ -42,6 +42,8 @@ import { type ProjectDialogMode, type ProjectForm } from './projects/projectDial
 import GeneratorPanel from './components/GeneratorPanel.vue'
 import SpectrumConfigPanel from './components/SpectrumConfigPanel.vue'
 import BandwidthWeightingPanel from './components/BandwidthWeightingPanel.vue'
+import { useStagedSampleRate } from './composables/useStagedSampleRate'
+import FilterChainDialog from './components/FilterChainDialog.vue'
 import FilterChainPanel from './components/FilterChainPanel.vue'
 import { useFilterChains } from './filters/useFilterChains'
 import SpectrumChart from './components/SpectrumChart.vue'
@@ -317,6 +319,20 @@ const {
 // would see nothing until it went looking for the switch again. The same module singleton the
 // dialog writes, so toggling it there reaches the badge with no second source of truth.
 const { captureRate: captureRateConfig, loadCaptureRate } = useDiagnostics()
+
+/**
+ * The global filter designer.
+ *
+ * <p>The same editor the FFT rail opens, pointed at the scratch workspace instead of one of the
+ * four positions — so it composes and saves to the library and applies to nothing. Its own
+ * instance rather than the rail's, because the rail's belongs to the open measurement and is only
+ * mounted on the FFT screen, where this has to work everywhere.</p>
+ *
+ * <p>The rate is the staged one, for `FilterChainPanel`'s reason: a filter is only a filter at a
+ * stated rate, and the curve has to move with it.</p>
+ */
+const filterDesignerOpen = ref(false)
+const { stagedSampleRateHz: designerSampleRateHz } = useStagedSampleRate()
 void loadCaptureRate()
 const captureRateShown = computed(() => captureRateConfig.value?.enabled === true)
 const { scopePeriods, applyLoaded: applyLoadedScopePeriods } = useScopeDisplay()
@@ -5773,6 +5789,20 @@ onBeforeUnmount(() => stopLoadPolling?.())
       >
         <HeaderIcon name="calculators" />
       </button>
+      <!-- The filter designer, open from anywhere.
+           Beside the calculators because it is the same kind of thing: a tool, where the three to
+           its right are help and the last is settings. It edits the scratch workspace, so it
+           applies to nothing and a measurement's own patches are untouched -- which is what makes
+           it safe to offer on every screen, with no project open and no measurement selected. -->
+      <button
+        type="button"
+        class="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800"
+        aria-label="Filter designer"
+        title="Compose filter patches and save them to the library"
+        @click="filterDesignerOpen = true"
+      >
+        <HeaderIcon name="filters" />
+      </button>
       <!-- The whole manual, from its index. Each measurement screen has its own "?" further down
            that jumps straight to that measurement's chapter. -->
       <button
@@ -8049,6 +8079,15 @@ onBeforeUnmount(() => stopLoadPolling?.())
     <!-- Nothing is passed in and nothing comes back: the calculators are standalone, so none
          of them can read the analyzer, write a setting or touch the open project. -->
     <CalculatorsDialog :open="calculatorsDialogOpen" @close="calculatorsDialogOpen = false" />
+
+    <!-- The global designer. Its own instance rather than the FFT rail’s, which belongs to the
+         measurement that is open and is only mounted on that screen. -->
+    <FilterChainDialog
+      :open="filterDesignerOpen"
+      :sample-rate-hz="designerSampleRateHz"
+      designer
+      @close="filterDesignerOpen = false"
+    />
     <!-- `screenshot` and `clientState` are callbacks rather than props: nothing is rendered or
          serialized until the dialog actually asks, so the button costs nothing until it is pressed.
          The PNG is the Screenshot button's own export at a fixed size -- a report wants a picture

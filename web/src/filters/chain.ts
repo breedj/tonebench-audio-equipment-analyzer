@@ -290,7 +290,28 @@ export function kindSpec(kind: FilterKind): FilterKindSpec {
 export const FILTER_ORDERS: readonly number[] = [1, 2, 3, 4, 6, 8] as const
 
 /** Where a chain can sit. Nothing is applied yet — these name the positions the design shows. */
-export type FilterPosition = 'generatorLeft' | 'generatorRight' | 'analysisLeft' | 'analysisRight'
+/**
+ * Where a patch sits, plus the one workspace that sits nowhere.
+ *
+ * <p><b>`scratch` is the designer's, and it is deliberately not a position.</b> It is left out of
+ * `FILTER_POSITIONS`, so the strip never offers it, the rail never lists it, `positionIsApplied`
+ * answers false for it, and — the half that matters — App.vue's two push watchers never read
+ * it. A patch composed there reaches no measurement and no analyzer <i>by construction</i> rather
+ * than by a flag somebody has to remember to check.</p>
+ *
+ * <p>Without it the global designer would be editing whichever FFT measurement is open, since this
+ * store's four positions belong to that measurement: "design anywhere" would mean "change the
+ * measurement on screen from anywhere", which is the opposite of what it is for.</p>
+ */
+export type FilterPosition =
+  | 'generatorLeft'
+  | 'generatorRight'
+  | 'analysisLeft'
+  | 'analysisRight'
+  | 'scratch'
+
+/** The designer's workspace. Composed and saved to the library; applied to nothing. */
+export const SCRATCH_POSITION: FilterPosition = 'scratch'
 
 export interface FilterPositionSpec {
   position: FilterPosition
@@ -405,6 +426,18 @@ export function channelLetter(channel: FilterChannel): string {
 export function positionIsApplied(position: FilterPosition): boolean {
   return FILTER_POSITIONS.find((p) => p.position === position)?.applied === true
 }
+
+/**
+ * Every workspace the editor can edit: the four positions and the designer's scratch.
+ *
+ * <p>Only for <i>seeding</i> this store's records, which must hold a slot for anything the editor
+ * can write to. Everything a reader sees — the strip, the rail's rows, the dots — iterates
+ * <see>FILTER_POSITIONS</see> instead, which is the four that are applied.</p>
+ */
+export const EDITABLE_POSITIONS: readonly FilterPosition[] = [
+  ...FILTER_POSITIONS.map((spec) => spec.position),
+  SCRATCH_POSITION,
+]
 
 /** The lowest corner the editor offers. Below this a filter is doing nothing an analyzer can see. */
 export const MIN_FREQUENCY_HZ = 10

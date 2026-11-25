@@ -14,7 +14,7 @@
  * In one component rather than four inline SVGs for the reason ToolbarIcon is: the geometry is data,
  * and the button around it is the caller's.
  */
-export type HeaderIconName = 'manual' | 'about' | 'bug' | 'config' | 'calculators'
+export type HeaderIconName = 'manual' | 'about' | 'bug' | 'config' | 'calculators' | 'filters'
 
 interface Drawing {
   /** The stroke colour; the filled shape repeats it at 18 %. */
@@ -53,6 +53,22 @@ const DRAWINGS: Record<HeaderIconName, Drawing> = {
     stroke: '#0d9488',
     filled: { kind: 'rect', x: 5, y: 3, width: 14, height: 18, rx: 2.5 },
     outline: 'M8.5 7.5h7M9 12.5h.01M12 12.5h.01M15 12.5h.01M9 16.5h.01M12 16.5h.01M15 16.5h.01',
+  },
+  // A response curve: the filled area under a low-pass, with the curve stroked over it. The shape
+  // is the one thing that says "filter" without a label, and it is unlike the other five at 20 px
+  // -- a book, a disc, a bug, a calculator body and a cog are all closed outlines, and this is the
+  // only open one.
+  //
+  // Pink, which is NOT this feature's own hue and is the one departure worth recording: filters are
+  // violet everywhere else in the app -- the chain curve, the dialog's own icon, the rail's accent
+  // -- but violet is the cog's in this row, and the row's rule is that a reader finds an icon by
+  // its colour. Two violet glyphs side by side would cost more than matching the feature does. Pink
+  // is a tone the app already names (`--kind-pink-*`) and the furthest free stretch of the wheel
+  // from amber, blue, red, teal and violet.
+  filters: {
+    stroke: '#db2777',
+    filled: { kind: 'path', d: 'M3 8h7c3 0 4 10 11 10v3H3z' },
+    outline: 'M3 8h7c3 0 4 10 11 10',
   },
   // The cog is the app's own, not the supplied drawing's: eight straight spokes around a circle
   // read as a sun at 20 px rather than as a gear (Joost, 2026-10-12). It keeps the new set's violet,

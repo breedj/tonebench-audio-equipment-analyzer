@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { isRef } from 'vue'
 import type { StoredFilterChain } from '../api/client'
-import { FILTER_POSITIONS, positionIsApplied, type FilterBlockState } from './chain'
+import {
+  EDITABLE_POSITIONS,
+  FILTER_POSITIONS,
+  positionIsApplied,
+  SCRATCH_POSITION,
+  type FilterBlockState,
+} from './chain'
 import { NODE_GAP_X, NODE_WIDTH, TERMINAL, wiresForCascade, type FilterWire } from './graph'
 import {
   fromStoredChain,
@@ -470,5 +476,61 @@ describe('a patch’ library provenance', () => {
 
     // And the request follows it, which is what reaches params_json.
     expect(store.generatorRequest()?.left).not.toHaveProperty('name')
+  })
+})
+
+/**
+ * The designer's workspace, and the one property that makes a global designer safe to offer.
+ *
+ * <p>`scratch` is not a position: it is left out of `FILTER_POSITIONS`, so the strip never offers
+ * it, the rail never lists it, and App.vue's two push watchers never read it. A patch composed
+ * there reaches no measurement and no analyzer <b>by construction</b> rather than by a check
+ * somebody has to remember """ + EM + """ which is what the alternative would have needed, the four
+ * positions in this store belonging to whichever FFT measurement is open.</p>
+ */
+describe('the designer’ scratch workspace', () => {
+  it('is not one of the four positions, and is not applied', () => {
+    expect(FILTER_POSITIONS.map((spec) => spec.position)).not.toContain(SCRATCH_POSITION)
+    expect(positionIsApplied(SCRATCH_POSITION)).toBe(false)
+
+    // And the four still are, which is the half this must not have cost.
+    for (const spec of FILTER_POSITIONS) expect(positionIsApplied(spec.position)).toBe(true)
+  })
+
+  it('is editable all the same, so the store holds a slot for it', () => {
+    expect(EDITABLE_POSITIONS).toEqual([...FILTER_POSITIONS.map((s) => s.position), SCRATCH_POSITION])
+
+    const store = useFilterChains()
+    expect(store.chains.value[SCRATCH_POSITION]).toEqual([])
+    expect(store.wires.value[SCRATCH_POSITION]).toEqual([])
+    expect(store.bypassAll.value[SCRATCH_POSITION]).toBe(false)
+  })
+
+  it('composes without touching what the four positions send', () => {
+    const store = useFilterChains()
+    for (const spec of FILTER_POSITIONS) store.reset(spec.position)
+    store.reset(SCRATCH_POSITION)
+
+    store.add(SCRATCH_POSITION, 'lowpass', 48000)
+
+    expect(store.chains.value[SCRATCH_POSITION]).toHaveLength(1)
+
+    // The requests are what reach the device and params_json. Nothing composed on scratch may
+    // appear in either: the generator's stays null, which is the shape that takes the server's own
+    // unfiltered path, and the analysis pair stays empty.
+    expect(store.generatorRequest()).toBeNull()
+    expect(store.analysisRequest()).toEqual({ left: undefined, right: undefined })
+
+    store.reset(SCRATCH_POSITION)
+  })
+
+  it('is not bypassed by the rail’s Bypass all, which is about the applied four', () => {
+    const store = useFilterChains()
+    store.setAllBypassed(true)
+
+    for (const spec of FILTER_POSITIONS) expect(store.bypassAll.value[spec.position]).toBe(true)
+    expect(store.bypassAll.value[SCRATCH_POSITION]).toBe(false)
+
+    store.setAllBypassed(false)
   })
 })

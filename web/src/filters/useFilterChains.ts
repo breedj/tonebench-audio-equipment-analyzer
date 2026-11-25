@@ -1,7 +1,14 @@
 import { computed, ref } from 'vue'
 import type { FilterChainRequest, StoredFilterChain, StoredGeneratorFilter } from '../api/client'
 import { EQ_DEFAULT_START_HZ } from './biquad'
-import { defaultBlock, FILTER_POSITIONS, type FilterBlockState, type FilterKind, type FilterPosition } from './chain'
+import {
+  defaultBlock,
+  EDITABLE_POSITIONS,
+  FILTER_POSITIONS,
+  type FilterBlockState,
+  type FilterKind,
+  type FilterPosition,
+} from './chain'
 import { DEFAULT_MAX_TAPS, resolveMaxTaps } from './convolution'
 import { DEFAULT_TAPS } from './fir'
 import {
@@ -326,25 +333,25 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
  */
 function emptyChains(): Record<FilterPosition, FilterBlockState[]> {
   const chains = {} as Record<FilterPosition, FilterBlockState[]>
-  for (const spec of FILTER_POSITIONS) chains[spec.position] = []
+  for (const position of EDITABLE_POSITIONS) chains[position] = []
   return chains
 }
 
 function emptyWires(): Record<FilterPosition, FilterWire[]> {
   const wires = {} as Record<FilterPosition, FilterWire[]>
-  for (const spec of FILTER_POSITIONS) wires[spec.position] = []
+  for (const position of EDITABLE_POSITIONS) wires[position] = []
   return wires
 }
 
 function noBypass(): Record<FilterPosition, boolean> {
   const flags = {} as Record<FilterPosition, boolean>
-  for (const spec of FILTER_POSITIONS) flags[spec.position] = false
+  for (const position of EDITABLE_POSITIONS) flags[position] = false
   return flags
 }
 
 function noTerminalsByPosition(): Record<FilterPosition, TerminalPlacement> {
   const out = {} as Record<FilterPosition, TerminalPlacement>
-  for (const spec of FILTER_POSITIONS) out[spec.position] = noTerminals()
+  for (const position of EDITABLE_POSITIONS) out[position] = noTerminals()
   return out
 }
 
@@ -404,7 +411,7 @@ const loadedFrom = ref<Record<FilterPosition, { name: string; signature: string 
 
 function noProvenance(): Record<FilterPosition, { name: string; signature: string } | null> {
   const from = {} as Record<FilterPosition, { name: string; signature: string } | null>
-  for (const spec of FILTER_POSITIONS) from[spec.position] = null
+  for (const position of EDITABLE_POSITIONS) from[position] = null
   return from
 }
 
@@ -438,7 +445,7 @@ function chainName(position: FilterPosition): string | null {
  */
 const chainNames = computed(() => {
   const names = {} as Record<FilterPosition, string | null>
-  for (const spec of FILTER_POSITIONS) names[spec.position] = chainName(spec.position)
+  for (const position of EDITABLE_POSITIONS) names[position] = chainName(position)
   return names
 })
 

@@ -36,6 +36,7 @@ import {
   clampDbWindow,
   FILTER_KIND_GROUPS,
   FILTER_POSITIONS,
+  SCRATCH_POSITION,
   kindFigurePath,
   kindSpec,
   kindToneStyle,
@@ -59,6 +60,18 @@ const props = defineProps<{
   open: boolean
   /** The rate the preview is computed at — a filter is only ever a filter at a stated rate. */
   sampleRateHz: number
+  /**
+   * Compose and save to the library, applying nothing.
+   *
+   * <p>The whole of what this changes is <b>which workspace is edited</b>: the scratch one, which
+   * is not a position, so it reaches no measurement and no analyzer by construction rather than by
+   * a check — see `SCRATCH_POSITION`. The strip goes with it, there being one workspace to
+   * show, and the footer says what is and is not happening.</p>
+   *
+   * <p>Everything else is the same editor: the same canvas, the same curve, the same palette and
+   * the same library control, because the thing being composed is the same thing.</p>
+   */
+  designer?: boolean
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -97,7 +110,7 @@ const MAX_CHAIN_NAME = 60
 /** For "Save as..." and "Load saved...", where a literal "..." would be three full stops. */
 const HELLIP = '\u2026'
 
-const position = ref<FilterPosition>('generatorLeft')
+const position = ref<FilterPosition>(props.designer ? SCRATCH_POSITION : 'generatorLeft')
 const view = ref<ResponseView>('magnitude')
 
 /**
@@ -215,7 +228,8 @@ async function deleteSaved(): Promise<void> {
 const blocks = computed(() => chains.value[position.value])
 const patchWires = computed(() => wires.value[position.value])
 const allOff = computed(() => bypassAll.value[position.value])
-const positionSpec = computed(() => FILTER_POSITIONS.find((p) => p.position === position.value)!)
+/** Undefined on the scratch workspace, which is not one of the four. Read behind the strip's own v-if. */
+const positionSpec = computed(() => FILTER_POSITIONS.find((p) => p.position === position.value))
 const isAnalysis = computed(() => position.value.startsWith('analysis'))
 
 /**
@@ -441,7 +455,7 @@ const ceilingNote = computed(
 <template>
   <Modal
     :open="props.open"
-    title="Filter patch"
+    :title="props.designer ? 'Filter designer' : 'Filter patch'"
     icon="sliders"
     tone="violet"
     size="full"
@@ -451,7 +465,10 @@ const ceilingNote = computed(
   >
     <template #under-header>
       <div class="flex items-center gap-3 px-4 py-2">
-        <FilterPositionBar v-model="position" :filled="filledPositions" />
+        <!-- One workspace in the designer, so there is nothing to choose between. Hidden rather
+             than disabled, unlike the controls a reader comes back from: a strip of four positions
+             none of which this patch is would be a question with no answer. -->
+        <FilterPositionBar v-if="!props.designer" v-model="position" :filled="filledPositions" />
 
         <!-- The position's note, or whatever the library has to say instead.
              In its place rather than on a line of its own, because this row's height is
@@ -465,7 +482,11 @@ const ceilingNote = computed(
           :title="libraryError ?? libraryNote ?? ''"
           >{{ libraryError ?? libraryNote }}</span
         >
-        <span v-else class="truncate text-[12px] text-neutral-500">{{ positionSpec.note }}</span>
+        <span v-else class="truncate text-[12px] text-neutral-500">{{
+          props.designer
+            ? 'Composing only. Save a patch to the library, then load it where you want it applied.'
+            : positionSpec?.note
+        }}</span>
 
         <!-- Saved patches. A palette: picking one loads it here, and what a measurement stores is
              still the patch itself with the name beside it as provenance. -->
@@ -795,11 +816,15 @@ const ceilingNote = computed(
            of one sentence. -->
       <span
         class="text-[11px]"
-        :class="isAnalysis ? 'text-amber-700 dark:text-amber-400' : 'text-neutral-500'"
+        :class="
+          isAnalysis && !props.designer ? 'text-amber-700 dark:text-amber-400' : 'text-neutral-500'
+        "
         >{{
-          isAnalysis
-            ? 'Changes what every reading is. Saved with this measurement; no measurement run is filtered.'
-            : 'Saved with this measurement. No measurement run is ever filtered.'
+          props.designer
+            ? 'Applied to nothing. This patch belongs to no measurement until you save it and load it into one.'
+            : isAnalysis
+              ? 'Changes what every reading is. Saved with this measurement; no measurement run is filtered.'
+              : 'Saved with this measurement. No measurement run is ever filtered.'
         }}</span
       >
       <button type="button" class="btn-secondary" @click="resetPatch">Reset</button>

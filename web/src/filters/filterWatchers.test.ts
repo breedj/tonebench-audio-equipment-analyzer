@@ -220,3 +220,30 @@ describe('the patch canvas frames itself', () => {
     expect(fitZoom).toBe(defaultZoom)
   })
 })
+
+/**
+ * And the global designer, which is safe for one reason: it edits a workspace neither watcher
+ * reads.
+ */
+describe('the global filter designer', () => {
+  it('is opened from the header and applies to nothing', () => {
+    expect(APP).toContain('aria-label="Filter designer"')
+    expect(APP).toContain('filterDesignerOpen')
+    // `designer` is what points the dialog at the scratch workspace.
+    expect(APP).toMatch(/<FilterChainDialog[\s\S]*?designer[\s\S]*?\/>/)
+  })
+
+  it('edits a workspace neither watcher names', () => {
+    // The whole of why a designer edit reaches no measurement. A flag the watchers checked instead
+    // would be a thing to forget; a position they never mention cannot be forgotten.
+    for (const field of ['generatorLeft', 'analysisLeft']) {
+      expect(watcherNaming(field)).not.toContain('scratch')
+    }
+  })
+
+  it('hides the position strip, there being one workspace to show', () => {
+    const DIALOG = readFileSync(new URL('../components/FilterChainDialog.vue', import.meta.url), 'utf8')
+    expect(DIALOG).toContain('<FilterPositionBar v-if="!props.designer"')
+    expect(DIALOG).toContain("props.designer ? SCRATCH_POSITION : 'generatorLeft'")
+  })
+})

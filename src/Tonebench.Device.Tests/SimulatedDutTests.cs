@@ -342,6 +342,8 @@ public class SimulatedDutTests
     [Theory]
     [InlineData(SimulatedDutModel.SlewRateLimited)]
     [InlineData(SimulatedDutModel.QuantisedOutput)]
+    [InlineData(SimulatedDutModel.Compressor)]
+    [InlineData(SimulatedDutModel.SampleAndHold)]
     public void TheNewNonlinearModels_SupplyTheirOwnDistortion(SimulatedDutModel model)
     {
         Assert.True(SimulatedDut.For(model, SampleRateHz)!.SuppliesOwnDistortion);
@@ -376,6 +378,579 @@ public class SimulatedDutTests
 
         // And it is the same error either way -- what moves is where it lands, not how big it is.
         Assert.True(Thd(locked) < 0.02, $"even locked, 10 mV through 12 bits reads {Thd(locked):P3}");
+    }
+
+
+    // ------------------------------------------------------------------------- the compressor ----
+
+    /// <summary>
+    /// Below its threshold the compressor is <b>exactly</b> unity, at every frequency — the
+    /// property every linear measurement run against this model depends on, and the one a
+    /// threshold stated in dBV has to earn. It is exact rather than near: the target gain is
+    /// literally 1, the gain is already 1, and nothing moves.
+    /// </summary>
+    [Theory]
+    [InlineData(50.0)]
+    [InlineData(1000.0)]
+    [InlineData(8000.0)]
+    public async Task Compressor_BelowItsThreshold_IsExactlyUnity(double freqHz)
+    {
+        // 6 dB under, which is 0.05 V RMS against a 0.1 V threshold.
+        double dbv = SimulatedDut.CompressorThresholdDbv - 6.0;
+
+        Assert.Equal(0.0, await GainDbAsync(SimulatedDutModel.Compressor, freqHz, dbv: dbv), 6);
+
+        // Only the orders that fit under Nyquist: this helper reads bins at k*f with no guard of
+        // its own, so an orders-5 reading of an 8 kHz tone at 48 kS/s measures H3 AT Nyquist and
+        // folds H5 straight back onto the fundamental -- 100 % THD out of a stage doing nothing.
+        int orders = (int)(SampleRateHz / 2.0 / freqHz);
+        var h = await HarmonicsAsync(
+            SimulatedDutModel.Compressor, freqHz, peakV: Math.Pow(10.0, dbv / 20.0) * Math.Sqrt(2.0), orders: orders);
+        Assert.True(Thd(h) < 1.0e-6, $"{freqHz:F0} Hz under the threshold reads {Thd(h):P6}");
+    }
+
+    /// <summary>
+    /// <b>The compression law, which is the whole reason this model is worth having: four decibels
+    /// in for one out, exactly.</b> In dB the output is the input below the threshold and
+    /// <c>T + (in − T)/ratio</c> above it, so a THD-vs-amplitude sweep's <i>gain</i> trace is flat
+    /// to a knee at −20 dBV and then climbs at a quarter of a dB per dB. Nothing else in this
+    /// simulator has a level-dependent gain to read at all.
+    ///
+    /// <para>The <b>slope</b> is exact for a reason worth knowing rather than measuring: the whole
+    /// stage is homogeneous of degree <c>1/ratio</c> in the signal, since the detector is linear in
+    /// it and the gain is a power of the detector. So the slope cannot drift with whatever the
+    /// detector settles to — only the knee's position could, and a symmetric RMS detector settles
+    /// at the true mean square, which is what puts the knee where the threshold says.</para>
+    ///
+    /// <para>Measured end to end, every level is within <b>0.02 dB</b> of the law, and the residual
+    /// is the same at every level — it is the asymmetric gain smoother being pulled very slightly
+    /// down by the ripple on its target, not an error in the law.</para>
+    /// </summary>
+    [Theory]
+    [InlineData(-40.0, -40.0)]
+    [InlineData(-26.0, -26.0)]
+    [InlineData(-20.0, -20.0)]
+    [InlineData(-14.0, -18.5)]
+    [InlineData(-8.0, -17.0)]
+    [InlineData(0.0, -15.0)]
+    [InlineData(4.0, -14.0)]
+    public async Task Compressor_FollowsItsOwnLaw_FourDecibelsInForOne(double inDbv, double expectedDbv)
+    {
+        // The law, written out rather than taken from the expectation: below the threshold the
+        // input, above it the threshold plus a quarter of the excess.
+        double law = inDbv <= SimulatedDut.CompressorThresholdDbv
+            ? inDbv
+            : SimulatedDut.CompressorThresholdDbv
+                + ((inDbv - SimulatedDut.CompressorThresholdDbv) / SimulatedDut.CompressorRatio);
+        Assert.Equal(expectedDbv, law, 6);
+
+        // A whole second, measured over the second half: the gain smoother's release is 100 ms, so
+        // a shorter capture reads the attack rather than the settled level.
+        double gain = await GainDbAsync(SimulatedDutModel.Compressor, 1000.0, seconds: 1.0, dbv: inDbv);
+        Assert.Equal(law - inDbv, gain, 1);
+        Assert.True(
+            Math.Abs((inDbv + gain) - law) < 0.05,
+            $"{inDbv:F0} dBV in came out {inDbv + gain:F3} dBV against the law's {law:F2}");
+    }
+
+    /// <summary>
+    /// <b>Its output depends on how long the signal has been there, and nothing else here does.</b>
+    /// A tone arriving at 0 dBV passes its first cycles at full gain and is pulled down to the
+    /// law's −15 dB over the attack time — which is why a compressor needs a time-domain
+    /// measurement and not just a level sweep, and what the oscilloscope and the tone-burst
+    /// stimulus are for.
+    ///
+    /// <para>Measured from the first sample of the stream, in 5 ms windows: about 0 dB at the
+    /// start, roughly −5 dB one attack time in, and settled by ten of them. The figures are loose
+    /// on purpose — what is being pinned is that the envelope falls monotonically on the attack's
+    /// own scale, not a transcription of a one-pole.</para>
+    /// </summary>
+    [Fact]
+    public async Task Compressor_TakesItsAttackTimeToPullTheGainDown()
+    {
+        var samples = await ToneCaptureAsync(
+            SimulatedDutModel.Compressor, 1000.0, dbv: 0.0, seconds: 0.4, channel: 0);
+
+        // 5 ms windows, which is half the attack time -- short enough to see it move, long enough
+        // to hold five whole periods of the tone.
+        int window = (int)(0.005 * SampleRateHz);
+        double WindowDb(int index)
+        {
+            double sum = 0.0;
+            for (int i = index * window; i < (index + 1) * window; i++)
+                sum += samples[i] * samples[i];
+
+            return 20.0 * Math.Log10(Math.Sqrt(sum / window));
+        }
+
+        double first = WindowDb(0);
+        double oneAttack = WindowDb((int)(SimulatedDut.CompressorAttackMs / 5.0));
+        double settled = WindowDb((samples.Length / window) - 1);
+
+        Assert.True(first > -2.0, $"the first 5 ms should pass nearly ungained; read {first:F2} dBV");
+        Assert.InRange(oneAttack, -8.0, -3.0);
+        Assert.Equal(-15.0, settled, 1);
+
+        // And monotonically, which is what makes it an envelope rather than a wobble.
+        for (int i = 1; i < SimulatedDut.CompressorAttackMs / 5.0 * 4; i++)
+            Assert.True(WindowDb(i) < WindowDb(i - 1) + 0.01, $"window {i} rose: {WindowDb(i):F3} after {WindowDb(i - 1):F3}");
+    }
+
+    /// <summary>
+    /// <b>The one model in this simulator that makes the two intermodulation standards disagree,
+    /// and the clearest demonstration of why there is more than one.</b> What the detector follows
+    /// is the envelope, so a test whose two tones beat <i>slowly</i> modulates the gain and one
+    /// whose tones beat quickly cannot: SMPTE's 60 Hz + 7 kHz has an envelope moving at 60 Hz,
+    /// inside the detector's range, and the 7 kHz tone comes back amplitude-modulated at 60 Hz —
+    /// which is precisely what SMPTE measures. CCIF's 19 + 20 kHz beat at 1 kHz, two decades above
+    /// the detector, and nothing happens at all.
+    ///
+    /// <para>Measured at 0 dBV sine-equivalent: <b>0.095 % against 0.000 %</b>. A real compressor's
+    /// own signature — they are notorious for exactly this — and it is also a reminder that an IMD
+    /// figure is a property of the test as much as of the DUT.</para>
+    /// </summary>
+    [Fact]
+    public async Task Compressor_ModulatesASlowBeatAndLeavesAFastOneAlone()
+    {
+        // The app's own sine-equivalent levels: a 4:1 SMPTE pair and an equal CCIF pair whose peak
+        // matches a 1 Vrms sine's.
+        var smpte = await ToneSetCaptureAsync(
+            SimulatedDutModel.Compressor, [(60.0, -1.94), (7000.0, -13.98)], seconds: 1.0);
+        var ccif = await ToneSetCaptureAsync(
+            SimulatedDutModel.Compressor, [(19_000.0, -6.02), (20_000.0, -6.02)], seconds: 1.0);
+
+        double Sidebands(double[] s, double carrierHz, double spacingHz)
+        {
+            double sum = 0.0;
+            for (int k = 1; k <= 3; k++)
+            {
+                sum += Math.Pow(AmplitudeAt(s, carrierHz + (k * spacingHz)), 2.0);
+                sum += Math.Pow(AmplitudeAt(s, carrierHz - (k * spacingHz)), 2.0);
+            }
+
+            return Math.Sqrt(sum);
+        }
+
+        double smpteImd = Sidebands(smpte, 7000.0, 60.0) / AmplitudeAt(smpte, 7000.0);
+        double ccifImd = AmplitudeAt(ccif, 1000.0)
+            / Math.Sqrt(Math.Pow(AmplitudeAt(ccif, 19_000.0), 2.0) + Math.Pow(AmplitudeAt(ccif, 20_000.0), 2.0));
+
+        Assert.InRange(smpteImd, 0.0005, 0.005);
+        Assert.True(
+            ccifImd < smpteImd / 100.0,
+            $"SMPTE read {smpteImd:P4} and CCIF {ccifImd:P4}: a 1 kHz beat is far above the detector and should do nothing");
+    }
+
+    /// <summary>
+    /// Its distortion is envelope ripple getting through to the gain, so it <b>rises towards the
+    /// bass at a flat 12 dB per octave</b> — two poles, the detector's and the gain smoother's,
+    /// both of them a long way above their own corners at every frequency this is measured at.
+    ///
+    /// <para><b>That it is flat is what tells it from
+    /// <see cref="SimulatedDutModel.TransformerCoreSaturation"/>, rather than the number.</b> The
+    /// core's cubic reaches 18 dB per octave only asymptotically, because the flux integrator's
+    /// corner is at 30 Hz and the bottom of the audio band is barely past it — measured, the core
+    /// reads 9.6 dB per octave from 25 to 50 Hz, 14.4 from 50 to 100 and 17.8 from 200 to 400,
+    /// where the compressor reads 12.2, 12.2 and 12.0. So <b>the two curves cross</b>: the
+    /// compressor is the steeper of the two at the bottom of the band and the shallower at the top,
+    /// which is a far better way to tell them apart on one screen than a slope figure quoted at one
+    /// frequency.</para>
+    ///
+    /// <para>Third harmonic only, since the gain is modulated at twice the tone and symmetrically:
+    /// 0.45 % at 25 Hz, 0.11 % at 50, 0.028 % at 100, essentially nothing by 1 kHz.</para>
+    /// </summary>
+    [Fact]
+    public async Task Compressor_DistortsTowardsTheBass_AtAFlatTwelveDecibelsAnOctave()
+    {
+        const double PeakV = 1.414; // 0 dBV, i.e. 20 dB over the threshold.
+
+        // Round frequencies an octave apart: the helper measures half the capture, and a tone that
+        // is not a whole number of periods in it leaks the fundamental into every harmonic bin.
+        double[] frequencies = [25.0, 50.0, 100.0, 200.0, 400.0];
+        var compressor = new double[frequencies.Length];
+        var core = new double[frequencies.Length];
+        for (int i = 0; i < frequencies.Length; i++)
+        {
+            compressor[i] = Thd(await HarmonicsAsync(
+                SimulatedDutModel.Compressor, frequencies[i], PeakV, orders: 5, seconds: 2.0));
+            core[i] = Thd(await HarmonicsAsync(
+                SimulatedDutModel.TransformerCoreSaturation, frequencies[i], PeakV, orders: 5, seconds: 2.0));
+        }
+
+        double SlopeDb(double[] thd, int i) => 20.0 * Math.Log10(thd[i] / thd[i + 1]);
+
+        // Flat, at every one of the four octaves -- which is the claim.
+        for (int i = 0; i < frequencies.Length - 1; i++)
+            Assert.InRange(SlopeDb(compressor, i), 11.0, 13.5);
+
+        // The core's steepens instead, from well under the compressor's to well over it.
+        Assert.True(
+            SlopeDb(core, 0) < SlopeDb(compressor, 0),
+            $"at the bottom the core should be the shallower: {SlopeDb(core, 0):F1} against {SlopeDb(compressor, 0):F1} dB/octave");
+        Assert.True(
+            SlopeDb(core, 3) > SlopeDb(compressor, 3) + 3.0,
+            $"by 200 Hz the core should be clearly steeper: {SlopeDb(core, 3):F1} against {SlopeDb(compressor, 3):F1} dB/octave");
+
+        // Third harmonic only: a symmetric gain modulation at 2f puts sidebands at f and 3f.
+        var low = await HarmonicsAsync(SimulatedDutModel.Compressor, 50.0, PeakV, orders: 5, seconds: 2.0);
+        Assert.True(Dbc(low, 2) < -80.0, $"H2 should be absent; read {Dbc(low, 2):F1} dBc");
+        Assert.True(Dbc(low, 3) > -65.0, $"H3 at 50 Hz read {Dbc(low, 3):F1} dBc");
+    }
+
+    /// <summary>
+    /// A gain that only ever reduces, which is what bounds the model with no rail to clip against:
+    /// the target is at or below unity by construction and the smoother starts at unity, so the
+    /// output can never exceed its own input.
+    /// </summary>
+    [Fact]
+    public async Task Compressor_IsBoundedByItsOwnInput()
+    {
+        // Twelve dB past the top of the generator's useful range.
+        var samples = await ToneCaptureAsync(
+            SimulatedDutModel.Compressor, 1000.0, dbv: 18.0, seconds: 0.5, channel: 0);
+
+        double peak = 0.0;
+        foreach (double s in samples)
+            peak = Math.Max(peak, Math.Abs(s));
+
+        Assert.True(peak <= Math.Pow(10.0, 18.0 / 20.0) * Math.Sqrt(2.0) * 1.0001, $"peaked at {peak:F4} V");
+    }
+
+    // ---------------------------------------------------------------------- the sample and hold ----
+
+    /// <summary>
+    /// <b>It is exactly linear, which is what separates it from every other stage here.</b> Double
+    /// the input and the output doubles to the last bit — there is no curve anywhere in it. What it
+    /// is not is time-<i>invariant</i>, and that alone is enough to give it no transfer function
+    /// and to make it produce frequencies the input did not contain.
+    ///
+    /// <para>Worth pinning because it is the one claim about this model somebody would reasonably
+    /// disbelieve, and because every other non-<c>None</c> shaper fails it.</para>
+    /// </summary>
+    [Fact]
+    public async Task SampleAndHold_IsExactlyLinear_UnlikeEveryOtherShaper()
+    {
+        // Twenty decibels apart, i.e. exactly ten times the drive -- so exactly ten times the
+        // output at every single sample, if the stage really is linear.
+        static async Task<double> WorstDepartureAsync(SimulatedDutModel model)
+        {
+            var quiet = await ToneCaptureAsync(model, 1000.0, dbv: -26.02, seconds: 0.2, channel: 0);
+            var loud = await ToneCaptureAsync(model, 1000.0, dbv: -6.02, seconds: 0.2, channel: 0);
+
+            double worst = 0.0;
+            for (int i = 0; i < Math.Min(quiet.Length, loud.Length); i++)
+                worst = Math.Max(worst, Math.Abs(loud[i] - (10.0 * quiet[i])));
+
+            return worst;
+        }
+
+        double held = await WorstDepartureAsync(SimulatedDutModel.SampleAndHold);
+        double triode = await WorstDepartureAsync(SimulatedDutModel.TriodeSingleEnded);
+
+        // The residue is the simulated converter's own float32 sample format -- 0.5 V at 2^-24 is
+        // about 3e-8 -- and nothing else. It is not a tolerance for a curve: a curve is what the
+        // second figure measures.
+        Assert.True(held < 1.0e-6, $"worst departure from exact scaling: {held:E2} V");
+        Assert.True(
+            triode > 100.0 * held,
+            $"the triode departed by {triode:E2} V against the hold's {held:E2}: without that contrast this bound proves nothing");
+    }
+
+    /// <summary>
+    /// <b>It moves energy about without adding or removing any</b>, so the level reads right while
+    /// the signal is wrecked. Holding a sample repeats values the signal really had: the held
+    /// sequence's mean square is the tone's own, so the total RMS is <i>exactly</i> unchanged —
+    /// while the fundamental is down by the hold's Dirichlet kernel and the difference has gone
+    /// somewhere else entirely.
+    ///
+    /// <para>Which is also why an RMS or peak reading cannot detect this fault at all, and the
+    /// spectrum is the only place it shows.</para>
+    /// </summary>
+    [Fact]
+    public async Task SampleAndHold_MovesEnergyWithoutAddingAny()
+    {
+        // TailRms over a whole second's capture reads its last 24000 samples -- 24 whole periods of
+        // the tone and exactly 4800 whole holds, so the window is aligned to both and the equality
+        // is the arithmetic rather than an average over a ragged edge.
+        double straight = TailRms(
+            await ToneSetCaptureAsync(SimulatedDutModel.StraightWire, [(1000.0, 0.0)], seconds: 1.0), 1.0);
+        double held = TailRms(
+            await ToneSetCaptureAsync(SimulatedDutModel.SampleAndHold, [(1000.0, 0.0)], seconds: 1.0), 1.0);
+
+        Assert.Equal(straight, held, 6);
+    }
+
+    /// <summary>
+    /// The fundamental is attenuated by the hold's own <b>Dirichlet kernel</b>, which is the exact
+    /// figure and not the familiar <c>sinc</c> approximation to it — −0.15 dB at 1 kHz for a
+    /// 9.6 kHz hold, and −3.78 dB at the hold's own Nyquist.
+    ///
+    /// <para>Exact because the stage is linear and periodic in N: the component that comes back at
+    /// the input's own frequency has as its coefficient the average of <c>e^(−jωr)</c> over the N
+    /// samples each value is held for, and that average <i>is</i> the kernel.</para>
+    /// </summary>
+    [Theory]
+    [InlineData(200.0)]
+    [InlineData(1000.0)]
+    [InlineData(2000.0)]
+    [InlineData(4000.0)]
+    public async Task SampleAndHold_AttenuatesTheToneByItsOwnDirichletKernel(double freqHz)
+    {
+        int factor = SimulatedDut.SampleHoldFactorAt(SampleRateHz);
+        double predicted = 20.0 * Math.Log10(
+            SimulatedDut.SampleHoldFundamentalGain(freqHz, SampleRateHz, factor));
+
+        var h = await HarmonicsAsync(SimulatedDutModel.SampleAndHold, freqHz, peakV: 1.0, orders: 1, seconds: 1.0);
+        var reference = await HarmonicsAsync(SimulatedDutModel.StraightWire, freqHz, peakV: 1.0, orders: 1, seconds: 1.0);
+        double measured = 20.0 * Math.Log10(h[0] / reference[0]);
+
+        Assert.Equal(predicted, measured, 2);
+    }
+
+    /// <summary>
+    /// <b>At the hold's own Nyquist the answer depends on the tone's PHASE, and nothing else in
+    /// this simulator behaves that way.</b> Which is the sharpest possible statement that a
+    /// sample-and-hold has no frequency response at all: a stage with one would answer a tone the
+    /// same way whenever it arrived.
+    ///
+    /// <para><b>And both ends of it are closed form, which is what makes this a measurement rather
+    /// than an anecdote.</b> The kernel above is the component the <i>input's</i> own frequency
+    /// comes back at, and it only tells the whole story <i>below</i> the hold's Nyquist. At exactly
+    /// half the hold rate the first image lands <i>on the tone itself</i>, and because a real tone
+    /// is two exponentials the two contributions are equal in size — so they either add or subtract
+    /// in full, and which it is depends on the phase. On the <b>peaks</b> the output is exactly
+    /// <c>2 × K</c>, i.e. <b>+2.24 dB — louder than it went in</b>; on the <b>zero crossings</b>
+    /// every latched value is zero and the output is <b>silence</b>. Same stage, same tone, same
+    /// rate; twice the signal or none of it.</para>
+    ///
+    /// <para>(On the peaks the output is a 50 %-duty square wave of the tone's own amplitude, and
+    /// <c>2K</c> is that square's own discrete fundamental, <c>2/(N sin(π/2N))</c> = 1.2944. The
+    /// continuous <c>4/π</c> = 1.2732 is the N → ∞ limit of it and reads 0.14 dB low at N = 5,
+    /// which is worth knowing before that figure is reached for.)</para>
+    ///
+    /// <para>This is also why the figure here and the one a bench reads do not have to agree: the
+    /// phase between the hold grid and the tone is whatever the run happens to arrange. Measured
+    /// through the running app at 4800 Hz, the same model read <b>−7.96 dB</b>; the kernel alone
+    /// predicts −3.92; this test arranges +2.24 and silence. All four are correct, which is the
+    /// point.</para>
+    /// </summary>
+    [Fact]
+    public async Task SampleAndHold_AtTheHoldsNyquist_DependsEntirelyOnThePhase()
+    {
+        double nyquistHz = SimulatedDut.SampleHoldRateHz / 2.0;
+        Assert.Equal(4800.0, nyquistHz, 9);
+
+        // The generator's tones are cosines, so phase 0 latches on alternate peaks and -pi/2
+        // latches on the zero crossings. Two holds span one period here, so it never moves off
+        // whichever pair of points it started on.
+        var onThePeaks = await TonePhaseCaptureAsync(nyquistHz, 0.0);
+        var onTheCrossings = await TonePhaseCaptureAsync(nyquistHz, -Math.PI / 2.0);
+
+        // Twice the kernel, exactly: the image lands on the tone and adds to it in full.
+        int factor = SimulatedDut.SampleHoldFactorAt(SampleRateHz);
+        double doubled = 2.0 * SimulatedDut.SampleHoldFundamentalGain(nyquistHz, SampleRateHz, factor);
+        double louderDb = 20.0 * Math.Log10(AmplitudeAt(onThePeaks, nyquistHz) / 1.0);
+        Assert.Equal(20.0 * Math.Log10(doubled), louderDb, 3);
+        Assert.InRange(louderDb, 2.0, 2.5);
+
+        // Which is the discrete square wave's own fundamental, and NOT the continuous 4/pi that
+        // somebody would reach for -- 1.2944 against 1.2732, i.e. 0.14 dB apart at N = 5.
+        Assert.Equal(2.0 / (factor * Math.Sin(Math.PI / (2.0 * factor))), doubled, 9);
+        Assert.True(
+            Math.Abs(louderDb - (20.0 * Math.Log10(4.0 / Math.PI))) > 0.1,
+            "the continuous 4/pi is the N -> infinity limit and is measurably not this");
+
+        // And on the crossings, nothing whatsoever -- not quiet, zero.
+        Assert.True(
+            TailRms(onTheCrossings, 1.0) < 1.0e-6,
+            $"latched on its zero crossings the output should be silence; read {TailRms(onTheCrossings, 1.0):E2} V rms");
+
+        // The kernel on its own, which describes the whole band below here, predicts neither.
+        double kernelDb = 20.0 * Math.Log10(
+            SimulatedDut.SampleHoldFundamentalGain(nyquistHz, SampleRateHz, factor));
+        Assert.InRange(kernelDb, -4.0, -3.5);
+    }
+
+    /// <summary>
+    /// A one-tone capture of unit peak amplitude at an explicit phase — which only the
+    /// sample-and-hold needs, and needs because it is the one model whose answer a phase can
+    /// change. <see cref="GeneratorTone.PhaseRad"/> reaches the simulator's synthesizer, so this
+    /// is the stimulus the device really plays rather than a signal built beside it.
+    /// </summary>
+    private static async Task<double[]> TonePhaseCaptureAsync(double freqHz, double phaseRad)
+    {
+        var device = new SimulatedDevice(randomSeed: 7);
+        await device.ConnectAsync(CancellationToken.None);
+
+        double dbv = 20.0 * Math.Log10(1.0 / Math.Sqrt(2.0));
+        var tone = new ChannelGeneratorConfig(
+            Enabled: true, Tones: [new GeneratorTone(freqHz, dbv) { PhaseRad = phaseRad }]);
+        await device.ConfigureGeneratorAsync(
+            new GeneratorConfig(tone, tone) { SnapToBin = false }, CancellationToken.None);
+
+        device.SignalProfile = device.SignalProfile with
+        {
+            Dut = SimulatedDutModel.SampleAndHold,
+            NoiseEnabled = false,
+            HumEnabled = false,
+            HarmonicsEnabled = false,
+        };
+
+        return await CaptureAsync(device, 1.0, 0);
+    }
+
+    /// <summary>
+    /// <b>Its energy lands off the harmonic grid, so THD and THD+N disagree completely — and that
+    /// disagreement is the measurement.</b> Measured at 1 kHz through a 9.6 kHz hold: the harmonic
+    /// bins hold <b>nothing</b> while <b>18.7 %</b> of the output is not the tone. No other model
+    /// in this simulator can separate those two readings, and nothing else explains as plainly
+    /// what the difference between them is.
+    ///
+    /// <para>The images are at <c>|k·9600 ± 1000|</c> — 8.6 and 10.6 kHz first — which are not
+    /// multiples of 1 kHz, so a distortion analyser looking at harmonics sees a clean tone.</para>
+    /// </summary>
+    [Fact]
+    public async Task SampleAndHold_PutsItsEnergyOffTheHarmonicGrid()
+    {
+        var samples = await ToneSetCaptureAsync(SimulatedDutModel.SampleAndHold, [(1000.0, 0.0)], seconds: 1.0);
+
+        double fundamental = AmplitudeAt(samples, 1000.0);
+        double harmonics = 0.0;
+        for (int k = 2; k * 1000.0 < SampleRateHz / 2.0; k++)
+            harmonics += Math.Pow(AmplitudeAt(samples, k * 1000.0), 2.0);
+
+        double thd = Math.Sqrt(harmonics) / fundamental;
+
+        // Everything that is not the tone, from the total power: total RMS is unchanged, so this
+        // is sqrt(1 - D^2)/D for the kernel's D.
+        double total = TailRms(samples, 1.0);
+        double nonTone = Math.Sqrt(Math.Max(0.0, (total * total) - (fundamental * fundamental / 2.0)))
+            / (fundamental / Math.Sqrt(2.0));
+
+        Assert.True(thd < 0.0005, $"the harmonic bins should be empty; THD read {thd:P4}");
+        Assert.InRange(nonTone, 0.17, 0.21);
+
+        // The two images a reader would look for first, each a long way clear of nothing.
+        foreach (double imageHz in new[] { 8600.0, 10_600.0 })
+        {
+            double dbc = 20.0 * Math.Log10(AmplitudeAt(samples, imageHz) / fundamental);
+            Assert.InRange(dbc, -30.0, -10.0);
+        }
+    }
+
+    /// <summary>
+    /// <b>Whether it reads as harmonics or as junk depends on the tone</b> — the same class of fact
+    /// as the quantiser's lock against the sample rate, one step along. Where the tone
+    /// <i>divides</i> the hold rate the images land on that tone's own harmonics after all, so the
+    /// identical error moves onto the bins a THD reading looks at: 1200 Hz is 9600/8, and reads
+    /// <b>22.6 % THD</b> where 1000 Hz reads nothing.
+    ///
+    /// <para>Which is why the hold rate is 9.6 kHz. It has to divide 48, 96 and 192 kHz exactly and
+    /// <i>not</i> divide the round frequencies anybody types, or the model's whole point —
+    /// inharmonic content, which nothing else here produces — is invisible at the default
+    /// tone.</para>
+    /// </summary>
+    [Fact]
+    public async Task SampleAndHold_WhereTheToneDividesTheHoldRate_ItIsAllHarmonicsAfterAll()
+    {
+        // 1200 Hz divides 9600 exactly; 1000 Hz does not, which is the whole choice of hold rate.
+        Assert.Equal(8.0, SimulatedDut.SampleHoldRateHz / 1200.0, 9);
+        Assert.NotEqual(9.6, Math.Round(SimulatedDut.SampleHoldRateHz / 1000.0));
+
+        var locked = await HarmonicsAsync(SimulatedDutModel.SampleAndHold, 1200.0, peakV: 1.0, orders: 18, seconds: 1.0);
+        var loose = await HarmonicsAsync(SimulatedDutModel.SampleAndHold, 1000.0, peakV: 1.0, orders: 18, seconds: 1.0);
+
+        Assert.InRange(Thd(locked), 0.20, 0.25);
+        Assert.True(
+            Thd(loose) < Thd(locked) / 100.0,
+            $"locked read {Thd(locked):P2} and unlocked {Thd(loose):P4}: the lock should pile every image onto the harmonics");
+    }
+
+    /// <summary>
+    /// It holds at the same <b>rate</b> on every bench, not for the same number of samples — the
+    /// rule <see cref="SimulatedDut.SlewRateVoltsPerMicrosecond"/> follows, and the one a hold
+    /// expressed as a count would break: six samples is an 8 kHz hold at 48 kS/s and a 32 kHz hold
+    /// at 192.
+    /// </summary>
+    [Theory]
+    [InlineData(48_000.0, 5)]
+    [InlineData(96_000.0, 10)]
+    [InlineData(192_000.0, 20)]
+    public void SampleAndHold_HoldsAtTheSameRateOnEveryBench(double sampleRateHz, int expectedFactor)
+    {
+        Assert.Equal(expectedFactor, SimulatedDut.SampleHoldFactorAt(sampleRateHz));
+        Assert.Equal(SimulatedDut.SampleHoldRateHz, SimulatedDut.RealisedSampleHoldRateHz(sampleRateHz), 9);
+    }
+
+    /// <summary>
+    /// A rate at or below the hold's own leaves it a no-op rather than something undefined, and a
+    /// rate the hold rate does not divide is rounded — a sound card at 44.1 kHz holds five samples,
+    /// i.e. 8.82 kHz, which the model says rather than pretending otherwise.
+    /// </summary>
+    [Fact]
+    public void SampleAndHold_AtAnAwkwardRate_RoundsAndSaysSo()
+    {
+        Assert.Equal(5, SimulatedDut.SampleHoldFactorAt(44_100.0));
+        Assert.Equal(8820.0, SimulatedDut.RealisedSampleHoldRateHz(44_100.0), 6);
+
+        Assert.Equal(1, SimulatedDut.SampleHoldFactorAt(8000.0));
+        Assert.Equal(1.0, SimulatedDut.SampleHoldFundamentalGain(1000.0, 8000.0, 1), 9);
+    }
+
+    /// <summary>Samples from a capture with several tones at once — what the two IMD standards need.</summary>
+    private static async Task<double[]> ToneSetCaptureAsync(
+        SimulatedDutModel model, (double Hz, double Dbv)[] tones, double seconds, int channel = 0)
+    {
+        var device = new SimulatedDevice(randomSeed: 7);
+        await device.ConnectAsync(CancellationToken.None);
+
+        var config = new ChannelGeneratorConfig(
+            Enabled: true, Tones: [.. tones.Select(t => new GeneratorTone(t.Hz, t.Dbv))]);
+        await device.ConfigureGeneratorAsync(
+            new GeneratorConfig(config, config) { SnapToBin = false }, CancellationToken.None);
+
+        device.SignalProfile = device.SignalProfile with
+        {
+            Dut = model,
+            NoiseEnabled = false,
+            HumEnabled = false,
+            HarmonicsEnabled = false,
+        };
+
+        return await CaptureAsync(device, seconds, channel);
+    }
+
+    /// <summary>
+    /// One frequency's amplitude from the settled second half of a capture, by single-bin DFT —
+    /// the same reading <see cref="HarmonicsAsync"/> takes, for a frequency that is not a harmonic
+    /// of anything. Every frequency used here is a multiple of 2 Hz, so the half-second window
+    /// holds a whole number of periods of it and nothing leaks.
+    /// </summary>
+    private static double AmplitudeAt(double[] samples, double freqHz, double seconds = 1.0)
+    {
+        int count = (int)Math.Round(seconds * SampleRateHz / 2.0);
+        int from = samples.Length - count;
+        double w = 2.0 * Math.PI * freqHz / SampleRateHz;
+        double re = 0.0, im = 0.0;
+        for (int n = 0; n < count; n++)
+        {
+            re += samples[from + n] * Math.Cos(w * n);
+            im -= samples[from + n] * Math.Sin(w * n);
+        }
+
+        return 2.0 * Math.Sqrt((re * re) + (im * im)) / count;
+    }
+
+    /// <summary>The RMS of the same window <see cref="AmplitudeAt"/> reads, so the two are of one stretch of signal.</summary>
+    private static double TailRms(double[] samples, double seconds)
+    {
+        int count = (int)Math.Round(seconds * SampleRateHz / 2.0);
+        int from = samples.Length - count;
+        double sum = 0.0;
+        for (int n = 0; n < count; n++)
+            sum += samples[from + n] * samples[from + n];
+
+        return Math.Sqrt(sum / count);
     }
 
     private static async Task<double[]> ToneCaptureAsync(

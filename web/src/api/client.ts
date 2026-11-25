@@ -188,6 +188,8 @@ export type SimulatedDutModel =
   // whose distortion is the only one here that gets better as the level rises.
   | 'SlewRateLimited'
   | 'QuantisedOutput'
+  | 'Compressor'
+  | 'SampleAndHold'
   // Linear DUTs with a shape of their own: the RIAA curve (the one DUT that is not unity across the
   // band) and a processor with real latency.
   | 'PhonoRiaa'

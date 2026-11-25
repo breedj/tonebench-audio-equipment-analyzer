@@ -186,6 +186,20 @@ const DUT_MODELS: { value: SimulatedDutModel; label: string; title: string; grou
     group: 'Distorting — for THD and IMD',
   },
   {
+    value: 'Compressor',
+    label: 'Compressor (4:1 above −20 dBV)',
+    title:
+      'A 4:1 compressor above −20 dBV with an RMS detector, 10 ms attack and 100 ms release — the only model whose GAIN depends on the level, and the only one whose output depends on how long the signal has been there. A level sweep’s Gain trace is flat to a knee at −20 dBV and then climbs a quarter of a dB per dB (0 dBV in, −15 out); a tone burst passes its first cycles at full gain. Its own distortion is envelope ripple, 0.45 % at 25 Hz and gone by 1 kHz. And it makes the two IMD standards disagree: SMPTE 0.095 %, CCIF nothing.',
+    group: 'Distorting — for THD and IMD',
+  },
+  {
+    value: 'SampleAndHold',
+    label: 'Sample and hold (9.6 kHz)',
+    title:
+      'A sample-and-hold at 9.6 kHz with no anti-alias filter either side — exactly LINEAR, and the only model here that produces frequencies that are not harmonics. A 1 kHz tone comes back with company at 8.6 and 10.6 kHz, so THD reads 0.000 % while 18.7 % of the output is not the tone and the RMS is unchanged: the clearest demonstration of what separates THD from THD+N. Type 1200 Hz (9600/8) and the same error moves onto the harmonics.',
+    group: 'Distorting — for THD and IMD',
+  },
+  {
     value: 'ImpedanceResistive',
     label: 'Fixture: 8 Ω',
     title:

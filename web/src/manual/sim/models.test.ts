@@ -5,13 +5,20 @@ import type { Cascade } from './biquad'
 import { oscillatorSpectrum } from './oscillator'
 import {
   CLIP_RAIL_VOLTS,
+  COMPRESSOR_RATIO,
+  COMPRESSOR_THRESHOLD_DBV,
   QUANTISER_FULL_SCALE_VOLTS,
   QUANTISER_STEP_VOLTS,
+  SAMPLE_HOLD_RATE_HZ,
   clipper,
+  compressor,
   coreSaturation,
   crossover,
   harmonicsOfSine,
   quantise,
+  sampleHold,
+  sampleHoldFactorAt,
+  sampleHoldFundamentalGain,
   slewLimit,
   slewOnsetHz,
   thdVsAmplitude,
@@ -239,5 +246,184 @@ describe('the slew limiter and the quantiser against the app', () => {
       expect(worst).toBeLessThanOrEqual(QUANTISER_STEP_VOLTS / 2 + 1e-12)
       expect(worst).toBeGreaterThan(QUANTISER_STEP_VOLTS / 4)
     }
+  })
+})
+describe('the compressor and the sample-and-hold against the app', () => {
+  // Every figure here was measured through the running app against the simulator on 2026-11-25, at
+  // 48 kS/s with the harmonic stack off, by driving `/api/generator` and reading the stream
+  // recorder's own input WAVs back. These two shapers are a second implementation of
+  // `SimulatedDut.Shape`, so what this pins is that the manual's computed pictures are the stage
+  // the app applies.
+  const RATE = 48_000
+
+  /**
+   * The harmonics of a tone through a stage, WITHOUT snapping the tone to a bin.
+   *
+   * `harmonicsOfSine` snaps, as the screens do, and for the sample-and-hold that destroys the one
+   * thing being measured: whether the tone divides the hold rate. 1200 Hz snapped to a 4096-point
+   * record is 1195.3 Hz, and 9600/1195.3 is not an integer, so the locked case reads 1.3 % instead
+   * of 22.6. This takes a whole number of periods of the exact frequency instead, which is what
+   * the C# harness does and what keeps the lock intact.
+   *
+   * `alignTo` is the other half of it and is the sample-and-hold's: a window whole in the tone but
+   * not in the HOLD leaves the images off the bins, and they leak into the harmonic ones — 0.055 %
+   * of invented THD on a stage whose harmonic bins are empty. So the window is whole in both.
+   * `settleSeconds` is the compressor's: its gain is still releasing for several hundred ms, and a
+   * gain still drifting across the record puts energy at low frequencies that leaks into H2.
+   */
+  function exactHarmonics(
+    shape: (x: number) => number,
+    peakV: number,
+    freqHz: number,
+    orders: number,
+    alignTo = 1,
+    settleSeconds = 0,
+  ): { fundamental: number; thdPercent: number; rms: number } {
+    const period = RATE / freqHz
+    expect(Number.isInteger(period)).toBe(true)
+
+    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+    const unit = (period * alignTo) / gcd(period, alignTo)
+    const n = unit * Math.max(1, Math.floor(16_384 / unit))
+
+    const tone = (i: number) => peakV * Math.cos((2 * Math.PI * freqHz * i) / RATE)
+    const lead = Math.round(settleSeconds * RATE / unit) * unit
+    for (let i = 0; i < lead; i++) shape(tone(i))
+
+    const y = new Float64Array(n)
+    for (let i = 0; i < n; i++) y[i] = shape(tone(lead + i))
+
+    const amplitudeAt = (f: number): number => {
+      const w = (2 * Math.PI * f) / RATE
+      let re = 0
+      let im = 0
+      for (let i = 0; i < n; i++) {
+        re += y[i]! * Math.cos(w * i)
+        im -= y[i]! * Math.sin(w * i)
+      }
+      return (2 * Math.hypot(re, im)) / n
+    }
+
+    const fundamental = amplitudeAt(freqHz)
+    let power = 0
+    for (let k = 2; k <= orders && k * freqHz < RATE / 2; k++) {
+      power += (amplitudeAt(k * freqHz) / fundamental) ** 2
+    }
+    let sum = 0
+    for (let i = 0; i < n; i++) sum += y[i]! * y[i]!
+    return { fundamental, thdPercent: 100 * Math.sqrt(power), rms: Math.sqrt(sum / n) }
+  }
+
+  /** The settled output level in dBV for one drive level, as the app's Gain trace reads it. */
+  function settledDbv(dbv: number, freqHz = 1000): number {
+    const r = harmonicsOfSine(
+      compressor(RATE), 10 ** (dbv / 20) * Math.SQRT2, freqHz, RATE, 2, Infinity, 0.5)
+    return 20 * Math.log10(r.fundamentalPeakV / Math.SQRT2)
+  }
+
+  it('compressor: the law, to the 0.016 dB the app reads', () => {
+    // Measured: -26.0000, -20.0187, -18.5161, -17.0161, -15.0161 dBV out for -26, -20, -14, -8, 0
+    // in. The residual above the knee is a constant -0.016 dB -- the asymmetric gain smoother being
+    // pulled very slightly down by the ripple on its target, not an error in the law.
+    expect(settledDbv(-26)).toBeCloseTo(-26.0, 3)
+    for (const [inDbv, measured] of [
+      [-20, -20.0187],
+      [-14, -18.5161],
+      [-8, -17.0161],
+      [0, -15.0161],
+    ] as const) {
+      expect(settledDbv(inDbv)).toBeCloseTo(measured, 2)
+
+      // And the law it is read against, which the measurement is 0.02 dB from.
+      const law = COMPRESSOR_THRESHOLD_DBV + (inDbv - COMPRESSOR_THRESHOLD_DBV) / COMPRESSOR_RATIO
+      expect(Math.abs(settledDbv(inDbv) - law)).toBeLessThan(0.05)
+    }
+  })
+
+  it('compressor: exactly unity below the threshold, at every frequency', () => {
+    for (const freqHz of [50, 1000, 8000]) {
+      const dbv = COMPRESSOR_THRESHOLD_DBV - 6
+      const r = harmonicsOfSine(
+        compressor(RATE), 10 ** (dbv / 20) * Math.SQRT2, freqHz, RATE,
+        Math.max(2, Math.floor(RATE / 2 / freqHz) - 1), Infinity, 0.5)
+      expect(20 * Math.log10(r.fundamentalPeakV / Math.SQRT2)).toBeCloseTo(dbv, 5)
+      expect(r.thdPercent).toBeLessThan(1e-6)
+    }
+  })
+
+  it('compressor: 0.112 % at 50 Hz, 0.0276 at 100, 0.0069 at 200 -- a flat 12 dB an octave', () => {
+    // The app read 0.1119 / 0.0276 / 0.0069 %, third harmonic only, with H2 at 0.0000 %.
+    const thdAt = (f: number) => exactHarmonics(compressor(RATE), Math.SQRT2, f, 5, 1, 1.0)
+    const low = thdAt(50)
+    const mid = thdAt(100)
+    const high = thdAt(200)
+
+    expect(low.thdPercent).toBeCloseTo(0.112, 2)
+    expect(mid.thdPercent).toBeCloseTo(0.0276, 3)
+    expect(high.thdPercent).toBeCloseTo(0.0069, 3)
+
+    // And the gain reduction the app read beside them: -15.28 / -15.15 / -15.08 dB, a little past
+    // the law's -15 because the asymmetric smoother is pulled down by the ripple.
+    expect(20 * Math.log10(low.fundamental / Math.SQRT2)).toBeCloseTo(-15.28, 1)
+    expect(20 * Math.log10(high.fundamental / Math.SQRT2)).toBeCloseTo(-15.08, 1)
+
+    // Flat, which is what tells it from the core saturation -- see the model's own page.
+    expect(20 * Math.log10(low.thdPercent / mid.thdPercent)).toBeCloseTo(12.1, 0)
+    expect(20 * Math.log10(mid.thdPercent / high.thdPercent)).toBeCloseTo(12.0, 0)
+  })
+
+  it('sample and hold: -0.1494 dB of droop at 1 kHz, and THD of nothing at all', () => {
+    // The app read a level of -6.1494 dBV against a straight wire's -6.0000, THD 0.0000 % and
+    // 18.707 % of the output not the tone.
+    const factor = sampleHoldFactorAt(RATE)
+    expect(factor).toBe(5)
+    expect(20 * Math.log10(sampleHoldFundamentalGain(1000, RATE, factor))).toBeCloseTo(-0.1494, 4)
+
+    const r = exactHarmonics(sampleHold(RATE), Math.SQRT2, 1000, 20, factor)
+    expect(r.thdPercent).toBeLessThan(0.001)
+
+    // The droop, measured on the stage rather than taken from the formula beside it.
+    const d = sampleHoldFundamentalGain(1000, RATE, factor)
+    expect(20 * Math.log10(r.fundamental / Math.SQRT2)).toBeCloseTo(20 * Math.log10(d), 6)
+
+    // The total RMS is exactly unchanged, so sqrt(1 - D^2)/D is exact -- and it is what the app
+    // read as 18.707 % of the output not being the tone.
+    expect(r.rms).toBeCloseTo(1, 6)
+    expect((100 * Math.sqrt(1 - d * d)) / d).toBeCloseTo(18.707, 2)
+    const nonTone = (100 * Math.sqrt(r.rms ** 2 - r.fundamental ** 2 / 2)) / (r.fundamental / Math.SQRT2)
+    expect(nonTone).toBeCloseTo(18.707, 2)
+  })
+
+  it('sample and hold: 22.55 % THD at 1200 Hz, where the tone divides the hold rate', () => {
+    // The app read 22.5535 %, and the same 22.553 % of non-tone energy -- the identical error,
+    // moved onto the bins a THD reading looks at. 9600/1200 is 8; 9600/1000 is not an integer.
+    expect(SAMPLE_HOLD_RATE_HZ / 1200).toBe(8)
+    expect(Number.isInteger(SAMPLE_HOLD_RATE_HZ / 1000)).toBe(false)
+
+    const locked = exactHarmonics(
+      sampleHold(RATE), Math.SQRT2, 1200, 40, sampleHoldFactorAt(RATE))
+    expect(locked.thdPercent).toBeCloseTo(22.55, 1)
+
+    // Which is the whole of the same error: the harmonic reading and the non-tone reading agree
+    // here, where at 1 kHz they could not have disagreed more.
+    const lockedNonTone =
+      (100 * Math.sqrt(locked.rms ** 2 - locked.fundamental ** 2 / 2)) / (locked.fundamental / Math.SQRT2)
+    expect(locked.thdPercent).toBeCloseTo(lockedNonTone, 1)
+
+    const d = sampleHoldFundamentalGain(1200, RATE, sampleHoldFactorAt(RATE))
+    expect(20 * Math.log10(d)).toBeCloseTo(-0.2155, 4)
+    expect((100 * Math.sqrt(1 - d * d)) / d).toBeCloseTo(22.553, 2)
+  })
+
+  it('sample and hold: exactly linear, which no other shaper here is', () => {
+    // The property that separates it from every other stage in this file: it has no curve in it.
+    const quiet = sampleHold(RATE)
+    const loud = sampleHold(RATE)
+    let worst = 0
+    for (let i = 0; i < 4096; i++) {
+      const x = 0.05 * Math.cos((2 * Math.PI * 1234 * i) / RATE)
+      worst = Math.max(worst, Math.abs(loud(10 * x) - 10 * quiet(x)))
+    }
+    expect(worst).toBeLessThan(1e-12)
   })
 })

@@ -599,6 +599,20 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/sim/QuantisedPage.vue')),
   },
   {
+    id: 'sim-compressor',
+    title: 'Compressor (4:1 above −20 dBV)',
+    summary: 'The only model whose gain depends on the level, and the only one whose output depends on how long the signal has been there.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/CompressorPage.vue')),
+  },
+  {
+    id: 'sim-sample-hold',
+    title: 'Sample and hold (9.6 kHz)',
+    summary: 'Exactly linear, and the only model that produces frequencies that are not harmonics: what separates THD from THD+N.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/SampleHoldPage.vue')),
+  },
+  {
     id: 'sim-fixture-8-ohm',
     title: 'Fixture: 8 Ω',
     summary: 'The impedance calibration target: 8.000 Ω at 0.00° from end to end, or something is wrong.',

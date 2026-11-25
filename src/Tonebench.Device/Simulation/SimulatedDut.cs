@@ -224,9 +224,16 @@ internal readonly record struct Biquad(double B0, double B1, double B2, double A
 }
 
 /// <summary>
-/// The memoryless (or nearly so) nonlinearity a <see cref="SimulatedDut"/> applies after its filter
-/// cascade. <see cref="None"/> for the linear models, which are the ones that existed before any of
-/// the others.
+/// The per-sample stage a <see cref="SimulatedDut"/> applies after its filter cascade.
+/// <see cref="None"/> for the linear models, which are the ones that existed before any of the
+/// others.
+///
+/// <para>Most of these are memoryless waveshapers, which is what the type is named for. Three are
+/// not, and the exceptions are worth knowing rather than discovering: <see cref="CoreSaturation"/>
+/// carries an integrator, <see cref="SlewLimit"/> one sample, and <see cref="Compressor"/> an
+/// envelope and a gain with time constants in the tens of milliseconds. And one is not even a
+/// nonlinearity — <see cref="SampleHold"/> is exactly linear and merely time-varying, which is a
+/// different thing and has different consequences; see its own remarks.</para>
 /// </summary>
 internal enum Waveshaper
 {
@@ -256,6 +263,27 @@ internal enum Waveshaper
 
     /// <summary>Rounded to a step and clipped at full scale — distortion that falls with level. See <see cref="SimulatedDutModel.QuantisedOutput"/>.</summary>
     Quantiser,
+
+    /// <summary>
+    /// Gain that falls once the signal's own RMS passes a threshold — the only stage here whose
+    /// output depends on how long the signal has been there. See
+    /// <see cref="SimulatedDutModel.Compressor"/>.
+    ///
+    /// <para>Two time constants' worth of state: an RMS envelope and the gain itself, both in the
+    /// tens of milliseconds, which is what the enum's own remarks mean about the exceptions.</para>
+    /// </summary>
+    Compressor,
+
+    /// <summary>
+    /// Each sample held for N of them — aliasing rather than distortion. See
+    /// <see cref="SimulatedDutModel.SampleAndHold"/>.
+    ///
+    /// <para><b>Exactly linear</b>, unlike every other member: scaling the input scales the output
+    /// exactly, and superposition holds. What it is not is time-<i>invariant</i>, which is why it
+    /// still has no transfer function and still produces frequencies the input did not
+    /// contain.</para>
+    /// </summary>
+    SampleHold,
 }
 
 /// <summary>
@@ -313,6 +341,38 @@ internal sealed class SimulatedDut
     private double _slewLast;
 
     /// <summary>
+    /// The compressor's three one-pole coefficients and its two state words: the <b>mean square</b>
+    /// of the signal, and the gain being applied.
+    ///
+    /// <para>The detector is <b>symmetric</b> and the gain smoother is not, and that split is what
+    /// makes the compression law exact. A symmetric one-pole on <c>x²</c> settles at the mean of
+    /// <c>x²</c> — i.e. at the signal's true mean square, whatever its waveform — so the threshold
+    /// means what it says in volts RMS; an asymmetric detector would settle somewhere between the
+    /// mean and the peak and put the knee wherever the attack-to-release ratio happened to land it.
+    /// The asymmetry then lives on the <i>gain</i>, where it belongs: a constant target is reached
+    /// exactly whatever the two coefficients are, so attack and release change how the gain gets
+    /// there and not where it ends up.</para>
+    /// </summary>
+    private readonly double _envelopeCoefficient;
+    private readonly double _attackCoefficient;
+    private readonly double _releaseCoefficient;
+    private double _meanSquare;
+    private double _gain = 1.0;
+
+    /// <summary>
+    /// How many samples <see cref="Waveshaper.SampleHold"/> holds each value for, the value it is
+    /// holding, and where in the hold it is.
+    ///
+    /// <para>Derived from <see cref="SampleHoldRateHz"/> and the capture rate rather than being a
+    /// count, so the model is the same stage at every sample rate — the rule
+    /// <see cref="SlewRateVoltsPerMicrosecond"/> follows, and the one a hold expressed in samples
+    /// would break: six samples is a 8 kHz hold at 48 kS/s and a 32 kHz hold at 192.</para>
+    /// </summary>
+    private readonly int _sampleHoldFactor;
+    private double _heldSample;
+    private int _holdCursor;
+
+    /// <summary>
     /// A self-oscillating pole pair added to the through path, or null for a DUT that does not sing.
     /// Only its denominator is used — see <see cref="NextOscillatorSample"/>.
     /// </summary>
@@ -348,6 +408,10 @@ internal sealed class SimulatedDut
         _shaper = shaper;
         _fluxCoefficient = 1.0 - Math.Exp(-2.0 * Math.PI * CoreCornerHz / sampleRateHz);
         _slewStepVolts = SlewRateVoltsPerMicrosecond * 1.0e6 / sampleRateHz;
+        _envelopeCoefficient = OnePoleCoefficient(CompressorDetectorMs, sampleRateHz);
+        _attackCoefficient = OnePoleCoefficient(CompressorAttackMs, sampleRateHz);
+        _releaseCoefficient = OnePoleCoefficient(CompressorReleaseMs, sampleRateHz);
+        _sampleHoldFactor = SampleHoldFactorAt(sampleRateHz);
 
         int delaySamples = (int)Math.Round(throughDelayMs * sampleRateHz / 1000.0);
         if (delaySamples > 0)
@@ -490,6 +554,14 @@ internal sealed class SimulatedDut
             SimulatedDutModel.QuantisedOutput => new SimulatedDut(
                 model, sampleRateHz, [], reflectionMs: 0.0, reflectionGain: 0.0,
                 shaper: Waveshaper.Quantiser),
+
+            SimulatedDutModel.Compressor => new SimulatedDut(
+                model, sampleRateHz, [], reflectionMs: 0.0, reflectionGain: 0.0,
+                shaper: Waveshaper.Compressor),
+
+            SimulatedDutModel.SampleAndHold => new SimulatedDut(
+                model, sampleRateHz, [], reflectionMs: 0.0, reflectionGain: 0.0,
+                shaper: Waveshaper.SampleHold),
 
             SimulatedDutModel.PhonoRiaa => new SimulatedDut(
                 model, sampleRateHz,
@@ -673,6 +745,95 @@ internal sealed class SimulatedDut
     /// demonstrated.</para>
     /// </summary>
     public const double QuantiserStepVolts = 2.0 * QuantiserFullScaleVolts / (1 << QuantiserBits);
+
+    /// <summary>
+    /// Where <see cref="SimulatedDutModel.Compressor"/> starts working, in dBV.
+    ///
+    /// <para>−20 dBV puts the knee two thirds of the way up the default 1 mV–1 V amplitude sweep,
+    /// so one sweep shows both sides of it; and because the detector reads the true RMS (see
+    /// <see cref="_envelopeCoefficient"/>) this figure <i>is</i> where the knee lands, rather than
+    /// being a nominal the model misses by whatever its detector settles to.</para>
+    /// </summary>
+    public const double CompressorThresholdDbv = -20.0;
+
+    /// <summary>The same threshold in volts RMS — 0.1 V, which is what the detector is compared against.</summary>
+    public const double CompressorThresholdVrms = 0.1;
+
+    /// <summary>
+    /// How hard it compresses: 4 dB in for 1 dB out above the threshold, which is the figure every
+    /// compressor's front panel is marked in and makes the arithmetic checkable by eye — 0 dBV in
+    /// is 20 dB over, so 5 dB over, so −15 dBV out.
+    /// </summary>
+    public const double CompressorRatio = 4.0;
+
+    /// <summary>
+    /// The RMS detector's averaging time. 10 ms is a corner near 16 Hz on the squared signal, so
+    /// anything above about 30 Hz is averaged over whole cycles and the detector reads that tone's
+    /// RMS; below it the detector starts to follow the waveform itself, which is where the
+    /// distortion comes from.
+    /// </summary>
+    public const double CompressorDetectorMs = 10.0;
+
+    /// <summary>How fast the gain comes down. 10 ms, so a burst's first cycles pass at full gain — which is the point of having it.</summary>
+    public const double CompressorAttackMs = 10.0;
+
+    /// <summary>How slowly it comes back: 100 ms, ten times the attack, which is what makes a compressor audibly pump rather than merely turn down.</summary>
+    public const double CompressorReleaseMs = 100.0;
+
+    /// <summary>
+    /// Where <see cref="SimulatedDutModel.SampleAndHold"/> resamples, in hertz.
+    ///
+    /// <para><b>9.6 kHz, and the value is forced rather than chosen.</b> It has to divide every
+    /// supported rate exactly — 48 kHz / 5, 96 / 10, 192 / 20 — so the model is one stage on any
+    /// bench rather than a different one per rate, and it must <i>not</i> divide the round tone
+    /// frequencies anybody types, because where the tone divides the hold rate every image lands on
+    /// that tone's own harmonics and the whole point of the model (inharmonic content, which
+    /// nothing else here produces) disappears. 8, 12 and 16 kHz all pass the first test and fail the
+    /// second at 1 kHz; 10 kHz fails the first. 9.6 kHz is what is left — and 1200 Hz is then the
+    /// round figure that <i>does</i> divide it, which is how the locked case is reached on
+    /// purpose.</para>
+    /// </summary>
+    public const double SampleHoldRateHz = 9600.0;
+
+    /// <summary>
+    /// How many input samples each held value spans at a given capture rate, and therefore the one
+    /// number the stage's whole behaviour follows from: 5 at 48 kS/s, 10 at 96, 20 at 192.
+    ///
+    /// <para>Rounded rather than exact, for a sound card clocked at something that
+    /// <see cref="SampleHoldRateHz"/> does not divide — 44.1 kHz gives 5, i.e. a realised 8.82 kHz.
+    /// A factor of 1 is a no-op, which is the honest answer for a rate at or below the hold's.</para>
+    /// </summary>
+    public static int SampleHoldFactorAt(double sampleRateHz) =>
+        Math.Max(1, (int)Math.Round(sampleRateHz / SampleHoldRateHz));
+
+    /// <summary>The rate it really holds at, after <see cref="SampleHoldFactorAt"/>'s rounding. Exactly <see cref="SampleHoldRateHz"/> at 48, 96 and 192 kS/s.</summary>
+    public static double RealisedSampleHoldRateHz(double sampleRateHz) =>
+        sampleRateHz / SampleHoldFactorAt(sampleRateHz);
+
+    /// <summary>
+    /// What a hold of <paramref name="holdSamples"/> does to a tone's own amplitude: the Dirichlet
+    /// kernel <c>|sin(Nω/2)| / (N |sin(ω/2)|)</c>, which is the exact figure rather than the
+    /// familiar <c>sinc(f/f_hold)</c> approximation to it.
+    ///
+    /// <para>It is <i>exact</i> because the stage is linear and periodic in N: an input at ω comes
+    /// back with a component at ω whose coefficient is the average of <c>e^(−jωr)</c> over the N
+    /// samples the value is held for, and that average is this kernel. −0.15 dB at 1 kHz for a
+    /// 9.6 kHz hold, −3.78 dB at the hold's own Nyquist. The matching phase is <c>−ω(N−1)/2</c>,
+    /// i.e. a delay of half a hold less half a sample.</para>
+    /// </summary>
+    public static double SampleHoldFundamentalGain(double freqHz, double sampleRateHz, int holdSamples)
+    {
+        if (holdSamples <= 1)
+            return 1.0;
+
+        double omega = 2.0 * Math.PI * freqHz / sampleRateHz;
+        double denominator = holdSamples * Math.Abs(Math.Sin(omega / 2.0));
+        return denominator > 0.0 ? Math.Abs(Math.Sin(omega * holdSamples / 2.0)) / denominator : 1.0;
+    }
+
+    /// <summary>A one-pole smoother's coefficient for a time constant in milliseconds: <c>1 − e^(−T/tau)</c>.</summary>
+    private static double OnePoleCoefficient(double milliseconds, double sampleRateHz) =>
+        1.0 - Math.Exp(-1000.0 / (sampleRateHz * milliseconds));
 
     /// <summary>
     /// Where the four classic low-pass filters put their corner. 2 kHz on purpose: an octave above
@@ -868,6 +1029,41 @@ internal sealed class SimulatedDut
                 // a family whose every other member is bounded by construction.
                 double limited = Math.Clamp(x, -QuantiserFullScaleVolts, QuantiserFullScaleVolts);
                 return Math.Round(limited / QuantiserStepVolts) * QuantiserStepVolts;
+            }
+
+            case Waveshaper.Compressor:
+            {
+                // The detector is symmetric, so it settles at the mean square of whatever it is
+                // given -- the signal's true RMS, which is what lets the threshold be stated in
+                // dBV and mean it.
+                _meanSquare += _envelopeCoefficient * ((x * x) - _meanSquare);
+                double rms = Math.Sqrt(_meanSquare);
+
+                // Unity below the threshold, exactly: the target is 1, the gain is already 1, and
+                // nothing moves. Above it, the textbook law -- and note the gain can only ever be
+                // at or below unity, which is what bounds the whole stage by its own input with no
+                // rail to clip against.
+                double target = rms > CompressorThresholdVrms
+                    ? Math.Pow(rms / CompressorThresholdVrms, (1.0 / CompressorRatio) - 1.0)
+                    : 1.0;
+
+                // Attack is the gain going DOWN, which is the direction more compression lies in.
+                _gain += (target < _gain ? _attackCoefficient : _releaseCoefficient) * (target - _gain);
+                return x * _gain;
+            }
+
+            case Waveshaper.SampleHold:
+            {
+                // Latch on the first sample of each hold and hand the same value out for the rest
+                // of it. Linear -- there is no curve anywhere in this -- and the images it folds
+                // into the band are what it exists to show.
+                if (_holdCursor == 0)
+                    _heldSample = x;
+
+                if (++_holdCursor >= _sampleHoldFactor)
+                    _holdCursor = 0;
+
+                return _heldSample;
             }
 
             case Waveshaper.CoreSaturation:

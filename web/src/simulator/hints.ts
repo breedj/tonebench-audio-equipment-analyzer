@@ -33,6 +33,28 @@ export const DISTORTING_DUTS: readonly SimulatedDutModel[] = [
   'TransformerCoreSaturation',
   'SlewRateLimited',
   'QuantisedOutput',
+  'Compressor',
+  'SampleAndHold',
+]
+
+/**
+ * The models a THD sweep should be *pointed at*, which since 2026-11-25 is not the same list.
+ *
+ * `DISTORTING_DUTS` mirrors `SuppliesOwnDistortion` server-side — whether the model switches the
+ * generator's additive stack off — and both of the newest two do, because both have to. But
+ * neither draws a distortion curve worth looking at: a sample-and-hold's error is *inharmonic*, so
+ * its THD at 1 kHz reads 0.000 % while 18.7 % of the output is not the tone, and a compressor's is
+ * envelope ripple that is gone by a few hundred hertz while the trace worth reading on a level
+ * sweep is its gain. Suggesting either to somebody whose chart is empty would send them to a second
+ * empty chart, so they get a note of their own below instead.
+ */
+export const DISTORTION_CURVE_DUTS: readonly SimulatedDutModel[] = [
+  'TriodeSingleEnded',
+  'ClassAbCrossover',
+  'SolidStateClipping',
+  'TransformerCoreSaturation',
+  'SlewRateLimited',
+  'QuantisedOutput',
 ]
 
 /** The fixtures for the impedance screen: a reference resistor with a load, on the right input. */
@@ -45,8 +67,6 @@ export const IMPEDANCE_FIXTURES: readonly SimulatedDutModel[] = [
   'ImpedanceOpen',
 ]
 
-const DISTORTING_LIST =
-  'SE triode, Class AB (crossover), Solid state (clips at −3 dBV), Output transformer (saturating), Slew limited (2 kHz at 1 V) or 12-bit (undithered)'
 
 const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
   StraightWire: 'Straight wire',
@@ -69,6 +89,8 @@ const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
   TransformerCoreSaturation: 'Output transformer (saturating)',
   SlewRateLimited: 'Slew limited (2 kHz at 1 V)',
   QuantisedOutput: '12-bit (undithered)',
+  Compressor: 'Compressor (4:1 above −20 dBV)',
+  SampleAndHold: 'Sample and hold (9.6 kHz)',
   ImpedanceResistive: 'Fixture: 8 Ω',
   ImpedanceReactive: 'Fixture: 6 Ω + 1 mH',
   ImpedanceCapacitive: 'Fixture: 47 µF',
@@ -79,6 +101,15 @@ const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
 
 function label(model: SimulatedDutModel): string {
   return DUT_LABELS[model] ?? model
+}
+
+/**
+ * The suggestion a hint ends with, built from `DISTORTION_CURVE_DUTS` rather than written out, so
+ * the list a user is sent to cannot drift from the one the models actually make good on.
+ */
+function distortingList(): string {
+  const names = DISTORTION_CURVE_DUTS.map(label)
+  return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
 }
 
 /**
@@ -95,15 +126,24 @@ export function simulatorHint(kind: string | null | undefined, status: DeviceSta
   switch (kind) {
     case THD_VS_FREQUENCY_KIND:
     case THD_VS_AMPLITUDE_KIND:
+      if (dut === 'SampleAndHold') {
+        return 'The simulated sample-and-hold does not distort — it aliases. Its error lands between the harmonics, so a THD reading of it is near zero while nearly a fifth of the output is not the tone at all: read THD+N beside THD, and look at the FFT screen for the images at |k·9.6 kHz ± f|. Type 1200 Hz (9600/8) and the whole of the same error moves onto the harmonic bins, which is the clearest demonstration there is of what a THD figure does and does not cover.'
+      }
+      if (dut === 'Compressor') {
+        return 'The simulated compressor barely distorts a steady tone above a few hundred hertz — its THD is envelope ripple, 0.45 % at 25 Hz and nothing by 1 kHz. What this sweep shows it for is the Gain trace: flat to the knee at −20 dBV, then a quarter of a dB per dB. Switch Units to dB and tick Gain, or sweep frequency at 0 dBV to see the ripple.'
+      }
       if (distorts) return null
       if (status.simulatedHarmonicsEnabled === false) {
-        return `The simulated "${label(dut)}" does not distort and the generator's Harmonics stack is off, so every point reads 0 % THD and nothing is drawn. Turn on Harmonics in the status bar for a fixed 0.51 % stack, or pick a distorting model: ${DISTORTING_LIST}.`
+        return `The simulated "${label(dut)}" does not distort and the generator's Harmonics stack is off, so every point reads 0 % THD and nothing is drawn. Turn on Harmonics in the status bar for a fixed 0.51 % stack, or pick a distorting model: ${distortingList()}.`
       }
-      return `The simulated "${label(dut)}" does not distort; what this sweep reads is the generator's fixed Harmonics stack, a flat 0.51 % at every point. For a level- or frequency-dependent curve pick a distorting model: ${DISTORTING_LIST}.`
+      return `The simulated "${label(dut)}" does not distort; what this sweep reads is the generator's fixed Harmonics stack, a flat 0.51 % at every point. For a level- or frequency-dependent curve pick a distorting model: ${distortingList()}.`
 
     case IMD_VS_AMPLITUDE_KIND:
+      if (dut === 'Compressor') {
+        return 'The simulated compressor intermodulates only where its detector can follow the beat, so the standard matters more than the level: SMPTE (60 Hz + 7 kHz) reads about 0.095 % at 0 dBV and CCIF (19 + 20 kHz, beating at 1 kHz) reads nothing at all. Pick SMPTE or DIN in the generator panel, and drive it past −20 dBV.'
+      }
       if (distorts) return null
-      return `The simulated "${label(dut)}" is a linear model and produces no intermodulation — the Harmonics box adds harmonics of each tone, not the sidebands this measures — so every point reads 0 % and nothing is drawn. Pick a distorting model: ${DISTORTING_LIST}.`
+      return `The simulated "${label(dut)}" is a linear model and produces no intermodulation — the Harmonics box adds harmonics of each tone, not the sidebands this measures — so every point reads 0 % and nothing is drawn. Pick a distorting model: ${distortingList()}.`
 
     case IMPEDANCE_KIND:
       if (isFixture) return null

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { DeviceStatus, SimulatedDutModel } from '../api/client'
-import { DISTORTING_DUTS, IMPEDANCE_FIXTURES, simulatorHint } from './hints'
+import {
+  DISTORTING_DUTS,
+  DISTORTION_CURVE_DUTS,
+  IMPEDANCE_FIXTURES,
+  simulatorHint,
+} from './hints'
 
 function status(over: Partial<DeviceStatus> = {}): DeviceStatus {
   return {
@@ -21,6 +26,7 @@ const ALL_MODELS: SimulatedDutModel[] = [
   'StraightWire', 'TubeAmplifier', 'Loudspeaker', 'BandpassFilter', 'MarginallyStable', 'Oscillating',
   'PhonoRiaa', 'DigitalProcessor', 'TriodeSingleEnded', 'ClassAbCrossover', 'SolidStateClipping',
   'TransformerCoreSaturation', 'SlewRateLimited', 'QuantisedOutput',
+  'Compressor', 'SampleAndHold',
   'ImpedanceResistive', 'ImpedanceReactive', 'ImpedanceLoudspeaker',
   'ImpedanceCapacitive', 'ImpedanceShort', 'ImpedanceOpen',
   'FirstOrderLowPass', 'SecondOrderLowPass',
@@ -39,7 +45,48 @@ describe('simulatorHint', () => {
     const hint = simulatorHint('ImdVsAmplitude', status({ simulatedDut: 'TubeAmplifier', simulatedHarmonicsEnabled: true }))
     expect(hint).toMatch(/"Tube amp" is a linear model/)
     expect(hint).toMatch(/SE triode/)
-    for (const model of DISTORTING_DUTS) expect(simulatorHint('ImdVsAmplitude', status({ simulatedDut: model }))).toBeNull()
+    for (const model of DISTORTION_CURVE_DUTS) {
+      expect(simulatorHint('ImdVsAmplitude', status({ simulatedDut: model }))).toBeNull()
+    }
+  })
+
+  // `DISTORTING_DUTS` mirrors SuppliesOwnDistortion server-side; `DISTORTION_CURVE_DUTS` is the
+  // list a user whose chart is empty should be SENT to. They came apart on 2026-11-25, and the two
+  // models that separated them get notes of their own rather than a suggestion they would have to
+  // discover was wrong.
+  it('never suggests a model whose distortion does not land where the sweep looks', () => {
+    for (const model of DISTORTION_CURVE_DUTS) expect(DISTORTING_DUTS).toContain(model)
+
+    const suggested = simulatorHint('ThdVsAmplitude', status({ simulatedDut: 'TubeAmplifier' })) ?? ''
+    for (const odd of ['Compressor', 'SampleAndHold'] as const) {
+      expect(DISTORTING_DUTS).toContain(odd)
+      expect(DISTORTION_CURVE_DUTS).not.toContain(odd)
+    }
+    expect(suggested).not.toMatch(/Sample and hold/)
+    expect(suggested).not.toMatch(/Compressor/)
+    expect(suggested).toMatch(/SE triode/)
+    expect(suggested).toMatch(/12-bit \(undithered\)/)
+  })
+
+  it('tells a THD sweep that a sample-and-hold aliases rather than distorts', () => {
+    // THD reads 0.000 % while a fifth of the output is not the tone -- which looks exactly like a
+    // linear model and is the opposite of one.
+    for (const kind of ['ThdVsFrequency', 'ThdVsAmplitude']) {
+      const hint = simulatorHint(kind, status({ simulatedDut: 'SampleAndHold' }))
+      expect(hint).toMatch(/aliases/)
+      expect(hint).toMatch(/THD\+N/)
+      expect(hint).toMatch(/1200 Hz/)
+    }
+  })
+
+  it('sends a THD sweep to the compressor\'s gain trace, and an IMD sweep to SMPTE', () => {
+    const thd = simulatorHint('ThdVsAmplitude', status({ simulatedDut: 'Compressor' }))
+    expect(thd).toMatch(/Gain trace/)
+    expect(thd).toMatch(/\u221220 dBV/)
+
+    const imd = simulatorHint('ImdVsAmplitude', status({ simulatedDut: 'Compressor' }))
+    expect(imd).toMatch(/SMPTE/)
+    expect(imd).toMatch(/CCIF/)
   })
 
   it('tells a THD sweep the difference between a flat stack and no stack at all', () => {

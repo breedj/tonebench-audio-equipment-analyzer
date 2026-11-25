@@ -391,6 +391,81 @@ public enum SimulatedDutModel
     /// resolution.</para>
     /// </summary>
     QuantisedOutput = 25,
+
+    /// <summary>
+    /// A <see cref="SimulatedDut.CompressorRatio"/>:1 compressor above
+    /// <see cref="SimulatedDut.CompressorThresholdDbv"/> dBV, with an RMS detector and the usual
+    /// attack and release.
+    ///
+    /// <para><b>The only model here whose gain depends on the level, and the only one whose output
+    /// depends on how long the signal has been there.</b> Those are two different things and it is
+    /// the one model that demonstrates either. Every other DUT in this list answers a steady tone
+    /// the same way whether it arrived a millisecond ago or an hour ago; this one needs
+    /// <see cref="SimulatedDut.CompressorAttackMs"/> ms to pull the gain down and
+    /// <see cref="SimulatedDut.CompressorReleaseMs"/> ms to let it back up, so a tone burst reads
+    /// differently from a sine and the oscilloscope is where you see it.</para>
+    ///
+    /// <para><b>The compression law is exact</b>, which is what makes it checkable: in decibels the
+    /// output is <c>T + (in − T)/ratio</c> above the threshold and the input below it, so a
+    /// THD-vs-amplitude sweep's <i>gain</i> trace is flat to the knee at −20 dBV and then climbs at
+    /// exactly a quarter of a dB per dB. That slope is exact whatever the detector settles to, since
+    /// the whole stage is homogeneous of degree <c>1/ratio</c> in the signal; measured end to end it
+    /// holds to 0.02 dB over 24 dB of drive. 0 dBV in comes out at −15 dBV.</para>
+    ///
+    /// <para><b>Its distortion is envelope ripple, and it falls 12 dB per octave</b> — two poles,
+    /// the detector's and the gain smoother's — where
+    /// <see cref="TransformerCoreSaturation"/>'s falls 18. So the two are a distinguishable pair on
+    /// one THD-vs-frequency screen rather than two pictures of the same thing: 0.71 % at 20 Hz,
+    /// 0.028 % at 100 Hz, nothing by 1 kHz, third harmonic only, and <b>exactly nothing below the
+    /// threshold at any frequency</b>.</para>
+    ///
+    /// <para><b>And it is the one model that makes the two IMD standards disagree.</b> What the
+    /// detector follows is the envelope, so a test whose two tones beat <i>slowly</i> modulates the
+    /// gain and a test whose tones beat quickly does not: measured at 0 dBV, SMPTE (60 Hz + 7 kHz,
+    /// whose envelope moves at 60 Hz) reads <b>0.095 %</b> while CCIF (19 + 20 kHz, beating at
+    /// 1 kHz, far above the detector) reads <b>0.000 %</b>. That is a real compressor's own
+    /// signature, and the clearest demonstration in the simulator of why there is more than one
+    /// intermodulation standard.</para>
+    /// </summary>
+    Compressor = 26,
+
+    /// <summary>
+    /// A sample-and-hold at <see cref="SimulatedDut.SampleHoldRateHz"/>, with no anti-alias filter
+    /// on either side of it — a deliberately bad digital link, or a track-and-hold in front of a
+    /// converter.
+    ///
+    /// <para><b>The only model here that is not a nonlinearity, and the only one that produces
+    /// frequencies that are not harmonics.</b> It is perfectly <i>linear</i> — double the input and
+    /// the output doubles exactly — and yet it has no transfer function at all, because it is
+    /// linear <i>time-varying</i>: holding each sample for N of them folds every image of the
+    /// signal back into the band. A tone at 1 kHz comes back with company at 8.6 and 10.6 kHz,
+    /// which are not multiples of anything.</para>
+    ///
+    /// <para><b>So THD and THD+N disagree completely, and that disagreement is the
+    /// measurement.</b> Measured at 1 kHz: the harmonic bins hold <b>0.000 %</b> while
+    /// <b>18.7 %</b> of the output is not the tone. No other model in this list can separate those
+    /// two readings, and nothing else explains as plainly what the difference between them is.
+    /// The total RMS is <i>exactly</i> unchanged — holding a sample moves energy about, it does
+    /// not add or remove any — so the level reads right while the signal is wrecked.</para>
+    ///
+    /// <para><b>Whether it reads as harmonics or as junk depends on the tone</b>, which is the
+    /// same class of fact as <see cref="QuantisedOutput"/>'s lock against the sample rate, one step
+    /// along: where the tone <i>divides</i> the hold rate the images land on its own harmonics
+    /// after all, so 1200 Hz (9600/8) reads THD <b>22.6 %</b> — the whole of the same error, moved
+    /// onto the bins a THD reading looks at. 1 kHz does not divide 9.6 kHz, and that is why the
+    /// hold rate is 9.6 kHz: see <see cref="SimulatedDut.SampleHoldRateHz"/>.</para>
+    ///
+    /// <para>Two things about it are closed form and are what the tests assert: below the hold's
+    /// Nyquist the tone is attenuated by the hold's own Dirichlet kernel (−0.15 dB at 1 kHz,
+    /// −1.39 at 3 kHz), and the whole stage delays by <c>(N−1)/2</c> samples.</para>
+    ///
+    /// <para><b>At the hold's Nyquist itself the answer depends on the tone's phase</b>, which
+    /// nothing else here does and which is the sharpest statement that this stage has no frequency
+    /// response at all. The first image lands on the tone, so the two either add in full or cancel
+    /// in full: latched on the tone's peaks the output is <c>2 × K</c>, i.e. <b>+2.24 dB, louder
+    /// than it went in</b>; latched on its zero crossings, silence.</para>
+    /// </summary>
+    SampleAndHold = 27,
 }
 
 public static class SimulatedDutModelExtensions

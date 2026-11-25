@@ -635,6 +635,22 @@ const { showPage } = useManual()
 
     <h3>What excluding the hum does and does not do</h3>
     <p>
+      <strong>When to reach for it.</strong> You have done what can be done about the hum — floated
+      the bench, run the laptop on battery, shielded or shortened the leads — and a line is still
+      sitting above the floor you are trying to quote. Then the figure you want is the DUT's noise,
+      and the hum is the room. The signs that it is worth ticking are a visible line at the mains
+      frequency and its multiples, and noise figures that get better when you unplug things rather
+      than when you change the DUT.
+    </p>
+    <p>
+      <strong>When not to.</strong> If the hum is what you are chasing — a ground loop, a failing
+      supply, a heater running into a cathode — leave it in: it is the measurement. Leave it in
+      too for any number you are going to compare against someone else's, unless they excluded it
+      as well. And there is no point ticking it for a figure the hum was not setting anyway: on a
+      bench whose lines sit a long way under the floor it moves the figures by hundredths, which is
+      the honest answer rather than a disappointment.
+    </p>
+    <p>
       It is ordinary practice and perfectly defensible, <strong>as long as you say you did it</strong>.
       A hum-excluded THD+N is not a THD+N: every tile it applies to carries a
       <strong>hum excl.</strong> tag, and a report prints the same tag on those rows, so the figure
@@ -799,12 +815,40 @@ const { showPage } = useManual()
       drawn as a single row of pixels is showing.
     </p>
     <p>
+      <strong>When to turn it on.</strong> Whenever the picture is about the <em>floor</em>: quoting
+      a noise figure, putting a graph in a datasheet or a report, or comparing a trace against one
+      published by somebody else, where reading the maxima would make your DUT look several decibels
+      worse than it is. It is also the curve to point at when a reader asks why the drawn floor and
+      the <strong>Noise dBV/√Hz</strong> tile disagree — they never did; they were two statistics of
+      one capture, and now both are on the screen.
+    </p>
+    <p>
+      <strong>When to leave it off.</strong> Whenever the picture is about <em>something standing
+      out of</em> the floor: hunting a spur, reading a harmonic, checking whether an interferer is
+      still there. The mean is the wrong tool for that, and the next two paragraphs are why.
+    </p>
+    <p>
       While it is on, the max line dims rather than disappearing — a mean erases a single-bin spur
-      into the floor around it, which is exactly what the maximum is kept for. <strong>On a tone the
-      mean reads below the peak</strong>, and that is correct rather than a fault: a tone is a
-      handful of bins out of a column's many, so its average is mostly the noise beside it. Read
-      tone levels off the solid line, the harmonics table or the cursor, as before. Zoom in until
-      each column is one bin and the two curves meet, because then there is nothing left to average.
+      into the floor around it, which is exactly what the maximum is kept for. <strong>The
+      fundamental and every harmonic read lower on the mean than on the max</strong>, and that is
+      arithmetic rather than a fault.
+    </p>
+    <p>
+      The reason is worth a sentence, because it is the whole of what separates the two curves. One
+      drawn column stands for a <em>run of bins</em> — at the right-hand end of a log axis, tens of
+      them. A tone is not spread across that run: it lives in its own main lobe, three or four bins
+      wide, and every other bin in the column holds noise. The maximum reports the loudest of them,
+      which <em>is</em> the tone. The mean adds them all up and divides by how many there are, so the
+      tone's power is shared out over the whole column — and a quantity divided by <em>N</em> reads
+      <strong>10·log₁₀(N)</strong> lower. Thirty-three bins in the column, and the tone reads some
+      15 dB under its own peak. Nothing has been lost; it has been averaged with its neighbours,
+      which is exactly what you want for a floor and exactly what you do not want for a tone.
+    </p>
+    <p>
+      So read tone and harmonic levels off the solid line, the harmonics table or the cursor, as
+      before. Zoom in until each column is one bin and the two curves meet, because then there is
+      nothing left to average — which is also the quickest way to check that a harmonic the mean
+      flattened is really there.
     </p>
     <p>
       <strong>How much that costs a spur grows across the plot</strong>, which is the part that
@@ -995,7 +1039,7 @@ const { showPage } = useManual()
       different FFT sizes compare correctly on the density axis. Below those: <strong>Thick lines</strong>,
       <strong>Show data points</strong>, <strong>Autofit when measurement done</strong> (off
       unless you tick it), the <strong>Channels</strong> row, the FFT data, Min/max,
-      Peak-hold, Harmonic markers and Weighting curve toggles, and finally four checkboxes that show or hide the
+      <strong>Mean</strong>, Peak-hold, Harmonic markers and Weighting curve toggles, and finally four checkboxes that show or hide the
       Spectrogram, Oscilloscope, Harmonics and Other peaks panels — so a measurement that only needs
       the spectrum does not have to scroll past the rest. A new measurement starts with the
       Oscilloscope and Harmonics shown and the Spectrogram and Other peaks hidden; tick them on where

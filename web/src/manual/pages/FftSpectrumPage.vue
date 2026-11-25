@@ -787,10 +787,31 @@ const { showPage } = useManual()
     <p>
       While it is on, the max line dims rather than disappearing — a mean erases a single-bin spur
       into the floor around it, which is exactly what the maximum is kept for. <strong>On a tone the
-      mean reads far below the peak</strong>, and that is correct rather than a fault: a tone is a
-      handful of bins out of a column's hundreds, so its average is mostly the noise beside it. Read
-      tone levels off the solid line and the harmonics table, as before. Zoom in until each column
-      is one bin and the two curves meet, because then there is nothing left to average.
+      mean reads below the peak</strong>, and that is correct rather than a fault: a tone is a
+      handful of bins out of a column's many, so its average is mostly the noise beside it. Read
+      tone levels off the solid line, the harmonics table or the cursor, as before. Zoom in until
+      each column is one bin and the two curves meet, because then there is nothing left to average.
+    </p>
+    <p>
+      <strong>How much that costs a spur grows across the plot</strong>, which is the part that
+      catches people out. The dilution follows the number of bins in the column, and on a log
+      frequency axis a column at the right-hand end covers tens of times more of them than one at
+      the left. So a 1 kHz tone's mean sits a couple of decibels under its peak and still looks like
+      a tone, while that tone's third, fifth and seventh harmonics — the same few bins wide, sitting
+      in columns many times wider — are pressed down towards the floor and can disappear into it,
+      although they stand clearly on the max trace. Mains hum and other low-frequency spurs survive
+      on the mean for the same reason in reverse: down there a column is barely wider than a bin.
+      The two curves are not disagreeing about whether a harmonic is present — only the solid one is
+      answering that question.
+    </p>
+    <p>
+      The size of it is worth knowing if you are reading a picture rather than a number. A spur
+      confined to its own main lobe loses roughly ten times the logarithm of <em>bins per column</em>
+      — at 262144 points and 192 kHz a column near 5 kHz covers about 33 bins against a lobe of
+      three or four, which is some 15 dB — so a harmonic 25 dB above the floor still lifts the mean
+      by about 10 dB, and one 15 dB above it is gone. The same spur at 100 Hz, where the column is a
+      single bin, is untouched. Zooming in shrinks the column and brings the spur back, which is the
+      quickest way to check that a bump you lost to the mean is really there.
     </p>
     <p>
       A history item gets the same band, <em>when it is the only one ticked</em>, drawn in its own

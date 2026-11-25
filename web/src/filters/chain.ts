@@ -79,6 +79,64 @@ export interface FilterKindSpec {
   controls: 'biquad' | 'equaliser' | 'response' | 'convolution'
   /** What this kind is for, in a sentence — the tile's tooltip. */
   title: string
+
+  /**
+   * The hue this kind is drawn in, everywhere it appears: its palette tile's figure and well, its
+   * card's header and number badge, the ring around it while it is selected, the dashed curve the
+   * response chart draws for it, and its pill in the footer's signal path.
+   *
+   * <p><b>One of this app's own ten kind tones rather than the design's literal colour</b>, which
+   * is not a liberty taken with the design but the only way to honour it: a literal has one value
+   * and this app has two themes, where `--kind-*-chip-fg` carries both. The published design's
+   * strokes map onto them exactly — `#2563eb` blue, `#0d9488` teal, `#db2777` pink, `#7c3aed`
+   * violet, `#d97706` amber, `#64748b` slate.</p>
+   */
+  tone: FilterKindTone
+
+  /**
+   * Which group of the palette this kind is offered in.
+   *
+   * <p>Nine tiles in a row is a list to be read rather than a set to be scanned, which is the
+   * `pickerSections.ts` argument one control along: the heading says what its members have in
+   * common, and that is what a reader is choosing by. <b>Filters</b> shape a band, <b>Shaping</b>
+   * draws a response, <b>Utility</b> is neither a shape nor a response.</p>
+   */
+  group: FilterKindGroup
+}
+
+/** The hues a filter kind is drawn in — this app's own kind tones, a subset of the ten. */
+export type FilterKindTone = 'blue' | 'teal' | 'pink' | 'violet' | 'amber' | 'slate'
+
+/** The palette's groups, in the order they are offered. */
+export type FilterKindGroup = (typeof FILTER_KIND_GROUPS)[number]
+
+export const FILTER_KIND_GROUPS = ['Filters', 'Shaping', 'Utility'] as const
+
+/**
+ * A kind's two colours: the tint its figure sits in, and the hue the figure and its label take.
+ *
+ * <p><b>Deliberately not `sectionWellStyle`</b>, although the formula is the same one. That is
+ * typed on `MeasurementGroupTone`, whose seven members are narrow on purpose — they are the tones
+ * with a full badge <i>triple</i> in both themes, and `pickerSections.test.ts` fails on one that
+ * is missing. A well needs only the pair, which all six filter tones have, so widening that type
+ * to reach `pink` and `amber` would loosen a constraint the measurement pickers rely on in order
+ * to borrow four lines.</p>
+ */
+export function kindToneStyle(tone: FilterKindTone): Record<string, string> {
+  return {
+    backgroundColor: `var(--kind-${tone}-chip-bg)`,
+    color: `var(--kind-${tone}-chip-fg)`,
+  }
+}
+
+/** Just the hue — for a stroke, a border or a ring, where the tint would be wrong. */
+export function kindToneColor(tone: FilterKindTone): string {
+  return `var(--kind-${tone}-chip-fg)`
+}
+
+/** The kinds of one palette group, in the order the design offers them. */
+export function kindsInGroup(group: FilterKindGroup): readonly FilterKindSpec[] {
+  return FILTER_KINDS.filter((spec) => spec.group === group)
 }
 
 export const FILTER_KINDS: readonly FilterKindSpec[] = [
@@ -93,6 +151,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasInvert: false,
     controls: 'biquad',
     title: 'Passes everything below the corner. Order sets the slope: 6 dB an octave per order.',
+    tone: 'blue',
+    group: 'Filters',
   },
   {
     kind: 'highpass',
@@ -105,6 +165,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasInvert: false,
     controls: 'biquad',
     title: 'Passes everything above the corner. Order sets the slope: 6 dB an octave per order.',
+    tone: 'blue',
+    group: 'Filters',
   },
   {
     kind: 'peaking',
@@ -117,6 +179,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasInvert: false,
     controls: 'biquad',
     title: 'Lifts or cuts a band around its frequency. Q sets how wide, gain how far — a tone control.',
+    tone: 'teal',
+    group: 'Filters',
   },
   {
     kind: 'notch',
@@ -129,6 +193,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasInvert: false,
     controls: 'biquad',
     title: 'Removes one frequency and leaves the rest. A high Q is a narrow notch — mains hum.',
+    tone: 'pink',
+    group: 'Filters',
   },
   {
     kind: 'graphiceq',
@@ -142,6 +208,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     controls: 'equaliser',
     title:
       'A level per band, at centres an octave or a third of an octave apart. Peaking sections, so it is minimum phase and costs nothing — what it saves is the ten cards the same thing would be.',
+    tone: 'violet',
+    group: 'Shaping',
   },
   {
     kind: 'response',
@@ -155,6 +223,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     controls: 'response',
     title:
       'A curve drawn as points, realised as a linear-phase FIR: every frequency is delayed by the same amount, which none of the others can do. Longer kernels follow the curve more closely and delay more.',
+    tone: 'amber',
+    group: 'Shaping',
   },
   {
     kind: 'convolution',
@@ -168,6 +238,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     controls: 'convolution',
     title:
       'A measured impulse response from a .wav file, convolved with the signal — a cabinet, a crossover, a transducer, a headphone correction. Its phase is the measured phase, not linear.',
+    tone: 'amber',
+    group: 'Shaping',
   },
   {
     kind: 'gain',
@@ -181,6 +253,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     controls: 'biquad',
     title:
       'A level, and optionally a polarity flip. What it is for is the junction: a patch sums where wires meet, so this is how much of a branch arrives — and Invert is what turns that sum into a difference.',
+    tone: 'slate',
+    group: 'Utility',
   },
   {
     kind: 'delay',
@@ -194,6 +268,8 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     controls: 'biquad',
     title:
       'A pure delay: flat at every frequency, with a linear phase. Align a reference leg against a DUT that has latency, or sum a delayed branch with a dry one to make a comb.',
+    tone: 'slate',
+    group: 'Utility',
   },
 ] as const
 
@@ -607,6 +683,72 @@ export function blockLabel(block: FilterBlockState): string {
     return `${spec.label} ${formatDelay(block.delaySeconds ?? 0)}`
   }
   return `${spec.label} ${formatFrequency(block.frequencyHz)}`
+}
+
+/**
+ * How a block is named in the footer's signal path, which is terser than {@link blockLabel} and
+ * deliberately so: a pill sits in a row of them and is read at a glance, where a summary line is
+ * read on its own.
+ *
+ * <p>Two differences, both the published design's. A counted kind is joined with a <b>middle
+ * dot</b> rather than bracketed — <i>Graphic EQ · 10 bands</i> — because a bracket inside a pill
+ * reads as a pill inside a pill. And a kind that has <b>both</b> a corner and a gain carries both,
+ * since <i>Peaking 1.00 kHz</i> and <i>Peaking 1.00 kHz +6 dB</i> are the two things anybody is
+ * actually comparing when they glance at that row.</p>
+ */
+export function blockPillLabel(block: FilterBlockState): string {
+  const spec = kindSpec(block.kind)
+  if (block.kind === 'graphiceq') {
+    return `${spec.label} · ${block.equaliser?.gainsDb.length ?? 0} bands`
+  }
+  if (block.kind === 'response') {
+    return `${spec.label} · ${resolveTaps(block.response?.taps ?? DEFAULT_TAPS)} taps`
+  }
+  if (block.kind === 'convolution') {
+    return `${spec.label} · ${kernelFileName(block.convolution?.path) ?? 'no file'}`
+  }
+  if (spec.hasFrequency && spec.hasGain) {
+    return `${spec.label} ${formatFrequency(block.frequencyHz)} ${formatGain(block.gainDb)}`
+  }
+  return blockLabel(block)
+}
+
+/** One step of the footer's signal path. */
+export interface ChainCrumb {
+  label: string
+  /** The kind's own hue, or null for the two terminals, which are not blocks. */
+  tone: FilterKindTone | null
+}
+
+/**
+ * The patch as a row of steps from the source to the sink — the footer's signal path.
+ *
+ * <p><b>Null where the patch is not a single path</b>, which is the whole of why this is not just
+ * a map over `blocks`. A breadcrumb asserts an order, and a patch that splits and rejoins has
+ * none: drawing one anyway would name an order the signal does not take. `singlePathOrder` is the
+ * same test {@link chainSummary} already applies, so the footer and the summary cannot disagree
+ * about whether this patch has a path.</p>
+ *
+ * <p><b>Bypassed blocks are left out</b>, for the reason the summary leaves them out: the row says
+ * what the signal goes through, and a bypassed block is not in the signal. The card itself is
+ * still on the canvas, dimmed, which is where its state belongs.</p>
+ */
+export function chainBreadcrumb(
+  blocks: readonly FilterBlockState[],
+  wires: readonly FilterWire[],
+  sourceLabel: string,
+  sinkLabel: string,
+): ChainCrumb[] | null {
+  const path = singlePathOrder(blocks, wires)
+  if (path === null) return null
+
+  const byId = new Map(blocks.map((b) => [b.id, b]))
+  const middle = path
+    .map((id) => byId.get(id))
+    .filter((b): b is FilterBlockState => b !== undefined && !b.bypassed)
+    .map((b) => ({ label: blockPillLabel(b), tone: kindSpec(b.kind).tone }))
+
+  return [{ label: sourceLabel, tone: null }, ...middle, { label: sinkLabel, tone: null }]
 }
 
 /**

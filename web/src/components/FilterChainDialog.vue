@@ -25,17 +25,19 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import FilterResponseChart from './FilterResponseChart.vue'
 import Modal from './Modal.vue'
-import PickerFigureWell from './PickerFigureWell.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useNumberDrafts } from '../composables/useNumberDrafts'
 import type { SegmentedOption } from '../panels/segmented'
 import {
+  chainBreadcrumb,
   chainSummary,
   clampDbWindow,
-  FILTER_KINDS,
+  FILTER_KIND_GROUPS,
   FILTER_POSITIONS,
   kindFigurePath,
   kindSpec,
+  kindToneStyle,
+  kindsInGroup,
   maxFrequencyHz,
   parseNumber,
   RESPONSE_DB_DEFAULT,
@@ -139,6 +141,20 @@ const soloLabel = computed(() =>
 )
 
 const summary = computed(() => chainSummary(blocks.value, allOff.value, patchWires.value))
+
+/**
+ * The footer's signal path: the source, every live block in order, and the sink.
+ *
+ * <p><b>Null where the patch is not a single path</b>, and then the footer falls back to
+ * {@link summary} — a breadcrumb asserts an order, and a patch that splits and rejoins has none.
+ * Both read `singlePathOrder`, so the two can never disagree about whether this patch has a
+ * path.</p>
+ */
+const breadcrumb = computed(() =>
+  allOff.value
+    ? null
+    : chainBreadcrumb(blocks.value, patchWires.value, terminals.value.source, terminals.value.sink),
+)
 
 /**
  * What is wrong with the patch, if anything. It should never say anything — the canvas refuses the
@@ -328,61 +344,70 @@ const ceilingNote = computed(
       </section>
 
       <section class="dialog-card flex min-h-0 flex-1 flex-col gap-2 p-3">
-        <!--
-          WRAPS, and the right-hand group wraps as ONE. Seven palette buttons are each `shrink-0`
-          because a figure and a label cannot be squeezed, so at a narrow dialog the row overran and
-          the preview note was drawn on top of the last two buttons -- reported from the bench,
-          where it read as "the text and the buttons are overlapping". A row that cannot shrink has
-          to be allowed to wrap; `items-start` so the two lines sit against the top rather than the
-          palette floating in the middle of a two-line row.
-        -->
-        <div class="flex flex-wrap items-start gap-2">
-          <h2 class="shrink-0 py-1 text-[13px] font-semibold">Patch</h2>
+        <!-- The design's TWO rows: what this card is, then what can be put in it.
+             One row for both is what the palette outgrew -- nine tiles beside a heading, a note
+             and a button overran at any ordinary dialog width, reported from the bench as the
+             text and the buttons overlapping. Both rows still wrap, since a tile carries a figure
+             and a label and so cannot be squeezed. -->
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 class="shrink-0 text-[13px] font-semibold">Patch</h2>
+          <span class="shrink-0 text-[11px] text-neutral-500">{{ ceilingNote }}</span>
+          <span v-if="problem" class="min-w-0 truncate text-[11px] text-amber-700 dark:text-amber-400">{{
+            problem
+          }}</span>
+          <span class="ml-auto"></span>
+          <button
+            type="button"
+            class="tb-segment shrink-0"
+            :class="allOff ? 'tb-segment-on' : ''"
+            :aria-pressed="allOff"
+            title="Switch the whole patch out of the path, keeping every block and wire as it is"
+            @click="toggleAll(position)"
+          >
+            Bypass all
+          </button>
+        </div>
 
-          <!-- The palette sits with the canvas, because that is where a block lands. -->
-          <div class="ml-2 flex min-w-0 flex-wrap items-center gap-1.5">
-            <button
-              v-for="spec in FILTER_KINDS"
-              :key="spec.kind"
-              type="button"
-              class="flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 py-1 pl-1 pr-2 text-left text-[12px] hover:border-[var(--kind-violet-chip-fg)] dark:border-neutral-700"
-              :style="{ background: 'var(--surface-panel)' }"
-              :title="`Add: ${spec.title}`"
-              @click="addBlock(spec.kind)"
-            >
-              <PickerFigureWell tone="violet" size="xs">
-                <svg width="28" height="14" viewBox="0 0 40 16" aria-hidden="true">
-                  <path
-                    :d="kindFigurePath(spec.kind, 40, 16)"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    stroke-linejoin="round"
-                  />
-                </svg>
-              </PickerFigureWell>
-              <span class="truncate">{{ spec.label }}</span>
-            </button>
-          </div>
-
-          <!-- One group, so the note and the button move to the next line together rather than
-               the button being orphaned on a line of its own. -->
-          <div class="ml-auto flex min-w-0 items-center gap-2">
-            <span v-if="problem" class="truncate text-[11px] text-amber-700 dark:text-amber-400">{{
-              problem
-            }}</span>
-            <span class="shrink-0 text-[11px] text-neutral-500">{{ ceilingNote }}</span>
-            <button
-              type="button"
-              class="tb-segment shrink-0"
-              :class="allOff ? 'tb-segment-on' : ''"
-              :aria-pressed="allOff"
-              title="Switch the whole patch out of the path, keeping every block and wire as it is"
-              @click="toggleAll(position)"
-            >
-              Bypass all
-            </button>
-          </div>
+        <!-- Grouped, because nine tiles in a row is a list to be read rather than a set to be
+             scanned -- the `pickerSections.ts` argument one control along. The heading says what
+             its members have in common, which is the thing a reader is choosing by and the thing
+             no tile can say about itself. Each tile is drawn in its kind's own hue, which is the
+             same hue its card, its selection ring, its curve and its footer pill take. -->
+        <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+          <template v-for="group in FILTER_KIND_GROUPS" :key="group">
+            <span class="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span
+                class="mr-0.5 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-neutral-400"
+                >{{ group }}</span
+              >
+              <button
+                v-for="spec in kindsInGroup(group)"
+                :key="spec.kind"
+                type="button"
+                class="flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 py-1 pl-1 pr-2 text-left text-[12px] dark:border-neutral-700"
+                :style="{ background: 'var(--surface-panel)' }"
+                :title="`Add: ${spec.title}`"
+                @click="addBlock(spec.kind)"
+              >
+                <span
+                  class="flex h-[20px] w-[30px] shrink-0 items-center justify-center rounded"
+                  :style="kindToneStyle(spec.tone)"
+                >
+                  <svg width="26" height="13" viewBox="0 0 40 16" aria-hidden="true">
+                    <path
+                      :d="kindFigurePath(spec.kind, 40, 16)"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linejoin="round"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </span>
+                <span class="truncate">{{ spec.label }}</span>
+              </button>
+            </span>
+          </template>
         </div>
 
         <!-- The canvas is always rendered, empty patch or not: it is where the two terminals
@@ -403,7 +428,31 @@ const ceilingNote = computed(
     </div>
 
     <template #footer>
-      <span class="min-w-0 flex-1 truncate text-[12px] text-neutral-500" :title="summary">{{
+      <!-- The signal path as pills, each in its kind's own hue -- the same hue that kind's tile,
+           card, selection ring and curve take, so a block is recognised here without reading it.
+           The two ends are not blocks and carry no hue.
+
+           It falls back to the summary line wherever there is no single path to draw, which is
+           also the one state a row of pills could not express. -->
+      <span
+        v-if="breadcrumb"
+        class="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[12px]"
+        :title="summary"
+      >
+        <template v-for="(crumb, i) in breadcrumb" :key="`${i}-${crumb.label}`">
+          <span v-if="i > 0" class="shrink-0 text-neutral-400" aria-hidden="true">&rarr;</span>
+          <span
+            class="max-w-[220px] truncate rounded-full px-2 py-0.5 font-semibold"
+            :style="
+              crumb.tone
+                ? kindToneStyle(crumb.tone)
+                : { background: 'var(--surface-control)', color: 'inherit' }
+            "
+            >{{ crumb.label }}</span
+          >
+        </template>
+      </span>
+      <span v-else class="min-w-0 flex-1 truncate text-[12px] text-neutral-500" :title="summary">{{
         summary
       }}</span>
       <!-- Per position rather than one line for the dialog, because the two halves differ: a

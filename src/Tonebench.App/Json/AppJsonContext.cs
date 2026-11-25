@@ -124,6 +124,10 @@ namespace Tonebench.App.Json;
 // could not see it -- that test covers the runner surface in Services now as well.
 [JsonSerializable(typeof(Services.ClockDriftStatus))]
 [JsonSerializable(typeof(ClockDriftConfig))]
+[JsonSerializable(typeof(FilterLibraryConfig))]
+// Bound as the body of PUT /api/filters/library/{name}. Without it a published build cannot build
+// its route table at all — RequestBodyRegistrationTests is the audit that says so by name.
+[JsonSerializable(typeof(FilterChainRequest))]
 [JsonSerializable(typeof(Endpoints.BenchClockDriftResponse))]
 [JsonSerializable(typeof(Tonebench.Device.SoundCard.SoundCardInventory))]
 [JsonSerializable(typeof(Tonebench.Device.SoundCard.SoundCardProbe))]

@@ -81,6 +81,7 @@ export function toChainRequest(
   allBypassed: boolean,
   wires: readonly FilterWire[],
   terminals: TerminalPlacement = noTerminals(),
+  name: string | null = null,
 ): FilterChainRequest | undefined {
   if (blocks.length === 0) return undefined
 
@@ -122,7 +123,31 @@ export function toChainRequest(
     // is byte-identical on the wire to one from before the terminals could be moved.
     ...(terminals.source ? { sourceAt: terminals.source } : {}),
     ...(terminals.sink ? { sinkAt: terminals.sink } : {}),
+    // Which library entry this came from, on the same terms and for the same reason: a patch
+    // composed here is byte-identical to one from before the library existed.
+    ...(name ? { name } : {}),
   }
+}
+
+/**
+ * What a patch <em>is</em>, as one string, for telling "still that saved chain" from "edited since".
+ *
+ * <p><b>The layout and the terminals are left out, which mirrors `FilterChainSpec.Equals`</b> and
+ * is the same statement: where a node sits is not what the filter does, so dragging one must not
+ * make the patch stop being the entry it was loaded from. Deliberately built from
+ * `toChainRequest` so there is one definition of a patch's content rather than two that can drift.
+ * </p>
+ */
+export function patchSignature(
+  blocks: readonly FilterBlockState[],
+  allBypassed: boolean,
+  wires: readonly FilterWire[],
+): string {
+  const request = toChainRequest(blocks, allBypassed, wires)
+  if (!request) return ''
+
+  const { layout: _layout, sourceAt: _sourceAt, sinkAt: _sinkAt, name: _name, ...content } = request
+  return JSON.stringify(content)
 }
 
 /**
@@ -157,9 +182,11 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
   dropped: string[]
   /** Where the terminals were dragged to, with null for either one that was left to be derived. */
   terminals: TerminalPlacement
+  /** Which library entry it was saved from, or null. Provenance — nothing is looked up. */
+  name: string | null
 } {
   if (!chain?.blocks) {
-    return { blocks: [], wires: [], bypassed: false, dropped: [], terminals: noTerminals() }
+    return { blocks: [], wires: [], bypassed: false, dropped: [], terminals: noTerminals(), name: null }
   }
 
   const blocks: FilterBlockState[] = []
@@ -281,6 +308,8 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
     bypassed: chain.bypassed === true,
     dropped,
     terminals: { source: at(chain.sourceAt), sink: at(chain.sinkAt) },
+    // Blank reads as none, the same rule the endpoint applies on the way in.
+    name: typeof chain.name === 'string' && chain.name.trim() !== '' ? chain.name.trim() : null,
   }
 }
 
@@ -356,6 +385,28 @@ const selectedId = ref<number | null>(null)
  * says it has happened: appending is what the palette does anyway.</p>
  */
 const insertAt = ref<FilterWire | null>(null)
+
+/**
+ * Which library entry each position's patch was loaded from, with the signature it had then.
+ *
+ * <p><b>Module level like every other ref in this store</b> — one inside `useFilterChains` is a
+ * fresh copy per caller, which is the fault measured on 2026-11-25 when the canvas and the dialog
+ * read different `insertAt`s.</p>
+ *
+ * <p><b>The signature is what makes the name honest.</b> A name says "this patch is that saved
+ * chain", so it has to stop being true the moment somebody edits a slider — otherwise a
+ * measurement would record provenance from an entry it no longer matches. Keeping the signature
+ * taken at load time means no mutator has to remember to clear anything: `chainName` compares and
+ * answers null. It excludes the layout for `patchSignature`'s reason, so moving a node leaves the
+ * provenance intact.</p>
+ */
+const loadedFrom = ref<Record<FilterPosition, { name: string; signature: string } | null>>(noProvenance())
+
+function noProvenance(): Record<FilterPosition, { name: string; signature: string } | null> {
+  const from = {} as Record<FilterPosition, { name: string; signature: string } | null>
+  for (const spec of FILTER_POSITIONS) from[spec.position] = null
+  return from
+}
 
 /**
  * True while a restore is writing, so it does not read as an edit.
@@ -587,14 +638,43 @@ export function useFilterChains() {
   }
 
   /**
+   * Which library entry this position's patch came from, or null.
+   *
+   * <p>Null the moment the patch stops matching what was loaded, so the name cannot outlive being
+   * true — see `loadedFrom`, where that rule and why it is a comparison rather than a flag are
+   * written down. Moving a node does not count, which is `patchSignature`'s own exclusion.</p>
+   */
+  function chainName(position: FilterPosition): string | null {
+    const from = loadedFrom.value[position]
+    if (!from) return null
+
+    const now = patchSignature(chains.value[position], bypassAll.value[position], wires.value[position])
+    return now === from.signature ? from.name : null
+  }
+
+  /** Records that this position now holds that entry, with the signature it has at this moment. */
+  function noteLoadedFrom(position: FilterPosition, name: string | null) {
+    loadedFrom.value = {
+      ...loadedFrom.value,
+      [position]: name
+        ? {
+            name,
+            signature: patchSignature(
+              chains.value[position], bypassAll.value[position], wires.value[position]),
+          }
+        : null,
+    }
+  }
+
+  /**
    * The two generator patches as the generator endpoint wants them, or null where neither is set.
    *
    * <p>Null rather than a pair of empties, so an unfiltered request is byte-identical to one sent
    * before any of this existed — and so the server takes its own unfiltered path.</p>
    */
   function generatorRequest(): { left?: FilterChainRequest; right?: FilterChainRequest } | null {
-    const left = toChainRequest(chains.value.generatorLeft, bypassAll.value.generatorLeft, wires.value.generatorLeft, terminals.value.generatorLeft)
-    const right = toChainRequest(chains.value.generatorRight, bypassAll.value.generatorRight, wires.value.generatorRight, terminals.value.generatorRight)
+    const left = toChainRequest(chains.value.generatorLeft, bypassAll.value.generatorLeft, wires.value.generatorLeft, terminals.value.generatorLeft, chainName('generatorLeft'))
+    const right = toChainRequest(chains.value.generatorRight, bypassAll.value.generatorRight, wires.value.generatorRight, terminals.value.generatorRight, chainName('generatorRight'))
     return left || right ? { left, right } : null
   }
 
@@ -609,8 +689,8 @@ export function useFilterChains() {
    */
   function analysisRequest(): { left?: FilterChainRequest; right?: FilterChainRequest } {
     return {
-      left: toChainRequest(chains.value.analysisLeft, bypassAll.value.analysisLeft, wires.value.analysisLeft, terminals.value.analysisLeft),
-      right: toChainRequest(chains.value.analysisRight, bypassAll.value.analysisRight, wires.value.analysisRight, terminals.value.analysisRight),
+      left: toChainRequest(chains.value.analysisLeft, bypassAll.value.analysisLeft, wires.value.analysisLeft, terminals.value.analysisLeft, chainName('analysisLeft')),
+      right: toChainRequest(chains.value.analysisRight, bypassAll.value.analysisRight, wires.value.analysisRight, terminals.value.analysisRight, chainName('analysisRight')),
     }
   }
 
@@ -636,6 +716,12 @@ export function useFilterChains() {
     chains.value = { ...chains.value, [leftPosition]: left.blocks, [rightPosition]: right.blocks }
     wires.value = { ...wires.value, [leftPosition]: left.wires, [rightPosition]: right.wires }
     bypassAll.value = { ...bypassAll.value, [leftPosition]: left.bypassed, [rightPosition]: right.bypassed }
+
+    // After the three writes above, not before: the signature has to be of the patch that is now
+    // there, or the name would read as edited-since the instant it was restored.
+    noteLoadedFrom(leftPosition, left.name)
+    noteLoadedFrom(rightPosition, right.name)
+
     void Promise.resolve().then(() => {
       restoringGenerator.value = false
     })
@@ -659,6 +745,8 @@ export function useFilterChains() {
     wires,
     bypassAll,
     droppedKinds,
+    chainName,
+    noteLoadedFrom,
     selectedId,
     insertAt,
     armInsert,

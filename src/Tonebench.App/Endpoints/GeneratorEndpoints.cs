@@ -258,13 +258,26 @@ public static class GeneratorEndpoints
                     double.IsFinite(at.X ?? 0.0) ? at.X ?? 0.0 : 0.0,
                     double.IsFinite(at.Y ?? 0.0) ? at.Y ?? 0.0 : 0.0);
 
+        // Blank reads as "composed here" rather than as an entry called nothing, and the length is
+        // checked against the library's own limit so a name that cannot be saved cannot be carried
+        // either. It is refused rather than truncated: a measurement claiming provenance from a
+        // name that is not quite the entry's would be worse than being told to shorten it.
+        string? name = string.IsNullOrWhiteSpace(request.Name) ? null : request.Name.Trim();
+        if (name is { Length: > FilterChainSpec.MaxNameLength })
+        {
+            error = $"{channelName} channel: a filter chain's name cannot be longer than "
+                + $"{FilterChainSpec.MaxNameLength} characters.";
+            return false;
+        }
+
         var mapped = new FilterChainSpec(
             specs,
             request.Bypassed ?? false,
             edges,
             layout,
             TerminalAt(request.SourceAt),
-            TerminalAt(request.SinkAt));
+            TerminalAt(request.SinkAt),
+            name);
 
         // The patch's own refusals -- a loop, a duplicate wire, a wire naming a block that is not
         // there. Here rather than deeper down because this is the seam a client crosses, and
@@ -847,7 +860,13 @@ public sealed record FilterChainRequest(
     /// <summary>Where the source terminal was dragged to, or null to derive it. See <see cref="FilterChainSpec.SourceAt"/>.</summary>
     FilterNodeLayoutRequest? SourceAt = null,
     /// <summary>Where the sink terminal was dragged to, or null to derive it.</summary>
-    FilterNodeLayoutRequest? SinkAt = null);
+    FilterNodeLayoutRequest? SinkAt = null,
+    /// <summary>
+    /// Which library entry this patch came from, or null for one composed here. Provenance only --
+    /// the blocks above are what is applied, and nothing looks this up. See
+    /// <c>NamedFilterChain</c>.
+    /// </summary>
+    string? Name = null);
 
 /// <summary>
 /// <c>SampleRateHz</c>/<c>ChannelCount</c>/<c>BlockFrameCount</c> are only a hint for starting a

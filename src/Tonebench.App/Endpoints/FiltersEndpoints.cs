@@ -1,4 +1,7 @@
+using System.Text.Json;
+using Tonebench.App.Json;
 using Tonebench.App.Services;
+using Tonebench.Data;
 using Tonebench.Dsp;
 
 namespace Tonebench.App.Endpoints;
@@ -24,6 +27,79 @@ public static class FiltersEndpoints
     public static void MapFiltersEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/filters");
+
+        // ---- The library -------------------------------------------------------------------
+        //
+        // A palette of named patches, kept per bench in the configuration database. Here rather
+        // than in ConfigEndpoints because this is a collection rather than a setting, and because
+        // every setting in that file pairs its document write with a live-state write, which these
+        // do not: nothing in the acquisition path reads the library at all. A chain reaches the
+        // device by value through the generator and spectrum-config seams, exactly as before.
+
+        group.MapGet("/library", async (ConfigRepository repo, CancellationToken ct) =>
+            Results.Ok(await ReadLibraryAsync(repo, ct)));
+
+        group.MapPut("/library/{name}", async (
+            string name, FilterChainRequest request, ConfigRepository repo, CancellationToken ct) =>
+        {
+            string trimmed = (name ?? string.Empty).Trim();
+            if (trimmed.Length == 0)
+                return Results.BadRequest("A saved filter chain needs a name.");
+
+            if (trimmed.Length > FilterChainSpec.MaxNameLength)
+            {
+                return Results.BadRequest(
+                    $"A name cannot be longer than {FilterChainSpec.MaxNameLength} characters.");
+            }
+
+            // The patch's own refusals, through the one mapping the generator seam uses — so a
+            // chain that cannot be played cannot be saved either, and both answer in the same
+            // words.
+            if (!GeneratorEndpoints.TryMapFilter(request, "Saved", out var chain, out string error))
+                return Results.BadRequest(error);
+
+            // TryMapFilter answers null for a chain with no blocks, which is unity: there is
+            // nothing to save and a library full of empty entries is worse than a refusal.
+            if (chain is null)
+                return Results.BadRequest("There is nothing in this patch to save.");
+
+            var library = await ReadLibraryAsync(repo, ct);
+            if (library.For(trimmed) is null && library.IsFull)
+            {
+                return Results.BadRequest(
+                    $"The filter library holds {FilterLibraryConfig.MaxEntries} chains, which is "
+                    + "its limit. Delete one to make room.");
+            }
+
+            // The entry's own name goes onto the chain, so loading it into a measurement carries
+            // its provenance with no second step — and so the stored chain cannot disagree with
+            // the entry it sits under.
+            var entry = new NamedFilterChain(trimmed, chain with { Name = trimmed }, DateTimeOffset.UtcNow);
+            var updated = library.With(entry);
+
+            await repo.SetAsync(
+                ConfigRepository.FilterLibraryKey,
+                JsonSerializer.Serialize(updated, AppJsonContext.Default.FilterLibraryConfig),
+                ct);
+
+            return Results.Ok(updated);
+        });
+
+        group.MapDelete("/library/{name}", async (
+            string name, ConfigRepository repo, CancellationToken ct) =>
+        {
+            var library = await ReadLibraryAsync(repo, ct);
+            if (library.For(name) is null)
+                return Results.NotFound($"There is no saved filter chain called \"{name}\".");
+
+            var updated = library.Without(name);
+            await repo.SetAsync(
+                ConfigRepository.FilterLibraryKey,
+                JsonSerializer.Serialize(updated, AppJsonContext.Default.FilterLibraryConfig),
+                ct);
+
+            return Results.Ok(updated);
+        });
 
         group.MapPost("/impulse", (
             ImpulseKernelRequest request, DeviceSessionService session) =>
@@ -76,6 +152,30 @@ public static class FiltersEndpoints
                 return Results.BadRequest(ex.Message);
             }
         });
+    }
+
+    /// <summary>
+    /// The saved chains, or an empty library. A document that will not parse, or one a hand edit has
+    /// made invalid, reads as empty rather than throwing — the house rule every
+    /// <c>ConfigEndpoints</c> reader follows, and the right one here: a library nobody can open is a
+    /// worse answer than one that looks empty and can be written again.
+    /// </summary>
+    public static async Task<FilterLibraryConfig> ReadLibraryAsync(
+        ConfigRepository repo, CancellationToken ct)
+    {
+        string? stored = await repo.GetAsync(ConfigRepository.FilterLibraryKey, ct);
+        if (string.IsNullOrWhiteSpace(stored))
+            return FilterLibraryConfig.Default;
+
+        try
+        {
+            var library = JsonSerializer.Deserialize(stored, AppJsonContext.Default.FilterLibraryConfig);
+            return library is { IsValid: true } ? library : FilterLibraryConfig.Default;
+        }
+        catch (JsonException)
+        {
+            return FilterLibraryConfig.Default;
+        }
     }
 }
 

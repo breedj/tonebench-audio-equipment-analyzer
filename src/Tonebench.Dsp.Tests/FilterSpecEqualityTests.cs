@@ -130,6 +130,44 @@ public class FilterSpecEqualityTests
     }
 
     /// <summary>
+    /// <b>Which library entry a patch came from is not part of what it does.</b> The same statement
+    /// as the layout above, for the field added when the chains got a library.
+    ///
+    /// <para>A name is provenance: the blocks are what is applied, and nothing re-resolves the
+    /// name at read time. Were it compared, renaming a saved chain while the analyzer was running
+    /// would rebuild every cascade and put a settling transient into the record being filled —
+    /// which is the fault the layout paragraph above is about, arriving through a field that has
+    /// nothing to do with the arithmetic at all.</para>
+    ///
+    /// <para>It is excluded <i>by construction</i> rather than by anyone remembering, because
+    /// <c>FilterChainSpec.Equals</c> is a whitelist: a field added to the record stays out until it
+    /// is named there. This case exists because "completing the equality" is a tidy-up somebody
+    /// will reach for, and nothing else would fail.</para>
+    /// </summary>
+    [Fact]
+    public void WhichLibraryEntryAPatchCameFrom_IsNotPartOfWhatTheFilterDoes()
+    {
+        var blocks = new[] { new FilterBlockSpec(FilterKind.Notch, 50.0, Q: 8.0) };
+
+        var unnamed = new FilterChainSpec(blocks);
+        var named = new FilterChainSpec(blocks, Name: "Hum notch");
+        var renamed = named with { Name = "Mains notch" };
+
+        Assert.Equal(unnamed, named);
+        Assert.Equal(named, renamed);
+        Assert.Equal(unnamed.GetHashCode(), named.GetHashCode());
+        Assert.Equal(named.GetHashCode(), renamed.GetHashCode());
+
+        // The name is still carried, which is the half that must not have been lost in making it
+        // not count: a stored measurement has to be able to say where its patch came from.
+        Assert.Equal("Mains notch", renamed.Name);
+        Assert.Null(unnamed.Name);
+
+        // And a chain that really is different is still different, named or not.
+        Assert.NotEqual(named, new FilterChainSpec([new FilterBlockSpec(FilterKind.Notch, 60.0, Q: 8.0)], Name: "Hum notch"));
+    }
+
+    /// <summary>
     /// An equaliser's gains are compared element by element, which they are not by default — the
     /// same fault one layer down, and the one that would make every re-sent equaliser a new filter.
     /// </summary>

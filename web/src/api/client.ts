@@ -3008,6 +3008,15 @@ export interface FilterChainRequest {
   /** Where the two terminals were dragged to, or absent to derive them. See `FilterChainSpec.SourceAt`. */
   sourceAt?: FilterNodeLayoutRequest | null
   sinkAt?: FilterNodeLayoutRequest | null
+  /**
+   * Which library entry this patch came from, or absent for one composed here.
+   *
+   * <p><b>Provenance only</b>: the blocks are what is applied and nothing looks this up, which is
+   * what keeps a measurement correct on a bench whose library is empty. Omitted rather than sent as
+   * null when there is none, so an unnamed patch is byte-identical on the wire to one from before
+   * the library existed.</p>
+   */
+  name?: string | null
 }
 
 export interface GeneratorChannelRequest {
@@ -3661,6 +3670,20 @@ export interface StoredFilterChain {
    */
   sourceAt?: { x?: number | null; y?: number | null } | null
   sinkAt?: { x?: number | null; y?: number | null } | null
+  /** Which library entry it came from, or absent. Provenance only — nothing re-resolves it. */
+  name?: string | null
+}
+
+/** One saved patch in the bench's library. Mirrors `NamedFilterChain`. */
+export interface NamedFilterChain {
+  name: string
+  chain: StoredFilterChain
+  savedUtc?: string | null
+}
+
+/** The bench's whole library, newest saved first. Mirrors `FilterLibraryConfig`. */
+export interface FilterLibrary {
+  entries: NamedFilterChain[]
 }
 
 /**
@@ -4729,6 +4752,35 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(request_),
     }),
+
+  /**
+   * The bench's saved filter chains, newest first.
+   *
+   * <p>A palette to pick from rather than a set of references: what a measurement stores is the
+   * chain itself, by value, with the entry's name beside it as provenance. Nothing re-resolves that
+   * name, so an entry somebody has since renamed or deleted costs a stored measurement nothing —
+   * which is what `ImpulseResponseParameters.ReferenceCalibrationId` has to be documented
+   * around and this deliberately avoids.</p>
+   */
+  getFilterLibrary: () => request<FilterLibrary>('/filters/library'),
+
+  /**
+   * Saves a patch under a name, replacing any entry of that name (case-insensitively). Answers the
+   * whole library back, so the caller needs no second read.
+   *
+   * <p>Rejects (400) with the server's own message for a blank or over-long name, a patch with no
+   * blocks in it, a patch the generator seam would refuse, and a <em>new</em> name when the library
+   * is full — it refuses rather than dropping somebody else's chain to make room.</p>
+   */
+  saveFilterChain: (name: string, chain: FilterChainRequest) =>
+    request<FilterLibrary>(`/filters/library/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      body: JSON.stringify(chain),
+    }),
+
+  /** Deletes the entry of that name (404 if there is none). Answers the whole library back. */
+  deleteFilterChain: (name: string) =>
+    request<FilterLibrary>(`/filters/library/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 
   getDeviceRanges: () => request<DeviceRanges>('/device/ranges'),
 

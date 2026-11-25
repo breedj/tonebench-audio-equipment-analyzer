@@ -830,6 +830,126 @@ public sealed record UserWeightingTable(string Name, string? SourcePath, IReadOn
 }
 
 /// <summary>
+/// One named filter chain in the bench's library: a patch somebody composed and wants to reach for
+/// again.
+///
+/// <para><b>The library is a palette, never a reference.</b> A measurement goes on storing the
+/// whole chain in its own <c>params_json</c> and records this name only as provenance — nothing
+/// re-resolves it at read time. That is <c>impulse_result.reference_name</c>'s arrangement, and it
+/// is what keeps an imported measurement correct on a bench whose library is empty. Storing an id
+/// or a name the run had to look up would reproduce both faults
+/// <c>ImpulseResponseParameters.ReferenceCalibrationId</c> has to be documented around: going stale
+/// against an entry somebody deleted, and naming a different chain after a transfer.</para>
+/// </summary>
+/// <param name="Name">
+/// What to call it. Compared case-insensitively, so one patch cannot be saved twice under spellings
+/// that look identical in the list — unlike <c>measurement_type.name</c>, whose SQLite index is a
+/// binary compare, this is a JSON document and nothing indexes it.
+/// </param>
+/// <param name="Chain">
+/// The patch itself. Note a chain holding an <c>Impulse</c> block carries a <i>project-relative</i>
+/// <c>.wav</c> path (<c>ImpulseKernelLoader.ForStorage</c>), so loading that entry into a different
+/// project may not resolve the file — which <c>Resolve</c> already reports by name, naming both the
+/// stored form and where it looked.
+/// </param>
+/// <param name="SavedUtc">When it was saved, so the list can show the newest first.</param>
+public sealed record NamedFilterChain(string Name, FilterChainSpec Chain, DateTimeOffset SavedUtc = default)
+{
+    /// <summary>
+    /// A name, and a patch whose blocks could be built.
+    ///
+    /// <para><b>The block checks are a floor, not the validation</b> — <c>TryMapFilter</c> is the
+    /// authority and answers in the user's own words, and every entry this app writes has been
+    /// through it. What the floor is for is a document that did not come from there: one edited by
+    /// hand, and one a later build widens with a member this one does not know.</para>
+    ///
+    /// <para><b>It is deliberately not a guard against the <c>ResolveDutyPercent</c> trap</b>, and
+    /// that was measured rather than assumed. That trap is about an unset <c>init</c> <i>member</i>,
+    /// which the source-generated resolver leaves at the type's <c>default</c> instead of at its
+    /// initialiser; <see cref="FilterBlockSpec"/> is wholly positional, so an omitted field takes
+    /// its <b>constructor</b> default and a stored block with no <c>q</c> reads back as 0.707 as
+    /// written. <c>FilterLibraryTests.ABlockWithNoQ_KeepsItsConstructorDefault</c> pins that, so a
+    /// member added to that record as an <c>init</c> property rather than a parameter would fail
+    /// there — which is the only way this floor becomes load-bearing.</para>
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid =>
+        !string.IsNullOrWhiteSpace(Name)
+        && Name.Length <= FilterChainSpec.MaxNameLength
+        && Chain is { Blocks: not null }
+        && Chain.Blocks.All(IsBuildable);
+
+    private static bool IsBuildable(FilterBlockSpec block) =>
+        double.IsFinite(block.FrequencyHz)
+        && block.FrequencyHz >= 0.0
+        && double.IsFinite(block.Q)
+        && block.Q > 0.0
+        && double.IsFinite(block.GainDb)
+        && block.Order is >= 1 and <= 8;
+
+    /// <summary>Whether this is the entry called <paramref name="name"/>.</summary>
+    public bool Matches(string name) => string.Equals(Name, name, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// The filter chains this bench has saved by name.
+///
+/// <para><b>Per bench rather than per project</b>, like the loopback references and the impedance
+/// fixture: a named patch is something somebody designed and wants on every project, where a
+/// <c>.tbench</c> holds that project's own measurements. Portability costs nothing either way,
+/// because the chain travels by value inside the measurement — see <see cref="NamedFilterChain"/>.
+/// </para>
+///
+/// <para><b>One document rather than a table.</b> <c>LoopbackReferenceRepository</c> earned its own
+/// migration because it keeps an impulse-response <i>blob</i> keyed by name and rate; a chain is a
+/// few kilobytes of JSON, so the key/value store this file is built on is the lighter answer.</para>
+///
+/// <para><b>Nothing in the acquisition path reads this.</b> The chain reaches the device by value
+/// through the generator and <c>spectrum-config</c> seams exactly as it does today, so there is no
+/// <c>*Setting</c> singleton and no <c>StartupSettingsLoader</c> line — which is worth stating,
+/// because every other bench-wide setting needs one and that method's order is load-bearing.</para>
+/// </summary>
+public sealed record FilterLibraryConfig(IReadOnlyList<NamedFilterChain> Entries)
+{
+    public static FilterLibraryConfig Default { get; } = new([]);
+
+    /// <summary>
+    /// How many named patches a bench may keep. Fifty is far more than anyone composes.
+    ///
+    /// <para><b>Reaching it refuses the save rather than evicting the oldest</b>, which is the one
+    /// place this record departs from <see cref="ClockDriftConfig"/>, whose shape it otherwise
+    /// follows. A drift figure is cheap to re-measure and a pairing nobody has used has probably
+    /// moved anyway; a named chain is somebody's design work, and dropping one to make room for
+    /// another would be silent data loss. The endpoint refuses by name and says which; this type
+    /// only reports the state through <see cref="IsFull"/>.</para>
+    /// </summary>
+    public const int MaxEntries = 50;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid =>
+        Entries is not null && Entries.Count <= MaxEntries && Entries.All(e => e.IsValid);
+
+    /// <summary>Whether a <i>new</i> name has nowhere to go. Saving over an existing one always does.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsFull => (Entries?.Count ?? 0) >= MaxEntries;
+
+    /// <summary>The entry of that name, or null.</summary>
+    public NamedFilterChain? For(string name) => Entries?.FirstOrDefault(e => e.Matches(name));
+
+    /// <summary>
+    /// This library with <paramref name="entry"/> in it, replacing any entry of the same name and
+    /// newest first, so the list reads most-recently-saved downwards. It does not evict — see
+    /// <see cref="MaxEntries"/>.
+    /// </summary>
+    public FilterLibraryConfig With(NamedFilterChain entry) =>
+        new([entry, .. (Entries ?? []).Where(e => !e.Matches(entry.Name))]);
+
+    /// <summary>This library without the entry of that name. Absent is not an error — the caller reports that.</summary>
+    public FilterLibraryConfig Without(string name) =>
+        new((Entries ?? []).Where(e => !e.Matches(name)).ToList());
+}
+
+/// <summary>
 /// Which elements a PDF report of a measurement includes, remembered per measurement kind — the
 /// vocabulary (<c>chart</c>, <c>description</c>, <c>settings</c>, <c>measurements</c>, ...) is the
 /// client's, and it only ever uses what it recognises, so the server stores the strings and checks
@@ -965,6 +1085,9 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
 
     /// <summary>Measured clock differences, per device pairing. One document, see <see cref="ClockDriftConfig"/>.</summary>
     public const string ClockDriftKey = "device.clockDrift";
+
+    /// <summary>The named filter chains this bench has saved. One document, see <see cref="FilterLibraryConfig"/>.</summary>
+    public const string FilterLibraryKey = "filters.library";
 
     /// <summary>A user weighting table's key, one document per slot (1 or 2) — see <see cref="UserWeightingTable"/>.</summary>
     public static string UserWeightingKey(int slot)

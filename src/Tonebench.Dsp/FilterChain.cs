@@ -81,19 +81,39 @@ public sealed record FilterNodeLayout(double X, double Y);
 /// that check mean two different things.</para>
 /// </param>
 /// <param name="SinkAt">Where the sink terminal sits, on the same terms as <paramref name="SourceAt"/>.</param>
+/// <param name="Name">
+/// Which entry of the bench's filter library this patch was loaded from, or null for one
+/// composed here. <b>Provenance only</b>: nothing re-resolves it, the blocks above are what
+/// is applied, and an entry somebody has since renamed or deleted costs a stored measurement
+/// nothing. See <c>NamedFilterChain</c>, which is where that rule and the reason for it live.
+///
+/// <para><b>It is not part of <see cref="Equals(FilterChainSpec)"/></b>, which the remarks
+/// there explain at some length. Renaming a chain must not read as a different filter.</para>
+/// </param>
 public sealed record FilterChainSpec(
     IReadOnlyList<FilterBlockSpec> Blocks,
     bool Bypassed = false,
     IReadOnlyList<FilterEdge>? Edges = null,
     IReadOnlyList<FilterNodeLayout>? Layout = null,
     FilterNodeLayout? SourceAt = null,
-    FilterNodeLayout? SinkAt = null)
+    FilterNodeLayout? SinkAt = null,
+    string? Name = null)
 {
     /// <summary>
     /// The source at an edge's <see cref="FilterEdge.From"/>, and the sink at its
     /// <see cref="FilterEdge.To"/>.
     /// </summary>
     public const int Terminal = -1;
+
+    /// <summary>
+    /// How long a <see cref="Name"/> may be: long enough for a sentence fragment, short enough to
+    /// render in a dropdown.
+    ///
+    /// <para>Here rather than on the library's own record because this is the layer that owns the
+    /// field, and because both seams that carry a name have to agree about what a usable one is --
+    /// a name the library would refuse must not be carriable on a chain, and the reverse.</para>
+    /// </summary>
+    public const int MaxNameLength = 60;
 
     /// <summary>A chain that does nothing, which is what a null chain means everywhere.</summary>
     public static FilterChainSpec None { get; } = new([]);
@@ -117,6 +137,13 @@ public sealed record FilterChainSpec(
     /// <para>Where a node sits is not what the filter does. The client still marks the measurement
     /// dirty when a node moves — that is App.vue’s own watcher over the editor’s state, which sees
     /// the x and y — so a drag is still saved; it simply no longer counts as a different filter.</para>
+    ///
+    /// <para><b><see cref="Name"/> is left out for exactly the same reason</b>, and this list being
+    /// a whitelist is what makes that true by construction rather than by anybody remembering: a
+    /// field added to the record is excluded until somebody names it here. Renaming a library entry
+    /// would otherwise rebuild the cascades mid-record, which is the fault the paragraph above is
+    /// about. <c>FilterSpecEqualityTests</c> pins it, because "completing the equality" is a
+    /// tidy-up somebody will reach for.</para>
     /// </remarks>
     public bool Equals(FilterChainSpec? other) =>
         other is not null

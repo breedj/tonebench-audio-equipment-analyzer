@@ -3,7 +3,12 @@ import { isRef } from 'vue'
 import type { StoredFilterChain } from '../api/client'
 import { FILTER_POSITIONS, positionIsApplied, type FilterBlockState } from './chain'
 import { NODE_GAP_X, NODE_WIDTH, TERMINAL, wiresForCascade, type FilterWire } from './graph'
-import { fromStoredChain, toChainRequest, useFilterChains } from './useFilterChains'
+import {
+  fromStoredChain,
+  patchSignature,
+  toChainRequest,
+  useFilterChains,
+} from './useFilterChains'
 
 function block(over: Partial<FilterBlockState> = {}): FilterBlockState {
   return {
@@ -127,6 +132,7 @@ describe('fromStoredChain', () => {
       bypassed: false,
       dropped: [],
       terminals: { source: null, sink: null },
+      name: null,
     }
     expect(fromStoredChain(null, () => id++)).toEqual(empty)
     expect(fromStoredChain(undefined, () => id++)).toEqual(empty)
@@ -381,5 +387,88 @@ describe('the store is one store', () => {
     expect(dialog.insertAt.value).toEqual({ from: TERMINAL, to: 1 })
     canvas.armInsert(null)
     expect(dialog.insertAt.value).toBeNull()
+  })
+})
+
+/**
+ * Which library entry a patch came from, and the one rule that makes the name worth storing: it is
+ * true or it is absent.
+ *
+ * <p>The name is provenance. A measurement records the whole chain by value and the name beside it,
+ * so an entry somebody has since renamed or deleted costs a stored measurement nothing — which is
+ * what `ImpulseResponseParameters.ReferenceCalibrationId` has to be documented around. What this
+ * block guards is the other half: a name that outlived the patch being that entry would be a claim
+ * about provenance that is simply false.</p>
+ */
+describe('a patch’ library provenance', () => {
+  it('omits the name when there is none, so an unnamed patch is what it always was', () => {
+    const request = toChainRequest([block()], false, line([block()]))
+    expect(request).not.toHaveProperty('name')
+  })
+
+  it('carries the name when there is one', () => {
+    const request = toChainRequest([block()], false, line([block()]), undefined, 'Hum notch')
+    expect(request?.name).toBe('Hum notch')
+  })
+
+  it('reads a stored name back, and a blank one as none', () => {
+    const stored = (over: Partial<StoredFilterChain>): StoredFilterChain => ({
+      blocks: [{ kind: 'LowPass', frequencyHz: 1000, q: 0.707, gainDb: 0, order: 2, bypassed: false }],
+      bypassed: false,
+      ...over,
+    })
+
+    expect(fromStoredChain(stored({ name: 'Tweeter guard' }), () => 1).name).toBe('Tweeter guard')
+    expect(fromStoredChain(stored({ name: '  Padded  ' }), () => 1).name).toBe('Padded')
+    expect(fromStoredChain(stored({ name: '   ' }), () => 1).name).toBeNull()
+    expect(fromStoredChain(stored({}), () => 1).name).toBeNull()
+    expect(fromStoredChain(null, () => 1).name).toBeNull()
+  })
+
+  /**
+   * The signature excludes the layout and the terminals, which mirrors `FilterChainSpec.Equals` and
+   * is the same statement: where a node sits is not what the filter does. Dragging a node must not
+   * make a patch stop being the entry it was loaded from.
+   */
+  it('is unmoved by dragging a node or a terminal, and changed by editing one', () => {
+    const at = (x: number, y: number) => [block({ x, y })]
+
+    expect(patchSignature(at(0, 0), false, line(at(0, 0))))
+      .toBe(patchSignature(at(400, 90), false, line(at(400, 90))))
+
+    expect(patchSignature([block({ frequencyHz: 1000 })], false, line([block()])))
+      .not.toBe(patchSignature([block({ frequencyHz: 2000 })], false, line([block()])))
+
+    // The whole-chain bypass counts, because it changes what is in the path.
+    expect(patchSignature([block()], false, line([block()])))
+      .not.toBe(patchSignature([block()], true, line([block()])))
+  })
+
+  it('keeps the name while the patch is that entry, and drops it once it is not', () => {
+    const store = useFilterChains()
+
+    store.applyStoredGenerator({
+      left: {
+        blocks: [{ kind: 'Notch', frequencyHz: 50, q: 8, gainDb: 0, order: 2, bypassed: false }],
+        bypassed: false,
+        name: 'Hum notch',
+      },
+      right: null,
+    })
+
+    expect(store.chainName('generatorLeft')).toBe('Hum notch')
+
+    // Moving the block is not editing the filter, so the provenance survives it.
+    const moved = store.chains.value.generatorLeft.map((b) => ({ ...b, x: b.x + 120 }))
+    store.chains.value = { ...store.chains.value, generatorLeft: moved }
+    expect(store.chainName('generatorLeft')).toBe('Hum notch')
+
+    // Retuning it is, so the name goes rather than claiming a patch that is no longer that one.
+    const retuned = store.chains.value.generatorLeft.map((b) => ({ ...b, frequencyHz: 60 }))
+    store.chains.value = { ...store.chains.value, generatorLeft: retuned }
+    expect(store.chainName('generatorLeft')).toBeNull()
+
+    // And the request follows it, which is what reaches params_json.
+    expect(store.generatorRequest()?.left).not.toHaveProperty('name')
   })
 })

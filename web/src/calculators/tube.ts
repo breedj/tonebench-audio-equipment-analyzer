@@ -30,7 +30,7 @@ export const transformerRelation: Relation<string> = {
   id: 'opt-load',
   arity: 2,
   quantities: [
-    { key: 'turnsRatio', label: 'Turns ratio', unit: ': 1', positive: true },
+    { key: 'turnsRatio', label: 'Turns ratio', unit: '', positive: true },
     { key: 'primaryOhms', label: 'Primary impedance', unit: 'Ω', positive: true },
     { key: 'secondaryOhms', label: 'Secondary impedance', unit: 'Ω', positive: true },
   ],
@@ -63,8 +63,7 @@ export const transformerCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'turnsRatio',
-      label: 'Turns ratio',
-      unit: ': 1',
+      label: 'Turns ratio (n : 1)',
       default: Number.NaN,
       step: 'any',
       blankable: true,

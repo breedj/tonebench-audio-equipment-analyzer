@@ -240,7 +240,7 @@ export const amplitudeFormsCalculator: CalculatorSpec = {
     { id: 'vpk', label: 'Peak', format: 'si', unit: 'V' },
     { id: 'vpp', label: 'Peak-to-peak', format: 'si', unit: 'V' },
     { id: 'dbv', label: 'dBV', format: 'fixed3', unit: 'dBV' },
-    { id: 'crestDb', label: 'Crest factor', format: 'fixed2', unit: 'dB' },
+    { id: 'crestDb', label: 'Crest factor in decibels', format: 'fixed2', unit: 'dB' },
   ],
   evaluate(values) {
     const crest = values.crestFactor

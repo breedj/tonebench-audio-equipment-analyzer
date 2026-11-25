@@ -7,6 +7,7 @@
  * The usable band is the clearest case: 0.94 of Nyquist is <em>measured</em> on a QA403, not a rule
  * of thumb, and is the figure this analyzer's own documentation quotes.</p>
  */
+import { formatFftSize } from '../metrics'
 import { convertAll, type ConvertUnit } from './solve/convert'
 import type { CalcFieldOption, CalculatorSpec } from './spec'
 
@@ -22,16 +23,24 @@ import type { CalcFieldOption, CalculatorSpec } from './spec'
  * whatever the record length. The two Kaiser figures are this app's own convention, where the name
  * carries alpha and beta is pi times it: "Kaiser 7" is 2.6849 bins, not the 1.36 that reading the
  * name as beta would give.</p>
+ *
+ * <p><b>This is the analyzer's own list, in the analyzer's own order, and it must stay that way.</b>
+ * `WindowType` names exactly these seven and the FFT screen offers exactly these seven in this
+ * order; a calculator offering an eighth is offering a setting the analyzer cannot be put into.
+ * It listed a plain Blackman for a day, which the DSP has never had.</p>
+ *
+ * <p>The cosine-sum figures are computed from `Window.cs`'s own coefficients — for a periodic
+ * cosine-sum window ENBW is `(a₀² + ½·Σaₖ²) / a₀²`, independent of length — and the two Kaiser
+ * figures are the ones `WindowTests.Kaiser_HasTheEnbwOfTheAlphaTimesPiConvention` pins.</p>
  */
 export const WINDOW_ENBW: readonly { label: string; enbw: number }[] = Object.freeze([
   Object.freeze({ label: 'Rectangular', enbw: 1 }),
   Object.freeze({ label: 'Hann', enbw: 1.5 }),
-  Object.freeze({ label: 'Hamming', enbw: 1.3628 }),
-  Object.freeze({ label: 'Blackman', enbw: 1.7269 }),
-  Object.freeze({ label: 'Blackman-Harris', enbw: 2.0044 }),
-  Object.freeze({ label: 'Flat top', enbw: 3.77 }),
-  Object.freeze({ label: 'Kaiser 5', enbw: 2.283 }),
-  Object.freeze({ label: 'Kaiser 7', enbw: 2.6849 }),
+  Object.freeze({ label: 'Hamming', enbw: 1.362826 }),
+  Object.freeze({ label: 'Blackman-Harris', enbw: 2.004353 }),
+  Object.freeze({ label: 'Kaiser 5', enbw: 2.283048 }),
+  Object.freeze({ label: 'Kaiser 7', enbw: 2.684814 }),
+  Object.freeze({ label: 'Flat Top', enbw: 3.770246 }),
 ])
 
 /** The sample rates this analyzer offers, as the acquisition panel lists them. */
@@ -42,10 +51,13 @@ const SAMPLE_RATES: readonly CalcFieldOption[] = Object.freeze([
   Object.freeze({ value: 384000, label: '384 kHz' }),
 ])
 
-/** Powers of two, as the FFT size dropdown offers them. */
+/**
+ * The nine sizes the FFT screen offers, labelled through the app's own `formatFftSize` rather than
+ * a second spelling of the same rule — binary-K, so 131072 reads as 128k.
+ */
 const FFT_SIZES: readonly CalcFieldOption[] = Object.freeze(
   [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576].map((size) =>
-    Object.freeze({ value: size, label: size >= 1024 ? `${size / 1024}k` : `${size}` }),
+    Object.freeze({ value: size, label: formatFftSize(size) }),
   ),
 )
 

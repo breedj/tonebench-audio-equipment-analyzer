@@ -218,13 +218,26 @@ describe('the time constant', () => {
     expect(solution.values.capacitanceUf).toBeCloseTo(0.07234, 5)
   })
 
-  it('gives the inductance that would corner at the same place', () => {
+  /**
+   * In henries, not millihenries: an audio corner on an ordinary resistance wants whole henries, and
+   * at three decimals of a millihenry a thousand henries was written as "1000000.000 mH".
+   */
+  it('gives the inductance that would corner at the same place, in henries', () => {
     const outputs = timeConstantCalculator.evaluate({
       resistanceOhms: 8,
       capacitanceUf: Number.NaN,
       cornerHz: 2000,
     })
-    expect(outputs.inductanceMh).toBeCloseTo(0.6366, 4)
+    expect(outputs.inductanceH).toBeCloseTo(0.6366e-3, 7)
+
+    // 100 kΩ cornering at 15.9 Hz — the calculator's own default — is a thousand henries,
+    // which is the case the unit was wrong for.
+    const audio = timeConstantCalculator.evaluate({
+      resistanceOhms: 100000,
+      capacitanceUf: Number.NaN,
+      cornerHz: 1 / (2 * Math.PI * 0.01),
+    })
+    expect(audio.inductanceH).toBeCloseTo(1000, 6)
   })
 })
 

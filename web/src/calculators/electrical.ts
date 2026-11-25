@@ -406,7 +406,7 @@ export const timeConstantCalculator: CalculatorSpec = {
   results: [
     { id: 'tauS', label: 'Time constant', format: 'si', unit: 's', primary: true },
     { id: 'riseTimeS', label: '10 % to 90 % rise', format: 'si', unit: 's' },
-    { id: 'inductanceMh', label: 'Same corner as an RL', format: 'fixed3', unit: 'mH' },
+    { id: 'inductanceH', label: 'Same corner as an RL', format: 'henries' },
   ],
   evaluate(values) {
     const { resistanceOhms, capacitanceUf, cornerHz } = values
@@ -418,9 +418,11 @@ export const timeConstantCalculator: CalculatorSpec = {
       tauS: tau,
       // The classic 2.2·RC: ln(9) of a single pole's exponential.
       riseTimeS: tau === null ? null : Math.log(9) * tau,
-      inductanceMh:
+      // In henries rather than millihenries: an audio corner on an ordinary resistance wants
+      // whole henries, and `formatInductance` is the app's own scaling for them.
+      inductanceH:
         Number.isFinite(resistanceOhms) && Number.isFinite(cornerHz) && cornerHz > 0
-          ? (resistanceOhms / (2 * Math.PI * cornerHz)) * 1e3
+          ? resistanceOhms / (2 * Math.PI * cornerHz)
           : null,
     }
   },

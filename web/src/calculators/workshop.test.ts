@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { formatFftSize } from '../metrics'
 import {
   alignmentCalculator,
   awgToMm2,
@@ -37,13 +40,67 @@ describe('FFT settings', () => {
 
   /**
    * This app's own convention: a Kaiser's name carries alpha and beta is pi times it, so "Kaiser 7"
-   * is 2.68 bins rather than the 1.36 that reading the name as beta would give.
+   * is 2.68 bins rather than the 1.36 that reading the name as beta would give. The figures are the
+   * ones `WindowTests.Kaiser_HasTheEnbwOfTheAlphaTimesPiConvention` pins in the DSP, to six places,
+   * so the two sides cannot drift.
    */
   it('uses this app’s own Kaiser convention, where the name is alpha', () => {
     const kaiser5 = WINDOW_ENBW.find((entry) => entry.label === 'Kaiser 5')!
     const kaiser7 = WINDOW_ENBW.find((entry) => entry.label === 'Kaiser 7')!
-    expect(kaiser5.enbw).toBeCloseTo(2.283, 3)
-    expect(kaiser7.enbw).toBeCloseTo(2.6849, 4)
+    expect(kaiser5.enbw).toBeCloseTo(2.283048, 6)
+    expect(kaiser7.enbw).toBeCloseTo(2.684814, 6)
+  })
+
+  /**
+   * The cosine-sum windows, computed from `Window.cs`'s own coefficients rather than copied from a
+   * reference table: for a periodic cosine-sum window ENBW is `(a0^2 + 0.5*sum(ak^2)) / a0^2`,
+   * independent of length. A coefficient mistyped on either side fails here.
+   */
+  it('agrees with the DSP’s own window coefficients', () => {
+    const enbwOf = (a: number[]) =>
+      (a[0] * a[0] + 0.5 * a.slice(1).reduce((sum, x) => sum + x * x, 0)) / (a[0] * a[0])
+    const coefficients: Record<string, number[]> = {
+      Rectangular: [1],
+      Hann: [0.5, 0.5],
+      Hamming: [0.54, 0.46],
+      'Blackman-Harris': [0.35875, 0.48829, 0.14128, 0.01168],
+      'Flat Top': [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368],
+    }
+    for (const [label, a] of Object.entries(coefficients)) {
+      const entry = WINDOW_ENBW.find((w) => w.label === label)
+      expect(entry, `${label} is missing from the list`).toBeDefined()
+      expect(entry!.enbw, label).toBeCloseTo(enbwOf(a), 6)
+    }
+  })
+
+  /**
+   * The audit that matters most here, and the one the list got wrong: a calculator offering a
+   * window the analyzer has not got is offering a setting it cannot be put into. It listed a plain
+   * Blackman, which `WindowType` has never named. Read out of the FFT screen's own dropdown, so the
+   * two cannot drift — and in its order, since that order is deliberate (ascending ENBW).
+   */
+  it('offers exactly the windows the analyzer does, in the same order', () => {
+    const panel = readFileSync(
+      resolve(import.meta.dirname, '..', 'components', 'SpectrumConfigPanel.vue'),
+      'utf8',
+    )
+    const table = panel.slice(panel.indexOf('const WINDOWS'), panel.indexOf('const AVERAGING_MODES'))
+    const labels = [...table.matchAll(/label: '([^']+)'/g)].map((match) => match[1])
+
+    expect(labels.length, 'the panel’s window list could not be read').toBeGreaterThan(5)
+    expect(WINDOW_ENBW.map((entry) => entry.label)).toEqual(labels)
+  })
+
+  /** Likewise the sizes: the nine the FFT screen offers, labelled by the app's own formatter. */
+  it('offers exactly the FFT sizes the analyzer does', () => {
+    const panel = readFileSync(
+      resolve(import.meta.dirname, '..', 'components', 'SpectrumConfigPanel.vue'),
+      'utf8',
+    )
+    const sizes = /const FFT_SIZES = \[([^\]]+)\]/.exec(panel)![1].split(',').map((n) => Number(n.trim()))
+    const offered = fftSettingsCalculator.fields.find((field) => field.id === 'fftSize')!.options!
+    expect(offered.map((option) => option.value)).toEqual(sizes)
+    expect(offered.map((option) => option.label)).toEqual(sizes.map(formatFftSize))
   })
 
   it('counts the averages into what the measurement costs in time', () => {

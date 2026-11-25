@@ -72,7 +72,7 @@ export const splFromPowerCalculator: CalculatorSpec = {
     source: 'Free field. A room holds the level up beyond the critical distance, often by several decibels.',
   },
   fields: [
-    { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB at 1 W / 1 m', default: 89, step: 'any' },
+    { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB SPL at 1 W / 1 m', default: 89, step: 'any' },
     { id: 'powerW', label: 'Power', unit: 'W', default: 10, step: 'any', min: 0 },
     { id: 'distanceM', label: 'Listening distance', unit: 'm', default: 3, step: 'any', min: 0.01 },
   ],
@@ -121,7 +121,7 @@ export const amplifierPowerCalculator: CalculatorSpec = {
     text: 'The inverse of the level-from-power card, with the half that is usually left out: headroom. A level quoted as an average needs peaks well above it, and ten decibels — the usual allowance for programme material — is ten times the power. An amplifier chosen for the average figure alone clips on every transient, which is both audible and hard on tweeters.',
   },
   fields: [
-    { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB at 1 W / 1 m', default: 89, step: 'any' },
+    { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB SPL at 1 W / 1 m', default: 89, step: 'any' },
     { id: 'targetDb', label: 'Level wanted', unit: 'dB SPL', default: 95, step: 'any' },
     { id: 'distanceM', label: 'At a distance of', unit: 'm', default: 3, step: 'any', min: 0.01 },
     {

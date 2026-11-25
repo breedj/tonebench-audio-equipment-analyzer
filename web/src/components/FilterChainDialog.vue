@@ -23,7 +23,7 @@
  * nobody remembers switching on is this feature's real hazard.</p>
  */
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import FilterResponseChart from './FilterResponseChart.vue'
+import FilterResponseChart, { type ResponseView } from './FilterResponseChart.vue'
 import Modal from './Modal.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useNumberDrafts } from '../composables/useNumberDrafts'
@@ -44,7 +44,7 @@ import {
   type FilterPosition,
 } from '../filters/chain'
 import { kernelVersion } from '../filters/convolution'
-import { blockResponder, patchResponder, validatePatch } from '../filters/graph'
+import { blockResponder, blockTransfer, patchResponder, validatePatch } from '../filters/graph'
 import { useFilterChains } from '../filters/useFilterChains'
 
 /**
@@ -64,7 +64,7 @@ const emit = defineEmits<{ close: [] }>()
 const { chains, wires, bypassAll, selectedId, add, toggleAll, reset } = useFilterChains()
 
 const position = ref<FilterPosition>('generatorLeft')
-const view = ref<'magnitude' | 'phase'>('magnitude')
+const view = ref<ResponseView>('magnitude')
 
 /**
  * The canvas, for the one thing this dialog has to tell it: that the patch under it has just been
@@ -93,9 +93,15 @@ const positionOptions = computed<SegmentedOption<FilterPosition>[]>(() =>
   FILTER_POSITIONS.map((spec) => ({ value: spec.position, label: spec.label, title: spec.note })),
 )
 
-const viewOptions: SegmentedOption<'magnitude' | 'phase'>[] = [
+const viewOptions: SegmentedOption<ResponseView>[] = [
   { value: 'magnitude', label: 'Magnitude', title: 'Level against frequency, in dB' },
   { value: 'phase', label: 'Phase', title: 'Phase against frequency, wrapped into ±180°' },
+  {
+    value: 'groupdelay',
+    label: 'Group delay',
+    title:
+      'How long each frequency is held up, in seconds — the slope of the phase, which the wrapped phase view cannot be read for',
+  },
 ]
 
 /**
@@ -134,6 +140,24 @@ const chainCurve = computed(
 const soloCurve = computed(() =>
   // kernelVersion for the reason chainCurve reads it.
   selected.value ? (kernelVersion.value, blockResponder(selected.value, props.sampleRateHz)) : null,
+)
+
+/**
+ * The same two as complex transfers, which the group-delay view reads and the other two do not.
+ *
+ * <p>Separate computeds rather than a field on the response, so a magnitude redraw pays for one
+ * evaluation per column and not two — see the chart's own `chainTransfer` note. They read
+ * `kernelVersion` for the reason the curves above do.</p>
+ */
+const chainTransfer = computed(
+  () => (
+    kernelVersion.value,
+    patchResponder(blocks.value, patchWires.value, props.sampleRateHz, allOff.value).transferAt
+  ),
+)
+
+const soloTransfer = computed(() =>
+  selected.value ? (kernelVersion.value, blockTransfer({ ...selected.value, bypassed: false }, props.sampleRateHz)) : null,
 )
 
 const soloLabel = computed(() =>
@@ -278,8 +302,9 @@ const ceilingNote = computed(
             v-if="view === 'magnitude'"
             class="ml-3 flex shrink-0 items-center gap-1.5 text-[11px] text-neutral-500"
           >
+            <span>Range</span>
             <label class="flex items-center gap-1">
-              <span>Top</span>
+              <span class="sr-only">Top</span>
               <!-- A number input, so it carries the browser's own up/down pair (asked for
                    2026-11-25, step 5). `min` and `max` are literals rather than bindings so that
                    `numberField.test.ts` can see them: it fails on a `min` that is not a multiple
@@ -305,7 +330,8 @@ const ceilingNote = computed(
               />
             </label>
             <label class="flex items-center gap-1">
-              <span>Bottom</span>
+              <span aria-hidden="true">to</span>
+              <span class="sr-only">Bottom</span>
               <input
                 type="number"
                 class="tb-field-value w-[64px] rounded-md px-1 text-right"
@@ -343,7 +369,7 @@ const ceilingNote = computed(
             ></span>
             {{ soloLabel }}
           </span>
-          <div class="ml-3 w-[180px]">
+          <div class="ml-3 w-[252px]">
             <SegmentedToggle v-model="view" :options="viewOptions" group-label="Response view" />
           </div>
         </div>
@@ -351,6 +377,9 @@ const ceilingNote = computed(
           <FilterResponseChart
             :chain="chainCurve"
             :solo="soloCurve"
+            :chain-transfer="chainTransfer"
+            :solo-transfer="soloTransfer"
+            :solo-label="selected ? kindSpec(selected.kind).label : null"
             :view="view"
             :db-top="dbWindow.top"
             :db-bottom="dbWindow.bottom"

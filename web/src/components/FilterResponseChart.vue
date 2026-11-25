@@ -13,10 +13,21 @@
  * answers the question a reader actually has — "what is this block doing to it". The chain is the
  * heavier stroke because it is the thing being built.</p>
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAppTheme } from '../composables/useAppTheme'
 import { MAGNITUDE_FLOOR_DB, type FilterResponsePoint } from '../filters/biquad'
 import { maxFrequencyHz, RESPONSE_DB_DEFAULT } from '../filters/chain'
+import {
+  DELAY_AXIS_EMPTY,
+  delayAxisNeedsFit,
+  fitDelayAxis,
+  groupDelaySecondsAt,
+  type DelayAxis,
+  type Transfer,
+} from '../filters/groupDelay'
+import { formatSiValue } from '../scope/math'
+
+export type ResponseView = 'magnitude' | 'phase' | 'groupdelay'
 
 const props = withDefaults(
   defineProps<{
@@ -31,7 +42,22 @@ const props = withDefaults(
     chain: (freqHz: number) => FilterResponsePoint
     /** The selected block alone, or null when nothing is selected. */
     solo?: ((freqHz: number) => FilterResponsePoint) | null
-    view?: 'magnitude' | 'phase'
+    /**
+     * The same two, as complex transfers.
+     *
+     * <p><b>Both are needed and neither can stand in for the other.</b> Group delay is the slope of
+     * the phase, and the phase this chart is handed is wrapped into (−180°, 180°] — differencing
+     * that puts a spike at every wrap, which for a 1 ms delay is one per kilohertz. So the delay
+     * view reads the complex transfer, exactly as `transferAt`'s own note says a junction must:
+     * degrees cannot be differenced any more than they can be added.</p>
+     *
+     * <p>They are separate props rather than a `groupDelayS` on `FilterResponsePoint` because that
+     * would cost every magnitude redraw a second transfer evaluation it never reads, on the path
+     * that runs five hundred times a column on every slider step.</p>
+     */
+    chainTransfer: Transfer
+    soloTransfer?: Transfer | null
+    view?: ResponseView
     sampleRateHz: number
     /**
      * The level window, in dB, under the magnitude view.
@@ -45,19 +71,25 @@ const props = withDefaults(
      * <p><b>The phase axis takes no such pair and must not be given one.</b> Phase comes from
      * `Math.atan2`, so it is in (−180°, 180°] by construction: that window is not a choice, it is
      * the whole range the quantity has, and a control for it could only ever hide part of a curve
-     * that is already complete.</p>
+     * that is already complete. <b>The group-delay axis takes none either</b>, for the opposite
+     * reason — see `fitDelayAxis`: it spans four orders between a shelf and a long FIR, and nobody
+     * can type the right one for a patch they have not drawn yet, so it fits itself.</p>
      */
     dbTop?: number
     dbBottom?: number
+    /** What the selected block is, for the crosshair's second line. Null when nothing is. */
+    soloLabel?: string | null
     /** Where there is nothing to measure — a test, the first render — these are what it draws at. */
     width?: number
     height?: number
   }>(),
   {
     solo: null,
+    soloTransfer: null,
     view: 'magnitude',
     dbTop: RESPONSE_DB_DEFAULT.top,
     dbBottom: RESPONSE_DB_DEFAULT.bottom,
+    soloLabel: null,
     width: 506,
     height: 412,
   },
@@ -102,6 +134,22 @@ onBeforeUnmount(() => {
 const AXIS_COLOR = ['#4b5563', '#9ca3af'] as const
 const GRID_COLOR = ['#e5e7eb', '#374151'] as const
 const GRID_FAINT = ['#f1f1f0', '#262b33'] as const
+/**
+ * The readout card, which is the one thing on this screen drawn on the <em>other</em> theme's
+ * ground: near-black on a light page, near-white on a dark one, as the design draws it.
+ *
+ * <p>So its two tints are the other theme's chip inks, spelled out rather than taken from the
+ * `--kind-*-chip-fg` variables the curves use — those are chosen to carry on the page, and on a
+ * card of the opposite tone they are the one pairing that has no contrast. Measured on the light
+ * theme, `#6d28d9` violet on `#0f172a` is 1.6:1 and unreadable; `#a78bfa`, which is the same hue's
+ * dark-theme value, is 6.6:1.</p>
+ */
+const READOUT_BG = ['#0f172a', '#e5e7eb'] as const
+const READOUT_FG = ['#ffffff', '#111827'] as const
+const READOUT_VIOLET = ['#a78bfa', '#6d28d9'] as const
+const READOUT_TEAL = ['#2dd4bf', '#0f766e'] as const
+/** The plot's own ground, so the cursor's dot reads as a hole in the curve rather than a blob. */
+const PLOT_BG = ['#ffffff', '#15181d'] as const
 
 const { isDark } = useAppTheme()
 
@@ -141,29 +189,57 @@ const dbStep = computed(() => {
   return 10 * decade
 })
 
-const PAD_LEFT = 42
+const phase = computed(() => props.view === 'phase')
+const delayView = computed(() => props.view === 'groupdelay')
+
+/**
+ * The left gutter, which is wider under the delay view because its labels carry a unit.
+ *
+ * <p>"1.4 ms" is half as wide again as "−50", and a label that runs under the plot is worse than a
+ * gutter that changes with the view — the gutter is furniture, the label is the reading.</p>
+ */
+const PAD_LEFT = computed(() => (delayView.value ? 54 : 42))
 const PAD_RIGHT = 6
 const PAD_TOP = 10
 const PAD_BOTTOM = 24
 
-const plotW = computed(() => boxW.value - PAD_LEFT - PAD_RIGHT)
+const plotW = computed(() => boxW.value - PAD_LEFT.value - PAD_RIGHT)
 const plotH = computed(() => boxH.value - PAD_TOP - PAD_BOTTOM)
-const phase = computed(() => props.view === 'phase')
 
 function xOf(freqHz: number): number {
-  return PAD_LEFT + (plotW.value * Math.log10(freqHz / LO_HZ)) / DECADES
+  return PAD_LEFT.value + (plotW.value * Math.log10(freqHz / LO_HZ)) / DECADES
 }
 
+/** The frequency a pixel column stands for — `xOf` backwards, for the crosshair. */
+function freqAt(x: number): number {
+  const t = (x - PAD_LEFT.value) / Math.max(plotW.value, 1)
+  return LO_HZ * Math.pow(10, DECADES * Math.min(Math.max(t, 0), 1))
+}
+
+/**
+ * The group-delay window, held in a ref rather than computed, so it can be left alone.
+ *
+ * <p>That is the whole of the dead band: a computed would re-derive on every slider step and the
+ * graticule would be redrawn several times a second, which is the hunting `delayAxisNeedsFit`
+ * exists to stop. The watcher below is what writes it, and only when the curve has left it.</p>
+ */
+const delayAxis = ref<DelayAxis>(DELAY_AXIS_EMPTY)
+
 function yOf(value: number): number {
-  const t = phase.value ? (180 - value) / 360 : (dbTop.value - value) / dbSpan.value
+  let t: number
+  if (phase.value) t = (180 - value) / 360
+  else if (delayView.value) {
+    const axis = delayAxis.value
+    t = (axis.top - value) / Math.max(axis.top - axis.bottom, 1e-12)
+  } else t = (dbTop.value - value) / dbSpan.value
   return PAD_TOP + plotH.value * Math.min(Math.max(t, 0), 1)
 }
 
 /** Whether a value is inside the window, so a curve is broken rather than pinned to the edge. */
 function inWindow(value: number): boolean {
-  return phase.value
-    ? value >= -180 && value <= 180
-    : value <= dbTop.value && value >= dbTop.value - dbSpan.value
+  if (phase.value) return value >= -180 && value <= 180
+  if (delayView.value) return value <= delayAxis.value.top && value >= delayAxis.value.bottom
+  return value <= dbTop.value && value >= dbTop.value - dbSpan.value
 }
 
 const verticals = computed(() => {
@@ -179,11 +255,39 @@ const verticals = computed(() => {
   return out
 })
 
+/**
+ * One unit for the whole delay axis, chosen from its own span.
+ *
+ * <p>Per axis rather than per label, which is what `formatSiValue` would give: a graticule whose
+ * lines read 900 µs, 1.00 ms, 1.10 ms cannot be counted, and counting is what a graticule is for.</p>
+ */
+const delayUnit = computed(() => {
+  const reach = Math.max(Math.abs(delayAxis.value.top), Math.abs(delayAxis.value.bottom))
+  if (reach >= 1) return { scale: 1, suffix: 's' }
+  if (reach >= 1e-3) return { scale: 1e-3, suffix: 'ms' }
+  return { scale: 1e-6, suffix: 'µs' }
+})
+
 const horizontals = computed(() => {
   const out: { y: number; label: string; zero: boolean }[] = []
   if (phase.value) {
     for (let deg = 180; deg >= -180; deg -= 45) {
       out.push({ y: yOf(deg), label: `${deg}°`, zero: deg === 0 })
+    }
+  } else if (delayView.value) {
+    const { top, bottom, step } = delayAxis.value
+    const { scale, suffix } = delayUnit.value
+    const decimals = step / scale >= 1 ? 0 : step / scale >= 0.1 ? 1 : 2
+    for (let i = 0; i <= Math.round((top - bottom) / step); i++) {
+      const value = top - i * step
+      const shown = value / scale
+      // −0 prints with a sign, and a rung of 0.2 accumulates binary noise over a dozen lines.
+      const rounded = Math.abs(shown) < 1e-9 ? 0 : shown
+      out.push({
+        y: yOf(value),
+        label: `${rounded.toFixed(decimals)} ${suffix}`,
+        zero: rounded === 0,
+      })
     }
   } else {
     // From the first whole step at or below the top, so the lines land on round figures whatever
@@ -211,6 +315,43 @@ const xLabels = computed(() =>
   ].map(([freq, label]) => ({ x: xOf(freq as number), label: label as string })),
 )
 
+/** One column of the plot: the frequency it stands for, and the quantity being drawn there. */
+interface Sample {
+  freqHz: number
+  value: number
+}
+
+/**
+ * The curve as values, before it is a path.
+ *
+ * <p>Split from the drawing because the group-delay axis is fitted to these: a fit taken from the
+ * <em>path</em> would be a fit to pixel positions placed by the window being replaced, which is
+ * circular. Values are also what the crosshair reads, so the picture and the readout cannot
+ * disagree about what is at a frequency.</p>
+ */
+function samplesOf(
+  respond: (freqHz: number) => FilterResponsePoint,
+  transfer: Transfer | null,
+): Sample[] {
+  const steps = Math.max(Math.round(plotW.value), 64)
+  const out: Sample[] = []
+  for (let i = 0; i <= steps; i++) {
+    const freqHz = LO_HZ * Math.pow(HI_HZ / LO_HZ, i / steps)
+    out.push({ freqHz, value: valueAt(freqHz, respond, transfer) })
+  }
+  return out
+}
+
+function valueAt(
+  freqHz: number,
+  respond: (freqHz: number) => FilterResponsePoint,
+  transfer: Transfer | null,
+): number {
+  if (delayView.value) return transfer ? groupDelaySecondsAt(transfer, freqHz) : Number.NaN
+  const point = respond(freqHz)
+  return phase.value ? point.phaseDeg : point.magnitudeDb
+}
+
 /**
  * One curve, as an SVG path.
  *
@@ -219,21 +360,18 @@ const xLabels = computed(() =>
  * (−180°, 180°] rather than anything the filter does. Drawing the join would put a vertical line
  * across the plot that reads as a feature of the response; a gap cannot be misread.</p>
  */
-function pathFor(respond: (freqHz: number) => FilterResponsePoint): string {
-  const steps = Math.max(Math.round(plotW.value), 64)
+function pathFrom(samples: readonly Sample[]): string {
   const parts: string[] = []
   let previous: number | null = null
   let open = false
-  for (let i = 0; i <= steps; i++) {
-    const freq = LO_HZ * Math.pow(HI_HZ / LO_HZ, i / steps)
-    const point = respond(freq)
-    const value = phase.value ? point.phaseDeg : point.magnitudeDb
+  for (const { freqHz, value } of samples) {
     const wrapped = phase.value && previous !== null && Math.abs(value - previous) > 180
-    const drawable = Number.isFinite(value) && value > MAGNITUDE_FLOOR_DB && inWindow(value)
+    const floored = !delayView.value && !phase.value && value <= MAGNITUDE_FLOOR_DB
+    const drawable = Number.isFinite(value) && !floored && inWindow(value)
     if (!drawable || wrapped) {
       open = false
     } else {
-      parts.push(`${open ? 'L' : 'M'}${xOf(freq).toFixed(1)} ${yOf(value).toFixed(1)}`)
+      parts.push(`${open ? 'L' : 'M'}${xOf(freqHz).toFixed(1)} ${yOf(value).toFixed(1)}`)
       open = true
     }
     previous = value
@@ -241,8 +379,30 @@ function pathFor(respond: (freqHz: number) => FilterResponsePoint): string {
   return parts.join(' ')
 }
 
-const chainPath = computed(() => pathFor(props.chain))
-const soloPath = computed(() => (props.solo ? pathFor(props.solo) : ''))
+const chainSamples = computed(() => samplesOf(props.chain, props.chainTransfer))
+const soloSamples = computed(() =>
+  props.solo ? samplesOf(props.solo, props.soloTransfer ?? null) : null,
+)
+
+/**
+ * Fit the delay axis to the chain, and only when the curve has left it.
+ *
+ * <p><b>To the chain and not to the selected block</b>, for the reason the chain is the heavier
+ * stroke: it is the thing being built, and an axis that jumped whenever a block was selected would
+ * re-scale the picture in response to a click that changed no filter.</p>
+ */
+watch(
+  [chainSamples, delayView],
+  ([samples, isDelay]) => {
+    if (!isDelay) return
+    const values = samples.map((s) => s.value)
+    if (delayAxisNeedsFit(delayAxis.value, values)) delayAxis.value = fitDelayAxis(values)
+  },
+  { immediate: true },
+)
+
+const chainPath = computed(() => pathFrom(chainSamples.value))
+const soloPath = computed(() => (soloSamples.value ? pathFrom(soloSamples.value) : ''))
 
 /**
  * The stretch of the axis this rate cannot realise, drawn rather than cropped.
@@ -250,14 +410,113 @@ const soloPath = computed(() => (props.solo ? pathFor(props.solo) : ''))
  * <p>The frequency slider stops at 0.45 fs, and a chart that simply ended there would change width
  * with the sample rate. Shading it instead keeps one axis at every rate and says <em>why</em> the
  * slider stops — the ceiling is a property of the rate, which is the thing a reader needs to know
- * when a corner they want cannot be reached.</p>
+ * when a corner they want cannot be reached. It carries the figure, because "somewhere over there"
+ * is not something a reader can act on.</p>
  */
 const ceiling = computed(() => {
   const max = maxFrequencyHz(props.sampleRateHz)
   if (max >= HI_HZ) return null
   const x = xOf(max)
-  return { x, width: PAD_LEFT + plotW.value - x }
+  const kHz = max / 1000
+  return {
+    x,
+    width: PAD_LEFT.value + plotW.value - x,
+    label: `${kHz >= 100 ? Math.round(kHz) : kHz.toFixed(1)} kHz`,
+  }
 })
+
+/* ---- the crosshair ------------------------------------------------------------------------- */
+
+/** The frequency the pointer is over, or null when it is not over the plot. */
+const cursorHz = ref<number | null>(null)
+
+function onPointerMove(event: PointerEvent): void {
+  const svg = event.currentTarget as SVGSVGElement
+  const box = svg.getBoundingClientRect()
+  if (box.width <= 0) return
+  // The viewBox is 1:1 with the box's own CSS size (width/height are 100%), so one scale factor
+  // serves; reading clientX against the box is what keeps this right when the dialog is scrolled.
+  const x = ((event.clientX - box.left) / box.width) * boxW.value
+  const y = ((event.clientY - box.top) / box.height) * boxH.value
+  const inside =
+    x >= PAD_LEFT.value && x <= PAD_LEFT.value + plotW.value && y >= PAD_TOP && y <= PAD_TOP + plotH.value
+  cursorHz.value = inside ? freqAt(x) : null
+}
+
+function onPointerLeave(): void {
+  cursorHz.value = null
+}
+
+function formatValue(value: number): string {
+  if (!Number.isFinite(value)) return '—'
+  if (delayView.value) return formatSiValue(value, 's')
+  if (phase.value) return `${value.toFixed(1)}°`
+  return `${value >= 0 ? '+' : ''}${value.toFixed(2)} dB`
+}
+
+function formatFreq(freqHz: number): string {
+  if (freqHz >= 10000) return `${(freqHz / 1000).toFixed(1)} kHz`
+  if (freqHz >= 1000) return `${(freqHz / 1000).toFixed(2)} kHz`
+  if (freqHz >= 100) return `${freqHz.toFixed(0)} Hz`
+  return `${freqHz.toFixed(1)} Hz`
+}
+
+const READOUT_W = 148
+const READOUT_LINE = 15
+const READOUT_PAD = 8
+
+/**
+ * What the crosshair says, and where it says it.
+ *
+ * <p>Two lines, three when a block is selected: the frequency, the patch's own value, and the
+ * selected block's. Each value is read from the same functions the curve is drawn from, so the
+ * number and the picture cannot disagree.</p>
+ *
+ * <p>The card flips to the left of the line near the right-hand edge rather than being clamped
+ * inside it — clamped, it would sit <em>over</em> the very part of the curve the pointer is on.</p>
+ */
+const readout = computed(() => {
+  const freqHz = cursorHz.value
+  if (freqHz === null) return null
+
+  const chainValue = valueAt(freqHz, props.chain, props.chainTransfer)
+  const soloValue = props.solo
+    ? valueAt(freqHz, props.solo, props.soloTransfer ?? null)
+    : Number.NaN
+  const lines: { text: string; tint: string }[] = [
+    { text: `${formatValue(chainValue)} · patch`, tint: ink(READOUT_VIOLET) },
+  ]
+  if (props.solo) {
+    lines.push({
+      text: `${formatValue(soloValue)} · ${props.soloLabel ?? 'block'}`,
+      tint: ink(READOUT_TEAL),
+    })
+  }
+
+  const x = xOf(freqHz)
+  const flip = x + 10 + READOUT_W > PAD_LEFT.value + plotW.value
+  const height = READOUT_PAD * 2 + READOUT_LINE * (lines.length + 1)
+  const dotY = Number.isFinite(chainValue) && inWindow(chainValue) ? yOf(chainValue) : null
+  const top = Math.min(Math.max((dotY ?? PAD_TOP + plotH.value / 2) - height / 2, PAD_TOP), PAD_TOP + plotH.value - height)
+
+  return {
+    x,
+    dotY,
+    boxX: flip ? x - 10 - READOUT_W : x + 10,
+    boxY: top,
+    height,
+    heading: formatFreq(freqHz),
+    lines,
+  }
+})
+
+const viewLabel = computed(() =>
+  delayView.value
+    ? 'Filter group delay against frequency, in seconds'
+    : phase.value
+      ? 'Filter phase against frequency, in degrees'
+      : 'Filter magnitude against frequency, in decibels',
+)
 </script>
 
 <template>
@@ -266,11 +525,9 @@ const ceiling = computed(() => {
     :viewBox="`0 0 ${boxW} ${boxH}`"
     class="plot-surface h-full w-full rounded-lg"
     role="img"
-    :aria-label="
-      phase
-        ? 'Filter phase against frequency, in degrees'
-        : 'Filter magnitude against frequency, in decibels'
-    "
+    :aria-label="viewLabel"
+    @pointermove="onPointerMove"
+    @pointerleave="onPointerLeave"
   >
     <g stroke-width="1">
       <line
@@ -302,6 +559,16 @@ const ceiling = computed(() => {
       :fill="ink(AXIS_COLOR)"
       opacity="0.09"
     />
+    <text
+      v-if="ceiling"
+      :x="ceiling.x - 4"
+      :y="PAD_TOP + 11"
+      text-anchor="end"
+      font-size="9.5"
+      :fill="ink(AXIS_COLOR)"
+    >
+      {{ ceiling.label }}
+    </text>
 
     <g :fill="ink(AXIS_COLOR)" font-size="10" text-anchor="end">
       <text v-for="(h, i) in horizontals" :key="`ly${i}`" :x="PAD_LEFT - 6" :y="h.y + 3.5">
@@ -330,6 +597,55 @@ const ceiling = computed(() => {
       stroke-width="2.2"
       stroke-linejoin="round"
     />
+
+    <!-- The crosshair, over everything: it is a reading of the picture rather than part of it. -->
+    <g v-if="readout" pointer-events="none">
+      <line
+        :x1="readout.x"
+        :x2="readout.x"
+        :y1="PAD_TOP"
+        :y2="PAD_TOP + plotH"
+        :stroke="ink(AXIS_COLOR)"
+        stroke-width="1"
+        stroke-dasharray="3 3"
+      />
+      <circle
+        v-if="readout.dotY !== null"
+        :cx="readout.x"
+        :cy="readout.dotY"
+        r="4.5"
+        :fill="ink(PLOT_BG)"
+        stroke="var(--kind-violet-chip-fg)"
+        stroke-width="2.2"
+      />
+      <rect
+        :x="readout.boxX"
+        :y="readout.boxY"
+        :width="READOUT_W"
+        :height="readout.height"
+        rx="8"
+        :fill="ink(READOUT_BG)"
+      />
+      <text
+        :x="readout.boxX + READOUT_PAD"
+        :y="readout.boxY + READOUT_PAD + 11"
+        font-size="11.5"
+        font-weight="600"
+        :fill="ink(READOUT_FG)"
+      >
+        {{ readout.heading }}
+      </text>
+      <text
+        v-for="(line, i) in readout.lines"
+        :key="`rl${i}`"
+        :x="readout.boxX + READOUT_PAD"
+        :y="readout.boxY + READOUT_PAD + 11 + (i + 1) * READOUT_LINE"
+        font-size="11"
+        :fill="line.tint"
+      >
+        {{ line.text }}
+      </text>
+    </g>
   </svg>
   </div>
 </template>

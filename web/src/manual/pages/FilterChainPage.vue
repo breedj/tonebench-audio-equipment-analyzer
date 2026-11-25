@@ -49,6 +49,10 @@ const { showPage } = useManual()
           'Pick a kind from the row above the canvas. It arrives wired ahead of the output: on an empty patch that is source → block → output, on a line it extends the line, and on a split it lands where the branches rejoin.',
         ],
         [
+          'Insert into a wire',
+          'Press the + at the middle of a wire, then pick a kind. The wire becomes two with the block between them, and everything downstream moves along to make room — a patch you have arranged by hand keeps its arrangement. Press the + again to change your mind.',
+        ],
+        [
           'Wire two blocks',
           'Drag from a block’s right-hand dot to another block’s left-hand dot. The dot under the pointer turns teal where the wire is allowed and red where it is not, and the reason appears on the canvas while you drag.',
         ],
@@ -56,6 +60,10 @@ const { showPage } = useManual()
         [
           'Remove a wire or a block',
           'Click it and press Delete. A block can also be removed with the ✕ on its own card. Deleting a block out of the middle of a line joins the two halves back up.',
+        ],
+        [
+          'Set a corner on the curve',
+          'Select a block with a frequency and its corner appears on the teal curve as a dot. Drag it sideways to tune by eye against the response rather than by typing. It stops at 10 Hz and at the highest corner the sample rate can realise.',
         ],
         [
           'Find your way around',
@@ -69,8 +77,16 @@ const { showPage } = useManual()
     <p>
       Start on the <strong>position</strong>, because it decides what the patch is for: a
       <em>Generator</em> patch changes what the DUT is driven with, and an <em>Analysis</em> patch
-      changes what every number on the screen is. The four tabs at the top of the dialog are those
-      positions, and each keeps its own patch — switching tabs does not carry blocks across.
+      changes what every number on the screen is. The strip at the top of the dialog is those four,
+      as two groups with the channel beside each — Generator L and R, then an arrow, then
+      Analysis L and R, which is the order the signal goes in. Each keeps its own patch, and
+      switching does not carry blocks across.
+    </p>
+
+    <p>
+      <strong>A violet dot on a tab means that position holds a patch.</strong> It is worth a
+      glance before every run: a chain left on the channel you are not looking at is applied just
+      the same, and switching to each one in turn is the only other way to find out.
     </p>
 
     <p>
@@ -100,6 +116,54 @@ const { showPage } = useManual()
       whole curve moves when the rate does. Build a patch at 192 kHz, drop the capture rate to
       48 kHz, and a block near the top of the band can stop being realisable — which is refused
       by name, with the ceiling given.
+    </p>
+
+    <h2>Reading the response</h2>
+
+    <p>
+      The card above the canvas draws two curves and never more: the <strong>whole patch</strong> in
+      violet, and the <strong>selected block alone</strong> in teal. Every block drawn at once is a
+      wash; one alone answers what that block is contributing to what the patch as a whole does.
+      <strong>Range</strong> sets the level window, in decibels, and the shaded strip at the
+      right-hand end is the part of the band this sample rate cannot reach — it carries the
+      figure, because that is the thing you need when a corner you want cannot be set.
+    </p>
+
+    <p>
+      <strong>Hovering reads the curves.</strong> A dashed line follows the pointer and a card gives
+      the frequency, what the patch does there, and what the selected block does there — which
+      is how to tell a dip you meant from one that two blocks made between them.
+    </p>
+
+    <SettingsTable
+      :rows="[
+        ['Magnitude', 'Level against frequency, which is what a filter is usually read for.'],
+        [
+          'Phase',
+          'Wrapped into ±180°, which is the whole range the quantity has rather than a window you could choose. A causal filter turns the phase near its corner, and a delay draws a sawtooth that wraps faster and faster as the frequency rises.',
+        ],
+        [
+          'Group delay',
+          'How long each frequency is held up, in seconds. It is the slope of the phase, which the wrapped phase view cannot be read for — a 1 ms delay wraps once per kilohertz, so what you see there is the wrapping and not the filter.',
+        ],
+      ]"
+    />
+
+    <p>
+      The group-delay axis <strong>fits itself</strong>, where the other two have a window you set
+      or no choice at all. That is the quantity rather than a preference: it is microseconds for a
+      gentle shelf and tens of milliseconds for a long FIR, and nobody can type the right one for a
+      patch they have not drawn yet. Zero is always on it, so a flat delay reads as flat, and it
+      holds still while the curve stays well inside it rather than re-scaling on every slider step.
+    </p>
+
+    <p>
+      <strong>What group delay is for.</strong> A filter that delays every frequency by the same
+      amount moves a signal without changing its shape; one whose delay varies across the band
+      smears a transient, because the parts of it arrive at different times. Biquads all do the
+      second to some degree, most of it near a corner and more of it at a high Q — which is
+      the cost of a sharp filter, and the reason <em>Response</em> exists, being the one kind whose
+      delay is the same at every frequency.
     </p>
 
     <h2>Checking that the patch is the curve</h2>
@@ -542,9 +606,11 @@ const { showPage } = useManual()
     />
     <p>
       A delay changes no level at any frequency — its magnitude curve is a flat line, which is why
-      its tile is drawn in time rather than as a response. What it does show is on the
-      <strong>Phase</strong> view: a sawtooth that wraps faster and faster as the frequency rises,
-      which is what a linear phase looks like wrapped into ±180°.
+      its tile is drawn in time rather than as a response. What it does show is on the other two
+      views: on <strong>Phase</strong>, a sawtooth that wraps faster and faster as the frequency
+      rises, which is what a linear phase looks like wrapped into ±180°; and on
+      <strong>Group delay</strong>, a flat line at the delay itself, which is the one view that
+      reads it as the number you set.
     </p>
     <p>Three things it is for:</p>
     <ul>

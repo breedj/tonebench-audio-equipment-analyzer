@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { isRef } from 'vue'
 import type { StoredFilterChain } from '../api/client'
 import { FILTER_POSITIONS, positionIsApplied, type FilterBlockState } from './chain'
-import { wiresForCascade, type FilterWire } from './graph'
+import { NODE_GAP_X, NODE_WIDTH, TERMINAL, wiresForCascade, type FilterWire } from './graph'
 import { fromStoredChain, toChainRequest, useFilterChains } from './useFilterChains'
 
 function block(over: Partial<FilterBlockState> = {}): FilterBlockState {
@@ -293,5 +294,92 @@ describe('the analysis request', () => {
     expect(chains.value.analysisRight).toHaveLength(0)
     expect(chains.value.generatorLeft.map((b) => b.kind)).toEqual(['peaking'])
     for (const spec of FILTER_POSITIONS) reset(spec.position)
+  })
+})
+
+describe('arming a wire, then picking a kind', () => {
+  it('drops the block into that wire and leaves every other one alone', () => {
+    const store = useFilterChains()
+    store.reset('generatorLeft')
+    const first = store.add('generatorLeft', 'lowpass', 192_000)
+    const second = store.add('generatorLeft', 'notch', 192_000)
+    const before = store.wires.value.generatorLeft
+    const secondWasAt = { ...store.chains.value.generatorLeft.find((b) => b.id === second.id)! }
+
+    const wire = { from: first.id, to: second.id }
+    const inserted = store.insert('generatorLeft', 'peaking', 192_000, wire)
+
+    const after = store.wires.value.generatorLeft
+    expect(after).toContainEqual({ from: first.id, to: inserted.id })
+    expect(after).toContainEqual({ from: inserted.id, to: second.id })
+    expect(after).not.toContainEqual(wire)
+    // Everything that was not the wire pointed at survives untouched -- which is the whole
+    // difference from `add`, that rewires the output.
+    for (const w of before.filter((w) => w.from !== wire.from || w.to !== wire.to)) {
+      expect(after).toContainEqual(w)
+    }
+    // It takes the downstream block's place, and that block has moved along to make room.
+    const after2 = store.chains.value.generatorLeft
+    const placed = after2.find((b) => b.id === inserted.id)!
+    const moved = after2.find((b) => b.id === second.id)!
+    expect(placed.x).toBe(secondWasAt.x)
+    expect(moved.x).toBe(secondWasAt.x + NODE_WIDTH + NODE_GAP_X)
+  })
+
+  it('clears the arming, so a second press appends rather than stacking into a wire that has gone', () => {
+    const store = useFilterChains()
+    store.reset('generatorLeft')
+    const only = store.add('generatorLeft', 'lowpass', 192_000)
+    const wire = { from: only.id, to: TERMINAL }
+    store.armInsert(wire)
+    expect(store.insertAt.value).not.toBeNull()
+
+    store.insert('generatorLeft', 'gain', 192_000, wire)
+    expect(store.insertAt.value).toBeNull()
+  })
+
+  it('pressing the armed wire again disarms it, and another wire re-arms', () => {
+    const store = useFilterChains()
+    store.reset('generatorLeft')
+    const a = { from: TERMINAL, to: 1 }
+    const b = { from: 1, to: TERMINAL }
+
+    store.armInsert(a)
+    store.armInsert(a)
+    expect(store.insertAt.value).toBeNull()
+
+    store.armInsert(a)
+    store.armInsert(b)
+    expect(store.insertAt.value).toEqual(b)
+  })
+})
+
+describe('the store is one store', () => {
+  it('hands every caller the same refs', () => {
+    // The + that arms a wire is in the canvas and the palette that fills it is in the dialog, so
+    // two components call this and must see one value. `insertAt` was declared inside the function
+    // for an hour, which gave each caller a ref of its own: the wire lit up correctly while the
+    // dialog read a second one that was never anything but null, and the palette quietly appended
+    // at the output instead -- which is what it does anyway, so nothing said it had happened.
+    //
+    // Asserted over the whole surface rather than that one field, because the next field added in
+    // the wrong scope fails exactly the same way and just as quietly.
+    const first = useFilterChains() as Record<string, unknown>
+    const second = useFilterChains() as Record<string, unknown>
+
+    const refs = Object.keys(first).filter((key) => isRef(first[key]))
+    expect(refs.length, 'this should be checking something').toBeGreaterThan(4)
+    for (const key of refs) {
+      expect(second[key], `${key} should be shared, not one per caller`).toBe(first[key])
+    }
+  })
+
+  it('an armed wire is visible to a second caller', () => {
+    const canvas = useFilterChains()
+    const dialog = useFilterChains()
+    canvas.armInsert({ from: TERMINAL, to: 1 })
+    expect(dialog.insertAt.value).toEqual({ from: TERMINAL, to: 1 })
+    canvas.armInsert(null)
+    expect(dialog.insertAt.value).toBeNull()
   })
 })

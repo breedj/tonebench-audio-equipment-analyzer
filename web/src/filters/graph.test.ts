@@ -9,7 +9,16 @@ import {
   topologicalOrder,
   validatePatch,
   wireIsAllowed,
+  insertionPlace,
+  makeRoomAt,
+  PATCH_SINK_ID,
+  PATCH_SOURCE_ID,
+  patchIdOf,
+  patchNodeIdOf,
+  patchWireIdOf,
+  patchWireOf,
   wiresForCascade,
+  wiresWithInsertion,
   type FilterWire,
   type PatchNode,
 } from './graph'
@@ -379,5 +388,138 @@ describe('autoLayout', () => {
       { from: 2, to: 1 },
     ])
     expect(Object.keys(at).sort()).toEqual(['1', '2'])
+  })
+})
+
+describe('inserting a block into a wire', () => {
+  const wires: FilterWire[] = [
+    { from: TERMINAL, to: 1 },
+    { from: 1, to: 2 },
+    { from: 2, to: TERMINAL },
+  ]
+
+  it('replaces the wire with two, in its own place', () => {
+    expect(wiresWithInsertion(wires, { from: 1, to: 2 }, 9)).toEqual([
+      { from: TERMINAL, to: 1 },
+      { from: 1, to: 9 },
+      { from: 9, to: 2 },
+      { from: 2, to: TERMINAL },
+    ])
+  })
+
+  it('works on a wire that touches a terminal, at either end', () => {
+    expect(wiresWithInsertion(wires, { from: TERMINAL, to: 1 }, 9)[0]).toEqual({
+      from: TERMINAL,
+      to: 9,
+    })
+    expect(wiresWithInsertion(wires, { from: 2, to: TERMINAL }, 9).at(-1)).toEqual({
+      from: 9,
+      to: TERMINAL,
+    })
+  })
+
+  it('leaves the patch alone when the wire has gone', () => {
+    // Reachable: a wire can be deleted between arming its + and choosing a kind. Wiring the block
+    // somewhere else instead would put it in a place nobody pointed at.
+    expect(wiresWithInsertion(wires, { from: 1, to: 7 }, 9)).toEqual(wires)
+  })
+
+  it('keeps a single wire a single path, so the breadcrumb still reads as a line', () => {
+    const inserted = wiresWithInsertion([{ from: TERMINAL, to: TERMINAL }], { from: TERMINAL, to: TERMINAL }, 5)
+    expect(inserted).toEqual([
+      { from: TERMINAL, to: 5 },
+      { from: 5, to: TERMINAL },
+    ])
+  })
+})
+
+describe('the canvas’s id convention', () => {
+  it('maps a terminal both ways, and a block to its own number', () => {
+    expect(patchIdOf(PATCH_SOURCE_ID)).toBe(TERMINAL)
+    expect(patchIdOf(PATCH_SINK_ID)).toBe(TERMINAL)
+    expect(patchIdOf('7')).toBe(7)
+    expect(patchNodeIdOf(TERMINAL, 'from')).toBe(PATCH_SOURCE_ID)
+    expect(patchNodeIdOf(TERMINAL, 'to')).toBe(PATCH_SINK_ID)
+    expect(patchNodeIdOf(7, 'from')).toBe('7')
+  })
+
+  it('reads a wire back out of the two node ids an edge is drawn from', () => {
+    // The fault this exists for: an edge's `data` can be a render behind its own geometry, so the
+    // + drawn on source -> block carried block -> sink and inserted on the wrong side.
+    expect(patchWireOf(PATCH_SOURCE_ID, '5')).toEqual({ from: TERMINAL, to: 5 })
+    expect(patchWireOf('5', PATCH_SINK_ID)).toEqual({ from: 5, to: TERMINAL })
+    expect(patchWireOf('5', '6')).toEqual({ from: 5, to: 6 })
+  })
+
+  it('round-trips every wire of a patch through the node ids', () => {
+    const wires: FilterWire[] = [
+      { from: TERMINAL, to: 1 },
+      { from: 1, to: 2 },
+      { from: 2, to: TERMINAL },
+    ]
+    for (const wire of wires) {
+      const back = patchWireOf(patchNodeIdOf(wire.from, 'from'), patchNodeIdOf(wire.to, 'to'))
+      expect(back).toEqual(wire)
+      expect(patchWireIdOf(back)).toBe(patchWireIdOf(wire))
+    }
+  })
+})
+
+describe('making room for an inserted block', () => {
+  const pitch = NODE_WIDTH + NODE_GAP_X
+
+  it('moves everything from the point rightwards, and nothing before it', () => {
+    const blocks = [{ x: 0 }, { x: 400 }, { x: 800 }]
+    expect(makeRoomAt(blocks, 400)).toEqual([{ x: 0 }, { x: 400 + pitch }, { x: 800 + pitch }])
+  })
+
+  it('keeps a hand-arranged patch arranged, because the shift is uniform', () => {
+    const blocks = [{ x: 100 }, { x: 180 }, { x: 640 }]
+    const moved = makeRoomAt(blocks, 180)
+    expect(moved[1].x - moved[0].x).toBe(180 - 100 + pitch)
+    expect(moved[2].x - moved[1].x).toBe(640 - 180)
+  })
+
+  it('leaves the blocks it does not move exactly as they were', () => {
+    const blocks = [{ x: 0, id: 1 }, { x: 900, id: 2 }]
+    const moved = makeRoomAt(blocks, 900)
+    expect(moved[0]).toBe(blocks[0])
+    expect(moved[1]).not.toBe(blocks[1])
+    expect(moved[1].id).toBe(2)
+  })
+
+  it('leaves an empty patch alone', () => {
+    expect(makeRoomAt([], 0)).toEqual([])
+  })
+})
+
+describe('where an inserted block goes', () => {
+  const pitch2 = NODE_WIDTH + NODE_GAP_X
+  const blocks = [
+    { id: 1, x: 0, y: 0 },
+    { id: 2, x: pitch2, y: 40 },
+  ]
+
+  it('takes the downstream block’s place, so the new one is where it was pointed at', () => {
+    expect(insertionPlace(blocks, { from: 1, to: 2 })).toEqual({ x: pitch2, y: 40 })
+    expect(insertionPlace(blocks, { from: TERMINAL, to: 1 })).toEqual({ x: 0, y: 0 })
+  })
+
+  it('goes one pitch past the upstream block against the sink, where nothing can move', () => {
+    expect(insertionPlace(blocks, { from: 2, to: TERMINAL })).toEqual({ x: pitch2 * 2, y: 40 })
+  })
+
+  it('answers for the dry wire of an empty patch', () => {
+    expect(insertionPlace([], { from: TERMINAL, to: TERMINAL })).toEqual({ x: 0, y: 0 })
+  })
+
+  it('leaves room for itself, counted from its own place', () => {
+    // The pairing that matters: whatever place this gives, `makeRoomAt` at that same x must move
+    // the downstream block out of it. Reading the place from the canvas instead is what put two
+    // cards ten pixels apart.
+    const at = insertionPlace(blocks, { from: 1, to: 2 })
+    const moved = makeRoomAt(blocks, at.x)
+    expect(moved.find((b) => b.id === 2)!.x).toBe(at.x + pitch2)
+    expect(moved.find((b) => b.id === 1)!.x).toBe(0)
   })
 })

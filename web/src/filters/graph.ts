@@ -101,6 +101,120 @@ export function wiresForCascade(nodes: readonly PatchNode[]): FilterWire[] {
  * <p>Kahn's algorithm over the node-to-node wires alone: nothing runs into the source and nothing
  * runs out of the sink, so neither terminal can be part of a loop.</p>
  */
+/**
+ * The wires a patch has once a block is dropped into the middle of one of them.
+ *
+ * <p>The wire is <b>replaced in place</b> rather than removed and two appended, so the list keeps
+ * its order: the order is what `wiresForCascade` and the breadcrumb read a line off, and a wire
+ * that jumped to the end would reorder a patch that had not changed shape.</p>
+ *
+ * <p>A wire the patch does not hold is left alone and the block is not wired at all — which is
+ * the honest answer rather than appending it somewhere, since the caller has asked for a place
+ * that is no longer there (a wire deleted between arming the insert and choosing the kind).</p>
+ */
+/**
+ * The canvas's own node ids for the two terminals, and the mapping back to the editor's.
+ *
+ * <p>Here rather than in the canvas component because <b>two</b> components read them now: the
+ * canvas builds the nodes and edges, and each wire reads its own two ends back off the props Vue
+ * Flow hands it. Two spellings of this mapping is two chances to disagree about which wire a
+ * button belongs to, which is exactly the fault that put this here — see `patchWireOf`.</p>
+ */
+export const PATCH_SOURCE_ID = 'patch-source'
+export const PATCH_SINK_ID = 'patch-sink'
+
+export function patchIdOf(nodeId: string): number {
+  return nodeId === PATCH_SOURCE_ID || nodeId === PATCH_SINK_ID ? TERMINAL : Number(nodeId)
+}
+
+export function patchNodeIdOf(id: number, end: 'from' | 'to'): string {
+  if (!isTerminal(id)) return String(id)
+  return end === 'from' ? PATCH_SOURCE_ID : PATCH_SINK_ID
+}
+
+export function patchWireIdOf(wire: FilterWire): string {
+  return `w:${wire.from}:${wire.to}`
+}
+
+/**
+ * The wire an edge stands for, read from the two node ids Vue Flow passes it.
+ *
+ * <p><b>Rather than from the edge's own `data`</b>: `source` and `target` are the same props the
+ * path is drawn from, so the button and the wire it sits on cannot come apart, where a `data`
+ * payload is a second copy written at a different moment. Nothing here was ever observed to drift
+ * — the fault that sent us looking was `insertAt` being declared per caller rather than at module
+ * level — but one source is one source, and this one costs two comparisons.</p>
+ */
+export function patchWireOf(source: string, target: string): FilterWire {
+  return { from: patchIdOf(source), to: patchIdOf(target) }
+}
+
+/**
+ * Everything from `x` rightwards, moved along by one node's worth — the room an inserted block
+ * needs.
+ *
+ * <p><b>Why a block is not simply dropped on the point that was pressed.</b> The <b>+</b> sits at
+ * the middle of a wire, and a wire between two touching nodes is shorter than a node is wide: a
+ * card centred there covers the one it was inserted after. Measured on the commonest case of all,
+ * one block in the patch — inserting before it put the new card over both the source terminal and
+ * the block, which reads as a broken drop rather than as something to drag apart.</p>
+ *
+ * <p>A <b>uniform</b> shift of everything downstream, so a patch somebody has arranged by hand
+ * keeps its arrangement: every relative position to the right of the insertion is preserved, and
+ * nothing to the left of it moves at all.</p>
+ */
+export function makeRoomAt<T extends { x: number }>(blocks: readonly T[], x: number): T[] {
+  return blocks.map((block) => (block.x >= x ? { ...block, x: block.x + NODE_WIDTH + NODE_GAP_X } : block))
+}
+
+/**
+ * Where a block inserted into `wire` goes, and which blocks have to move to let it.
+ *
+ * <p><b>Derived from the patch, never from the pixels under the +.</b> The button sits at the
+ * middle of a wire, and a wire between two touching cards is shorter than a card is wide — a card
+ * centred there covers the one it was inserted after. The first cut took the upstream end from Vue
+ * Flow's own `sourceX`, which is the <em>handle</em>: a dozen pixels right of the node's own edge,
+ * so the block downstream compared as being left of the insertion and was not moved at all.
+ * Measured on the commonest patch there is, one block, where the two cards came out ten pixels
+ * apart.</p>
+ *
+ * <p>The structure has no such edges. The new block takes the <b>downstream</b> block's place and
+ * that block, with everything from there rightwards, moves along by one card's pitch — a
+ * <b>uniform</b> shift, so a patch somebody arranged by hand keeps its arrangement and nothing
+ * upstream of the insertion moves at all. Against the sink there is no downstream block and
+ * nothing to move: the new one goes one pitch past the upstream end.</p>
+ */
+export function insertionPlace(
+  // A structural shape rather than `PatchNode`, which carries no position at all: this module is
+  // the arithmetic and must not depend on the editor's model -- `makeRoomAt`'s own constraint.
+  blocks: readonly { id: number; x: number; y: number }[],
+  wire: FilterWire,
+): { x: number; y: number } {
+  const downstream = blocks.find((b) => b.id === wire.to)
+  if (downstream) return { x: downstream.x, y: downstream.y }
+
+  const upstream = blocks.find((b) => b.id === wire.from)
+  if (upstream) return { x: upstream.x + NODE_WIDTH + NODE_GAP_X, y: upstream.y }
+
+  // Source straight to sink -- the dry wire of a patch with nothing in it.
+  return { x: 0, y: 0 }
+}
+
+export function wiresWithInsertion(
+  wires: readonly FilterWire[],
+  wire: FilterWire,
+  blockId: number,
+): FilterWire[] {
+  const at = wires.findIndex((w) => w.from === wire.from && w.to === wire.to)
+  if (at < 0) return [...wires]
+  return [
+    ...wires.slice(0, at),
+    { from: wire.from, to: blockId },
+    { from: blockId, to: wire.to },
+    ...wires.slice(at + 1),
+  ]
+}
+
 export function topologicalOrder(
   nodes: readonly PatchNode[],
   wires: readonly FilterWire[],

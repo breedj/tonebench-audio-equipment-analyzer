@@ -4,7 +4,16 @@ import { EQ_DEFAULT_START_HZ } from './biquad'
 import { defaultBlock, FILTER_POSITIONS, type FilterBlockState, type FilterKind, type FilterPosition } from './chain'
 import { DEFAULT_MAX_TAPS, resolveMaxTaps } from './convolution'
 import { DEFAULT_TAPS } from './fir'
-import { autoLayout, isTerminal, TERMINAL, wiresForCascade, type FilterWire } from './graph'
+import {
+  autoLayout,
+  isTerminal,
+  TERMINAL,
+  insertionPlace,
+  makeRoomAt,
+  wiresForCascade,
+  wiresWithInsertion,
+  type FilterWire,
+} from './graph'
 
 /**
  * The client's kind names against the server's, which are the C# enum's own spelling.
@@ -328,6 +337,27 @@ const bypassAll = ref(noBypass())
 const selectedId = ref<number | null>(null)
 
 /**
+ * Where the next kind pressed in the palette goes, when the reader has armed a wire's <b>+</b>.
+ *
+ * <p><b>Two gestures rather than a menu on the + itself.</b> The palette is already on screen
+ * directly above the canvas, so arming says <i>where</i> and the palette says <i>what</i> — and a
+ * popover listing the nine kinds would be a second place a kind can be chosen from, which is how
+ * two lists come to disagree about which kinds exist.</p>
+ *
+ * <p>It is the <b>wire</b> and nothing else: where the block goes is `insertionPlace`'s answer,
+ * worked out from the patch at the moment it is inserted rather than from the pixels under the
+ * + — see that function for what taking it from the canvas cost.</p>
+ *
+ * <p><b>Module level, like every ref above it, and that is the whole of what makes the gesture
+ * work</b>: the + is in the canvas and the palette is in the dialog, two components, two calls to
+ * `useFilterChains`. Declared inside the function it is a fresh ref per caller — measured
+ * 2026-11-25, the wire armed its own copy and lit up correctly while the dialog read a second one
+ * that was never anything but null, so the palette quietly appended at the output instead. Nothing
+ * says it has happened: appending is what the palette does anyway.</p>
+ */
+const insertAt = ref<FilterWire | null>(null)
+
+/**
  * True while a restore is writing, so it does not read as an edit.
  *
  * <p>In the store rather than at the caller, which is the `applyLoadedLive` lesson: a flag that
@@ -415,6 +445,46 @@ export function useFilterChains() {
    * loop: a wire from one of its feeders to one of its outputs closes a cycle only if a path
    * already ran the other way, which would have been a loop before this.</p>
    */
+  /** Arms, disarms, or re-arms on another wire. Pressing the armed one again clears it. */
+  function armInsert(target: FilterWire | null) {
+    const current = insertAt.value
+    if (target && current && current.from === target.from && current.to === target.to) {
+      insertAt.value = null
+      return
+    }
+    insertAt.value = target
+  }
+
+  /**
+   * Adds a block into the middle of a wire: the wire becomes two, with the block between them.
+   *
+   * <p>Separate from {@link add} rather than a branch inside it, because the two answer different
+   * questions. `add` extends the patch at its output — the only place a block can go when nothing
+   * says otherwise — where this puts one at a place the reader has pointed at, and must leave
+   * every other wire exactly as it was.</p>
+   */
+  function insert(
+    position: FilterPosition,
+    kind: FilterKind,
+    sampleRateHz: number,
+    wire: FilterWire,
+  ): FilterBlockState {
+    const at = insertionPlace(chains.value[position], wire)
+    const block = defaultBlock(kind, nextId++, sampleRateHz, at)
+    // Room first, then the block into it: a wire between two touching cards is shorter than a card
+    // is wide, so without this the new one lands on top of the one it was inserted after.
+    chains.value = {
+      ...chains.value,
+      [position]: [...makeRoomAt(chains.value[position], at.x), block],
+    }
+    wires.value = {
+      ...wires.value,
+      [position]: wiresWithInsertion(wires.value[position], wire, block.id),
+    }
+    insertAt.value = null
+    return block
+  }
+
   function remove(position: FilterPosition, id: number) {
     const existing = wires.value[position]
     const feeders = existing.filter((w) => w.to === id).map((w) => w.from)
@@ -590,6 +660,9 @@ export function useFilterChains() {
     bypassAll,
     droppedKinds,
     selectedId,
+    insertAt,
+    armInsert,
+    insert,
     add,
     remove,
     update,

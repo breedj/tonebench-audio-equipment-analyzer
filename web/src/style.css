@@ -732,6 +732,40 @@
   opacity: 0.75;
 }
 
+/* The + that drops a block into the middle of a wire (FilterPatchWire.vue). It is `pointer-events:
+   all` because EdgeLabelRenderer's own layer is `none` -- the labels sit over the whole pane, so
+   only the things that are meant to be pressed take the pointer. */
+.filter-patch .patch-insert {
+  position: absolute;
+  pointer-events: all;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid var(--patch-handle);
+  background: var(--surface-panel);
+  color: var(--patch-handle);
+  /* The patch pans and zooms under it; the target does not, because a + that shrinks with the zoom
+     is hardest to hit exactly when the patch is big enough to need inserting into. */
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 120ms, color 120ms, border-color 120ms;
+}
+.filter-patch .patch-insert:hover,
+.filter-patch .patch-insert:focus-visible {
+  opacity: 1;
+}
+/* Armed: the next kind pressed in the palette lands here, and the button says so in the accent the
+   palette's own Shaping group wears -- plus a ring, so the state does not rest on colour alone. */
+.filter-patch .patch-insert-armed {
+  opacity: 1;
+  color: var(--kind-violet-chip-fg);
+  border-color: var(--kind-violet-chip-fg);
+  box-shadow: 0 0 0 3px var(--kind-violet-chip-bg);
+}
+
 .filter-patch .vue-flow__handle {
   width: 11px;
   height: 11px;

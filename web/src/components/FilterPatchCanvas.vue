@@ -37,15 +37,20 @@ import { Background } from '@vue-flow/background'
 // and is deliberately never imported; see the `.filter-patch` rules in style.css.
 import '@vue-flow/core/dist/style.css'
 import FilterPatchNode from './FilterPatchNode.vue'
+import FilterPatchWire from './FilterPatchWire.vue'
 import FilterPatchTerminal from './FilterPatchTerminal.vue'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { FilterPosition } from '../filters/chain'
 import {
   isTerminal,
   NODE_GAP_X,
+  PATCH_SINK_ID,
+  PATCH_SOURCE_ID,
+  patchIdOf,
+  patchNodeIdOf,
+  patchWireIdOf,
   NODE_HEIGHT,
   NODE_WIDTH,
-  TERMINAL,
   TERMINAL_HEIGHT,
   TERMINAL_WIDTH,
   wireIsAllowed,
@@ -63,7 +68,7 @@ const props = defineProps<{
   sinkNote: string
 }>()
 
-const { chains, wires, connect, disconnect, move, remove, terminals, placeTerminal } =
+const { chains, wires, connect, disconnect, insertAt, move, remove, terminals, placeTerminal } =
   useFilterChains()
 const { isDark } = useAppTheme()
 const { zoomIn, zoomOut, fitView } = useVueFlow()
@@ -171,22 +176,26 @@ const patchWires = computed(() => wires.value[props.position])
  */
 watch(() => blocks.value.length, fit)
 
-const SOURCE_ID = 'patch-source'
-const SINK_ID = 'patch-sink'
+/**
+ * The line along the foot of the canvas: what the gestures are, in the order a reader meets them.
+ *
+ * <p>It names the <b>+</b> only while there is a wire to press one on, and says what an armed one
+ * is waiting for — which is the half a bare "+" cannot say, the gesture being two presses in two
+ * different places.</p>
+ */
+const hint = computed(() => {
+  if (insertAt.value) return 'Now pick a kind from the palette — it goes into the highlighted wire'
+  if (blocks.value.length === 0) return 'Drag the background to pan, scroll to zoom'
+  return 'Press a wire’s + to insert a block into it · drag a card by its grip to move it'
+})
 
-/** A node id back to an editor id, with either terminal reading as {@link TERMINAL}. */
-function idOf(nodeId: string): number {
-  return nodeId === SOURCE_ID || nodeId === SINK_ID ? TERMINAL : Number(nodeId)
-}
-
-function nodeIdOf(id: number, end: 'from' | 'to'): string {
-  if (!isTerminal(id)) return String(id)
-  return end === 'from' ? SOURCE_ID : SINK_ID
-}
-
-function wireId(wire: FilterWire): string {
-  return `w:${wire.from}:${wire.to}`
-}
+// The id convention lives in graph.ts, because the wire component reads it back as well -- see
+// `patchWireOf`, which is what made one spelling necessary.
+const SOURCE_ID = PATCH_SOURCE_ID
+const SINK_ID = PATCH_SINK_ID
+const idOf = patchIdOf
+const nodeIdOf = patchNodeIdOf
+const wireId = patchWireIdOf
 
 /**
  * Where a terminal sits when nobody has put it anywhere: outside the patch’s own extent, at its
@@ -284,6 +293,10 @@ const edges = computed<Edge[]>(() =>
     // a filtered copy of it -- and because it runs the whole width of the patch behind everything
     // else, where a solid line would read as a block's own output.
     class: isTerminal(wire.from) && isTerminal(wire.to) ? 'patch-wire-dry' : '',
+    // Our own edge, which draws the same bezier and adds the + that inserts into it. It carries
+    // no `data`: it reads its own two ends back off `source`/`target`, which are the props its
+    // path is drawn from -- see `patchWireOf`.
+    type: 'wire',
   })),
 )
 
@@ -439,6 +452,10 @@ const dotColor = computed(() => (isDark.value ? '#3a4150' : '#d8d5d0'))
         <FilterPatchTerminal :data="nodeProps.data" />
       </template>
 
+      <template #edge-wire="edgeProps">
+        <FilterPatchWire v-bind="edgeProps" />
+      </template>
+
       <!-- Our own controls rather than @vue-flow/controls: they are chrome, and this app has its
            own button idiom, so a library's would be the one row on screen that does not match. -->
       <Panel position="bottom-right">
@@ -463,6 +480,12 @@ const dotColor = computed(() => (isDark.value ? '#3a4150' : '#d8d5d0'))
         >
           Nothing in this patch yet. Add a block above — it arrives wired between the source and the
           output.
+        </span>
+      </Panel>
+
+      <Panel position="bottom-left">
+        <span class="px-1 text-[11px] text-neutral-400 dark:text-neutral-500">
+          {{ hint }}
         </span>
       </Panel>
 

@@ -95,7 +95,16 @@ const props = defineProps<{
             </template>
           </svg>
         </span>
-        <span class="min-w-0 truncate font-semibold">{{ props.data.label }}</span>
+        <!-- Two lines, as the design has it: what this end IS, and what is on the other side of
+             it. The note was a tooltip and nothing else, which is the one place a reader does not
+             look -- the terminals are the only thing on the canvas that is not a filter, so what
+             they are is worth the second line. -->
+        <span class="flex min-w-0 flex-col leading-tight">
+          <span class="truncate font-semibold">{{ props.data.label }}</span>
+          <span class="truncate text-[10.5px] font-normal text-neutral-500 dark:text-neutral-400">
+            {{ props.data.note }}
+          </span>
+        </span>
       </div>
     </div>
   </div>

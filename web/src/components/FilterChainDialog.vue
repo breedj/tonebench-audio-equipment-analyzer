@@ -61,7 +61,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 
-const { chains, wires, bypassAll, selectedId, add, toggleAll, reset } = useFilterChains()
+const { chains, wires, bypassAll, selectedId, add, armInsert, insert, insertAt, toggleAll, reset } =
+  useFilterChains()
 
 const position = ref<FilterPosition>('generatorLeft')
 const view = ref<ResponseView>('magnitude')
@@ -121,6 +122,9 @@ watch([blocks, selectedId], () => {
 // meaningful in the new one.
 watch(position, () => {
   selectedId.value = null
+  // An armed wire belongs to the patch being left: its ids mean nothing in the new one, which is
+  // `selectedId`'s own reason one line up.
+  armInsert(null)
 })
 
 const chainCurve = computed(
@@ -187,25 +191,45 @@ const breadcrumb = computed(() =>
  */
 const problem = computed(() => validatePatch(blocks.value, patchWires.value))
 
-/** What the two ends of the patch are, in this position's own words. */
+/**
+ * What the two ends of the patch are, in this position's own words.
+ *
+ * <p>The notes are a terminal card's <b>second line</b> since 2026-11-25, not only its tooltip, so
+ * they are four words rather than a sentence: the card is 164 px wide and anything longer is
+ * truncated, which says less than the short form does. What they have to answer is which side of
+ * the patch this end is — the one thing a label like "Analysis" cannot, since it is also the name
+ * of the position.</p>
+ */
 const terminals = computed(() =>
   isAnalysis.value
     ? {
         source: 'ADC in',
         sink: 'Analysis',
-        sourceNote: 'The capture, as the analyzer read it',
-        sinkNote: 'What the FFT and every reading are computed from',
+        sourceNote: 'from the analyzer',
+        sinkNote: 'to the FFT',
       }
     : {
         source: 'Generator',
         sink: 'DAC out',
-        sourceNote: 'The stimulus, as the generator panel composed it',
-        sinkNote: 'What reaches the DAC, and the DUT',
+        sourceNote: 'from the generator',
+        sinkNote: 'to the analyzer',
       },
 )
 
+/**
+ * The palette's own press: append at the output, or drop into the wire whose <b>+</b> is armed.
+ *
+ * <p>One handler rather than two buttons, because it is the same question answered in two places:
+ * the palette says <i>what</i> and the canvas has already said <i>where</i>. Arming is cleared by
+ * `insert` itself, so a second press appends again rather than stacking blocks into one wire —
+ * the wire it named no longer exists after the first.</p>
+ */
 function addBlock(kind: Parameters<typeof add>[1]) {
-  selectedId.value = add(position.value, kind, props.sampleRateHz).id
+  const target = insertAt.value
+  const block = target
+    ? insert(position.value, kind, props.sampleRateHz, target)
+    : add(position.value, kind, props.sampleRateHz)
+  selectedId.value = block.id
 }
 
 /**

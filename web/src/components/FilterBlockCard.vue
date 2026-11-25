@@ -191,7 +191,18 @@ function commitDelay(event: Event) {
           }"
           >{{ props.index }}</span
         >
-        <span class="truncate">{{ spec.label }}</span>
+        <span class="flex min-w-0 flex-col leading-tight">
+          <span class="truncate">{{ spec.label }}</span>
+          <!-- Only on the selected card, and only where there is a corner to drag: it names a
+               gesture that exists nowhere else on screen, and a line on every card would be nine
+               copies of a hint about one of them. -->
+          <span
+            v-if="props.selected && spec.hasFrequency"
+            class="truncate text-[10.5px] font-normal text-neutral-500 dark:text-neutral-400"
+          >
+            selected · drag the dot in the graph too
+          </span>
+        </span>
       </button>
       <span class="ml-auto"></span>
       <!--

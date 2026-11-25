@@ -62,8 +62,19 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 
-const { chains, wires, bypassAll, selectedId, add, armInsert, insert, insertAt, toggleAll, reset } =
-  useFilterChains()
+const {
+  chains,
+  wires,
+  bypassAll,
+  selectedId,
+  add,
+  armInsert,
+  insert,
+  insertAt,
+  toggleAll,
+  update,
+  reset,
+} = useFilterChains()
 
 const position = ref<FilterPosition>('generatorLeft')
 const view = ref<ResponseView>('magnitude')
@@ -177,6 +188,23 @@ const chainTransfer = computed(
 const soloTransfer = computed(() =>
   selected.value ? (kernelVersion.value, blockTransfer({ ...selected.value, bypassed: false }, props.sampleRateHz)) : null,
 )
+
+/**
+ * The corner the chart draws a draggable handle for: the selected block's, where it has one.
+ *
+ * <p>Null for the kinds that have no frequency at all — a level, a delay, a graphic
+ * equaliser, a drawn response, a measured impulse — which is `hasFrequency`, the same
+ * flag the card reads to decide whether to show a Frequency slider. Two answers to one question
+ * is how a handle comes to sit on a block that has no corner to move.</p>
+ */
+const draggableCornerHz = computed(() =>
+  selected.value && kindSpec(selected.value.kind).hasFrequency ? selected.value.frequencyHz : null,
+)
+
+function onCornerDragged(freqHz: number) {
+  if (!selected.value) return
+  update(position.value, selected.value.id, { frequencyHz: freqHz })
+}
 
 const soloLabel = computed(() =>
   selected.value ? `${kindSpec(selected.value.kind).label} alone` : 'Select a block',
@@ -415,6 +443,9 @@ const ceilingNote = computed(
             :chain-transfer="chainTransfer"
             :solo-transfer="soloTransfer"
             :solo-label="selected ? kindSpec(selected.kind).label : null"
+            :solo-frequency-hz="draggableCornerHz"
+            :max-frequency-hz="maxFrequencyHz(props.sampleRateHz)"
+            @update:solo-frequency-hz="onCornerDragged"
             :view="view"
             :db-top="dbWindow.top"
             :db-bottom="dbWindow.bottom"

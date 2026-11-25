@@ -16,7 +16,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAppTheme } from '../composables/useAppTheme'
 import { MAGNITUDE_FLOOR_DB, type FilterResponsePoint } from '../filters/biquad'
-import { maxFrequencyHz, RESPONSE_DB_DEFAULT } from '../filters/chain'
+import { maxFrequencyHz, RESPONSE_DB_DEFAULT, snapSignificant } from '../filters/chain'
 import {
   DELAY_AXIS_EMPTY,
   delayAxisNeedsFit,
@@ -28,6 +28,11 @@ import {
 import { formatSiValue } from '../scope/math'
 
 export type ResponseView = 'magnitude' | 'phase' | 'groupdelay'
+
+const emit = defineEmits<{
+  /** A corner dragged along the curve. Already snapped and clamped. */
+  'update:soloFrequencyHz': [freqHz: number]
+}>()
 
 const props = withDefaults(
   defineProps<{
@@ -79,6 +84,17 @@ const props = withDefaults(
     dbBottom?: number
     /** What the selected block is, for the crosshair's second line. Null when nothing is. */
     soloLabel?: string | null
+    /**
+     * The selected block's own corner, drawn as a handle that can be dragged along the curve.
+     *
+     * <p>Null where the block has no frequency at all — a level, a delay, a graphic
+     * equaliser — and where nothing is selected. The point of it is that a corner is
+     * easier to <em>see</em> than to type: dragging it reads the curve under the pointer, which
+     * is the whole reason the curve is beside the sliders.</p>
+     */
+    soloFrequencyHz?: number | null
+    /** The highest corner this rate can realise, which is where a drag stops. */
+    maxFrequencyHz?: number | null
     /** Where there is nothing to measure — a test, the first render — these are what it draws at. */
     width?: number
     height?: number
@@ -90,6 +106,8 @@ const props = withDefaults(
     dbTop: RESPONSE_DB_DEFAULT.top,
     dbBottom: RESPONSE_DB_DEFAULT.bottom,
     soloLabel: null,
+    soloFrequencyHz: null,
+    maxFrequencyHz: null,
     width: 506,
     height: 412,
   },
@@ -510,6 +528,56 @@ const readout = computed(() => {
   }
 })
 
+
+/* ---- the selected block's own corner, draggable ---------------------------------------------- */
+
+/**
+ * Where the handle sits: the selected block's corner, on its own curve.
+ *
+ * <p>On the <b>solo</b> curve rather than the chain's, because what it moves is that block
+ * """ + EM + """ a handle sitting on the chain would be at a height the block is not responsible
+ * for, which on a patch of several blocks is a different number entirely.</p>
+ */
+const cornerHandle = computed(() => {
+  const freqHz = props.soloFrequencyHz
+  if (freqHz === null || !props.solo || delayView.value) return null
+  if (freqHz < LO_HZ || freqHz > HI_HZ) return null
+
+  const value = valueAt(freqHz, props.solo, props.soloTransfer ?? null)
+  if (!Number.isFinite(value)) return null
+  return { x: xOf(freqHz), y: yOf(value), inWindow: inWindow(value) }
+})
+
+const draggingCorner = ref(false)
+
+function onCornerDown(event: PointerEvent): void {
+  draggingCorner.value = true
+  ;(event.target as Element).setPointerCapture?.(event.pointerId)
+  event.stopPropagation()
+}
+
+function onCornerMove(event: PointerEvent): void {
+  if (!draggingCorner.value) return
+  const svg = (event.currentTarget as SVGElement).ownerSVGElement
+  if (!svg) return
+  const box = svg.getBoundingClientRect()
+  if (box.width <= 0) return
+
+  const x = ((event.clientX - box.left) / box.width) * boxW.value
+  // Snapped to three significant figures and clamped to what the rate can realise, which is the
+  // same pair the slider applies: a drag must land on a figure that can be typed back, and on one
+  // the filter can actually be built at.
+  const ceilingHz = props.maxFrequencyHz ?? HI_HZ
+  const wanted = Math.min(Math.max(freqAt(x), LO_HZ), ceilingHz)
+  emit('update:soloFrequencyHz', snapSignificant(wanted))
+  event.stopPropagation()
+}
+
+function onCornerUp(event: PointerEvent): void {
+  draggingCorner.value = false
+  ;(event.target as Element).releasePointerCapture?.(event.pointerId)
+}
+
 const viewLabel = computed(() =>
   delayView.value
     ? 'Filter group delay against frequency, in seconds'
@@ -597,6 +665,43 @@ const viewLabel = computed(() =>
       stroke-width="2.2"
       stroke-linejoin="round"
     />
+
+    <!-- The selected block's corner. Over the curves so it can be grabbed, under the crosshair
+         so a reading is never hidden by a control. -->
+    <g v-if="cornerHandle">
+      <line
+        v-if="cornerHandle.inWindow"
+        :x1="cornerHandle.x"
+        :x2="cornerHandle.x"
+        :y1="PAD_TOP"
+        :y2="PAD_TOP + plotH"
+        stroke="var(--kind-teal-chip-fg)"
+        stroke-width="1"
+        stroke-dasharray="2 4"
+        opacity="0.6"
+        pointer-events="none"
+      />
+      <circle
+        :cx="cornerHandle.x"
+        :cy="cornerHandle.inWindow ? cornerHandle.y : PAD_TOP + plotH - 6"
+        r="11"
+        fill="transparent"
+        class="cursor-ew-resize"
+        @pointerdown="onCornerDown"
+        @pointermove="onCornerMove"
+        @pointerup="onCornerUp"
+        @pointercancel="onCornerUp"
+      />
+      <circle
+        :cx="cornerHandle.x"
+        :cy="cornerHandle.inWindow ? cornerHandle.y : PAD_TOP + plotH - 6"
+        :r="draggingCorner ? 6 : 5"
+        :fill="ink(PLOT_BG)"
+        stroke="var(--kind-teal-chip-fg)"
+        stroke-width="2.4"
+        pointer-events="none"
+      />
+    </g>
 
     <!-- The crosshair, over everything: it is a reading of the picture rather than part of it. -->
     <g v-if="readout" pointer-events="none">

@@ -126,6 +126,23 @@ describe('the patch canvas frames itself', () => {
     expect(CANVAS).toMatch(/watch\(\(\) => props\.position, fit\)/)
   })
 
+  it('fits when a block arrives or goes, on the COUNT rather than the positions', () => {
+    // The count is what makes this safe to do on every change: a block being dragged moves within
+    // the same set and must not pull the view out from under the pointer, where one that has just
+    // appeared is the thing the reader is looking for.
+    expect(CANVAS).toMatch(/watch\(\(\) => blocks\.value\.length, fit\)/)
+    expect(CANVAS).not.toMatch(/watch\(\(\) => blocks\.value,/)
+  })
+
+  it('declares blocks before the watcher that reads it', () => {
+    // `watch` runs its getter at once to collect dependencies, so a watcher placed above the
+    // `const` it names is a temporal dead zone -- which Vue swallows into a caught error and a
+    // screen that silently stops updating. The scopeViewWindow fault, in this file.
+    const declared = CANVAS.indexOf('const blocks = computed(')
+    expect(declared).toBeGreaterThan(-1)
+    expect(CANVAS.indexOf('watch(() => blocks.value.length, fit)')).toBeGreaterThan(declared)
+  })
+
   it('fits when the patch is reset, which is the one case the canvas cannot see', () => {
     // A reset leaves the SAME two terminals an empty patch always has, so nothing the canvas
     // watches changes shape -- the dialog has to say so.

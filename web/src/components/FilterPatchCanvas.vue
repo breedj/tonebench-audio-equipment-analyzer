@@ -156,6 +156,21 @@ const connecting = ref(false)
 const blocks = computed(() => chains.value[props.position])
 const patchWires = computed(() => wires.value[props.position])
 
+/**
+ * A block arriving or going reframes the patch (asked for 2026-11-25).
+ *
+ * <p>It is the <b>count</b> and not the positions, which is the whole of what makes this safe to
+ * do on every change: a block the reader is <i>dragging</i> moves within the same set and must not
+ * pull the view out from under the pointer, where one that has just appeared is the thing they are
+ * looking for. The same reasoning leaves a dragged terminal alone.</p>
+ *
+ * <p>Declared here rather than beside the position watcher above because `watch` runs its getter
+ * at once to collect its dependencies, and `blocks` is a `const` declared on the line above this
+ * one — reaching for it any earlier is the temporal dead zone, which Vue swallows into a caught
+ * error and a screen that silently stops updating.</p>
+ */
+watch(() => blocks.value.length, fit)
+
 const SOURCE_ID = 'patch-source'
 const SINK_ID = 'patch-sink'
 

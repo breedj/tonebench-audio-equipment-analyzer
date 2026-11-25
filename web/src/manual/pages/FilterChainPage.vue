@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ManualShot from '../components/ManualShot.vue'
 import SettingsTable from '../components/SettingsTable.vue'
 import { useManual } from '../useManual'
 
@@ -241,6 +242,12 @@ const { showPage } = useManual()
     </p>
 
     <h2>The blocks</h2>
+    <p>
+      Nine kinds, in the three groups the palette shows them in: <strong>Filters</strong> are the
+      four shapes a response is built out of, <strong>Shaping</strong> are the three that take a
+      whole curve at once, and <strong>Utility</strong> are the two that are not a shape at all.
+      Every one of them is a block on the canvas and wires the same way as any other.
+    </p>
     <SettingsTable
       :rows="[
         [
@@ -272,7 +279,238 @@ const { showPage } = useManual()
       ]"
     />
 
-    <h2>Level: how much of a branch arrives</h2>
+    <h3>What every card carries</h3>
+    <p>
+      Whatever the kind, a block card has the same four things along its top: a
+      <strong>number</strong>, which is the block's place in the patch and what the response chart's
+      teal curve refers to; its <strong>name</strong>; a <strong>power button</strong>, which is
+      bypass and is <em>lit when the block is out</em>, with the card dimmed to match; and a
+      <strong>✕</strong>, which removes it. The grip above the card is the only part of it that
+      drags — the sliders are not a drag handle.
+    </p>
+    <p>
+      <strong>Frequency and Q are logarithmic</strong> sliders, so an octave is the same distance
+      along the slider wherever you are and the same distance along the chart; gain is linear in dB,
+      with a detent at 0. Every figure beside a slider can also be typed, and what a drag lands on
+      is rounded to three significant figures so you can always type it back. Frequency runs from
+      10 Hz to 45 % of the sample rate, Q from 0.1 to 20, and a gain slider to ±24 dB.
+    </p>
+
+    <h3>Low-pass</h3>
+    <ManualShot
+      shot="filter-lowpass"
+      :height="278"
+      alt="A Low-pass block card: a Frequency slider reading 1.00 kHz, and an Order row of six buttons with 2 selected, reading 12 dB per octave."
+      caption="A low-pass at its defaults — a corner, and how steeply it falls past it."
+    />
+    <p>Passes what is below its corner and rolls off what is above.</p>
+    <SettingsTable
+      :rows="[
+        ['Frequency', 'The corner — where the response is 3 dB down, at every order.'],
+        [
+          'Order',
+          'How steeply it falls beyond the corner: 6 dB an octave per order, so the 1 to 8 on offer are 6 to 48 dB an octave. The reading beside the row gives that figure, so the slope rather than the number is what you are choosing.',
+        ],
+      ]"
+    />
+    <p>
+      <strong>There is no Q</strong>, and that is the alignment rather than a missing control: a
+      Butterworth of order <em>n</em> is a particular stack of sections whose Qs are fixed by
+      <em>n</em>, and it is the flattest passband any all-pole filter of that order has. An odd
+      order carries one real pole, which is why orders 1 and 3 reach their slope a little later than
+      the even ones.
+    </p>
+
+    <h3>High-pass</h3>
+    <ManualShot
+      shot="filter-highpass"
+      :height="278"
+      alt="A High-pass block card: a Frequency slider reading 1.00 kHz, and an Order row of six buttons with 2 selected, reading 12 dB per octave."
+      caption="The same two controls as the low-pass, and the same corner — what differs is which side is kept."
+    />
+    <p>
+      The low-pass mirrored: it passes what is above its corner. The two controls mean exactly what
+      they do there, and the two in series are a band-pass — a high-pass at the bottom of the band
+      and a low-pass at the top, which is how to make one, since there is no band-pass kind.
+    </p>
+    <p>
+      A first-order high-pass is also the honest way to take a standing offset out of a stimulus
+      without touching the band: at order 1 its corner can sit a decade below anything being
+      measured and still be well past settling by the time the band starts.
+    </p>
+
+    <h3>Peaking</h3>
+    <ManualShot
+      shot="filter-peaking"
+      :height="356"
+      alt="A Peaking block card: Frequency 1.00 kHz, Q 0.707 and Gain +6.0 dB, each with a slider."
+      caption="A peaking block lifts or cuts a band. Three sliders, and the gain is the one that can be negative."
+    />
+    <p>
+      A bell: it lifts or cuts a band and leaves everything well away from it alone. This is the
+      tone-control shape, and it is what a graphic equaliser's bands are underneath.
+    </p>
+    <SettingsTable
+      :rows="[
+        ['Frequency', 'The centre of the bell, where the gain is exactly the figure you set.'],
+        [
+          'Q',
+          'How wide: higher is narrower. The bandwidth between the half-gain points is the centre frequency divided by Q, so Q 1 is about an octave and a half and Q 4 is about a third of an octave.',
+        ],
+        [
+          'Gain',
+          'How far, ±24 dB. Positive lifts, negative cuts — and a cut is not a notch: a bell of −12 dB still passes its own centre frequency, 12 dB down.',
+        ],
+      ]"
+    />
+
+    <h3>Notch</h3>
+    <ManualShot
+      shot="filter-notch"
+      :height="270"
+      alt="A Notch block card: Frequency 1.00 kHz and Q 4.00, each with a slider."
+      caption="A notch has no gain control — its depth is not a setting."
+    />
+    <p>
+      Removes one frequency and leaves the rest. Mains hum is the usual reason, and the right way to
+      set one is to find the offending line on the spectrum first and type its frequency in.
+    </p>
+    <SettingsTable
+      :rows="[
+        ['Frequency', 'The frequency removed. At exactly this frequency the response is zero — not “very small”, but zero.'],
+        [
+          'Q',
+          'How narrow, and so how much either side of the notch is taken with it. The default of 4 is about a third of an octave wide; 20 is tight enough to leave a tone a few hertz away almost untouched.',
+        ],
+      ]"
+    />
+    <p>
+      <strong>There is no depth control</strong>, because the depth is not a setting: the zero sits
+      on the unit circle, so the response really is zero there and the only question is how wide the
+      skirt around it is. A notch that needs a <em>stated</em> depth is a peaking block with a
+      negative gain.
+    </p>
+
+    <h3>Graphic EQ</h3>
+    <ManualShot
+      shot="filter-graphiceq"
+      :height="374"
+      alt="A Graphic EQ block card: a Bands reading of 10 bands at plus or minus 18 dB, ten upright sliders labelled 31 to 16k, and an Octave / Third / Flat row."
+      caption="Ten bands an octave apart. The line the handles make is roughly what the filter does."
+    />
+    <p>
+      The sliders are the response: the line the handles make is roughly what the filter does, which
+      is the whole reason a graphic equaliser is laid out this way and why these are upright. Ten
+      bands an octave apart start at 31.25 Hz; thirty-one a third of an octave apart start at
+      19.7 Hz, so both sets land on the round numbers — 125, 250, 500, 1k, 2k, 4k. Switching between
+      them reads the curve you have at each new centre rather than starting again from flat.
+    </p>
+    <SettingsTable
+      :rows="[
+        ['A band slider', 'That band’s level, ±18 dB. Drag it, or click a band and type. A band at 0 dB is left out of the filter altogether.'],
+        [
+          'Octave / Third',
+          'Ten bands or thirty-one. The curve is carried across: each new centre takes the level the old curve had there, so the shape survives the switch.',
+        ],
+        ['Flat', 'Every band back to 0 dB, which is a filter that does nothing at all.'],
+      ]"
+    />
+    <p>
+      <strong>A band's own reading is not the gain you set</strong>, and that is the instrument
+      rather than a fault: the Q is derived from the spacing so that neighbouring bands
+      <em>meet</em>, which means a band two octaves away still pulls on this one. Measured on the
+      simulator with bands at +6, −9 and +4.5 dB, the response at each of those centres read 5.65,
+      −8.62 and 4.16 dB. One band on its own reaches its gain exactly.
+    </p>
+
+    <h3>Response: a curve you draw</h3>
+    <ManualShot
+      shot="filter-response"
+      :height="473"
+      alt="A Response block card: a Curve list of four points — 20 Hz at 0.0, 2 kHz at 0.0, 6 kHz at −12.0 and 20 kHz at −12.0 — a plus Point button, a Kernel slider reading 255 taps and 0.66 ms, and a note about linear phase."
+      caption="Each row is a point: a frequency and a level. The kernel's length is the one other setting."
+    />
+    <p>
+      Points, each a frequency and a level, joined linearly in dB against log frequency and held flat
+      outside the first and last. The kernel is designed from that curve by frequency sampling with
+      a symmetric window, so it is <strong>linear phase</strong> — every frequency delayed by the
+      same amount, which no arrangement of biquads can give. That delay is half the kernel's length
+      and the card prints it in milliseconds: it is the one thing about this kind that reaches past
+      itself, since two channels filtered differently are no longer comparable.
+    </p>
+    <SettingsTable
+      :rows="[
+        ['A point', 'A frequency and a level in dB. Type either. The ✕ at the end of a row removes that point; the rows stay in frequency order whatever you type.'],
+        ['+ Point', 'Adds a point. Two is the fewest that describes anything — one point is a flat response at that level.'],
+        [
+          'Kernel',
+          'How many taps, which is how closely the curve is followed and how long the delay is. The reading gives both, and the line underneath names the delay again in milliseconds because that is the figure that matters to a measurement.',
+        ],
+      ]"
+    />
+    <p>
+      Longer kernels follow the curve more closely, and what they cannot do is follow it at the
+      bottom of the band: a kernel is a time window, so shaping anything below roughly
+      <em>rate / taps</em> needs more taps. 255 taps at 48 kS/s is 5.3 ms, which reaches down to
+      about 200 Hz. A point above 45 % of the sample rate cannot be reached either, and the card
+      says so with the ceiling named.
+    </p>
+
+    <h3>Impulse: a response you measured</h3>
+    <ManualShot
+      shot="filter-convolution"
+      :height="429"
+      alt="An Impulse block card: a File row with Choose, a Channel dropdown set to Left beside a Normalise checkbox, a Keep slider reading 2048 taps, and a note that the phase is the measured phase."
+      caption="Before a file is chosen. Once one is, the card reports what reading it came to."
+    />
+    <p>
+      A <code>.wav</code> on the analyzer's own machine — a file rather than an upload, because the
+      browser cannot read one and a kernel posted on every reconfigure would be tens of kilobytes a
+      request. A file that lives beside the project is stored relative to it, so copying the project
+      folder to another machine keeps the filter working.
+    </p>
+    <p>
+      <strong>Its phase is whatever was measured</strong>, which is the whole difference from
+      Response beside it. The card reports what reading the file came to, and each line of that is
+      something the settings cannot say: the rate it was resampled from, whether the tap limit cut
+      the response short, what normalising took off, and how far into the kernel the response
+      actually starts.
+    </p>
+    <SettingsTable
+      :rows="[
+        ['File', 'Choose… opens a browser over the analyzer’s own file system. A path beside the open project is stored relative to it.'],
+        ['Channel', 'Which channel of the file is the impulse response. Right falls back to the only channel of a mono file rather than refusing.'],
+        [
+          'Normalise',
+          'Scales the kernel so its loudest frequency from 10 Hz up sits at 0 dB — so the filter only ever takes away. Below 10 Hz it may be above unity: the scaling never looks there, neither input can read it, and a kernel’s gain there is usually a trimming artefact.',
+        ],
+        [
+          'Keep',
+          'How much of the response to keep, 16 to 8192 taps. Past the limit it is truncated and faded out over the last sixteenth — a hard cut leaves a step whose own spectrum is ripple across the whole band, which would be ours rather than the file’s.',
+        ],
+      ]"
+    />
+    <p>
+      <strong>Leading silence is kept, and the card says how much there is.</strong> A measured
+      response usually begins with whatever delay the measurement had in it, and that delay is part
+      of what was measured — trimming it here would quietly change the filter's phase, and on a
+      two-channel measurement it would change the two channels by different amounts. The cost is
+      that the silence spends taps from the limit, so <em>Onset</em> is worth a glance: a response
+      whose peak sits a millisecond in is one to trim in an editor first.
+    </p>
+    <p>
+      It is not a reverb convolver, and 8192 taps is where that is said: 43 ms at 192 kS/s is a
+      cabinet, a crossover or a transducer, and is not a room. A file longer than that is used as
+      far as the limit and the card says it was truncated.
+    </p>
+
+    <h3>Level: how much of a branch arrives</h3>
+    <ManualShot
+      shot="filter-gain"
+      :height="227"
+      alt="A Level block card: a Gain slider reading −6.0 dB, and an Invert checkbox with 180 degrees beside it."
+      caption="A level and a polarity flip. Invert is what turns a junction's sum into a difference."
+    />
     <p>
       On a line a level does nothing a volume control would not. At a
       <strong>junction</strong> it is the other half of the arithmetic: wires that meet are added, so
@@ -281,13 +519,27 @@ const { showPage } = useManual()
       of a low-pass, and a residual out of a reference — none of which a patch can express without
       something that can flip polarity.
     </p>
+    <SettingsTable
+      :rows="[
+        ['Gain', 'How much, ±24 dB on the slider. A figure typed into the box may go to ±60 dB.'],
+        [
+          'Invert',
+          'Flips the polarity — every frequency 180° round, which is what the reading beside it says. It is a separate control because a level in decibels cannot carry a sign.',
+        ],
+      ]"
+    />
     <p>
-      The slider runs to ±24 dB, which is more than a blend ever wants (a branch 24 dB down is 6 %
-      of the sum). A figure typed into the box may go to ±60 dB. A level of 0 dB that does not
-      invert is unity and costs the chain nothing at all.
+      A level of 0 dB that does not invert is unity and costs the chain nothing at all — it is left
+      out of the arithmetic entirely rather than multiplied by one.
     </p>
 
-    <h2>Delay: the one block with a flat response</h2>
+    <h3>Delay: the one block with a flat response</h3>
+    <ManualShot
+      shot="filter-delay"
+      :height="188"
+      alt="A Delay block card: a single Delay slider reading 1.00 ms."
+      caption="One control, and no magnitude curve to go with it — the Phase view is where a delay shows."
+    />
     <p>
       A delay changes no level at any frequency — its magnitude curve is a flat line, which is why
       its tile is drawn in time rather than as a response. What it does show is on the
@@ -324,86 +576,7 @@ const { showPage } = useManual()
       sample, which is what makes it usable for alignment: half a sample is 19° of phase at 20 kHz.
     </p>
 
-    <h2>Graphic EQ</h2>
-    <p>
-      The sliders are the response: the line the handles make is roughly what the filter does, which
-      is the whole reason a graphic equaliser is laid out this way and why these are upright. Ten
-      bands an octave apart start at 31.25 Hz; thirty-one a third of an octave apart start at
-      19.7 Hz, so both sets land on the round numbers — 125, 250, 500, 1k, 2k, 4k. Switching between
-      them reads the curve you have at each new centre rather than starting again from flat.
-    </p>
-    <p>
-      <strong>A band's own reading is not the gain you set</strong>, and that is the instrument
-      rather than a fault: the Q is derived from the spacing so that neighbouring bands
-      <em>meet</em>, which means a band two octaves away still pulls on this one. Measured on the
-      simulator with bands at +6, \u22129 and +4.5 dB, the response at each of those centres read 5.65,
-      \u22128.62 and 4.16 dB. One band on its own reaches its gain exactly. A band at 0 dB is left out
-      of the cascade altogether, so a flat equaliser really does nothing at all.
-    </p>
-
-    <h2>Response: a curve you draw</h2>
-    <p>
-      Points, each a frequency and a level, joined linearly in dB against log frequency and held flat
-      outside the first and last. The kernel is designed from that curve by frequency sampling with
-      a symmetric window, so it is <strong>linear phase</strong> — every frequency delayed by the
-      same amount, which no arrangement of biquads can give. That delay is half the kernel's length
-      and the card prints it in milliseconds: it is the one thing about this kind that reaches past
-      itself, since two channels filtered differently are no longer comparable.
-    </p>
-    <p>
-      Longer kernels follow the curve more closely, and what they cannot do is follow it at the
-      bottom of the band: a kernel is a time window, so shaping anything below roughly
-      <em>rate / taps</em> needs more taps. 255 taps at 48 kS/s is 5.3 ms, which reaches down to
-      about 200 Hz.
-    </p>
-
-    <h2>Impulse: a response you measured</h2>
-    <p>
-      A <code>.wav</code> on the analyzer's own machine — a file rather than an upload, because the
-      browser cannot read one and a kernel posted on every reconfigure would be tens of kilobytes a
-      request. A file that lives beside the project is stored relative to it, so copying the project
-      folder to another machine keeps the filter working.
-    </p>
-    <p>
-      <strong>Its phase is whatever was measured</strong>, which is the whole difference from
-      Response beside it. The card reports what reading the file came to, and each line of that is
-      something the settings cannot say: the rate it was resampled from, whether the tap limit cut
-      the response short, what normalising took off, and how far into the kernel the response
-      actually starts.
-    </p>
-    <SettingsTable
-      :rows="[
-        ['Channel', 'Which channel of the file is the impulse response. Right falls back to the only channel of a mono file rather than refusing.'],
-        [
-          'Normalise',
-          'Scales the kernel so its loudest frequency from 10 Hz up sits at 0 dB — so the filter only ever takes away. Below 10 Hz it may be above unity: the scaling never looks there, neither input can read it, and a kernel’s gain there is usually a trimming artefact.',
-        ],
-        [
-          'Keep',
-          'How much of the response to keep, 16 to 8192 taps. Past the limit it is truncated and faded out over the last sixteenth — a hard cut leaves a step whose own spectrum is ripple across the whole band, which would be ours rather than the file’s.',
-        ],
-      ]"
-    />
-    <p>
-      <strong>Leading silence is kept, and the card says how much there is.</strong> A measured
-      response usually begins with whatever delay the measurement had in it, and that delay is part
-      of what was measured — trimming it here would quietly change the filter's phase, and on a
-      two-channel measurement it would change the two channels by different amounts. The cost is
-      that the silence spends taps from the limit, so <em>Onset</em> is worth a glance: a response
-      whose peak sits a millisecond in is one to trim in an editor first.
-    </p>
-    <p>
-      It is not a reverb convolver, and 8192 taps is where that is said: 43 ms at 192 kS/s is a
-      cabinet, a crossover or a transducer, and is not a room. A file longer than that is used as
-      far as the limit and the card says it was truncated.
-    </p>
-
-    <p>
-      Frequency and Q are set on <strong>logarithmic</strong> sliders, so every octave is the same
-      distance along them and the same distance along the chart; gain is linear in dB. Every figure
-      can also be typed, and what a drag lands on is rounded to three significant figures so you can
-      always type it back.
-    </p>
+    <h3>Bypassing one block, and bypassing the patch</h3>
     <p>
       A block can be <strong>bypassed</strong> on its own, and the whole patch with
       <strong>Bypass all</strong>. The two are different on a canvas: a bypassed block still passes

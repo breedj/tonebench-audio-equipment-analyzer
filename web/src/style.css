@@ -840,6 +840,21 @@
 .manual-figure svg .tap {
   stroke-width: 1;
 }
+/* A screenshot rather than a drawn figure (ManualShot.vue). Shown at its own size, because the
+   captures are 1:1 CSS pixels and scaling a screenshot of type is the one thing that makes it
+   unreadable; bounded by the column for a narrow window. The outline is what separates the
+   capture's own background -- the patch canvas, which is not the page -- from the page. */
+.manual-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  outline: 1px solid rgb(0 0 0 / 0.08);
+  outline-offset: -1px;
+}
+.dark .manual-figure img {
+  outline-color: rgb(255 255 255 / 0.1);
+}
 .manual-figure figcaption {
   font-size: 0.75rem;
   color: rgb(115 115 115);

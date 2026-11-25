@@ -785,3 +785,73 @@
   height: 84px;
   padding: 0;
 }
+
+/* ---------------------------------------------------------------------------------------------
+   A hand-drawn schematic, as the manual's figures and the calculators' both draw one.
+
+   Unscoped from `.manual-prose`, where it used to live in ManualDialog.vue's own <style>, so the
+   calculators' dialog can carry a figure too. That is safe rather than merely convenient: there is
+   no other `.manual-prose ... svg` rule anywhere, so dropping the prefix only lowers specificity
+   with nothing left to lose to -- `.manual-link` was unscoped for the same reason. The class name
+   is kept, so all seventeen existing manual figures are untouched by the move.
+
+   Duplicating it as a second `.tb-figure` spelling was the alternative and is rejected: two
+   spellings of one convention drift, which is the argument this file makes about its four surface
+   tones. Wrapping a dialog's figure in `.manual-prose` instead would import a whole chapter's
+   typography into a dialog.
+
+   Note there is deliberately no `.label` rule, and never was: the manual's figures use
+   `class="label"` in several places and it has never matched anything. Grey figure text is
+   `class="muted"`.
+   --------------------------------------------------------------------------------------------- */
+/* A hand-drawn schematic: strokes in the prose colour so it follows the theme, labels a step
+   quieter. Distinct from .manual-chart, which is a plotted curve with axes. */
+.manual-figure {
+  margin: 0.5rem 0 1rem;
+}
+.manual-figure svg {
+  display: block;
+  width: 100%;
+  max-width: 34rem;
+  height: auto;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+.manual-figure svg text {
+  fill: currentColor;
+  stroke: none;
+}
+.manual-figure svg .muted {
+  fill: rgb(115 115 115);
+}
+.dark .manual-figure svg .muted {
+  fill: rgb(163 163 163);
+}
+.manual-figure svg .node {
+  fill: currentColor;
+}
+.manual-figure svg .dashed {
+  stroke-dasharray: 4 3;
+}
+.manual-figure svg .tap {
+  stroke-width: 1;
+}
+.manual-figure figcaption {
+  font-size: 0.75rem;
+  color: rgb(115 115 115);
+  margin-top: 0.35rem;
+}
+.dark .manual-figure figcaption {
+  color: rgb(163 163 163);
+}
+
+/* The same figure in a dialog card, which is narrower than a prose column: the block above is sized
+   for one (34rem, 11px type), and a card wants the figure to use the width it has. */
+.manual-figure-card svg {
+  max-width: 100%;
+  font-size: 12px;
+}

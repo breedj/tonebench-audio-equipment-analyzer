@@ -1,0 +1,455 @@
+/**
+ * Volts, amps, ohms and what they do together.
+ *
+ * <p>Ohm's law is the second of the four Joost named, and it is the archetype of the "any two of N"
+ * shape: four quantities, six pairs, and every pair a legitimate question. It is declared as a
+ * `Relation` of one-step solvers rather than six closed forms, so `relation.test.ts`'s own
+ * completeness audit walks all six pairs from one reference tuple — see `solve/relation.ts`.</p>
+ *
+ * <p><b>Watch for redundant quantities when adding a relation here.</b> Two quantities that
+ * determine each other make a pair that cannot be solved, and the completeness audit will say so:
+ * that is why the time constant's relation is R, C and the corner with τ as a <em>result</em>, and
+ * not all four. The audit refusing a design is the audit working.</p>
+ */
+import type { Relation } from './solve/relation'
+import type { CalcField, CalculatorSpec } from './spec'
+
+/**
+ * V, I, R and P, as six one-step solvers that chain.
+ *
+ * <p><b>Every quantity is `positive`</b>, and that is a decision rather than an oversight. Signed
+ * current is meaningful in a circuit and is not meaningful <em>here</em>: this calculator answers
+ * magnitudes, and `V = sqrt(PR)` loses the sign anyway, so a relation that admitted negatives would
+ * answer one of its six pairs differently from the other five. A reader wanting a direction knows
+ * which way their current runs.</p>
+ */
+export const ohmsLawRelation: Relation<string> = {
+  id: 'ohms-law',
+  arity: 2,
+  quantities: [
+    { key: 'voltageV', label: 'Voltage', unit: 'V', positive: true },
+    { key: 'currentA', label: 'Current', unit: 'A', positive: true },
+    { key: 'resistanceOhms', label: 'Resistance', unit: 'Ω', positive: true },
+    { key: 'powerW', label: 'Power', unit: 'W', positive: true },
+  ],
+  solvers: [
+    {
+      needs: ['voltageV', 'currentA'],
+      solve: (k) => ({
+        resistanceOhms: k.voltageV! / k.currentA!,
+        powerW: k.voltageV! * k.currentA!,
+      }),
+    },
+    { needs: ['voltageV', 'resistanceOhms'], solve: (k) => ({ currentA: k.voltageV! / k.resistanceOhms! }) },
+    { needs: ['currentA', 'resistanceOhms'], solve: (k) => ({ voltageV: k.currentA! * k.resistanceOhms! }) },
+    { needs: ['powerW', 'voltageV'], solve: (k) => ({ currentA: k.powerW! / k.voltageV! }) },
+    { needs: ['powerW', 'currentA'], solve: (k) => ({ voltageV: k.powerW! / k.currentA! }) },
+    {
+      needs: ['powerW', 'resistanceOhms'],
+      solve: (k) => ({ voltageV: Math.sqrt(k.powerW! * k.resistanceOhms!) }),
+    },
+  ],
+}
+
+export const ohmsLawCalculator: CalculatorSpec = {
+  relation: ohmsLawRelation,
+  fields: [
+    {
+      id: 'voltageV',
+      label: 'Voltage',
+      unit: 'V',
+      default: 10,
+      step: 'any',
+      blankable: true,
+      help: 'Across the resistance, in volts. Clear a box to solve for it.',
+    },
+    {
+      id: 'currentA',
+      label: 'Current',
+      unit: 'A',
+      default: Number.NaN,
+      step: 'any',
+      blankable: true,
+      help: 'Through the resistance, in amps.',
+    },
+    {
+      id: 'resistanceOhms',
+      label: 'Resistance',
+      unit: 'Ω',
+      default: 8,
+      step: 'any',
+      blankable: true,
+      help: 'In ohms.',
+    },
+    {
+      id: 'powerW',
+      label: 'Power',
+      unit: 'W',
+      default: Number.NaN,
+      step: 'any',
+      blankable: true,
+      help: 'Dissipated in the resistance, in watts.',
+    },
+  ],
+  // The boxes are the answer; this is the one reading worth having beside them that no box holds.
+  results: [{ id: 'dbv', label: 'Voltage as a level', format: 'fixed2', unit: 'dBV' }],
+  evaluate(values) {
+    const voltage = values.voltageV
+    return { dbv: Number.isFinite(voltage) && voltage > 0 ? 20 * Math.log10(voltage) : null }
+  },
+}
+
+// ---------------------------------------------------------------------------------------------
+// Resistors together
+// ---------------------------------------------------------------------------------------------
+
+/** How many resistors the series/parallel card offers. */
+export const RESISTOR_SLOTS = 6
+
+export const seriesParallelCalculator: CalculatorSpec = {
+  fields: [
+    ...Array.from({ length: RESISTOR_SLOTS }, (_, index): CalcField => ({
+      id: `r${index + 1}Ohms`,
+      label: `R${index + 1}`,
+      unit: 'Ω',
+      default: index < 2 ? 8 : Number.NaN,
+      step: 'any',
+      blankable: true,
+      help: index < 2 ? 'Leave a box empty to leave that resistor out.' : undefined,
+    })),
+    {
+      id: 'modeIndex',
+      label: 'Connected in',
+      default: 1,
+      options: [
+        { value: 0, label: 'Series' },
+        { value: 1, label: 'Parallel' },
+      ],
+    },
+  ],
+  results: [
+    { id: 'equivalentOhms', label: 'Equivalent resistance', format: 'ohms', primary: true },
+    { id: 'counted', label: 'Resistors counted', format: 'int' },
+  ],
+  evaluate(values) {
+    const resistors = Array.from({ length: RESISTOR_SLOTS }, (_, index) => values[`r${index + 1}Ohms`])
+      .filter((ohms) => Number.isFinite(ohms) && ohms > 0)
+
+    if (resistors.length === 0) return { equivalentOhms: null, counted: 0 }
+
+    const parallel = Math.round(values.modeIndex) === 1
+    const equivalentOhms = parallel
+      ? 1 / resistors.reduce((total, ohms) => total + 1 / ohms, 0)
+      : resistors.reduce((total, ohms) => total + ohms, 0)
+
+    return { equivalentOhms, counted: resistors.length }
+  },
+  refusal(values) {
+    const any = Array.from({ length: RESISTOR_SLOTS }, (_, index) => values[`r${index + 1}Ohms`]).some(
+      (ohms) => Number.isFinite(ohms) && ohms > 0,
+    )
+    return any ? null : 'Enter at least one resistance, greater than zero.'
+  },
+}
+
+// ---------------------------------------------------------------------------------------------
+// Voltage divider
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Two resistors and whatever is hanging off the middle of them.
+ *
+ * <p><b>The load is the point of the card.</b> The unloaded ratio is one line of arithmetic nobody
+ * needs a calculator for; what catches people is that the thing being driven is in parallel with the
+ * lower resistor, so a divider feeding a 10 kΩ input from 100 kΩ resistors is several decibels down
+ * on what it was designed for. The card reports both, and the difference between them.</p>
+ *
+ * <p>A load of zero means nothing is connected rather than a short, which is the reading a blank box
+ * wants: a divider with no load is the ordinary case, and an actual short is not a question anybody
+ * brings to this.</p>
+ */
+export const voltageDividerCalculator: CalculatorSpec = {
+  fields: [
+    { id: 'inputV', label: 'Input', unit: 'V', default: 10, step: 'any' },
+    { id: 'seriesOhms', label: 'Series R (top)', unit: 'Ω', default: 9000, step: 'any', min: 0 },
+    { id: 'shuntOhms', label: 'Shunt R (bottom)', unit: 'Ω', default: 1000, step: 'any', min: 0 },
+    {
+      id: 'loadOhms',
+      label: 'Load on the output',
+      unit: 'Ω',
+      default: Number.NaN,
+      step: 'any',
+      min: 0,
+      blankable: true,
+      help: 'The input impedance of whatever the divider feeds. Leave it empty for the unloaded figure alone.',
+    },
+  ],
+  results: [
+    { id: 'outputV', label: 'Output', format: 'si', unit: 'V', primary: true },
+    { id: 'unloadedV', label: 'Unloaded output', format: 'si', unit: 'V' },
+    { id: 'attenuationDb', label: 'Attenuation', format: 'fixed2', unit: 'dB' },
+    { id: 'loadingLossDb', label: 'Lost to the load', format: 'fixed2', unit: 'dB' },
+    { id: 'outputOhms', label: 'Output impedance', format: 'ohms' },
+  ],
+  evaluate(values) {
+    const { inputV, seriesOhms, shuntOhms, loadOhms } = values
+    const total = seriesOhms + shuntOhms
+    if (!(total > 0)) {
+      return {
+        outputV: null,
+        unloadedV: null,
+        attenuationDb: null,
+        loadingLossDb: null,
+        outputOhms: null,
+      }
+    }
+
+    const unloadedV = inputV * (shuntOhms / total)
+    const loaded = Number.isFinite(loadOhms) && loadOhms > 0
+    // The load sits across the shunt resistor, so the two are in parallel.
+    const effectiveShunt = loaded ? 1 / (1 / shuntOhms + 1 / loadOhms) : shuntOhms
+    const outputV = inputV * (effectiveShunt / (seriesOhms + effectiveShunt))
+
+    return {
+      outputV,
+      unloadedV,
+      attenuationDb: inputV > 0 && outputV > 0 ? 20 * Math.log10(outputV / inputV) : null,
+      loadingLossDb: loaded && unloadedV > 0 && outputV > 0 ? 20 * Math.log10(outputV / unloadedV) : null,
+      // What the divider looks like back from its own output: the two resistors in parallel.
+      outputOhms: 1 / (1 / Math.max(seriesOhms, 1e-12) + 1 / Math.max(shuntOhms, 1e-12)),
+    }
+  },
+  refusal(values) {
+    if (!(values.seriesOhms + values.shuntOhms > 0)) {
+      return 'Both resistances are zero, which is a piece of wire rather than a divider.'
+    }
+    return null
+  },
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reactance and impedance
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What a capacitor, an inductor and a resistance in series come to at one frequency.
+ *
+ * <p>A blank or zero capacitor means <em>no capacitor</em> rather than one of no value, and the same
+ * for the inductor. That is the only reading that makes the card usable for the two things it is
+ * mostly opened for — a coupling capacitor on its own, a crossover coil on its own — and the other
+ * reading (zero farads is an open circuit, infinite reactance) would make the common case refuse.</p>
+ */
+export const reactanceCalculator: CalculatorSpec = {
+  fields: [
+    { id: 'freqHz', label: 'Frequency', unit: 'Hz', default: 1000, step: 'any', min: 1e-6 },
+    {
+      id: 'capacitanceUf',
+      label: 'Capacitance',
+      unit: 'µF',
+      default: 1,
+      step: 'any',
+      min: 0,
+      blankable: true,
+      help: 'Leave it empty, or zero, for no capacitor at all.',
+    },
+    {
+      id: 'inductanceMh',
+      label: 'Inductance',
+      unit: 'mH',
+      default: Number.NaN,
+      step: 'any',
+      min: 0,
+      blankable: true,
+      help: 'Leave it empty, or zero, for no inductor at all.',
+    },
+    { id: 'resistanceOhms', label: 'Series resistance', unit: 'Ω', default: 0, step: 'any', min: 0 },
+  ],
+  results: [
+    { id: 'magnitudeOhms', label: 'Impedance', format: 'ohms', primary: true },
+    { id: 'phaseDeg', label: 'Phase', format: 'fixed2', unit: '°' },
+    { id: 'xcOhms', label: 'Capacitive reactance', format: 'ohms' },
+    { id: 'xlOhms', label: 'Inductive reactance', format: 'ohms' },
+    { id: 'resonanceHz', label: 'Series resonance', format: 'hz' },
+  ],
+  evaluate(values) {
+    const { freqHz, resistanceOhms } = values
+    const farads = Number.isFinite(values.capacitanceUf) ? values.capacitanceUf * 1e-6 : 0
+    const henries = Number.isFinite(values.inductanceMh) ? values.inductanceMh * 1e-3 : 0
+    const omega = 2 * Math.PI * freqHz
+
+    const xc = farads > 0 ? 1 / (omega * farads) : 0
+    const xl = henries > 0 ? omega * henries : 0
+    const reactance = xl - xc
+    const magnitude = Math.hypot(resistanceOhms, reactance)
+
+    return {
+      magnitudeOhms: magnitude,
+      // atan2 rather than atan, so a purely reactive network still answers ±90 rather than dividing
+      // by a zero resistance.
+      phaseDeg: (Math.atan2(reactance, resistanceOhms) * 180) / Math.PI,
+      xcOhms: farads > 0 ? xc : null,
+      xlOhms: henries > 0 ? xl : null,
+      resonanceHz: farads > 0 && henries > 0 ? 1 / (2 * Math.PI * Math.sqrt(henries * farads)) : null,
+    }
+  },
+  note(values) {
+    const hasC = Number.isFinite(values.capacitanceUf) && values.capacitanceUf > 0
+    const hasL = Number.isFinite(values.inductanceMh) && values.inductanceMh > 0
+    if (!hasC && !hasL) {
+      return 'With neither a capacitor nor an inductor this is just the series resistance.'
+    }
+    return null
+  },
+  refusal(values) {
+    if (!(values.freqHz > 0)) return 'A reactance needs a frequency greater than zero.'
+    return null
+  },
+}
+
+// ---------------------------------------------------------------------------------------------
+// Time constant
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * R, C and the corner they make — and τ as a reading rather than a quantity.
+ *
+ * <p>τ is <em>not</em> a fourth quantity here, and that is the completeness audit doing its job: τ
+ * and the corner determine each other, so a reader filling in those two would leave R and C both
+ * unknown and the relation would have a pair it could not solve. With three quantities every pair is
+ * answerable, and τ is reported beside them.</p>
+ */
+export const timeConstantRelation: Relation<string> = {
+  id: 'time-constant',
+  arity: 2,
+  quantities: [
+    { key: 'resistanceOhms', label: 'Resistance', unit: 'Ω', positive: true },
+    { key: 'capacitanceUf', label: 'Capacitance', unit: 'µF', positive: true },
+    { key: 'cornerHz', label: 'Corner frequency', unit: 'Hz', positive: true },
+  ],
+  solvers: [
+    {
+      needs: ['resistanceOhms', 'capacitanceUf'],
+      solve: (k) => ({ cornerHz: 1 / (2 * Math.PI * k.resistanceOhms! * k.capacitanceUf! * 1e-6) }),
+    },
+    {
+      needs: ['resistanceOhms', 'cornerHz'],
+      solve: (k) => ({ capacitanceUf: 1e6 / (2 * Math.PI * k.resistanceOhms! * k.cornerHz!) }),
+    },
+    {
+      needs: ['capacitanceUf', 'cornerHz'],
+      solve: (k) => ({ resistanceOhms: 1 / (2 * Math.PI * k.capacitanceUf! * 1e-6 * k.cornerHz!) }),
+    },
+  ],
+}
+
+export const timeConstantCalculator: CalculatorSpec = {
+  relation: timeConstantRelation,
+  fields: [
+    {
+      id: 'resistanceOhms',
+      label: 'Resistance',
+      unit: 'Ω',
+      default: 100000,
+      step: 'any',
+      blankable: true,
+      help: 'Clear a box to solve for it. For a coupling capacitor this is the next stage’s grid resistor.',
+    },
+    { id: 'capacitanceUf', label: 'Capacitance', unit: 'µF', default: 0.1, step: 'any', blankable: true },
+    { id: 'cornerHz', label: 'Corner frequency', unit: 'Hz', default: Number.NaN, step: 'any', blankable: true },
+  ],
+  results: [
+    { id: 'tauS', label: 'Time constant', format: 'si', unit: 's', primary: true },
+    { id: 'riseTimeS', label: '10 % to 90 % rise', format: 'si', unit: 's' },
+    { id: 'inductanceMh', label: 'Same corner as an RL', format: 'fixed3', unit: 'mH' },
+  ],
+  evaluate(values) {
+    const { resistanceOhms, capacitanceUf, cornerHz } = values
+    const tau =
+      Number.isFinite(resistanceOhms) && Number.isFinite(capacitanceUf)
+        ? resistanceOhms * capacitanceUf * 1e-6
+        : null
+    return {
+      tauS: tau,
+      // The classic 2.2·RC: ln(9) of a single pole's exponential.
+      riseTimeS: tau === null ? null : Math.log(9) * tau,
+      inductanceMh:
+        Number.isFinite(resistanceOhms) && Number.isFinite(cornerHz) && cornerHz > 0
+          ? (resistanceOhms / (2 * Math.PI * cornerHz)) * 1e3
+          : null,
+    }
+  },
+  note: () =>
+    'One pole: 6 dB per octave past the corner, where the output is 3.01 dB down and 45° shifted.',
+}
+
+// ---------------------------------------------------------------------------------------------
+// Q and bandwidth
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A resonance's Q against the bandwidth it occupies, and where its corners fall.
+ *
+ * <p>The corners are <b>not</b> f₀ ± BW/2, which is the arithmetic everybody does in their head and
+ * is wrong: a resonance is symmetric in log frequency, not in hertz, so the two corners are
+ * `f₀·(√(1 + 1/4Q²) ± 1/2Q)` and their <em>geometric</em> mean is f₀. At Q 0.7 the error in the
+ * naive form is most of an octave.</p>
+ */
+export const qBandwidthRelation: Relation<string> = {
+  id: 'q-bandwidth',
+  arity: 2,
+  quantities: [
+    { key: 'centreHz', label: 'Centre frequency', unit: 'Hz', positive: true },
+    { key: 'q', label: 'Q', unit: '', positive: true },
+    { key: 'bandwidthHz', label: 'Bandwidth', unit: 'Hz', positive: true },
+  ],
+  solvers: [
+    { needs: ['centreHz', 'q'], solve: (k) => ({ bandwidthHz: k.centreHz! / k.q! }) },
+    { needs: ['centreHz', 'bandwidthHz'], solve: (k) => ({ q: k.centreHz! / k.bandwidthHz! }) },
+    { needs: ['q', 'bandwidthHz'], solve: (k) => ({ centreHz: k.q! * k.bandwidthHz! }) },
+  ],
+}
+
+/** The two −3 dB corners of a resonance, which are symmetric in log frequency and not in hertz. */
+export function resonanceCorners(centreHz: number, q: number): { lowerHz: number; upperHz: number } {
+  const half = 1 / (2 * q)
+  const root = Math.sqrt(1 + half * half)
+  return { lowerHz: centreHz * (root - half), upperHz: centreHz * (root + half) }
+}
+
+export const qBandwidthCalculator: CalculatorSpec = {
+  relation: qBandwidthRelation,
+  fields: [
+    {
+      id: 'centreHz',
+      label: 'Centre frequency',
+      unit: 'Hz',
+      default: 1000,
+      step: 'any',
+      blankable: true,
+      help: 'Clear a box to solve for it.',
+    },
+    { id: 'q', label: 'Q', default: 2, step: 'any', blankable: true },
+    { id: 'bandwidthHz', label: 'Bandwidth', unit: 'Hz', default: Number.NaN, step: 'any', blankable: true },
+  ],
+  results: [
+    { id: 'lowerHz', label: 'Lower corner', format: 'hz', primary: true },
+    { id: 'upperHz', label: 'Upper corner', format: 'hz' },
+    { id: 'octaves', label: 'Bandwidth', format: 'fixed3', unit: 'octaves' },
+    { id: 'dampingRatio', label: 'Damping ratio', format: 'fixed3' },
+  ],
+  evaluate(values) {
+    const { centreHz, q } = values
+    if (!(centreHz > 0) || !(q > 0)) {
+      return { lowerHz: null, upperHz: null, octaves: null, dampingRatio: null }
+    }
+    const { lowerHz, upperHz } = resonanceCorners(centreHz, q)
+    return {
+      lowerHz,
+      upperHz,
+      octaves: Math.log2(upperHz / lowerHz),
+      dampingRatio: 1 / (2 * q),
+    }
+  },
+  note: () =>
+    'The corners are symmetric in log frequency, so their geometric mean is the centre — not their average.',
+}

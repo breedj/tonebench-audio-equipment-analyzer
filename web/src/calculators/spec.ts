@@ -1,0 +1,205 @@
+/**
+ * What a calculator *is*, as data.
+ *
+ * <p><b>Why a spec rather than thirty-six forms.</b> The house idiom is a small `.vue` body beside
+ * tested `.ts` arithmetic, and for the filter dialog's three bodies that is right — a uPlot chart, a
+ * draggable equaliser and a file picker are three genuinely different interfaces. The calculators are
+ * not: they are <em>one</em> interface thirty-six times, a handful of captioned number boxes over a
+ * handful of read-only results. Written as markup thirty-six times that is thirty-six chances for a
+ * caption to drift, a `shrink-0` to be forgotten or the min/step audit to fire.</p>
+ *
+ * <p><b>And the test environment settles it.</b> `vitest.config.ts` is `environment: 'node'`, so
+ * nothing in a `.vue` is reachable by a test. A field list in markup means its bounds, its defaults,
+ * its units and its formatting are all unreachable; the same list as data means one loop in
+ * `catalogue.test.ts` audits every calculator at once. Three calculators genuinely want markup a
+ * field list cannot describe, and those carry a `body` of their own — see `catalogue.ts`.</p>
+ *
+ * <p><b>Blank is `NaN`, never `0` or `null`.</b> The relation calculators ("fill in any two") need a
+ * box that is genuinely empty, and an empty `v-model.number` box yields `''` which `Number()` reads
+ * as 0 — a legal resistance. Every reader here tests `Number.isFinite`.</p>
+ */
+import { formatDb, formatHz } from '../response/format'
+import { formatCapacitance, formatInductance, formatOhms } from '../impedance/equivalent'
+import { formatVrms } from '../metrics'
+import { formatSiValue } from '../scope/math'
+import type { Relation } from './solve/relation'
+
+/**
+ * How a result is written.
+ *
+ * <p>Every one of these dispatches to a formatter the app already has, and this list deliberately
+ * adds none: a reading written one way on a calculator and another way on a panel is two spellings
+ * of one convention. `si` is the general case — four significant figures under the largest SI prefix
+ * the figure still reads as one of — and it is what a watt, a volt, a second or a turn uses.</p>
+ */
+export type CalcFormat =
+  | 'si'
+  | 'hz'
+  | 'db'
+  | 'ohms'
+  | 'vrms'
+  | 'henries'
+  | 'farads'
+  | 'percent'
+  | 'fixed1'
+  | 'fixed2'
+  | 'fixed3'
+  | 'fixed4'
+  | 'int'
+
+export interface CalcFieldOption {
+  value: number
+  label: string
+}
+
+/** One box the reader types into. */
+export interface CalcField {
+  /** Carries its unit, per the Style rule: `loadOhms`, never `load`. */
+  id: string
+  /** The `tb-field` caption, without its unit. */
+  label: string
+  /** Written in the caption's parentheses — 'Hz', 'Ω', 'V', '°C'. */
+  unit?: string
+  default: number
+  step?: number | 'any'
+  /**
+   * The floor, kept here and clamped on `@change` — **never written as a `min` attribute**. HTML
+   * anchors a number input's step grid on `min`, so `min="2" step="1000"` offers 2, 1002, 2002; and
+   * `numberField.test.ts` walks every `.vue` and fails on a literal `min` that is not a multiple of
+   * its literal step. One rule in the renderer rather than arithmetic in markup.
+   */
+  min?: number
+  /** The ceiling. An attribute is safe here, being no part of the step base. */
+  max?: number
+  /** The label's `title=`. */
+  help?: string
+  /** Present for a choice rather than a number: rendered as a `<select>`, frozen, so `v-once`. */
+  options?: readonly CalcFieldOption[]
+  /** True for a relation calculator's boxes: an empty one means "solve for this". */
+  blankable?: boolean
+}
+
+/** One figure the calculator answers. */
+export interface CalcResult {
+  id: string
+  label: string
+  unit?: string
+  format?: CalcFormat
+  /** At most one per calculator, drawn larger — the figure the calculator exists to produce. */
+  primary?: boolean
+  help?: string
+}
+
+export type CalcValues = Readonly<Record<string, number>>
+
+/** A result that cannot be computed is `null` and prints as `n/a` — never `NaN`, never 0. */
+export type CalcOutputs = Record<string, number | string | null>
+
+export interface CalculatorSpec {
+  fields: readonly CalcField[]
+  results: readonly CalcResult[]
+  /**
+   * Present for an "any k of N" calculator — Ohm's law, a dB ratio, a turns ratio.
+   *
+   * <p>The form then solves it and writes the answers back into the boxes rather than into a results
+   * list, because that is what the calculator <em>is</em>: four boxes of which any two are the
+   * question. Every quantity key must be the id of a `blankable` field, which `catalogue.test.ts`
+   * audits — a quantity with no box is a value the reader cannot supply, and a box with no quantity
+   * is one that is silently ignored.</p>
+   *
+   * <p>`evaluate` still runs, over the <em>solved</em> values, so a relation calculator can carry
+   * extra results beside its boxes. Most return nothing.</p>
+   */
+  relation?: Relation<string>
+  evaluate(values: CalcValues): CalcOutputs
+  /** An amber line: the answer stands, and wants a caveat beside it. */
+  note?(values: CalcValues): string | null
+  /** A red line: these inputs have no answer at all, and nothing is drawn. */
+  refusal?(values: CalcValues): string | null
+}
+
+/** Every field at its default — what a calculator opens holding. */
+export function defaultValues(spec: CalculatorSpec): Record<string, number> {
+  const values: Record<string, number> = {}
+  for (const field of spec.fields) values[field.id] = field.default
+  return values
+}
+
+/**
+ * A typed figure brought inside its field's own bounds.
+ *
+ * <p>Non-finite passes through untouched, which is what lets a blankable box stay blank: the renderer
+ * calls this on `@change`, and a box being retyped is briefly empty.</p>
+ */
+export function clampFieldValue(field: CalcField, value: number): number {
+  if (!Number.isFinite(value)) return value
+  const floor = field.min ?? Number.NEGATIVE_INFINITY
+  const ceiling = field.max ?? Number.POSITIVE_INFINITY
+  return Math.min(ceiling, Math.max(floor, value))
+}
+
+const NOT_APPLICABLE = 'n/a'
+
+/**
+ * A result as the dialog and a report both write it.
+ *
+ * <p>A string output is already written — the nearest standard resistor, a note name, a wiring
+ * description — so it passes through with no unit appended; it is the `text` escape the spec's
+ * `CalcOutputs` allows. A `null` is the app's own "absent rather than wrong".</p>
+ */
+export function formatCalcResult(value: number | string | null, result: CalcResult): string {
+  if (value === null) return NOT_APPLICABLE
+  if (typeof value === 'string') return value
+  if (!Number.isFinite(value)) return NOT_APPLICABLE
+
+  const unit = result.unit ?? ''
+  const withUnit = (written: string) => (unit ? `${written} ${unit}` : written)
+
+  switch (result.format ?? 'si') {
+    case 'si':
+      return formatSiValue(value, unit)
+    case 'hz':
+      return formatHz(value)
+    case 'db':
+      return formatDb(value)
+    case 'ohms':
+      return formatOhms(value)
+    case 'vrms':
+      return formatVrms(value)
+    case 'henries':
+      return formatInductance(value)
+    case 'farads':
+      return formatCapacitance(value)
+    case 'percent':
+      return `${formatPercent(value)} %`
+    case 'fixed1':
+      return withUnit(value.toFixed(1))
+    case 'fixed2':
+      return withUnit(value.toFixed(2))
+    case 'fixed3':
+      return withUnit(value.toFixed(3))
+    case 'fixed4':
+      return withUnit(value.toFixed(4))
+    case 'int':
+      return withUnit(Math.round(value).toString())
+  }
+}
+
+/**
+ * A percentage over the whole range distortion figures live in: 0.00008 % is a clean loopback and
+ * 48 % is a square wave's own harmonic content, so a fixed number of decimals cannot serve both.
+ */
+function formatPercent(percent: number): string {
+  const magnitude = Math.abs(percent)
+  if (magnitude === 0) return '0'
+  if (magnitude >= 10) return percent.toFixed(2)
+  if (magnitude >= 1) return percent.toFixed(3)
+  if (magnitude >= 0.01) return percent.toFixed(4)
+  return percent.toPrecision(3)
+}
+
+/** Four significant figures, rounded — what a box shows so a typed value comes back unchanged. */
+export function roundToPrecision(value: number, sigFigs = 4): number {
+  if (!Number.isFinite(value) || value === 0) return value
+  return Number(value.toPrecision(sigFigs))
+}

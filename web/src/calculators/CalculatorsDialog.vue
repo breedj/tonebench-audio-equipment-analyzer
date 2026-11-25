@@ -1,0 +1,173 @@
+<script setup lang="ts">
+/**
+ * The calculators: a launcher of tiles, and whichever one of them is open.
+ *
+ * <p><b>Standalone, and the signature says so.</b> `open` is the only prop and `close` the only
+ * emit: nothing is passed in and nothing comes back, so no calculator can read the analyzer, write a
+ * setting or touch the open project. That is what keeps the whole feature clear of the hazards the
+ * rest of this app is full of — there is no refusal while a measurement runs, no `params_json`, no
+ * owner to park, and no ordering trap at startup.
+ *
+ * <p><b>Nothing persists.</b> Not the server, not a config document, not `localStorage`. The dialog
+ * opens on the grid every time: coming back to the calculator somebody picked three days ago reads
+ * as the dialog having lost its place, and it matters more here than in the oscilloscope's pickers
+ * because the grid is a menu of things the reader has mostly never seen. What <em>does</em> survive
+ * is the typing — `values` is keyed by calculator and lives in a component mounted for the life of
+ * the app, so Back and forward does not wipe the figures you just entered, while a reload clears
+ * everything. The arithmetic is cheap to redo; the typing is not.
+ */
+import { computed, ref, watch } from 'vue'
+import Modal from '../components/Modal.vue'
+import PanelIcon from '../components/PanelIcon.vue'
+import PickerSectionHeading from '../components/PickerSectionHeading.vue'
+import { groupIntoSections } from '../panels/pickerSections'
+import CalculatorForm from './bodies/CalculatorForm.vue'
+import { CALCULATORS, calculatorById, matchesQuery, type CalculatorEntry } from './catalogue'
+import { CALCULATOR_SECTIONS, calculatorSection } from './sections'
+import { defaultValues } from './spec'
+
+const props = defineProps<{ open: boolean }>()
+const emit = defineEmits<{ close: [] }>()
+
+/** Null is the launcher grid. */
+const openId = ref<string | null>(null)
+const query = ref('')
+const values = ref<Record<string, Record<string, number>>>({})
+const touched = ref<Record<string, string[]>>({})
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) return
+    openId.value = null
+    query.value = ''
+  },
+)
+
+const current = computed(() => (openId.value === null ? null : (calculatorById(openId.value) ?? null)))
+
+const matching = computed(() => CALCULATORS.filter((entry) => matchesQuery(entry, query.value)))
+
+const sections = computed(() =>
+  groupIntoSections(CALCULATOR_SECTIONS, matching.value, (entry) => entry.section),
+)
+
+function toneOf(entry: CalculatorEntry): string {
+  return calculatorSection(entry.section)?.tone ?? 'blue'
+}
+
+const LAUNCHER_SUBTITLE =
+  'Standalone arithmetic — nothing here reads or writes the analyzer or the project.'
+
+function openCalculator(entry: CalculatorEntry) {
+  // Seeded on first open rather than up front, so a session that never opens one builds nothing.
+  if (!values.value[entry.id]) {
+    values.value = { ...values.value, [entry.id]: defaultValues(entry.spec) }
+  }
+  openId.value = entry.id
+}
+
+function set(entryId: string, fieldId: string, value: number) {
+  values.value = {
+    ...values.value,
+    [entryId]: { ...(values.value[entryId] ?? {}), [fieldId]: value },
+  }
+  // Most recently committed last, each field once — which is what decides the knowns on a relation
+  // calculator. `knownsFrom` would read a repeated id at its latest position anyway; dropping the
+  // earlier one only keeps the array from growing for as long as the app is open.
+  const order = (touched.value[entryId] ?? []).filter((id) => id !== fieldId)
+  touched.value = { ...touched.value, [entryId]: [...order, fieldId] }
+}
+</script>
+
+<template>
+  <Modal
+    :open="props.open"
+    size="xl"
+    ground
+    flush
+    :icon="current ? current.icon : 'formula'"
+    :tone="current ? (toneOf(current) as never) : 'teal'"
+    :title="current ? current.label : 'Calculators'"
+    :subtitle="current ? current.blurb : LAUNCHER_SUBTITLE"
+    @close="emit('close')"
+  >
+    <!-- Navigation rather than an action, so it goes beside the title and not on the footer strip:
+         the footer's convention here is a secondary button then a primary one, and a calculator has
+         no Apply, so a strip holding only Back would be an orphan. -->
+    <template v-if="current" #header-right>
+      <button
+        type="button"
+        class="mr-1 flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-neutral-300 px-2.5 text-[13px] hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+        @click="openId = null"
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M15 18l-6-6 6-6" />
+        </svg>
+        All calculators
+      </button>
+    </template>
+
+    <!-- Gated on `open`: the dialog is mounted for the life of the app, as every dialog here is, so
+         without this the whole grid and its figures would render on every start for nothing. -->
+    <div v-if="props.open" class="flex flex-col gap-3.5 p-4">
+      <CalculatorForm
+        v-if="current"
+        :key="current.id"
+        :entry="current"
+        :values="values[current.id] ?? {}"
+        :touched="touched[current.id] ?? []"
+        :tone="toneOf(current)"
+        @set="(fieldId, value) => set(current!.id, fieldId, value)"
+      />
+
+      <template v-else>
+        <input
+          v-model="query"
+          type="search"
+          class="tb-input shrink-0"
+          placeholder="Filter — a name, a unit, or what you are working out"
+          aria-label="Filter the calculators"
+        />
+
+        <section v-for="group in sections" :key="group.section.id" class="flex shrink-0 flex-col gap-2">
+          <PickerSectionHeading :section="group.section" />
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <!-- No PickerTileCheck: a calculator tile is a link, not a choice, so there is no
+                 checked state for one to report. -->
+            <button
+              v-for="entry in group.items"
+              :key="entry.id"
+              type="button"
+              class="flex items-start gap-2.5 rounded-[10px] border border-neutral-200 p-2.5 text-left transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              :title="entry.blurb"
+              @click="openCalculator(entry)"
+            >
+              <PanelIcon :icon="entry.icon" :tone="group.section.tone" :size="32" />
+              <span class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-[13px] font-medium">{{ entry.label }}</span>
+                <span class="text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">{{
+                  entry.blurb
+                }}</span>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <p v-if="sections.length === 0" class="shrink-0 text-[13px] text-neutral-500 dark:text-neutral-400">
+          No calculator matches that. Try a unit, or clear the box to see all of them.
+        </p>
+      </template>
+    </div>
+  </Modal>
+</template>

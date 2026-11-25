@@ -1,0 +1,339 @@
+/**
+ * What a driver needs and what an amplifier gives it.
+ *
+ * <p>Two of these close a loop with measurements this app already takes: the damping factor is the
+ * output-impedance screen's own reading written the other way round, and the array impedance is
+ * what the impedance screen will be measuring once the drivers are wired up. The rest are the
+ * arithmetic between a datasheet and a room.</p>
+ */
+import { resonanceCorners } from './electrical'
+import type { CalculatorSpec } from './spec'
+
+/**
+ * The reference efficiency constant: `SPL(1 W, 1 m) = 112.02 + 10·log10(η)`, η as a fraction.
+ *
+ * <p>It is the half-space (2π) figure, which is what a sensitivity specification is measured in and
+ * what every published efficiency figure assumes. A driver at 0.5 % comes to 89 dB, which is the
+ * rule of thumb this constant is the exact form of.</p>
+ */
+export const EFFICIENCY_REFERENCE_DB = 112.02
+
+export const sensitivityCalculator: CalculatorSpec = {
+  fields: [
+    {
+      id: 'sensitivityDb',
+      label: 'Sensitivity',
+      unit: 'dB SPL at 1 W / 1 m',
+      default: 89,
+      step: 'any',
+      help: 'As the datasheet quotes it. A figure quoted at 2.83 V into 4 Ω is 3 dB optimistic against this.',
+    },
+  ],
+  results: [
+    { id: 'efficiencyPercent', label: 'Efficiency', format: 'percent', primary: true },
+    { id: 'wattsFor96Db', label: 'Watts for 96 dB at 1 m', format: 'si', unit: 'W' },
+    { id: 'wattsFor106Db', label: 'Watts for 106 dB at 1 m', format: 'si', unit: 'W' },
+  ],
+  evaluate(values) {
+    const efficiency = Math.pow(10, (values.sensitivityDb - EFFICIENCY_REFERENCE_DB) / 10)
+    return {
+      efficiencyPercent: efficiency * 100,
+      wattsFor96Db: Math.pow(10, (96 - values.sensitivityDb) / 10),
+      wattsFor106Db: Math.pow(10, (106 - values.sensitivityDb) / 10),
+    }
+  },
+  note: () =>
+    'Half-space, which is how a sensitivity figure is measured. A driver in free air reads about 3 dB less.',
+}
+
+/**
+ * The level a driver reaches, given what is driving it and how far away you are.
+ *
+ * <p>Sensitivity plus the power in decibels, less the inverse square law — the three terms a
+ * specification, an amplifier and a room contribute. Kept as a plain evaluation rather than a
+ * relation because the reverse question (how much power for a level) is a card of its own, with
+ * headroom on it, and is the question anybody actually asks backwards.</p>
+ */
+export const splFromPowerCalculator: CalculatorSpec = {
+  fields: [
+    { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB at 1 W / 1 m', default: 89, step: 'any' },
+    { id: 'powerW', label: 'Power', unit: 'W', default: 10, step: 'any', min: 0 },
+    { id: 'distanceM', label: 'Listening distance', unit: 'm', default: 3, step: 'any', min: 0.01 },
+  ],
+  results: [
+    { id: 'splDb', label: 'Level at that distance', format: 'fixed2', unit: 'dB SPL', primary: true },
+    { id: 'splAtOneMetreDb', label: 'At one metre', format: 'fixed2', unit: 'dB SPL' },
+    { id: 'powerGainDb', label: 'Gain from the power', format: 'fixed2', unit: 'dB' },
+    { id: 'distanceLossDb', label: 'Lost to distance', format: 'fixed2', unit: 'dB' },
+  ],
+  evaluate(values) {
+    const { sensitivityDb, powerW, distanceM } = values
+    if (!(powerW > 0) || !(distanceM > 0)) {
+      return { splDb: null, splAtOneMetreDb: null, powerGainDb: null, distanceLossDb: null }
+    }
+    const powerGainDb = 10 * Math.log10(powerW)
+    const distanceLossDb = -20 * Math.log10(distanceM)
+    return {
+      splDb: sensitivityDb + powerGainDb + distanceLossDb,
+      splAtOneMetreDb: sensitivityDb + powerGainDb,
+      powerGainDb,
+      distanceLossDb,
+    }
+  },
+  refusal(values) {
+    if (!(values.powerW > 0)) return 'Zero watts produces no sound at all — there is no level to report.'
+    if (!(values.distanceM > 0)) return 'The distance must be greater than zero.'
+    return null
+  },
+  note: () => 'Free field. A room holds the level up beyond the critical distance, often by several decibels.',
+}
+
+/**
+ * How much amplifier a target level needs, with headroom on top.
+ *
+ * <p><b>The headroom is the half that matters and the half that is usually left out.</b> A level
+ * quoted as an average needs a peak well above it — ten decibels is the usual allowance for
+ * programme material — and ten decibels is <em>ten times the power</em>. An amplifier chosen for the
+ * average figure alone clips on every transient.</p>
+ */
+export const amplifierPowerCalculator: CalculatorSpec = {
+  fields: [
+    { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB at 1 W / 1 m', default: 89, step: 'any' },
+    { id: 'targetDb', label: 'Level wanted', unit: 'dB SPL', default: 95, step: 'any' },
+    { id: 'distanceM', label: 'At a distance of', unit: 'm', default: 3, step: 'any', min: 0.01 },
+    {
+      id: 'headroomDb',
+      label: 'Headroom',
+      unit: 'dB',
+      default: 10,
+      step: 'any',
+      min: 0,
+      help: 'Peak above the average level. Ten decibels is the usual allowance for programme material, and it is ten times the power.',
+    },
+  ],
+  results: [
+    { id: 'withHeadroomW', label: 'Amplifier needed', format: 'si', unit: 'W', primary: true },
+    { id: 'averageW', label: 'For the average level', format: 'si', unit: 'W' },
+    { id: 'headroomFactor', label: 'Headroom costs', format: 'fixed1', unit: '×' },
+  ],
+  evaluate(values) {
+    const { sensitivityDb, targetDb, distanceM, headroomDb } = values
+    if (!(distanceM > 0)) return { withHeadroomW: null, averageW: null, headroomFactor: null }
+
+    // The level one watt gives at this distance, and how far short of the target it falls.
+    const oneWattDb = sensitivityDb - 20 * Math.log10(distanceM)
+    const averageW = Math.pow(10, (targetDb - oneWattDb) / 10)
+    return {
+      averageW,
+      withHeadroomW: averageW * Math.pow(10, headroomDb / 10),
+      headroomFactor: Math.pow(10, headroomDb / 10),
+    }
+  },
+  refusal(values) {
+    if (!(values.distanceM > 0)) return 'The distance must be greater than zero.'
+    return null
+  },
+}
+
+/**
+ * What several drivers come to, wired in series strings and those strings in parallel.
+ *
+ * <p>Two numbers rather than a wiring picker, because every arrangement a bench actually builds is
+ * some number of drivers per string and some number of strings — four in series-parallel is 2 × 2,
+ * and two in parallel is 1 × 2. It also means the card answers the arrangement nobody has a name
+ * for.</p>
+ *
+ * <p>The power split is reported because it is the thing that burns drivers: the amplifier's output
+ * is shared equally between identical drivers, so a 100 W amplifier into four of them puts 25 W in
+ * each — and the <em>impedance</em> it sees is what decides whether it can deliver the 100 W at
+ * all.</p>
+ */
+export const speakerArrayCalculator: CalculatorSpec = {
+  fields: [
+    { id: 'driverOhms', label: 'Each driver', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
+    {
+      id: 'perString',
+      label: 'In series, per string',
+      default: 1,
+      step: 1,
+      min: 1,
+      max: 32,
+      help: 'How many drivers are wired end to end in one string.',
+    },
+    {
+      id: 'strings',
+      label: 'Strings in parallel',
+      default: 2,
+      step: 1,
+      min: 1,
+      max: 32,
+      help: 'How many of those strings are wired across the amplifier.',
+    },
+  ],
+  results: [
+    { id: 'loadOhms', label: 'Load the amplifier sees', format: 'ohms', primary: true },
+    { id: 'driverCount', label: 'Drivers in all', format: 'int' },
+    { id: 'sharePercent', label: 'Power into each driver', format: 'percent' },
+    { id: 'arrayGainDb', label: 'Level gained over one driver', format: 'fixed2', unit: 'dB' },
+  ],
+  evaluate(values) {
+    const perString = Math.max(1, Math.round(values.perString))
+    const strings = Math.max(1, Math.round(values.strings))
+    const count = perString * strings
+    if (!(values.driverOhms > 0)) {
+      return { loadOhms: null, driverCount: count, sharePercent: null, arrayGainDb: null }
+    }
+    return {
+      loadOhms: (values.driverOhms * perString) / strings,
+      driverCount: count,
+      sharePercent: 100 / count,
+      // Identical drivers driven together: the power is shared but the radiating area and the
+      // acoustic coupling make it back up again, so doubling the count is 3 dB at constant drive.
+      arrayGainDb: 10 * Math.log10(count),
+    }
+  },
+  note(values) {
+    const load = (values.driverOhms * Math.max(1, Math.round(values.perString))) / Math.max(1, Math.round(values.strings))
+    if (load < 2) {
+      return 'Under two ohms is below what most amplifiers will drive. Check the amplifier before wiring this.'
+    }
+    return null
+  },
+}
+
+/**
+ * Damping factor, and what an output impedance costs in level.
+ *
+ * <p>The companion of the app's own output-impedance measurement, read the other way round: that
+ * screen measures Zout and reports DF, and this one is for a published DF that has to be turned
+ * back into an impedance before it means anything.</p>
+ *
+ * <p>The level loss is the figure worth having beside it, because a damping factor on its own sounds
+ * like a quality rating and is really a divider: DF 20 is 0.41 dB lost into the load, DF 5 is
+ * 1.58 dB, and the number only gets interesting under about ten.</p>
+ */
+export const dampingFactorCalculator: CalculatorSpec = {
+  fields: [
+    { id: 'loadOhms', label: 'Load impedance', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
+    {
+      id: 'outputOhms',
+      label: 'Output impedance',
+      unit: 'Ω',
+      default: 0.9,
+      step: 'any',
+      min: 0,
+      help: 'The amplifier’s own source impedance, as the output-impedance measurement reports it.',
+    },
+  ],
+  results: [
+    { id: 'dampingFactor', label: 'Damping factor', format: 'fixed2', primary: true },
+    { id: 'lossDb', label: 'Level lost into the load', format: 'fixed3', unit: 'dB' },
+    { id: 'swingDb', label: 'Swing over a 4 to 8 Ω range', format: 'fixed3', unit: 'dB' },
+  ],
+  evaluate(values) {
+    const { loadOhms, outputOhms } = values
+    if (!(loadOhms > 0)) return { dampingFactor: null, lossDb: null, swingDb: null }
+
+    const lossAt = (ohms: number) => 20 * Math.log10(ohms / (outputOhms + ohms))
+    return {
+      dampingFactor: outputOhms > 0 ? loadOhms / outputOhms : null,
+      lossDb: lossAt(loadOhms),
+      // What a driver's own impedance curve does to the response: the level follows the load, so a
+      // speaker swinging 4 to 8 ohms swings this much through a source impedance.
+      swingDb: lossAt(8) - lossAt(4),
+    }
+  },
+  note(values) {
+    if (values.outputOhms === 0) {
+      return 'An output impedance of zero is an infinite damping factor — a perfect voltage source, which nothing is.'
+    }
+    return null
+  },
+}
+
+/**
+ * An L-pad: two resistors that attenuate a driver while leaving the amplifier the load it expects.
+ *
+ * <p>That second half is what makes it an L-pad rather than a volume control. A plain series
+ * resistor attenuates and <em>raises</em> what the amplifier sees; these two are sized so the pair
+ * presents the same impedance as the driver alone, which is also why both have to change together
+ * when the attenuation does.</p>
+ *
+ * <p>Both resistors carry real power and the series one carries most of it, which is the part people
+ * get wrong: a 6 dB pad on a 50 W tweeter feed is a resistor dissipating tens of watts, not a
+ * quarter-watt part.</p>
+ */
+export const lPadCalculator: CalculatorSpec = {
+  fields: [
+    { id: 'loadOhms', label: 'Driver impedance', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
+    {
+      id: 'attenuationDb',
+      label: 'Attenuation',
+      unit: 'dB',
+      default: 3,
+      step: 'any',
+      min: 0,
+      max: 40,
+      help: 'How far down the driver should be. Three to six decibels is the usual tweeter trim.',
+    },
+    {
+      id: 'inputW',
+      label: 'Power into the pad',
+      unit: 'W',
+      default: 50,
+      step: 'any',
+      min: 0,
+      help: 'So the two resistors can be rated. They carry real power, and the series one carries most of it.',
+    },
+  ],
+  results: [
+    { id: 'seriesOhms', label: 'Series resistor', format: 'ohms', primary: true },
+    { id: 'shuntOhms', label: 'Shunt resistor', format: 'ohms' },
+    { id: 'seriesW', label: 'Series resistor dissipates', format: 'si', unit: 'W' },
+    { id: 'shuntW', label: 'Shunt resistor dissipates', format: 'si', unit: 'W' },
+    { id: 'presentedOhms', label: 'Impedance the amplifier sees', format: 'ohms' },
+  ],
+  evaluate(values) {
+    const { loadOhms, attenuationDb, inputW } = values
+    if (!(loadOhms > 0) || !(attenuationDb >= 0)) {
+      return { seriesOhms: null, shuntOhms: null, seriesW: null, shuntW: null, presentedOhms: null }
+    }
+
+    // The voltage the driver is to keep, as a fraction of what arrives.
+    const keep = Math.pow(10, -attenuationDb / 20)
+    if (keep >= 1) {
+      // No attenuation at all: no pad, rather than a zero-ohm series and an infinite shunt.
+      return {
+        seriesOhms: 0,
+        shuntOhms: null,
+        seriesW: 0,
+        shuntW: 0,
+        presentedOhms: loadOhms,
+      }
+    }
+
+    const seriesOhms = loadOhms * (1 - keep)
+    const shuntOhms = (loadOhms * keep) / (1 - keep)
+
+    // The pad presents the load impedance, so the current through the series resistor is set by it.
+    const totalCurrentSquared = inputW > 0 ? inputW / loadOhms : 0
+    const shuntParallelLoad = (shuntOhms * loadOhms) / (shuntOhms + loadOhms)
+    const seriesW = totalCurrentSquared * seriesOhms
+    const shuntW = totalCurrentSquared * shuntParallelLoad * (shuntParallelLoad / shuntOhms)
+
+    return {
+      seriesOhms,
+      shuntOhms,
+      seriesW,
+      shuntW,
+      presentedOhms: seriesOhms + shuntParallelLoad,
+    }
+  },
+  note(values) {
+    if (values.attenuationDb === 0) return 'No attenuation means no pad: the driver connects straight through.'
+    return null
+  },
+}
+
+/** Re-exported so the catalogue's one import of this module covers the resonance helper too. */
+export { resonanceCorners }

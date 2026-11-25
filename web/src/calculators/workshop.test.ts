@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest'
+import {
+  alignmentCalculator,
+  awgToMm2,
+  BAND_COLOURS,
+  bitDepthCalculator,
+  cableCalculator,
+  fftSettingsCalculator,
+  micHeadroomCalculator,
+  micSensitivityCalculator,
+  nyquistCalculator,
+  ONE_PASCAL_DB_SPL,
+  resistorColourCalculator,
+  USABLE_FRACTION_OF_NYQUIST,
+  WINDOW_ENBW,
+} from './workshop'
+
+describe('FFT settings', () => {
+  const fft = (sampleRateHz: number, fftSize: number, windowIndex = 1, averages = 1) =>
+    fftSettingsCalculator.evaluate({ sampleRateHz, fftSize, windowIndex, averages })
+
+  it('divides the rate by the size to get a bin', () => {
+    expect(fft(192000, 65536).binWidthHz).toBeCloseTo(2.9297, 4)
+    expect(fft(192000, 65536).recordS).toBeCloseTo(0.34133, 5)
+    expect(fft(48000, 8192).binWidthHz).toBeCloseTo(5.8594, 4)
+  })
+
+  /**
+   * The ENBW is a property of the window and not of the length: a Hann window gathers 1.5 bins'
+   * worth of noise whatever the record is, which is what a density figure is divided by.
+   */
+  it('scales the noise bandwidth by the window’s own factor', () => {
+    expect(fft(192000, 65536, 0).enbwBins).toBeCloseTo(1, 9)
+    expect(fft(192000, 65536, 1).enbwBins).toBeCloseTo(1.5, 9)
+    expect(fft(192000, 65536, 1).enbwHz).toBeCloseTo(4.3945, 4)
+  })
+
+  /**
+   * This app's own convention: a Kaiser's name carries alpha and beta is pi times it, so "Kaiser 7"
+   * is 2.68 bins rather than the 1.36 that reading the name as beta would give.
+   */
+  it('uses this app’s own Kaiser convention, where the name is alpha', () => {
+    const kaiser5 = WINDOW_ENBW.find((entry) => entry.label === 'Kaiser 5')!
+    const kaiser7 = WINDOW_ENBW.find((entry) => entry.label === 'Kaiser 7')!
+    expect(kaiser5.enbw).toBeCloseTo(2.283, 3)
+    expect(kaiser7.enbw).toBeCloseTo(2.6849, 4)
+  })
+
+  it('counts the averages into what the measurement costs in time', () => {
+    expect(fft(192000, 65536, 1, 8).totalS).toBeCloseTo(2.7307, 4)
+  })
+
+  it('says how many bins fall in the audio band, which is what resolution means here', () => {
+    expect(fft(192000, 65536).binsBelow20k).toBe(6826)
+  })
+})
+
+describe('Nyquist and the usable band', () => {
+  /**
+   * 0.94 of Nyquist is measured on a QA403, not a rule of thumb: the ADC's own decimation filter
+   * moves with the rate, so the usable band is a fraction rather than a fixed frequency.
+   */
+  it('stops at 94 per cent of Nyquist, which is measured rather than assumed', () => {
+    expect(USABLE_FRACTION_OF_NYQUIST).toBeCloseTo(0.94, 6)
+    expect(nyquistCalculator.evaluate({ sampleRateHz: 192000, fftSize: 65536 }).usableHz).toBeCloseTo(90240, 1)
+    expect(nyquistCalculator.evaluate({ sampleRateHz: 384000, fftSize: 65536 }).usableHz).toBeCloseTo(180480, 1)
+  })
+
+  it('counts the bins a real spectrum has, which is half the size plus DC', () => {
+    expect(nyquistCalculator.evaluate({ sampleRateHz: 192000, fftSize: 65536 }).bins).toBe(32769)
+  })
+})
+
+describe('bit depth', () => {
+  it('gives 6.02 dB a bit plus the sine’s own 1.76', () => {
+    expect(bitDepthCalculator.evaluate({ bits: 16, fullScaleDbv: 18 }).dynamicRangeDb).toBeCloseTo(98.09, 2)
+    expect(bitDepthCalculator.evaluate({ bits: 24, fullScaleDbv: 18 }).dynamicRangeDb).toBeCloseTo(146.26, 2)
+  })
+
+  it('puts the quantisation floor at a level you could go looking for', () => {
+    const outputs = bitDepthCalculator.evaluate({ bits: 24, fullScaleDbv: 18 })
+    expect(outputs.floorDbv).toBeCloseTo(-128.26, 2)
+    expect(outputs.steps).toBe(16777216)
+  })
+
+  it('says a real converter falls well short of the arithmetic', () => {
+    expect(bitDepthCalculator.note!({ bits: 24, fullScaleDbv: 18 })).toContain('120 dB')
+  })
+})
+
+describe('the alignment level', () => {
+  it('puts −18 dBFS at 0 dBV when full scale is 18 dBV', () => {
+    const outputs = alignmentCalculator.evaluate({ fullScaleDbv: 18, alignmentDbfs: -18 })
+    expect(outputs.alignmentDbv).toBeCloseTo(0, 9)
+    expect(outputs.alignmentVrms).toBeCloseTo(1, 9)
+    expect(outputs.alignmentDbu).toBeCloseTo(2.214, 3)
+  })
+
+  /** The headroom is just the alignment read as a positive number, and is the half people forget. */
+  it('leaves exactly the alignment’s own decibels of headroom', () => {
+    expect(alignmentCalculator.evaluate({ fullScaleDbv: 18, alignmentDbfs: -20 }).headroomDb).toBeCloseTo(20, 9)
+    expect(alignmentCalculator.evaluate({ fullScaleDbv: 6, alignmentDbfs: -20 }).headroomDb).toBeCloseTo(20, 9)
+  })
+
+  it('refuses an alignment above full scale', () => {
+    expect(alignmentCalculator.refusal!({ fullScaleDbv: 18, alignmentDbfs: 3 })).toContain('at or below')
+  })
+})
+
+describe('microphone sensitivity', () => {
+  it('puts 12 mV/Pa at about −38 dB, which is a measurement microphone', () => {
+    const outputs = micSensitivityCalculator.evaluate({
+      sensitivityValue: 12,
+      unitIndex: 0,
+      splDb: ONE_PASCAL_DB_SPL,
+    })
+    expect(outputs.dbvPerPa).toBeCloseTo(-38.42, 2)
+    expect(outputs.outputVrms).toBeCloseTo(0.012, 6)
+  })
+
+  it('reads a decibel figure back as millivolts', () => {
+    const outputs = micSensitivityCalculator.evaluate({
+      sensitivityValue: -38,
+      unitIndex: 1,
+      splDb: ONE_PASCAL_DB_SPL,
+    })
+    expect(outputs.mvPerPa).toBeCloseTo(12.59, 2)
+  })
+
+  it('follows the level, because the microphone is linear', () => {
+    const at114 = micSensitivityCalculator.evaluate({ sensitivityValue: 12, unitIndex: 0, splDb: 114 })
+    // Twenty decibels above one pascal is ten times the output.
+    expect(at114.outputVrms).toBeCloseTo(0.12, 6)
+  })
+})
+
+describe('microphone headroom', () => {
+  /**
+   * The figure a datasheet's "max SPL" does not answer, because it is a property of the pair: a
+   * sensitive microphone into a modest preamp clips earlier than an insensitive one.
+   */
+  it('clips earlier with a more sensitive microphone', () => {
+    const sensitive = micHeadroomCalculator.evaluate({
+      sensitivityMvPerPa: 50,
+      maxInputDbv: 18,
+      gainDb: 0,
+    })
+    const quiet = micHeadroomCalculator.evaluate({
+      sensitivityMvPerPa: 5,
+      maxInputDbv: 18,
+      gainDb: 0,
+    })
+    expect(sensitive.maxSplDb! as number).toBeLessThan(quiet.maxSplDb! as number)
+    // Ten times the sensitivity is twenty decibels less headroom.
+    expect((quiet.maxSplDb as number) - (sensitive.maxSplDb as number)).toBeCloseTo(20, 6)
+  })
+
+  it('works a measurement microphone’s own ceiling out', () => {
+    const outputs = micHeadroomCalculator.evaluate({
+      sensitivityMvPerPa: 12,
+      maxInputDbv: 18,
+      gainDb: 0,
+    })
+    expect(outputs.maxSplDb).toBeCloseTo(150.42, 2)
+    expect(outputs.outputAt94Dbv).toBeCloseTo(-38.42, 2)
+  })
+
+  it('loses a decibel of headroom for every decibel of gain ahead of it', () => {
+    const bare = micHeadroomCalculator.evaluate({ sensitivityMvPerPa: 12, maxInputDbv: 18, gainDb: 0 })
+    const amplified = micHeadroomCalculator.evaluate({ sensitivityMvPerPa: 12, maxInputDbv: 18, gainDb: 20 })
+    expect((bare.maxSplDb as number) - (amplified.maxSplDb as number)).toBeCloseTo(20, 6)
+    expect(micHeadroomCalculator.note!({ sensitivityMvPerPa: 12, maxInputDbv: 18, gainDb: 20 })).toContain('eats this headroom')
+  })
+})
+
+describe('cable resistance', () => {
+  /** AWG is defined geometrically, so the formula is the standard and a table would only mistype it. */
+  it('agrees with every wire chart on the common gauges', () => {
+    expect(awgToMm2(12)).toBeCloseTo(3.309, 3)
+    expect(awgToMm2(16)).toBeCloseTo(1.309, 3)
+    expect(awgToMm2(18)).toBeCloseTo(0.823, 3)
+    // Three gauges is a factor of two in area, which is the rule of thumb the definition produces.
+    expect(awgToMm2(13) / awgToMm2(16)).toBeCloseTo(2, 1)
+  })
+
+  it('counts both conductors, there and back', () => {
+    const outputs = cableCalculator.evaluate({ awg: 16, lengthM: 5, loadOhms: 8, materialIndex: 0 })
+    expect(outputs.ohmsPerMetre).toBeCloseTo(0.01317, 5)
+    expect(outputs.loopOhms).toBeCloseTo(0.1317, 4)
+  })
+
+  it('caps the damping factor whatever the amplifier does', () => {
+    const outputs = cableCalculator.evaluate({ awg: 16, lengthM: 5, loadOhms: 8, materialIndex: 0 })
+    expect(outputs.dampingLimit).toBeCloseTo(60.7, 1)
+    expect(outputs.lossDb).toBeCloseTo(-0.1419, 4)
+  })
+
+  it('makes aluminium worse than copper, by its own resistivity', () => {
+    const copper = cableCalculator.evaluate({ awg: 16, lengthM: 5, loadOhms: 8, materialIndex: 0 })
+    const aluminium = cableCalculator.evaluate({ awg: 16, lengthM: 5, loadOhms: 8, materialIndex: 1 })
+    expect((aluminium.loopOhms as number) / (copper.loopOhms as number)).toBeCloseTo(1.636, 3)
+  })
+})
+
+describe('the resistor colour code', () => {
+  const read = (band1: number, band2: number, multiplier: number, tolerance: number) =>
+    resistorColourCalculator.evaluate({ band1, band2, multiplier, tolerance })
+
+  it('reads brown-black-red as 1 k', () => {
+    // Brown 1, black 0, red multiplier 2.
+    expect(read(1, 0, 2, 5).ohms).toBeCloseTo(1000, 9)
+  })
+
+  it('reads yellow-violet-orange as 47 k', () => {
+    expect(read(4, 7, 3, 5).ohms).toBeCloseTo(47000, 9)
+  })
+
+  it('reads a gold multiplier as a tenth, for the small values', () => {
+    // Brown-black-gold is 1 ohm; the gold band is a divider rather than a tolerance here.
+    expect(read(1, 0, 10, 5).ohms).toBeCloseTo(1, 9)
+  })
+
+  it('gives the spread the tolerance band allows', () => {
+    const outputs = read(1, 0, 2, 5)
+    expect(outputs.tolerancePercent).toBeCloseTo(5, 9)
+    expect(outputs.lowOhms).toBeCloseTo(950, 6)
+    expect(outputs.highOhms).toBeCloseTo(1050, 6)
+  })
+
+  it('names the ten digit colours in the order that makes a band its own digit', () => {
+    expect(BAND_COLOURS[0]).toBe('Black')
+    expect(BAND_COLOURS[9]).toBe('White')
+    expect(BAND_COLOURS).toHaveLength(10)
+  })
+})

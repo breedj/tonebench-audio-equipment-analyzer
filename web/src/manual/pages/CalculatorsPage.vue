@@ -1,0 +1,181 @@
+<template>
+  <div>
+    <h1>The calculators</h1>
+
+    <p>
+      The teal button at the top left of the header row, before the manual. It opens a window of
+      thirty-seven conversions and formulas for audio, amplifier, loudspeaker and electronics work —
+      the arithmetic a bench needs that the analyzer itself does not do.
+    </p>
+
+    <p>
+      <strong>Nothing in it reads or writes the analyzer.</strong> No calculator looks at what is
+      being measured, what the generator is playing or what range the input is on, and none of them
+      writes a setting or touches the open project. It is a window of arithmetic that happens to be
+      inside the application. That is worth saying plainly, because a box marked <code>dBV</code>
+      three inches from a generator that also has one invites the opposite assumption.
+    </p>
+
+    <p>
+      It opens on a grid of every calculator, grouped into six sections. Click one to open it;
+      <strong>All calculators</strong> at the top right goes back to the grid, and the close button
+      or <kbd>Esc</kbd> shuts the window. The filter box at the top matches names, descriptions and
+      the units each one deals in, so typing <code>dBu</code> finds <em>Level units</em> and
+      <code>AWG</code> finds <em>Cable resistance</em>.
+    </p>
+
+    <p>
+      Figures you type are kept for as long as the application is open, so going back to the grid
+      and returning does not lose them. Nothing is stored with a project or carried across a
+      restart — the arithmetic is cheap to redo and the typing is not.
+    </p>
+
+    <h2>Filling in any two</h2>
+    <p>
+      Some calculators have no separate answers: every box is both a question and an answer, and you
+      fill in the ones you know. Ohm's law is the obvious one — type any two of voltage, current,
+      resistance and power and the other two appear, marked <strong>solved</strong>.
+    </p>
+    <p>
+      If you then type into a box that was solved, the calculator believes the <em>most recently
+      typed</em> values and recomputes the rest. An amber line underneath says which boxes are being
+      computed and from what, so nothing is silently ignored. Clearing a box frees it to be solved
+      for again.
+    </p>
+
+    <h2>The six sections</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Section</th>
+          <th>What is in it</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Levels &amp; ratios</td>
+          <td>
+            One amplitude or one ratio written every way: volts against dBV, dBu, dBm and dBFS;
+            rms against peak and peak-to-peak; decibels as voltage and as power ratios; distortion
+            as a percentage and as dBc; and several levels added together.
+          </td>
+        </tr>
+        <tr>
+          <td>Electrical</td>
+          <td>
+            Ohm's law, resistors in series and parallel, a loaded voltage divider, reactance and
+            impedance against frequency, time constants and corner frequencies, and Q against
+            bandwidth.
+          </td>
+        </tr>
+        <tr>
+          <td>Acoustics</td>
+          <td>
+            The inverse square law, frequency against wavelength, the speed of sound at a
+            temperature, delay against distance, and where comb filtering puts its notches.
+          </td>
+        </tr>
+        <tr>
+          <td>Loudspeaker &amp; power amp</td>
+          <td>
+            Sensitivity and efficiency, the level a driver reaches, the amplifier a target level
+            needs, drivers wired together, damping factor, and an L-pad.
+          </td>
+        </tr>
+        <tr>
+          <td>Tube amplifier</td>
+          <td>
+            Output transformer loads, plate dissipation, cathode bias resistors, supply smoothing
+            and heater dropping resistors.
+          </td>
+        </tr>
+        <tr>
+          <td>Analyzer &amp; workshop</td>
+          <td>
+            FFT settings and noise bandwidth, Nyquist and the usable band, bit depth, alignment
+            levels, microphone sensitivity and headroom, cable resistance, and the resistor colour
+            code.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Where these differ from a textbook</h2>
+    <p>
+      A few carry this analyzer's own conventions rather than the general ones, and those are the
+      places a figure here will not match something found elsewhere.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Calculator</th>
+          <th>What to know</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Nyquist and usable band</td>
+          <td>
+            The usable figure is <strong>94 % of Nyquist</strong>, which is measured on a QA403
+            rather than assumed: the input is flat to within a decibel up to about there and then
+            dives in the last few per cent. That corner is the ADC's own decimation filter, so it
+            moves with the sample rate instead of sitting at a fixed frequency.
+          </td>
+        </tr>
+        <tr>
+          <td>FFT settings</td>
+          <td>
+            The two Kaiser windows are named by their <em>alpha</em>, as the rest of this
+            application names them, so "Kaiser 7" has an equivalent noise bandwidth of 2.68 bins.
+            Read as a beta it would be 1.36, which is a different window entirely.
+          </td>
+        </tr>
+        <tr>
+          <td>Level units</td>
+          <td>
+            dBm needs a reference impedance and dBFS needs a full-scale level, and both are boxes
+            you fill in. They are not taken from the analyzer, because nothing here is.
+          </td>
+        </tr>
+        <tr>
+          <td>Q and bandwidth</td>
+          <td>
+            The two corners are <em>not</em> the centre frequency plus and minus half the bandwidth.
+            A resonance is symmetric in log frequency, so the centre is the geometric mean of its
+            corners — which at low Q is most of an octave away from the arithmetic everyone does in
+            their head.
+          </td>
+        </tr>
+        <tr>
+          <td>Adding levels</td>
+          <td>
+            Two equal uncorrelated sources make 3.01 dB and the same signal arriving twice in phase
+            makes 6.02 dB. Picking the wrong one of those is a factor of two in voltage.
+          </td>
+        </tr>
+        <tr>
+          <td>Sensitivity and efficiency</td>
+          <td>
+            Half-space, which is how a sensitivity specification is measured. The same driver in
+            free air reads about 3 dB less.
+          </td>
+        </tr>
+        <tr>
+          <td>Supply smoothing</td>
+          <td>
+            A constant-current approximation, so it reads ten or twenty per cent high. That is the
+            safe direction to design a power supply in.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>What the page does not list</h2>
+    <p>
+      Every box on every calculator has its own explanation on hovering over its caption, and most
+      calculators carry a line underneath saying what their answer assumes. Those are not repeated
+      here: there are a few hundred of them, and the window itself is the better place to read one.
+      This page covers how the window works and the conventions that are not obvious.
+    </p>
+  </div>
+</template>

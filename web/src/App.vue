@@ -135,6 +135,7 @@ import AboutDialog from './components/AboutDialog.vue'
 import TonebenchLogo from './components/TonebenchLogo.vue'
 import HeaderIcon from './components/HeaderIcon.vue'
 import ManualDialog from './manual/ManualDialog.vue'
+import CalculatorsDialog from './calculators/CalculatorsDialog.vue'
 import { useManual } from './manual/useManual'
 import {
   responseRunTone,
@@ -751,6 +752,7 @@ const qa40xDialogOpen = ref(false)
 const loadDialogOpen = ref(false)
 const aboutDialogOpen = ref(false)
 const issueReportDialogOpen = ref(false)
+const calculatorsDialogOpen = ref(false)
 // The splash screen, up from the first frame and gone three seconds later (SplashScreen.vue, and
 // splash.ts for the durations). An overlay rather than a gate: everything below mounts, opens the
 // last project and connects the analyzer behind it, so those seconds cover that work instead of
@@ -5747,6 +5749,18 @@ onBeforeUnmount(() => stopLoadPolling?.())
         @action="onProjectAction"
       />
       <span class="flex-1"></span>
+      <!-- The calculators: standalone audio, amplifier, speaker and electronics arithmetic. First
+           of the five and left of the manual, because the four beside it read as one group --
+           three kinds of help and then settings -- and a calculator is a tool rather than either. -->
+      <button
+        type="button"
+        class="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800"
+        aria-label="Calculators"
+        title="Calculators"
+        @click="calculatorsDialogOpen = true"
+      >
+        <HeaderIcon name="calculators" />
+      </button>
       <!-- The whole manual, from its index. Each measurement screen has its own "?" further down
            that jumps straight to that measurement's chapter. -->
       <button
@@ -8020,6 +8034,9 @@ onBeforeUnmount(() => stopLoadPolling?.())
       @imported="onMeasurementsImported"
     />
     <ConfigDialog :open="configDialogOpen" @close="closeConfigDialog" />
+    <!-- Nothing is passed in and nothing comes back: the calculators are standalone, so none
+         of them can read the analyzer, write a setting or touch the open project. -->
+    <CalculatorsDialog :open="calculatorsDialogOpen" @close="calculatorsDialogOpen = false" />
     <!-- `screenshot` and `clientState` are callbacks rather than props: nothing is rendered or
          serialized until the dialog actually asks, so the button costs nothing until it is pressed.
          The PNG is the Screenshot button's own export at a fixed size -- a report wants a picture

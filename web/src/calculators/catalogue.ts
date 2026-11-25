@@ -1,0 +1,468 @@
+/**
+ * Every calculator the launcher offers, as one table.
+ *
+ * <p>The table is the feature: a calculator is an id, a name, a section, a line of prose, a glyph,
+ * an optional figure and a spec, and the dialog is generic over all of it. What that buys is in
+ * `catalogue.test.ts` — one loop audits every entry at once, and the thing it catches is the thing
+ * that breaks silently: an entry whose section nothing defines (it vanishes from the dialog), a
+ * figure nothing draws (a blank well), a relation quantity with no box (a value the reader cannot
+ * supply), a default outside its own bounds (a calculator that opens refusing itself).</p>
+ *
+ * <p>Three calculators will carry a `body` of their own, because a field list cannot describe four
+ * colour dropdowns, a wiring picker whose figure follows the choice, or a list of levels with an add
+ * button. They are the exception the generic form exists to make rare.</p>
+ */
+import type { Component } from 'vue'
+import type { PanelIconName } from '../panels/panelIcons'
+import {
+  combFilterCalculator,
+  delayDistanceCalculator,
+  inverseSquareCalculator,
+  speedOfSoundCalculator,
+  wavelengthCalculator,
+} from './acoustics'
+import {
+  amplifierPowerCalculator,
+  dampingFactorCalculator,
+  lPadCalculator,
+  sensitivityCalculator,
+  speakerArrayCalculator,
+  splFromPowerCalculator,
+} from './speaker'
+import {
+  ohmsLawCalculator,
+  qBandwidthCalculator,
+  reactanceCalculator,
+  seriesParallelCalculator,
+  timeConstantCalculator,
+  voltageDividerCalculator,
+} from './electrical'
+import type { FigureName } from './figures/figureBox'
+import {
+  amplitudeFormsCalculator,
+  dbPowerRatioCalculator,
+  dbVoltageRatioCalculator,
+  levelSummationCalculator,
+  levelUnitsCalculator,
+  ratioCalculator,
+  thdCalculator,
+} from './levels'
+import type { CalculatorSectionId } from './sections'
+import {
+  cathodeBiasCalculator,
+  filamentCalculator,
+  plateDissipationCalculator,
+  psuRippleCalculator,
+  transformerCalculator,
+} from './tube'
+import {
+  alignmentCalculator,
+  bitDepthCalculator,
+  cableCalculator,
+  fftSettingsCalculator,
+  micHeadroomCalculator,
+  micSensitivityCalculator,
+  nyquistCalculator,
+  resistorColourCalculator,
+} from './workshop'
+import type { CalculatorSpec } from './spec'
+
+export interface CalculatorEntry {
+  /** Stable, kebab-case, and never stored — the launcher's `v-for` key and the tests' handle. */
+  id: string
+  /** The tile's own name, as the dialog titles itself when it is open. */
+  label: string
+  section: CalculatorSectionId
+  /** One line: the dialog's subtitle while it is open, and the tile's `title=`. */
+  blurb: string
+  /** The glyph beside the dialog's title while this one is open. */
+  icon: PanelIconName
+  figure?: FigureName
+  spec: CalculatorSpec
+  /** For the three whose interface a field list cannot describe. */
+  body?: Component
+  /**
+   * Terms a reader might type that are not in the label.
+   *
+   * <p>Thirty-six tiles is past what a grid is scanned as, so the launcher carries a filter box, and
+   * a filter over labels alone misses every case where the reader knows the unit rather than the
+   * calculator — "dBu" and "dBm" are in no label, and the calculator they want is called Level units.</p>
+   */
+  keywords?: readonly string[]
+}
+
+export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
+  // ---- Levels & ratios ----------------------------------------------------------------------
+  Object.freeze({
+    id: 'level-units',
+    label: 'Level units',
+    section: 'levels',
+    blurb: 'One amplitude written as volts, millivolts, dBV, dBu, dBm and dBFS.',
+    icon: 'ruler',
+    spec: levelUnitsCalculator,
+    keywords: ['dbv', 'dbu', 'dbm', 'dbfs', 'volts', 'millivolts', 'vrms', 'convert', 'line level'],
+  }),
+
+  Object.freeze({
+    id: 'amplitude-forms',
+    label: 'Vrms, peak and peak-to-peak',
+    section: 'levels',
+    blurb: 'The three ways a scope and a meter write one amplitude, tied by the crest factor.',
+    icon: 'sine',
+    figure: 'crest',
+    spec: amplitudeFormsCalculator,
+    keywords: ['vpp', 'vpk', 'peak to peak', 'crest factor', 'scope', 'rms'],
+  }),
+  Object.freeze({
+    id: 'db-voltage-ratio',
+    label: 'dB voltage ratio',
+    section: 'levels',
+    blurb: 'Gain or loss in decibels from two voltages, or the voltage a gain implies.',
+    icon: 'signalOut',
+    spec: dbVoltageRatioCalculator,
+    keywords: ['gain', 'loss', '20 log', 'attenuation'],
+  }),
+  Object.freeze({
+    id: 'db-power-ratio',
+    label: 'dB power ratio',
+    section: 'levels',
+    blurb: 'The same in watts, where a decibel is ten times the logarithm rather than twenty.',
+    icon: 'bars',
+    spec: dbPowerRatioCalculator,
+    keywords: ['watts', 'gain', '10 log', 'power gain'],
+  }),
+  Object.freeze({
+    id: 'ratio-db-percent',
+    label: 'Ratio, decibels and percent',
+    section: 'levels',
+    blurb: 'A bare factor, a level and a percentage, which are three spellings of one ratio.',
+    icon: 'formula',
+    spec: ratioCalculator,
+    keywords: ['times', 'factor', 'percentage', '6 db', 'double'],
+  }),
+  Object.freeze({
+    id: 'thd-percent',
+    label: 'Distortion: percent and dBc',
+    section: 'levels',
+    blurb: 'THD as a percentage against the dBc a harmonic marker reads, and what that is in volts.',
+    icon: 'bars',
+    spec: thdCalculator,
+    keywords: ['thd', 'harmonic', 'dbc', 'distortion', 'sinad'],
+  }),
+  Object.freeze({
+    id: 'level-summation',
+    label: 'Adding levels',
+    section: 'levels',
+    blurb: 'Several levels added, either as uncorrelated sources or as one signal arriving twice.',
+    icon: 'steps',
+    spec: levelSummationCalculator,
+    keywords: ['sum', 'spl', 'add', 'incoherent', 'coherent', '3 db'],
+  }),
+
+  // ---- Electrical ---------------------------------------------------------------------------
+  Object.freeze({
+    id: 'ohms-law',
+    label: "Ohm's law",
+    section: 'electrical',
+    blurb: 'Any two of voltage, current, resistance and power give the other two.',
+    icon: 'resistor',
+    figure: 'ohms-law',
+    spec: ohmsLawCalculator,
+    keywords: ['watts', 'power', 'current', 'amps', 'resistance', 'volts', 'watt'],
+  }),
+
+  Object.freeze({
+    id: 'series-parallel',
+    label: 'Resistors together',
+    section: 'electrical',
+    blurb: 'The equivalent of several resistances in series or in parallel.',
+    icon: 'component',
+    spec: seriesParallelCalculator,
+    keywords: ['parallel', 'series', 'equivalent', 'speaker load', 'combine'],
+  }),
+  Object.freeze({
+    id: 'voltage-divider',
+    label: 'Voltage divider',
+    section: 'electrical',
+    blurb: 'The output of two resistors, loaded and unloaded, and what the load costs.',
+    icon: 'resistor',
+    figure: 'divider',
+    spec: voltageDividerCalculator,
+    keywords: ['attenuator', 'pad', 'probe', 'loading', 'potential divider'],
+  }),
+  Object.freeze({
+    id: 'reactance',
+    label: 'Reactance and impedance',
+    section: 'electrical',
+    blurb: 'What a capacitor, an inductor and a resistance in series come to at one frequency.',
+    icon: 'component',
+    spec: reactanceCalculator,
+    keywords: ['xc', 'xl', 'capacitor', 'inductor', 'coil', 'resonance', 'phase'],
+  }),
+  Object.freeze({
+    id: 'time-constant',
+    label: 'Time constant and corner',
+    section: 'electrical',
+    blurb: 'R, C and the corner frequency they make, with the time constant beside them.',
+    icon: 'stopwatch',
+    spec: timeConstantCalculator,
+    keywords: ['rc', 'rl', 'tau', 'cutoff', 'coupling capacitor', 'high pass', 'low pass'],
+  }),
+  Object.freeze({
+    id: 'q-bandwidth',
+    label: 'Q and bandwidth',
+    section: 'electrical',
+    blurb: 'Q against bandwidth, and where a resonance’s two corners actually fall.',
+    icon: 'gate',
+    figure: 'q-bell',
+    spec: qBandwidthCalculator,
+    keywords: ['resonance', 'bandwidth', 'octaves', 'filter', 'notch', 'peaking'],
+  }),
+
+  // ---- Acoustics ----------------------------------------------------------------------------
+  Object.freeze({
+    id: 'inverse-square',
+    label: 'Inverse square law',
+    section: 'acoustics',
+    blurb: 'The level at a new distance, from a level measured at a known one.',
+    icon: 'target',
+    figure: 'inverse-square',
+    spec: inverseSquareCalculator,
+    keywords: ['spl', 'distance', 'falloff', 'attenuation', '6 db', 'doubling'],
+  }),
+  Object.freeze({
+    id: 'wavelength',
+    label: 'Frequency and wavelength',
+    section: 'acoustics',
+    blurb: 'λ = c / f — any two of frequency, wavelength and the speed of sound.',
+    icon: 'sine',
+    spec: wavelengthCalculator,
+    keywords: ['lambda', 'wavelength', 'quarter wave', 'half wave', 'room mode', 'period'],
+  }),
+  Object.freeze({
+    id: 'speed-of-sound',
+    label: 'Speed of sound',
+    section: 'acoustics',
+    blurb: 'The speed in dry air at a given temperature, and the time it takes per metre.',
+    icon: 'stopwatch',
+    spec: speedOfSoundCalculator,
+    keywords: ['c', 'temperature', 'delay', 'metres per second', '343'],
+  }),
+  Object.freeze({
+    id: 'delay-distance',
+    label: 'Delay and distance',
+    section: 'acoustics',
+    blurb: 'Milliseconds against metres, for setting a delay or reading one off a measurement.',
+    icon: 'clock',
+    spec: delayDistanceCalculator,
+    keywords: ['ms', 'metres', 'feet', 'alignment', 'latency', 'samples'],
+  }),
+  Object.freeze({
+    id: 'comb-filter',
+    label: 'Comb filtering',
+    section: 'acoustics',
+    blurb: 'Where one signal arriving twice puts its notches, and how deep they are.',
+    icon: 'bars',
+    spec: combFilterCalculator,
+    keywords: ['reflection', 'notch', 'cancellation', 'phase', 'ripple', 'boundary'],
+  }),
+
+  // ---- Loudspeaker & power amp -------------------------------------------------------------
+  Object.freeze({
+    id: 'sensitivity',
+    label: 'Sensitivity and efficiency',
+    section: 'speaker',
+    blurb: 'A sensitivity figure as a percentage, and what it takes to reach a level.',
+    icon: 'soundcard',
+    spec: sensitivityCalculator,
+    keywords: ['efficiency', 'db spl', '1 watt', 'driver', 'percent'],
+  }),
+  Object.freeze({
+    id: 'spl-from-power',
+    label: 'Level from power',
+    section: 'speaker',
+    blurb: 'The level a driver reaches from its sensitivity, the power and the distance.',
+    icon: 'signalOut',
+    spec: splFromPowerCalculator,
+    keywords: ['spl', 'loudness', 'watts', 'listening distance'],
+  }),
+  Object.freeze({
+    id: 'amplifier-power',
+    label: 'Amplifier power needed',
+    section: 'speaker',
+    blurb: 'The watts a target level needs, with headroom for the peaks on top.',
+    icon: 'bars',
+    spec: amplifierPowerCalculator,
+    keywords: ['headroom', 'watts', 'how big', 'sizing', 'peaks'],
+  }),
+  Object.freeze({
+    id: 'speaker-array',
+    label: 'Drivers together',
+    section: 'speaker',
+    blurb: 'The load several drivers present, wired in series strings and those in parallel.',
+    icon: 'component',
+    spec: speakerArrayCalculator,
+    keywords: ['series', 'parallel', 'impedance', 'wiring', 'cabinet', '4 ohm'],
+  }),
+  Object.freeze({
+    id: 'damping-factor',
+    label: 'Damping factor',
+    section: 'speaker',
+    blurb: 'An output impedance as a damping factor, and what it costs in level.',
+    icon: 'resistor',
+    spec: dampingFactorCalculator,
+    keywords: ['zout', 'output impedance', 'source impedance', 'df', 'control'],
+  }),
+  Object.freeze({
+    id: 'l-pad',
+    label: 'L-pad attenuator',
+    section: 'speaker',
+    blurb: 'Two resistors that trim a driver while leaving the amplifier its load.',
+    icon: 'sliders',
+    spec: lPadCalculator,
+    keywords: ['attenuator', 'tweeter', 'trim', 'pad', 'resistor', 'crossover'],
+  }),
+
+  // ---- Tube amplifier -------------------------------------------------------------------------
+  Object.freeze({
+    id: 'opt-load',
+    label: 'Output transformer load',
+    section: 'tube',
+    blurb: 'Turns ratio against the load the valves see, and what a different speaker does to it.',
+    icon: 'component',
+    spec: transformerCalculator,
+    keywords: ['opt', 'primary', 'secondary', 'reflected', 'turns', 'impedance', 'tap'],
+  }),
+  Object.freeze({
+    id: 'plate-dissipation',
+    label: 'Plate dissipation',
+    section: 'tube',
+    blurb: 'What the plate is dissipating, against what the datasheet allows.',
+    icon: 'target',
+    spec: plateDissipationCalculator,
+    keywords: ['anode', 'valve', 'operating point', 'red plate', 'idle', 'bias'],
+  }),
+  Object.freeze({
+    id: 'cathode-bias',
+    label: 'Cathode bias resistor',
+    section: 'tube',
+    blurb: 'The resistor that biases a valve, and the capacitor that bypasses it.',
+    icon: 'resistor',
+    spec: cathodeBiasCalculator,
+    keywords: ['rk', 'self bias', 'bypass', 'cathode', 'valve'],
+  }),
+  Object.freeze({
+    id: 'psu-ripple',
+    label: 'Supply smoothing',
+    section: 'tube',
+    blurb: 'How much ripple a reservoir capacitor leaves, and at what frequency.',
+    icon: 'waveform',
+    spec: psuRippleCalculator,
+    keywords: ['hum', 'reservoir', 'rectifier', 'smoothing', 'psu', '100 hz'],
+  }),
+  Object.freeze({
+    id: 'filament-dropper',
+    label: 'Heater dropping resistor',
+    section: 'tube',
+    blurb: 'The series resistor for a heater on too high a supply, and what it dissipates.',
+    icon: 'component',
+    spec: filamentCalculator,
+    keywords: ['heater', 'filament', '6.3 v', '12.6 v', 'dropper'],
+  }),
+
+  // ---- Analyzer & workshop --------------------------------------------------------------------
+  Object.freeze({
+    id: 'fft-settings',
+    label: 'FFT settings',
+    section: 'workshop',
+    blurb: 'Bin width, record length and noise bandwidth from a rate, a size and a window.',
+    icon: 'bars',
+    spec: fftSettingsCalculator,
+    keywords: ['enbw', 'resolution', 'window', 'hann', 'kaiser', 'bin', 'averages'],
+  }),
+  Object.freeze({
+    id: 'nyquist',
+    label: 'Nyquist and usable band',
+    section: 'workshop',
+    blurb: 'How much of a sample rate is actually usable on this analyzer, and how much is not.',
+    icon: 'rangeX',
+    spec: nyquistCalculator,
+    keywords: ['sample rate', 'bandwidth', '96 khz', '192 khz', 'aliasing'],
+  }),
+  Object.freeze({
+    id: 'bit-depth',
+    label: 'Bit depth',
+    section: 'workshop',
+    blurb: 'What a number of bits buys in dynamic range, and where the quantisation floor lands.',
+    icon: 'steps',
+    spec: bitDepthCalculator,
+    keywords: ['24 bit', '16 bit', 'dynamic range', 'quantisation', 'lsb', 'dither'],
+  }),
+  Object.freeze({
+    id: 'alignment-level',
+    label: 'Alignment level',
+    section: 'workshop',
+    blurb: 'Where a chosen dBFS sits in volts, and how much room is left above it.',
+    icon: 'ruler',
+    spec: alignmentCalculator,
+    keywords: ['dbfs', 'headroom', 'minus 18', 'minus 20', 'calibration', 'reference'],
+  }),
+  Object.freeze({
+    id: 'mic-sensitivity',
+    label: 'Microphone sensitivity',
+    section: 'workshop',
+    blurb: 'Millivolts per pascal against dB re 1 V/Pa, and the output at a given level.',
+    icon: 'signalIn',
+    spec: micSensitivityCalculator,
+    keywords: ['mic', 'mv/pa', 'pascal', '94 db', 'measurement microphone'],
+  }),
+  Object.freeze({
+    id: 'mic-headroom',
+    label: 'Microphone headroom',
+    section: 'workshop',
+    blurb: 'The level at which a microphone and its preamp together run out of room.',
+    icon: 'shield',
+    spec: micHeadroomCalculator,
+    keywords: ['max spl', 'clipping', 'preamp', 'overload', 'mic'],
+  }),
+  Object.freeze({
+    id: 'cable',
+    label: 'Cable resistance',
+    section: 'workshop',
+    blurb: 'What a gauge and a length cost in level, and the damping factor they cap.',
+    icon: 'paperclip',
+    spec: cableCalculator,
+    keywords: ['awg', 'mm2', 'speaker cable', 'gauge', 'copper', 'wire', 'loss'],
+  }),
+  Object.freeze({
+    id: 'resistor-colour',
+    label: 'Resistor colour code',
+    section: 'workshop',
+    blurb: 'Four bands read off as a value and a tolerance.',
+    icon: 'resistor',
+    spec: resistorColourCalculator,
+    keywords: ['bands', 'colour', 'color', 'stripes', 'parts bin', 'tolerance'],
+  }),
+
+]) as readonly CalculatorEntry[]
+
+export function calculatorById(id: string): CalculatorEntry | undefined {
+  return CALCULATORS.find((entry) => entry.id === id)
+}
+
+/**
+ * Whether a calculator answers to what has been typed into the filter box.
+ *
+ * <p>Matches the label, the blurb and the keywords, case-folded, on every whitespace-separated term
+ * — so "level db" finds Level units and "square law" finds the inverse square law. Every term must
+ * match something, which is what makes a second word narrow rather than widen.</p>
+ *
+ * <p>An empty or blank query matches everything, so the grid is whole until something is typed.</p>
+ */
+export function matchesQuery(entry: CalculatorEntry, query: string): boolean {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (terms.length === 0) return true
+
+  const haystack = [entry.label, entry.blurb, ...(entry.keywords ?? [])].join(' ').toLowerCase()
+  return terms.every((term) => haystack.includes(term))
+}

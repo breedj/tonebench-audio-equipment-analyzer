@@ -14,7 +14,7 @@
  * In one component rather than four inline SVGs for the reason ToolbarIcon is: the geometry is data,
  * and the button around it is the caller's.
  */
-export type HeaderIconName = 'manual' | 'about' | 'bug' | 'config'
+export type HeaderIconName = 'manual' | 'about' | 'bug' | 'config' | 'calculators'
 
 interface Drawing {
   /** The stroke colour; the filled shape repeats it at 18 %. */
@@ -40,6 +40,19 @@ const DRAWINGS: Record<HeaderIconName, Drawing> = {
     stroke: '#dc2626',
     filled: { kind: 'rect', x: 7, y: 7, width: 10, height: 13, rx: 5 },
     outline: 'M9 7a3 3 0 0 1 6 0M3 13h4M17 13h4M4 7l3 2M20 7l-3 2M4 19l3-2M20 19l-3-2',
+  },
+  // Teal, because the hue has to miss all four above: amber, blue, red and violet are taken, and
+  // this is the furthest free stretch of the wheel from every one of them. It is a tone the app
+  // already names (`--kind-teal-*`), and its other uses -- the fixture and calibration panels, the
+  // manual's Wiring group -- are surfaces a reader never has in view beside the header.
+  //
+  // The body takes the translucent fill and the outline is the display bar over two rows of keys,
+  // the keys drawn as zero-length strokes the way `about`'s own dot is. That works because the
+  // component sets stroke-linecap="round"; square caps would render each as nothing.
+  calculators: {
+    stroke: '#0d9488',
+    filled: { kind: 'rect', x: 5, y: 3, width: 14, height: 18, rx: 2.5 },
+    outline: 'M8.5 7.5h7M9 12.5h.01M12 12.5h.01M15 12.5h.01M9 16.5h.01M12 16.5h.01M15 16.5h.01',
   },
   // The cog is the app's own, not the supplied drawing's: eight straight spokes around a circle
   // read as a sun at 20 px rather than as a gear (Joost, 2026-10-12). It keeps the new set's violet,

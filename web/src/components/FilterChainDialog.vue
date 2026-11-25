@@ -24,6 +24,7 @@
  */
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import FilterResponseChart, { type ResponseView } from './FilterResponseChart.vue'
+import FilterPositionBar from './FilterPositionBar.vue'
 import Modal from './Modal.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useNumberDrafts } from '../composables/useNumberDrafts'
@@ -90,8 +91,21 @@ const allOff = computed(() => bypassAll.value[position.value])
 const positionSpec = computed(() => FILTER_POSITIONS.find((p) => p.position === position.value)!)
 const isAnalysis = computed(() => position.value.startsWith('analysis'))
 
-const positionOptions = computed<SegmentedOption<FilterPosition>[]>(() =>
-  FILTER_POSITIONS.map((spec) => ({ value: spec.position, label: spec.label, title: spec.note })),
+/**
+ * Which positions hold at least one block, for the strip's dots.
+ *
+ * <p>Blocks rather than wires, and a <em>bypassed</em> block still counts: the dot says "there is
+ * something composed here", which is the thing a reader cannot otherwise find without switching to
+ * each position in turn. Whether it is in the path is the rail's summary's question, not this
+ * one's.</p>
+ */
+const filledPositions = computed(
+  () =>
+    new Set(
+      FILTER_POSITIONS.filter((spec) => chains.value[spec.position].length > 0).map(
+        (spec) => spec.position,
+      ),
+    ),
 )
 
 const viewOptions: SegmentedOption<ResponseView>[] = [
@@ -293,11 +307,8 @@ const ceilingNote = computed(
   >
     <template #under-header>
       <div class="flex items-center gap-3 px-4 py-2">
-        <span class="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Position</span>
-        <div class="w-[380px]">
-          <SegmentedToggle v-model="position" :options="positionOptions" group-label="Filter position" />
-        </div>
-        <span class="text-[12px] text-neutral-500">{{ positionSpec.note }}</span>
+        <FilterPositionBar v-model="position" :filled="filledPositions" />
+        <span class="truncate text-[12px] text-neutral-500">{{ positionSpec.note }}</span>
       </div>
     </template>
 

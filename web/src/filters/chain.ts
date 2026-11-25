@@ -307,7 +307,23 @@ export interface FilterPositionSpec {
    * and is not stored, which the editor has to say rather than leave to be discovered.</p>
    */
   applied: boolean
+  /** Which end of the analyzer, and which channel -- the two axes the strip draws. */
+  group: FilterPositionGroup
+  channel: FilterChannel
 }
+
+/**
+ * Which end of the analyzer a position is on, and which channel.
+ *
+ * <p>Two axes rather than four flat names, because that is what a position <em>is</em>: the four
+ * are a 2 × 2, and the strip at the top of the editor draws them as one (asked for 2026-11-25,
+ * from the published design). A flat list of four can say which is selected and cannot say that
+ * the two on the left change what the DUT is driven with while the two on the right change what
+ * every reading is — which is the whole of what a reader has to get right before composing
+ * anything.</p>
+ */
+export type FilterPositionGroup = 'generator' | 'analysis'
+export type FilterChannel = 'left' | 'right'
 
 export const FILTER_POSITIONS: readonly FilterPositionSpec[] = [
   {
@@ -315,26 +331,75 @@ export const FILTER_POSITIONS: readonly FilterPositionSpec[] = [
     label: 'Generator L',
     note: 'Applied to the stimulus before the DAC',
     applied: true,
+    group: 'generator',
+    channel: 'left',
   },
   {
     position: 'generatorRight',
     label: 'Generator R',
     note: 'Applied to the stimulus before the DAC',
     applied: true,
+    group: 'generator',
+    channel: 'right',
   },
   {
     position: 'analysisLeft',
     label: 'Analysis L',
     note: 'Applied to the capture before the FFT — every reading is of the filtered trace',
     applied: true,
+    group: 'analysis',
+    channel: 'left',
   },
   {
     position: 'analysisRight',
     label: 'Analysis R',
     note: 'Applied to the capture before the FFT — every reading is of the filtered trace',
     applied: true,
+    group: 'analysis',
+    channel: 'right',
   },
 ] as const
+
+/**
+ * The two groups, in signal order: the stimulus is composed, played, and what comes back is
+ * analysed. The strip draws an arrow between them to say so.
+ */
+export const FILTER_POSITION_GROUPS: readonly {
+  group: FilterPositionGroup
+  label: string
+  /** What this end of the analyzer is, in one line — the strip shows the selected group's. */
+  note: string
+}[] = [
+  { group: 'generator', label: 'Generator', note: 'Applied to the stimulus before the DAC' },
+  {
+    group: 'analysis',
+    label: 'Analysis',
+    note: 'Applied to the capture before the FFT — every reading is of the filtered trace',
+  },
+] as const
+
+/** The positions of one group, in channel order. */
+export function positionsInGroup(group: FilterPositionGroup): readonly FilterPositionSpec[] {
+  return FILTER_POSITIONS.filter((spec) => spec.group === group)
+}
+
+/**
+ * The channel badge's own colour, which is the <b>chart's</b> left and right rather than the
+ * design's.
+ *
+ * <p>The published strip draws R in red; this app's right input is orange everywhere it is drawn
+ * — the oscilloscope's traces, the sweep's two curves, the status bar's meters — and a fifth
+ * spelling of "right" on the one screen that is about signal paths would be the odd one out. The
+ * same reasoning the math figures' own inks already follow.</p>
+ */
+export const CHANNEL_INK: Record<FilterChannel, string> = {
+  left: '#3b82f6',
+  right: '#f97316',
+}
+
+export function channelLetter(channel: FilterChannel): string {
+  return channel === 'left' ? 'L' : 'R'
+}
 
 /** Whether a chain at this position reaches the analyzer. */
 export function positionIsApplied(position: FilterPosition): boolean {
@@ -348,15 +413,12 @@ export const Q_RANGE = { min: 0.1, max: 20 } as const
 export const GAIN_RANGE_DB = { min: -24, max: 24, step: 0.5 } as const
 
 /**
- * The response chart’s level window: what the two boxes accept, and how far apart they must stay.
- *
- * <p>±200 dB is the bound the Bode and crosstalk rails already use — a filter’s stopband really
- * does reach there, and a reader who wants to see a notch’s floor is asking for exactly that. The
- * <b>10 dB</b> minimum span is the narrowest window whose gridlines are still a decade apart, so an
- * axis cannot be collapsed to a line by typing.</p>
- */
-/**
  * What the response chart's two level boxes accept, and how far apart they must stay.
+ *
+ * <p>±200 dB is the bound the Bode and crosstalk rails already use — a filter's stopband really
+ * does reach there, and a reader who wants to see a notch's floor is asking for exactly that. The
+ * <b>10 dB</b> minimum span is the narrowest window whose gridlines are still a decade apart, so
+ * an axis cannot be collapsed to a line by typing.</p>
  *
  * <p><b>`step` is 5 and is really read</b> — it is the spinner's own increment, asked for
  * 2026-11-25. It was 10 and nothing read it at all, which is the kind of constant that drifts

@@ -135,6 +135,11 @@ export const PANEL_ICON_FALLBACK: PanelIconSpec = { icon: 'ruler', tone: 'indigo
  * "Display" and "display" are one entry.
  */
 const BY_TITLE: Record<string, PanelIconSpec> = {
+  // The calculators' own explanation panel. `slate` deliberately: it is the one section in
+  // that dialog which is not one of the named things beside it, which is exactly what that
+  // tone is reserved for. The call site passes the icon explicitly all the same, per the rule
+  // for a panel that does not rely on this table.
+  'how it works': { icon: 'formula', tone: 'slate' },
   'measurement settings': { icon: 'waveform', tone: 'orange' },
   sweep: { icon: 'steps', tone: 'orange' },
   'stepped sweep': { icon: 'steps', tone: 'orange' },

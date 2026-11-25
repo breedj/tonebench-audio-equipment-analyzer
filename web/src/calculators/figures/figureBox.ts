@@ -37,9 +37,19 @@ export const FIGURE_NAMES = Object.freeze([
   // Electrical
   'ohms-law',
   'divider',
+  'reactance',
   'q-bell',
   // Acoustics
   'inverse-square',
+  'comb',
+  // Loudspeaker & power amp
+  'array-wiring',
+  'l-pad',
+  // Tube amplifier
+  'opt-load',
+  // Analyzer & workshop
+  'fft-bin',
+  'colour-bands',
 ] as const)
 
 export type FigureName = (typeof FIGURE_NAMES)[number]

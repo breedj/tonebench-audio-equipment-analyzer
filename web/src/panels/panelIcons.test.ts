@@ -39,6 +39,7 @@ describe('panelIconFor', () => {
    */
   it('gives every panel title in the app a deliberate icon', () => {
     const titles = [
+      'How it works',
       'Display',
       'Filter chain',
       'Measurements',

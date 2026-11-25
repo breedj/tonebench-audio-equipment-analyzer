@@ -51,6 +51,14 @@ export const transformerRelation: Relation<string> = {
 }
 
 export const transformerCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'Zprimary = n² × Zsecondary',
+      'n = √(Zprimary / Zsecondary)',
+      'voltage steps down by n',
+    ],
+    text: 'A transformer reflects impedance by the square of its turns ratio, and that squaring is why a speaker swap matters so much more than it looks like it should. A transformer specified to show 5 kΩ to the valves with an 8 Ω speaker shows 2.5 kΩ with a 4 Ω one and 10 kΩ with a 16 Ω one. Run at half its design load a push-pull pair distorts and runs hot rather than simply going quieter.',
+  },
   relation: transformerRelation,
   fields: [
     {
@@ -119,6 +127,15 @@ export const transformerCalculator: CalculatorSpec = {
  * own, much lower, rating and is the thing that fails first when a valve is run hard.</p>
  */
 export const plateDissipationCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'plate dissipation = Va × Ia',
+      'screen dissipation = Va × Ig2',
+      'cathode current = Ia + Ig2',
+    ],
+    text: 'Plate volts across the valve times the current through it. The voltage wanted is plate to cathode, which is the supply less whatever the cathode sits at — on a cathode-biased stage that is several volts and worth subtracting. The screen is counted separately because it dissipates separately and has its own, much lower, rating: it is usually what fails first when a valve is run hard.',
+    source: 'A design figure. What the valve is really doing is a meter reading rather than an arithmetic one.',
+  },
   fields: [
     {
       id: 'plateV',
@@ -196,6 +213,14 @@ export const plateDissipationCalculator: CalculatorSpec = {
  * card reports the corner rather than insisting on one.</p>
  */
 export const cathodeBiasCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'Rk = Vbias / Ik,   where Ik = Ia + Ig2',
+      'Pk = Vbias × Ik',
+      'bypass corner = 1 / (2π Rk C)',
+    ],
+    text: 'The cathode resistor lifts the cathode above the grid, which biases the valve. The current through it is the cathode current — plate plus screen, not plate alone — and leaving the screen out picks a resistor about ten per cent too high, which biases the valve cold. The bypass capacitor works against that resistor, so its corner needs to be well below the lowest frequency of interest; left unbypassed the resistor is local feedback, which lowers the gain and the distortion with it.',
+  },
   fields: [
     {
       id: 'biasV',
@@ -283,6 +308,15 @@ export const cathodeBiasCalculator: CalculatorSpec = {
  * In Europe that is 100 Hz and 50 Hz respectively.</p>
  */
 export const psuRippleCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'ripple frequency = mains × 2 (full wave) or × 1 (half wave)',
+      'Vpp = I / (f × C)',
+      'Vrms ≈ Vpp / (2√3)',
+    ],
+    text: 'The reservoir capacitor is refilled once per ripple cycle and discharges into the load between refills, so the ripple is the charge drawn divided by the capacitance. Doubling the capacitor halves the ripple. The ripple frequency is twice the mains on a full-wave rectifier and equal to it on a half-wave one — in Europe 100 Hz and 50 Hz — which is a factor of two in the answer and the commonest thing to get wrong.',
+    source: 'A constant-current approximation, so it reads ten or twenty per cent high. That is the safe direction to design a supply in.',
+  },
   fields: [
     { id: 'loadMa', label: 'Load current', unit: 'mA', default: 100, step: 'any', min: 0 },
     { id: 'capacitanceUf', label: 'Reservoir capacitor', unit: 'µF', default: 47, step: 'any', min: 0.1 },
@@ -335,6 +369,13 @@ export const psuRippleCalculator: CalculatorSpec = {
  * wants air round it.</p>
  */
 export const filamentCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'R = (Vsupply − Vheater) / Iheater',
+      'P = (Vsupply − Vheater) × Iheater',
+    ],
+    text: 'Plain Ohm′s law on the voltage that has to be got rid of. It is a card of its own because of the dissipation: the resistor carries the whole heater current, so dropping 6.3 V at 0.76 A is nearly five watts in a part that has to live inside a hot chassis for the life of the amplifier. Rate it at twice the computed figure and give it air.',
+  },
   fields: [
     { id: 'supplyV', label: 'Supply', unit: 'V', default: 12.6, step: 'any', min: 0 },
     { id: 'heaterV', label: 'Heater wants', unit: 'V', default: 6.3, step: 'any', min: 0 },

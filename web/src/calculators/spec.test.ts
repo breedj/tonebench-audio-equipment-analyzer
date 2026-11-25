@@ -20,6 +20,7 @@ describe('a calculator’s defaults', () => {
         { id: 'b', label: 'B', default: Number.NaN, blankable: true },
       ],
       results: [],
+      explain: { formulas: ['x = y'], text: 'A fixture.' },
       evaluate: () => ({}),
     }
     const values = defaultValues(spec)

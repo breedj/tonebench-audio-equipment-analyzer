@@ -19,6 +19,15 @@ import type { CalculatorSpec } from './spec'
 export const EFFICIENCY_REFERENCE_DB = 112.02
 
 export const sensitivityCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'sensitivity = 112.02 + 10·log₁₀(η)',
+      'η = 10^((sensitivity − 112.02) / 10)',
+      'watts for a level = 10^((level − sensitivity) / 10)',
+    ],
+    text: 'Sensitivity and efficiency are the same fact written two ways: a driver at half a per cent efficient reads about 89 dB for one watt at one metre. Loudspeakers are extraordinarily inefficient — a 90 dB driver turns about half a per cent of what it is given into sound and the rest into heat — which is why 3 dB more output costs twice the amplifier.',
+    source: 'The 112.02 dB constant is the half-space (2π) reference every published sensitivity figure assumes. The same driver measured in free air reads about 3 dB less.',
+  },
   fields: [
     {
       id: 'sensitivityDb',
@@ -55,6 +64,13 @@ export const sensitivityCalculator: CalculatorSpec = {
  * headroom on it, and is the question anybody actually asks backwards.</p>
  */
 export const splFromPowerCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'level = sensitivity + 10·log₁₀(P) − 20·log₁₀(d)',
+    ],
+    text: 'Three terms: what the driver gives for one watt at one metre, what the amplifier adds, and what the distance takes away. Power is ten times the logarithm because it is a power; distance is twenty because it is the inverse square law. Ten watts is 10 dB and three metres costs 9.5 dB, so the two very nearly cancel at an ordinary listening position.',
+    source: 'Free field. A room holds the level up beyond the critical distance, often by several decibels.',
+  },
   fields: [
     { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB at 1 W / 1 m', default: 89, step: 'any' },
     { id: 'powerW', label: 'Power', unit: 'W', default: 10, step: 'any', min: 0 },
@@ -97,6 +113,13 @@ export const splFromPowerCalculator: CalculatorSpec = {
  * average figure alone clips on every transient.</p>
  */
 export const amplifierPowerCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'P = 10^(( target − sensitivity + 20·log₁₀(d) ) / 10)',
+      'with headroom: P × 10^(headroom / 10)',
+    ],
+    text: 'The inverse of the level-from-power card, with the half that is usually left out: headroom. A level quoted as an average needs peaks well above it, and ten decibels — the usual allowance for programme material — is ten times the power. An amplifier chosen for the average figure alone clips on every transient, which is both audible and hard on tweeters.',
+  },
   fields: [
     { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB at 1 W / 1 m', default: 89, step: 'any' },
     { id: 'targetDb', label: 'Level wanted', unit: 'dB SPL', default: 95, step: 'any' },
@@ -149,6 +172,14 @@ export const amplifierPowerCalculator: CalculatorSpec = {
  * all.</p>
  */
 export const speakerArrayCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'load = Z × (drivers per string) / (strings)',
+      'power into each = total / (number of drivers)',
+      'level gained = 10·log₁₀(number of drivers)',
+    ],
+    text: 'Drivers in series add their impedances; strings of them in parallel divide. Four 8 Ω drivers as two series pairs in parallel come back to 8 Ω, which is why that wiring exists. The power is shared equally between identical drivers, but the extra radiating area makes it back up again, so doubling the count is about 3 dB at the same drive. Watch the load: under 2 Ω is below what most amplifiers will drive.',
+  },
   fields: [
     { id: 'driverOhms', label: 'Each driver', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
     {
@@ -213,6 +244,14 @@ export const speakerArrayCalculator: CalculatorSpec = {
  * 1.58 dB, and the number only gets interesting under about ten.</p>
  */
 export const dampingFactorCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'damping factor = Zload / Zout',
+      'level lost = 20·log₁₀( Zload / (Zout + Zload) )',
+    ],
+    text: 'A damping factor sounds like a quality rating and is really a divider: the amplifier′s own output impedance is in series with the speaker, so some of the voltage is dropped across it. DF 20 costs 0.41 dB and DF 5 costs 1.58 dB, so the number only becomes interesting below about ten. The figure that matters more is the swing: because the level follows the load, a driver whose impedance runs from 4 to 8 Ω has its response shaped by that same divider.',
+    source: 'The app′s own output-impedance measurement reports Zout directly; this card is for turning a published damping factor back into one.',
+  },
   fields: [
     { id: 'loadOhms', label: 'Load impedance', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
     {
@@ -264,6 +303,15 @@ export const dampingFactorCalculator: CalculatorSpec = {
  * quarter-watt part.</p>
  */
 export const lPadCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'k = 10^(−attenuation / 20)',
+      'series R = Z × (1 − k)',
+      'shunt R  = Z × k / (1 − k)',
+      'the pair presents Z again: R_series + (R_shunt ∥ Z) = Z',
+    ],
+    text: 'Two resistors sized so the driver is attenuated while the amplifier — and the crossover above it — still see the impedance they were designed for. That second condition is what makes it an L-pad rather than a plain series resistor, which attenuates and raises the load at the same time. Both resistors carry real power and the series one carries most of it: 6 dB off a 50 W feed is a resistor dissipating over 20 W, not a quarter-watt part.',
+  },
   fields: [
     { id: 'loadOhms', label: 'Driver impedance', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
     {

@@ -18,6 +18,7 @@
  * it is an answer.
  */
 import { computed } from 'vue'
+import CollapsibleSection from '../../components/CollapsibleSection.vue'
 import { useNumberDrafts } from '../../composables/useNumberDrafts'
 import { splitUnit } from '../../response/format'
 import type { CalculatorEntry } from '../catalogue'
@@ -164,9 +165,24 @@ function commitChoice(field: CalcField, event: Event) {
             :value="props.values[field.id]"
             @change="commitChoice(field, $event)"
           >
-            <!-- v-once: a module-level frozen table, and Vue rewrites every option's value on every
-                 render, which repaints an open dropdown. -->
-            <option v-for="option in field.options" :key="option.value" v-once :value="option.value">
+            <!--
+              NOT `v-once`, although every one of these lists is a frozen module-level table and the
+              standing rule for such a list is that it takes one. The rule assumes one list per
+              position in the render function, and here there is not: all of a calculator's selects
+              come from this single `v-for` over its fields, so they share one `v-once` cache slot
+              and the first list rendered is handed to every other select as well.
+
+              Measured, which is the only way this shows: the resistor colour code drew its
+              multiplier and tolerance dropdowns with the ten digit colours -- no gold, no silver --
+              while the readings beside them were computed from the right lists, so the card said
+              "Green" and "5 %" at the same time. Every calculator with two selects of different
+              lengths had it, the FFT settings card worst of all.
+
+              What `v-once` buys is one repaint of an open dropdown per re-render, and this form
+              re-renders when a figure is typed rather than several times a second, so there is very
+              little here to buy.
+            -->
+            <option v-for="option in field.options" :key="option.value" :value="option.value">
               {{ option.label }}
             </option>
           </select>
@@ -212,5 +228,38 @@ function commitChoice(field: CalcField, event: Event) {
     >
       {{ line }}
     </p>
+
+    <!-- Closed by default: it is the answer to "why", which is a question asked once and then not
+         again, where the boxes above are read every time. `icon` and `tone` are passed rather than
+         derived from the title, which is the rule for a panel outside the rails. -->
+    <section class="dialog-card shrink-0">
+      <CollapsibleSection
+        title="How it works"
+        icon="formula"
+        tone="slate"
+        size="xs"
+        :default-open="false"
+        hint="The formulas this calculator uses, and what they assume."
+      >
+        <div class="flex flex-col gap-2.5 text-[12px] leading-snug">
+          <div class="flex flex-col gap-1">
+            <p
+              v-for="(formula, index) in props.entry.spec.explain.formulas"
+              :key="index"
+              class="font-mono text-[12.5px] text-neutral-900 dark:text-neutral-100"
+            >
+              {{ formula }}
+            </p>
+          </div>
+          <p class="text-neutral-600 dark:text-neutral-300">{{ props.entry.spec.explain.text }}</p>
+          <p
+            v-if="props.entry.spec.explain.source"
+            class="text-neutral-500 dark:text-neutral-400"
+          >
+            {{ props.entry.spec.explain.source }}
+          </p>
+        </div>
+      </CollapsibleSection>
+    </section>
   </div>
 </template>

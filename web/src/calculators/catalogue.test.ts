@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CALCULATORS, calculatorById, matchesQuery } from './catalogue'
 import { CALCULATOR_SECTIONS, calculatorSection } from './sections'
@@ -156,10 +158,34 @@ describe('every calculator in the catalogue', () => {
         ...entry.spec.fields.flatMap((field) => [field.label, field.help ?? '', field.unit ?? '']),
         ...entry.spec.results.flatMap((result) => [result.label, result.help ?? '', result.unit ?? '']),
         entry.spec.note?.(defaultValues(entry.spec)) ?? '',
+        ...entry.spec.explain.formulas,
+        entry.spec.explain.text,
+        entry.spec.explain.source ?? '',
       ]
       for (const text of strings) {
         expect(text, `${entry.id}: no backticks`).not.toContain('`')
         expect(text, `${entry.id}: em dash, not --`).not.toContain(' -- ')
+      }
+    }
+  })
+
+  /**
+   * The panel under every calculator. Required by the type, so this is about its *content* rather
+   * than its presence: a formula list with nothing in it, or a sentence that trails off, is the
+   * shape a hurried addition takes.
+   */
+  it('explains itself, with formulas and a sentence about what they assume', () => {
+    for (const entry of CALCULATORS) {
+      const explain = entry.spec.explain
+      expect(explain.formulas.length, `${entry.id} has no formula`).toBeGreaterThan(0)
+      for (const formula of explain.formulas) {
+        expect(formula.trim(), `${entry.id} has an empty formula`).not.toBe('')
+      }
+      // Long enough to be an explanation rather than a label.
+      expect(explain.text.trim().length, `${entry.id} explanation is too short`).toBeGreaterThan(80)
+      expect(explain.text.trim(), `${entry.id} explanation is a sentence`).toMatch(/[.!?]$/)
+      if (explain.source !== undefined) {
+        expect(explain.source.trim(), `${entry.id} source is a sentence`).toMatch(/[.!?]$/)
       }
     }
   })
@@ -175,6 +201,52 @@ describe('every calculator in the catalogue', () => {
         expect(Number.isFinite(field.min), `${entry.id}.${field.id}`).toBe(true)
       }
     }
+  })
+})
+
+/**
+ * The one thing about the renderer that no arithmetic test can see.
+ *
+ * <p>Every select on a calculator comes from one `v-for` over its fields, so they share a single
+ * `v-once` cache slot — and the standing rule for a frozen option list is that it takes `v-once`,
+ * which is exactly what makes this worth guarding. With one there, the first list rendered is handed
+ * to every other select on the card: the resistor colour code drew its multiplier and tolerance
+ * dropdowns with the ten digit colours while computing its answer from the right ones, so the card
+ * said "Green" and "5 %" at once. It is silent, it looks deliberate, and only the DOM shows it.</p>
+ */
+describe('the form that renders them', () => {
+  const source = readFileSync(
+    resolve(import.meta.dirname, 'bodies', 'CalculatorForm.vue'),
+    'utf8',
+  )
+  /**
+   * The markup alone. The component's own comment explains at length why it must not cache these,
+   * and naming the thing it is forbidding is not doing it — the same false positive the figure
+   * audit has for the colours it forbids. Comments are stripped for the same reason: the one that
+   * matters here is several paragraphs about exactly this hazard, sitting inside the template.
+   */
+  const form = source.slice(source.indexOf('<template>')).replace(/<!--[\s\S]*?-->/g, '')
+
+  it('does not cache its option lists, which would give every select the first one', () => {
+    expect(form, 'v-once on a shared render slot collapses every option list into one').not.toContain(
+      'v-once',
+    )
+  })
+
+  it('still renders an option per entry of the field’s own list', () => {
+    expect(form).toContain('v-for="option in field.options"')
+  })
+
+  /**
+   * More than one select on a card is the arrangement that breaks, so it is worth knowing the
+   * catalogue actually contains some — a guard against a case nothing exercises.
+   */
+  it('has calculators with several selects of different lengths, which is the case that broke', () => {
+    const multi = CALCULATORS.filter((entry) => {
+      const lists = entry.spec.fields.filter((field) => field.options).map((field) => field.options!.length)
+      return lists.length > 1 && new Set(lists).size > 1
+    })
+    expect(multi.length, 'nothing exercises the shared-slot case').toBeGreaterThan(0)
   })
 })
 

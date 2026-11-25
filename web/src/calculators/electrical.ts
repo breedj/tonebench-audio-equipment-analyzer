@@ -52,6 +52,16 @@ export const ohmsLawRelation: Relation<string> = {
 }
 
 export const ohmsLawCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'V = I × R',
+      'P = V × I = I²R = V²/R',
+      'V = √(P × R)',
+      'dBV = 20·log₁₀(V)',
+    ],
+    text: 'Four quantities with two relations between them, so any two of them fix the other two. The last line is the one a bench reaches for most often: it is how a wanted power into a known load becomes the voltage to set on the generator — 1 W into 8 Ω is 2.828 V, which is 9.03 dBV.',
+    source: 'Magnitudes only. Every quantity here is taken as positive, because √(PR) loses the sign anyway and a signed answer from one pair and not the others would be worse than none.',
+  },
   relation: ohmsLawRelation,
   fields: [
     {
@@ -107,6 +117,13 @@ export const ohmsLawCalculator: CalculatorSpec = {
 export const RESISTOR_SLOTS = 6
 
 export const seriesParallelCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'series:   R = R₁ + R₂ + …',
+      'parallel: 1/R = 1/R₁ + 1/R₂ + …',
+    ],
+    text: 'In series the resistances add; in parallel their reciprocals do, so the result is always smaller than the smallest one in the set. Two equal resistances in parallel are half of one, which is why two 8 Ω drivers across an amplifier present 4 Ω. Unequal values are where the intuition fails: 100 kΩ across 10 kΩ is 9.09 kΩ, dominated almost entirely by the smaller.',
+  },
   fields: [
     ...Array.from({ length: RESISTOR_SLOTS }, (_, index): CalcField => ({
       id: `r${index + 1}Ohms`,
@@ -169,6 +186,15 @@ export const seriesParallelCalculator: CalculatorSpec = {
  * brings to this.</p>
  */
 export const voltageDividerCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'unloaded: Vout = Vin × R2 / (R1 + R2)',
+      'loaded:   R2′ = R2 ∥ RL,  Vout = Vin × R2′ / (R1 + R2′)',
+      'output impedance = R1 ∥ R2',
+      'attenuation = 20·log₁₀(Vout / Vin)',
+    ],
+    text: 'The unloaded ratio is the easy half. What catches people is that whatever the divider feeds sits in parallel with the lower resistor, so the real output is lower than the design — and by how much depends on the load against the divider′s own output impedance. A divider feeding an input ten times its own output impedance loses about 0.8 dB; one feeding an equal impedance loses 6 dB.',
+  },
   fields: [
     { id: 'inputV', label: 'Input', unit: 'V', default: 10, step: 'any' },
     { id: 'seriesOhms', label: 'Series R (top)', unit: 'Ω', default: 9000, step: 'any', min: 0 },
@@ -240,6 +266,16 @@ export const voltageDividerCalculator: CalculatorSpec = {
  * reading (zero farads is an open circuit, infinite reactance) would make the common case refuse.</p>
  */
 export const reactanceCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'Xc = 1 / (2πfC)',
+      'Xl = 2πfL',
+      'X = Xl − Xc',
+      '|Z| = √(R² + X²),   phase = atan2(X, R)',
+      'series resonance: f = 1 / (2π√(LC))',
+    ],
+    text: 'A capacitor′s reactance falls with frequency and an inductor′s rises, and they are of opposite sign, so in series they subtract. Where they cancel exactly the impedance collapses to the series resistance and the phase passes through zero — that is the resonance. The phase is taken with atan2 rather than a plain arctangent so a purely reactive network still answers ±90° instead of dividing by a zero resistance.',
+  },
   fields: [
     { id: 'freqHz', label: 'Frequency', unit: 'Hz', default: 1000, step: 'any', min: 1e-6 },
     {
@@ -343,6 +379,16 @@ export const timeConstantRelation: Relation<string> = {
 }
 
 export const timeConstantCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'τ = R × C',
+      'corner frequency f = 1 / (2πRC)',
+      '10 % to 90 % rise = ln(9) × τ ≈ 2.2 τ',
+      'same corner as an RL: L = R / (2πf)',
+    ],
+    text: 'One resistor and one capacitor make one pole: 6 dB per octave past the corner, where the output is 3.01 dB down and shifted 45°. The time constant and the corner are two ways of saying the same thing — one in the time domain and one in frequency — which is why only two of the three quantities here can be independent.',
+    source: 'The 2.2 is ln(9), the time a single exponential takes to go from a tenth to nine tenths of its final value.',
+  },
   relation: timeConstantRelation,
   fields: [
     {
@@ -417,6 +463,15 @@ export function resonanceCorners(centreHz: number, q: number): { lowerHz: number
 }
 
 export const qBandwidthCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'Q = f₀ / bandwidth',
+      'f₁, f₂ = f₀ × ( √(1 + 1/4Q²) ∓ 1/2Q )',
+      'f₀ = √(f₁ × f₂)',
+      'bandwidth in octaves = log₂(f₂ / f₁)',
+    ],
+    text: 'Q is the centre frequency divided by the width between the two −3 dB corners. The corners themselves are not the centre plus and minus half the bandwidth, which is the arithmetic everyone does in their head: a resonance is symmetric in log frequency, so the centre is the geometric mean of the corners rather than their average. At Q 2 the difference is about 30 Hz at a kilohertz, and at low Q it is most of an octave.',
+  },
   relation: qBandwidthRelation,
   fields: [
     {

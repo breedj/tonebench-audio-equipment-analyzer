@@ -31,6 +31,13 @@ export const REFERENCE_TEMP_C = 20
 export const REFERENCE_SPEED_MS = speedOfSoundMs(REFERENCE_TEMP_C)
 
 export const speedOfSoundCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'c = 331.3 × √(1 + T / 273.15)   m/s, T in °C',
+    ],
+    text: 'The speed of sound goes as the square root of absolute temperature, which is why this is a root rather than the straight line it is usually quoted as. 20 °C gives 343.2 m/s, the figure every acoustics table prints. The common linear form, 331.3 + 0.606·T, is a fit tangent at freezing: it agrees to within half a metre per second across a room and drifts outside one.',
+    source: 'Dry air at one atmosphere. Saturated air at room temperature is about 0.35 % faster, which is a third of a metre per second — below what a distance can usefully be measured to.',
+  },
   fields: [
     {
       id: 'tempC',
@@ -84,6 +91,14 @@ export const wavelengthRelation: Relation<string> = {
 }
 
 export const wavelengthCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'λ = c / f',
+      'f = c / λ',
+      'c = f × λ',
+    ],
+    text: 'Wavelength is the distance one cycle occupies. A kilohertz is a third of a metre in air; 20 Hz is seventeen metres, which is why a small room cannot support a proper 20 Hz wave. The quarter wavelength is the figure a port, a trap or a boundary cancellation is set by. The speed is a box of its own so a measured frequency and a measured wavelength can give it back — which is how a standing wave becomes a speed of sound.',
+  },
   relation: wavelengthRelation,
   fields: [
     {
@@ -135,6 +150,14 @@ export const wavelengthCalculator: CalculatorSpec = {
  * arithmetic they can do by swapping the boxes.</p>
  */
 export const inverseSquareCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'L₂ = L₁ − 20·log₁₀(d₂ / d₁)',
+      'doublings = log₂(d₂ / d₁)',
+    ],
+    text: 'A point source spreads its energy over a sphere whose area goes as the square of the distance, so the intensity falls as 1/r² — which is 6.02 dB for every doubling of distance. Both distances are measured from the source itself and not from each other, which is the mistake the figure above is drawn to prevent.',
+    source: 'Free field. Indoors the room holds the level up beyond the critical distance, and a line array falls off more slowly than this because it is not a point.',
+  },
   fields: [
     {
       id: 'refDistanceM',
@@ -217,6 +240,13 @@ export const delayDistanceRelation: Relation<string> = {
 }
 
 export const delayDistanceCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'delay = distance / c',
+      'samples = delay × sample rate',
+    ],
+    text: 'The same relation as wavelength wearing different names: a metre of air is 2.91 ms at 20 °C, and a millisecond is 34 cm. Worth having both ways round — a delay line is set in milliseconds while a room is measured in metres, and aligning a subwoofer means turning one into the other.',
+  },
   relation: delayDistanceRelation,
   fields: [
     {
@@ -272,6 +302,15 @@ export const delayDistanceCalculator: CalculatorSpec = {
  * because a shallow comb is a room and a deep one is a wiring fault.</p>
  */
 export const combFilterCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'first notch = 1 / (2Δt)',
+      'notches repeat every 1 / Δt',
+      'depth = 20·log₁₀|1 − r|,  peak = 20·log₁₀(1 + r)',
+      'where r = 10^(relative level / 20)',
+    ],
+    text: 'Two arrivals of one signal cancel wherever they are half a cycle apart and add wherever they are a whole one, so the response is a comb whose teeth are evenly spaced in hertz — regular on a linear axis and crowded on a log one. The spacing is set by the delay; the depth is set by how closely the two arrivals match. Equal arrivals cancel completely, while a reflection 10 dB down only digs a 3.3 dB notch. A shallow comb is a room; a deep one is usually a wiring fault.',
+  },
   fields: [
     {
       id: 'delayMs',

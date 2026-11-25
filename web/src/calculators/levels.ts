@@ -97,6 +97,16 @@ function unitAt<C>(units: readonly ConvertUnit<C>[], index: number): ConvertUnit
 }
 
 export const levelUnitsCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'dBV = 20·log₁₀(Vrms)',
+      'dBu = 20·log₁₀(Vrms / 0.775)',
+      'dBm = 10·log₁₀(Vrms² / R / 0.001)',
+      'dBFS = dBV − (the dBV that reads full scale)',
+    ],
+    text: 'Every unit here is the same amplitude written against a different reference. dBV references one volt and dBu references 0.775 V, so they differ by a fixed 2.214 dB. dBm is a power and so references one milliwatt into a stated impedance, which is why that impedance is a box you fill in. dBFS references the converter rather than a voltage, so it needs to be told what full scale is in analog terms.',
+    source: '0 dBu is defined at 0.775 V, while one milliwatt into 600 Ω is √0.6 = 0.7746 V — so dBu and dBm into 600 Ω differ by 0.0045 dB rather than coinciding exactly.',
+  },
   fields: [
     {
       id: 'levelValue',
@@ -204,6 +214,15 @@ export const AMPLITUDE_UNITS: readonly ConvertUnit<{ crest: number }>[] = Object
 ]) as readonly ConvertUnit<{ crest: number }>[]
 
 export const amplitudeFormsCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'crest factor = V peak / Vrms',
+      'V peak = Vrms × crest',
+      'V peak-to-peak = 2 × V peak',
+      'dBV = 20·log₁₀(Vrms)',
+    ],
+    text: 'A scope reads peak-to-peak and a meter reads rms, and the figure that ties them together is the crest factor — a property of the waveform rather than a constant. It is √2 for a sine, exactly 1 for a square, √3 for a triangle, and ten or more for programme material. Set it wrong and every conversion here is wrong by that ratio.',
+  },
   fields: [
     { id: 'amplitudeValue', label: 'Amplitude', default: 1, step: 'any' },
     { id: 'unitIndex', label: 'is in', default: 0, options: unitOptions(AMPLITUDE_UNITS) },
@@ -279,8 +298,20 @@ export const dbPowerRatioRelation = dbRatioRelation('db-power-ratio', 10, 'W')
 
 function dbRatioCalculator(relation: Relation<string>, unit: string, defaults: [number, number]): CalculatorSpec {
   const quantity = unit === 'V' ? 'voltage' : 'power'
+  const factor = unit === 'V' ? 20 : 10
   return {
     relation,
+    explain: {
+      formulas: [
+        `dB = ${factor}·log₁₀(out / in)`,
+        `out = in × 10^(dB / ${factor})`,
+        `in = out / 10^(dB / ${factor})`,
+      ],
+      text:
+        unit === 'V'
+          ? 'A voltage ratio is twenty times its logarithm, because power goes as voltage squared. Ten times the voltage is 20 dB, twice is 6.02 dB, and root two is 3.01 dB. This is the one to use for gains, losses, attenuators and anything measured as a level.'
+          : 'A power ratio is ten times its logarithm. Ten times the power is 10 dB, twice is 3.01 dB. Use this for watts and for anything else that is already a power — and note that the same factor of ten is 20 dB on the voltage card, which is the commonest way to be out by a factor of two.',
+    },
     fields: [
       {
         id: 'inValue',
@@ -343,6 +374,14 @@ export const RATIO_UNITS: readonly ConvertUnit<{ factor: number }>[] = Object.fr
 ]) as readonly ConvertUnit<{ factor: number }>[]
 
 export const ratioCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'dB = 20·log₁₀(ratio)   for a voltage ratio',
+      'dB = 10·log₁₀(ratio)   for a power ratio',
+      'percent = ratio × 100',
+    ],
+    text: 'A decibel is a logarithm of a ratio, and whether it is ten or twenty times that logarithm depends on whether the ratio is of power or of something that squares into power, such as voltage or pressure. The same factor of two is 3.01 dB of power and 6.02 dB of voltage — which is the commonest way to be out by a factor of two anywhere in audio.',
+  },
   fields: [
     { id: 'ratioValue', label: 'Ratio', default: 2, step: 'any' },
     { id: 'unitIndex', label: 'is in', default: 0, options: unitOptions(RATIO_UNITS) },
@@ -397,6 +436,14 @@ export const THD_UNITS: readonly ConvertUnit<Record<string, never>>[] = Object.f
 ]) as readonly ConvertUnit<Record<string, never>>[]
 
 export const thdCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'dBc = 20·log₁₀(percent / 100)',
+      'harmonic level = fundamental level + dBc',
+      'harmonic amplitude = 10^(harmonic level / 20)',
+    ],
+    text: 'Distortion is a voltage ratio against the fundamental, so it is twenty times the logarithm. A tenth of a per cent is 60 dB down, one per cent is 40 dB down, and ten per cent is 20 dB down. Giving the fundamental its own level turns that ratio into a figure you can go and look for on the trace, which is what the harmonic markers on the FFT screen are showing.',
+  },
   fields: [
     { id: 'thdValue', label: 'Distortion', default: 0.1, step: 'any' },
     { id: 'unitIndex', label: 'is in', default: 0, options: unitOptions(THD_UNITS) },
@@ -452,6 +499,13 @@ export const SUMMATION_SLOTS = 6
  * which is what makes the extra slots cost nothing.</p>
  */
 export const levelSummationCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'total = 10·log₁₀( Σ 10^(Lᵢ/10) )   uncorrelated',
+      'total = 20·log₁₀( Σ 10^(Lᵢ/20) )   in phase',
+    ],
+    text: 'Sources that have nothing to do with each other add in power, so two equal ones make 3.01 dB and ten equal ones make 10 dB. One signal arriving twice in phase adds in pressure instead, so two equal arrivals make 6.02 dB. Two amplifiers playing different programme is the first; a driver and its own reflection is the second. A source ten decibels down adds only 0.41 dB, which is the intuition worth carrying.',
+  },
   fields: [
     ...Array.from({ length: SUMMATION_SLOTS }, (_, index): CalcField => ({
       id: `level${index + 1}Db`,

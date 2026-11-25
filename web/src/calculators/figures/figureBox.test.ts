@@ -7,6 +7,11 @@ import {
   BELL_FIGURE,
   BELL_FIGURE_Q,
   bellPointsInsideBox,
+  COMB_FIGURE_RATIO,
+  combDb,
+  extraCurvesInsideBox,
+  HANN_ENBW_BINS,
+  hannPower,
   SINE_FIGURE,
   sinePoints,
   sinePointsInsideBox,
@@ -371,5 +376,44 @@ describe('the computed curves', () => {
     const ys = sinePoints().map((point) => point.y)
     expect(Math.min(...ys)).toBeCloseTo(SINE_FIGURE.peakY, 6)
     expect(Math.max(...ys)).toBeCloseTo(SINE_FIGURE.troughY, 6)
+  })
+})
+
+describe('the later computed curves', () => {
+  it('stays inside the figure box too', () => {
+    expect(extraCurvesInsideBox()).toBe(true)
+  })
+
+  /**
+   * The comb's own arithmetic: two arrivals cancel at every half cycle of the delay and add at every
+   * whole one, and how far they cancel is set by how closely they match rather than by the delay.
+   */
+  it('nulls the comb at every half cycle and peaks it at every whole one', () => {
+    for (const cycles of [0.5, 1.5, 2.5, 3.5]) {
+      expect(combDb(cycles, COMB_FIGURE_RATIO), `${cycles}`).toBeCloseTo(-13.98, 2)
+    }
+    for (const cycles of [0, 1, 2, 3]) {
+      expect(combDb(cycles, COMB_FIGURE_RATIO), `${cycles}`).toBeCloseTo(5.11, 2)
+    }
+  })
+
+  it('cancels completely for two equal arrivals, which is why the figure uses a step down', () => {
+    expect(combDb(0.5, 1)).toBeLessThan(-100)
+  })
+
+  /**
+   * The load-bearing claim of the FFT figure: the rectangle drawn across the window really does have
+   * the same area as the window's own power response. A Hann window integrates to exactly 1.5 bins,
+   * so the figure is true rather than indicative — and if the curve or the constant ever drift apart
+   * this is what says so.
+   */
+  it('draws an equal-area rectangle, because the Hann power really integrates to its ENBW', () => {
+    const step = 1 / 400
+    let area = 0
+    for (let bins = -5; bins <= 5; bins += step) area += hannPower(bins) * step
+    expect(area).toBeCloseTo(HANN_ENBW_BINS, 3)
+    expect(hannPower(0)).toBeCloseTo(1, 9)
+    // The main lobe really does close at two bins either side, which is where the figure shows it.
+    expect(hannPower(2)).toBeCloseTo(0, 6)
   })
 })

@@ -95,9 +95,34 @@ export type CalcValues = Readonly<Record<string, number>>
 /** A result that cannot be computed is `null` and prints as `n/a` — never `NaN`, never 0. */
 export type CalcOutputs = Record<string, number | string | null>
 
+/**
+ * What a calculator is doing, for the panel under it.
+ *
+ * <p><b>Required rather than optional</b>, so a calculator added later cannot quietly ship without
+ * one: an unexplained formula is exactly the thing a reader cannot check, and a dialog where some
+ * cards explain themselves and others do not reads as unfinished rather than as varied.</p>
+ *
+ * <p>Formulas are plain strings in a mono face, not markup and not backticks — backticks are
+ * rendered as code spans by six import dialogs and nowhere else, so here they would appear
+ * literally. Unicode is fine and preferred: the figures read better as 20·log₁₀(V) than as
+ * 20*log10(V).</p>
+ */
+export interface CalcExplanation {
+  /** One line each, in the order a reader works through them. */
+  formulas: readonly string[]
+  /** What the formulas mean, and what they assume. A sentence or three. */
+  text: string
+  /**
+   * Where the numbers come from, when a reader could reasonably want to check them — a standard, a
+   * measurement on this bench, a constant that is a convention rather than a fact.
+   */
+  source?: string
+}
+
 export interface CalculatorSpec {
   fields: readonly CalcField[]
   results: readonly CalcResult[]
+  explain: CalcExplanation
   /**
    * Present for an "any k of N" calculator — Ohm's law, a dB ratio, a turns ratio.
    *

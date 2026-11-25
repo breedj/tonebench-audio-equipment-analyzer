@@ -50,6 +50,16 @@ const FFT_SIZES: readonly CalcFieldOption[] = Object.freeze(
 )
 
 export const fftSettingsCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'bin width = sample rate / FFT size',
+      'record length = FFT size / sample rate',
+      'ENBW in hertz = bin width × ENBW in bins',
+      'total time = record length × averages',
+    ],
+    text: 'Resolution and time are the same setting seen from two sides: a longer record buys finer bins and costs exactly that much more time. The window decides how much noise one bin gathers — its equivalent noise bandwidth — which is the figure a noise density is divided by, and it is a property of the window rather than of the record length.',
+    source: 'The two Kaiser windows are named by their alpha, as the rest of this application names them, so Kaiser 7 is 2.6849 bins. Read as a beta it would be 1.36, which is a different window entirely.',
+  },
   fields: [
     { id: 'sampleRateHz', label: 'Sample rate', default: 192000, options: SAMPLE_RATES },
     { id: 'fftSize', label: 'FFT size', default: 65536, options: FFT_SIZES },
@@ -121,6 +131,15 @@ export const fftSettingsCalculator: CalculatorSpec = {
 export const USABLE_FRACTION_OF_NYQUIST = 0.94
 
 export const nyquistCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'Nyquist = sample rate / 2',
+      'usable ≈ 0.94 × Nyquist',
+      'bins in the spectrum = FFT size / 2 + 1',
+    ],
+    text: 'Nyquist is the highest frequency a sample rate can represent at all. The usable band is lower, because the converter′s own anti-alias filter has to get from passband to stopband somewhere — and on this hardware that happens in the last few per cent.',
+    source: 'The 94 % is measured on a QA403: the input is flat to within a decibel up to about there and then dives. That corner is the ADC′s digital decimation filter, so it moves with the sample rate rather than sitting at a fixed frequency — 90 kHz at 192 kS/s and 180 kHz at 384.',
+  },
   fields: [
     { id: 'sampleRateHz', label: 'Sample rate', default: 192000, options: SAMPLE_RATES },
     { id: 'fftSize', label: 'FFT size', default: 65536, options: FFT_SIZES },
@@ -164,6 +183,15 @@ export const nyquistCalculator: CalculatorSpec = {
  * quantisation does.</p>
  */
 export const bitDepthCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'dynamic range = 6.02 n + 1.76  dB',
+      'quantisation floor = full scale − dynamic range',
+      'one LSB = full-scale peak-to-peak / 2ⁿ',
+    ],
+    text: 'Each bit doubles the number of steps, which is 6.02 dB. The 1.76 dB on the end is the crest factor of the full-scale sine the figure is quoted for, not anything about the converter. Dither trades a little of this range for the removal of quantisation distortion, which is almost always the better bargain.',
+    source: 'An ideal converter. A very good real 24-bit ADC manages about 120 dB against the 146 the arithmetic promises, because its analog noise floor arrives long before the quantisation does.',
+  },
   fields: [
     {
       id: 'bits',
@@ -217,6 +245,13 @@ export const bitDepthCalculator: CalculatorSpec = {
  * before the converter clips, whatever the analog level is.</p>
  */
 export const alignmentCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'alignment in dBV = full scale in dBV + alignment in dBFS',
+      'headroom = −alignment in dBFS',
+    ],
+    text: 'An alignment level pins the digital scale to the analog one: it says which analog level the studio treats as nominal, and everything above it is headroom. The headroom is simply the alignment read as a positive number — aligning at −18 dBFS leaves 18 dB before the converter clips, whatever the analog level happens to be. −18 and −20 dBFS are the two common conventions.',
+  },
   fields: [
     {
       id: 'fullScaleDbv',
@@ -292,6 +327,14 @@ export const MIC_SENSITIVITY_UNITS: readonly ConvertUnit<Record<string, never>>[
 export const ONE_PASCAL_DB_SPL = 94
 
 export const micSensitivityCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'dB re 1 V/Pa = 20·log₁₀(V per pascal)',
+      'output = sensitivity × 10^((SPL − 94) / 20)',
+    ],
+    text: 'Sensitivity is how many volts one pascal of sound pressure produces, written either as a plain figure in millivolts or as a level against one volt. A measurement microphone is around 12 mV/Pa, which is −38 dB. The microphone is linear, so every decibel above the reference is a decibel more output.',
+    source: '94 dB SPL is one pascal, which is the level every sensitivity figure is quoted at.',
+  },
   fields: [
     { id: 'sensitivityValue', label: 'Sensitivity', default: 12, step: 'any' },
     {
@@ -342,6 +385,13 @@ export const micSensitivityCalculator: CalculatorSpec = {
  * the preamp's limit, with any gain in front of it counted.</p>
  */
 export const micHeadroomCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'output at 94 dB SPL = 20·log₁₀(sensitivity) + gain',
+      'max SPL = 94 + (max input − output at 94 dB SPL)',
+    ],
+    text: 'A datasheet′s max SPL is a property of the microphone capsule; this is a property of the pair. A sensitive microphone produces more volts for the same sound, so it runs a given preamp out of room earlier — ten times the sensitivity is twenty decibels less headroom. Any gain ahead of the input eats that headroom one decibel for one, which is why a loud source wants less gain and not more.',
+  },
   fields: [
     {
       id: 'sensitivityMvPerPa',
@@ -423,6 +473,16 @@ export function awgToMm2(awg: number): number {
 }
 
 export const cableCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'AWG to diameter: d = 0.127 × 92^((36 − n)/39)  mm',
+      'area = π d² / 4',
+      'R per metre = ρ / area,   loop R = 2 × length × R per metre',
+      'level lost = 20·log₁₀( Z / (Z + loop R) )',
+    ],
+    text: 'The cable is in series with the amplifier′s own output impedance, so it caps the damping factor however good the amplifier is — and the current runs down one conductor and back the other, so the resistance that counts is twice the run. Three gauges is a factor of two in area, so 13 AWG has twice the copper of 16.',
+    source: 'AWG is defined geometrically, so the formula is the standard rather than a fit to a table. Resistivity at 20 °C: copper 1.724×10⁻⁸ Ω·m, aluminium 2.82×10⁻⁸.',
+  },
   fields: [
     {
       id: 'awg',
@@ -535,6 +595,14 @@ export const TOLERANCE_COLOURS: readonly { label: string; percent: number }[] = 
  * a multiplier in one position and a tolerance in the other.</p>
  */
 export const resistorColourCalculator: CalculatorSpec = {
+  explain: {
+    formulas: [
+      'value = (first digit × 10 + second digit) × 10^multiplier',
+      'black 0, brown 1, red 2, orange 3, yellow 4,',
+      'green 5, blue 6, violet 7, grey 8, white 9',
+    ],
+    text: 'Two digits and a power of ten. The multiplier band uses the same colours as the digits and adds gold for a tenth and silver for a hundredth, which is how values below 10 Ω are written. The tolerance band has its own list, which is why gold means a multiplier in one position and five per cent in the other.',
+  },
   fields: [
     {
       id: 'band1',

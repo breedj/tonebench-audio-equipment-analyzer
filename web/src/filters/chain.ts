@@ -355,7 +355,19 @@ export const GAIN_RANGE_DB = { min: -24, max: 24, step: 0.5 } as const
  * <b>10 dB</b> minimum span is the narrowest window whose gridlines are still a decade apart, so an
  * axis cannot be collapsed to a line by typing.</p>
  */
-export const RESPONSE_DB_WINDOW = { min: -200, max: 200, minSpan: 10, step: 10 } as const
+/**
+ * What the response chart's two level boxes accept, and how far apart they must stay.
+ *
+ * <p><b>`step` is 5 and is really read</b> — it is the spinner's own increment, asked for
+ * 2026-11-25. It was 10 and nothing read it at all, which is the kind of constant that drifts
+ * from the control it describes without anything noticing.</p>
+ *
+ * <p><b>`min` is a multiple of `step`</b>, and that is a requirement rather than a coincidence:
+ * an HTML number input anchors its step grid on `min`, so `min="-200" step="5"` offers
+ * −200, −195, … while a `min` that is not a multiple would offer −199, −194 and so on.
+ * `numberField.test.ts` audits exactly that and would fail here otherwise.</p>
+ */
+export const RESPONSE_DB_WINDOW = { min: -200, max: 200, minSpan: 10, step: 5 } as const
 
 /** What the chart opens at: +30 covers the gain slider’s ceiling, −50 shows a skirt leaving. */
 export const RESPONSE_DB_DEFAULT = { top: 30, bottom: -50 } as const

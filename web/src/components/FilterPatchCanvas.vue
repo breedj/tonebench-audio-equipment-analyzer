@@ -258,6 +258,20 @@ const nodes = computed<Node[]>(() => [
     position: { x: block.x, y: block.y },
     data: { position: props.position, sampleRateHz: props.sampleRateHz },
     dragHandle: '.patch-grip',
+    /**
+     * NOT selectable, like the terminals -- and that is what makes a drag move one card.
+     *
+     * Vue Flow drags every SELECTED node along with whichever one is grabbed, so a block left
+     * selected came with the terminal: measured, dragging the source 223 px moved the selected
+     * block by the same 223, and the sink followed it because a derived terminal tracks the
+     * blocks' own extent. Reported from a bench 2026-11-25 as "if I drag one of the endpoints
+     * some other blocks also move".
+     *
+     * The editor has its OWN selection -- `selectedId` in the store, which is what rings a card
+     * and what the response chart draws its dashed curve for -- so Vue Flow's is a second,
+     * parallel one that nothing here reads. What it added was this.
+     */
+    selectable: false,
   })),
 ])
 
@@ -402,7 +416,7 @@ const dotColor = computed(() => (isDark.value ? '#3a4150' : '#d8d5d0'))
       :edges="edges"
       :connection-mode="ConnectionMode.Strict"
       :is-valid-connection="isValidConnection"
-      :delete-key-code="'Delete'"
+      :delete-key-code="null"
       :min-zoom="0.3"
       :max-zoom="1.4"
       :default-viewport="{ zoom: 0.8 }"

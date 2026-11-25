@@ -280,11 +280,24 @@ const ceilingNote = computed(
           >
             <label class="flex items-center gap-1">
               <span>Top</span>
+              <!-- A number input, so it carries the browser's own up/down pair (asked for
+                   2026-11-25, step 5). `min` and `max` are literals rather than bindings so that
+                   `numberField.test.ts` can see them: it fails on a `min` that is not a multiple
+                   of `step`, which is the fault that makes a spinner offer -199 and -194 instead
+                   of the round figures it looks like it is offering.
+
+                   The draft is not belt and braces here. The curve redraws on every step, so this
+                   box is re-rendered while a figure is being typed into it, and Vue's own carve-out
+                   re-stamps a `:value`-bound input between keystrokes -- the scope mask's Time box,
+                   one dialog along. -->
               <input
-                type="text"
-                class="tb-field-value w-[52px] rounded-md px-1 text-right"
+                type="number"
+                class="tb-field-value w-[64px] rounded-md px-1 text-right"
                 :style="{ background: 'var(--surface-control)' }"
                 :value="drafts.show('top', dbWindow.top)"
+                min="-200"
+                max="200"
+                step="5"
                 aria-label="Response top, dB"
                 @input="drafts.type('top', $event)"
                 @change="commitDb('top', $event)"
@@ -294,10 +307,13 @@ const ceilingNote = computed(
             <label class="flex items-center gap-1">
               <span>Bottom</span>
               <input
-                type="text"
-                class="tb-field-value w-[52px] rounded-md px-1 text-right"
+                type="number"
+                class="tb-field-value w-[64px] rounded-md px-1 text-right"
                 :style="{ background: 'var(--surface-control)' }"
                 :value="drafts.show('bottom', dbWindow.bottom)"
+                min="-200"
+                max="200"
+                step="5"
                 aria-label="Response bottom, dB"
                 @input="drafts.type('bottom', $event)"
                 @change="commitDb('bottom', $event)"

@@ -164,6 +164,25 @@ describe('the patch canvas frames itself', () => {
     expect(body.slice(0, 200)).toContain('requestAnimationFrame')
   })
 
+  it('drags one card at a time, because nothing on it is selectable', () => {
+    // Vue Flow drags every SELECTED node along with whichever one is grabbed, so a block left
+    // selected came with the terminal: measured, dragging the source 223 px moved the selected
+    // block by the same 223, and the sink followed because a derived terminal tracks the blocks'
+    // own extent. Reported 2026-11-25 as "if I drag one of the endpoints some other blocks also
+    // move".
+    //
+    // The editor has its OWN selection -- `selectedId` in the store, which rings a card and draws
+    // the response chart's dashed curve -- so Vue Flow's is a second one that nothing reads.
+    const selectable = CANVAS.match(/selectable: (true|false)/g) ?? []
+    expect(selectable.length, 'both terminals and every block should say').toBe(3)
+    expect(selectable.every((s) => s === 'selectable: false')).toBe(true)
+
+    // And with nothing selectable the Delete key has nothing to act on, so it is unbound rather
+    // than left pointing at an empty selection. Each card carries its own Remove button.
+    expect(CANVAS).toContain(':delete-key-code="null"')
+    expect(CANVAS).not.toContain("'Delete'")
+  })
+
   it('uses one fit everywhere, and never zooms in past the working zoom', () => {
     // The Fit button and the automatic fits have to land in the same place, or pressing Fit after
     // opening moves the view.

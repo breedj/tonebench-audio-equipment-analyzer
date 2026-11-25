@@ -243,6 +243,41 @@ public sealed record SpectrumPipelineOptions
     /// <see cref="WeightingSpec.None"/> for its run.
     /// </summary>
     public WeightingSpec Weighting { get; init; } = WeightingSpec.None;
+
+    /// <summary>
+    /// Whether the mains line and its harmonics are left out of the noise integrals, and which
+    /// frequency they sit at. Null — the default — leaves every bin in, which is a standard THD+N
+    /// and a standard SNR.
+    ///
+    /// <para><b>Both halves ride here although they come from different places</b>, which is the
+    /// point: the <i>enable</i> is the measurement's (the client patches it through
+    /// <c>spectrum-config</c>, <c>MeasurementSaveService.ApplyAsync</c> restores it from
+    /// <c>params_json</c>) while the <i>frequency</i> is the bench's, held in the configuration
+    /// database and read by the endpoint rather than sent by the browser. Carrying the pair means
+    /// <see cref="SpectrumRecordAnalyzer"/> stays a pure function of its options and nothing on the
+    /// analysis path reaches for a setting — the same shape as <see cref="Weighting"/>.</para>
+    ///
+    /// <para>It changes what the readings are, so like <see cref="Weighting"/> and
+    /// <see cref="InputFilter"/> every runner forces it off for its run and
+    /// <c>RunnerAnalysisFilterTests</c> is the audit that a tenth cannot forget.</para>
+    /// </summary>
+    public MainsExclusionSpec? MainsExclusion { get; init; }
+}
+
+/// <summary>
+/// The mains fundamental to exclude from the noise integrals, when the measurement asks for it.
+/// <see cref="FrequencyHz"/> is 50 or 60 on a real bench; <see cref="Excluded"/> false is the same
+/// as no spec at all and exists so the pair can round-trip a measurement that stored a frequency
+/// with the exclusion switched off.
+/// </summary>
+public sealed record MainsExclusionSpec(bool Excluded, double FrequencyHz)
+{
+    /// <summary>The grid frequency a bench that has never set one is assumed to be on.</summary>
+    public const double DefaultFrequencyHz = 50.0;
+
+    public static readonly MainsExclusionSpec None = new(false, DefaultFrequencyHz);
+
+    public bool IsNone => !Excluded;
 }
 
 /// <summary>

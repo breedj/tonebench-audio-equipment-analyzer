@@ -12,7 +12,33 @@ import {
   weightingFromStored,
   weightingLabel,
   weightingQualifier,
+  noiseFigureQualifier,
 } from './weighting'
+
+describe('noiseFigureQualifier', () => {
+  it('is null when the figure is a plain one — no weighting, hum left in', () => {
+    expect(noiseFigureQualifier(NO_WEIGHTING, false)).toBeNull()
+    expect(noiseFigureQualifier(null, null)).toBeNull()
+    expect(noiseFigureQualifier(null, undefined)).toBeNull()
+  })
+
+  it('names the weighting alone, exactly as the weighting qualifier does', () => {
+    const spec = { standard: 'A' as const, user1: true, user2: false }
+    expect(noiseFigureQualifier(spec, false)).toBe(weightingQualifier(spec))
+    expect(noiseFigureQualifier(spec, false)).toBe('A+U1')
+  })
+
+  it('names the hum exclusion alone', () => {
+    // The case that matters most: an unweighted but hum-excluded figure must still say so, because
+    // it is not the standard figure.
+    expect(noiseFigureQualifier(NO_WEIGHTING, true)).toBe('hum excl.')
+    expect(noiseFigureQualifier(null, true)).toBe('hum excl.')
+  })
+
+  it('names both, weighting first', () => {
+    expect(noiseFigureQualifier({ standard: 'ItuR468', user1: false, user2: true }, true)).toBe('468+U2, hum excl.')
+  })
+})
 
 describe('weightingLabel / weightingQualifier', () => {
   it('is null when nothing is weighted', () => {

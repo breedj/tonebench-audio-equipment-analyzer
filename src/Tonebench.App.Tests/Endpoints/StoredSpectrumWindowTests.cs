@@ -31,6 +31,50 @@ public class StoredSpectrumWindowTests
             SpectrumNorm.Amplitude, dbv);
     }
 
+    /// <summary>
+    /// The stored path's per-column mean, and the one thing about it that is not the live path's.
+    ///
+    /// <para>This decimates <b>dBV</b> where the pipeline decimates linear power. min/max survive
+    /// that because they commute with a monotone transform; a mean does not. So the mean has to be
+    /// taken on a linear copy, and the giveaway if it ever is not is that it would land on the
+    /// arithmetic mean of the decibels — which for a column spanning any real range is visibly
+    /// below the power mean.</para>
+    /// </summary>
+    [Fact]
+    public void TheColumnMean_IsThePowerMean_NotTheMeanOfTheDecibels()
+    {
+        // Two bins 20 dB apart in one column. The power mean is 10*log10((1 + 0.01)/2) = -2.967 dB
+        // against the decibel mean's -10: seven decibels apart, so which one came out is not subtle.
+        var dbv = new double[] { -200.0, 0.0, -20.0 };
+        var spectrum = new StoredSpectrum(
+            0, WindowType.Hann, S1: 32768.0, S2: 24576.0, EnbwHz: 1.5, BinSizeHz: 1.0,
+            SpectrumNorm.Amplitude, dbv);
+
+        var columns = MeasurementsEndpoints.DecimateForDisplay(spectrum, displayLoFreqHz: 1.0, displayColumns: 1);
+
+        Assert.Single(columns);
+        Assert.Equal(-2.9671f, columns[0].MeanDbv, precision: 3);
+        // And the two values that were always there are unmoved by its arrival.
+        Assert.Equal(-20.0f, columns[0].MinDbv, precision: 4);
+        Assert.Equal(0.0f, columns[0].MaxDbv, precision: 4);
+    }
+
+    [Fact]
+    public void TheColumnMean_OfASingleBinColumn_IsThatBin()
+    {
+        // At one bin per column -- what a tight zoom reaches -- min, max and mean must coincide, or
+        // the three drawn curves would separate exactly where the chart claims to be showing raw bins.
+        var columns = MeasurementsEndpoints.DecimateForDisplay(
+            Spectrum(), DisplayLoFreqHz, DisplayColumns,
+            new SpectrumViewport(100.0, 100.0 + (3 * BinSizeHz)));
+
+        Assert.All(columns, c =>
+        {
+            Assert.Equal(c.MinDbv, c.MaxDbv, precision: 4);
+            Assert.Equal(c.MaxDbv, c.MeanDbv, precision: 3);
+        });
+    }
+
     [Fact]
     public void WithNoWindow_SpansTheWholeTraceAsItAlwaysDid()
     {

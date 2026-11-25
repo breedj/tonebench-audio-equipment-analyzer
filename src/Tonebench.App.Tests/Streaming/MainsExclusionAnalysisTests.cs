@@ -1,0 +1,164 @@
+using Tonebench.App.Streaming;
+using Tonebench.Dsp;
+using Tonebench.Dsp.Fft;
+
+namespace Tonebench.App.Tests.Streaming;
+
+/// <summary>
+/// <see cref="SpectrumPipelineOptions.MainsExclusion"/> through the analyzer: that the option
+/// reaches all four noise figures, that the frame reports what was <i>done</i> rather than what was
+/// asked for, and — the half that is easiest to break and hardest to notice — that the hum stays
+/// measured, so it is still drawn and still listed under Other peaks.
+///
+/// <para>Built on <see cref="SpectrumRecordAnalyzer.Analyze"/> directly rather than on the
+/// streaming harness beside it: what is being tested is the seam from options to figures, and a
+/// record this long takes the better part of a second to arrive over a simulated stream.</para>
+/// </summary>
+public class MainsExclusionAnalysisTests
+{
+    private const double SampleRateHz = 48_000.0;
+    private const int FftSize = 32768;          // 1.46 Hz bins, so 50 Hz lines are 34 bins apart
+    private const double MainsHz = 50.0;
+    private const double ToneHz = 997.0;        // clear of every mains harmonic
+
+    private static SpectrumPipelineOptions Options(bool excludeMains, double frequencyHz = MainsHz) =>
+        new()
+        {
+            FftSize = FftSize,
+            Window = WindowType.Hann,
+            Averaging = AveragingMode.Off,
+            MeasurementLoFreqHz = 20.0,
+            MeasurementHiFreqHz = 20_000.0,
+            MainsExclusion = excludeMains ? new MainsExclusionSpec(true, frequencyHz) : null,
+        };
+
+    /// <summary>A tone, a white floor and 50 Hz hum with three harmonics — the simulator's own shape.</summary>
+    private static double[] Samples(bool withHum = true, double humDbv = -60.0)
+    {
+        var samples = new double[FftSize];
+        var random = new Random(4242);
+        double sigma = 0.0001;
+        for (int n = 0; n < FftSize; n++)
+        {
+            // Box-Muller, enough of a floor for the density to be a real number.
+            double u1 = 1.0 - random.NextDouble();
+            double u2 = random.NextDouble();
+            samples[n] = sigma * Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
+            samples[n] += 0.1 * Math.Cos(2.0 * Math.PI * ToneHz * n / SampleRateHz);
+        }
+
+        if (withHum)
+        {
+            double peak = Math.Pow(10.0, humDbv / 20.0) * Math.Sqrt(2.0);
+            for (int harmonic = 1; harmonic <= 4; harmonic++)
+            {
+                double amplitude = peak * Math.Pow(10.0, -6.0 * (harmonic - 1) / 20.0);
+                for (int n = 0; n < FftSize; n++)
+                    samples[n] += amplitude * Math.Cos(2.0 * Math.PI * harmonic * MainsHz * n / SampleRateHz);
+            }
+        }
+
+        return samples;
+    }
+
+    private static RecordAnalysis Analyze(double[] samples, SpectrumPipelineOptions options) =>
+        SpectrumRecordAnalyzer.Analyze(samples, SampleRateHz, options, new FftFlatBackend());
+
+    [Fact]
+    public void WithTheExclusionOn_EveryNoiseFigureImproves_AndTheFrameSaysItWasDone()
+    {
+        var samples = Samples();
+        var withHum = Analyze(samples, Options(excludeMains: false));
+        var notched = Analyze(samples, Options(excludeMains: true));
+
+        Assert.False(withHum.Noise.MainsExcluded);
+        Assert.True(notched.Noise.MainsExcluded);
+        Assert.Equal(50.0f, notched.Noise.MainsFrequencyHz);
+
+        // The band RMS and the density both fall, the density by the most: it is a mean over what
+        // is left, where the RMS still carries the tone.
+        Assert.True(
+            notched.Noise.NoiseDensityDbvPerRootHz < withHum.Noise.NoiseDensityDbvPerRootHz - 3.0,
+            $"density {withHum.Noise.NoiseDensityDbvPerRootHz:F2} -> {notched.Noise.NoiseDensityDbvPerRootHz:F2} dBV/sqrt(Hz)");
+        Assert.True(notched.Noise.BandRmsDbv <= withHum.Noise.BandRmsDbv);
+
+        // And so do the two figures that live on the meters frame.
+        Assert.NotNull(withHum.Meters);
+        Assert.NotNull(notched.Meters);
+        Assert.True(
+            notched.Meters!.ThdNPercent < withHum.Meters!.ThdNPercent,
+            $"THD+N {withHum.Meters.ThdNPercent:F6} -> {notched.Meters.ThdNPercent:F6} %");
+        Assert.True(
+            notched.Meters.SnrDb > withHum.Meters.SnrDb,
+            $"SNR {withHum.Meters.SnrDb:F2} -> {notched.Meters.SnrDb:F2} dB");
+    }
+
+    [Fact]
+    public void TheExclusionLeavesTheHumMeasured_SoItIsStillDrawnAndStillListed()
+    {
+        // The half that is easy to break: only the *integrals* change. The trace, the harmonics and
+        // the other-peaks list are all read off the unweighted, unnotched PSD, so a reader can still
+        // see the hum they have chosen to leave out of the figures.
+        var samples = Samples();
+        var notched = Analyze(samples, Options(excludeMains: true));
+        var plain = Analyze(samples, Options(excludeMains: false));
+
+        int humBin = (int)Math.Round(MainsHz / (SampleRateHz / FftSize));
+        Assert.Equal(plain.Dbv[humBin], notched.Dbv[humBin], 9);
+        Assert.True(notched.Dbv[humBin] > -80.0, $"the hum should still be on the trace, it reads {notched.Dbv[humBin]:F1} dBV");
+
+        // Other peaks is where hum surfaces by name, and it is unchanged.
+        Assert.NotNull(notched.Meters);
+        Assert.NotNull(plain.Meters);
+        Assert.Equal(plain.Meters!.OtherPeaks.Length, notched.Meters!.OtherPeaks.Length);
+        Assert.Contains(notched.Meters.OtherPeaks, p => Math.Abs(p.FreqHz - MainsHz) < 2.0);
+
+        // THD is an amplitude-domain figure off the same unnotched PSD, so it must not move at all.
+        Assert.Equal(plain.Meters.ThdPercent, notched.Meters.ThdPercent, 6);
+    }
+
+    [Fact]
+    public void WithNoHumToExclude_TheFiguresAreUnchanged()
+    {
+        var samples = Samples(withHum: false);
+
+        var plain = Analyze(samples, Options(excludeMains: false));
+        var notched = Analyze(samples, Options(excludeMains: true));
+
+        // Not bit-identical -- the notch really does drop those bins' own floor -- but the density
+        // is a mean, so taking a few per cent of the bins out of it changes nothing a reader sees.
+        Assert.Equal(plain.Noise.NoiseDensityDbvPerRootHz, notched.Noise.NoiseDensityDbvPerRootHz, 1);
+    }
+
+    [Fact]
+    public void AtAFrequencyTheRecordCannotResolve_TheFrameReportsItWasNotDone()
+    {
+        // 1.46 Hz bins resolve 50 Hz lines comfortably; 2 Hz lines are 1.4 bins apart against a
+        // 5-bin lobe, so every bin in the band would be inside some lobe. MainsNotch.TryCreate
+        // refuses, and the frame has to say so rather than claiming a notch.
+        var notched = Analyze(Samples(), Options(excludeMains: true, frequencyHz: 2.0));
+
+        Assert.False(notched.Noise.MainsExcluded);
+        Assert.Equal(0.0f, notched.Noise.MainsFrequencyHz);
+
+        var plain = Analyze(Samples(), Options(excludeMains: false));
+        Assert.Equal(plain.Noise.NoiseDensityDbvPerRootHz, notched.Noise.NoiseDensityDbvPerRootHz, 6);
+    }
+
+    [Fact]
+    public void WithNoExclusionAsked_TheFiguresAreExactlyWhatTheyWereBefore()
+    {
+        // MainsExclusion = null is the path every measurement saved before this feature takes, and
+        // it must be the unnotched arithmetic to the last bit.
+        var samples = Samples();
+        var withNull = Analyze(samples, Options(excludeMains: false));
+        var withDisabledSpec = Analyze(samples, Options(excludeMains: false) with
+        {
+            MainsExclusion = new MainsExclusionSpec(false, MainsHz),
+        });
+
+        Assert.Equal(withNull.Noise.BandRmsDbv, withDisabledSpec.Noise.BandRmsDbv);
+        Assert.Equal(withNull.Noise.NoiseDensityDbvPerRootHz, withDisabledSpec.Noise.NoiseDensityDbvPerRootHz);
+        Assert.False(withDisabledSpec.Noise.MainsExcluded);
+    }
+}

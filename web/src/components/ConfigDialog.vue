@@ -9,6 +9,7 @@ import { useAppTheme, type ThemeMode } from '../composables/useAppTheme'
 import { useDecaySurfaceEngine, type DecaySurfaceEngine } from '../composables/useDecaySurfaceEngine'
 import { useAutosave } from '../composables/useAutosave'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
+import { MAINS_FREQUENCY_OPTIONS, useMainsFrequency } from '../composables/useMainsFrequency'
 import { useDateTimeFormat } from '../composables/useDateTimeFormat'
 import { useDiagnosticLogging } from '../composables/useDiagnosticLogging'
 import { useDiagnostics } from '../composables/useDiagnostics'
@@ -27,6 +28,8 @@ const emit = defineEmits<{ close: [] }>()
 const { themeMode } = useAppTheme()
 const { decaySurfaceEngine } = useDecaySurfaceEngine()
 const { captureDelayMs, set: setCaptureDelay } = useCaptureDelay()
+const { mainsFrequencyHz, load: loadMainsFrequency, set: setMainsFrequency } = useMainsFrequency()
+void loadMainsFrequency()
 const { updateCheckEnabled } = useUpdateCheck()
 const { showWelcomeOnStartup, load: loadStartupConfig, setShowWelcomeOnStartup } = useStartupConfig()
 void loadStartupConfig()
@@ -173,6 +176,12 @@ async function onCaptureDelayChange() {
   // ("abc" over a 0) changes nothing for the watcher to react to, and the field would keep the
   // text that was rejected.
   captureDelayDraft.value = String(captureDelayMs.value)
+}
+
+// A select rather than a number box, so there is no draft to keep: the two values that exist are
+// the two offered, and the store clamps anything else.
+async function onMainsFrequencyChange(event: Event) {
+  await setMainsFrequency(Number((event.target as HTMLSelectElement).value))
 }
 
 
@@ -555,6 +564,28 @@ async function clearStoredCalibration() {
               @change="onCaptureDelayChange"
               class="w-24 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"
             />
+          </label>
+
+          <!--
+            The grid frequency this bench runs on. Only read by the measurements that leave mains hum
+            out of their noise figures, and configuration rather than a per-measurement setting
+            because it belongs to the wall socket: a project file taken from a 60 Hz bench to a 50 Hz
+            one should re-measure on 50 Hz rather than carry the sender's grid.
+          -->
+          <label
+            class="flex flex-col gap-1"
+            title="The mains frequency where this bench is. Read by the Exclude mains hum setting on the FFT screen, which leaves this frequency and its harmonics out of THD+N, SNR, the band RMS and the noise density. 50 Hz in most of the world, 60 Hz in North America and parts of Asia."
+          >
+            Mains frequency
+            <select
+              :value="mainsFrequencyHz"
+              @change="onMainsFrequencyChange"
+              class="w-24 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"
+            >
+              <option v-for="option in MAINS_FREQUENCY_OPTIONS" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
           </label>
 
           <!--

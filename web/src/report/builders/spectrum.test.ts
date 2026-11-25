@@ -130,6 +130,21 @@ describe('storedNoiseFrames', () => {
     expect(frames[0].measurementHiHz).toBe(80000)
     expect(frames[0].weighting).toEqual(NO_WEIGHTING)
   })
+
+  it('reads the hum as left in when nothing says otherwise — every result saved before the field existed', () => {
+    const frames = storedNoiseFrames(detail, NO_WEIGHTING, { loHz: 20, hiHz: 80000 })
+    expect(frames[0].mainsExcluded).toBe(false)
+    expect(frames[0].mainsFrequencyHz).toBe(0)
+  })
+
+  it('carries a stored mains exclusion, so a report prints the hum excl. qualifier too', () => {
+    // Without this a hum-excluded figure goes onto paper looking like the standard one -- the
+    // report inherits the tile's qualifier, and the qualifier comes from this frame.
+    const frames = storedNoiseFrames(
+      detail, NO_WEIGHTING, { loHz: 20, hiHz: 80000 }, { mainsExcluded: true, mainsFrequencyHz: 60 })
+    expect(frames[0].mainsExcluded).toBe(true)
+    expect(frames[0].mainsFrequencyHz).toBe(60)
+  })
 })
 
 describe('storedGeneratorTones', () => {

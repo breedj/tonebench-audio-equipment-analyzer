@@ -138,6 +138,13 @@ export const STREAM_FLAG_IMD_UNRESOLVED = 1 << 6
  */
 export const STREAM_FLAG_SCOPE_RESIDUAL = 1 << 9
 
+/**
+ * This decimated frame's payload is (freqHz, min, max, mean) quadruples rather than triples —
+ * mirrors StreamFlags.ColumnMeans. Set on the spectrum frames and not on the sweep screens'
+ * preview frames, which share the encoder, so a reader must take its stride from here.
+ */
+export const STREAM_FLAG_COLUMN_MEANS = 1 << 14
+
 /** Client -> server control message kinds. Everything else is REST. */
 export const ClientControlType = {
   SetViewport: 1,
@@ -185,10 +192,19 @@ export interface SpectrumFrame {
   loFreqHz: number
   hiFreqHz: number
   /**
-   * Zero-copy view straight into the received ArrayBuffer: interleaved (freqHz,min,max) f32
-   * triples. Column i is at indices [i*3, i*3+1, i*3+2] = [freqHz, min, max].
+   * Zero-copy view straight into the received ArrayBuffer: interleaved f32 values, `stride` of
+   * them per column. Column i starts at `i * stride` and is [freqHz, min, max] — plus `mean` as a
+   * fourth when the frame carries one.
+   *
+   * <p><strong>Never index this with a literal 3.</strong> Read `stride`, or go through
+   * `columnAt` / `columnMax`: a spectrum frame carries four values per column and a sweep
+   * preview's carries three, from the same encoder.</p>
    */
   columns: Float32Array
+  /** Values per column in `columns` — 4 when the frame carries means, 3 otherwise. */
+  stride: number
+  /** Whether `columns` carries a per-column mean at offset 3. */
+  hasMeans: boolean
   /**
    * The window's equivalent noise bandwidth for this frame, stamped at ingest from the NoiseFigures
    * frame that precedes it — what converts the columns' dBV to dBV/√Hz (see spectrumUnits.ts).
@@ -197,11 +213,41 @@ export interface SpectrumFrame {
   enbwHz?: number
 }
 
-/** Decodes a spectrum/scope frame. Assumes the decimated (freqHz,min,max) layout this app always sends. */
+/**
+ * Decodes a spectrum/sweep-preview frame. The payload's stride comes from the frame's own
+ * COLUMN_MEANS flag rather than being assumed, because the two kinds share this encoder.
+ */
 export function decodeSpectrumFrame(buffer: ArrayBuffer): SpectrumFrame {
   const header = decodeHeader(buffer)
-  const columns = new Float32Array(buffer, HEADER_LENGTH, header.nPoints * 3)
-  return { header, loFreqHz: header.x0, hiFreqHz: header.dx, columns }
+  const hasMeans = (header.flags & STREAM_FLAG_COLUMN_MEANS) !== 0
+  const stride = hasMeans ? 4 : 3
+  const columns = new Float32Array(buffer, HEADER_LENGTH, header.nPoints * stride)
+  return { header, loFreqHz: header.x0, hiFreqHz: header.dx, columns, stride, hasMeans }
+}
+
+/** Column `i`'s frequency, in Hz. */
+export function columnFreqHz(frame: SpectrumFrame, i: number): number {
+  return frame.columns[i * frame.stride]
+}
+
+/** Column `i`'s minimum, in the frame's own dBV. */
+export function columnMin(frame: SpectrumFrame, i: number): number {
+  return frame.columns[i * frame.stride + 1]
+}
+
+/** Column `i`'s maximum — what the solid trace has always been drawn from. */
+export function columnMax(frame: SpectrumFrame, i: number): number {
+  return frame.columns[i * frame.stride + 2]
+}
+
+/**
+ * Column `i`'s mean, or null on a frame that carries none.
+ *
+ * <p>The bins averaged in power and converted back, i.e. the level a noise floor in this column
+ * really sits at — where the maximum beside it sits above that, by more the wider the column.</p>
+ */
+export function columnMean(frame: SpectrumFrame, i: number): number | null {
+  return frame.hasMeans ? frame.columns[i * frame.stride + 3] : null
 }
 
 export interface ScopeFrame {
@@ -351,13 +397,25 @@ export interface NoiseFiguresFrame {
   /** The window's equivalent noise bandwidth at this tick's sample rate and FFT size. */
   enbwHz: number
   weighting: WeightingSpec
+  /**
+   * Whether the mains line and its harmonics really were left out of these two figures, and the
+   * frequency they were taken at.
+   *
+   * <p>This is what the analyzer <em>did</em>, not what the measurement asked for: a record too
+   * short to resolve the lines reports false here with the checkbox still ticked. Compare the two
+   * to say why rather than leaving a control that silently does nothing — and qualify a reading
+   * from the frame that produced it rather than from whatever the setting says by the time somebody
+   * looks at it.</p>
+   */
+  mainsExcluded: boolean
+  mainsFrequencyHz: number
   held: boolean
 }
 
 /**
  * NoiseFigures payload (offsets relative to the 20-byte header) — see EncodeNoiseFigures server-side:
  * 20 f32 bandRmsDbv, 24 f32 noiseDensityDbvPerRootHz, 28 f32 enbwHz, 32 u8 standard, 33 u8 user mask
- * (bit 0 = user 1, bit 1 = user 2), 34 u16 reserved.
+ * (bit 0 = user 1, bit 1 = user 2), 34 u8 mains excluded, 35 u8 reserved, 36 f32 mains frequency Hz.
  */
 export function decodeNoiseFiguresFrame(buffer: ArrayBuffer): NoiseFiguresFrame {
   const header = decodeHeader(buffer)
@@ -367,6 +425,12 @@ export function decodeNoiseFiguresFrame(buffer: ArrayBuffer): NoiseFiguresFrame 
   const enbwHz = view.getFloat32(HEADER_LENGTH + 8, true)
   const standard = WEIGHTING_STANDARDS[view.getUint8(HEADER_LENGTH + 12)] ?? 'None'
   const userMask = view.getUint8(HEADER_LENGTH + 13)
+  // The mains pair was added after the rest, so a frame that stops before it reads as "hum left
+  // in" rather than throwing. `getFloat32` past the end raises, and this runs inside the WebSocket
+  // message handler -- one short frame would take every later frame of the session with it.
+  const hasMains = buffer.byteLength >= HEADER_LENGTH + 20
+  const mainsExcluded = hasMains && view.getUint8(HEADER_LENGTH + 14) !== 0
+  const mainsFrequencyHz = hasMains ? view.getFloat32(HEADER_LENGTH + 16, true) : 0
   return {
     header,
     measurementLoHz: header.x0,
@@ -375,6 +439,8 @@ export function decodeNoiseFiguresFrame(buffer: ArrayBuffer): NoiseFiguresFrame 
     noiseDensityDbvPerRootHz,
     enbwHz,
     weighting: { standard, user1: (userMask & 1) !== 0, user2: (userMask & 2) !== 0 },
+    mainsExcluded,
+    mainsFrequencyHz,
     held: (header.flags & STREAM_FLAG_HELD) !== 0,
   }
 }

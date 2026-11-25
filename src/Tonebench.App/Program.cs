@@ -157,6 +157,7 @@ try
     builder.Services.AddSingleton(_ => new ScopeCaptureBuffer(channelCount: 2, capacityFrames: 8192));
     builder.Services.AddSingleton<ScopeTriggerEngine>();
     builder.Services.AddSingleton<CaptureDelaySetting>();
+    builder.Services.AddSingleton<MainsFrequencySetting>();
     builder.Services.AddSingleton<Experimental384kSetting>();
     builder.Services.AddSingleton<AutoRangeStepDownDelaySetting>();
     builder.Services.AddSingleton<ExternalGainSetting>();

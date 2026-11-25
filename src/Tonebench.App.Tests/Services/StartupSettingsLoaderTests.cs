@@ -108,6 +108,7 @@ public sealed class StartupSettingsLoaderTests : IDisposable
         services.AddSingleton<ConfigRepository>();
 
         services.AddSingleton<CaptureDelaySetting>();
+        services.AddSingleton<MainsFrequencySetting>();
         services.AddSingleton<Experimental384kSetting>();
         services.AddSingleton<AutoRangeStepDownDelaySetting>();
         services.AddSingleton<ExternalGainSetting>();
@@ -334,6 +335,11 @@ public sealed class StartupSettingsLoaderTests : IDisposable
             System.Text.Json.JsonSerializer.Serialize(
                 new Experimental384kConfig(true), AppJsonContext.Default.Experimental384kConfig),
             CancellationToken.None);
+        await config.SetAsync(
+            ConfigRepository.MainsFrequencyKey,
+            System.Text.Json.JsonSerializer.Serialize(
+                new MainsFrequencyConfig(60.0), AppJsonContext.Default.MainsFrequencyConfig),
+            CancellationToken.None);
 
         await StartupSettingsLoader.LoadAsync(provider, CancellationToken.None);
 
@@ -341,6 +347,22 @@ public sealed class StartupSettingsLoaderTests : IDisposable
         Assert.Equal(-20.0, provider.GetRequiredService<ExternalGainSetting>().LeftDb);
         Assert.Equal(-10.0, provider.GetRequiredService<ExternalGainSetting>().RightDb);
         Assert.True(provider.GetRequiredService<Experimental384kSetting>().Enabled);
+        Assert.Equal(60.0, provider.GetRequiredService<MainsFrequencySetting>().Hz);
+    }
+
+    [Fact]
+    public async Task AnUnusableMainsFrequencyDocument_LeavesTheDefault()
+    {
+        // A bench on no grid at all is not a thing, so a document that cannot be read must leave
+        // 50 Hz standing rather than zero -- MainsFrequencySetting.Hz refuses a non-positive value
+        // outright, so a loader that passed one through would take startup down.
+        await using ServiceProvider provider = BuildContainer();
+        await provider.GetRequiredService<ConfigRepository>().SetAsync(
+            ConfigRepository.MainsFrequencyKey, "{\"mainsFrequencyHz\":0}", CancellationToken.None);
+
+        await StartupSettingsLoader.LoadAsync(provider, CancellationToken.None);
+
+        Assert.Equal(MainsFrequencyConfig.Default.MainsFrequencyHz, provider.GetRequiredService<MainsFrequencySetting>().Hz);
     }
 
     /// <summary>

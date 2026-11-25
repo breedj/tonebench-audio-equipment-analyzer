@@ -633,7 +633,13 @@ public static class MeasurementsEndpoints
     /// byte-for-byte what it always produced — the detail endpoint still calls it that way.</para>
     ///
     /// <para>Note this min/maxes dBV where the pipeline min/maxes power and converts afterwards.
-    /// Equivalent, because the conversion is monotone; worth knowing before anyone "aligns" them.</para>
+    /// Equivalent, because the conversion is monotone; worth knowing before anyone "aligns" them.
+    /// <b>The per-column mean is exactly where that equivalence stops</b>, which is why it is
+    /// computed on a linear copy below rather than from the dBV the min and max come from: the mean
+    /// of a column's decibels is not the decibels of its mean power, and the figure a reader wants
+    /// is the latter. That copy is one <c>Math.Pow</c> per bin, on a path that already reads a blob
+    /// out of SQLite and decodes it — not the per-tick path, where the pipeline has the linear
+    /// power in hand anyway.</para>
     /// </summary>
     internal static MeasurementColumnResponse[] DecimateForDisplay(
         StoredSpectrum spectrum, double displayLoFreqHz, int displayColumns, SpectrumViewport? window = null)
@@ -661,11 +667,26 @@ public static class MeasurementsEndpoints
         var centerBins = new double[columnCount];
         SpectrumDecimator.DecimateLogWithCenters(spectrum.Dbv.AsSpan(0, hiBin + 1), columns, centerBins, loBin);
 
+        // The mean, from a linear copy -- see the remarks. The min/max above stay on the dBV they
+        // have always been taken from, so a stored trace's existing two values are unchanged to the
+        // last bit by this addition.
+        var linear = new double[hiBin + 1];
+        for (int k = 0; k <= hiBin; k++)
+            linear[k] = Math.Pow(10.0, spectrum.Dbv[k] / 10.0);
+
+        var meanColumns = new MinMax[columnCount];
+        var meanCenters = new double[columnCount];
+        var means = new double[columnCount];
+        SpectrumDecimator.DecimateLogWithCenters(linear, meanColumns, meanCenters, loBin, means);
+
         var result = new MeasurementColumnResponse[columnCount];
         for (int i = 0; i < columnCount; i++)
         {
             result[i] = new MeasurementColumnResponse(
-                (float)(centerBins[i] * spectrum.BinSizeHz), (float)columns[i].Min, (float)columns[i].Max);
+                (float)(centerBins[i] * spectrum.BinSizeHz),
+                (float)columns[i].Min,
+                (float)columns[i].Max,
+                (float)(10.0 * Math.Log10(Math.Max(means[i], double.Epsilon))));
         }
 
         return result;
@@ -757,4 +778,9 @@ public sealed record MeasurementChannelResponse(int Channel, MeasurementColumnRe
 /// </summary>
 public sealed record MeasurementSpectrumResponse(MeasurementChannelResponse[] ChannelsData);
 
-public sealed record MeasurementColumnResponse(float FreqHz, float MinDbv, float MaxDbv);
+/// <param name="MeanDbv">
+/// The column's bins averaged in power and converted back — the level a noise floor in this column
+/// really sits at, where <paramref name="MaxDbv"/> (what the solid line is drawn from) sits above
+/// it. Present on every column; a client that does not draw the mean simply ignores it.
+/// </param>
+public sealed record MeasurementColumnResponse(float FreqHz, float MinDbv, float MaxDbv, float MeanDbv = 0.0f);

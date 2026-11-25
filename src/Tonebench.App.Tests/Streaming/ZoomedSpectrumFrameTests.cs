@@ -412,9 +412,17 @@ public class ZoomedSpectrumFrameTests
         pipeline.Enqueue(new PcmBlock(buffer, sampleCount, SampleRateHz, channelCount: 2, sequenceNumber: 0, timestampTicks: 0));
     }
 
+    /// <summary>
+    /// The stride comes from the frame's own <see cref="StreamFlags.ColumnMeans"/> bit, never from
+    /// an assumption: a reader at a fixed stride lands on the next column's frequency where a level
+    /// should be, on one run of floats, and nothing throws. This test read a hard-coded 12 until the
+    /// per-column mean arrived and handed it 1000.488 Hz in place of -5.575 dBV.
+    /// </summary>
     private static (float FreqHz, float Min, float Max) ColumnAt(byte[] frame, int index)
     {
-        int offset = StreamFrame.HeaderLength + (index * 12);
+        var header = StreamFrame.DecodeHeader(frame);
+        int stride = (header.Flags & StreamFlags.ColumnMeans) != 0 ? 16 : 12;
+        int offset = StreamFrame.HeaderLength + (index * stride);
         return (
             BitConverter.ToSingle(frame, offset),
             BitConverter.ToSingle(frame, offset + 4),
@@ -439,7 +447,7 @@ public class ZoomedSpectrumFrameTests
         int count = 0;
         for (int i = 0; i < header.NPoints; i++)
         {
-            float freqHz = BitConverter.ToSingle(frame, StreamFrame.HeaderLength + (i * 12));
+            (float freqHz, _, _) = ColumnAt(frame, i);
             if (freqHz >= loHz && freqHz <= hiHz)
                 count++;
         }

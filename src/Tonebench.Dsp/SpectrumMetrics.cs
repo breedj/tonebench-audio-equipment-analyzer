@@ -91,23 +91,29 @@ public static class SpectrumMetrics
     /// <paramref name="band"/> is the measurement bandwidth — see
     /// <see cref="PsdSpectrum.IntegrateVrmsExcluding"/> for why it is mandatory rather than
     /// defaulting to the whole spectrum.
+    ///
+    /// <para><paramref name="mains"/> additionally leaves the mains line and its harmonics out.
+    /// That makes this a hum-excluded THD+N rather than a THD+N, which is why every reading taken
+    /// through it is qualified on screen — and note the noise that sat <i>under</i> those lobes goes
+    /// with them, exactly as it already does under the fundamental's much wider notch. See
+    /// <see cref="MainsNotch"/>.</para>
     /// </summary>
-    public static double ThdPlusN(PsdSpectrum psd, Harmonic fundamental, BinRange band, double notchOctaves = DefaultNotchOctaves)
+    public static double ThdPlusN(PsdSpectrum psd, Harmonic fundamental, BinRange band, double notchOctaves = DefaultNotchOctaves, MainsNotch mains = default)
     {
         Span<BinRange> notch = [FundamentalNotch(psd, fundamental, notchOctaves)];
-        double vNoiseAndDistortion = psd.IntegrateVrmsExcluding(notch, band);
+        double vNoiseAndDistortion = psd.IntegrateVrmsExcluding(notch, mains, band);
         return vNoiseAndDistortion / fundamental.AmplitudeVrms;
     }
 
-    public static double ThdPlusNDb(PsdSpectrum psd, Harmonic fundamental, BinRange band, double notchOctaves = DefaultNotchOctaves) =>
-        20.0 * Math.Log10(ThdPlusN(psd, fundamental, band, notchOctaves));
+    public static double ThdPlusNDb(PsdSpectrum psd, Harmonic fundamental, BinRange band, double notchOctaves = DefaultNotchOctaves, MainsNotch mains = default) =>
+        20.0 * Math.Log10(ThdPlusN(psd, fundamental, band, notchOctaves, mains));
 
     /// <summary>SINAD = V1 / V(noise+distortion) = 1 / THD+N.</summary>
-    public static double Sinad(PsdSpectrum psd, Harmonic fundamental, BinRange band, double notchOctaves = DefaultNotchOctaves) =>
-        1.0 / ThdPlusN(psd, fundamental, band, notchOctaves);
+    public static double Sinad(PsdSpectrum psd, Harmonic fundamental, BinRange band, double notchOctaves = DefaultNotchOctaves, MainsNotch mains = default) =>
+        1.0 / ThdPlusN(psd, fundamental, band, notchOctaves, mains);
 
-    public static double SinadDb(PsdSpectrum psd, Harmonic fundamental, BinRange band, double notchOctaves = DefaultNotchOctaves) =>
-        -ThdPlusNDb(psd, fundamental, band, notchOctaves);
+    public static double SinadDb(PsdSpectrum psd, Harmonic fundamental, BinRange band, double notchOctaves = DefaultNotchOctaves, MainsNotch mains = default) =>
+        -ThdPlusNDb(psd, fundamental, band, notchOctaves, mains);
 
     /// <summary>
     /// SNR = V1 / Vnoise, where Vnoise is the PSD integrated across <paramref name="band"/> except
@@ -122,7 +128,8 @@ public static class SpectrumMetrics
         ReadOnlySpan<Harmonic> harmonics,
         BinRange band,
         double notchOctaves = DefaultNotchOctaves,
-        int harmonicHalfWidthBins = HarmonicAnalyzer.DefaultSkirtHalfWidthBins)
+        int harmonicHalfWidthBins = HarmonicAnalyzer.DefaultSkirtHalfWidthBins,
+        MainsNotch mains = default)
     {
         RequireFundamentalFirst(harmonics);
 
@@ -131,7 +138,7 @@ public static class SpectrumMetrics
         for (int i = 1; i < harmonics.Length; i++)
             excluded[i] = new BinRange(harmonics[i].Bin - harmonicHalfWidthBins, harmonics[i].Bin + harmonicHalfWidthBins);
 
-        double vNoise = psd.IntegrateVrmsExcluding(excluded, band);
+        double vNoise = psd.IntegrateVrmsExcluding(excluded, mains, band);
         return harmonics[0].AmplitudeVrms / vNoise;
     }
 
@@ -140,8 +147,9 @@ public static class SpectrumMetrics
         ReadOnlySpan<Harmonic> harmonics,
         BinRange band,
         double notchOctaves = DefaultNotchOctaves,
-        int harmonicHalfWidthBins = HarmonicAnalyzer.DefaultSkirtHalfWidthBins) =>
-        20.0 * Math.Log10(Snr(psd, harmonics, band, notchOctaves, harmonicHalfWidthBins));
+        int harmonicHalfWidthBins = HarmonicAnalyzer.DefaultSkirtHalfWidthBins,
+        MainsNotch mains = default) =>
+        20.0 * Math.Log10(Snr(psd, harmonics, band, notchOctaves, harmonicHalfWidthBins, mains));
 
     /// <summary>Band-limited noise floor: sqrt(Σ PSD·Δf) over [frequencyLoHz, frequencyHiHz].</summary>
     public static double BandNoiseFloorVrms(PsdSpectrum psd, double frequencyLoHz, double frequencyHiHz) =>
@@ -151,9 +159,48 @@ public static class SpectrumMetrics
     /// The RMS of everything in <paramref name="band"/> — tone, distortion and noise alike — by
     /// Parseval over the PSD. The band-limited counterpart of the time-domain total RMS, and the
     /// figure a weighted PSD turns into "weighted RMS".
+    ///
+    /// <para><paramref name="mains"/> leaves the mains line and its harmonics out, and
+    /// <paramref name="fillDensityV2PerHz"/> is what the removed bins are then <b>filled back in
+    /// with</b> — normally <see cref="NoiseDensityV2PerHz(PsdSpectrum, ReadOnlySpan{Harmonic},
+    /// BinRange, double, int, MainsNotch)"/>'s own answer for the same record.</para>
+    ///
+    /// <para><b>Filling is not optional dressing, and the figure that proves it was measured.</b>
+    /// A mains notch takes out every line's lobe and the lines are dense: against the simulator at
+    /// 1.46 Hz bins, 50 Hz up to 20 kHz is 400 lines of 11 bins each — <b>a third of the band</b> —
+    /// so leaving the holes empty read <b>1.66 dB below</b> the same bench's hum-free RMS, which is
+    /// 10·log10(0.68) exactly. A bias on a number somebody is about to publish, not a rounding, and
+    /// one that moves with the bin size and the mains frequency so a reader cannot correct for it.
+    /// </para>
+    ///
+    /// <para><b>Why a supplied density rather than this band's own mean.</b> Scaling the integral by
+    /// bins/included-bins is the same arithmetic <i>only</i> when the band is noise: it multiplies
+    /// up whatever is there, so a tone in the band is inflated by the notch too (measured: a tone
+    /// read 0.0800 V against its true 0.0707 with 22 % of the bins excluded). The density passed in
+    /// has already had the fundamental and the harmonics taken out of it, so it is a noise level
+    /// rather than a level, and filling with it leaves a tone's own power exactly where it was.
+    /// Null fills nothing, which is the honest answer for a caller that has no noise estimate.</para>
+    ///
+    /// <para>Deliberately <i>not</i> done for <see cref="ThdPlusN"/> and <see cref="Snr"/>: those
+    /// have excluded the fundamental's half-octave notch without compensation since they were
+    /// written, and filling only the mains part of their exclusion would make one figure two
+    /// conventions at once.</para>
     /// </summary>
-    public static double BandRmsVrms(PsdSpectrum psd, BinRange band) =>
-        Math.Sqrt(Math.Max(0.0, psd.Integrate(band).PowerV2));
+    public static double BandRmsVrms(
+        PsdSpectrum psd, BinRange band, MainsNotch mains = default, double? fillDensityV2PerHz = null)
+    {
+        var integral = psd.Integrate(mains, band);
+        double powerV2 = Math.Max(0.0, integral.PowerV2);
+
+        if (mains.IsEnabled && fillDensityV2PerHz is { } density && density > 0.0)
+        {
+            int removed = psd.BinCountOf(band) - integral.BinCount;
+            if (removed > 0)
+                powerV2 += removed * density * psd.BinSizeHz;
+        }
+
+        return Math.Sqrt(powerV2);
+    }
 
     /// <summary>
     /// Noise density in V²/Hz: the mean PSD over the bins of <paramref name="band"/> that SNR's
@@ -161,13 +208,20 @@ public static class SpectrumMetrics
     /// <see cref="Snr"/>'s set. A mean over the included bins rather than power over the band's
     /// nominal width, because the notch is a sizeable fraction of a narrow band and the pipeline
     /// finds a "fundamental" in every record, generator on or off. Zero when nothing was included.
+    ///
+    /// <para><paramref name="mains"/> leaves the mains line and its harmonics out as well, and
+    /// <b>being a mean this is the one figure the exclusion costs nothing</b>: the hum's bins leave
+    /// the numerator and the denominator together, so what comes back is the mean density of the
+    /// bins that are left — which is the answer somebody quoting a noise figure wanted in the first
+    /// place. See <see cref="MainsNotch"/>.</para>
     /// </summary>
     public static double NoiseDensityV2PerHz(
         PsdSpectrum psd,
         ReadOnlySpan<Harmonic> harmonics,
         BinRange band,
         double notchOctaves = DefaultNotchOctaves,
-        int harmonicHalfWidthBins = HarmonicAnalyzer.DefaultSkirtHalfWidthBins)
+        int harmonicHalfWidthBins = HarmonicAnalyzer.DefaultSkirtHalfWidthBins,
+        MainsNotch mains = default)
     {
         RequireFundamentalFirst(harmonics);
 
@@ -176,12 +230,12 @@ public static class SpectrumMetrics
         for (int i = 1; i < harmonics.Length; i++)
             excluded[i] = new BinRange(harmonics[i].Bin - harmonicHalfWidthBins, harmonics[i].Bin + harmonicHalfWidthBins);
 
-        return DensityOf(psd.IntegrateExcluding(excluded, band), psd.BinSizeHz);
+        return DensityOf(psd.IntegrateExcluding(excluded, mains, band), psd.BinSizeHz);
     }
 
     /// <summary>Noise density over the whole of <paramref name="band"/>, for a record with no fundamental to notch.</summary>
-    public static double NoiseDensityV2PerHz(PsdSpectrum psd, BinRange band) =>
-        DensityOf(psd.Integrate(band), psd.BinSizeHz);
+    public static double NoiseDensityV2PerHz(PsdSpectrum psd, BinRange band, MainsNotch mains = default) =>
+        DensityOf(psd.Integrate(mains, band), psd.BinSizeHz);
 
     private static double DensityOf(BandIntegral integral, double binSizeHz) =>
         integral.BinCount == 0 ? 0.0 : Math.Max(0.0, integral.PowerV2) / (integral.BinCount * binSizeHz);

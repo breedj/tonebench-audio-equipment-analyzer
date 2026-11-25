@@ -2,7 +2,16 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from 'vue'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
-import { STREAM_FLAG_ZOOMED, type MetersFrame, type MultitoneFrame, type SpectrumFrame } from '../streaming/protocol'
+import {
+  STREAM_FLAG_ZOOMED,
+  columnFreqHz,
+  columnMax,
+  columnMean,
+  columnMin,
+  type MetersFrame,
+  type MultitoneFrame,
+  type SpectrumFrame,
+} from '../streaming/protocol'
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
 import { SPECTRUM_DISPLAY_KEY, useChartDisplay, type SpectrumDisplaySource } from '../composables/useChartDisplay'
 import {
@@ -117,6 +126,7 @@ const {
   visibleR,
   showMinMax,
   showPeakHold,
+  showMean,
   showFftTrace,
   spectrumUnit,
   dutGainDb,
@@ -249,6 +259,12 @@ function channelVisible(ch: number): boolean {
 const { kind: stimulusKind } = useGeneratorStimulus()
 
 const CHANNEL_LABELS = ['L', 'R']
+/**
+ * How many series slots the live capture owns before the overlays start: x, L, R, L peak, R peak,
+ * L mean, R mean. Named because three places have to agree about it and a fourth reads past it —
+ * `readoutSeries` indexes the live traces directly.
+ */
+const LIVE_SLOTS = 7
 // Color now identifies *which measurement* a trace is — the live capture, or one of up to
 // MAX_VISIBLE_OVERLAYS history items (see spectrumOverlayColors.ts for the fixed palette and why
 // it's fixed rather than tinted). Channel is told apart by dash instead: L solid, R dashed, the
@@ -262,6 +278,29 @@ const CHANNEL_DASH: (number[] | undefined)[] = [undefined, [6, 3]]
 // enough to read against the dark theme's near-black well, and it is this constant the export legend
 // and the report's light palette take too.
 const PEAK_HOLD_COLOR = '#ca8a04'
+/**
+ * The per-column mean, and the max line's weight while it is drawn.
+ *
+ * <p>The two are a pair and the dimming is half the feature. The solid line has always been a
+ * column's <em>maximum</em>, which on a noise floor sits 2 to 4 dB above the level the noise
+ * density reports — more at the right-hand end, where a column stands for hundreds of bins. That
+ * gap is why "the floor looks worse than the number says" keeps being reported. The mean lands
+ * where the number is, so when it is on it is the curve being read and the max steps back; two
+ * lines of equal weight a few decibels apart would be a smear rather than a comparison.</p>
+ *
+ * <p>The max is <em>not</em> hidden, because it is the one that finds a spur — a mean erases a
+ * single-bin spike into the floor around it, which is exactly why the decimator takes both.</p>
+ *
+ * <p>Its own hue rather than a shade of the live colour, for PEAK_HOLD_COLOR's reason: it is a
+ * different statistic of the same capture, not a dimmer echo of the trace. Emerald reads against
+ * both themes' wells and is used by nothing else on this chart.</p>
+ */
+const MEAN_COLOR = '#059669'
+/**
+ * The live colour at a third opacity — derived from LIVE_COLOR rather than written out, so the two
+ * cannot drift apart the day that hue is retuned.
+ */
+const LIVE_COLOR_DIMMED = `${LIVE_COLOR}59`
 // The min/max band is live-only (see minMaxBandPlugin — it never reads overlay data) and is drawn
 // as a filled stroke per column rather than a uPlot series, so it can't carry a dash the way the
 // line above it now does. It keeps its own two-hue blue/orange distinction rather than switching to
@@ -400,11 +439,11 @@ function minMaxBandPlugin(
             if (offset === null) continue
 
             const path = new Path2D()
-            const { columns, header } = frame
+            const { header } = frame
             for (let i = 0; i < header.nPoints; i++) {
-              const freqHz = columns[i * 3]
-              const minDb = columns[i * 3 + 1] + offset
-              const maxDb = columns[i * 3 + 2] + offset
+              const freqHz = columnFreqHz(frame, i)
+              const minDb = columnMin(frame, i) + offset
+              const maxDb = columnMax(frame, i) + offset
               // Column 0 can sit at or below the log x-scale minimum, where valToPos is -Infinity.
               if (!(freqHz > 0)) continue
 
@@ -622,13 +661,19 @@ const annotationOverlay = useAnnotationOverlay({
 /**
  * Which live series the cursor readout and a click both read: the channel that is drawn, and its
  * live line or — with `FFT data` off — its peak-hold trace, which is the only curve left under the
- * cursor then. Series layout is x, L, R, L peak, R peak (see buildOptions), so the live line is
- * `1 + channel` and its peak-hold `3 + channel`.
+ * cursor then. Series layout is x, L, R, L peak, R peak, L mean, R mean (see buildOptions and
+ * LIVE_SLOTS), so the live line is `1 + channel` and its peak-hold `3 + channel`.
  *
  * <p>One helper rather than two copies, because the readout and an annotation placed by clicking
  * have to agree about the level of the column they are both looking at: a label that recorded a
  * different figure from the one the readout was showing at the moment of the click would be wrong
  * about the chart it is drawn on.</p>
+ *
+ * <p><b>The mean slots are deliberately never read here</b>, prominent though that curve is while
+ * it is on. This figure is also what a click stores in an annotation, so sourcing it from a
+ * <em>display</em> toggle would make a saved note's level depend on which curve happened to be
+ * showing when it was placed — two notes on one column disagreeing by the several decibels that
+ * separate a maximum from a mean.</p>
  */
 function readoutSeries(u: uPlot): { channel: number; values: (number | null | undefined)[] } | null {
   const channel = channelVisible(0) ? 0 : channelVisible(1) ? 1 : null
@@ -747,12 +792,18 @@ function buildOptions(
   const liveWidth = thickLines.value ? 3 : 1.5
   const overlayWidth = thickLines.value ? 2.5 : 1.25
   const points = { show: showDataPoints.value }
+  // With the mean drawn, the max line steps back: the mean is then the curve being read, and two
+  // lines of equal weight a few decibels apart over a noise floor is a smear rather than a
+  // comparison. The max stays visible because it is what finds a spur -- see MEAN_COLOR.
+  const maxStroke = showMean.value ? LIVE_COLOR_DIMMED : LIVE_COLOR
   const series: uPlot.Series[] = [
     {},
-    { label: CHANNEL_LABELS[0], stroke: LIVE_COLOR, width: liveWidth, dash: CHANNEL_DASH[0] && [...CHANNEL_DASH[0]], points },
-    { label: CHANNEL_LABELS[1], stroke: LIVE_COLOR, width: liveWidth, dash: CHANNEL_DASH[1] && [...CHANNEL_DASH[1]], points },
+    { label: CHANNEL_LABELS[0], stroke: maxStroke, width: liveWidth, dash: CHANNEL_DASH[0] && [...CHANNEL_DASH[0]], points },
+    { label: CHANNEL_LABELS[1], stroke: maxStroke, width: liveWidth, dash: CHANNEL_DASH[1] && [...CHANNEL_DASH[1]], points },
     { label: `${CHANNEL_LABELS[0]} peak`, stroke: PEAK_HOLD_COLOR, width: 1, dash: [2, 2], points: { show: false } },
     { label: `${CHANNEL_LABELS[1]} peak`, stroke: PEAK_HOLD_COLOR, width: 1, dash: [2, 2], points: { show: false } },
+    { label: `${CHANNEL_LABELS[0]} mean`, stroke: MEAN_COLOR, width: liveWidth, dash: CHANNEL_DASH[0] && [...CHANNEL_DASH[0]], points },
+    { label: `${CHANNEL_LABELS[1]} mean`, stroke: MEAN_COLOR, width: liveWidth, dash: CHANNEL_DASH[1] && [...CHANNEL_DASH[1]], points },
   ]
   // Fixed per-run color (fftOverlayColor), not per-channel — see LIVE_COLOR's own comment. `overlays`
   // here is ensurePlot's full, possibly-mixed-kind list; fftOverlayColor filters to FFT-kind and
@@ -869,25 +920,41 @@ function buildOptions(
 // actually read values off.
 // freqHz comes from the server per-column (never reconstructed from a spacing formula — see
 // streaming/protocol.ts for why that was tried and broke at small FFT sizes).
-function freqTrace(columns: Float32Array, nPoints: number): Float64Array {
+function freqTrace(frame: SpectrumFrame, nPoints: number): Float64Array {
   const out = new Float64Array(nPoints)
-  for (let i = 0; i < nPoints; i++) out[i] = columns[i * 3]
+  for (let i = 0; i < nPoints; i++) out[i] = columnFreqHz(frame, i)
   return out
 }
 
 /** The column maxima in the chart's unit — `offset` is frameOffset's, already known to be non-null. */
-function maxTrace(columns: Float32Array, nPoints: number, offset: number): Float64Array {
+function maxTrace(frame: SpectrumFrame, nPoints: number, offset: number): Float64Array {
   const out = new Float64Array(nPoints)
-  for (let i = 0; i < nPoints; i++) out[i] = columns[i * 3 + 2] + offset
+  for (let i = 0; i < nPoints; i++) out[i] = columnMax(frame, i) + offset
+  return out
+}
+
+/**
+ * The column means in the chart's unit, or null on a frame that carries none.
+ *
+ * <p>This is the curve a published noise graph wants: a column's bins averaged in power, which is
+ * the level the noise-density readout reports, where maxTrace above is a maximum and sits above
+ * it — by 2 to 4 dB on a noise floor, more at the right-hand end where a column stands for
+ * hundreds of bins. On a <em>tone</em> it reads far below the peak, which is correct and
+ * surprising: a tone is a handful of bins out of a column's hundreds.</p>
+ */
+function meanTrace(frame: SpectrumFrame, nPoints: number, offset: number): Float64Array | null {
+  if (!frame.hasMeans) return null
+  const out = new Float64Array(nPoints)
+  for (let i = 0; i < nPoints; i++) out[i] = (columnMean(frame, i) ?? 0) + offset
   return out
 }
 
 /** Folds this tick's column maxima into the running per-bin peak-hold map — see peakHoldMaps. */
 function updatePeakHold(map: Map<number, number>, frame: SpectrumFrame): void {
-  const { columns, header } = frame
+  const { header } = frame
   for (let i = 0; i < header.nPoints; i++) {
-    const freqHz = columns[i * 3]
-    const maxDb = columns[i * 3 + 2]
+    const freqHz = columnFreqHz(frame, i)
+    const maxDb = columnMax(frame, i)
     const prev = map.get(freqHz)
     if (prev === undefined || maxDb > prev) map.set(freqHz, maxDb)
   }
@@ -940,7 +1007,12 @@ let pendingZoomRestore: { min: number; max: number } | null = null
 let plotStyleKey = ''
 function styleKey(): string {
   // The unit is in the axis label, which is baked into the options: a switch rebuilds the plot.
-  return `${thickLines.value}|${showDataPoints.value}|${spectrumUnit.value}`
+  //
+  // `showMean` is here and `showMinMax`/`showPeakHold` are deliberately not: those two only gate a
+  // canvas draw or a null-fill, where this one changes buildOptions itself -- the max line's
+  // stroke dims while the mean is drawn. A flag that changes the options but is missing from this
+  // key ticks and does nothing until something else happens to rebuild.
+  return `${thickLines.value}|${showDataPoints.value}|${spectrumUnit.value}|${showMean.value}`
 }
 
 // nyquistHz is a rebuild *key*, not something buildOptions reads any more — the x window comes
@@ -964,7 +1036,7 @@ function ensurePlot(nyquistHz: number, overlays: OverlayEntry[]) {
   // Array.from can't be, since its length (and therefore its tuple shape) isn't known until
   // runtime. The runtime shape is fine — every slot is a plain empty array — only the static type
   // needs the assertion.
-  const dataSlots = 5 + overlays.length * 2
+  const dataSlots = LIVE_SLOTS + overlays.length * 2
   const emptyData = Array.from({ length: dataSlots }, () => [] as number[]) as unknown as uPlot.AlignedData
   plot = new uPlot(buildOptions(width, chartHeight.value, overlays, currentTheme(), true), emptyData, el)
 
@@ -1078,8 +1150,8 @@ function computeYExtent(): { min: number; max: number } | null {
     if (!frame) continue
     const offset = frameOffset(frame)
     if (offset === null) continue
-    const { columns, header } = frame
-    for (let i = 0; i < header.nPoints; i++) consider(columns[i * 3 + 2] + offset)
+    const { header } = frame
+    for (let i = 0; i < header.nPoints; i++) consider(columnMax(frame, i) + offset)
   }
 
   for (const overlay of props.overlays) {
@@ -1118,8 +1190,9 @@ const outOfRange = computed(() => {
     if (!frame) continue
     const offset = frameOffset(frame)
     if (offset === null) continue
-    const { columns, header } = frame
-    for (let i = 0; i < header.nPoints; i++) consider(columns[i * 3], columns[i * 3 + 1] + offset, columns[i * 3 + 2] + offset)
+    const { header } = frame
+    for (let i = 0; i < header.nPoints; i++)
+      consider(columnFreqHz(frame, i), columnMin(frame, i) + offset, columnMax(frame, i) + offset)
   }
 
   for (const overlay of props.overlays) {
@@ -1232,7 +1305,7 @@ function computeFrame(): FrameData | null {
   // the original single-channel assumption everywhere else in this file), otherwise the first
   // overlay's — everything else gets resampled onto this, since uPlot draws one x array per plot.
   // See measurements/resample.ts.
-  const xs = primary ? freqTrace(primary.columns, primary.header.nPoints) : channelFreqs(firstOverlayChannel!)
+  const xs = primary ? freqTrace(primary, primary.header.nPoints) : channelFreqs(firstOverlayChannel!)
   const nPoints = xs.length
 
   // Only real data for channels actually streaming, enabled, and toggled visible — an idle,
@@ -1247,7 +1320,7 @@ function computeFrame(): FrameData | null {
   // frames themselves, and goes with them because useChartDisplay's watcher clears `showMinMax` at
   // the same time — one checkbox, both halves of the same capture. Peak-hold below is deliberately
   // not gated on it: leaving that trace legible on its own is the point of the toggle.
-  const left = showFftTrace.value && ch0 && channelVisible(0) && ch0Offset !== null ? maxTrace(ch0.columns, ch0.header.nPoints, ch0Offset) : nullFill(nPoints)
+  const left = showFftTrace.value && ch0 && channelVisible(0) && ch0Offset !== null ? maxTrace(ch0, ch0.header.nPoints, ch0Offset) : nullFill(nPoints)
 
   // R can only be drawn when it was decimated over the same span as whatever xs came from (the
   // one frame after a zoom where L has already switched and R has not, is the case this guards).
@@ -1256,7 +1329,20 @@ function computeFrame(): FrameData | null {
   const rComparable =
     ch1 && channelVisible(1) && ch1.header.nPoints === nPoints && ch1Offset !== null &&
     (!ch0 || (ch1.header.flags & STREAM_FLAG_ZOOMED) === (ch0.header.flags & STREAM_FLAG_ZOOMED))
-  const right = showFftTrace.value && rComparable ? maxTrace(ch1!.columns, ch1!.header.nPoints, ch1Offset!) : nullFill(nPoints)
+  const right = showFftTrace.value && rComparable ? maxTrace(ch1!, ch1!.header.nPoints, ch1Offset!) : nullFill(nPoints)
+
+  // The per-column mean, on the same gates as the max line above it -- it is the same capture read
+  // a second way, so a channel that is idle, disabled or hidden has no mean either. A frame from
+  // before the means existed (or a preview frame, which carries none) null-fills, so the curve is
+  // simply absent rather than drawn at zero.
+  const leftMean =
+    showMean.value && showFftTrace.value && ch0 && channelVisible(0) && ch0Offset !== null
+      ? meanTrace(ch0, ch0.header.nPoints, ch0Offset) ?? nullFill(nPoints)
+      : nullFill(nPoints)
+  const rightMean =
+    showMean.value && showFftTrace.value && rComparable
+      ? meanTrace(ch1!, ch1!.header.nPoints, ch1Offset!) ?? nullFill(nPoints)
+      : nullFill(nPoints)
 
   // Peak-hold: fold this tick's columns into the running maps (only while enabled — leaving it off
   // is how a user keeps yesterday's peak run from bleeding into today's), then read the maps back
@@ -1290,7 +1376,7 @@ function computeFrame(): FrameData | null {
       overlay.visible && chR && offR !== null ? resample(toTrace(chR, offR), xs) : nullFill(nPoints),
     ]
   })
-  return { fullLoFreqHz: lo, fullHiFreqHz: hi, data: [xs, left, right, leftPeak, rightPeak, ...overlayData] }
+  return { fullLoFreqHz: lo, fullHiFreqHz: hi, data: [xs, left, right, leftPeak, rightPeak, leftMean, rightMean, ...overlayData] }
 }
 
 /**
@@ -1317,7 +1403,7 @@ function drawEmpty() {
   ensurePlot(fullHiFreqHz, props.overlays)
   if (!plot) return
   // Same AlignedData-typing wrinkle as ensurePlot's own empty construction — see its comment.
-  const dataSlots = 5 + props.overlays.length * 2
+  const dataSlots = LIVE_SLOTS + props.overlays.length * 2
   plot.setData(Array.from({ length: dataSlots }, () => [] as number[]) as unknown as uPlot.AlignedData)
   pendingZoomRestore = null
 }
@@ -1375,7 +1461,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
 
   let u: uPlot | null = null
   try {
-    const dataSlots = 5 + props.overlays.length * 2
+    const dataSlots = LIVE_SLOTS + props.overlays.length * 2
     const emptyData = Array.from({ length: dataSlots }, () => [] as number[]) as unknown as uPlot.AlignedData
     u = new uPlot(buildOptions(width, plotHeight, props.overlays, exportGridTheme(THEME.light), false), emptyData, host)
     u.setData(frame.data)
@@ -1387,6 +1473,9 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
     if (showFftTrace.value && props.spectrum[0] && channelVisible(0)) legend.push({ label: own('L'), color: LIVE_COLOR })
     if (showFftTrace.value && props.spectrum[1] && channelVisible(1)) legend.push({ label: own('R'), color: LIVE_COLOR, dash: [6, 3] })
     if (showPeakHold.value) legend.push({ label: own('Peak hold'), color: PEAK_HOLD_COLOR, dash: [2, 2] })
+    // On paper the mean needs naming more than it does on screen: without a legend entry two
+    // blue-ish curves a few decibels apart say nothing about which is which.
+    if (showMean.value) legend.push({ label: own('Column mean'), color: MEAN_COLOR })
     if (showWeightingCurve.value && weightingCurve.value) legend.push({ label: 'Weighting curve (0 dB at top − 20 dB)', color: WEIGHTING_CURVE_COLOR, dash: [6, 4] })
     for (const overlay of props.overlays) {
       if (!overlay.visible) continue
@@ -1431,6 +1520,7 @@ watch(visibleL, update)
 watch(visibleR, update)
 watch(showMinMax, update)
 watch(showPeakHold, update)
+watch(showMean, update)
 watch(showFftTrace, update)
 watch(showWeightingCurve, () => plot?.redraw())
 // A draw-hook-only flag, like the weighting curve's: nothing about the data or the scales changes,

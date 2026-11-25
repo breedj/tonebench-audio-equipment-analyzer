@@ -17,9 +17,14 @@ import {
 /**
  * A stored FFT result's channels as the frames SpectrumChart draws live — so a report of a stored
  * result draws it as the measurement it was (the live colours, with its min/max band) and not as a
- * history overlay of some other measurement. The stored columns are the same decimated
- * (freq, min, max) triples the stream carries, so this is a repack, not a resample; the header's
- * x0/dx are the span's ends, which is all the chart reads them for.
+ * history overlay of some other measurement. The stored columns are the same decimated columns the
+ * stream carries, so this is a repack, not a resample; the header's x0/dx are the span's ends,
+ * which is all the chart reads them for.
+ *
+ * <p>Packed at the live spectrum frame's own stride, mean included: the stored column carries one
+ * (the server decimates the full-resolution blob on demand, so it is computed the same way), and a
+ * stored trace that could not draw the mean would be a history item the live trace can compare
+ * against on one curve but not the other.</p>
  */
 export function storedSpectrumFrames(detail: MeasurementDetail): Record<number, SpectrumFrame> {
   const frames: Record<number, SpectrumFrame> = {}
@@ -27,11 +32,15 @@ export function storedSpectrumFrames(detail: MeasurementDetail): Record<number, 
     const columns = channel.columns
     if (columns.length === 0) continue
 
-    const packed = new Float32Array(columns.length * 3)
+    const stride = 4
+    const packed = new Float32Array(columns.length * stride)
     for (let i = 0; i < columns.length; i++) {
-      packed[i * 3] = columns[i].freqHz
-      packed[i * 3 + 1] = columns[i].minDbv
-      packed[i * 3 + 2] = columns[i].maxDbv
+      packed[i * stride] = columns[i].freqHz
+      packed[i * stride + 1] = columns[i].minDbv
+      packed[i * stride + 2] = columns[i].maxDbv
+      // A row stored before the mean existed has none; the max is the honest stand-in, since that
+      // is the curve such a result was drawn as.
+      packed[i * stride + 3] = columns[i].meanDbv ?? columns[i].maxDbv
     }
 
     const loFreqHz = columns[0].freqHz
@@ -49,6 +58,8 @@ export function storedSpectrumFrames(detail: MeasurementDetail): Record<number, 
       loFreqHz,
       hiFreqHz,
       columns: packed,
+      stride,
+      hasMeans: true,
     }
   }
   return frames
@@ -116,8 +127,17 @@ export function storedMetersFrames(detail: MeasurementDetail): Record<number, Me
  * the tiles read live, with the channel's own stored ENBW and the weighting from the result's
  * params_json (passed in: the rows do not carry it). A result saved before the rows existed gets
  * no frame, and so no noise tiles -- a figure it never measured is not back-filled.
+ *
+ * <p><code>mains</code> comes from params_json for the same reason the weighting does, and matters
+ * for the same reason: it is what puts the "hum excl." qualifier on a report's metric rows. A
+ * result stored before the field existed had the hum in, which is what the default says.</p>
  */
-export function storedNoiseFrames(detail: MeasurementDetail, weighting: WeightingSpec, band: { loHz: number; hiHz: number }): Record<number, NoiseFiguresFrame> {
+export function storedNoiseFrames(
+  detail: MeasurementDetail,
+  weighting: WeightingSpec,
+  band: { loHz: number; hiHz: number },
+  mains: { mainsExcluded: boolean; mainsFrequencyHz: number } = { mainsExcluded: false, mainsFrequencyHz: 0 },
+): Record<number, NoiseFiguresFrame> {
   const frames: Record<number, NoiseFiguresFrame> = {}
   for (const channel of detail.channelsData) {
     const m = channel.metrics
@@ -138,6 +158,8 @@ export function storedNoiseFrames(detail: MeasurementDetail, weighting: Weightin
       noiseDensityDbvPerRootHz: m.noise_density_dbv_per_root_hz,
       enbwHz: channel.enbwHz ?? 0,
       weighting,
+      mainsExcluded: mains.mainsExcluded,
+      mainsFrequencyHz: mains.mainsFrequencyHz,
       held: true,
     }
   }

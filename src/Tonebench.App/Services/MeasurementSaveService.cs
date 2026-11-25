@@ -32,7 +32,10 @@ public sealed class MeasurementSaveService(
     UserWeightingSetting? userWeighting = null,
     // Optional and last, like the weighting above it: dozens of tests construct this service
     // directly, and a load is not something a save needs in order to work. DI fills it in the app.
-    LoadSessionService? load = null)
+    LoadSessionService? load = null,
+    // The bench's grid frequency, for restoring a measurement that excludes mains hum. Optional for
+    // the same reason, and null reads as the 50 Hz default rather than refusing the restore.
+    MainsFrequencySetting? mainsFrequency = null)
 {
     // Reuses the app's own HTTP JSON options (JsonStringEnumConverter etc, configured once in
     // Program.cs) rather than a second, independently-drifting JsonSerializerOptions instance —
@@ -661,6 +664,20 @@ public sealed class MeasurementSaveService(
                 Weighting = snapshotWeighting.Standard.ToString(),
                 WeightingUser1 = snapshotWeighting.User1,
                 WeightingUser2 = snapshotWeighting.User2,
+            };
+
+        // And the mains exclusion, for the same reason and from the same place: the figures stored
+        // beside this trace were integrated with the hum either in or out, and a switch flicked
+        // while acquisition was stopped must not relabel them. The snapshot's flag is what was
+        // *done*, so a measurement that asked for a notch this record was too short to resolve
+        // records false here rather than claiming one.
+        if (snapshots[0].Noise is { } snapshotNoise)
+            parameters = parameters with
+            {
+                MainsExcluded = snapshotNoise.MainsExcluded,
+                MainsFrequencyHz = snapshotNoise.MainsExcluded
+                    ? snapshotNoise.MainsFrequencyHz
+                    : parameters.MainsFrequencyHz,
             };
         string paramsJson = JsonSerializer.Serialize(parameters, SerializerOptions);
         string? genJson = JsonSerializer.Serialize(session.EffectiveGeneratorConfig, SerializerOptions);
@@ -1754,6 +1771,13 @@ public sealed class MeasurementSaveService(
             // Same rule: a type saved without a weighting (or by a build that had none) is
             // unweighted, not "whatever the last type left behind".
             Weighting = WeightingSpecOf(parameters),
+            // And the same rule again: a measurement that did not ask for the hum to be excluded
+            // does not inherit the previous one's notch. The frequency is the *bench's* rather than
+            // the stored one -- a project file that arrived from a 60 Hz bench is re-measured on
+            // whatever grid this bench is on, which is the whole reason that half is configuration.
+            MainsExclusion = parameters.MainsExcluded == true
+                ? new MainsExclusionSpec(true, mainsFrequency?.Hz ?? MainsExclusionSpec.DefaultFrequencyHz)
+                : null,
             ScopeResidual = parameters.ScopeResidual ?? false,
         };
 
@@ -1980,6 +2004,7 @@ public sealed class MeasurementSaveService(
             parameters.ScopeResidual,
             parameters.GeneratorLevelUnit,
             parameters.ChartShowFftTrace,
+            parameters.ChartShowMean,
             parameters.ChartShowHarmonicMarkers,
             parameters.ChartHarmonicsSort,
             parameters.ChartOtherPeaksSort,
@@ -1987,7 +2012,9 @@ public sealed class MeasurementSaveService(
             parameters.LoadOhms,
             parameters.ChartAnnotations,
             parameters.GeneratorFilter,
-            parameters.AnalysisFilter);
+            parameters.AnalysisFilter,
+            parameters.MainsExcluded,
+            parameters.MainsFrequencyHz);
 
     /// <summary>
     /// The live pipeline/device state as an <see cref="FftSpectrumParameters"/> snapshot, optionally
@@ -2062,10 +2089,16 @@ public sealed class MeasurementSaveService(
             WeightingUser2 = options.Weighting.User2,
             WeightingUser1Name = options.Weighting.User1 ? userWeighting?.Get(1)?.Name : null,
             WeightingUser2Name = options.Weighting.User2 ? userWeighting?.Get(2)?.Name : null,
+            // Live pipeline state like the weighting above. The frequency is recorded whether or not
+            // the exclusion is on, so a measurement saved with it switched off still says which grid
+            // it would notch -- the bench setting may have moved by the time it is reopened.
+            MainsExcluded = options.MainsExclusion?.Excluded ?? false,
+            MainsFrequencyHz = options.MainsExclusion?.FrequencyHz,
             DutGainDb = staged?.DutGainDb,
             ChartUnit = staged?.ChartUnit,
             ChartShowWeightingCurve = staged?.ChartShowWeightingCurve,
             ChartShowFftTrace = staged?.ChartShowFftTrace,
+            ChartShowMean = staged?.ChartShowMean,
             ChartShowHarmonicMarkers = staged?.ChartShowHarmonicMarkers,
             ChartHarmonicsSort = staged?.ChartHarmonicsSort,
             ChartOtherPeaksSort = staged?.ChartOtherPeaksSort,

@@ -221,6 +221,22 @@ public enum StreamFlags : ushort
     /// this travels with the samples rather than only in a log.
     /// </summary>
     ScopeSpliced = 1 << 13,
+
+    /// <summary>
+    /// This decimated frame's payload is (freqHz, min, max, <b>mean</b>) quadruples rather than
+    /// triples — so a reader must take its stride from this flag rather than assuming three.
+    ///
+    /// <para>The mean is the column's bins averaged in <i>power</i> and converted afterwards, which
+    /// is the level a noise floor really sits at. The <c>max</c> beside it is what the solid line
+    /// has always been drawn from, and for noise that sits 2 to 4 dB above the truth — more at the
+    /// right-hand end, where a column stands for hundreds of bins. Both travel because they answer
+    /// different questions: the max is what finds a spur, the mean is what a published noise graph
+    /// quotes.</para>
+    ///
+    /// <para>Set only on the spectrum frames, never on the sweep screens' preview frames, which
+    /// share the same encoder and have no use for it.</para>
+    /// </summary>
+    ColumnMeans = 1 << 14,
 }
 
 /// <summary>
@@ -255,19 +271,32 @@ public static class StreamFrame
     /// <paramref name="columnFreqsHz"/> must be exactly <paramref name="columns"/>.Length long.
     /// <paramref name="x0"/>/<paramref name="dx"/> are the span's low/high edge frequencies —
     /// informational (e.g. for setting a chart's axis bounds), not a reconstruction formula.
+    ///
+    /// <para><paramref name="columnMeans"/>, when given, adds a fourth f32 per column and sets
+    /// <see cref="StreamFlags.ColumnMeans"/>, so the payload is quadruples rather than triples —
+    /// see that flag. <b>Optional rather than always present</b> because this encoder is shared
+    /// with the sweep screens' preview frames, which draw a handful of columns of a stimulus and
+    /// have no use for a noise statistic; left empty the bytes are exactly what they were before
+    /// the mean existed.</para>
     /// </summary>
     public static byte[] EncodeSpectrum(
         StreamChannel channel, uint seq, float x0, float dx, ReadOnlySpan<float> columnFreqsHz, ReadOnlySpan<MinMax> columns,
-        StreamMsgType msgType = StreamMsgType.Spectrum, bool logSpaced = false, bool zoomed = false)
+        StreamMsgType msgType = StreamMsgType.Spectrum, bool logSpaced = false, bool zoomed = false,
+        ReadOnlySpan<float> columnMeans = default)
     {
         if (columnFreqsHz.Length != columns.Length)
             throw new ArgumentException("columnFreqsHz must be exactly columns.Length long.", nameof(columnFreqsHz));
+        if (!columnMeans.IsEmpty && columnMeans.Length != columns.Length)
+            throw new ArgumentException("columnMeans must be empty or exactly columns.Length long.", nameof(columnMeans));
 
+        bool withMeans = !columnMeans.IsEmpty;
+        int valuesPerColumn = withMeans ? 4 : 3;
         int nPoints = columns.Length;
-        byte[] buffer = new byte[HeaderLength + (nPoints * 3 * sizeof(float))];
+        byte[] buffer = new byte[HeaderLength + (nPoints * valuesPerColumn * sizeof(float))];
         var flags = StreamFlags.Decimated
             | (logSpaced ? StreamFlags.LogSpaced : StreamFlags.None)
-            | (zoomed ? StreamFlags.Zoomed : StreamFlags.None);
+            | (zoomed ? StreamFlags.Zoomed : StreamFlags.None)
+            | (withMeans ? StreamFlags.ColumnMeans : StreamFlags.None);
         WriteHeader(buffer, msgType, channel, flags, seq, x0, dx, (uint)nPoints);
 
         int offset = HeaderLength;
@@ -276,7 +305,9 @@ public static class StreamFrame
             BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), columnFreqsHz[i]);
             BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset + 4, 4), (float)columns[i].Min);
             BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset + 8, 4), (float)columns[i].Max);
-            offset += 12;
+            if (withMeans)
+                BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset + 12, 4), columnMeans[i]);
+            offset += valuesPerColumn * sizeof(float);
         }
 
         return buffer;
@@ -1064,12 +1095,20 @@ public static class StreamFrame
             BinaryPrimitives.ReadUInt32LittleEndian(frame.Slice(16, 4)));
     }
 
-    /// <summary>Decodes a spectrum/scope frame's (freqHz,min,max) payload. <paramref name="frame"/> must have <see cref="StreamFlags.Decimated"/> set.</summary>
+    /// <summary>
+    /// Decodes a spectrum/scope frame's per-column payload. <paramref name="frame"/> must have
+    /// <see cref="StreamFlags.Decimated"/> set. The stride comes from
+    /// <see cref="StreamFlags.ColumnMeans"/> rather than being assumed, because the spectrum frames
+    /// carry four values per column and the sweep screens' previews carry three.
+    /// </summary>
     public static SpectrumColumn[] DecodeSpectrumColumns(ReadOnlySpan<byte> frame)
     {
         var header = DecodeHeader(frame);
         if ((header.Flags & StreamFlags.Decimated) == 0)
             throw new ArgumentException("Frame is not a decimated min/max payload.", nameof(frame));
+
+        bool withMeans = (header.Flags & StreamFlags.ColumnMeans) != 0;
+        int stride = (withMeans ? 4 : 3) * sizeof(float);
 
         var result = new SpectrumColumn[header.NPoints];
         int offset = HeaderLength;
@@ -1078,8 +1117,11 @@ public static class StreamFrame
             float freqHz = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset, 4));
             double min = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset + 4, 4));
             double max = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset + 8, 4));
-            result[i] = new SpectrumColumn(freqHz, new MinMax(min, max));
-            offset += 12;
+            double? mean = withMeans
+                ? BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset + 12, 4))
+                : null;
+            result[i] = new SpectrumColumn(freqHz, new MinMax(min, max), mean);
+            offset += stride;
         }
 
         return result;
@@ -1150,12 +1192,14 @@ public static class StreamFrame
     /// 28  f32  enbwHz                   -- the window's equivalent noise bandwidth at this fs and N
     /// 32  u8   weighting standard       -- Tonebench.Dsp.WeightingStandard
     /// 33  u8   user mask                -- bit 0 = user table 1, bit 1 = user table 2
-    /// 34  u16  reserved
+    /// 34  u8   mains excluded           -- 1 when the hum really was left out; see NoiseFigures.MainsExcluded
+    /// 35  u8   reserved
+    /// 36  f32  mains frequency Hz       -- 0 when it was not excluded
     /// </code>
     /// </summary>
     public static byte[] EncodeNoiseFigures(StreamChannel channel, uint seq, NoiseFigures noise, bool held)
     {
-        byte[] buffer = new byte[HeaderLength + (3 * sizeof(float)) + 4];
+        byte[] buffer = new byte[HeaderLength + (3 * sizeof(float)) + 4 + sizeof(float)];
         WriteHeader(
             buffer, StreamMsgType.NoiseFigures, channel, held ? StreamFlags.Held : StreamFlags.None,
             seq, noise.MeasurementLoFreqHz, noise.MeasurementHiFreqHz, 0);
@@ -1166,6 +1210,9 @@ public static class StreamFrame
         BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), noise.EnbwHz); offset += 4;
         buffer[offset++] = (byte)noise.Weighting.Standard;
         buffer[offset++] = (byte)((noise.Weighting.User1 ? 1 : 0) | (noise.Weighting.User2 ? 2 : 0));
+        buffer[offset++] = noise.MainsExcluded ? (byte)1 : (byte)0;
+        offset++; // reserved, keeps the frequency on a 4-byte boundary
+        BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), noise.MainsFrequencyHz);
         return buffer;
     }
 
@@ -1182,11 +1229,16 @@ public static class StreamFrame
         float enbwHz = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset, 4)); offset += 4;
         var standard = (WeightingStandard)frame[offset++];
         byte userMask = frame[offset++];
+        bool mainsExcluded = frame[offset++] != 0;
+        offset++; // reserved
+        float mainsFrequencyHz = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset, 4));
 
         return new DecodedNoiseFigures(
             header.Channel, header.Seq, header.X0, header.Dx, bandRmsDbv, densityDbv, enbwHz,
             new WeightingSpec(standard, (userMask & 1) != 0, (userMask & 2) != 0),
-            (header.Flags & StreamFlags.Held) != 0);
+            (header.Flags & StreamFlags.Held) != 0,
+            mainsExcluded,
+            mainsFrequencyHz);
     }
 
     /// <summary>
@@ -1479,7 +1531,11 @@ public static class StreamFrame
 public readonly record struct StreamFrameHeader(
     StreamMsgType MsgType, StreamChannel Channel, StreamFlags Flags, uint Seq, float X0, float Dx, uint NPoints);
 
-public readonly record struct SpectrumColumn(float FreqHz, MinMax Value);
+/// <param name="Mean">
+/// The column's bins averaged in power and converted back, or null on a frame that carries none —
+/// see <see cref="StreamFlags.ColumnMeans"/>.
+/// </param>
+public readonly record struct SpectrumColumn(float FreqHz, MinMax Value, double? Mean = null);
 
 public readonly record struct DecodedImdSweepPoint(
     StreamChannel Channel, uint PointIndex, float ToneLowHz, float ToneHighHz,
@@ -1491,7 +1547,8 @@ public readonly record struct DecodedIntermodulationProduct(float FreqHz, float 
 
 public readonly record struct DecodedNoiseFigures(
     StreamChannel Channel, uint Seq, float MeasurementLoFreqHz, float MeasurementHiFreqHz,
-    float BandRmsDbv, float NoiseDensityDbvPerRootHz, float EnbwHz, WeightingSpec Weighting, bool Held);
+    float BandRmsDbv, float NoiseDensityDbvPerRootHz, float EnbwHz, WeightingSpec Weighting, bool Held,
+    bool MainsExcluded = false, float MainsFrequencyHz = 0.0f);
 
 public readonly record struct DecodedIntermodulation(
     float ToneLowHz, float ToneHighHz, IntermodulationMethod Method, int MaxOrder,

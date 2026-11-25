@@ -72,6 +72,30 @@ export function weightingQualifier(spec: WeightingSpec | null | undefined): stri
 }
 
 /**
+ * The whole qualifier a noise-integrated tile carries: the weighting, and whether mains hum was
+ * left out of the integral.
+ *
+ * <p>One function rather than two stamped separately, because they qualify the same figure and a
+ * tile has one qualifier slot. "A+U1", "hum excl.", or "A+U1, hum excl.".</p>
+ *
+ * <p><strong>The hum marker matters more than the weighting one.</strong> A weighted THD+N is a
+ * standard figure with a stated curve; a hum-excluded one is not a standard figure at all, so a
+ * reading taken under it must never be quoted — on screen, on paper or in a datasheet — without
+ * saying so. `mainsExcluded` is read from the frame that produced the figure, so it says what the
+ * analyzer did rather than what the checkbox says now.</p>
+ */
+export function noiseFigureQualifier(
+  spec: WeightingSpec | null | undefined,
+  mainsExcluded: boolean | null | undefined,
+): string | null {
+  const parts: string[] = []
+  const weighting = weightingQualifier(spec)
+  if (weighting) parts.push(weighting)
+  if (mainsExcluded) parts.push('hum excl.')
+  return parts.length > 0 ? parts.join(', ') : null
+}
+
+/**
  * A stored type's weighting fields (params_json / MeasurementTypeAppliedResponse) as a spec; a row
  * an older build wrote, with none of them, is unweighted.
  */

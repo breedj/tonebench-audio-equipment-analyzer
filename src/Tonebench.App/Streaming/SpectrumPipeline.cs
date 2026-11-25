@@ -1574,6 +1574,11 @@ public sealed class SpectrumPipeline(
 
         var columns = new MinMax[columnCount];
         var centerBins = new double[columnCount];
+        // The per-column mean, taken in the same linear power as the min/max and converted to dBV
+        // with them below. THIS is the one place it can be computed correctly: a mean does not
+        // commute with a logarithm the way min and max do, so the stored path -- which decimates
+        // dBV -- has to undo its own first. See SpectrumDecimator's remarks.
+        var columnMeans = new double[columnCount];
         // DecimateLogWithCenters (not the plain DecimateLog + a client-side reconstruction
         // formula) because the column-to-bin mapping is only a smooth log curve when there are
         // many more source bins than columns; for a small FFT decimated to ~1600 columns, most
@@ -1583,9 +1588,10 @@ public sealed class SpectrumPipeline(
         //
         // Slicing at hiBin is what makes a zoomed frame work: the decimator spreads its columns
         // across [loBin, end-of-span], so a shorter span is a denser one for the same budget.
-        SpectrumDecimator.DecimateLogWithCenters(ampPower[..(hiBin + 1)], columns, centerBins, loBin);
+        SpectrumDecimator.DecimateLogWithCenters(ampPower[..(hiBin + 1)], columns, centerBins, loBin, columnMeans);
 
         var columnFreqsHz = new float[columnCount];
+        var columnMeansDbv = new float[columnCount];
 
         // ampPower is the square of AmplitudeSpectrum.PeakVoltsPerBin, i.e. volts *peak* squared —
         // so dBV = 10*log10(power / 2), the /2 being (Vpk/sqrt2)^2. Dropping it put every value on
@@ -1602,11 +1608,13 @@ public sealed class SpectrumPipeline(
                 SpectrumRecordAnalyzer.PowerToDbv(columns[i].Min),
                 SpectrumRecordAnalyzer.PowerToDbv(columns[i].Max));
             columnFreqsHz[i] = (float)(centerBins[i] * binSizeHz);
+            columnMeansDbv[i] = (float)SpectrumRecordAnalyzer.PowerToDbv(columnMeans[i]);
         }
 
         return StreamFrame.EncodeSpectrum(
             channel, seq, (float)(loBin * binSizeHz), (float)(hiBin * binSizeHz),
-            columnFreqsHz, columns, StreamMsgType.Spectrum, logSpaced: true, zoomed: zoomed);
+            columnFreqsHz, columns, StreamMsgType.Spectrum, logSpaced: true, zoomed: zoomed,
+            columnMeans: columnMeansDbv);
     }
 
     /// <summary>

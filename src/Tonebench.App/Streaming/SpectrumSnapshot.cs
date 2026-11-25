@@ -123,4 +123,17 @@ public sealed record NoiseFigures(
     float EnbwHz,
     float MeasurementLoFreqHz,
     float MeasurementHiFreqHz,
-    WeightingSpec Weighting);
+    WeightingSpec Weighting,
+    /// <summary>
+    /// Whether the mains line and its harmonics were actually left out of these figures, and the
+    /// frequency they were taken at.
+    ///
+    /// <para><b>This is what was done, not what was asked for</b>, and the difference is the whole
+    /// reason it is on the frame: <see cref="MainsNotch.TryCreate"/> refuses a record too short to
+    /// resolve the lines, so a measurement with the box ticked at a small FFT size reports false
+    /// here. The client compares the two and says why rather than leaving a control that silently
+    /// does nothing — and a reading is qualified from the frame that produced it rather than from
+    /// whatever the setting says by the time somebody looks.</para>
+    /// </summary>
+    bool MainsExcluded = false,
+    float MainsFrequencyHz = 0.0f);

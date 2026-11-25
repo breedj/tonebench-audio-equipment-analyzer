@@ -153,6 +153,11 @@ public sealed record FftSpectrumParameters(
     /// </summary>
     bool? ChartShowFftTrace = null,
     /// <summary>
+    /// Whether the spectrum chart draws each column's mean beside its maximum — see the client's
+    /// <c>useChartDisplay.showMean</c>. Null means off, which is every row saved before it existed.
+    /// </summary>
+    bool? ChartShowMean = null,
+    /// <summary>
     /// Whether the spectrum chart draws the harmonic markers -- the vertical lines at H2, H3 ... with
     /// each one's dBc beside it. Display only, like the toggles above. Null means drawn, which is what
     /// a row saved before this existed has to mean. The harmonics *table* is a separate flag
@@ -251,6 +256,25 @@ public sealed record FftSpectrumParameters(
     /// the user has merely selected.</para>
     /// </summary>
     public IReadOnlyList<JsonElement>? ChartAnnotations { get; init; }
+
+    /// <summary>
+    /// Whether this measurement leaves mains hum out of its noise figures, and the grid frequency
+    /// it was taken at. Null means a row an older build wrote, i.e. not excluded.
+    ///
+    /// <para>On a <i>result</i> both come from the snapshot that was saved rather than the live
+    /// options — the weighting's rule, for the weighting's reason: a switch flicked after the
+    /// capture must not relabel it. The frequency is recorded even though it is a bench setting,
+    /// because a result has to be able to say what it did without depending on a configuration
+    /// document that may since have changed or arrived from another bench.</para>
+    ///
+    /// <para><b>A hum-excluded THD+N, SNR, band RMS or noise density is not the standard figure</b>,
+    /// which is why this is stored with the measurement at all rather than being a bench-wide
+    /// preference, and why every reading taken under it is qualified on screen and on paper.</para>
+    /// </summary>
+    public bool? MainsExcluded { get; init; }
+
+    /// <inheritdoc cref="MainsExcluded"/>
+    public double? MainsFrequencyHz { get; init; }
 }
 
 /*

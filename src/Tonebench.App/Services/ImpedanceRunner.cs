@@ -1317,6 +1317,10 @@ public sealed class ImpedanceRunner(
             // the DUT's. Here rather than by construction because every runner inherits the live
             // options with a `with`-expression -- RunnerAnalysisFilterTests is the audit.
             InputFilter = null,
+            // And with the hum left in, for the third time on the same terms: excluding the mains
+            // lines is a live-screen setting, and a sweep whose per-point THD+N had been quietly
+            // hum-notched would report a figure nobody asked for and nothing on screen would say so.
+            MainsExclusion = null,
         };
 
     /// <summary>
@@ -1405,6 +1409,10 @@ public sealed class ImpedanceRunner(
             // the DUT's. Here rather than by construction because every runner inherits the live
             // options with a `with`-expression -- RunnerAnalysisFilterTests is the audit.
             InputFilter = null,
+            // And with the hum left in, for the third time on the same terms: excluding the mains
+            // lines is a live-screen setting, and a sweep whose per-point THD+N had been quietly
+            // hum-notched would report a figure nobody asked for and nothing on screen would say so.
+            MainsExclusion = null,
         };
 
     private async Task WaitForCaptureAsync(ImpedanceRequest request, int fftSize, CancellationToken ct)

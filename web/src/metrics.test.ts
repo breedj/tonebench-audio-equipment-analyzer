@@ -203,6 +203,8 @@ describe('channelTiles', () => {
     noiseDensityDbvPerRootHz: -150,
     enbwHz: 2.2,
     weighting: { standard: 'None', user1: false, user2: false },
+    mainsExcluded: false,
+    mainsFrequencyHz: 0,
     held: false,
   }
 
@@ -257,6 +259,27 @@ describe('channelTiles', () => {
     expect(tiles.find((t) => t.label === 'RMS dBV')?.qualifier).toBeUndefined()
     // Unweighted: no qualifier anywhere.
     expect(channelTiles(meters, [], 8, null, false, noise, 0).some((t) => t.qualifier)).toBe(false)
+  })
+
+  it('qualifies the same tiles when mains hum was excluded, weighted or not', () => {
+    // A hum-excluded figure is not the standard figure, so the marker has to reach the tiles even
+    // with no weighting in play -- that is the case a weighting-only qualifier would have missed.
+    const excluded = { ...noise, mainsExcluded: true, mainsFrequencyHz: 50 }
+    const tiles = channelTiles(meters, [], 8, null, false, excluded, 0)
+
+    expect(tiles.find((t) => t.label === 'Noise dBV/√Hz')?.qualifier).toBe('hum excl.')
+    expect(tiles.find((t) => t.label === 'THD+N %')?.qualifier).toBe('hum excl.')
+    // And still nothing on the figures the exclusion does not touch.
+    expect(tiles.find((t) => t.label === 'THD %')?.qualifier).toBeUndefined()
+    expect(tiles.find((t) => t.label === 'Freq Hz')?.qualifier).toBeUndefined()
+
+    // Both at once, on exactly the same set of tiles the weighting alone qualifies.
+    const both = { ...excluded, weighting: { standard: 'A' as const, user1: false, user2: false } }
+    const bothTiles = channelTiles(meters, [], 8, null, false, both, 0)
+    expect(bothTiles.find((t) => t.label === 'SNR dB')?.qualifier).toBe('A, hum excl.')
+    expect(bothTiles.filter((t) => t.qualifier).map((t) => t.label)).toEqual(
+      tiles.filter((t) => t.qualifier).map((t) => t.label),
+    )
   })
 
   // The bench case this was written for: SMPTE 60 Hz + 7 kHz at -6 dBV sine-equivalent through a

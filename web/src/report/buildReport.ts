@@ -96,10 +96,18 @@ function storedImdAnalysis(paramsJson: string | null | undefined): { method: 'Sm
 }
 
 /** The weighting and the measurement band a stored FFT result was measured under, from its params_json; unweighted and 20 Hz-20 kHz when it says nothing. */
-function storedNoiseContext(paramsJson: string | null | undefined): { weighting: WeightingSpec; band: { loHz: number; hiHz: number } } {
+function storedNoiseContext(paramsJson: string | null | undefined): StoredNoiseContext {
   try {
     const parsed = paramsJson
-      ? (JSON.parse(paramsJson) as { weighting?: unknown; weightingUser1?: unknown; weightingUser2?: unknown; measurementLoFreqHz?: unknown; measurementHiFreqHz?: unknown })
+      ? (JSON.parse(paramsJson) as {
+          weighting?: unknown
+          weightingUser1?: unknown
+          weightingUser2?: unknown
+          measurementLoFreqHz?: unknown
+          measurementHiFreqHz?: unknown
+          mainsExcluded?: unknown
+          mainsFrequencyHz?: unknown
+        })
       : null
     return {
       weighting: weightingFromStored(
@@ -111,10 +119,21 @@ function storedNoiseContext(paramsJson: string | null | undefined): { weighting:
         loHz: typeof parsed?.measurementLoFreqHz === 'number' ? parsed.measurementLoFreqHz : 20,
         hiHz: typeof parsed?.measurementHiFreqHz === 'number' ? parsed.measurementHiFreqHz : 20000,
       },
+      // So a report of a stored result carries the `hum excl.` qualifier on the rows it applies to.
+      // Without this a hum-excluded figure would be printed on paper as if it were the standard one.
+      mainsExcluded: parsed?.mainsExcluded === true,
+      mainsFrequencyHz: typeof parsed?.mainsFrequencyHz === 'number' ? parsed.mainsFrequencyHz : 0,
     }
   } catch {
-    return { weighting: NO_WEIGHTING, band: { loHz: 20, hiHz: 20000 } }
+    return { weighting: NO_WEIGHTING, band: { loHz: 20, hiHz: 20000 }, mainsExcluded: false, mainsFrequencyHz: 0 }
   }
+}
+
+interface StoredNoiseContext {
+  weighting: WeightingSpec
+  band: { loHz: number; hiHz: number }
+  mainsExcluded: boolean
+  mainsFrequencyHz: number
 }
 
 /** The user tables' names a stored result records (`weightingUser1Name`/`weightingUser2Name`), for the annunciator. */
@@ -203,7 +222,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       meters: storedMetersFrames(detail),
       intermodulation: storedIntermodulationFrames(detail, storedImdAnalysis(detail.paramsJson)),
       multitone: storedMultitoneFrames(detail),
-      noise: storedNoiseFrames(detail, noiseContext.weighting, noiseContext.band),
+      noise: storedNoiseFrames(detail, noiseContext.weighting, noiseContext.band, noiseContext),
       weightingLabel: weightingLabel(noiseContext.weighting, tableNames.user1, tableNames.user2),
       display: createSpectrumDisplaySource(
         stored,

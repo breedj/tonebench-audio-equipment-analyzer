@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
-import { STREAM_FLAG_ZOOMED, type SpectrumFrame } from '../streaming/protocol'
+import { STREAM_FLAG_ZOOMED, columnFreqHz, columnMax, type SpectrumFrame } from '../streaming/protocol'
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
 import { useChartDisplay } from '../composables/useChartDisplay'
 import { unitOffsetDb, unitSuffix } from '../spectrumUnits'
@@ -440,8 +440,10 @@ function pushRow(frame: SpectrumFrame) {
   const freqs = new Float32Array(n)
   const values = new Float32Array(n)
   for (let i = 0; i < n; i++) {
-    freqs[i] = frame.columns[i * 3]
-    values[i] = frame.columns[i * 3 + 2] + offset
+    freqs[i] = columnFreqHz(frame, i)
+    // The maximum, as the spectrum chart's own line is: the spectrogram is read for where a spur
+    // is, and a mean would be the one statistic that erases one.
+    values[i] = columnMax(frame, i) + offset
   }
 
   let hiDb = -Infinity

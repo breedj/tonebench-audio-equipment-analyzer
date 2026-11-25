@@ -13,8 +13,12 @@ function buildNoiseFrame(opts: {
   standard: number
   userMask: number
   held?: boolean
+  mainsExcluded?: boolean
+  mainsFrequencyHz?: number
+  /** Stop the payload before the mains pair, as a build older than that pair would. */
+  withoutMains?: boolean
 }): ArrayBuffer {
-  const buffer = new ArrayBuffer(HEADER_LENGTH + 16)
+  const buffer = new ArrayBuffer(HEADER_LENGTH + (opts.withoutMains ? 16 : 20))
   const view = new DataView(buffer)
   view.setUint8(0, StreamMsgType.NoiseFigures)
   view.setUint8(1, opts.channel)
@@ -28,6 +32,10 @@ function buildNoiseFrame(opts: {
   view.setFloat32(HEADER_LENGTH + 8, opts.enbwHz, true)
   view.setUint8(HEADER_LENGTH + 12, opts.standard)
   view.setUint8(HEADER_LENGTH + 13, opts.userMask)
+  if (!opts.withoutMains) {
+    view.setUint8(HEADER_LENGTH + 14, opts.mainsExcluded ? 1 : 0)
+    view.setFloat32(HEADER_LENGTH + 16, opts.mainsFrequencyHz ?? 0, true)
+  }
   return buffer
 }
 
@@ -45,6 +53,35 @@ describe('decodeNoiseFiguresFrame', () => {
     expect(frame.enbwHz).toBeCloseTo(8.79, 4)
     expect(frame.weighting).toEqual({ standard: 'ItuR468', user1: false, user2: true })
     expect(frame.held).toBe(true)
+    expect(frame.mainsExcluded).toBe(false)
+  })
+
+  it('decodes the mains exclusion and its frequency', () => {
+    const frame = decodeNoiseFiguresFrame(
+      buildNoiseFrame({
+        channel: 0, seq: 2, loHz: 20, hiHz: 20000, bandRmsDbv: -118, densityDbv: -159.9, enbwHz: 2.2,
+        standard: 0, userMask: 0, mainsExcluded: true, mainsFrequencyHz: 60,
+      }),
+    )
+    expect(frame.mainsExcluded).toBe(true)
+    expect(frame.mainsFrequencyHz).toBeCloseTo(60, 4)
+    // And the figures ahead of the pair are unmoved by its offsets.
+    expect(frame.bandRmsDbv).toBeCloseTo(-118, 4)
+    expect(frame.noiseDensityDbvPerRootHz).toBeCloseTo(-159.9, 4)
+  })
+
+  it('reads a frame that stops before the mains pair as hum left in, rather than throwing', () => {
+    // getFloat32 past the end raises, and this decode runs inside the WebSocket message handler:
+    // one short frame must not take the rest of the session's frames with it.
+    const frame = decodeNoiseFiguresFrame(
+      buildNoiseFrame({
+        channel: 0, seq: 3, loHz: 20, hiHz: 20000, bandRmsDbv: -100, densityDbv: -140, enbwHz: 1,
+        standard: 0, userMask: 0, withoutMains: true,
+      }),
+    )
+    expect(frame.mainsExcluded).toBe(false)
+    expect(frame.mainsFrequencyHz).toBe(0)
+    expect(frame.bandRmsDbv).toBeCloseTo(-100, 4)
   })
 
   it('reads an unweighted frame as None and an unknown standard byte as None', () => {

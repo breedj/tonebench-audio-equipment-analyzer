@@ -74,7 +74,8 @@ public static class AcquisitionEndpoints
         });
 
         group.MapPost("/spectrum-config", async (
-            SpectrumConfigRequest request, SpectrumPipeline pipeline, DeviceSessionService session, CancellationToken ct) =>
+            SpectrumConfigRequest request, SpectrumPipeline pipeline, DeviceSessionService session,
+            MainsFrequencySetting mainsFrequency, CancellationToken ct) =>
         {
             var current = pipeline.Options;
 
@@ -169,6 +170,7 @@ public static class AcquisitionEndpoints
                 ProcessRight = request.ProcessRight ?? current.ProcessRight,
                 ScopeResidual = request.ScopeResidual ?? current.ScopeResidual,
                 InputFilter = analysis,
+                MainsExclusion = MergeMainsExclusion(current.MainsExclusion, request.ExcludeMains, mainsFrequency.Hz),
             };
 
             // Which frequency is coherent depends on the FFT size, so a size change has to re-snap
@@ -242,6 +244,28 @@ public static class AcquisitionEndpoints
         merged = new WeightingSpec(standard, patch.User1 ?? current.User1, patch.User2 ?? current.User2);
         return true;
     }
+
+    /// <summary>
+    /// Patch semantics for the mains exclusion: a null <paramref name="excludeMains"/> keeps
+    /// whatever is in force, including the frequency it was in force at.
+    ///
+    /// <para><b>Only the switch comes from the client; the frequency is read here</b> from
+    /// <paramref name="benchFrequencyHz"/>. That is the whole reason this is a merge rather than an
+    /// assignment: the two halves of <see cref="MainsExclusionSpec"/> have different owners, and a
+    /// request that carried a frequency would let one measurement claim a grid this bench is not
+    /// on. Null (the off state) rather than <c>MainsExclusionSpec.None</c> so an unnotched session's
+    /// options are identical to one built before any of this existed.</para>
+    ///
+    /// <para>Static and internal so a test can pin it without an HTTP round trip.</para>
+    /// </summary>
+    internal static MainsExclusionSpec? MergeMainsExclusion(
+        MainsExclusionSpec? current, bool? excludeMains, double benchFrequencyHz) =>
+        excludeMains switch
+        {
+            null => current,
+            false => null,
+            true => new MainsExclusionSpec(true, benchFrequencyHz),
+        };
 }
 
 /// <summary>
@@ -276,7 +300,15 @@ public sealed record SpectrumConfigRequest(
     /// <see cref="SpectrumPipelineOptions.InputFilter"/>. Null leaves them alone; a pair whose two
     /// chains are both absent clears them, which is how the editor switches one off.
     /// </summary>
-    AnalysisFilterRequest? AnalysisFilter = null);
+    AnalysisFilterRequest? AnalysisFilter = null,
+    /// <summary>
+    /// Whether to leave mains hum out of the noise figures — see
+    /// <see cref="SpectrumPipelineOptions.MainsExclusion"/>. Null leaves it alone. Only the switch
+    /// travels: the frequency is this bench's and the endpoint reads it from
+    /// <see cref="MainsFrequencySetting"/>, so a browser cannot put one measurement on a grid the
+    /// bench is not on.
+    /// </summary>
+    bool? ExcludeMains = null);
 
 /// <summary>The analysis filter's two chains. Mirrors <see cref="ChannelFilterSpec"/> on the wire.</summary>
 public sealed record AnalysisFilterRequest(FilterChainRequest? Left = null, FilterChainRequest? Right = null);

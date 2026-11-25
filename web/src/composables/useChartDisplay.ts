@@ -30,6 +30,19 @@ const visibleL = ref(true)
 const visibleR = ref(true)
 const showMinMax = ref(true)
 const showPeakHold = ref(false)
+/**
+ * Draw each column's mean alongside its maximum.
+ *
+ * <p>The solid trace is a column's <em>maximum</em>, which on a noise floor sits 2 to 4 dB above
+ * the level the noise-density readout reports -- more at the right-hand end, where one column
+ * stands for hundreds of bins. That gap is what makes "the floor looks worse than the number says"
+ * a recurring question. The mean lands where the number is, which is the curve a published noise
+ * graph wants.</p>
+ *
+ * <p>Off by default: the maximum is what finds a spur, and it is what every reading taken off this
+ * chart so far has been.</p>
+ */
+const showMean = ref(false)
 // The live spectrum line itself (per channel: the max of each decimated column). On by default, and
 // the one trace here that is normally the whole point of the screen -- it is a checkbox because
 // peak-hold is readable on its own: with the live capture off, the peak-hold trace is a still
@@ -118,7 +131,7 @@ let restoring = false
 // values themselves instead — same effect as useSpectrumConfig.ts's apply() marking dirty, just
 // triggered by the ref changing rather than a function call.
 watch([
-  yTop, yBottom, xFrom, xTo, thickLines, showDataPoints, showMinMax, showPeakHold, showFftTrace,
+  yTop, yBottom, xFrom, xTo, thickLines, showDataPoints, showMinMax, showPeakHold, showMean, showFftTrace,
   autofitOnDone,
   showSpectrogram, showOscilloscope, showHarmonics, showOtherPeaks, spectrumUnit, dutGainDb, showWeightingCurve,
   showHarmonicMarkers, harmonicMarkerUnit,
@@ -185,6 +198,8 @@ export interface StoredSpectrumDisplay {
   chartShowDataPoints?: boolean | null
   chartShowMinMax?: boolean | null
   chartShowPeakHold?: boolean | null
+  /** Draw each column's mean beside its maximum — see showMean. Null means off. */
+  chartShowMean?: boolean | null
   chartShowFftTrace?: boolean | null
   chartAutofitOnDone?: boolean | null
   chartShowSpectrogram?: boolean | null
@@ -225,6 +240,8 @@ export interface SpectrumDisplaySource {
   visibleR: Ref<boolean>
   showMinMax: Ref<boolean>
   showPeakHold: Ref<boolean>
+  /** Whether each column's mean is drawn beside its maximum — see showMean. */
+  showMean: Ref<boolean>
   /** Whether the live spectrum line itself is drawn — the band and peak-hold have their own flags. */
   showFftTrace: Ref<boolean>
   /** The level unit the chart draws in, and the DUT gain its input-referred unit subtracts -- see spectrumUnits.ts. */
@@ -284,6 +301,11 @@ export function createSpectrumDisplaySource(
     showMinMax: ref(loaded?.chartShowMinMax ?? true),
     // Never for a stored result: the peak-hold maps are the screen's own running state.
     showPeakHold: ref(false),
+    // Restored, unlike peak-hold above, and the contrast is the point: a column's mean is a
+    // property of the capture that the server re-derives from the stored full-resolution blob, so
+    // a report draws it exactly as the screen did. A peak-hold map is a history of a live display
+    // and nothing stored can bring it back.
+    showMean: ref(loaded?.chartShowMean ?? false),
     showFftTrace: ref(loaded?.chartShowFftTrace ?? true),
     spectrumUnit: ref(parseSpectrumUnit(loaded?.chartUnit)),
     dutGainDb: ref(loaded?.dutGainDb ?? 0),
@@ -337,6 +359,7 @@ export function useChartDisplay() {
     showDataPoints.value = loaded?.chartShowDataPoints ?? false
     showMinMax.value = loaded?.chartShowMinMax ?? true
     showPeakHold.value = loaded?.chartShowPeakHold ?? false
+    showMean.value = loaded?.chartShowMean ?? false
     showFftTrace.value = loaded?.chartShowFftTrace ?? true
     autofitOnDone.value = loaded?.chartAutofitOnDone ?? false
     showSpectrogram.value = loaded?.chartShowSpectrogram ?? false
@@ -392,6 +415,7 @@ export function useChartDisplay() {
     visibleR,
     showMinMax,
     showPeakHold,
+    showMean,
     showFftTrace,
     autofitOnDone,
     showSpectrogram,

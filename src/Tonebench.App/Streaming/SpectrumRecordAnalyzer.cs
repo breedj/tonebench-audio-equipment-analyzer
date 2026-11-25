@@ -183,6 +183,12 @@ internal static class SpectrumRecordAnalyzer
         // of THD+N/SNR.
         var band = psd.BandOf(options.MeasurementLoFreqHz, options.MeasurementHiFreqHz);
 
+        // The mains lines to leave out of the two noise integrals below, if this measurement asked
+        // for that and this record is long enough to resolve them. Nothing above or below it is
+        // touched: the fundamental, the harmonics, THD, the other-peaks list, IMD and multitone are
+        // all measured on the *unweighted* psd, so the hum stays measured, drawn and listed.
+        var mains = MainsNotchFor(psd, options);
+
         // Harmonics may be counted past the measurement band -- see
         // SpectrumPipelineOptions.HarmonicMaxFreqHz. Everything else below stays on `band`.
         int harmonicMaxBin = options.HarmonicMaxFreqHz is { } harmonicMaxHz
@@ -204,8 +210,9 @@ internal static class SpectrumRecordAnalyzer
         // The two noise-integrated figures read the *weighted* PSD; their reference, the fundamental,
         // was measured above on the unweighted one -- every standard curve is 0 dB at 1 kHz, but a
         // tone elsewhere must still be reported at its true level.
-        float thdNPercent = (float)(SpectrumMetrics.ThdPlusN(psdWeighted, fundamental, band, options.NotchOctaves) * 100.0);
-        float snrDb = (float)SpectrumMetrics.SnrDb(psdWeighted, harmonics, band, options.NotchOctaves);
+        float thdNPercent = (float)(SpectrumMetrics.ThdPlusN(psdWeighted, fundamental, band, options.NotchOctaves, mains) * 100.0);
+        float snrDb = (float)SpectrumMetrics.SnrDb(
+            psdWeighted, harmonics, band, options.NotchOctaves, HarmonicAnalyzer.DefaultSkirtHalfWidthBins, mains);
         float fundamentalDbv = (float)fundamental.AmplitudeDbv;
         float noiseFloorDbv = fundamentalDbv - snrDb;
 
@@ -254,10 +261,16 @@ internal static class SpectrumRecordAnalyzer
     internal static NoiseFigures ComputeNoiseFigures(PsdSpectrum psdWeighted, SpectrumMeters? meters, double enbwHz, SpectrumPipelineOptions options)
     {
         var band = psdWeighted.BandOf(options.MeasurementLoFreqHz, options.MeasurementHiFreqHz);
-        double bandRmsVrms = SpectrumMetrics.BandRmsVrms(psdWeighted, band);
+        var mains = MainsNotchFor(psdWeighted, options);
         double densityV2PerHz = meters is { Harmonics.Length: > 0 }
-            ? SpectrumMetrics.NoiseDensityV2PerHz(psdWeighted, meters.Harmonics, band, options.NotchOctaves)
-            : SpectrumMetrics.NoiseDensityV2PerHz(psdWeighted, band);
+            ? SpectrumMetrics.NoiseDensityV2PerHz(
+                psdWeighted, meters.Harmonics, band, options.NotchOctaves, HarmonicAnalyzer.DefaultSkirtHalfWidthBins, mains)
+            : SpectrumMetrics.NoiseDensityV2PerHz(psdWeighted, band, mains);
+
+        // The density first, because the band RMS fills the notched-out bins with it -- see
+        // BandRmsVrms. It is the right thing to fill with precisely because it has already had the
+        // fundamental and the harmonics removed, so it is a noise level rather than a level.
+        double bandRmsVrms = SpectrumMetrics.BandRmsVrms(psdWeighted, band, mains, densityV2PerHz);
 
         return new NoiseFigures(
             (float)(20.0 * Math.Log10(Math.Max(bandRmsVrms, double.Epsilon))),
@@ -265,8 +278,26 @@ internal static class SpectrumRecordAnalyzer
             (float)enbwHz,
             (float)options.MeasurementLoFreqHz,
             (float)options.MeasurementHiFreqHz,
-            options.Weighting);
+            options.Weighting,
+            // What was done rather than what was asked for -- see NoiseFigures.MainsExcluded.
+            mains.IsEnabled,
+            (float)mains.FrequencyHz);
     }
+
+    /// <summary>
+    /// The mains notch this record's options and window come to, or <see cref="MainsNotch.None"/>
+    /// when the measurement did not ask for one or this record is too short to resolve the lines.
+    ///
+    /// <para>One helper rather than the expression twice, because <see cref="ComputeMeters"/> and
+    /// <see cref="ComputeNoiseFigures"/> are called one after the other on the same record and a
+    /// THD+N that notched the hum beside a band RMS that did not would be two figures of two
+    /// different measurements.</para>
+    /// </summary>
+    internal static MainsNotch MainsNotchFor(PsdSpectrum psd, SpectrumPipelineOptions options) =>
+        options.MainsExclusion is { Excluded: true } spec
+            && MainsNotch.TryCreate(spec.FrequencyHz, psd.BinSizeHz, psd.Sums, out var notch)
+                ? notch
+                : MainsNotch.None;
 
     /// <summary>
     /// Everything else worth calling out in the spectrum: mains hum, its own harmonics, and real

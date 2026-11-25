@@ -11,15 +11,19 @@ import {
   waveIdealThdPercent,
   wavePeriodFrames,
 } from './periodicWave'
-import { bandwidthLabel, weightingQualifier } from './weighting'
+import { bandwidthLabel, noiseFigureQualifier } from './weighting'
 
 export interface MetricTile {
   label: string
   value: string
   /**
-   * The weighting the figure was integrated under ("A", "468", "A+U1"), on the noise-integrated
-   * tiles only -- THD+N, N+D, N-D, SNR and the three noise tiles. Absent when unweighted, and
-   * always absent on the fundamental, THD, Gain, Pk and RMS tiles, which no weighting touches.
+   * How the figure was integrated, on the noise-integrated tiles only -- THD+N, N+D, N-D, SNR and
+   * the three noise tiles: the weighting ("A", "468", "A+U1"), and whether mains hum was left out
+   * ("hum excl.", or "A+U1, hum excl."). Absent when neither applies, and always absent on the
+   * fundamental, THD, Gain, Pk and RMS tiles, which neither touches.
+   *
+   * <p>The hum marker is the one that must not be dropped: a weighted THD+N is a standard figure
+   * with a named curve, where a hum-excluded one is not a standard figure at all.</p>
    */
   qualifier?: string
   /**
@@ -339,7 +343,7 @@ export function channelTiles(
    */
   stimulus: StimulusSummary | null = null,
 ): MetricTile[] {
-  const qualifier = weightingQualifier(noise?.weighting) ?? undefined
+  const qualifier = noiseFigureQualifier(noise?.weighting, noise?.mainsExcluded) ?? undefined
   const caveat = noiseFigureCaveat(stimulus)
   // The tiles integrated over the noise band. Exactly the set a weighting qualifies, and exactly
   // the set that assumes the record holds one fundamental — a weighting changes what "noise" means,

@@ -619,8 +619,56 @@ const { showPage } = useManual()
             the standard curve (the two multiply), and a ticked slot with no table weighs nothing.
           </td>
         </tr>
+        <tr>
+          <td>Exclude mains hum</td>
+          <td>
+            Leaves the mains fundamental and <em>every</em> harmonic of it out of
+            <strong>THD+N</strong>, <strong>SNR</strong>, <strong>RMS dBV(bw)</strong> and the two
+            noise densities, so a hum peak you cannot get rid of stops dominating the figure you are
+            trying to quote. The frequency is the one set in Configuration ▸ Acquisition ▸
+            <strong>Mains frequency</strong> — a property of the wall socket, not of the
+            measurement — and is named on the checkbox so it is on screen. Off by default.
+          </td>
+        </tr>
       </tbody>
     </table>
+
+    <h3>What excluding the hum does and does not do</h3>
+    <p>
+      It is ordinary practice and perfectly defensible, <strong>as long as you say you did it</strong>.
+      A hum-excluded THD+N is not a THD+N: every tile it applies to carries a
+      <strong>hum excl.</strong> tag, and a report prints the same tag on those rows, so the figure
+      cannot leave the app claiming to be the standard one. Put it in the datasheet the same way.
+    </p>
+    <p>
+      <strong>The hum is still measured.</strong> Only the integrals change — the trace still draws
+      it, the <strong>Other peaks</strong> table still lists it, and THD, the harmonics, gain, peak
+      and RMS are untouched. So you can see what you have chosen to leave out, which is the whole
+      reason the exclusion is safe to offer.
+    </p>
+    <p>
+      The two kinds of figure pay differently, and it is worth knowing which you are quoting. The
+      <strong>noise density</strong> is a mean over the bins that were included, so excluding the hum
+      costs nothing at all: what comes back is the density of the floor the hum was sitting on. The
+      <strong>band RMS</strong>, <strong>THD+N</strong> and <strong>SNR</strong> are total power over
+      the band, so removing bins also removes the broadband noise that was sitting underneath them —
+      and there are a great many: at 1.46 Hz bins, 50 Hz lines eleven bins wide take about
+      <strong>a third of the whole band</strong>, against the 1.7 % the half-octave notch around the
+      fundamental takes. Left at that the band RMS would read some
+      <strong>1.7 dB low</strong>, so the analyzer puts the missing noise back at the density it has
+      just measured on the bins that were kept. That is why the exclusion costs the band figures
+      almost nothing in practice, and why the density is the figure to prefer when you have a choice.
+    </p>
+    <p>
+      Each line is removed along with its own width, which follows the <strong>window</strong>: ±5
+      bins under Hann, ±7 under Kaiser 7. Two consequences. A <strong>rectangular</strong> window
+      spreads a line across the whole band instead of confining it to a lobe, so there is little left
+      in the bins being excluded — the panel says so, and Hann or better is the answer. And at a
+      <strong>short FFT</strong> the harmonics end up closer together than one line's own width, at
+      which point there is nothing to exclude; the analyzer refuses rather than deleting the whole
+      band, and the panel tells you to use a longer record. At 1.46 Hz bins (131072 points at
+      192 kHz) 50 Hz lines are 34 bins apart, which is comfortable.
+    </p>
 
     <h2>Filter patch panel</h2>
 
@@ -718,6 +766,31 @@ const { showPage } = useManual()
       into a pale haze towards the right of the plot without the noise having changed at all.
       <strong>Peak-hold</strong> keeps the highest level seen per bin since it was last reset, which
       is how you catch an intermittent spur.
+    </p>
+
+    <h4>Mean — the curve to publish a noise figure from</h4>
+    <p>
+      The solid trace is each column's <em>loudest</em> bin. That is the right choice for finding a
+      spur and the wrong one for reading a noise floor: the maximum of a few hundred random bins
+      sits above their average, so the drawn floor reads <strong>2 to 4 dB worse</strong> than the
+      <strong>Noise dBV/√Hz</strong> tile reports for the same capture — and by more towards the
+      right of the plot, where one column covers more bins. Nothing is wrong with either number;
+      they are answering different questions.
+    </p>
+    <p>
+      <strong>Mean</strong> draws the other answer: each column's bins averaged in power, which is
+      the level the density figure reports. Switch to the <strong>dBV/√Hz</strong> unit and the mean
+      curve lands <em>on</em> that tile's value; in plain dBV it sits the window's noise bandwidth
+      above it. That is the curve to put in a datasheet, and it is what a published analyser graph
+      drawn as a single row of pixels is showing.
+    </p>
+    <p>
+      While it is on, the max line dims rather than disappearing — a mean erases a single-bin spur
+      into the floor around it, which is exactly what the maximum is kept for. <strong>On a tone the
+      mean reads far below the peak</strong>, and that is correct rather than a fault: a tone is a
+      handful of bins out of a column's hundreds, so its average is mostly the noise beside it. Read
+      tone levels off the solid line and the harmonics table, as before. Zoom in until each column
+      is one bin and the two curves meet, because then there is nothing left to average.
     </p>
     <p>
       A history item gets the same band, <em>when it is the only one ticked</em>, drawn in its own

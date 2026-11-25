@@ -46,6 +46,29 @@ public static class ConfigEndpoints
     }
 
     /// <summary>
+    /// The stored mains frequency, or 50 Hz when nothing has been stored or the document cannot be
+    /// read — the capture delay's contract. Shared with <c>Program</c>, which loads it into
+    /// <see cref="MainsFrequencySetting"/> at startup.
+    /// </summary>
+    public static async Task<MainsFrequencyConfig> ReadMainsFrequencyAsync(
+        ConfigRepository repo, CancellationToken ct)
+    {
+        string? stored = await repo.GetAsync(ConfigRepository.MainsFrequencyKey, ct);
+        if (string.IsNullOrWhiteSpace(stored))
+            return MainsFrequencyConfig.Default;
+
+        try
+        {
+            var config = JsonSerializer.Deserialize(stored, AppJsonContext.Default.MainsFrequencyConfig);
+            return config is { IsValid: true } ? config : MainsFrequencyConfig.Default;
+        }
+        catch (JsonException)
+        {
+            return MainsFrequencyConfig.Default;
+        }
+    }
+
+    /// <summary>
     /// The stored trash retention, or 14 days when nothing has been stored or the document cannot be
     /// read -- the same contract as the capture delay. Shared with <c>ProjectSessionService</c>,
     /// which reads it when it opens a project file and purges against it.
@@ -515,6 +538,32 @@ public static class ConfigEndpoints
                 JsonSerializer.Serialize(config, AppJsonContext.Default.CaptureDelayConfig),
                 ct);
             setting.Ms = config.CaptureDelayMs;
+
+            return Results.Ok(config);
+        });
+
+        // This bench's grid frequency, for the measurements that exclude mains hum from their noise
+        // figures. Same two-copy shape as the capture delay above.
+        group.MapGet("/mains-frequency", async (
+            ConfigRepository repo, CancellationToken ct) =>
+            Results.Ok(await ReadMainsFrequencyAsync(repo, ct)));
+
+        group.MapPut("/mains-frequency", async (
+            MainsFrequencyConfig config, ConfigRepository repo, MainsFrequencySetting setting,
+            CancellationToken ct) =>
+        {
+            if (!config.IsValid)
+            {
+                return Results.BadRequest(
+                    $"The mains frequency must be between {MainsFrequencyConfig.MinMainsFrequencyHz:0} and "
+                    + $"{MainsFrequencyConfig.MaxMainsFrequencyHz:0} Hz.");
+            }
+
+            await repo.SetAsync(
+                ConfigRepository.MainsFrequencyKey,
+                JsonSerializer.Serialize(config, AppJsonContext.Default.MainsFrequencyConfig),
+                ct);
+            setting.Hz = config.MainsFrequencyHz;
 
             return Results.Ok(config);
         });

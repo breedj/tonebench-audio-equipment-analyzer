@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { WeightingStandardName } from '../api/client'
+import { useMainsFrequency } from '../composables/useMainsFrequency'
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
+import { useSpectrumStream } from '../composables/useSpectrumStream'
 import { useUserWeighting } from '../composables/useUserWeighting'
 import { WEIGHTING_OPTIONS } from '../weighting'
 import CollapsibleSection from './CollapsibleSection.vue'
@@ -30,7 +32,12 @@ const form = reactive({
   weighting: 'None' as WeightingStandardName,
   weightingUser1: false,
   weightingUser2: false,
+  excludeMains: false,
 })
+
+// The bench's grid frequency, named beside the checkbox so what gets excluded is on screen rather
+// than two dialogs away. Only the switch is this measurement's; the frequency is configuration.
+const { mainsFrequencyHz, load: loadMainsFrequency } = useMainsFrequency()
 
 // The user weighting tables live on the server (the browser cannot read a local file); this shows
 // what is loaded into each slot and lets a file be picked for the server to import.
@@ -73,11 +80,44 @@ async function applyWeighting() {
   }
 }
 
+async function applyMainsExclusion() {
+  try {
+    await applyConfig({ excludeMains: form.excludeMains })
+  } catch (e) {
+    emit('error', (e as Error).message)
+  }
+}
+
+/**
+ * Whether the analyzer is actually excluding the hum, as opposed to having been asked to.
+ *
+ * <p>The two come apart for one reason and it is worth saying rather than leaving a ticked box that
+ * does nothing: a line's lobe is a fixed number of bins while the spacing between lines is not, so
+ * at a short record the lobes of neighbouring harmonics meet and there is nothing left to exclude.
+ * The server refuses the notch there.</p>
+ *
+ * <p><b>Read from the noise frame, never from the config.</b> The config is what was <em>asked
+ * for</em> — it says `excluded: true` the instant the box is ticked, whether or not the analyzer
+ * could honour it, so a warning keyed on it could never fire at all. `NoiseFigures.MainsExcluded`
+ * is what was <em>done</em>. Null until a capture has arrived, which is not the same as false:
+ * before the first record there is nothing to warn about yet.</p>
+ */
+const { noise } = useSpectrumStream()
+const mainsEffective = computed<boolean | null>(() => {
+  const frames = Object.values(noise.value).filter(Boolean)
+  return frames.length === 0 ? null : frames.some((f) => f.mainsExcluded)
+})
+const mainsNotApplied = computed(() => form.excludeMains && mainsEffective.value === false)
+
+/** Rectangular confines a line to nothing, so there are no lobes worth excluding. */
+const mainsUnderRectangular = computed(() => form.excludeMains && config.value?.window === 'Rectangular')
+
 function syncFormFromConfig() {
   if (!config.value) return
   form.weighting = config.value.weighting?.standard ?? 'None'
   form.weightingUser1 = config.value.weighting?.user1 ?? false
   form.weightingUser2 = config.value.weighting?.user2 ?? false
+  form.excludeMains = config.value.mainsExclusion?.excluded ?? false
   loaded.value = true
 }
 
@@ -87,6 +127,7 @@ onMounted(() => {
   // The config itself is loaded by the FFT settings panel (one shared fetch); this only needs the
   // user tables, and a mount before the config arrives is covered by the watcher above.
   void userWeighting.load()
+  void loadMainsFrequency()
 })
 </script>
 
@@ -149,6 +190,29 @@ onMounted(() => {
           </button>
         </div>
         <div v-if="weightingImportError" class="text-red-600 dark:text-red-400">{{ weightingImportError }}</div>
+      </div>
+
+      <!--
+        The third thing on this panel that changes what "noise" means, which is why it is here
+        rather than with the FFT settings: the band says where the figures are integrated, the
+        weighting says through what curve, and this says what is left out.
+      -->
+      <div class="tb-field" data-mains-exclusion>
+        <label
+          class="tb-check-row"
+          title="Leaves the mains fundamental and every harmonic of it out of THD+N, SNR, the band RMS and the noise density. The hum stays on the trace and in Other peaks — only the integrals change. A figure read this way is not the standard figure, so say so wherever you quote it."
+        >
+          <input type="checkbox" v-model="form.excludeMains" class="tb-check" @change="applyMainsExclusion" />
+          Exclude mains hum ({{ mainsFrequencyHz }} Hz)
+        </label>
+        <div v-if="mainsNotApplied" class="text-amber-600 dark:text-amber-400">
+          Not in force: at this FFT size the harmonics are closer together than one line's own width,
+          so there is nothing to exclude. Use a longer record.
+        </div>
+        <div v-else-if="mainsUnderRectangular" class="text-amber-600 dark:text-amber-400">
+          A rectangular window spreads each line across the whole band rather than confining it, so
+          little of the hum is in the bins being excluded. Use Hann or better.
+        </div>
       </div>
     </div>
     <div v-else class="text-xs text-neutral-400 dark:text-neutral-600">Loading…</div>

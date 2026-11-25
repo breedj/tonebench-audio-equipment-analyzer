@@ -62,6 +62,19 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
+          <td>Mains frequency</td>
+          <td>
+            The grid frequency where this bench is — <strong>50 Hz</strong> in most of the world,
+            <strong>60 Hz</strong> in North America and parts of Asia. Read by one setting:
+            <em>Exclude mains hum</em> on the FFT screen's Weighting panel, which leaves this
+            frequency and every harmonic of it out of THD+N, SNR, the band RMS and the noise
+            density. It is here rather than with each measurement because it belongs to the wall
+            socket: a project file taken from a 60 Hz bench to a 50 Hz one then re-measures on
+            50 Hz instead of carrying the sender's grid. Whether a given measurement excludes the
+            hum <em>is</em> stored with that measurement, because it changes what its figures mean.
+          </td>
+        </tr>
+        <tr>
           <td>Programmable load</td>
           <td>
             Whether this bench has a <strong>QA451</strong>, and the switch for the whole feature:

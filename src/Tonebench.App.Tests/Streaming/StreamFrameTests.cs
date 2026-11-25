@@ -34,6 +34,56 @@ public class StreamFrameTests
     }
 
     [Fact]
+    public void Spectrum_frame_with_means_round_trips_them_and_flags_the_stride()
+    {
+        float[] freqs = [100f, 1000f];
+        MinMax[] columns = [new(-140.0, -100.0), new(-138.0, -95.0)];
+        float[] means = [-132.5f, -130.25f];
+
+        byte[] frame = StreamFrame.EncodeSpectrum(
+            StreamChannel.Left, seq: 3, x0: 20f, dx: 20000f, freqs, columns, columnMeans: means);
+        var header = StreamFrame.DecodeHeader(frame);
+
+        Assert.True((header.Flags & StreamFlags.ColumnMeans) != 0);
+        Assert.Equal(StreamFrame.HeaderLength + (2 * 4 * sizeof(float)), frame.Length);
+
+        SpectrumColumn[] decoded = StreamFrame.DecodeSpectrumColumns(frame);
+        for (int i = 0; i < columns.Length; i++)
+        {
+            // The three that were always there must be untouched by the fourth's offsets.
+            Assert.Equal(freqs[i], decoded[i].FreqHz, precision: 2);
+            Assert.Equal(columns[i].Min, decoded[i].Value.Min, precision: 4);
+            Assert.Equal(columns[i].Max, decoded[i].Value.Max, precision: 4);
+            Assert.Equal(means[i], decoded[i].Mean!.Value, precision: 4);
+        }
+    }
+
+    [Fact]
+    public void Spectrum_frame_without_means_is_byte_identical_to_what_it_always_was()
+    {
+        // The sweep screens' preview frames share this encoder and carry no mean. Left empty, the
+        // payload and the flags have to be exactly the three-value layout that predates it -- a
+        // reader taking its stride from the flag would otherwise read a preview's columns crossed.
+        float[] freqs = [100f, 1000f];
+        MinMax[] columns = [new(-140.0, -100.0), new(-138.0, -95.0)];
+
+        byte[] frame = StreamFrame.EncodeSpectrum(StreamChannel.Left, seq: 3, x0: 20f, dx: 20000f, freqs, columns);
+        var header = StreamFrame.DecodeHeader(frame);
+
+        Assert.True((header.Flags & StreamFlags.ColumnMeans) == 0);
+        Assert.Equal(StreamFrame.HeaderLength + (2 * 3 * sizeof(float)), frame.Length);
+        Assert.All(StreamFrame.DecodeSpectrumColumns(frame), c => Assert.Null(c.Mean));
+    }
+
+    [Fact]
+    public void Spectrum_frame_with_a_mismatched_means_length_is_refused()
+    {
+        Assert.Throws<ArgumentException>(() => StreamFrame.EncodeSpectrum(
+            StreamChannel.Left, seq: 0, x0: 0f, dx: 0f, [1f, 2f], [new MinMax(-1, 1), new MinMax(-2, 2)],
+            columnMeans: [0f]));
+    }
+
+    [Fact]
     public void Spectrum_frame_length_matches_header_plus_three_floats_per_point()
     {
         var columns = new MinMax[1600];
@@ -442,7 +492,27 @@ public class StreamFrameTests
         Assert.Equal(8.79f, decoded.EnbwHz);
         Assert.Equal(new WeightingSpec(WeightingStandard.ItuR468, false, true), decoded.Weighting);
         Assert.True(decoded.Held);
-        Assert.Equal(StreamFrame.HeaderLength + (3 * 4) + 4, frame.Length);
+        Assert.False(decoded.MainsExcluded);
+        Assert.Equal(StreamFrame.HeaderLength + (3 * 4) + 4 + 4, frame.Length);
+    }
+
+    [Fact]
+    public void NoiseFigures_frame_round_trips_the_mains_exclusion_and_its_frequency()
+    {
+        var noise = new NoiseFigures(
+            -118f, -159.9f, 2.2f, 20f, 20000f, WeightingSpec.None, MainsExcluded: true, MainsFrequencyHz: 60f);
+
+        var decoded = StreamFrame.DecodeNoiseFigures(
+            StreamFrame.EncodeNoiseFigures(StreamChannel.Left, seq: 3, noise, held: false));
+
+        Assert.True(decoded.MainsExcluded);
+        Assert.Equal(60f, decoded.MainsFrequencyHz);
+
+        // And the figures beside it are untouched by the two extra fields' offsets.
+        Assert.Equal(-118f, decoded.BandRmsDbv);
+        Assert.Equal(-159.9f, decoded.NoiseDensityDbvPerRootHz);
+        Assert.Equal(2.2f, decoded.EnbwHz);
+        Assert.Equal(WeightingSpec.None, decoded.Weighting);
     }
 
     [Fact]

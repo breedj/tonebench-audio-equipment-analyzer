@@ -86,6 +86,18 @@ public readonly ref struct PsdSpectrum
     /// <summary>The whole spectrum including DC — only for callers that genuinely want everything.</summary>
     public BinRange FullBand => new(0, ValuesV2PerHz.Length - 1);
 
+    /// <summary>
+    /// How many bins <paramref name="band"/> covers once clamped to this spectrum — the count an
+    /// unnotched <see cref="Integrate(BinRange)"/> would report. What a caller needs to scale a
+    /// notched integral back up to the whole band's worth.
+    /// </summary>
+    public int BinCountOf(BinRange band)
+    {
+        int lo = Math.Max(0, band.LoBinInclusive);
+        int hi = Math.Min(ValuesV2PerHz.Length - 1, band.HiBinInclusive);
+        return hi >= lo ? hi - lo + 1 : 0;
+    }
+
     /// <summary>Parseval: sqrt(Σ PSD·Δf) over every bin in the spectrum.</summary>
     public double IntegrateVrms() => IntegrateVrms(0, ValuesV2PerHz.Length - 1);
 
@@ -118,10 +130,25 @@ public readonly ref struct PsdSpectrum
     /// fundamental, versus -76.8 dB for the same trace with DC excluded).
     /// </summary>
     public double IntegrateVrmsExcluding(ReadOnlySpan<BinRange> excludedRanges, BinRange band) =>
-        Math.Sqrt(Math.Max(0.0, IntegrateExcluding(excludedRanges, band).PowerV2));
+        IntegrateVrmsExcluding(excludedRanges, MainsNotch.None, band);
+
+    /// <summary>
+    /// <see cref="IntegrateVrmsExcluding(ReadOnlySpan{BinRange}, BinRange)"/> with the mains line
+    /// and its harmonics left out as well — see <see cref="MainsNotch"/> for why that is a notch
+    /// rather than another entry in <paramref name="excludedRanges"/>.
+    /// </summary>
+    public double IntegrateVrmsExcluding(ReadOnlySpan<BinRange> excludedRanges, MainsNotch mains, BinRange band) =>
+        Math.Sqrt(Math.Max(0.0, IntegrateExcluding(excludedRanges, mains, band).PowerV2));
 
     /// <summary>Σ PSD·Δf over <paramref name="band"/>, with the number of bins that went into it.</summary>
     public BandIntegral Integrate(BinRange band) => IntegrateExcluding(ReadOnlySpan<BinRange>.Empty, band);
+
+    /// <summary>
+    /// <see cref="Integrate(BinRange)"/> with the mains line and its harmonics left out. The bin
+    /// count comes back short by whatever the notch removed, which is exactly what a density wants.
+    /// </summary>
+    public BandIntegral Integrate(MainsNotch mains, BinRange band) =>
+        IntegrateExcluding(ReadOnlySpan<BinRange>.Empty, mains, band);
 
     /// <summary>
     /// Σ PSD·Δf over every bin of <paramref name="band"/> not covered by <paramref name="excludedRanges"/>,
@@ -129,7 +156,20 @@ public readonly ref struct PsdSpectrum
     /// were actually included is unbiased by the notch, where power over the band's nominal width is
     /// low by the notched fraction.
     /// </summary>
-    public BandIntegral IntegrateExcluding(ReadOnlySpan<BinRange> excludedRanges, BinRange band)
+    public BandIntegral IntegrateExcluding(ReadOnlySpan<BinRange> excludedRanges, BinRange band) =>
+        IntegrateExcluding(excludedRanges, MainsNotch.None, band);
+
+    /// <summary>
+    /// <see cref="IntegrateExcluding(ReadOnlySpan{BinRange}, BinRange)"/> with the mains line and
+    /// every harmonic of it excluded as well.
+    ///
+    /// <para><paramref name="mains"/> is a <see cref="MainsNotch"/> rather than more entries in
+    /// <paramref name="excludedRanges"/> because the loop below is a scan of those ranges per bin:
+    /// a few ranges cost nothing and the several hundred lines a mains notch covers would cost
+    /// millions of comparisons a tick. See that type's remarks. <see cref="MainsNotch.None"/> — the
+    /// default — tests false for every bin, so the unnotched path is one branch per bin.</para>
+    /// </summary>
+    public BandIntegral IntegrateExcluding(ReadOnlySpan<BinRange> excludedRanges, MainsNotch mains, BinRange band)
     {
         int lo = Math.Max(0, band.LoBinInclusive);
         int hi = Math.Min(ValuesV2PerHz.Length - 1, band.HiBinInclusive);
@@ -138,14 +178,11 @@ public readonly ref struct PsdSpectrum
         int count = 0;
         for (int k = lo; k <= hi; k++)
         {
-            bool excluded = false;
-            for (int r = 0; r < excludedRanges.Length; r++)
+            bool excluded = mains.Covers(k);
+            for (int r = 0; !excluded && r < excludedRanges.Length; r++)
             {
                 if (excludedRanges[r].Contains(k))
-                {
                     excluded = true;
-                    break;
-                }
             }
 
             if (!excluded)

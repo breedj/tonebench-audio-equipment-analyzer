@@ -50,6 +50,13 @@ public static class StartupSettingsLoader
         services.GetRequiredService<CaptureDelaySetting>().Ms =
             (await ConfigEndpoints.ReadCaptureDelayAsync(config, ct)).CaptureDelayMs;
 
+        // This bench's grid frequency, read where a spectrum configuration is merged and where a
+        // measurement's stored one is restored. Not order-sensitive -- nothing builds a device from
+        // it -- but loaded here because the rule about this method is an order rather than a
+        // case-by-case judgement.
+        services.GetRequiredService<MainsFrequencySetting>().Hz =
+            (await ConfigEndpoints.ReadMainsFrequencyAsync(config, ct)).MainsFrequencyHz;
+
         // The external input gain, for the same reason: the pipeline reads it per block.
         var externalGain = await ConfigEndpoints.ReadExternalGainAsync(config, ct);
         var externalGainSetting = services.GetRequiredService<ExternalGainSetting>();

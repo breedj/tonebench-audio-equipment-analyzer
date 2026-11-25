@@ -106,6 +106,7 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(UiLayoutConfig))]
 [JsonSerializable(typeof(PanelOrderConfig))]
 [JsonSerializable(typeof(CaptureDelayConfig))]
+[JsonSerializable(typeof(MainsFrequencyConfig))]
 [JsonSerializable(typeof(TrashRetentionConfig))]
 [JsonSerializable(typeof(LastDirectoriesConfig))]
 [JsonSerializable(typeof(LastDirectoryRequest))]

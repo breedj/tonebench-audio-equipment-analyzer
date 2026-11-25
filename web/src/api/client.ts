@@ -926,6 +926,17 @@ export interface CaptureDelayConfig {
 }
 
 /**
+ * The grid frequency this bench runs on — the Configuration dialog's "Mains frequency", read by the
+ * measurements that leave hum out of their noise figures.
+ *
+ * A bench constant, so it is configuration; whether a given measurement excludes the hum is stored
+ * with that measurement, because it changes what its figures mean.
+ */
+export interface MainsFrequencyConfig {
+  mainsFrequencyHz: number
+}
+
+/**
  * The external input gain, per input, in dB — see DeviceStatus.externalGainLeftDb. Stored in the
  * configuration database and applied server-side at the pipeline's door, so the live screen and
  * every runner read DUT-referred levels alike.
@@ -3092,6 +3103,11 @@ export interface SpectrumConfig {
   weighting: WeightingSpec
   /** Whether the pipeline also sends each scope tail with its fundamental removed — the oscilloscope's Residual view. */
   scopeResidual: boolean
+  /**
+   * The mains exclusion in force, or null when the hum is left in (which is every standard figure).
+   * The frequency half is the bench's own, filled in server-side — the request never carries one.
+   */
+  mainsExclusion?: { excluded: boolean; frequencyHz: number } | null
 }
 
 export type ImdMethodName = 'Smpte' | 'Ccif'
@@ -3178,6 +3194,12 @@ export interface SpectrumConfigRequest {
    * a pair whose two chains are both absent clears them, which is how a chain is switched off.
    */
   analysisFilter?: { left?: FilterChainRequest; right?: FilterChainRequest }
+  /**
+   * Leave mains hum out of the noise figures. Omitted leaves it alone. Only the switch travels: the
+   * frequency is the bench's, read server-side from the configuration database, so one measurement
+   * cannot claim a grid this bench is not on.
+   */
+  excludeMains?: boolean
 }
 
 // Projects / measurement-types / measurements — mirrors Tonebench.App/Endpoints/ProjectsEndpoints.cs,
@@ -3532,6 +3554,8 @@ export interface MeasurementTypeAppliedResponse {
   chartShowPeakHold?: boolean | null
   /** Whether the live spectrum line itself is drawn — see ChartDisplayPanel.vue's "FFT data" checkbox. Null means drawn. */
   chartShowFftTrace?: boolean | null
+  /** Whether the chart draws each column's mean beside its maximum. Null means off. */
+  chartShowMean?: boolean | null
   /** Whether the harmonic markers are drawn over the spectrum — see ChartDisplayPanel.vue's "Harmonic markers" checkbox. Null means drawn. */
   chartShowHarmonicMarkers?: boolean | null
   /** How the Harmonics and Other peaks tables are sorted — see measurements/peakSort.ts. Null is each table's natural order. */
@@ -3578,6 +3602,17 @@ export interface MeasurementTypeAppliedResponse {
    * change what the stored figures mean.
    */
   analysisFilter?: StoredGeneratorFilter | null
+  /**
+   * Whether this measurement leaves mains hum out of its noise figures, and the grid frequency it
+   * was stored with. Null means a row saved before this existed, i.e. the hum was left in.
+   *
+   * Worth as much as `analysisFilter` as a record and for the same reason: a hum-excluded THD+N,
+   * SNR, band RMS or noise density is not the standard figure, so a stored result has to say it
+   * was read that way. The frequency restores on *this* bench's grid rather than the stored one —
+   * only the switch is the measurement's.
+   */
+  mainsExcluded?: boolean | null
+  mainsFrequencyHz?: number | null
 }
 
 /** Mirrors `GeneratorFilterSpec`. */
@@ -3656,6 +3691,8 @@ export interface StagedMeasurementConfig {
   chartShowPeakHold?: boolean | null
   /** Whether the live spectrum line itself is drawn — see ChartDisplayPanel.vue's "FFT data" checkbox. Null means drawn. */
   chartShowFftTrace?: boolean | null
+  /** Whether the chart draws each column's mean beside its maximum. Null means off. */
+  chartShowMean?: boolean | null
   /** Whether the harmonic markers are drawn over the spectrum — see ChartDisplayPanel.vue's "Harmonic markers" checkbox. Null means drawn. */
   chartShowHarmonicMarkers?: boolean | null
   /** How the Harmonics and Other peaks tables are sorted — see measurements/peakSort.ts. Null is each table's natural order. */
@@ -3950,6 +3987,12 @@ export interface MeasurementColumn {
   freqHz: number
   minDbv: number
   maxDbv: number
+  /**
+   * The column's bins averaged in power and converted back — the level a noise floor in this
+   * column really sits at, where `maxDbv` (what the solid trace is drawn from) sits above it, by
+   * more the wider the column. Absent on a response from a build that predates it.
+   */
+  meanDbv?: number
 }
 
 export interface MeasurementChannel {
@@ -5278,6 +5321,7 @@ export const api = {
     request<PanelOrderConfig>('/config/panel-order', { method: 'PUT', body: JSON.stringify(order) }),
 
   getCaptureDelay: () => request<CaptureDelayConfig>('/config/capture-delay'),
+  getMainsFrequency: () => request<MainsFrequencyConfig>('/config/mains-frequency'),
 
   getUserWeighting: () => request<UserWeightingResponse>('/config/weighting'),
 
@@ -5293,6 +5337,8 @@ export const api = {
 
   setCaptureDelay: (config: CaptureDelayConfig) =>
     request<CaptureDelayConfig>('/config/capture-delay', { method: 'PUT', body: JSON.stringify(config) }),
+  setMainsFrequency: (config: MainsFrequencyConfig) =>
+    request<MainsFrequencyConfig>('/config/mains-frequency', { method: 'PUT', body: JSON.stringify(config) }),
 
   getExternalGain: () => request<ExternalGainConfig>('/config/external-gain'),
   setExternalGain: (config: ExternalGainConfig) =>

@@ -342,6 +342,36 @@ public sealed record CaptureDelayConfig(double CaptureDelayMs = 0.0)
 }
 
 /// <summary>
+/// The grid frequency this bench runs on, for the measurements that leave mains hum out of their
+/// noise figures.
+///
+/// <para><b>A bench constant and therefore configuration, where the <i>switch</i> that uses it is
+/// stored with each measurement.</b> That split is the point: the frequency belongs to the wall
+/// socket, so a project file taken from a 60 Hz bench to a 50 Hz one reads correctly instead of
+/// carrying the sender's grid, and nobody sets it twice. Whether a given measurement excludes the
+/// hum is a property of that measurement — it changes what its figures mean — and lives in
+/// <c>params_json</c> beside the weighting.</para>
+///
+/// <para>Only 50 and 60 Hz exist in practice, but this is stored as a number rather than an enum so
+/// a bench on something unusual is not locked out, and because the analyzer wants a frequency
+/// anyway.</para>
+/// </summary>
+/// <param name="MainsFrequencyHz">The mains fundamental in hertz. 50 where nothing has been stored.</param>
+public sealed record MainsFrequencyConfig(double MainsFrequencyHz = 50.0)
+{
+    public const double MinMainsFrequencyHz = 10.0;
+    public const double MaxMainsFrequencyHz = 1000.0;
+
+    public static MainsFrequencyConfig Default { get; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid =>
+        double.IsFinite(MainsFrequencyHz)
+        && MainsFrequencyHz >= MinMainsFrequencyHz
+        && MainsFrequencyHz <= MaxMainsFrequencyHz;
+}
+
+/// <summary>
 /// How long a deleted measurement or result stays in the trash before it is destroyed for real.
 /// Applied by <c>TrashRepository.PurgeOlderThanAsync</c>, which runs when a project file is opened.
 ///
@@ -894,6 +924,9 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
 
     /// <summary>The capture delay's key. One document, see <see cref="CaptureDelayConfig"/>.</summary>
     public const string CaptureDelayKey = "acquisition.captureDelay";
+
+    /// <summary>This bench's grid frequency. One document, see <see cref="MainsFrequencyConfig"/>.</summary>
+    public const string MainsFrequencyKey = "acquisition.mainsFrequency";
 
     /// <summary>The trash retention's key. One document, see <see cref="TrashRetentionConfig"/>.</summary>
     public const string TrashRetentionKey = "trash.retention";

@@ -215,6 +215,8 @@ public sealed record StagedMeasurementConfig(
     string? GeneratorLevelUnit = null,
     /// <summary>Whether the spectrum chart draws the live trace itself -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowFftTrace"/>.</summary>
     bool? ChartShowFftTrace = null,
+    /// <summary>Whether the chart draws each column's mean -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowMean"/>.</summary>
+    bool? ChartShowMean = null,
     /// <summary>Whether the spectrum chart draws the harmonic markers -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowHarmonicMarkers"/>.</summary>
     bool? ChartShowHarmonicMarkers = null,
     /// <summary>How the two peak tables are sorted -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartHarmonicsSort"/>.</summary>
@@ -283,6 +285,8 @@ public sealed record MeasurementTypeAppliedResponse(
     string? GeneratorLevelUnit = null,
     /// <summary>Whether the spectrum chart draws the live trace itself — see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowFftTrace"/>.</summary>
     bool? ChartShowFftTrace = null,
+    /// <summary>Whether the chart draws each column's mean — see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowMean"/>.</summary>
+    bool? ChartShowMean = null,
     /// <summary>Whether the spectrum chart draws the harmonic markers — see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowHarmonicMarkers"/>.</summary>
     bool? ChartShowHarmonicMarkers = null,
     /// <summary>How the two peak tables are sorted — see <see cref="Tonebench.Data.FftSpectrumParameters.ChartHarmonicsSort"/>.</summary>
@@ -308,4 +312,12 @@ public sealed record MeasurementTypeAppliedResponse(
     /// Projected for the same reason the generator's is: the editor's store is the client's, so a
     /// field stored and not projected reads back as a default with nothing failing.
     /// </summary>
-    ChannelFilterSpec? AnalysisFilter = null);
+    ChannelFilterSpec? AnalysisFilter = null,
+    /// <summary>
+    /// Whether this measurement leaves mains hum out of its noise figures, and the grid frequency it
+    /// was stored with — see <see cref="Tonebench.Data.FftSpectrumParameters.MainsExcluded"/>.
+    /// Projected for the reason the two filter chains above are: the checkbox's state lives in the
+    /// client, so a field stored and not projected here reads back as a default.
+    /// </summary>
+    bool? MainsExcluded = null,
+    double? MainsFrequencyHz = null);

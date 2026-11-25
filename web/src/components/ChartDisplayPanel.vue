@@ -39,6 +39,7 @@ const {
   visibleL,
   visibleR,
   showMinMax,
+  showMean,
   showPeakHold,
   showFftTrace,
   autofitOnDone,
@@ -314,6 +315,13 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
         <label class="tb-check-row">
           <input v-model="showMinMax" type="checkbox" class="tb-check" />
           Min/max
+        </label>
+        <label
+          class="tb-check-row"
+          title="Draws each column's mean as a second line. The solid trace is a column's loudest bin, which on a noise floor reads 2 to 4 dB above the level Noise dBV/√Hz reports — more to the right, where one column covers hundreds of bins. The mean reads where that figure says, which is the curve to publish. The max line dims while this is on but stays: a mean erases a single-bin spur, which is what the max is for. On a tone the mean reads far below the peak, which is correct — a tone is a few bins out of a column's hundreds."
+        >
+          <input v-model="showMean" type="checkbox" class="tb-check" />
+          Mean
         </label>
         <label class="tb-check-row">
           <input v-model="showPeakHold" type="checkbox" class="tb-check" />

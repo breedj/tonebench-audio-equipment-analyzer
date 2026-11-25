@@ -6,6 +6,19 @@ namespace Tonebench.App.Endpoints;
 
 public static class GeneratorEndpoints
 {
+    /// <summary>
+    /// The widest cut or boost a <see cref="FilterKind.Gain"/> block is accepted at.
+    ///
+    /// <para>60 dB, the same bound a peaking block's gain already has, and a thousandfold either
+    /// way — far past anything a blend wants. <b>The editor is tighter</b>: both its slider and its
+    /// box stop at ±24 dB, which covers every blend worth making (a branch 24 dB down is 6 % of
+    /// the sum) and keeps the slider's own 0 dB detent in the middle of its travel, where an
+    /// asymmetric range would move it. So this is the wire's bound rather than the editor's — it
+    /// keeps a hand-written <c>params_json</c> legal and refuses a figure that is not a level at
+    /// all.</para>
+    /// </summary>
+    public const double MaxGainBlockDb = 60.0;
+
     public static void MapGeneratorEndpoints(this WebApplication app)
     {
         app.MapPost("/api/generator", async (GeneratorRequest request, DeviceSessionService session, CancellationToken ct) =>
@@ -121,6 +134,55 @@ public static class GeneratorEndpoints
 
                 specs.Add(new FilterBlockSpec(
                     kind, 0.0, Bypassed: block.Bypassed ?? false, Convolution: convolution));
+                continue;
+            }
+
+            if (kind == FilterKind.Gain)
+            {
+                double level = block.GainDb ?? 0.0;
+                if (!double.IsFinite(level) || Math.Abs(level) > MaxGainBlockDb)
+                {
+                    error = $"{where}: level must be between -{MaxGainBlockDb:0} and " +
+                        $"+{MaxGainBlockDb:0} dB.";
+                    return false;
+                }
+
+                // A level of exactly 0 dB that does not invert is allowed and is unity -- a block
+                // somebody has turned back to flat, the same state a flat equaliser band is in.
+                // There is nothing to refuse: unlike an unrealisable corner, it is what was asked
+                // for.
+                specs.Add(new FilterBlockSpec(
+                    kind,
+                    0.0,
+                    GainDb: level,
+                    Bypassed: block.Bypassed ?? false,
+                    Invert: block.Invert ?? false));
+                continue;
+            }
+
+            if (kind == FilterKind.Delay)
+            {
+                double delay = block.DelaySeconds ?? 0.0;
+
+                // A non-positive delay is refused rather than read as unity, which is the
+                // frequency check's own rule one field along: a delay of zero is indistinguishable
+                // from a field nobody filled in, and what either produces is a block sitting in the
+                // patch doing nothing. The client's own minimum is one sample period.
+                if (!double.IsFinite(delay) || delay <= 0.0)
+                {
+                    error = $"{where}: delay must be a positive number of seconds.";
+                    return false;
+                }
+
+                if (delay > DelayStage.MaxDelaySeconds)
+                {
+                    error = $"{where}: the longest delay is " +
+                        $"{DelayStage.MaxDelaySeconds * 1000.0:0.#} ms.";
+                    return false;
+                }
+
+                specs.Add(new FilterBlockSpec(
+                    kind, 0.0, Bypassed: block.Bypassed ?? false, DelaySeconds: delay));
                 continue;
             }
 
@@ -748,7 +810,9 @@ public sealed record FilterBlockRequest(
     bool? Bypassed = null,
     GraphicEqRequest? Equaliser = null,
     ResponseFilterRequest? Response = null,
-    ConvolutionRequest? Convolution = null);
+    ConvolutionRequest? Convolution = null,
+    bool? Invert = null,
+    double? DelaySeconds = null);
 
 /// <summary>
 /// One wire of a patch. Mirrors <see cref="FilterEdge"/> on the wire, with both ends nullable so a

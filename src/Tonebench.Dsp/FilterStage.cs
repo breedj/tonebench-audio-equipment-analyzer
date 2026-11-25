@@ -231,6 +231,200 @@ public sealed class FirStage : IFilterStage
 }
 
 /// <summary>
+/// A pure delay: a ring of past samples read at a fractional offset.
+///
+/// <para><b>Not a <see cref="FirStage"/>, and that is the whole reason this kind exists.</b> A FIR
+/// that delays is a kernel as long as the delay — 12 ms at 192 kS/s is 2304 taps — and overlap-save
+/// would then transform 32768 points per block to produce it, where a ring and a 32-tap
+/// interpolator do the same thing for nothing. Its response is closed form as well
+/// (<see cref="TransferAt"/>), so the editor draws it at 32 terms a column instead of two
+/// thousand.</para>
+///
+/// <para><b>The delay is whole samples plus, where there is room for it, a fraction — and the one
+/// limitation is at the short end.</b> Any windowed-sinc interpolator is centred, so its weights
+/// reach <see cref="FractionalDelay.Taps"/> samples <i>ahead</i> of the point being read: a total
+/// delay shorter than that cannot carry a fraction without the kernel reaching into the future.
+/// So below <see cref="FractionalDelay.Taps"/> samples — 83 µs at 192 kS/s, 333 µs at 48 — the
+/// delay is <b>rounded to the nearest whole sample</b>, which is at most half a sample of error
+/// (2.6 µs, i.e. 19° of phase at 20 kHz at the top rate). Above it the delay is exact to a
+/// thousandth of a sample.</para>
+///
+/// <para><b>What is realised is reported rather than hidden</b> —
+/// <see cref="RealisedSeconds"/> — which is this project's own rule for a setting the hardware
+/// quantises: a hard-switched square's frequency is rewritten to the one the DAC will play rather
+/// than the one that was asked for, so the Gen tile and the scope's trigger name the same figure.
+/// Here the editor's curve is drawn from the realised delay too, so the quantisation is visible on
+/// the chart instead of being a discrepancy between it and the filter.</para>
+///
+/// <para><b>Why it is bounded.</b> <see cref="MaxDelaySeconds"/> is 100 ms, which is 38400 frames
+/// at 384 kS/s — one array of about 300 kB per node per channel. The same reasoning
+/// <see cref="ConvolutionSettings.MaxTapsLimit"/> carries: this is for aligning a reference leg,
+/// for a reflection or a comb, and for giving the group-delay reading a known figure. It is not a
+/// reverb, and past about this length the honest answer is a different feature.</para>
+/// </summary>
+public sealed class DelayStage : IFilterStage
+{
+    /// <summary>
+    /// The longest delay this will realise. See the type's own remarks for why it is here.
+    ///
+    /// <para>100 ms is 1.7 times the lowest period a 20 Hz measurement works with and about thirty
+    /// times the longest reflection the simulator's loudspeaker model has, so nothing this analyzer
+    /// measures wants more.</para>
+    /// </summary>
+    public const double MaxDelaySeconds = 0.1;
+
+    /// <summary>What a kernel costs at the fast end, below which a fraction cannot be carried.</summary>
+    private readonly double[] _kernel;
+
+    /// <summary>Whole samples the ring delays by, ahead of the kernel's own delay.</summary>
+    private readonly int _ringSamples;
+
+    /// <summary>How many past input samples an output sample can reach.</summary>
+    private readonly int _need;
+
+    private readonly double[] _history;
+    private double[] _work = [];
+
+    public DelayStage(double delaySeconds, double sampleRateHz)
+    {
+        (_ringSamples, _kernel, RealisedSeconds) = Resolve(delaySeconds, sampleRateHz);
+        _need = _ringSamples + _kernel.Length - 1;
+        _history = new double[_need];
+        SettlingFrames = _need;
+    }
+
+    /// <summary>
+    /// The delay this stage really applies, in seconds — the figure the panel prints and the
+    /// response is drawn from, which is not the figure that was asked for below
+    /// <see cref="FractionalDelay.Taps"/> samples.
+    /// </summary>
+    public double RealisedSeconds { get; }
+
+    /// <summary>Exact rather than estimated: after this many samples the ring holds only signal.</summary>
+    public long SettlingFrames { get; }
+
+    public void Reset() => Array.Clear(_history);
+
+    public void Process(ReadOnlySpan<double> input, Span<double> output)
+    {
+        if (_need == 0)
+        {
+            input.CopyTo(output);
+            return;
+        }
+
+        int size = _need + input.Length;
+        if (_work.Length < size)
+            _work = new double[size];
+
+        var work = _work.AsSpan(0, size);
+        _history.CopyTo(work);
+        input.CopyTo(work[_need..]);
+
+        // Before the output is written, because the graph walk hands the SAME span in and out: by
+        // then the input is gone, and a tail read afterwards would be this block's answer rather
+        // than this block's signal. FirStage keeps its history for the same reason at the same
+        // point.
+        work[^_need..].CopyTo(_history);
+
+        if (_kernel.Length == 1)
+        {
+            // A whole-sample delay is a copy, not a convolution -- which is what keeps the
+            // commonest setting exact in the last bits rather than a sum that should come to it.
+            work.Slice(_need - _ringSamples, input.Length).CopyTo(output);
+            return;
+        }
+
+        for (int i = 0; i < input.Length; i++)
+        {
+            double sum = 0.0;
+            int at = _need + i - _ringSamples;
+            for (int k = 0; k < _kernel.Length; k++)
+                sum += _kernel[k] * work[at - k];
+            output[i] = sum;
+        }
+    }
+
+    /// <summary>
+    /// What a delay of this length comes to: the ring's whole samples, the interpolating kernel,
+    /// and the delay the two together really apply.
+    ///
+    /// <para>The one place the short-end rule above is decided, so
+    /// <see cref="TransferAt(double, double, double)"/> and <see cref="Process"/> cannot disagree
+    /// about what is being applied.</para>
+    /// </summary>
+    private static (int RingSamples, double[] Kernel, double RealisedSeconds) Resolve(
+        double delaySeconds,
+        double sampleRateHz)
+    {
+        if (!double.IsFinite(delaySeconds) || delaySeconds <= 0.0 || !(sampleRateHz > 0.0))
+            return (0, [1.0], 0.0);
+
+        double samples = Math.Min(delaySeconds, MaxDelaySeconds) * sampleRateHz;
+
+        // Below the kernel's own half-length there is nowhere to centre it, so the delay is whole
+        // samples. Rounded rather than floored: half a sample either way beats always being early.
+        if (samples < FractionalDelay.Taps)
+        {
+            int rounded = (int)Math.Round(samples);
+            return (rounded, [1.0], rounded / sampleRateHz);
+        }
+
+        int whole = (int)Math.Floor(samples);
+        double fraction = samples - whole;
+        var kernel = FractionalDelay.Kernel(fraction);
+
+        // Kernel() answers a single tap for a fraction at either end of its range, and at the TOP
+        // end that tap is one sample later than `whole` -- so the two have to move together or a
+        // delay of 20.9999 samples would be realised as 20.
+        if (kernel.Length == 1)
+        {
+            int rounded = (int)Math.Round(samples);
+            return (rounded, kernel, rounded / sampleRateHz);
+        }
+
+        return (
+            whole - FractionalDelay.Taps + 1,
+            kernel,
+            (whole + fraction) / sampleRateHz);
+    }
+
+    /// <summary>
+    /// What a delay of this length does to a steady sinusoid, as a complex number.
+    ///
+    /// <para>The ring is <c>e^{-jωr}</c> exactly, and the kernel is its own 32-term sum — so this
+    /// is the <b>realised</b> response rather than the ideal <c>e^{-jωτ}</c>, which is what makes
+    /// the editor's curve the filter: it shows the short end's rounding and the kernel's own droop
+    /// near Nyquist instead of claiming a flat magnitude the stage does not quite have.</para>
+    /// </summary>
+    public static (double Re, double Im) TransferAt(
+        double delaySeconds,
+        double freqHz,
+        double sampleRateHz)
+    {
+        var (ring, kernel, _) = Resolve(delaySeconds, sampleRateHz);
+        double w = 2.0 * Math.PI * freqHz / sampleRateHz;
+
+        double kr = 0.0;
+        double ki = 0.0;
+        for (int k = 0; k < kernel.Length; k++)
+        {
+            double angle = w * k;
+            kr += kernel[k] * Math.Cos(angle);
+            ki -= kernel[k] * Math.Sin(angle);
+        }
+
+        double rr = Math.Cos(w * ring);
+        double ri = -Math.Sin(w * ring);
+        return ((rr * kr) - (ri * ki), (rr * ki) + (ri * kr));
+    }
+
+    /// <summary>The delay this length comes to at this rate, for a reader. See <see cref="RealisedSeconds"/>.</summary>
+    public static double RealisedSecondsFor(double delaySeconds, double sampleRateHz) =>
+        Resolve(delaySeconds, sampleRateHz).RealisedSeconds;
+}
+
+/// <summary>
 /// One block to the thing that filters for it, and one block to its own response.
 ///
 /// <para>The seam every kind passes through, so a reader of a patch never asks what kind a node is:
@@ -265,6 +459,15 @@ public static class FilterStage
             return taps.Length == 0 ? null : new FirStage(taps);
         }
 
+        if (spec.Kind == FilterKind.Delay)
+        {
+            // Null where the delay rounds to nothing, which is the gate every caller already has:
+            // a stage that copied its input through would allocate a ring and cost a block copy to
+            // do what no stage at all does for free.
+            var delay = new DelayStage(spec.DelaySeconds, sampleRateHz);
+            return delay.SettlingFrames == 0 ? null : delay;
+        }
+
         var sections = Biquad.Sections(spec, sampleRateHz);
         return sections.Length == 0 ? null : new BiquadStage(sections);
     }
@@ -292,6 +495,9 @@ public static class FilterStage
             var taps = Kernel(spec, sampleRateHz);
             return taps.Length == 0 ? (1.0, 0.0) : FirStage.TransferAt(taps, freqHz, sampleRateHz);
         }
+
+        if (spec.Kind == FilterKind.Delay)
+            return DelayStage.TransferAt(spec.DelaySeconds, freqHz, sampleRateHz);
 
         return Biquad.TransferAt(Biquad.Sections(spec, sampleRateHz), freqHz, sampleRateHz);
     }

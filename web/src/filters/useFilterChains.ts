@@ -22,6 +22,8 @@ const SERVER_KIND: Record<FilterKind, string> = {
   graphiceq: 'GraphicEq',
   response: 'Response',
   convolution: 'Convolution',
+  gain: 'Gain',
+  delay: 'Delay',
 }
 
 const CLIENT_KIND: Record<string, FilterKind> = {
@@ -32,6 +34,8 @@ const CLIENT_KIND: Record<string, FilterKind> = {
   graphiceq: 'graphiceq',
   response: 'response',
   convolution: 'convolution',
+  gain: 'gain',
+  delay: 'delay',
 }
 
 /**
@@ -91,6 +95,13 @@ export function toChainRequest(
       gainDb: b.gainDb,
       order: b.order,
       bypassed: b.bypassed,
+      // Per kind like the shapes below, not like q and order above -- those are required on a
+      // FilterBlock and always exist, while these two are optional and only the kind that reads
+      // one carries it. Sending them anyway would cost nothing on the wire and would make this the
+      // one mapping that disagrees with `defaultBlock` and `fromStoredChain` about what a block
+      // holds.
+      ...(b.kind === 'gain' ? { invert: b.invert ?? false } : {}),
+      ...(b.kind === 'delay' ? { delaySeconds: b.delaySeconds ?? 0 } : {}),
       ...(b.kind === 'graphiceq' && b.equaliser ? { equaliser: b.equaliser } : {}),
       ...(b.kind === 'response' && b.response ? { response: b.response } : {}),
       ...(b.kind === 'convolution' && b.convolution ? { convolution: b.convolution } : {}),
@@ -170,6 +181,23 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
       bypassed: block.bypassed,
       x: at && Number.isFinite(at.x) ? at.x : 0,
       y: at && Number.isFinite(at.y) ? at.y : 0,
+      // Per kind like the shapes below, not unconditionally: the C# record serialises both of
+      // these for every block, so reading them straight through would put `invert: false` on a
+      // low-pass -- which breaks `defaultBlock`'s own rule that a block never holds settings for a
+      // shape it is not, and makes the editor's round trip stop being an identity.
+      ...(kind === 'gain' ? { invert: block.invert === true } : {}),
+      // Resolved rather than read, for the reason the equaliser's startHz is: the server's
+      // serializer leaves a field a stored document does not mention at zero, and a delay of zero
+      // is unity -- a block that would sit in the patch doing nothing. What it guards is a
+      // hand-edited document and the next field added beside it.
+      ...(kind === 'delay'
+        ? {
+            delaySeconds:
+              typeof block.delaySeconds === 'number' && block.delaySeconds > 0
+                ? block.delaySeconds
+                : 0,
+          }
+        : {}),
       ...(kind === 'graphiceq' && block.equaliser
         ? {
             equaliser: {

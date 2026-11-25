@@ -481,6 +481,135 @@ public class StimulusFilterTests
         int order = 2) =>
         new([new FilterBlockRequest(kind, freqHz, q, gainDb, order)]);
 
+
+    /// <summary>
+    /// A level and a delay across the wire, and the two refusals a non-shape block can produce.
+    ///
+    /// <para>Both kinds leave <c>FrequencyHz</c> at zero, which the frequency check reads as a
+    /// block nobody filled in — so each needs an arm of its own above it, and getting that wrong
+    /// refuses a legal block by a message about hertz it does not have.</para>
+    /// </summary>
+    [Fact]
+    public void ALevelAndADelay_CrossTheWireWithTheFieldsOnlyTheyRead()
+    {
+        var level = new FilterChainRequest(
+            [new FilterBlockRequest("gain", 0.0, GainDb: -6.0, Invert: true)]);
+        Assert.True(GeneratorEndpoints.TryMapFilter(level, "Left", out var mappedLevel, out _));
+        Assert.Equal(-6.0, mappedLevel!.Blocks[0].GainDb);
+        Assert.True(mappedLevel.Blocks[0].Invert);
+
+        // 0 dB and not inverting is a block somebody turned back to flat, not an error -- the same
+        // state a flat equaliser band is in, and the one case the frequency check would have
+        // refused if this kind had no arm of its own.
+        var flat = new FilterChainRequest([new FilterBlockRequest("gain", 0.0)]);
+        Assert.True(GeneratorEndpoints.TryMapFilter(flat, "Left", out _, out _));
+
+        var delay = new FilterChainRequest(
+            [new FilterBlockRequest("delay", 0.0, DelaySeconds: 0.0025)]);
+        Assert.True(GeneratorEndpoints.TryMapFilter(delay, "Left", out var mappedDelay, out _));
+        Assert.Equal(0.0025, mappedDelay!.Blocks[0].DelaySeconds);
+    }
+
+    [Fact]
+    public void ADelayOfNothing_IsRefusedRatherThanReadAsUnity()
+    {
+        // The frequency check's own rule one field along: a delay of zero is indistinguishable from
+        // a field nobody filled in, and what either produces is a block sitting in the patch doing
+        // nothing -- the worst answer available.
+        foreach (double asked in new[] { 0.0, -0.001, double.NaN })
+        {
+            var request = new FilterChainRequest(
+                [new FilterBlockRequest("delay", 0.0, DelaySeconds: asked)]);
+            Assert.False(GeneratorEndpoints.TryMapFilter(request, "Left", out _, out string error));
+            Assert.Contains("delay must be a positive", error, StringComparison.Ordinal);
+        }
+
+        var tooLong = new FilterChainRequest(
+            [new FilterBlockRequest("delay", 0.0, DelaySeconds: 1.0)]);
+        Assert.False(GeneratorEndpoints.TryMapFilter(tooLong, "Left", out _, out string bound));
+        Assert.Contains("longest delay", bound, StringComparison.Ordinal);
+
+        var tooLoud = new FilterChainRequest(
+            [new FilterBlockRequest("gain", 0.0, GainDb: 99.0)]);
+        Assert.False(GeneratorEndpoints.TryMapFilter(tooLoud, "Left", out _, out string level));
+        Assert.Contains("level must be between", level, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A delay this rate cannot place is refused where it reaches the stimulus, which is the one
+    /// validation that cannot live at the endpoint — the floor is half a sample and a request may
+    /// carry no rate at all.
+    ///
+    /// <para>Reachable by dropping the capture rate under a patch composed at a higher one, exactly
+    /// as an unrealisable corner is: 3 µs is six samples at 2 MS/s and a tenth of one at 48 kS/s.
+    /// A level is the mirror case and must <i>not</i> be refused, because an empty cascade there is
+    /// what was asked for rather than a block that has quietly stopped working.</para>
+    /// </summary>
+    [Fact]
+    public void ADelayShorterThanHalfASample_IsRefusedWhereALevelAtZeroIsNot()
+    {
+        var chain = new FilterChainSpec(
+            [new FilterBlockSpec(FilterKind.Delay, 0.0, DelaySeconds: 3e-6)]);
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => StimulusFilter.ApplyChannel(Tone(), chain, Rate));
+        Assert.Contains("less than half a sample", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("shortest delay this rate can carry", ex.Message, StringComparison.Ordinal);
+
+        // The same delay at a rate that can place it goes through.
+        StimulusFilter.ApplyChannel(Tone(), chain, 2_000_000.0);
+
+        // And a level of exactly 0 dB is unity on purpose, so it is never refused.
+        var flat = new FilterChainSpec([new FilterBlockSpec(FilterKind.Gain, 0.0)]);
+        StimulusFilter.ApplyChannel(Tone(), flat, Rate);
+    }
+
+    /// <summary>
+    /// A delay reaches a tone as a phase advance and nothing else — the closed-form path, where no
+    /// sample is computed at all.
+    /// </summary>
+    [Fact]
+    public void ADelayOnATone_IsAPhaseAdvanceAtTheSameLevel()
+    {
+        const double FreqHz = 1000.0;
+        const double DelaySeconds = 0.00025;
+        var chain = new FilterChainSpec(
+            [new FilterBlockSpec(FilterKind.Delay, 0.0, DelaySeconds: DelaySeconds)]);
+
+        var applied = StimulusFilter.ApplyChannel(Tone(FreqHz), chain, Rate);
+        var tone = Assert.Single(applied.Tones);
+
+        // The level is untouched -- a delay takes nothing away.
+        Assert.Equal(-10.0, tone.AmplitudeDbv, 6);
+
+        double expected = -2.0 * Math.PI * FreqHz * DelaySeconds;
+        double wrapped = Math.Atan2(Math.Sin(expected), Math.Cos(expected));
+        Assert.Equal(wrapped, Math.Atan2(Math.Sin(tone.PhaseRad), Math.Cos(tone.PhaseRad)), 6);
+
+        // And nothing is pre-rendered: a tone list never needs a table.
+        Assert.Null(applied.FilteredTable);
+    }
+
+    /// <summary>
+    /// An inverting level flips a DC level's sign, which is the one path that reads the
+    /// <i>signed</i> response rather than the magnitude.
+    /// </summary>
+    [Fact]
+    public void AnInvertingLevel_FlipsADcLevel()
+    {
+        var chain = new FilterChainSpec(
+            [new FilterBlockSpec(FilterKind.Gain, 0.0, GainDb: 0.0, Invert: true)]);
+
+        var dc = new ChannelGeneratorConfig(true, [])
+        {
+            Kind = GeneratorKind.DcLevel,
+            Dc = new DcLevelSettings { Volts = 0.4 },
+        };
+
+        var applied = StimulusFilter.ApplyChannel(dc, chain, Rate);
+        Assert.Equal(-0.4, applied.Dc!.Volts, 9);
+    }
+
     private static FftSpectrumParameters Minimal() => new(
         65536, WindowType.Hann, AveragingMode.Linear, 8, 20.0, 20000.0, 0.5, 12, 20.0, 8,
         true, true, Rate, 2, 4096, 0.0, -12.0, null, GeneratorConfig.Off);

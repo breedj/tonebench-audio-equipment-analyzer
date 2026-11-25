@@ -44,6 +44,43 @@ public enum FilterKind
     /// refusal reaches somebody who can act on it.</para>
     /// </summary>
     Convolution,
+
+    /// <summary>
+    /// A level, and optionally a polarity flip. Reads <see cref="FilterBlockSpec.GainDb"/> and
+    /// <see cref="FilterBlockSpec.Invert"/> and nothing else.
+    ///
+    /// <para><b>What it is for is the summing junction, not the level.</b> A patch's junction adds
+    /// — that is what <see cref="FilterChainSpec"/>'s own remarks mean by "there is no Sum block" —
+    /// so without something that can scale a branch, two branches can only ever be mixed equally,
+    /// and without something that can <i>invert</i> one they can only ever be added. Inverting is
+    /// what makes a difference: dry minus wet is a notch out of a band-pass, a shelf out of a
+    /// low-pass, and a residual out of a reference. A level on its own is the other half of a
+    /// blend.</para>
+    ///
+    /// <para>It is <b>one <see cref="BiquadSection"/> with only a <c>b0</c></b>, so it costs one
+    /// multiply, stays on the cascade fast path, and is exact at every frequency. A gain of 0 dB
+    /// that does not invert is <i>no section at all</i>, the rule a flat equaliser band already
+    /// follows.</para>
+    /// </summary>
+    Gain,
+
+    /// <summary>
+    /// A pure delay. Reads <see cref="FilterBlockSpec.DelaySeconds"/> and nothing else.
+    ///
+    /// <para><b>The one kind here whose magnitude is flat, which is why it needs a kind of its own
+    /// rather than being a <see cref="Response"/> block.</b> A FIR designed to delay is a kernel as
+    /// long as the delay — 12 ms at 192 kS/s is 2304 taps — and <see cref="FirStage"/> would then
+    /// transform 32768 points per block to produce it, where a ring buffer and a 32-tap
+    /// interpolator do the same thing for nothing. See <see cref="DelayStage"/>, where the
+    /// realisation and its one limitation are.</para>
+    ///
+    /// <para><b>Three things it buys.</b> Aligning a reference leg against a DUT that has real
+    /// latency, so the measured phase is the DUT's excess phase rather than its transport delay.
+    /// Building a comb or a reflection, by summing a delayed branch with a dry one — which is what
+    /// the simulator's loudspeaker model does in hardware terms. And giving the group-delay reading
+    /// a figure that is known exactly rather than measured.</para>
+    /// </summary>
+    Delay,
 }
 
 /// <summary>
@@ -58,11 +95,26 @@ public enum FilterKind
 /// <param name="Kind">Which shape.</param>
 /// <param name="FrequencyHz">The corner, the centre, or the notch, depending on the kind.</param>
 /// <param name="Q">Read by <see cref="FilterKind.Peaking"/> and <see cref="FilterKind.Notch"/>.</param>
-/// <param name="GainDb">Read by <see cref="FilterKind.Peaking"/>.</param>
+/// <param name="GainDb">Read by <see cref="FilterKind.Peaking"/> and <see cref="FilterKind.Gain"/>.</param>
 /// <param name="Order">Read by the two pass kinds: 6 dB an octave per order.</param>
 /// <param name="Bypassed">Kept in the chain and contributing nothing, so it can be switched back on.</param>
 /// <param name="Equaliser">Read by <see cref="FilterKind.GraphicEq"/> and nothing else.</param>
 /// <param name="Response">Read by <see cref="FilterKind.Response"/> and nothing else.</param>
+/// <param name="Convolution">Read by <see cref="FilterKind.Convolution"/> and nothing else.</param>
+/// <param name="Invert">
+/// A polarity flip, read by <see cref="FilterKind.Gain"/> and nothing else. Its own field rather
+/// than a negative <paramref name="GainDb"/>, because a level in decibels cannot carry a sign —
+/// and it is on the block beside <paramref name="GainDb"/> rather than in a settings record of its
+/// own for the same reason <paramref name="Q"/> is: it is one scalar, not a shape.
+/// </param>
+/// <param name="DelaySeconds">
+/// Read by <see cref="FilterKind.Delay"/> and nothing else.
+///
+/// <para>Seconds, not frames, which is this project's own rule — a time means the same thing at
+/// every sample rate where a frame count does not, so a stored patch is the same filter whichever
+/// rate it is replayed at. <b>A non-positive delay is unity</b>, which is why the endpoint refuses
+/// one by name rather than letting the block sit in the patch doing nothing.</para>
+/// </param>
 public sealed record FilterBlockSpec(
     FilterKind Kind,
     double FrequencyHz,
@@ -72,18 +124,22 @@ public sealed record FilterBlockSpec(
     bool Bypassed = false,
     GraphicEqSettings? Equaliser = null,
     ResponseFilterSettings? Response = null,
-    ConvolutionSettings? Convolution = null)
+    ConvolutionSettings? Convolution = null,
+    bool Invert = false,
+    double DelaySeconds = 0.0)
 {
     /// <summary>
-    /// Whether this block is a cascade of biquad sections, which every kind but
-    /// <see cref="FilterKind.Response"/> is.
+    /// Whether this block is a cascade of biquad sections, which every kind but the two convolved
+    /// ones and <see cref="FilterKind.Delay"/> is.
     ///
     /// <para>What tells apart the blocks <see cref="FilterChainSpec.Sections"/> can answer for from
-    /// the one it cannot. A graphic equaliser is several sections rather than one and is still a
-    /// cascade; a FIR is not a cascade at any length.</para>
+    /// the ones it cannot. A graphic equaliser is several sections rather than one and is still a
+    /// cascade, and a <see cref="FilterKind.Gain"/> is one section with only a <c>b0</c>; a FIR is
+    /// not a cascade at any length, and nor is a delay line.</para>
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsCascade => Kind is not (FilterKind.Response or FilterKind.Convolution);
+    public bool IsCascade =>
+        Kind is not (FilterKind.Response or FilterKind.Convolution or FilterKind.Delay);
 }
 
 /// <summary>
@@ -400,13 +456,31 @@ public static class Biquad
         // the exact failure RequireRealisable exists to prevent arriving from the other direction.
         switch (spec.Kind)
         {
-            // Neither convolved kind has sections at any length -- the caller has to build a
-            // stage, which FilterStage.For does. Empty here is the same answer a bypassed block
-            // gives, which is right in the one place it is reachable: a reader of SECTIONS has
-            // nothing to add.
+            // Neither convolved kind has sections at any length, and nor does a delay line -- the
+            // caller has to build a stage, which FilterStage.For does. Empty here is the same
+            // answer a bypassed block gives, which is right in the one place it is reachable: a
+            // reader of SECTIONS has nothing to add.
             case FilterKind.Response:
             case FilterKind.Convolution:
+            case FilterKind.Delay:
                 return [];
+
+            // A level, and a polarity flip, as one section with only a b0: exact at every
+            // frequency, one multiply, and on the cascade fast path. Here rather than below the
+            // frequency guard because a gain block has no corner -- it leaves FrequencyHz at zero,
+            // which that guard reads as unrealisable, so asking for one there would have come back
+            // silently unity. The same trap GraphicEq is above the guard for.
+            case FilterKind.Gain:
+            {
+                double linear = Math.Pow(10.0, spec.GainDb / 20.0) * (spec.Invert ? -1.0 : 1.0);
+                if (!double.IsFinite(linear))
+                    return [];
+
+                // Unity and not inverting is exactly nothing, so it is no section at all rather
+                // than a multiply by one -- the rule a 0 dB equaliser band already follows, and
+                // what keeps a gain block somebody has turned back to flat costing nothing.
+                return linear == 1.0 ? [] : [new BiquadSection(linear, 0.0, 0.0, 0.0, 0.0)];
+            }
 
             case FilterKind.GraphicEq:
             {
@@ -569,7 +643,33 @@ public static class Biquad
         double db = magnitude > 0.0
             ? Math.Max(20.0 * Math.Log10(magnitude), MagnitudeFloorDb)
             : MagnitudeFloorDb;
-        return new FilterResponsePoint(db, Math.Atan2(im, re) * 180.0 / Math.PI);
+        return new FilterResponsePoint(db, PhaseDegOf(re, im));
+    }
+
+    /// <summary>
+    /// The phase of a transfer, in the interval <see cref="FilterResponsePoint.PhaseDeg"/> promises
+    /// — <c>(−180°, 180°]</c>, closed at the top.
+    ///
+    /// <para><b>Which is not quite what <c>Atan2</c> gives</b>, and an inverter is the first block
+    /// here to reach the difference exactly. <c>Atan2</c>'s range is the <i>closed</i>
+    /// <c>[−180°, 180°]</c>, and which end a phase of half a turn lands on is decided by the
+    /// <b>sign of a zero</b>: a negative real part with <c>im = -0.0</c> answers −180° and the same
+    /// transfer with <c>im = +0.0</c> answers +180°. Every other kind reaches half a turn only
+    /// approximately, where the imaginary part has a real sign; a <see cref="FilterKind.Gain"/>
+    /// block that inverts has an imaginary part of <i>exactly</i> zero at every frequency, and
+    /// whether it is signed depends on the order of two multiplications.</para>
+    ///
+    /// <para>It cost the agreement fixture, which is how it was found: the C# answered −180° and
+    /// the browser +180° for the same flat inverter, so the two sides disagreed by a whole turn
+    /// about a block whose entire effect is that turn. Normalising here rather than widening the
+    /// test's tolerance, because the interval is <i>documented</i> and −180° was outside it — and
+    /// because a reader comparing a phase curve against the convention every stored phase in this
+    /// app uses should not meet the one value that breaks it.</para>
+    /// </summary>
+    public static double PhaseDegOf(double re, double im)
+    {
+        double deg = Math.Atan2(im, re) * 180.0 / Math.PI;
+        return deg <= -180.0 ? 180.0 : deg;
     }
 
     /// <summary>
@@ -669,6 +769,14 @@ public static class Biquad
 
             slowest = Math.Max(slowest, radius);
         }
+
+        // No poles at all settles in nothing, and that is a real case rather than a degenerate
+        // one: a FilterKind.Gain section carries only a b0, so a chain of nothing but levels has
+        // no state to settle. It was folded in with the unstable case below until gain blocks
+        // existed, which would have made a plain level book a one-second flush discard and 64
+        // warm-up laps of a periodic table -- the opposite of the truth about it.
+        if (slowest == 0.0)
+            return 0;
 
         // A pole at or outside the unit circle never settles. It cannot arise from the designs
         // above, so this is a backstop rather than a case: answer the cap and let the caller's

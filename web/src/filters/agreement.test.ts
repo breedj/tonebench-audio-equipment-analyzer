@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fixture from './agreement.fixture.json'
-import { MAGNITUDE_FLOOR_DB, type FilterBlock, type FilterKind } from './biquad'
+import { MAGNITUDE_FLOOR_DB, type FilterKind } from './biquad'
 import { rememberKernel } from './convolution'
 import {
   blockResponder,
@@ -63,6 +63,10 @@ interface FixtureBlock {
     normalise: boolean
     taps: number[]
   } | null
+  /** Read by the level and false for every other kind. */
+  invert: boolean
+  /** Read by the delay and zero for every other kind. Seconds. */
+  delaySeconds: number
 }
 
 interface FixtureCase {
@@ -98,6 +102,11 @@ function toBlock(block: FixtureBlock, id: number): PatchNode {
           },
         }
       : {}),
+    // Unconditional, because both are scalars on the block like q and order rather than shapes --
+    // and because the C# record serialises them for every block, so this mirrors what a stored
+    // chain really carries.
+    invert: block.invert,
+    delaySeconds: block.delaySeconds,
   }
 }
 
@@ -157,8 +166,28 @@ describe('the filter agreement fixture', () => {
     expect(new Set(cases.map((c) => c.sampleRateHz))).toEqual(new Set([48000, 192000]))
     const kinds = new Set(cases.flatMap((c) => c.blocks.map((b) => b.kind)))
     expect(kinds).toEqual(
-      new Set(['lowpass', 'highpass', 'peaking', 'notch', 'graphiceq', 'response', 'convolution']),
+      new Set([
+        'lowpass',
+        'highpass',
+        'peaking',
+        'notch',
+        'graphiceq',
+        'response',
+        'convolution',
+        'gain',
+        'delay',
+      ]),
     )
+    // The delay is a second implementation of the interpolating kernel, and its three branches are
+    // what a copy could get wrong one at a time: a whole number of samples (no kernel at all), a
+    // fraction, and a delay too short to centre a kernel in. One case covers the last two by being
+    // evaluated at both rates, which is what makes the two rates worth having here.
+    const delayCases = cases.filter((c) => c.blocks.some((b) => b.delaySeconds > 0))
+    expect(delayCases.length).toBeGreaterThanOrEqual(6)
+    expect(delayCases.some((c) => c.edges !== null)).toBe(true)
+    // An inverter's whole effect is a phase of 180 degrees, so a client that read Invert as a
+    // negative level would agree about every magnitude in the fixture and fail only on the phase.
+    expect(cases.some((c) => c.blocks.some((b) => b.invert))).toBe(true)
     // The FIR is a whole second design the browser has to reproduce, so it is covered at more than
     // one kernel length and in a patch that sums as well as in a chain.
     const firCases = cases.filter((c) => c.blocks.some((b) => b.response))
@@ -243,30 +272,14 @@ describe('the filter agreement fixture', () => {
     for (const testCase of cases) {
       if (testCase.chainBypassed) continue
       for (const block of testCase.blocks) {
-        const single: FilterBlock = {
-          kind: block.kind as FilterKind,
-          frequencyHz: block.frequencyHz,
-          q: block.q,
-          gainDb: block.gainDb,
-          order: block.order,
-          ...(block.equaliser ? { equaliser: block.equaliser } : {}),
-          ...(block.response ? { response: block.response } : {}),
-          // The convolution settings too: without them this block reads as having no file, which
-          // is unity -- so the comparison below would be 0 dB against the patch's real answer.
-          ...(block.convolution
-            ? {
-                convolution: {
-                  path: block.convolution.path,
-                  channel: block.convolution.channel,
-                  maxTaps: block.convolution.maxTaps,
-                  normalise: block.convolution.normalise,
-                },
-              }
-            : {}),
-        }
+        // Through `toBlock` rather than a hand-written copy, which is the thing that went wrong
+        // here: this test built its own block and the delay fields were added to one mapping and
+        // not the other, so one side evaluated a delay and the other unity -- caught only by a
+        // hundred-thousandth of a decibel of the kernel's droop, and it would have passed outright
+        // for a delay of a whole number of samples. One mapping cannot disagree with itself.
         seedKernels(testCase)
         const alone = toBlock({ ...block, bypassed: false }, 1)
-        const onItsOwn = blockResponder(single, testCase.sampleRateHz)
+        const onItsOwn = blockResponder(alone, testCase.sampleRateHz)
         const asAPatchOfOne = patchResponder(
           [alone],
           wiresForCascade([alone]),

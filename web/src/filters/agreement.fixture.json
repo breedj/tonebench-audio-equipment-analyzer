@@ -15,7 +15,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -121,7 +123,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -227,7 +231,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -333,7 +339,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -439,7 +447,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -545,7 +555,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -651,7 +663,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -757,7 +771,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -863,7 +879,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -969,7 +987,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -1075,7 +1095,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -1086,7 +1108,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "notch",
@@ -1097,7 +1121,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -1108,7 +1134,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -1214,7 +1242,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -1225,7 +1255,9 @@
           "bypassed": true,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -1236,7 +1268,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -1342,7 +1376,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "notch",
@@ -1353,7 +1389,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -1553,7 +1591,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -1659,7 +1699,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -1670,7 +1712,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -1681,7 +1725,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -1804,7 +1850,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -1815,7 +1863,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "highpass",
@@ -1826,7 +1876,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -1949,7 +2001,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "highpass",
@@ -1960,7 +2014,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -2083,7 +2139,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -2202,7 +2260,9 @@
           "bypassed": true,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -2213,7 +2273,9 @@
           "bypassed": true,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -2336,7 +2398,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "highpass",
@@ -2347,7 +2411,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -2466,7 +2532,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [],
@@ -2572,7 +2640,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "notch",
@@ -2583,7 +2653,9 @@
           "bypassed": true,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -2594,7 +2666,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -2732,7 +2806,9 @@
             "bandsPerOctave": 1
           },
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -2874,7 +2950,9 @@
             "bandsPerOctave": 3
           },
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -3000,7 +3078,9 @@
             ],
             "taps": 255
           },
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -3118,7 +3198,9 @@
             ],
             "taps": 127
           },
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -3224,7 +3306,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "response",
@@ -3247,7 +3331,9 @@
             ],
             "taps": 101
           },
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -3373,7 +3459,9 @@
             ],
             "taps": 151
           },
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -3595,7 +3683,9 @@
               -0.0014590750960169058,
               -0.0037024657368017644
             ]
-          }
+          },
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -3772,7 +3862,9 @@
               -0.023157815968485644,
               -0.02869122381256187
             ]
-          }
+          },
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "highpass",
@@ -3783,7 +3875,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -3876,6 +3970,913 @@
       ]
     },
     {
+      "name": "a level",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "gain",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 6,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        }
+      ]
+    },
+    {
+      "name": "an inverted level",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "gain",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": -3.5,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": true,
+          "delaySeconds": 0
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        }
+      ]
+    },
+    {
+      "name": "a flat inverter",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "gain",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": true,
+          "delaySeconds": 0
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        }
+      ]
+    },
+    {
+      "name": "a delay of a whole number of samples",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "delay",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0.0013333333333333333
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 0,
+          "phaseDeg": -4.8
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -10.32
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 0,
+          "phaseDeg": -22.272
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0,
+          "phaseDeg": -48
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -103.19999999999999
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0,
+          "phaseDeg": 137.28
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0,
+          "phaseDeg": -119.99999999999994
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": 48.00000000000011
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0,
+          "phaseDeg": -67.1999999999998
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0,
+          "phaseDeg": -120.0000000000001
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0,
+          "phaseDeg": 2.8066837194139505E-13
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0,
+          "phaseDeg": -119.9999999999991
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 0,
+          "phaseDeg": -10.08
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -30.240000000000002
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": 148.79999999999998
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -67.20000000000005
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0,
+          "phaseDeg": -132.95999999999972
+        }
+      ]
+    },
+    {
+      "name": "a fractional delay",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "delay",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0.0008441
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -1.885260197111881E-12,
+          "phaseDeg": -3.038734923431841
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -5.428199309245415E-11,
+          "phaseDeg": -6.5332800996981595
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -1.242455901563049E-09,
+          "phaseDeg": -14.099730219799469
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -2.7045833860867595E-08,
+          "phaseDeg": -30.387351050760806
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -5.732066807340132E-07,
+          "phaseDeg": -65.33281890637201
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -1.1839180515289258E-05,
+          "phaseDeg": -140.9974756440479
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -0.00020153219174281814,
+          "phaseDeg": 56.12503020398386
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -0.001158211248831628,
+          "phaseDeg": 66.66539390758275
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -0.0012467842718436918,
+          "phaseDeg": 30.014891531796284
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0.003664357440606928,
+          "phaseDeg": -158.75819828898037
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0.0029477687035123906,
+          "phaseDeg": 121.86111260431458
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0.03005134614640017,
+          "phaseDeg": -13.633300772887344
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -4.924145342475007E-11,
+          "phaseDeg": -6.38134335237314
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -4.24811032336497E-09,
+          "phaseDeg": -19.144030465432113
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -9.634495239278817E-06,
+          "phaseDeg": -133.70448672436325
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0.00035023221855155637,
+          "phaseDeg": 125.82977294621108
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -0.0027277132660885935,
+          "phaseDeg": 156.75525282134132
+        }
+      ]
+    },
+    {
+      "name": "a delay too short to carry a fraction at 48 kS/s",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "delay",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0.00015
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 0,
+          "phaseDeg": -0.5249999999999999
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 0,
+          "phaseDeg": -1.12875
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 0,
+          "phaseDeg": -2.436
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0,
+          "phaseDeg": -5.249999999999999
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0,
+          "phaseDeg": -11.287500000000001
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0,
+          "phaseDeg": -24.36
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0,
+          "phaseDeg": -52.5
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0,
+          "phaseDeg": -112.87499999999999
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0,
+          "phaseDeg": 116.39999999999999
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0,
+          "phaseDeg": -165.00000000000003
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0,
+          "phaseDeg": -67.49999999999996
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0,
+          "phaseDeg": 82.5000000000001
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -1.1025000000000003
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -3.3075000000000006
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 0,
+          "phaseDeg": -23.099999999999998
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -164.85
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0,
+          "phaseDeg": -48.2925
+        }
+      ]
+    },
+    {
+      "name": "a delay summed with a dry path",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "delay",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0.0005
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": -1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 6.019528290527328,
+          "phaseDeg": -0.8999999999999997
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 6.015645598933417,
+          "phaseDeg": -1.9349999999999998
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 5.9975087978402435,
+          "phaseDeg": -4.176
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 5.912998454581024,
+          "phaseDeg": -9
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 5.515549984989535,
+          "phaseDeg": -19.349999999999998
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 3.474691175177144,
+          "phaseDeg": -41.760000000000005
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -240,
+          "phaseDeg": -90
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 5.777230228771433,
+          "phaseDeg": -13.499999999999968
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0.6010884630591491,
+          "phaseDeg": -57.599999999999966
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 3.508354649267438E-14
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -240,
+          "phaseDeg": -90
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -240,
+          "phaseDeg": -90
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6.015873394023469,
+          "phaseDeg": -1.8899999999999997
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 5.977999355118144,
+          "phaseDeg": -5.67
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 3.7562020596383854,
+          "phaseDeg": -39.60000000000001
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -7.204564845893346,
+          "phaseDeg": 77.39999999999999
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 5.4764465136331335,
+          "phaseDeg": 20.070000000000057
+        }
+      ]
+    },
+    {
+      "name": "a blend of a filtered branch at a level with a dry one",
+      "sampleRateHz": 48000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 800,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
+        },
+        {
+          "kind": "gain",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": -6,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": true,
+          "delaySeconds": 0
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": -1
+        },
+        {
+          "from": -1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -6.038520578519125,
+          "phaseDeg": 1.016481246380878
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -6.028646593980747,
+          "phaseDeg": 2.183365647783015
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -5.982747993230825,
+          "phaseDeg": 4.691240333525612
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -5.7736585530184605,
+          "phaseDeg": 9.906033998515152
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -4.886502878683736,
+          "phaseDeg": 19.410190754295275
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -2.02289514287288,
+          "phaseDeg": 27.773971592017958
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0.9235256098722691,
+          "phaseDeg": 13.371300552895539
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0.49553529889806847,
+          "phaseDeg": 1.907154461953376
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0.11749889242749569,
+          "phaseDeg": 0.1872376472314089
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0.020188531792944605,
+          "phaseDeg": 0.012908168014737223
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0.005329967199382873,
+          "phaseDeg": 0.0017427516863637678
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0.001377198127296476,
+          "phaseDeg": 0.00022861240074395871
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -6.029225424373274,
+          "phaseDeg": 2.132708182395931
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -5.933785508199078,
+          "phaseDeg": 6.339465395083654
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -2.2977725434758565,
+          "phaseDeg": 27.7173519864467
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0.2535328872977621,
+          "phaseDeg": 0.6242878211966796
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0.03797031960571144,
+          "phaseDeg": 0.03348657392031672
+        }
+      ]
+    },
+    {
       "name": "a diamond",
       "sampleRateHz": 48000,
       "chainBypassed": false,
@@ -3889,7 +4890,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -3900,7 +4903,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -3911,7 +4916,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -3922,7 +4929,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -4053,7 +5062,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -4159,7 +5170,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -4265,7 +5278,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -4371,7 +5386,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -4477,7 +5494,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -4583,7 +5602,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -4689,7 +5710,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -4795,7 +5818,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -4901,7 +5926,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -5007,7 +6034,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -5113,7 +6142,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -5124,7 +6155,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "notch",
@@ -5135,7 +6168,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -5146,7 +6181,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -5252,7 +6289,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -5263,7 +6302,9 @@
           "bypassed": true,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -5274,7 +6315,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -5380,7 +6423,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "notch",
@@ -5391,7 +6436,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -5591,7 +6638,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -5697,7 +6746,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -5708,7 +6759,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -5719,7 +6772,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -5842,7 +6897,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -5853,7 +6910,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "highpass",
@@ -5864,7 +6923,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -5987,7 +7048,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "highpass",
@@ -5998,7 +7061,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -6121,7 +7186,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -6240,7 +7307,9 @@
           "bypassed": true,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -6251,7 +7320,9 @@
           "bypassed": true,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -6374,7 +7445,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "highpass",
@@ -6385,7 +7458,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -6504,7 +7579,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [],
@@ -6610,7 +7687,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "notch",
@@ -6621,7 +7700,9 @@
           "bypassed": true,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -6632,7 +7713,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -6770,7 +7853,9 @@
             "bandsPerOctave": 1
           },
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -6912,7 +7997,9 @@
             "bandsPerOctave": 3
           },
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -7038,7 +8125,9 @@
             ],
             "taps": 255
           },
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -7156,7 +8245,9 @@
             ],
             "taps": 127
           },
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -7262,7 +8353,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "response",
@@ -7285,7 +8378,9 @@
             ],
             "taps": 101
           },
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -7411,7 +8506,9 @@
             ],
             "taps": 151
           },
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [
@@ -7633,7 +8730,9 @@
               -0.0014590750960169058,
               -0.0037024657368017644
             ]
-          }
+          },
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -7810,7 +8909,9 @@
               -0.023157815968485644,
               -0.02869122381256187
             ]
-          }
+          },
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "highpass",
@@ -7821,7 +8922,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": null,
@@ -7914,6 +9017,913 @@
       ]
     },
     {
+      "name": "a level",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "gain",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 6,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 6,
+          "phaseDeg": 0
+        }
+      ]
+    },
+    {
+      "name": "an inverted level",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "gain",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": -3.5,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": true,
+          "delaySeconds": 0
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -3.499999999999999,
+          "phaseDeg": 180
+        }
+      ]
+    },
+    {
+      "name": "a flat inverter",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "gain",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": true,
+          "delaySeconds": 0
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0,
+          "phaseDeg": 180
+        }
+      ]
+    },
+    {
+      "name": "a delay of a whole number of samples",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "delay",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0.0013333333333333333
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 0,
+          "phaseDeg": -4.8
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -10.32
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 0,
+          "phaseDeg": -22.272
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 0,
+          "phaseDeg": -48
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -103.19999999999999
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 0,
+          "phaseDeg": 137.28
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0,
+          "phaseDeg": -119.99999999999994
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": 48.00000000000011
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0,
+          "phaseDeg": -67.1999999999998
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0,
+          "phaseDeg": -120.0000000000001
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0,
+          "phaseDeg": 2.8066837194139505E-13
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0,
+          "phaseDeg": -119.9999999999991
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 0,
+          "phaseDeg": -10.08
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -30.240000000000002
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": 148.79999999999998
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -9.643274665532871E-16,
+          "phaseDeg": -67.20000000000005
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0,
+          "phaseDeg": -132.95999999999972
+        }
+      ]
+    },
+    {
+      "name": "a fractional delay",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "delay",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0.0008441
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 1.515922777421635E-12,
+          "phaseDeg": -3.038793878215963
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 7.004874717040253E-12,
+          "phaseDeg": -6.533406836956037
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 3.242068942546101E-11,
+          "phaseDeg": -14.10000358014424
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 1.4610718311119278E-10,
+          "phaseDeg": -30.38793862859155
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 5.795318775551955E-10,
+          "phaseDeg": -65.33406684410325
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 6.233856334211361E-10,
+          "phaseDeg": -141.0000205036549
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -4.1062534222287E-08,
+          "phaseDeg": 56.120765204535765
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -1.0525218982121971E-06,
+          "phaseDeg": 66.66076378129814
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -1.719952815651983E-05,
+          "phaseDeg": 30.011175973165045
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -4.903811743845863E-05,
+          "phaseDeg": -158.75432811298202
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 5.46367155165343E-05,
+          "phaseDeg": 121.85310681378212
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -8.350008146992897E-05,
+          "phaseDeg": -13.640129550913963
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6.682789343211709E-12,
+          "phaseDeg": -6.3814671431425705
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 5.93601415309513E-11,
+          "phaseDeg": -19.144401394947607
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 7.994409703204168E-10,
+          "phaseDeg": -133.7069174676251
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -4.4726386498938155E-06,
+          "phaseDeg": 125.822919778868
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -5.773854964973155E-05,
+          "phaseDeg": 156.76167857423957
+        }
+      ]
+    },
+    {
+      "name": "a delay too short to carry a fraction at 48 kS/s",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "delay",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0.00015
+        }
+      ],
+      "edges": null,
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 5.739677080923269E-12,
+          "phaseDeg": -0.5399341150791664
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 2.6463074337114995E-11,
+          "phaseDeg": -1.160858349770921
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 1.217598432360308E-10,
+          "phaseDeg": -2.5052943227175635
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 5.33691607108056E-10,
+          "phaseDeg": -5.39934144955803
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 1.7881080619822457E-09,
+          "phaseDeg": -11.608586465484057
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -6.373613423518676E-09,
+          "phaseDeg": -25.052972989076622
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -3.4099541783731504E-07,
+          "phaseDeg": -53.99370922424916
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": -7.692999144979468E-06,
+          "phaseDeg": -116.08865122772661
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": -0.00012331333356369414,
+          "phaseDeg": 109.44812229466974
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": -0.00035124672070813547,
+          "phaseDeg": 179.98894623992072
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0.00039271427109158056,
+          "phaseDeg": -89.98645245249635
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -0.0006020746843128294,
+          "phaseDeg": 53.99225719570857
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 2.5246093074328366E-11,
+          "phaseDeg": -1.1338616438276077
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 2.2153880619832763E-10,
+          "phaseDeg": -3.4015849985637785
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -4.039449146052624E-09,
+          "phaseDeg": -23.757126693300386
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -3.223004763247141E-05,
+          "phaseDeg": -169.54747955766987
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": -0.0004138432157605184,
+          "phaseDeg": -59.968414882107055
+        }
+      ]
+    },
+    {
+      "name": "a delay summed with a dry path",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "delay",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0.0005
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": -1
+        },
+        {
+          "from": -1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": 6.019528290527328,
+          "phaseDeg": -0.8999999999999997
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": 6.015645598933417,
+          "phaseDeg": -1.9349999999999998
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": 5.9975087978402435,
+          "phaseDeg": -4.176
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": 5.912998454581024,
+          "phaseDeg": -9
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": 5.515549984989535,
+          "phaseDeg": -19.349999999999998
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": 3.474691175177144,
+          "phaseDeg": -41.760000000000005
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": -240,
+          "phaseDeg": -90
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 5.777230228771433,
+          "phaseDeg": -13.499999999999968
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0.6010884630591491,
+          "phaseDeg": -57.599999999999966
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 6.020599913279624,
+          "phaseDeg": 3.508354649267438E-14
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": -240,
+          "phaseDeg": -90
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": -240,
+          "phaseDeg": -90
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": 6.015873394023469,
+          "phaseDeg": -1.8899999999999997
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": 5.977999355118144,
+          "phaseDeg": -5.67
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": 3.7562020596383854,
+          "phaseDeg": -39.60000000000001
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": -7.204564845893346,
+          "phaseDeg": 77.39999999999999
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 5.4764465136331335,
+          "phaseDeg": 20.070000000000057
+        }
+      ]
+    },
+    {
+      "name": "a blend of a filtered branch at a level with a dry one",
+      "sampleRateHz": 192000,
+      "chainBypassed": false,
+      "blocks": [
+        {
+          "kind": "lowpass",
+          "frequencyHz": 800,
+          "q": 0.707,
+          "gainDb": 0,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
+        },
+        {
+          "kind": "gain",
+          "frequencyHz": 0,
+          "q": 0.707,
+          "gainDb": -6,
+          "order": 2,
+          "bypassed": false,
+          "equaliser": null,
+          "response": null,
+          "convolution": null,
+          "invert": true,
+          "delaySeconds": 0
+        }
+      ],
+      "edges": [
+        {
+          "from": -1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": -1
+        },
+        {
+          "from": -1,
+          "to": -1
+        }
+      ],
+      "points": [
+        {
+          "freqHz": 10,
+          "magnitudeDb": -6.038515898250361,
+          "phaseDeg": 1.017352476044917
+        },
+        {
+          "freqHz": 21.5,
+          "magnitudeDb": -6.028625002572385,
+          "phaseDeg": 2.1852324084699277
+        },
+        {
+          "freqHz": 46.4,
+          "magnitudeDb": -5.982648361611723,
+          "phaseDeg": 4.695205254152869
+        },
+        {
+          "freqHz": 100,
+          "magnitudeDb": -5.773215322765872,
+          "phaseDeg": 9.913962747319223
+        },
+        {
+          "freqHz": 215,
+          "magnitudeDb": -4.884822658435556,
+          "phaseDeg": 19.422015248229947
+        },
+        {
+          "freqHz": 464,
+          "magnitudeDb": -2.019916721292337,
+          "phaseDeg": 27.773821109504876
+        },
+        {
+          "freqHz": 1000,
+          "magnitudeDb": 0.9231229327589762,
+          "phaseDeg": 13.384026672390501
+        },
+        {
+          "freqHz": 2150,
+          "magnitudeDb": 0.4998098996228003,
+          "phaseDeg": 1.9363615831173326
+        },
+        {
+          "freqHz": 4640,
+          "magnitudeDb": 0.12416117147739483,
+          "phaseDeg": 0.20386068405034247
+        },
+        {
+          "freqHz": 10000,
+          "magnitudeDb": 0.027152951588677997,
+          "phaseDeg": 0.020179325481747976
+        },
+        {
+          "freqHz": 15000,
+          "magnitudeDb": 0.011849097826425969,
+          "phaseDeg": 0.0057886445209109905
+        },
+        {
+          "freqHz": 19000,
+          "magnitudeDb": 0.007211113769244108,
+          "phaseDeg": 0.002744173187408773
+        },
+        {
+          "freqHz": 21,
+          "magnitudeDb": -6.02920482312579,
+          "phaseDeg": 2.1345318953133865
+        },
+        {
+          "freqHz": 63,
+          "magnitudeDb": -5.933603662629647,
+          "phaseDeg": 6.344756934953085
+        },
+        {
+          "freqHz": 440,
+          "magnitudeDb": -2.2947190002982825,
+          "phaseDeg": 27.71874376575869
+        },
+        {
+          "freqHz": 3140,
+          "magnitudeDb": 0.25938516541230366,
+          "phaseDeg": 0.6475389188832893
+        },
+        {
+          "freqHz": 7777,
+          "magnitudeDb": 0.04497742007596274,
+          "phaseDeg": 0.043270325237286335
+        }
+      ]
+    },
+    {
       "name": "a diamond",
       "sampleRateHz": 192000,
       "chainBypassed": false,
@@ -7927,7 +9937,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -7938,7 +9950,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "peaking",
@@ -7949,7 +9963,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         },
         {
           "kind": "lowpass",
@@ -7960,7 +9976,9 @@
           "bypassed": false,
           "equaliser": null,
           "response": null,
-          "convolution": null
+          "convolution": null,
+          "invert": false,
+          "delaySeconds": 0
         }
       ],
       "edges": [

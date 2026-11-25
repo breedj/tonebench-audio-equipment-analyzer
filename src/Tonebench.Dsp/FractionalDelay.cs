@@ -142,6 +142,55 @@ public static class FractionalDelay
         return weight != 0.0 ? sum / weight : source[Math.Clamp(nearest, 0, source.Length - 1)];
     }
 
+    /// <summary>
+    /// The same interpolation as a fixed impulse response: <c>2·<see cref="Taps"/></c> weights
+    /// whose own delay is <c><see cref="Taps"/> − 1 + <paramref name="fraction"/></c> samples.
+    ///
+    /// <para><b>Why a kernel as well as <see cref="At"/>.</b> That method reads <i>inside</i> an
+    /// array it has all of, which is the right shape for aligning a record and the wrong one for a
+    /// delay line: a stage sees one block at a time and has to answer every sample of it, so what
+    /// it needs is the weights once and a ring of history. Both come from the same
+    /// <c>Lanczos</c>, so <see cref="DelayStage"/> and a shifted record cannot disagree about what
+    /// sits between two samples.</para>
+    ///
+    /// <para><b>It is normalised, and that is what keeps it linear.</b> The weights sum to 1 only
+    /// in the limit, so dividing by their sum is what holds a constant stretch of signal at its own
+    /// level — and because <paramref name="fraction"/> is fixed for the life of a stage, the
+    /// division is a constant scale on a fixed kernel rather than anything time-varying. What it
+    /// costs is that the magnitude is not <i>exactly</i> flat: a truncated sinc droops near Nyquist,
+    /// measured at about 0.08 dB at 0.42 of the sample rate in the worst case
+    /// (<paramref name="fraction"/> = ½) and immaterial over the audio band at any rate this
+    /// analyzer runs. <see cref="DelayStage.TransferAt"/> evaluates these weights rather than the
+    /// ideal <c>e^{-jωτ}</c> for exactly that reason, so the editor's curve is the filter.</para>
+    ///
+    /// <para>A <paramref name="fraction"/> at or near zero answers the single tap <c>[1]</c>, which
+    /// is the same rule <see cref="At"/> follows for a position that lands on a sample: a delay of
+    /// a whole number of samples must be exact rather than a sum that should come to it.</para>
+    /// </summary>
+    /// <param name="fraction">In [0, 1). Outside it, reduced by <see cref="Matters"/>'s own rule.</param>
+    public static double[] Kernel(double fraction)
+    {
+        if (!double.IsFinite(fraction) || !Matters(fraction) || !Matters(1.0 - fraction))
+            return [1.0];
+
+        var kernel = new double[Taps * 2];
+        double centre = Taps - 1 + fraction;
+        double sum = 0.0;
+        for (int k = 0; k < kernel.Length; k++)
+        {
+            kernel[k] = Lanczos(k - centre);
+            sum += kernel[k];
+        }
+
+        if (sum == 0.0)
+            return [1.0];
+
+        for (int k = 0; k < kernel.Length; k++)
+            kernel[k] /= sum;
+
+        return kernel;
+    }
+
     /// <summary>sinc(x)·sinc(x/Taps) — a sinc tapered to nothing at the kernel's own ends.</summary>
     private static double Lanczos(double x)
     {

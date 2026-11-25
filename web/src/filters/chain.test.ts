@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { responseAt, sectionsFor } from './biquad'
-import { blockResponder, TERMINAL, wiresForCascade, type FilterWire } from './graph'
+import { MAX_DELAY_SECONDS } from './delay'
+import { blockResponder, blockTransfer, TERMINAL, wiresForCascade, type FilterWire } from './graph'
 import {
+  blockLabel,
   chainSummary,
   clampDbWindow,
+  clampDelay,
   clampFrequency,
   clampGain,
   clampQ,
   defaultBlock,
+  delayFromSlider,
   FILTER_KINDS,
   FILTER_ORDERS,
   FILTER_POSITIONS,
+  formatDelay,
   formatFrequency,
   formatGain,
   formatQ,
@@ -20,6 +25,8 @@ import {
   kindSpec,
   maxFrequencyHz,
   MIN_FREQUENCY_HZ,
+  minDelaySeconds,
+  parseDelay,
   parseFrequency,
   parseNumber,
   Q_RANGE,
@@ -27,6 +34,7 @@ import {
   RESPONSE_DB_DEFAULT,
   RESPONSE_DB_WINDOW,
   SLIDER_STEPS,
+  sliderFromDelay,
   sliderFromFrequency,
   sliderFromQ,
   snapSignificant,
@@ -216,13 +224,19 @@ describe('the kind table', () => {
       expect(spec.label.length).toBeGreaterThan(0)
       expect(spec.title.length).toBeGreaterThan(0)
 
-      // The three flags are the BIQUAD card's own sliders, so only that body's kinds must set one;
-      // the other two carry their settings in a block of their own instead.
-      if (spec.controls === 'biquad') {
-        expect(spec.hasQ || spec.hasGain || spec.hasOrder).toBe(true)
-      } else {
-        expect(spec.hasQ || spec.hasGain || spec.hasOrder).toBe(false)
-      }
+      // The flags are the BIQUAD card's own controls, so every kind taking that body must set at
+      // least one -- a card with none would be a block with no settings at all -- and no kind
+      // taking another body may set any, since those carry their settings in a block of their own.
+      // Named one by one rather than as a count, so a flag added here has to be decided for every
+      // kind rather than defaulting into whichever branch came first.
+      const anySlider =
+        spec.hasFrequency ||
+        spec.hasQ ||
+        spec.hasGain ||
+        spec.hasOrder ||
+        spec.hasDelay ||
+        spec.hasInvert
+      expect(anySlider).toBe(spec.controls === 'biquad')
     }
   })
 
@@ -283,8 +297,17 @@ describe('defaultBlock', () => {
         expect(clampQ(b.q)).toBe(b.q)
         expect(clampGain(b.gainDb)).toBe(b.gainDb)
 
+        // Through the stage seam rather than through `sectionsFor`, because a delay has no
+        // sections at any length -- the same reason the C# audit asks Biquad.Sections OR
+        // FilterStage.For. A default block that realises nothing is a block somebody drops on the
+        // canvas and that silently does nothing, which is what this exists to catch.
         if (spec.controls === 'biquad') {
-          expect(sectionsFor(b, rate).length).toBeGreaterThan(0)
+          const transfer = blockTransfer(b, rate)
+          const unity = [20, 200, 2000].every((f) => {
+            const { re, im } = transfer(f)
+            return Math.abs(re - 1) < 1e-12 && Math.abs(im) < 1e-12
+          })
+          expect(unity).toBe(false)
         }
       }
     }
@@ -452,5 +475,141 @@ describe('clampDbWindow', () => {
       top: RESPONSE_DB_DEFAULT.top,
       bottom: RESPONSE_DB_DEFAULT.bottom,
     })
+  })
+})
+
+describe('the delay control', () => {
+  const RATE = 48000
+
+  it('starts one sample above nothing, which is the shortest delay a rate can place', () => {
+    // The mirror of `maxFrequencyHz`: there a ceiling the bilinear transform imposes, here a floor
+    // the ring imposes. One sample rather than half, because at half a sample the realised delay is
+    // double what was asked for -- a bottom stop that means something else is a slider that lies.
+    expect(minDelaySeconds(48000)).toBeCloseTo(1 / 48000, 12)
+    expect(minDelaySeconds(192000)).toBeCloseTo(1 / 192000, 12)
+    expect(minDelaySeconds(0)).toBeGreaterThan(0)
+  })
+
+  it('maps the slider logarithmically, and the round trip lands back on itself', () => {
+    for (const travel of [0, 1, 250, 500, 750, SLIDER_STEPS]) {
+      // Through the clamp, which is what the card does with a drag -- and is why the bottom stop
+      // needs it: the slider's value is snapped to three significant figures, so 1/48000 comes
+      // back as 20.8 us against a floor of 20.8333, a hair below. The frequency slider has the
+      // same property and the same answer.
+      const seconds = clampDelay(delayFromSlider(travel, RATE), RATE)
+      expect(seconds).toBeGreaterThanOrEqual(minDelaySeconds(RATE))
+      expect(seconds).toBeLessThanOrEqual(MAX_DELAY_SECONDS)
+      // Within a stop or two, which is all a slider snapped to three significant figures promises.
+      expect(Math.abs(sliderFromDelay(seconds, RATE) - travel)).toBeLessThanOrEqual(2)
+    }
+
+    // Logarithmic rather than linear: the middle of the travel is the geometric mean of the ends,
+    // not the arithmetic one -- which is what puts the microseconds somewhere reachable.
+    const middle = delayFromSlider(SLIDER_STEPS / 2, RATE)
+    const geometric = Math.sqrt(minDelaySeconds(RATE) * MAX_DELAY_SECONDS)
+    expect(middle / geometric).toBeCloseTo(1, 1)
+  })
+
+  it('clamps a typed delay into what the rate can realise', () => {
+    expect(clampDelay(1, RATE)).toBeCloseTo(MAX_DELAY_SECONDS, 12)
+    expect(clampDelay(1e-9, RATE)).toBeCloseTo(minDelaySeconds(RATE), 12)
+    expect(clampDelay(Number.NaN, RATE)).toBeCloseTo(minDelaySeconds(RATE), 12)
+    // The floor follows the rate, so the same figure is legal at 192 kS/s and not at 48.
+    expect(clampDelay(1e-5, 192000)).toBeCloseTo(1e-5, 12)
+    expect(clampDelay(1e-5, 48000)).toBeCloseTo(1 / 48000, 12)
+  })
+
+  it('reads back exactly what it writes, which is what makes a dragged value typable', () => {
+    // Autoset's own rule, one control along: a figure the box shows has to parse to the value it
+    // was written from, or a drag lands somewhere nobody can reach again.
+    for (const seconds of [2.5e-5, 1e-4, 5.21e-4, 1e-3, 2.5e-3, 0.0375, 0.1]) {
+      const parsed = parseDelay(formatDelay(seconds))
+      expect(parsed).not.toBeNull()
+      expect(parsed as number).toBeCloseTo(seconds, 7)
+    }
+  })
+
+  it('shows microseconds below a millisecond and milliseconds above it', () => {
+    expect(formatDelay(2.5e-4)).toBe('250.0 µs')
+    expect(formatDelay(1.5e-3)).toBe('1.50 ms')
+    expect(formatDelay(Number.NaN)).toBe('—')
+  })
+
+  it('reads a bare number as microseconds, and a unit where one is given', () => {
+    expect(parseDelay('250')).toBeCloseTo(2.5e-4, 12)
+    expect(parseDelay('250 µs')).toBeCloseTo(2.5e-4, 12)
+    expect(parseDelay('250us')).toBeCloseTo(2.5e-4, 12)
+    expect(parseDelay('1.5 ms')).toBeCloseTo(1.5e-3, 12)
+    expect(parseDelay('1.5m')).toBeCloseTo(1.5e-3, 12)
+    expect(parseDelay('0.01 s')).toBeCloseTo(0.01, 12)
+    // Null rather than a guess for anything it cannot read, so a box being retyped never moves the
+    // setting -- the `clampNumberField` rule.
+    expect(parseDelay('')).toBeNull()
+    expect(parseDelay('   ')).toBeNull()
+    expect(parseDelay('ms')).toBeNull()
+  })
+})
+
+describe('the two kinds that are not a shape', () => {
+  const RATE = 48000
+
+  it('gives a level a figure to show and a delay a time', () => {
+    const level = defaultBlock('gain', 1, RATE)
+    expect(level.gainDb).toBe(-6)
+
+    const delay = defaultBlock('delay', 2, RATE)
+    expect(delay.delaySeconds).toBeCloseTo(0.001, 12)
+  })
+
+  it('carries settings only for the kind that reads them, these two included', () => {
+    // The rule the shapes already follow: a block never holds settings for a shape it is not.
+    const lowpass = defaultBlock('lowpass', 1, RATE)
+    expect(lowpass.delaySeconds).toBeUndefined()
+    expect(lowpass.invert).toBeUndefined()
+    expect(defaultBlock('gain', 2, RATE).delaySeconds).toBeUndefined()
+    expect(defaultBlock('delay', 3, RATE).invert).toBeUndefined()
+  })
+
+  it('names a level by its polarity as well as its figure', () => {
+    // "-6.0 dB" and "-6.0 dB inverted" are two different blocks, and on a summary line the second
+    // is what a reader is hunting for when a branch has cancelled.
+    const level = defaultBlock('gain', 1, RATE)
+    expect(blockLabel(level)).toBe('Level -6.0 dB')
+    expect(blockLabel({ ...level, invert: true })).toBe('Level -6.0 dB inverted')
+    expect(blockLabel(defaultBlock('delay', 2, RATE))).toBe('Delay 1.00 ms')
+  })
+
+  it('draws a delay in time rather than as the flat line its magnitude is', () => {
+    // Every other tile is its own magnitude curve, which is what makes the shape the label -- and a
+    // delay's magnitude says nothing at all. So its figure is hand-drawn, and what this checks is
+    // that it is drawn, that it has the several strokes a single curve never has, and that it stays
+    // inside its own box.
+    const path = kindFigurePath('delay', 40, 16)
+    expect(path.length).toBeGreaterThan(0)
+    expect((path.match(/M/g) ?? []).length).toBeGreaterThanOrEqual(4)
+
+    const points = [...path.matchAll(/(-?[0-9]+(?:\.[0-9]+)?) (-?[0-9]+(?:\.[0-9]+)?)/g)]
+    expect(points.length).toBeGreaterThan(4)
+    for (const [, x, y] of points) {
+      expect(Number(x)).toBeGreaterThanOrEqual(0)
+      expect(Number(x)).toBeLessThanOrEqual(40)
+      expect(Number(y)).toBeGreaterThanOrEqual(0)
+      expect(Number(y)).toBeLessThanOrEqual(16)
+    }
+
+    // And it scales with the box it is asked for, like every other figure here.
+    expect(kindFigurePath('delay', 80, 32)).not.toBe(path)
+  })
+
+  it('draws a level as the flat line it is, off centre', () => {
+    // The one tile among nine whose curve does not bend, which is exactly what makes it readable.
+    const path = kindFigurePath('gain', 40, 16)
+    const ys = [...path.matchAll(/[ML]-?[0-9]+(?:\.[0-9]+)? (-?[0-9]+(?:\.[0-9]+)?)/g)].map((m) =>
+      Number(m[1]),
+    )
+    expect(ys.length).toBeGreaterThan(4)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.2)
+    // Above the middle, so it reads as "more" rather than as a trace sitting on the axis.
+    expect(ys[0]).toBeLessThan(16 / 2 - 1)
   })
 })

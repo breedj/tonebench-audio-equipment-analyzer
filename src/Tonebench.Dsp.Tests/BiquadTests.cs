@@ -240,6 +240,8 @@ public class BiquadTests
             kind,
             0.0,
             Convolution: new ConvolutionSettings("ir.wav") { Taps = [0.5, 0.25] }),
+        FilterKind.Gain => new FilterBlockSpec(kind, 0.0, GainDb: -6.0),
+        FilterKind.Delay => new FilterBlockSpec(kind, 0.0, DelaySeconds: 0.001),
         _ => throw new ArgumentOutOfRangeException(
             nameof(kind),
             kind,

@@ -2917,6 +2917,10 @@ export interface FilterBlockRequest {
   response?: { points: { freqHz: number; gainDb: number }[]; taps: number }
   /** Read by `Convolution` and nothing else. The taps never travel in this direction. */
   convolution?: ConvolutionRequest
+  /** Read by `Gain` and nothing else: a polarity flip, which a level in dB cannot carry. */
+  invert?: boolean
+  /** Read by `Delay` and nothing else. Seconds; the endpoint refuses a non-positive one. */
+  delaySeconds?: number
 }
 
 /**
@@ -3590,6 +3594,10 @@ export interface StoredFilterChain {
     response?: { points: { freqHz: number; gainDb: number }[]; taps: number } | null
     /** Read by `Convolution` and nothing else. */
     convolution?: ConvolutionRequest | null
+    /** Read by `Gain` and nothing else. Optional, so a hand-edited document still reads. */
+    invert?: boolean | null
+    /** Read by `Delay` and nothing else. Seconds. */
+    delaySeconds?: number | null
   }[]
   bypassed: boolean
   /**

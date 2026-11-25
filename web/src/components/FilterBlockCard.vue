@@ -20,22 +20,28 @@ import FilterEqualiserBody from './FilterEqualiserBody.vue'
 import FilterResponseBody from './FilterResponseBody.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useNumberDrafts } from '../composables/useNumberDrafts'
+import { realisedDelaySeconds } from '../filters/delay'
 import type { SegmentedOption } from '../panels/segmented'
 import {
+  clampDelay,
   clampFrequency,
   clampGain,
   clampQ,
+  delayFromSlider,
   FILTER_ORDERS,
+  formatDelay,
   formatFrequency,
   formatGain,
   formatQ,
   frequencyFromSlider,
   GAIN_RANGE_DB,
   kindSpec,
+  parseDelay,
   parseFrequency,
   parseNumber,
   qFromSlider,
   SLIDER_STEPS,
+  sliderFromDelay,
   sliderFromFrequency,
   sliderFromQ,
   snapSignificant,
@@ -118,6 +124,44 @@ function commitGain(event: Event) {
   const parsed = parseNumber((event.target as HTMLInputElement).value)
   if (parsed !== null) emit('update', { gainDb: clampGain(parsed) })
   ;(event.target as HTMLInputElement).value = formatGain(props.block.gainDb)
+}
+
+const delaySeconds = computed(() => props.block.delaySeconds ?? 0)
+
+/**
+ * What the delay really comes to at this rate, where that differs from what was asked for.
+ *
+ * <p>Null where the two agree, which is every delay past the interpolating kernel's own
+ * half-length -- so the note appears only at the short end, where it is the whole of what a reader
+ * needs to know. This is the quantised-stimulus rule applied to a setting rather than to a
+ * frequency: what is played is reported, never hidden.</p>
+ */
+const realisedNote = computed(() => {
+  const asked = delaySeconds.value
+  const realised = realisedDelaySeconds(asked, props.sampleRateHz)
+  if (realised <= 0 || Math.abs(realised - asked) < asked * 1e-6) return null
+  return formatDelay(realised)
+})
+
+const invert = computed({
+  get: () => props.block.invert === true,
+  set: (value: boolean) => emit('update', { invert: value }),
+})
+
+function setDelayFromSlider(event: Event) {
+  const travel = Number((event.target as HTMLInputElement).value)
+  emit('update', {
+    delaySeconds: clampDelay(delayFromSlider(travel, props.sampleRateHz), props.sampleRateHz),
+  })
+}
+
+function commitDelay(event: Event) {
+  drafts.end('delay')
+  const parsed = parseDelay((event.target as HTMLInputElement).value)
+  if (parsed !== null) {
+    emit('update', { delaySeconds: clampDelay(snapSignificant(parsed), props.sampleRateHz) })
+  }
+  ;(event.target as HTMLInputElement).value = formatDelay(delaySeconds.value)
 }
 </script>
 
@@ -221,7 +265,9 @@ function commitGain(event: Event) {
     />
 
     <template v-else-if="spec.controls === 'biquad'">
-    <label class="tb-field">
+    <!-- Gated, because the two kinds that are not a shape take this same body and have no corner:
+         a Frequency slider on a level would be a control that does nothing. -->
+    <label v-if="spec.hasFrequency" class="tb-field">
       <span class="tb-field-row">
         <span>Frequency</span>
         <input
@@ -309,6 +355,44 @@ function commitGain(event: Event) {
           aria-hidden="true"
         ></span>
       </span>
+    </label>
+
+    <label v-if="spec.hasDelay" class="tb-field">
+      <span class="tb-field-row">
+        <span>Delay</span>
+        <input
+          type="text"
+          class="tb-field-value w-[76px] rounded-md px-1 text-right"
+          :style="{ background: 'var(--surface-control)' }"
+          :value="drafts.show('delay', formatDelay(delaySeconds))"
+          :aria-label="`${spec.label} time`"
+          @input="drafts.type('delay', $event)"
+          @change="commitDelay"
+          @blur="commitDelay"
+        />
+      </span>
+      <input
+        type="range"
+        class="tb-range"
+        min="0"
+        :max="SLIDER_STEPS"
+        step="1"
+        :value="sliderFromDelay(delaySeconds, props.sampleRateHz)"
+        :aria-label="`${spec.label} time slider`"
+        title="Logarithmic, over five decades: the bottom stop is one sample at this rate"
+        @input="setDelayFromSlider"
+      />
+      <!-- Only where the two differ, which is only below the interpolating kernel's own reach --
+           so this says what is applied rather than repeating what was asked for. -->
+      <span v-if="realisedNote" class="mt-0.5 block text-[11px] text-neutral-500">
+        Applied as {{ realisedNote }}: shorter than this rate can place between samples.
+      </span>
+    </label>
+
+    <label v-if="spec.hasInvert" class="tb-check-row mt-1">
+      <input v-model="invert" type="checkbox" class="tb-check" />
+      <span>Invert</span>
+      <span class="ml-auto text-[11px] text-neutral-500">180&deg;</span>
     </label>
 
     <div v-if="spec.hasOrder" class="tb-field mt-1">

@@ -195,6 +195,29 @@ public static class StimulusFilter
                 case FilterKind.GraphicEq:
                     continue;
 
+                // A level has no corner, and a level of exactly 0 dB really is unity -- so unlike
+                // every kind the default arm covers, an empty cascade here is what was asked for
+                // rather than a block that has quietly stopped working. Without this arm a gain
+                // block turned back to flat would be refused with a message about 0 Hz.
+                case FilterKind.Gain:
+                    continue;
+
+                // A delay has no corner either. What it does have is the same failure the default
+                // arm catches, by a different route: a delay that rounds to nothing is unity. The
+                // endpoint refuses a non-positive delay by name, so what is left for this to catch
+                // is one shorter than half a sample at THIS rate -- reachable by dropping the
+                // capture rate under a patch composed at a higher one, which is exactly the case
+                // this method exists for.
+                case FilterKind.Delay:
+                    if (DelayStage.RealisedSecondsFor(block.DelaySeconds, sampleRateHz) > 0.0)
+                        continue;
+                    throw new InvalidOperationException(
+                        $"A delay of {block.DelaySeconds * 1e6:0.#} µs cannot be realised at "
+                        + $"{sampleRateHz / 1000.0:0.#} kS/s: it is less than half a sample, so the "
+                        + $"block would pass the signal through. The shortest delay this rate can "
+                        + $"carry is {1e6 / sampleRateHz:0.##} µs. Lengthen the delay, raise the "
+                        + "capture rate, or bypass the block.");
+
                 default:
                     if (Biquad.Sections(block, sampleRateHz).Length > 0)
                         continue;

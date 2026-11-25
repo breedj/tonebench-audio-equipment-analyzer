@@ -10,21 +10,24 @@
  * <code>Tonebench.Dsp</code> — and exactly as <code>manual/sim/filters.ts</code> duplicates
  * <code>FilterPrototype</code>'s scipy table. In both of those cases an agreement test is what
  * makes the duplication honest: <code>ChirpFormulaAgreementTests</code> pins all three chirps
- * sample for sample, and it is not optional. <b>When the C# side lands (phase 2), a committed
- * fixture of (block, frequency) to magnitude must be generated there and asserted here</b>, or the
- * curve and the filter will drift and the preview will be quietly wrong — which is worse than no
- * preview, because a reader believes it.</p>
+ * sample for sample, and it is not optional.
  *
- * <p>Until then there is one implementation and nothing to drift from, so the tests beside this
- * file assert against closed forms instead: a corner that is 3 dB down, a peaking section that
- * reaches its own gain at its own frequency, and a Butterworth of order n falling n×6 dB an
- * octave.</p>
+ * <p><b>That test exists in both directions.</b>
+ * <code>FilterAgreementFixtureTests.TheClientsFilterCurveIsPinnedToThisAssemblysArithmetic</code>
+ * <em>writes</em> <code>agreement.fixture.json</code> from the Dsp assembly and fails if what is
+ * on disk no longer matches it; <code>agreement.test.ts</code> asserts this file's own answers
+ * against that fixture to 1e-9 dB. A preview that has drifted from the filter is worse than no
+ * preview, because a reader believes it — so if either side of that pair is ever removed, this
+ * duplication stops being safe. The tests beside this file assert against <em>closed forms</em> as
+ * well, which is the half a fixture cannot give: a fixture pins two implementations to each other
+ * and says nothing about whether either is right.</p>
  *
  * <p>The formulas are the Audio EQ Cookbook's, which is what the deleted
  * <code>Tonebench.Dsp/WaveformFilters.cs</code> used and what the simulator's own internal
- * <code>Biquad</code> uses. Recover that file from
- * <code>git show 8d71ed73^:src/Tonebench.Dsp/WaveformFilters.cs</code> when writing the C# side —
- * its Butterworth cascade and its warning about identical sections are the part worth keeping.</p>
+ * <code>Biquad</code> uses. Recovered from
+ * <code>git show 8d71ed73^:src/Tonebench.Dsp/WaveformFilters.cs</code>, whose Butterworth cascade
+ * and warning about identical sections were the part worth keeping — and whose cosine Q ladder was
+ * not; see `butterworthQs`.</p>
  */
 
 /** What a filter block can be. */
@@ -36,6 +39,8 @@ export type FilterKind =
   | 'graphiceq'
   | 'response'
   | 'convolution'
+  | 'gain'
+  | 'delay'
 
 /**
  * A loaded impulse response. Mirrors `ConvolutionSettings`.
@@ -105,10 +110,20 @@ export interface FilterBlock {
   frequencyHz: number
   /** Read by `peaking` and `notch`. A low-pass or high-pass takes its Qs from the Butterworth alignment. */
   q: number
-  /** Read by `peaking` only. */
+  /** Read by `peaking` and `gain`. */
   gainDb: number
   /** Read by `lowpass` and `highpass`. */
   order: number
+  /**
+   * A polarity flip, read by `gain` and nothing else.
+   *
+   * <p>Its own field rather than a negative `gainDb`, because a level in decibels cannot carry a
+   * sign — and it is what turns the patch's summing junction into a difference, which is the one
+   * operation a patch could not express without it.</p>
+   */
+  invert?: boolean
+  /** Read by `delay` and nothing else — see `delay.ts`, which realises it. Seconds. */
+  delaySeconds?: number
   /** Read by `graphiceq` and nothing else. */
   equaliser?: GraphicEqSpec
   /** Read by `response` and nothing else — see `fir.ts`, which designs its kernel. */
@@ -209,10 +224,22 @@ export function sectionsFor(block: FilterBlock, sampleRateHz: number): BiquadSec
   // `frequencyHz` at zero, which that guard reads as unrealisable — so an equaliser asked for here
   // would have come back silently flat.
   // Both convolved kinds, named together as `Biquad.Sections` names them: neither has sections at
-  // any length, and the caller builds a stage instead. `convolution` used to reach the tail below
-  // and come back empty only because its frequency is zero, which the `w0 > 0` guard reads as
-  // unrealisable -- right by accident rather than by saying so.
-  if (block.kind === 'response' || block.kind === 'convolution') return []
+  // any length, and nor does a delay line -- the caller builds a stage instead. `convolution` used
+  // to reach the tail below and come back empty only because its frequency is zero, which the
+  // `w0 > 0` guard reads as unrealisable -- right by accident rather than by saying so.
+  if (block.kind === 'response' || block.kind === 'convolution' || block.kind === 'delay') return []
+
+  // A level, and a polarity flip, as one section with only a b0: exact at every frequency and one
+  // multiply. Here rather than below the frequency guard because a gain block has no corner -- it
+  // leaves `frequencyHz` at zero, which that guard reads as unrealisable, so asking for one there
+  // would have come back silently unity. The same trap `graphiceq` is above the guard for.
+  if (block.kind === 'gain') {
+    const linear = Math.pow(10, block.gainDb / 20) * (block.invert ? -1 : 1)
+    if (!Number.isFinite(linear)) return []
+    // Unity and not inverting is exactly nothing, so it is no section at all -- the rule a 0 dB
+    // equaliser band already follows.
+    return linear === 1 ? [] : [{ b0: linear, b1: 0, b2: 0, a1: 0, a2: 0 }]
+  }
 
   if (block.kind === 'graphiceq') {
     const eq = block.equaliser
@@ -317,8 +344,30 @@ export function responseAt(
   const magnitude = Math.hypot(re, im)
   return {
     magnitudeDb: magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,
-    phaseDeg: (Math.atan2(im, re) * 180) / Math.PI,
+    phaseDeg: phaseDegOf(re, im),
   }
+}
+
+/**
+ * The phase of a transfer, in the interval `FilterResponsePoint.phaseDeg` promises — (−180°, 180°],
+ * closed at the top.
+ *
+ * <p><b>Which is not quite what `Math.atan2` gives</b>, and an inverting level is the first block
+ * here to reach the difference exactly. `atan2`'s range is the <em>closed</em> [−180°, 180°], and
+ * which end a phase of half a turn lands on is decided by the <b>sign of a zero</b>: a negative
+ * real part with <code>im = -0</code> answers −180° and the same transfer with <code>im = +0</code>
+ * answers +180°. Every other kind reaches half a turn only approximately, where the imaginary part
+ * has a real sign; a level that inverts has an imaginary part of <em>exactly</em> zero at every
+ * frequency, and whether it is signed depends on the order of two multiplications.</p>
+ *
+ * <p>It cost the agreement fixture, which is how it was found: the two sides disagreed by a whole
+ * turn about a block whose entire effect is that turn. `Biquad.PhaseDegOf` is the same
+ * normalisation in C#, so neither side can produce the one value the documented interval
+ * excludes.</p>
+ */
+export function phaseDegOf(re: number, im: number): number {
+  const deg = (Math.atan2(im, re) * 180) / Math.PI
+  return deg <= -180 ? 180 : deg
 }
 
 /**

@@ -16,6 +16,7 @@ import {
 } from './biquad'
 import { EQ_DEFAULT_START_HZ } from './biquad'
 import { DEFAULT_MAX_TAPS, kernelFileName, kernelTransferAt } from './convolution'
+import { MAX_DELAY_SECONDS } from './delay'
 import { DEFAULT_TAPS, resolveTaps } from './fir'
 import { blockTransfer, singlePathOrder, type FilterWire, type PatchNode } from './graph'
 
@@ -55,6 +56,19 @@ export interface FilterKindSpec {
   hasGain: boolean
   hasOrder: boolean
   /**
+   * Whether this kind has a corner of its own.
+   *
+   * <p>Its own flag rather than a test on `controls`, because the two kinds that are not a shape —
+   * a level and a delay — take the same card body as the four that are, and differ from them only
+   * in which sliders they carry. Without it a gain block would draw a Frequency slider it does not
+   * read, which is the class of thing that looks like a control and does nothing.</p>
+   */
+  hasFrequency: boolean
+  /** Whether this kind carries a time. Read by `delay` and nothing else. */
+  hasDelay: boolean
+  /** Whether this kind can flip polarity. Read by `gain` and nothing else. */
+  hasInvert: boolean
+  /**
    * Which card body this kind takes.
    *
    * <p>`biquad` is the four with a frequency and its sliders; `equaliser` is a row of band sliders;
@@ -74,6 +88,9 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: false,
     hasGain: false,
     hasOrder: true,
+    hasFrequency: true,
+    hasDelay: false,
+    hasInvert: false,
     controls: 'biquad',
     title: 'Passes everything below the corner. Order sets the slope: 6 dB an octave per order.',
   },
@@ -83,6 +100,9 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: false,
     hasGain: false,
     hasOrder: true,
+    hasFrequency: true,
+    hasDelay: false,
+    hasInvert: false,
     controls: 'biquad',
     title: 'Passes everything above the corner. Order sets the slope: 6 dB an octave per order.',
   },
@@ -92,6 +112,9 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: true,
     hasGain: true,
     hasOrder: false,
+    hasFrequency: true,
+    hasDelay: false,
+    hasInvert: false,
     controls: 'biquad',
     title: 'Lifts or cuts a band around its frequency. Q sets how wide, gain how far — a tone control.',
   },
@@ -101,6 +124,9 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: true,
     hasGain: false,
     hasOrder: false,
+    hasFrequency: true,
+    hasDelay: false,
+    hasInvert: false,
     controls: 'biquad',
     title: 'Removes one frequency and leaves the rest. A high Q is a narrow notch — mains hum.',
   },
@@ -110,6 +136,9 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: false,
     hasGain: false,
     hasOrder: false,
+    hasFrequency: false,
+    hasDelay: false,
+    hasInvert: false,
     controls: 'equaliser',
     title:
       'A level per band, at centres an octave or a third of an octave apart. Peaking sections, so it is minimum phase and costs nothing — what it saves is the ten cards the same thing would be.',
@@ -120,6 +149,9 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: false,
     hasGain: false,
     hasOrder: false,
+    hasFrequency: false,
+    hasDelay: false,
+    hasInvert: false,
     controls: 'response',
     title:
       'A curve drawn as points, realised as a linear-phase FIR: every frequency is delayed by the same amount, which none of the others can do. Longer kernels follow the curve more closely and delay more.',
@@ -130,9 +162,38 @@ export const FILTER_KINDS: readonly FilterKindSpec[] = [
     hasQ: false,
     hasGain: false,
     hasOrder: false,
+    hasFrequency: false,
+    hasDelay: false,
+    hasInvert: false,
     controls: 'convolution',
     title:
       'A measured impulse response from a .wav file, convolved with the signal — a cabinet, a crossover, a transducer, a headphone correction. Its phase is the measured phase, not linear.',
+  },
+  {
+    kind: 'gain',
+    label: 'Level',
+    hasQ: false,
+    hasGain: true,
+    hasOrder: false,
+    hasFrequency: false,
+    hasDelay: false,
+    hasInvert: true,
+    controls: 'biquad',
+    title:
+      'A level, and optionally a polarity flip. What it is for is the junction: a patch sums where wires meet, so this is how much of a branch arrives — and Invert is what turns that sum into a difference.',
+  },
+  {
+    kind: 'delay',
+    label: 'Delay',
+    hasQ: false,
+    hasGain: false,
+    hasOrder: false,
+    hasFrequency: false,
+    hasDelay: true,
+    hasInvert: false,
+    controls: 'biquad',
+    title:
+      'A pure delay: flat at every frequency, with a linear phase. Align a reference leg against a DUT that has latency, or sum a delayed branch with a dry one to make a comb.',
   },
 ] as const
 
@@ -374,6 +435,85 @@ export function clampGain(gainDb: number): number {
 }
 
 /**
+ * The shortest delay this rate can realise: one sample period.
+ *
+ * <p>Rate-dependent, exactly as `maxFrequencyHz` is and for the mirror-image reason — there it is a
+ * ceiling the bilinear transform imposes, here it is a floor the ring imposes. <b>One sample rather
+ * than half</b>, which is what rounding would allow: at half a sample the realised delay is twice
+ * what was asked for, and a slider whose bottom stop means "double" is a slider that lies. 20.8 µs
+ * at 48 kS/s, 5.21 µs at 192.</p>
+ */
+export function minDelaySeconds(sampleRateHz: number): number {
+  return sampleRateHz > 0 ? 1 / sampleRateHz : MIN_DELAY_FALLBACK_S
+}
+
+/** What a rate of nothing falls back to, so a slider is never handed NaN. */
+const MIN_DELAY_FALLBACK_S = 1e-6
+
+/**
+ * A log slider for the delay, over five decades.
+ *
+ * <p>Logarithmic for the reason frequency is: a delay worth setting spans 5 µs to 100 ms, and
+ * linear travel would put everything below a millisecond in the first per cent of it. The floor
+ * follows the rate, so the bottom stop is always a delay the analyzer can actually apply.</p>
+ */
+export function delayFromSlider(travel: number, sampleRateHz: number): number {
+  const lo = minDelaySeconds(sampleRateHz)
+  const t = Math.min(Math.max(travel / SLIDER_STEPS, 0), 1)
+  return snapSignificant(lo * Math.pow(MAX_DELAY_SECONDS / lo, t))
+}
+
+export function sliderFromDelay(seconds: number, sampleRateHz: number): number {
+  const lo = minDelaySeconds(sampleRateHz)
+  const clamped = clampDelay(seconds, sampleRateHz)
+  return Math.round((Math.log(clamped / lo) / Math.log(MAX_DELAY_SECONDS / lo)) * SLIDER_STEPS)
+}
+
+/** Clamps a typed delay into what this rate can realise, so the slider and the box agree. */
+export function clampDelay(seconds: number, sampleRateHz: number): number {
+  if (!Number.isFinite(seconds)) return minDelaySeconds(sampleRateHz)
+  return Math.min(Math.max(seconds, minDelaySeconds(sampleRateHz)), MAX_DELAY_SECONDS)
+}
+
+/** `1.50 ms`, `250.0 µs` — the unit on the figure, never on the label. */
+export function formatDelay(seconds: number): string {
+  if (!Number.isFinite(seconds)) return '—'
+  return seconds >= 1e-3 ? `${(seconds * 1e3).toFixed(2)} ms` : `${(seconds * 1e6).toFixed(1)} µs`
+}
+
+/**
+ * Reads back what `formatDelay` writes, and what a user types instead.
+ *
+ * <p>Accepts the unit the box shows (`1.50 ms`, `250.0 µs`), the shorthand (`1.5m`), and a bare
+ * number in <b>microseconds</b>. Bare-is-µs rather than bare-is-seconds because every delay worth
+ * typing is a handful of microseconds to a hundred milliseconds, so seconds would make almost
+ * every bare figure a clamp to the floor.</p>
+ *
+ * <p>It shares `parseFrequency`'s one rough edge, which is documented there: the box shows
+ * `1.50 ms` and a bare `1.5` typed back into it means 1.5 µs. What makes that acceptable is that
+ * the string the formatter writes always parses to the value it was written from — the round trip
+ * is exact, and only a reader who deletes the unit and keeps the number gets the other reading.</p>
+ */
+export function parseDelay(text: string): number | null {
+  const trimmed = text.trim()
+  if (trimmed === '') return null
+
+  // Longest first: `ms` contains an `s`, and `µs`/`us` contain one too, so a plain `s` can only be
+  // read once both have been ruled out.
+  const scale = /m\s*s?$/i.test(trimmed)
+    ? 1e-3
+    : /[µu]\s*s?$/i.test(trimmed)
+      ? 1e-6
+      : /s$/i.test(trimmed)
+        ? 1
+        : 1e-6
+
+  const value = Number.parseFloat(trimmed.replace(/[^0-9.+-]/g, ''))
+  if (!Number.isFinite(value)) return null
+  return value * scale
+}
+
+/**
  * A new block of this kind, at settings that show what the kind does rather than at zero.
  *
  * <p>1 kHz is the middle of the band on a log axis and the frequency every analyzer here defaults
@@ -391,9 +531,15 @@ export function defaultBlock(
     kind,
     frequencyHz: clampFrequency(1000, sampleRateHz),
     q: kind === 'notch' ? 4 : 0.707,
-    gainDb: kind === 'peaking' ? 6 : 0,
+    // A level arrives at −6 dB for the reason a peaking block arrives at +6: one at 0 dB is unity,
+    // draws a flat line on the curve and reads as a block that did not work. Down rather than up,
+    // because what a level is nearly always for is deciding how much of a branch arrives.
+    gainDb: kind === 'peaking' ? 6 : kind === 'gain' ? -6 : 0,
     order: 2,
     bypassed: false,
+    // A millisecond, which is 1 kHz's own period -- so the comb a delayed branch makes has its
+    // first null at 500 Hz, in the middle of the drawn decade rather than off either end of it.
+    ...(kind === 'delay' ? { delaySeconds: clampDelay(0.001, sampleRateHz) } : {}),
     x: at.x,
     y: at.y,
     // Only the kind that reads it carries one, so a block never holds settings for a shape it is
@@ -450,6 +596,15 @@ export function blockLabel(block: FilterBlockState): string {
     // The file's own name, which is the only thing about this block worth a summary line -- the
     // tap limit is a ceiling rather than what was loaded, and what WAS loaded is on the card.
     return `${spec.label} (${kernelFileName(block.convolution?.path) ?? 'no file'})`
+  }
+  if (block.kind === 'gain') {
+    // The polarity is named rather than left to the sign of a figure that has none: "−6.0 dB" and
+    // "−6.0 dB inverted" are two different blocks, and on a summary line the second one is what a
+    // reader is hunting for when a branch has cancelled.
+    return `${spec.label} ${formatGain(block.gainDb)}${block.invert ? ' inverted' : ''}`
+  }
+  if (block.kind === 'delay') {
+    return `${spec.label} ${formatDelay(block.delaySeconds ?? 0)}`
   }
   return `${spec.label} ${formatFrequency(block.frequencyHz)}`
 }
@@ -537,10 +692,47 @@ const NOMINAL_IMPULSE: readonly number[] = (() => {
   return peak > 0 ? kernel.map((v) => v / peak) : kernel
 })()
 
+/**
+ * The delay's figure, drawn rather than computed — the one kind here whose response says nothing.
+ *
+ * <p>Every other tile is its own magnitude curve, which is what makes the shape the label. A
+ * delay's magnitude is <em>flat</em>, so a computed figure would be a horizontal line: the one
+ * shape that distinguishes nothing, and the same problem the loaded impulse response had from the
+ * other direction. What a delay does is visible in time rather than in frequency, so the figure is
+ * a time-domain one — a pulse, the same pulse later, and an arrow from the first to the second.</p>
+ *
+ * <p>One path with four subpaths rather than four elements, because the tile renders exactly one
+ * <code>&lt;path&gt;</code> and every stroke on it is the same weight and colour.</p>
+ */
+function delayFigurePath(width: number, height: number): string {
+  const base = height - 2
+  const top = Math.max(height * 0.2, 2)
+  const mid = height * 0.5
+  const from = width * 0.22
+  const to = width * 0.72
+  const head = width * 0.08
+  const barb = Math.max(height * 0.14, 1.6)
+  const n = (v: number) => v.toFixed(1)
+
+  return [
+    `M${n(1)} ${n(base)} L${n(width - 1)} ${n(base)}`,
+    `M${n(from)} ${n(base)} L${n(from)} ${n(top)}`,
+    `M${n(to)} ${n(base)} L${n(to)} ${n(top)}`,
+    `M${n(from + head * 0.6)} ${n(mid)} L${n(to - head * 0.3)} ${n(mid)}`,
+    `M${n(to - head)} ${n(mid - barb)} L${n(to - head * 0.3)} ${n(mid)} L${n(to - head)} ${n(mid + barb)}`,
+  ].join(' ')
+}
+
 export function kindFigurePath(kind: FilterKind, width = 40, height = 16): string {
   const key = `${kind}:${width}:${height}`
   const cached = figureCache.get(key)
   if (cached !== undefined) return cached
+
+  if (kind === 'delay') {
+    const drawn = delayFigurePath(width, height)
+    figureCache.set(key, drawn)
+    return drawn
+  }
 
   const RATE = 48000
   const NOMINAL: Record<FilterKind, FilterBlock> = {
@@ -573,9 +765,16 @@ export function kindFigurePath(kind: FilterKind, width = 40, height = 16): strin
       },
     },
     // Its figure does not come from here -- see NOMINAL_IMPULSE, which is what it is drawn from.
-    // The entry exists so the table stays total: an eighth kind must say what it draws rather than
+    // The entry exists so the table stays total: a tenth kind must say what it draws rather than
     // fall through to whichever branch came first.
     convolution: { kind: 'convolution', frequencyHz: 0, q: 0.707, gainDb: 0, order: 2 },
+    // A level really is a flat line, and that is the point of its tile: among nine curves that all
+    // bend, the one that does not, drawn off centre, is unmistakable. +9 dB rather than the
+    // default's -6 because a line above the middle reads as "more" at 14 px.
+    gain: { kind: 'gain', frequencyHz: 0, q: 0.707, gainDb: 9, order: 2 },
+    // Returned above, from delayFigurePath: a flat magnitude is the one shape that says nothing,
+    // so a delay is drawn in time instead. The entry keeps this table total.
+    delay: { kind: 'delay', frequencyHz: 0, q: 0.707, gainDb: 0, order: 2, delaySeconds: 0.001 },
   }
 
   // Through the same seam a node on the canvas uses, so a kind that is not sections -- the FIR --

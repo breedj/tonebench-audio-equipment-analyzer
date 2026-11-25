@@ -20,8 +20,15 @@
  * component is testable here, and every rule in this file is the kind that is quietly wrong rather
  * than visibly broken — a cycle that is not caught does not throw, it hangs.</p>
  */
-import { sectionsFor, transferAt, type FilterBlock, type FilterResponsePoint } from './biquad'
+import {
+  phaseDegOf,
+  sectionsFor,
+  transferAt,
+  type FilterBlock,
+  type FilterResponsePoint,
+} from './biquad'
 import { cachedKernel, kernelTransferAt } from './convolution'
+import { delayTransferAt } from './delay'
 import { kernelFor, symmetricTransferAt } from './fir'
 
 /**
@@ -305,7 +312,7 @@ export function patchResponder(
       return {
         magnitudeDb:
           magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,
-        phaseDeg: (Math.atan2(i, r) * 180) / Math.PI,
+        phaseDeg: phaseDegOf(r, i),
       }
     },
   }
@@ -341,6 +348,14 @@ export function blockTransfer(
     return (freqHz) => kernelTransferAt(loaded.taps, freqHz, sampleRateHz)
   }
 
+  if (block.kind === 'delay') {
+    // The REALISED response rather than the ideal e^{-jwt}: see `delay.ts`, where the three
+    // branches are. Closed form, so a 100 ms delay costs the chart 32 terms a column rather than
+    // nineteen thousand.
+    const seconds = block.delaySeconds ?? 0
+    return (freqHz) => delayTransferAt(seconds, freqHz, sampleRateHz)
+  }
+
   const sections = sectionsFor(block, sampleRateHz)
   return (freqHz) => transferAt(sections, freqHz, sampleRateHz)
 }
@@ -354,7 +369,7 @@ export function blockResponder(block: FilterBlock, sampleRateHz: number) {
     return {
       magnitudeDb:
         magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,
-      phaseDeg: (Math.atan2(im, re) * 180) / Math.PI,
+      phaseDeg: phaseDegOf(re, im),
     }
   }
 }

@@ -412,7 +412,11 @@ public sealed record FilterChainSpec(
         double db = magnitude > 0.0
             ? Math.Max(20.0 * Math.Log10(magnitude), Biquad.MagnitudeFloorDb)
             : Biquad.MagnitudeFloorDb;
-        return new FilterResponsePoint(db, Math.Atan2(im, re) * 180.0 / Math.PI);
+
+        // Through Biquad.PhaseDegOf rather than Atan2 directly, which is where the (-180, 180]
+        // interval this record promises is actually enforced -- see that method, and the inverter
+        // that is the one block here reaching half a turn exactly.
+        return new FilterResponsePoint(db, Biquad.PhaseDegOf(re, im));
     }
 
     /// <summary>

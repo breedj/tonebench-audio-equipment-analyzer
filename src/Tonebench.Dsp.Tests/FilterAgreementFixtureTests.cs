@@ -80,7 +80,11 @@ public class FilterAgreementFixtureTests
         /// <summary>Read by the FIR and null for every other kind.</summary>
         FixtureResponse? Response,
         /// <summary>Read by the loaded impulse response and null for every other kind.</summary>
-        FixtureConvolution? Convolution);
+        FixtureConvolution? Convolution,
+        /// <summary>Read by the level and false for every other kind.</summary>
+        bool Invert,
+        /// <summary>Read by the delay and zero for every other kind.</summary>
+        double DelaySeconds);
 
     private sealed record FixturePoint(double FreqHz, double MagnitudeDb, double PhaseDeg);
 
@@ -327,6 +331,52 @@ public class FilterAgreementFixtureTests
                 new(FilterKind.HighPass, 90.0, Order: 2),
             ], null),
 
+            // ---- the two kinds that are not a shape. A LEVEL is one b0 and would hardly need
+            // pinning on its magnitude; what it needs pinning on is its SIGN, since an inverter is
+            // the one block here whose whole effect is a phase of 180 degrees and an
+            // implementation that read Invert as a negative level would agree about every
+            // magnitude.
+            ("a level", false, [new(FilterKind.Gain, 0.0, GainDb: 6.0)], null),
+            ("an inverted level", false, [new(FilterKind.Gain, 0.0, GainDb: -3.5, Invert: true)], null),
+            ("a flat inverter", false, [new(FilterKind.Gain, 0.0, Invert: true)], null),
+
+            // A DELAY is a second implementation of the interpolating kernel, which is the real
+            // thing to pin -- and the three cases below are its three branches. 64/48000 s is a
+            // whole number of samples at BOTH rates, so it is the exact e^{-jwD} path; the second
+            // is fractional at both; and the third is 7.2 samples at 48 kS/s -- below the kernel's
+            // own half-length, so rounded to 7 -- and 28.8 at 192, where it is not. One case
+            // therefore exercises both branches, which is what makes the two rates worth having.
+            ("a delay of a whole number of samples", false,
+            [
+                new(FilterKind.Delay, 0.0, DelaySeconds: 64.0 / 48000.0),
+            ], null),
+
+            ("a fractional delay", false,
+            [
+                new(FilterKind.Delay, 0.0, DelaySeconds: 0.0008441),
+            ], null),
+
+            ("a delay too short to carry a fraction at 48 kS/s", false,
+            [
+                new(FilterKind.Delay, 0.0, DelaySeconds: 0.00015),
+            ], null),
+
+            // The pair's whole point: a delayed branch summed with a dry one is a comb, which is
+            // an addition of two complex numbers where one of them has a linear phase -- so a
+            // client that drew a delay as a flat line would read 6.02 dB everywhere.
+            ("a delay summed with a dry path", false,
+            [
+                new(FilterKind.Delay, 0.0, DelaySeconds: 0.0005),
+            ], [new(terminal, 0), new(0, terminal), new(terminal, terminal)]),
+
+            // And a level deciding how much of one branch arrives, which is the other half of a
+            // blend and the one shape an inverter turns into a subtraction.
+            ("a blend of a filtered branch at a level with a dry one", false,
+            [
+                new(FilterKind.LowPass, 800.0, Order: 2),
+                new(FilterKind.Gain, 0.0, GainDb: -6.0, Invert: true),
+            ], [new(terminal, 0), new(0, 1), new(1, terminal), new(terminal, terminal)]),
+
             ("a diamond", false,
             [
                 new(FilterKind.HighPass, 40.0, Order: 2),
@@ -395,7 +445,9 @@ public class FilterAgreementFixtureTests
                                 b.Convolution.Channel.ToString(),
                                 b.Convolution.ResolvedMaxTaps,
                                 b.Convolution.Normalise,
-                                b.Convolution.Taps ?? [])))],
+                                b.Convolution.Taps ?? []),
+                        b.Invert,
+                        b.DelaySeconds))],
                     edges is null ? null : [.. edges.Select(e => new FixtureEdge(e.From, e.To))],
                     points));
             }
@@ -452,6 +504,8 @@ public class FilterAgreementFixtureTests
         FilterKind.GraphicEq => "graphiceq",
         FilterKind.Response => "response",
         FilterKind.Convolution => "convolution",
+        FilterKind.Gain => "gain",
+        FilterKind.Delay => "delay",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "No client spelling for this kind."),
     };
 

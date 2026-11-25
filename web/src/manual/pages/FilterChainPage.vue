@@ -261,8 +261,68 @@ const { showPage } = useManual()
           'Impulse',
           'A measured impulse response from a .wav file, convolved with the signal: a cabinet, a crossover, a transducer, a headphone correction. Its phase is the measured phase, not linear.',
         ],
+        [
+          'Level',
+          'A level, and optionally a polarity flip. On a line it is just a volume control; at a junction it is how much of a branch arrives, and Invert is what turns the sum into a difference.',
+        ],
+        [
+          'Delay',
+          'A pure delay, flat at every frequency. Align a reference leg against a DUT that has latency, or sum a delayed branch with a dry one to make a comb.',
+        ],
       ]"
     />
+
+    <h2>Level: how much of a branch arrives</h2>
+    <p>
+      On a line a level does nothing a volume control would not. At a
+      <strong>junction</strong> it is the other half of the arithmetic: wires that meet are added, so
+      a level is what decides the proportions of a blend, and <strong>Invert</strong> is what makes
+      the addition a <em>subtraction</em>. Dry minus wet is a notch out of a band-pass, a shelf out
+      of a low-pass, and a residual out of a reference — none of which a patch can express without
+      something that can flip polarity.
+    </p>
+    <p>
+      The slider runs to ±24 dB, which is more than a blend ever wants (a branch 24 dB down is 6 %
+      of the sum). A figure typed into the box may go to ±60 dB. A level of 0 dB that does not
+      invert is unity and costs the chain nothing at all.
+    </p>
+
+    <h2>Delay: the one block with a flat response</h2>
+    <p>
+      A delay changes no level at any frequency — its magnitude curve is a flat line, which is why
+      its tile is drawn in time rather than as a response. What it does show is on the
+      <strong>Phase</strong> view: a sawtooth that wraps faster and faster as the frequency rises,
+      which is what a linear phase looks like wrapped into ±180°.
+    </p>
+    <p>Three things it is for:</p>
+    <ul>
+      <li>
+        <strong>Aligning a reference leg</strong> against a DUT that has real latency, so the
+        measured phase is the DUT's own rather than its transport delay.
+      </li>
+      <li>
+        <strong>Making a comb</strong>, by summing a delayed branch with a dry one: the nulls land
+        at odd multiples of 1/(2τ) and the peaks, at +6 dB, at multiples of 1/τ.
+      </li>
+      <li>
+        <strong>Giving the group-delay reading a known figure</strong> to be checked against.
+      </li>
+    </ul>
+    <p>
+      It is set in <strong>seconds</strong> rather than samples, so a stored patch is the same
+      filter whichever rate it is replayed at, and the longest is 100 ms. The box takes a bare
+      number as microseconds; <code>1.5 ms</code>, <code>250 µs</code> and <code>0.01 s</code> are
+      all read as written.
+    </p>
+    <p>
+      <strong>Below about sixteen samples the delay is rounded to a whole one</strong>, and the card
+      says what was applied. That is a property of interpolation rather than a shortcut: reading a
+      value <em>between</em> two samples needs a kernel centred on it, and a kernel centred on a
+      point less than its own half-length from the present would have to reach into the future.
+      Sixteen samples is 83 µs at 192 kS/s and 333 µs at 48 — so the rounding costs at most half a
+      sample, and only at the very short end. Above it the delay is exact to a thousandth of a
+      sample, which is what makes it usable for alignment: half a sample is 19° of phase at 20 kHz.
+    </p>
 
     <h2>Graphic EQ</h2>
     <p>

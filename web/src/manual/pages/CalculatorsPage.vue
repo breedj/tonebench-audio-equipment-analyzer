@@ -170,10 +170,16 @@
       </tbody>
     </table>
 
-    <h2>What the page does not list</h2>
+    <h2>Where the formulas are</h2>
     <p>
-      Every box on every calculator has its own explanation on hovering over its caption, and most
-      calculators carry a line underneath saying what their answer assumes. Those are not repeated
+      Every calculator carries a <strong>How it works</strong> panel at the foot of its card, closed
+      until you open it. It holds the formulas that calculator uses, a paragraph on what they mean
+      and what they assume, and — where a figure is a convention or a measurement rather than a
+      fact — where that figure came from.
+    </p>
+    <p>
+      Every box has its own explanation on hovering over its caption as well, and most calculators
+      carry a line underneath saying what their answer takes for granted. None of that is repeated
       here: there are a few hundred of them, and the window itself is the better place to read one.
       This page covers how the window works and the conventions that are not obvious.
     </p>

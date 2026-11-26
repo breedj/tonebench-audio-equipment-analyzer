@@ -22,7 +22,7 @@
  * nothing to measure against. That one is amber for the same reason the external gain is: a setting
  * nobody remembers switching on is this feature's real hazard.</p>
  */
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import FilterResponseChart, { type ResponseView } from './FilterResponseChart.vue'
 import FilterPositionBar from './FilterPositionBar.vue'
 import Modal from './Modal.vue'
@@ -142,13 +142,54 @@ const naming = ref(false)
 const draftName = ref('')
 
 /**
- * What loading an entry left out, if anything.
+ * What the library has just said, shown over the patch for a few seconds.
  *
- * <p>Its own line rather than `droppedKinds`, whose message is about the <i>measurement</i> having
- * lost blocks. A library entry is a different source, and a warning naming the wrong one would be
- * worse than none.</p>
+ * <p><b>A notification rather than a line in the header row</b> (asked for 2026-11-26). That row's
+ * height is load-bearing — the body is sized against a measured 178 px of chrome — so a
+ * message there had to be one truncated line, and the refusals worth reading are the long ones:
+ * <i>Saved channel, filter block 2: an impulse re…</i> is not something anybody can act on.</p>
+ *
+ * <p>It is <b>absolutely positioned over the body</b> for the same reason: in the flow it would
+ * take its height off the canvas every time it appeared, which is the `recordFlag` rule one dialog
+ * along.</p>
+ *
+ * <p><b>Four seconds, and a click dismisses it.</b> Two was asked for; four is what the longest
+ * message needs at an ordinary reading speed — "The filter library holds 50 chains, which is
+ * its limit. Delete one to make room." is seventeen words, and a refusal nobody finished reading
+ * is a refusal that did not happen. The click is there so it is never in the way.</p>
  */
-const libraryNote = ref<string | null>(null)
+const toast = ref<{ text: string; tone: 'error' | 'note' } | null>(null)
+const TOAST_MS = 4000
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+
+function notify(text: string, tone: 'error' | 'note'): void {
+  toast.value = { text, tone }
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toast.value = null
+  }, TOAST_MS)
+}
+
+function dismissToast(): void {
+  clearTimeout(toastTimer)
+  toast.value = null
+}
+
+/**
+ * The store's own refusals, raised as one.
+ *
+ * <p>Only while this dialog is open: both instances of it exist at once — the rail's and the
+ * designer's — and they share the module-level store, so without the guard a refusal would
+ * start a timer in the one nobody is looking at.</p>
+ */
+watch(
+  () => libraryError.value,
+  (message) => {
+    if (message && props.open) notify(message, 'error')
+  },
+)
+
+onBeforeUnmount(() => clearTimeout(toastTimer))
 
 /** The entry this position holds, or null once it has been edited into something else. */
 const loadedName = computed(() => chainName(position.value))
@@ -165,7 +206,7 @@ watch(
   (open) => {
     if (!open) return
     naming.value = false
-    libraryNote.value = null
+    dismissToast()
     void readLibrary()
   },
   { immediate: true },
@@ -174,7 +215,7 @@ watch(
 /** A different position is a different patch, so whatever was being typed about the last one goes. */
 watch(position, () => {
   naming.value = false
-  libraryNote.value = null
+  dismissToast()
 })
 
 /**
@@ -191,10 +232,12 @@ function pickSaved(event: Event): void {
   if (!found) return
 
   const dropped = loadInto(position.value, found.chain, found.name)
-  libraryNote.value =
-    dropped.length > 0
-      ? `Loaded without ${dropped.length === 1 ? 'a block' : 'blocks'} this build does not know (${dropped.join(', ')}).`
-      : null
+  if (dropped.length > 0) {
+    notify(
+      `Loaded without ${dropped.length === 1 ? 'a block' : 'blocks'} this build does not know (${dropped.join(', ')}).`,
+      'note',
+    )
+  }
   void canvas.value?.fit()
 }
 
@@ -470,19 +513,10 @@ const ceilingNote = computed(
              none of which this patch is would be a question with no answer. -->
         <FilterPositionBar v-if="!props.designer" v-model="position" :filled="filledPositions" />
 
-        <!-- The position's note, or whatever the library has to say instead.
-             In its place rather than on a line of its own, because this row's height is
-             load-bearing: the body is sized against a measured 178 px of chrome. The note is
-             informational and an error is urgent, so the urgent one takes the space while it
-             lasts. -->
-        <span
-          v-if="libraryError || libraryNote"
-          class="truncate text-[12px]"
-          :class="libraryError ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'"
-          :title="libraryError ?? libraryNote ?? ''"
-          >{{ libraryError ?? libraryNote }}</span
-        >
-        <span v-else class="truncate text-[12px] text-neutral-500">{{
+        <!-- What this position does to the signal, and nothing else. What the library has to
+             say is a notification over the patch instead: this row can hold one truncated line,
+             and the refusals worth reading are the long ones. -->
+        <span class="truncate text-[12px] text-neutral-500">{{
           props.designer
             ? 'Composing only. Save a patch to the library, then load it where you want it applied.'
             : positionSpec?.note
@@ -594,7 +628,32 @@ const ceilingNote = computed(
          short one by whatever the cap took off, and `max-h-full` does NOT catch that: the body's
          own height depends on this element, so the percentage has nothing definite to resolve
          against. Measured at a 760 px window, where the body is 542 and this comes to 540. -->
-    <div class="flex h-[calc(100vh-220px)] max-h-full min-h-0 flex-col gap-3 p-3">
+    <div class="relative flex h-[calc(100vh-220px)] max-h-full min-h-0 flex-col gap-3 p-3">
+      <!-- Over the body rather than in it, so it costs the canvas no height; `pointer-events-none`
+           on the lane so it never swallows a click meant for the patch underneath, and
+           `pointer-events-auto` back on the message itself so dismissing it works. -->
+      <Transition name="filter-toast">
+        <div
+          v-if="toast"
+          class="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-3"
+        >
+          <button
+            type="button"
+            class="pointer-events-auto max-w-[560px] rounded-lg border px-3 py-2 text-left text-[12px] leading-snug shadow-lg"
+            :class="
+              toast.tone === 'error'
+                ? 'border-red-300 text-red-800 dark:border-red-500/40 dark:text-red-200'
+                : 'border-amber-300 text-amber-900 dark:border-amber-500/40 dark:text-amber-100'
+            "
+            :style="{ background: 'var(--surface-panel)' }"
+            :title="`${toast.text} (click to dismiss)`"
+            @click="dismissToast"
+          >
+            {{ toast.text }}
+          </button>
+        </div>
+      </Transition>
+
       <!-- The curve, above the patch rather than beside it: it has to stay in view while a slider on
            a node is dragged, and its axis needs the full width to carry three decades. -->
       <section class="dialog-card flex h-[244px] shrink-0 flex-col gap-2 p-3">

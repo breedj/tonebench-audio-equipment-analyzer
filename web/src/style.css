@@ -728,6 +728,36 @@
    handles the base leaves at 5 px and unpainted.
    --------------------------------------------------------------------------------------------- */
 
+/*
+ * The filter editor's notification: what the library has just said, over the patch.
+ *
+ * In this file rather than a scoped block in the dialog because that component has none, and the
+ * rest of the editor's CSS is already here. The fade is short on the way in and longer on the way
+ * out, which is the ordinary asymmetry: appearing wants to be noticed, leaving wants not to pull
+ * the eye back.
+ *
+ * `prefers-reduced-motion` turns the movement off and keeps the fade, since the message still has
+ * to announce itself as new.
+ */
+.filter-toast-enter-active {
+  transition: opacity 120ms ease-out, transform 120ms ease-out;
+}
+.filter-toast-leave-active {
+  transition: opacity 260ms ease-in, transform 260ms ease-in;
+}
+.filter-toast-enter-from,
+.filter-toast-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-toast-enter-from,
+  .filter-toast-leave-to {
+    transform: none;
+  }
+}
+
 .filter-patch .vue-flow__edge-path,
 .filter-patch .vue-flow__connection-path {
   stroke: var(--patch-wire);

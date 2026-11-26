@@ -236,24 +236,8 @@
   --kind-card-hover-border: #94a3b8;
   --kind-card-hover-shadow: 0 4px 14px rgb(15 23 42 / 0.08);
 
-  /*
-   * A filter block card's edge while it is not selected.
-   *
-   * The card sets `--filter-card-tint` inline, to its own kind's chip tint, and this picks what the
-   * border does with it. Light takes the tint: on white it is a visible hairline in the block's own
-   * hue, which is what the drawing asks for.
-   *
-   * Dark cannot. The dark chip tint is the accent at 24/255 alpha, and composited over the card it
-   * measures 1.09:1 against the card's own surface -- an edge nobody can see, and weaker than the
-   * neutral border this replaced. So dark takes a neutral that is actually visible, and the block's
-   * hue is carried there by the header band and the badge instead, both of which are (measured) at
-   * 6:1 and better. The alternative would be the accent at a higher alpha, which needs `color-mix`
-   * -- a feature this stylesheet does not use anywhere else, and not worth introducing for an edge.
-   */
-  --filter-card-edge: var(--filter-card-tint);
 }
 .dark {
-  --filter-card-edge: #3f3f46;
   --kind-blue-chip-bg: #60a5fa24;
   --kind-blue-chip-fg: #60a5fa;
   --kind-violet-chip-bg: #a78bfa24;

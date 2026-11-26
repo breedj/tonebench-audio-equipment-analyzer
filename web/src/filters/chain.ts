@@ -144,6 +144,31 @@ export function kindToneTint(tone: FilterKindTone): string {
   return `var(--kind-${tone}-chip-bg)`
 }
 
+/**
+ * The tint, moved a third of the way toward its own ink — an edge for a surface painted with
+ * <see>kindToneTint</see>.
+ *
+ * <p>"The same tint but darker" is what it reads as in the light theme (asked for 2026-11-26); in
+ * the dark one the same mix comes out <i>brighter</i> than the tint, which is the same statement on
+ * a dark ground. The tint by itself is the wrong answer in both: in light it is exactly the header's
+ * colour, so the card has no edge at all, and in dark it composites to 1.09:1 against the card's own
+ * surface, which is not an edge either.</p>
+ *
+ * <p><b>Built here rather than as a `--filter-card-edge` in `style.css`</b>, which is where this
+ * went first and did not work. A `color-mix()` whose operands are `var()`s is resolved against the
+ * element the declaration sits on: on `:root` the per-kind variables are not defined, so the whole
+ * property was invalid and `border-color` fell back to `currentColor` — a near-white hairline in
+ * the dark theme, measured as `oklch(0.97 0 none)` before this moved. Spelling the mix where the
+ * tone is known has no such step.</p>
+ *
+ * <p><c>color-mix</c> is used here and nowhere else in this app. It is what the job needs — the
+ * operands are per-kind variables, so there is no literal to hand-darken — and it has been in
+ * every engine this app runs on since 2023.</p>
+ */
+export function kindToneEdge(tone: FilterKindTone): string {
+  return `color-mix(in srgb, ${kindToneColor(tone)} 35%, ${kindToneTint(tone)})`
+}
+
 /** The kinds of one palette group, in the order the design offers them. */
 export function kindsInGroup(group: FilterKindGroup): readonly FilterKindSpec[] {
   return FILTER_KINDS.filter((spec) => spec.group === group)

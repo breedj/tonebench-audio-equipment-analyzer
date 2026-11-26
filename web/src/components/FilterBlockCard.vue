@@ -37,6 +37,7 @@ import {
   GAIN_RANGE_DB,
   kindSpec,
   kindToneColor,
+  kindToneEdge,
   kindToneTint,
   parseDelay,
   parseFrequency,
@@ -177,9 +178,11 @@ function commitDelay(event: Event) {
     place its handles and to lay the patch out, so a selected card that grew by a pixel would move
     every wire attached to it.
 
-    The unselected edge is the kind's tint in the light theme and a neutral in the dark one, for
-    the reason `--filter-card-edge` gives: the dark tint composites to 1.09:1 against the card and
-    is simply not an edge. The header and the badge carry the hue there.
+    The unselected edge is the header's own tint moved a third of the way toward the kind's ink
+    — see `kindToneEdge`, which is also where the reason it is spelled there rather than in
+    `style.css` is written down. The tint by itself was the wrong answer twice: in light it IS the
+    header's colour, so there was no edge; in dark it composited to 1.09:1 against the card, which
+    is not one either.
 
     <b>Selection stays teal rather than becoming the kind's own hue.</b> Teal is what "selected"
     means throughout this feature -- the solo curve on the chart is teal, and the two read together
@@ -192,8 +195,7 @@ function commitDelay(event: Event) {
     :class="[props.selected ? 'shadow-md' : 'shadow-sm', props.block.bypassed ? 'opacity-55' : '']"
     :style="{
       background: 'var(--surface-panel)',
-      '--filter-card-tint': kindToneTint(spec.tone),
-      borderColor: props.selected ? kindToneColor('teal') : 'var(--filter-card-edge)',
+      borderColor: props.selected ? kindToneColor('teal') : kindToneEdge(spec.tone),
     }"
   >
     <!-- Bled to the card's edges with negative margins rather than by moving the padding onto a

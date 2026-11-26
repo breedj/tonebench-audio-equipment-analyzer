@@ -63,10 +63,18 @@ const { showPage } = useManual()
       Underneath each dropdown are the rows that half needs and no others. Pick a card and you get
       its channel pair and, further down, its calibration step; pick the QA40x or the simulator and
       both disappear, because there is nothing there to choose or to calibrate. A half that is not a
-      card <strong>leaves that direction's stored card alone</strong>, so switching back to the
+      card <strong>leaves that direction's stored card alone</strong> — there is one card document,
+      and a split simply uses one direction of it.
+    </p>
+    <p class="manual-callout">
+      <strong>A card half writes into that same document, so a split can leave the Sound card
+      analyzer's own bench naming two interfaces.</strong> Play through a second card here and that
+      card is stored as the output, beside whatever card the
       <button type="button" class="manual-link" @click="showPage('sound-card')">Sound card</button>
-      analyzer finds its own bench as it was — there is one card document, and a split simply uses
-      one direction of it.
+      bench captures with. That bench is one interface, so switching the analyzer back opens its
+      dialog with no card selected and a line naming the two that are stored: pick one and both
+      directions follow it. Nothing is lost but the pick — the calibration figures stay with their
+      own interface, and come back when that card does.
     </p>
     <p class="manual-callout">
       <strong>There is no Save button.</strong> Every change applies itself, which is what the

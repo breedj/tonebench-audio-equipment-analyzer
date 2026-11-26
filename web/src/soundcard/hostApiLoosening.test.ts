@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest'
 /**
  * A two-card bench may keep a different host API on each card.
  *
- * The sound-card picker collapses each side's list towards the *other* side's host API, and repairs
- * a mismatched pair through `matchHostApis`. Both exist for one reason, stated in
+ * The sound-card picker used to collapse each side's list towards the *other* side's host API, and
+ * to repair a mismatched pair through `matchHostApis`. Both existed for one reason, stated in
  * `collapseToBestApi`'s own remarks: PortAudio cannot open a single stream across two host APIs —
  * measured 2026-11-11, a MOTU under ASIO against a G6 under WASAPI refused at every rate — so the
  * picker's natural selection was the one combination that could not work.
@@ -19,16 +19,12 @@ import { describe, expect, it } from 'vitest'
  * better driver. Seen doing exactly that before this rule existed: a restart dragged the MOTU off
  * ASIO onto WASAPI to follow the DAC.
  *
- * **It is a narrowing, not a removal, and the case it keeps is the reason.** A stored document
- * whose two endpoints name one interface under two *different* host APIs is still one duplex
- * stream, and still has to be repaired; `separateDevices` is true there (the two keys differ) while
- * `isSplitBench` is false, which is exactly the pair of conditions below.
- *
- * **Widened from `twoCardBench` to `isSplitBench` when the three device dialogs became one.** The
- * premise was always "one stream across two host APIs", and *no* split opens one — so a split with
- * a card on one half and a QA40x on the other was being matched too, which on that bench drags the
- * *stored* card of a direction the bench does not even open. Unreachable while the halves could
- * only be changed in another dialog, and reachable from the dropdowns here.
+ * **Since 2026-11-26 the dialog cannot produce a cross-API pair at all, so nothing in it matches.**
+ * A sound-card bench is one card key, and both directions are that key's host API by construction;
+ * a split is two streams and is left alone. What is left of the rule is the one case it was
+ * written for — a stored document whose two endpoints name *one interface* under two drivers,
+ * which is one card spelled two ways — and that is decided in `oneCardBench`, where the single
+ * dropdown's value comes from. `oneCardBench.test.ts` pins it from the other side.
  *
  * Read as text because it lives in a `.vue`, which is not mountable under this suite's node
  * environment — the technique `splitNarrowing.test.ts` and `settingsInEffect.test.ts` use.
@@ -40,29 +36,34 @@ const source = readFileSync(
   .replace(/^﻿/, '')
   .replace(/\r\n/g, '\n')
 
+const module = readFileSync(
+  fileURLToPath(new URL('./oneCardBench.ts', import.meta.url)),
+  'utf8',
+).replace(/\r\n/g, '\n')
+
 describe('host APIs are matched only where one stream carries both directions', () => {
-  it('offers each card its own best host API on a two-card bench', () => {
-    // Both lists, because giving one side the loosening and not the other produces a pair the
-    // dropdowns disagree about.
-    const matches = source.match(
-      /separateDevices\.value && !isSplitBench\.value \? form\.(output|input)CardKey : ''/g,
-    )
-    expect(matches, 'both card lists gate the cross-collapse').toHaveLength(2)
+  it('matches nothing in the dialog, because no dropdown there can produce a mismatched pair', () => {
+    // A split is two streams and keeps each card's own driver; a sound card is one card key, so
+    // its two devices are on one host API whatever the stored document said.
+    // The call, not the bare word: a NOTE in the component names what moved and why, which is
+    // worth keeping and must not read as the rule still living there.
+    expect(source).not.toContain('matchHostApis(')
   })
 
-  it('leaves a split alone instead of repairing it', () => {
-    const at = source.indexOf('const matched = matchHostApis(')
-    expect(at, 'the repair exists').toBeGreaterThan(-1)
-
-    const guard = source.slice(source.lastIndexOf('() => {', at), at)
-    expect(guard).toContain('if (!separateDevices.value || isSplitBench.value) return')
+  it('still repairs the one-stream pair, which is why this is a narrowing and not a removal', () => {
+    // One interface under two drivers is one piece of hardware, and a duplex stream across the two
+    // of them cannot be opened — so it is collapsed rather than reported, which is the difference
+    // between it and a pair naming two interfaces.
+    expect(module).toContain('matchHostApis(')
   })
 
-  it('still repairs the one-stream pair, which is why this is a narrowing', () => {
-    // The guard reads "not separate, OR a split" -- so a document whose two endpoints are one
-    // interface under two host APIs (separate, not a split) still falls through to the repair.
-    // A guard written on isSplitBench alone would pass the test above and lose this.
-    expect(source).toContain('if (!separateDevices.value || isSplitBench.value) return')
-    expect(source).not.toContain('if (isSplitBench.value) return\n    const matched')
+  it('only ever reaches that repair for one interface, never for two', () => {
+    // The order is the rule: two interfaces answer `stranded` and return before the match, so a
+    // split's leftovers can never be quietly collapsed onto one host API as though they were one
+    // card.
+    const stranded = module.indexOf('stranded: { inputCardKey, outputCardKey }')
+    const matched = module.indexOf('matchHostApis(')
+    expect(stranded, 'the two-interface answer exists').toBeGreaterThan(-1)
+    expect(stranded).toBeLessThan(matched)
   })
 })

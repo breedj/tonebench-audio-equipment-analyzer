@@ -295,9 +295,12 @@ describe('a control is on screen only where it applies', () => {
     const select = source.slice(source.lastIndexOf('<select', at), at)
     expect(select).toContain('v-if="isSplitBench"')
 
-    // And the card list is still there for the bench that wants it.
-    expect(source).toContain('v-else-if="!separateDevices"')
+    // And the card list is still there for the bench that wants it -- one dropdown, naming the
+    // one interface a sound card is. The `v-else` is the whole of the other branch now: there is
+    // no third select for a second card, which is what `oneCardBench.test.ts` is about.
     expect(source).toContain('v-model="form.cardKey"')
+    expect(source).not.toContain('v-model="form.inputCardKey"')
+    expect(source).not.toContain('v-model="form.outputCardKey"')
   })
 
   it('carries the QA40x ranging delay for a half that has a ranger', () => {

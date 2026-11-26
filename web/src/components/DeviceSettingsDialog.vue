@@ -15,17 +15,20 @@ import { useManual } from '../manual/useManual'
 import { isPeriodicRatePair } from '../measurements/ratePairing'
 import {
   buildCards,
-  cardsOffering,
   clampChannelOffset,
   devicePairing,
   hostApiNotes,
   keyOf,
-  matchHostApis,
   reselectCardKey,
   savedCardNeedsAdvanced,
   splitKey,
   type SoundCard,
 } from '../soundcard/cardList'
+import {
+  oneCardBench,
+  strandedBenchNote,
+  type StrandedPair,
+} from '../soundcard/oneCardBench'
 import { asioSplitProblem, withAsioAlternatives } from '../soundcard/asioSplit'
 import {
   benchHalfOptions,
@@ -138,7 +141,12 @@ const form = reactive({
   /** Which physical card, as "host API\u0000interface". Both device lists are filtered to it. */
   cardKey: '',
 
-  /** Only read while {@link separateDevices}; otherwise both sides use <c>cardKey</c>. */
+  /**
+   * Only read on a split, where each half names its own card. Everywhere else both directions are
+   * <c>cardKey</c> — a sound card is one interface — and these two keep whatever the document
+   * stored, because that is what the split's own dropdowns open on and what <c>cardConfigFor</c>
+   * promises to leave alone.
+   */
   inputCardKey: '',
   outputCardKey: '',
 
@@ -319,27 +327,18 @@ const cardDirection = computed<'both' | 'input' | 'output' | null>(() => {
   return null
 })
 
-/**
- * Whether this dialog offers a card per direction rather than one for both.
- *
- * <p><b>Derived, never chosen.</b> It was a "Separate devices" checkbox until 2026-11-15, which is
- * the duplicate this work removed: <c>DeviceKind.SoundCard</c> now means one physical interface, so
- * a bench of two cards is a <c>Split</c> with a card on each half and there is nothing for a
- * checkbox here to decide. Two dropdowns therefore appear in exactly two cases, and both are facts
- * about the bench rather than preferences:</p>
- *
- * <ul>
- *   <li><b>The bench is a split</b> — each half names its own device, so each half's card is its
- *   own answer. Two cards is the case this was written for; a card on one half only still picks
- *   per direction, because the other half is not a card at all and the single picker's premise
- *   ("one interface, both directions") is exactly what a split is not.</li>
- *   <li><b>The stored selections already differ</b>, which is how a one-direction bench comes back:
- *   a capture-only ADC saves an input name and no output, so the two keys are not equal and the
- *   single picker cannot express it. It is also what an unmigrated two-card document looks like for
- *   the moment before config migration 006 moves it, and showing what is stored is the honest
- *   answer there.</li>
- * </ul>
- */
+// NOTE: `separateDevices` stood here until 2026-11-26. It was derived -- a split, OR two stored
+// card keys that differ -- and that second arm is the fault reported that day: the Sound card
+// dialog came up offering an "Input card" and an "Output card", which is the split's layout on the
+// bench that is defined by not being one. Its two justifications had both expired. A one-direction
+// bench (a capture-only ADC: an input name and no output) is expressible by the single picker --
+// the card is chosen, the other direction's device list is empty and the row below says the card
+// has none -- and the unmigrated two-card document it also stood for is not what arrives any more:
+// config migration 006 ran once, on 2026-11-15, where what produces the pair now is a SPLIT, which
+// writes its own half's card into this shared document and leaves the other direction as stored
+// (`cardConfigFor`). So the state is current rather than historical, it cannot be opened at all,
+// and `oneCardBench` says so instead of offering to edit it. Two cards are a Split: the manual has
+// said so since the narrowing, in those words.
 /**
  * Whether the bench in use opens a <b>stream per card</b> rather than one across both.
  *
@@ -349,10 +348,6 @@ const cardDirection = computed<'both' | 'input' | 'output' | null>(() => {
  */
 const twoCardBench = computed(
   () => isSplitBench.value && form.inputKind === 'SoundCard' && form.outputKind === 'SoundCard',
-)
-
-const separateDevices = computed(
-  () => isSplitBench.value || form.inputCardKey !== form.outputCardKey,
 )
 
 /**
@@ -410,6 +405,16 @@ const apiNotes = computed(() => hostApiNotes(inventory.value?.hostApis ?? [], ca
  */
 const storedLoopbackInput = ref<string | null>(null)
 
+/**
+ * The two cards a stored sound-card document names, when it names two — read once per reconcile
+ * rather than derived, because what it describes is what is <em>stored</em> and the card dropdown
+ * is about to be left empty for it.
+ *
+ * <p>Null on every ordinary bench, and left null on a split, where two cards are the point of the
+ * bench rather than a document left behind by one.</p>
+ */
+const strandedCards = ref<StrandedPair | null>(null)
+
 /** The suffix PortAudio's WASAPI backend appends -- SoundCardEnumerator.RenderLoopbackSuffix. */
 const RENDER_LOOPBACK_SUFFIX = ' [loopback]'
 
@@ -418,32 +423,17 @@ const RENDER_LOOPBACK_SUFFIX = ' [loopback]'
  * Which card each direction is filtered to. The same key both ways in the ordinary mode, which is
  * what makes that path behave exactly as it did before separate devices existed.
  */
-const inputCardKey = computed(() => (separateDevices.value ? form.inputCardKey : form.cardKey))
-const outputCardKey = computed(() => (separateDevices.value ? form.outputCardKey : form.cardKey))
+const inputCardKey = computed(() => (isSplitBench.value ? form.inputCardKey : form.cardKey))
+const outputCardKey = computed(() => (isSplitBench.value ? form.outputCardKey : form.cardKey))
 
 /** What the two chosen cards amount to — one clock, two clocks, or half a bench. */
 const pairing = computed(() => devicePairing(inputCardKey.value, outputCardKey.value))
 
-/**
- * The cards each dropdown offers in separate mode. A card with no inputs cannot be the input card,
- * and offering it would collapse that side into a blank device list with nothing saying why.
- *
- * <p>Each list is collapsed towards the <i>other</i> side's host API, which is what stops the
- * picker offering a pair PortAudio cannot open. A G6 chosen as the input makes the MOTU offer its
- * WASAPI entry rather than its ASIO one; with nothing chosen on the other side both fall back to
- * the ordinary best-API collapse. The reasoning, and why the API is ours to choose rather than the
- * user's in this mode, is in <c>collapseToBestApi</c> and <c>matchHostApis</c>.</p>
- */
-function cardsFor(
-  devices: readonly SoundCardOption[],
-  otherCardKey: string,
-): ReturnType<typeof cardsOffering> {
-  const prefer = otherCardKey ? splitKey(otherCardKey).hostApi : undefined
-  const list = prefer
-    ? buildCards(inventory.value?.inputs ?? [], inventory.value?.outputs ?? [], advanced.value, prefer)
-    : cards.value
-  return cardsOffering(offerAsioAlternatives(list), devices)
-}
+// NOTE: `cardsFor` stood here, and collapsed each card dropdown towards the *other* side's host
+// API so the pair could not be one PortAudio refuses. It had one caller left once the non-split
+// card dropdowns went -- the split's own two, which pass no other side, because each card there is
+// opened on a stream of its own and keeps its own best driver. What is left of it is the
+// `offerAsioAlternatives(cards.value)` the half dropdowns do inline.
 
 /**
  * The best non-ASIO entry for every ASIO card, on a two-card bench and nowhere else — the rule and
@@ -464,68 +454,14 @@ function offerAsioAlternatives(list: readonly SoundCard[]): SoundCard[] {
   )
 }
 
-/**
- * <b>The other side's host API is only worth matching when one stream has to carry both
- * directions.</b>
- *
- * <p>Collapsing each list towards the other side exists because PortAudio cannot open a single
- * stream across two host APIs — measured 2026-11-11, a MOTU under ASIO against a G6 under WASAPI
- * refused at every rate — so the picker's natural selection was the one combination that could not
- * work. On a <see cref="twoCardBench"/> that premise is gone: each card is opened on a stream of
- * its own, and the pair above was connected on this bench on 2026-11-15 as
- * <i>ASIO MOTU -> WASAPI Topping D50 III</i>.</p>
- *
- * <p>So a two-card bench collapses each side to <i>its own</i> best host API, which is the point
- * of the whole feature: the better converter keeps its better driver. Matching it to the other
- * card would quietly give that up — seen doing exactly that, dragging the MOTU off ASIO onto
- * WASAPI to follow a DAC that has no ASIO entry worth having.</p>
- */
-const inputCards = computed(() =>
-  cardsFor(
-    inventory.value?.inputs ?? [],
-    separateDevices.value && !isSplitBench.value ? form.outputCardKey : '',
-  ),
-)
-const outputCards = computed(() =>
-  cardsFor(
-    inventory.value?.outputs ?? [],
-    separateDevices.value && !isSplitBench.value ? form.inputCardKey : '',
-  ),
-)
-
-/**
- * Brings a mismatched pair onto one host API — the safety net the two lists above cannot be.
- *
- * <p>They stop the dropdowns producing a cross-API pair; they cannot repair one that arrives from
- * somewhere else. Three ways it does: a configuration saved before this rule existed, Advanced
- * being turned off over a deliberate cross-API selection, and Separate devices being ticked over a
- * one-card choice whose API the other side does not have.</p>
- *
- * <p>Writing to what it watches is safe because <c>matchHostApis</c> is idempotent — once the two
- * agree it returns them untouched — so the second pass stops. It cannot fight the user either:
- * with the lists collapsed as they are, a mismatched pair is unreachable from the dropdowns.</p>
- */
-watch(
-  () => [separateDevices.value, form.inputCardKey, form.outputCardKey, advanced.value].join('|'),
-  () => {
-    // Same rule as the two lists above, and kept for the same one case they keep it for: a stored
-    // document whose two endpoints name one interface under *different* host APIs still opens as a
-    // single duplex stream, and that is the pair this repairs. A split opens a stream per half and
-    // must be left alone -- matching there is not a safety net, it is the loss of ASIO on whichever
-    // card had it, and on a half that is a QA40x it would drag the *stored* card of a direction
-    // this bench does not even open.
-    if (!separateDevices.value || isSplitBench.value) return
-    const matched = matchHostApis(
-      form.inputCardKey,
-      form.outputCardKey,
-      inventory.value?.inputs ?? [],
-      inventory.value?.outputs ?? [],
-      advanced.value,
-    )
-    if (matched.inputKey !== form.inputCardKey) form.inputCardKey = matched.inputKey
-    if (matched.outputKey !== form.outputCardKey) form.outputCardKey = matched.outputKey
-  },
-)
+// NOTE: `inputCards`, `outputCards` and the `matchHostApis` watcher stood here. All three served
+// the two non-split card dropdowns: the lists kept them from producing a pair on two host APIs,
+// and the watcher repaired one that arrived from somewhere else -- a document saved before the
+// rule, or Advanced turned off over a deliberate cross-API pick. With one dropdown there is one
+// card key, so both directions are on its host API by construction and there is nothing left to
+// match. `matchHostApis` itself is still the right answer for the one case it was written for and
+// is called where that case is now decided, in `oneCardBench`: a stored pair naming ONE interface
+// under two drivers, which is one card spelled two ways rather than a bench.
 
 /**
  * One dropdown per direction, naming the device: <b>QA40x, then the cards, then Simulator</b>.
@@ -1168,6 +1104,19 @@ const modeNote = computed(() => {
 })
 
 /**
+ * What to say when the stored bench names two interfaces — the one state the card dropdown is
+ * deliberately left empty for.
+ *
+ * <p>Split-free: on a split two cards are the bench rather than a document left behind by one, and
+ * both of them have a dropdown of their own above.</p>
+ */
+const strandedNote = computed(() =>
+  !isSplitBench.value && !form.cardKey && strandedCards.value
+    ? strandedBenchNote(strandedCards.value)
+    : null,
+)
+
+/**
  * Brings the form into line with the device list that is in hand, and re-probes.
  *
  * <p>Shared by opening the dialog and by <b>Refresh</b>, which is the whole point: until
@@ -1221,7 +1170,21 @@ async function reconcileWithDevices() {
     const savedInputCard = cardKeyFor(config.value.inputHostApi, config.value.inputDeviceName)
     const savedOutputCard = cardKeyFor(config.value.outputHostApi, config.value.outputDeviceName)
 
-    form.cardKey = savedInputCard || savedOutputCard
+    // Which single card this is, which is the one question the card dropdown asks -- and whether
+    // what is stored is not one card at all, which a split that played through another card
+    // leaves behind. Nothing is selected in that case and `strandedNote` says why: see
+    // `oneCardBench` for why it is reported rather than repaired. The two keys below keep both
+    // stored names whatever this answers, because the split's own dropdowns read them.
+    const bench = oneCardBench(
+      savedInputCard,
+      savedOutputCard,
+      inventory.value?.inputs ?? [],
+      inventory.value?.outputs ?? [],
+      advanced.value,
+    )
+    strandedCards.value = bench.stranded
+
+    form.cardKey = bench.cardKey
     form.inputCardKey = savedInputCard
     form.outputCardKey = savedOutputCard
     form.inputKey = keyOf(config.value.inputHostApi, config.value.inputDeviceName)
@@ -1418,7 +1381,13 @@ async function applyDevice() {
   // everything, so nothing else had to.
   const moved = documentsTouched(staged, { card: config.value, split: storedSplit.value })
 
-  if (moved.card) saved.value = await save(next)
+  if (moved.card) {
+    saved.value = await save(next)
+    // What was stranded has been written over: the document names one interface now, so the
+    // notice has nothing left to describe. Cleared on the write rather than on the pick, so a
+    // refusal leaves it saying what is still stored.
+    if (saved.value) strandedCards.value = null
+  }
   if (moved.split) saved.value = (await saveSplit(staged.split)) || saved.value
 }
 
@@ -1655,6 +1624,19 @@ function mvRms(value: number | null | undefined) {
           {{ modeNote }}
         </p>
 
+        <!-- Above the groups rather than in one of them: what it describes is the pair, and the
+             dropdown it leaves empty is the one both directions hang off. What to do first on its
+             own line, like the calibration notices -- the reason is two clauses of hardware names,
+             and a reader who has already decided to act should not have to read to the end of them
+             to find out what. -->
+        <p
+          v-if="strandedNote"
+          class="rounded border border-amber-300 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-700/60 dark:text-amber-200"
+        >
+          <strong class="block">{{ strandedNote.action }}</strong>
+          {{ strandedNote.detail }}
+        </p>
+
         <!-- Grouped by direction. The card, the device on it and the channel pair within
              that device are three answers about one side of the bench, and on a two-card bench
              they are checked one side at a time -- which the old order made impossible, since the
@@ -1675,7 +1657,7 @@ function mvRms(value: number | null | undefined) {
              directions are one piece of hardware, and therefore one clock: two cards run on two,
              and the drift between them is reported as DUT response rather than as a fault. -->
         <div class="sc-row">
-          <span class="sc-label">{{ isSplitBench ? 'Input card' : separateDevices ? 'Input card' : 'Sound card' }}</span>
+          <span class="sc-label">{{ isSplitBench ? 'Input card' : 'Sound card' }}</span>
           <span class="flex items-center gap-2">
             <!-- On a split the dropdown names the *device*: QA40x first, then the cards that carry
                  this direction, then Simulator. One control for what used to be two in two
@@ -1713,26 +1695,17 @@ function mvRms(value: number | null | undefined) {
 
                  One select per mode rather than one with a ternary list, so each gets a v-model
                  and a memo key that names exactly what it draws. -->
+            <!-- The whole of a sound-card bench's device choice: one interface, both directions.
+                 The Input and Output rows below list that card's own devices, which is what
+                 guarantees they are one piece of hardware and therefore one clock. -->
             <select
-              v-else-if="!separateDevices"
+              v-else
               v-model="form.cardKey"
               v-memo="[cards, form.cardKey]"
               class="tb-input min-w-0 flex-1"
             >
               <option value="">—</option>
               <option v-for="c in cards" :key="c.key" :value="c.key">
-                {{ c.interfaceName }} — {{ c.hostApi }}{{ c.duplex ? ' (full duplex)' : '' }}
-              </option>
-            </select>
-
-            <select
-              v-else
-              v-model="form.inputCardKey"
-              v-memo="[inputCards, form.inputCardKey]"
-              class="tb-input min-w-0 flex-1"
-            >
-              <option value="">—</option>
-              <option v-for="c in inputCards" :key="c.key" :value="c.key">
                 {{ c.interfaceName }} — {{ c.hostApi }}{{ c.duplex ? ' (full duplex)' : '' }}
               </option>
             </select>
@@ -1811,32 +1784,20 @@ function mvRms(value: number | null | undefined) {
         <div v-if="isSplitBench || outputIsCard" class="sc-group">
           <div class="tb-rule sc-group-head"><span class="tb-group">Output</span></div>
 
-        <!-- Only in separate mode: in the ordinary one the output's card is the input's, and a
-             second dropdown that can only ever agree with the first is a control with no state. -->
-        <label v-if="isSplitBench || separateDevices" class="sc-row">
+        <!-- The split's alone: on a sound card the output's card is the input's -- one interface,
+             which is what that analyzer kind means -- and a second dropdown that can only ever
+             agree with the first is a control with no state. -->
+        <label v-if="isSplitBench" class="sc-row">
           <span class="sc-label">Output card</span>
           <!-- Memoised for the reason the input's is — see the comment there. -->
           <!-- On a split this names the device, as the input's does. -->
           <select
-            v-if="isSplitBench"
             v-model="outputHalfValue"
             v-memo="[outputHalfOptions, outputHalfValue]"
             class="tb-input"
             title="The device the stimulus is played from."
           >
             <option v-for="o in outputHalfOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
-
-          <select
-            v-else
-            v-model="form.outputCardKey"
-            v-memo="[outputCards, form.outputCardKey]"
-            class="tb-input"
-          >
-            <option value="">—</option>
-            <option v-for="c in outputCards" :key="c.key" :value="c.key">
-              {{ c.interfaceName }} — {{ c.hostApi }}{{ c.duplex ? ' (full duplex)' : '' }}
-            </option>
           </select>
         </label>
 

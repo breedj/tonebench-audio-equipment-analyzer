@@ -793,9 +793,65 @@ public class SoundCardEnumeratorTests
     }
 
     /// <summary>
-    /// A mixed pair is refused by PortAudio for a different reason — a stream cannot span two host
-    /// APIs at all — which this rule deliberately does not claim to cover: it is about ASIO's own
-    /// per-driver restriction, and a message naming the wrong cause is what it exists to stop.
+    /// The bench of 2026-11-26: a MOTU M4 input under WASAPI against a Topping D50 III output
+    /// under ASIO, which a split had left in the shared card document. PortAudio's own front end
+    /// refuses it before any backend sees it, so the probe's empty rate list said the analyzer had
+    /// asked this pairing about eight rates and been turned down by all of them — true, and about
+    /// the wrong thing entirely.
+    /// </summary>
+    [Fact]
+    public void TwoHostApis_CannotBeCombined_WhateverTheCardsAre()
+    {
+        var problem = SoundCardEnumerator.DuplexCombinationProblem(
+            Device("In 1-2 (MOTU M Series)", inputs: 2, outputs: 0, hostApi: 1, index: 0),
+            Asio("Topping USB Audio Device", inputs: 0, outputs: 2, index: 1));
+
+        Assert.NotNull(problem);
+        Assert.Contains("In 1-2 (MOTU M Series)", problem);
+        Assert.Contains("Topping USB Audio Device", problem);
+        Assert.Contains("two host APIs", problem);
+        // Both ways out, because which one applies is a question about the hardware that this
+        // cannot answer: one card saved under two drivers wants one host API, and two cards want
+        // the analyzer that opens a stream per card.
+        Assert.Contains("one host API", problem);
+        Assert.Contains("Split", problem);
+    }
+
+    /// <summary>
+    /// And it is the pair <see cref="SoundCardEnumerator.OneInterfaceProblem"/> cannot speak for:
+    /// an ASIO device name carries no parenthetical, so the stem comparison that would have named
+    /// Split reads it as unknown. That asymmetry is why the host-API rule is the one that covers
+    /// this bench — it needs no name at all.
+    /// </summary>
+    [Fact]
+    public void TheSamePair_SaysNothingThroughTheInterfaceNames()
+    {
+        Assert.Null(SoundCardEnumerator.OneInterfaceProblem(
+            Device("In 1-2 (MOTU M Series)", inputs: 2, outputs: 0, hostApi: 1, index: 0),
+            Asio("Topping USB Audio Device", inputs: 0, outputs: 2, index: 1)));
+    }
+
+    /// <summary>
+    /// One <i>card</i> whose two endpoints were saved under two drivers is refused by the same
+    /// rule, and that is right rather than collateral: PortAudio cannot open it either, and the
+    /// client collapses that pair onto one host API before it ever reaches a device — see
+    /// <c>oneCardBench</c>, which is where one interface spelled two ways is decided.
+    /// </summary>
+    [Fact]
+    public void OneInterfaceSavedUnderTwoHostApis_IsRefusedByTheSameRule()
+    {
+        var problem = SoundCardEnumerator.DuplexCombinationProblem(
+            Device("In 1-2 (MOTU M Series)", inputs: 2, outputs: 0, hostApi: 1, index: 0),
+            Asio("MOTU M Series", inputs: 4, outputs: 4, index: 1));
+
+        Assert.NotNull(problem);
+        Assert.Contains("two host APIs", problem);
+    }
+
+    /// <summary>
+    /// A one-direction bench has no pairing at all, which is also every half of a split: its
+    /// settings are masked to a single direction, so one side arrives null and none of the
+    /// refusals above may fire on it.
     /// </summary>
     [Fact]
     public void AOneDirectionBench_HasNoCombinationToRefuse()

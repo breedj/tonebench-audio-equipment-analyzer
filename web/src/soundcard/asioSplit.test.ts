@@ -242,8 +242,11 @@ describe('the card dialog', () => {
   })
 
   it('puts them through the list both dropdowns are built from', () => {
-    // Via cardsFor, so the input and the output side cannot disagree about what is offered.
-    expect(source).toContain('cardsOffering(offerAsioAlternatives(list), devices)')
+    // Both halves' options come from one expression, so the input and the output side cannot
+    // disagree about what is offered. It was `cardsFor` until the card dialog narrowed to one
+    // dropdown on 2026-11-26; what is left is the same list, built where it is read.
+    const matches = source.match(/benchHalfOptions\(offerAsioAlternatives\(cards\.value\)/g)
+    expect(matches, 'both half dropdowns are built from it').toHaveLength(2)
   })
 
   it('says why a pair of ASIO cards cannot be opened, above the rates that look fine', () => {

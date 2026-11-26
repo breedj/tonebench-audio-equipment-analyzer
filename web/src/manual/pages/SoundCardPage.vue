@@ -348,9 +348,25 @@ const { showPage } = useManual()
     </p>
     <p>
       Under ASIO the whole card is one device and the question does not arise. Under the other host
-      APIs Windows splits a card into a separate input device and output device, so you pick both.
-      Choose two that name <em>different</em> interfaces and the bench is refused when you try to
-      open it, with a message naming the analyzer that does measure it.
+      APIs Windows splits a card into a separate input device and output device, so you pick both —
+      from that one card's own devices, which is what the single <strong>Sound card</strong>
+      dropdown above them guarantees. There is no second card dropdown here, and that is the rule
+      rather than a simplification: two interfaces is a different analyzer.
+    </p>
+    <p>
+      A pair naming two interfaces can still <em>arrive</em> — from a document saved before that
+      narrowing, or from a split that played through another card, which writes its own half into
+      this same card document. It is refused when the bench is opened, with a message naming the
+      analyzer that does measure it, and the dialog opens with no card selected and says which two
+      are stored. Pick one and both directions follow it.
+    </p>
+    <p>
+      <strong>Two <em>host APIs</em> are refused the same way, even for one card.</strong> A single
+      duplex stream cannot span two of them — the audio library turns the combination down before a
+      rate is ever tried — so an input under WASAPI against an output under ASIO is refused whether
+      they are one interface or two. Where they are one, the dialog brings them onto a host API that
+      carries both sides of that interface and nothing is said; where that is impossible, pick a
+      host API both ends offer.
     </p>
     <p>
       Where the names cannot settle it the bench opens and you get a warning instead. That is

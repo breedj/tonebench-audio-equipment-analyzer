@@ -321,6 +321,16 @@ internal sealed class SoundCardEnumerator(IPortAudio portAudio)
     private static string Capitalise(string text) => char.ToUpperInvariant(text[0]) + text[1..];
 
     /// <summary>
+    /// "an" before a host API name beginning with a vowel, "a" otherwise — ASIO and MME want "an"
+    /// where WASAPI, WDM-KS and DirectSound want "a". Derived rather than tabulated, because the
+    /// name comes from PortAudio and this app does not choose the list.
+    /// </summary>
+    private static string ArticleFor(string hostApiName) =>
+        hostApiName.Length > 0 && "AEIOU".Contains(char.ToUpperInvariant(hostApiName[0]))
+            ? "an"
+            : "a";
+
+    /// <summary>
     /// Why these two devices cannot form a duplex stream at all, or null when they can — asked
     /// <b>before</b> the rate probe, because a combination PortAudio refuses outright refuses every
     /// rate, and <see cref="SupportedRatesHz"/> reports that as an empty list indistinguishable
@@ -351,6 +361,31 @@ internal sealed class SoundCardEnumerator(IPortAudio portAudio)
         // case ASIO is built for.
         if (input is null || output is null || input.Index == output.Index)
             return null;
+
+        // **Two host APIs are refused by PortAudio itself, before any backend sees the request.**
+        // <c>Pa_OpenStream</c> and <c>Pa_IsFormatSupported</c> both compare the input parameters'
+        // host API against the output's in <c>pa_front.c</c> and answer
+        // <c>paBadIODeviceCombination</c> when they differ, so this is a fact about the library
+        // rather than a guess about names: no rate, no channel count and no card can make it open.
+        // Said here rather than left to the probe for the reason this whole method exists -- an
+        // outright refusal arrives as an empty rate list, which reads as a card that cannot do 48,
+        // 96 or 192 kHz.
+        //
+        // Reported from the bench 2026-11-26: a MOTU M4 input under WASAPI against a Topping D50
+        // III output under ASIO, left behind by a split, said "accepts none of the rates this
+        // analyzer measures at (44.1, 48, 88.2, 96, 176.4, 192, 384, 768 kHz)" -- eight rates
+        // named, every one of them irrelevant. Note what OneInterfaceProblem cannot do about it:
+        // an ASIO device name carries no parenthetical, so InterfaceStem reads it as unknown and
+        // the two-interfaces refusal that would have named Split never fires. This one needs no
+        // name at all, which is why it is the better rule for exactly that pairing.
+        if (input.HostApiIndex != output.HostApiIndex)
+        {
+            return $"'{input.Name}' is {ArticleFor(input.HostApiName)} {input.HostApiName} device "
+                + $"and '{output.Name}' is {ArticleFor(output.HostApiName)} {output.HostApiName} "
+                + "one. One duplex stream cannot span two host APIs, so this pairing is refused "
+                + "whatever the sample rate. Pick both sides under one host API; if they are two "
+                + "different cards, choose Split as the analyzer, which opens a stream per card.";
+        }
 
         if (input.HostApiKind != SoundCardHostApiKind.Asio || output.HostApiKind != SoundCardHostApiKind.Asio)
             return null;

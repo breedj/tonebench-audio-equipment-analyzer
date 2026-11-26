@@ -133,13 +133,34 @@ describe('the pickers a split does not use', () => {
 
     // Every split picks per direction, two cards or not: the single picker's premise is "one
     // interface, both directions", which is exactly what a split is not -- and on a split with a
-    // QA40x half there is no shared interface for one dropdown to name.
-    const body = computedBody('separateDevices')
-    expect(body).toContain('isSplitBench.value')
+    // QA40x half there is no shared interface for one dropdown to name. So the two card keys are
+    // the form's own there, and the single `cardKey` everywhere else.
+    expect(computedBody('inputCardKey')).toContain(
+      "isSplitBench.value ? form.inputCardKey : form.cardKey",
+    )
+    expect(computedBody('outputCardKey')).toContain(
+      "isSplitBench.value ? form.outputCardKey : form.cardKey",
+    )
+  })
 
-    // And a one-direction bench, which is how a capture-only ADC comes back: one name stored, so
-    // the two keys differ and a single picker cannot express it.
-    expect(body).toContain('form.inputCardKey !== form.outputCardKey')
+  it('offers one card dropdown on a sound card and two on a split, and nothing in between', () => {
+    // Reported 2026-11-26: the Sound card dialog came up offering an "Input card" and an "Output
+    // card", which is the split's layout on the bench that is defined by not being one. It was
+    // `separateDevices`, which answered true for a split OR for two stored card keys that differ
+    // -- and a split that plays through another card writes exactly that pair into this shared
+    // document. A sound card is one interface, so the second arm had to go rather than be
+    // narrowed: `oneCardBench` decides which single card a stored pair is, and says so when it is
+    // not one.
+    // The computed and its readers, not the bare word: a NOTE in the component names what was
+    // removed and why, as the Separate devices test above already relies on.
+    expect(source).not.toContain('const separateDevices')
+    expect(source).not.toContain('separateDevices.value')
+
+    expect(source).toContain("{{ isSplitBench ? 'Input card' : 'Sound card' }}")
+    const outputCard = source.indexOf('<span class="sc-label">Output card</span>')
+    expect(outputCard, 'the split still names its own output card').toBeGreaterThan(-1)
+    const label = source.lastIndexOf('<label', outputCard)
+    expect(source.slice(label, outputCard)).toContain('v-if="isSplitBench"')
   })
 
   it('reads a card on both halves as both directions, not as the input one', () => {

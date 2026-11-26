@@ -134,6 +134,16 @@ export function kindToneColor(tone: FilterKindTone): string {
   return `var(--kind-${tone}-chip-fg)`
 }
 
+/**
+ * Just the tint — for a surface the card's own text sits on, where the ink would be too loud.
+ *
+ * <p>Separate from <see>kindToneStyle</see>, which sets the ink as well: a block card's header is
+ * tinted but its title is ordinary text, so taking the pair would colour every word in it.</p>
+ */
+export function kindToneTint(tone: FilterKindTone): string {
+  return `var(--kind-${tone}-chip-bg)`
+}
+
 /** The kinds of one palette group, in the order the design offers them. */
 export function kindsInGroup(group: FilterKindGroup): readonly FilterKindSpec[] {
   return FILTER_KINDS.filter((spec) => spec.group === group)

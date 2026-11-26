@@ -36,6 +36,8 @@ import {
   frequencyFromSlider,
   GAIN_RANGE_DB,
   kindSpec,
+  kindToneColor,
+  kindToneTint,
   parseDelay,
   parseFrequency,
   parseNumber,
@@ -166,28 +168,57 @@ function commitDelay(event: Event) {
 </script>
 
 <template>
+  <!--
+    A tinted header in the block's own hue, a border to match and a shadow (asked for 2026-11-26,
+    with a drawing). The hue is the kind's, the same one its tile, its figure, its curve and its
+    breadcrumb pill take, so a card is recognised across the screen without reading it.
+
+    <b>The border is always 2 px and only its colour changes.</b> The canvas measures a node to
+    place its handles and to lay the patch out, so a selected card that grew by a pixel would move
+    every wire attached to it.
+
+    The unselected edge is the kind's tint in the light theme and a neutral in the dark one, for
+    the reason `--filter-card-edge` gives: the dark tint composites to 1.09:1 against the card and
+    is simply not an edge. The header and the badge carry the hue there.
+
+    <b>Selection stays teal rather than becoming the kind's own hue.</b> Teal is what "selected"
+    means throughout this feature -- the solo curve on the chart is teal, and the two read together
+    -- and it is the only colour that can say it for a block whose own tone is slate, where the
+    hue would have to be darker grey on lighter grey. The subtitle below says it in words as well,
+    for the kinds that have one.
+  -->
   <div
-    class="rounded-xl border p-3"
-    :class="[
-      props.selected
-        ? 'border-[var(--kind-teal-chip-fg)] shadow-sm'
-        : 'border-neutral-200 dark:border-neutral-700',
-      props.block.bypassed ? 'opacity-55' : '',
-    ]"
-    :style="{ background: 'var(--surface-panel)' }"
+    class="overflow-hidden rounded-xl border-2 p-3"
+    :class="[props.selected ? 'shadow-md' : 'shadow-sm', props.block.bypassed ? 'opacity-55' : '']"
+    :style="{
+      background: 'var(--surface-panel)',
+      '--filter-card-tint': kindToneTint(spec.tone),
+      borderColor: props.selected ? kindToneColor('teal') : 'var(--filter-card-edge)',
+    }"
   >
-    <div class="mb-2 flex items-center gap-2">
+    <!-- Bled to the card's edges with negative margins rather than by moving the padding onto a
+         body wrapper: the body is a hundred and ninety lines of controls, and re-indenting all of
+         them to add a `div` would bury this change in a diff nobody could read. `overflow-hidden`
+         above is what clips the tint to the rounded corners. -->
+    <div
+      class="-mx-3 -mt-3 mb-3 flex items-center gap-2 px-3 py-2"
+      :style="{ background: kindToneTint(spec.tone) }"
+    >
       <button
         type="button"
         class="flex min-w-0 items-center gap-2 text-left text-[13px] font-semibold"
         :title="spec.title"
         @click="emit('select')"
       >
+        <!-- Filled with the hue rather than tinted with it, because it now sits ON the tint:
+             a chip-bg badge on a chip-bg header is invisible. The numeral takes the panel's own
+             surface colour, which inverts with the theme for free -- white on violet in the light
+             one, near-black on the brighter violet in the dark one. -->
         <span
           class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] tabular-nums"
           :style="{
-            background: props.selected ? 'var(--kind-teal-chip-bg)' : 'var(--surface-control)',
-            color: props.selected ? 'var(--kind-teal-chip-fg)' : 'inherit',
+            background: kindToneColor(spec.tone),
+            color: 'var(--surface-panel)',
           }"
           >{{ props.index }}</span
         >
@@ -210,6 +241,10 @@ function commitDelay(event: Event) {
         reports: the toggle is "bypass", so engaged is bypassed. The card dims at the same time, so
         the two agree rather than the colour having to carry it alone — and nothing on this card
         rests on colour by itself.
+
+        Lit, it carries its own ink as a border as well. It used to sit on the card's plain
+        surface, where a violet tint was enough; on a violet-tinted header a violet-tinted button
+        disappears, and the engaged one is the state this control exists to show.
       -->
       <button
         type="button"
@@ -217,7 +252,11 @@ function commitDelay(event: Event) {
         :class="props.block.bypassed ? 'border-transparent' : 'btn-toggle-off'"
         :style="
           props.block.bypassed
-            ? { background: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }
+            ? {
+                background: 'var(--kind-violet-chip-bg)',
+                color: 'var(--kind-violet-chip-fg)',
+                borderColor: 'var(--kind-violet-chip-fg)',
+              }
             : undefined
         "
         :aria-pressed="props.block.bypassed"

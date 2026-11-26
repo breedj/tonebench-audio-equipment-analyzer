@@ -1,4 +1,4 @@
-using Tonebench.App.Services;
+﻿using Tonebench.App.Services;
 using Tonebench.App.Streaming;
 using Tonebench.Device;
 using Tonebench.Dsp;
@@ -27,6 +27,7 @@ public static class OscilloscopeEndpoints
                 return Results.BadRequest(enumError);
 
             GeneratorConfig? generator = null;
+            ChannelFilterSpec? generatorFilter = null;
             if (request.GeneratorLeft is not null && request.GeneratorRight is not null)
             {
                 if (!GeneratorEndpoints.TryMapChannel(request.GeneratorLeft, "Left", out var left, out var leftError))
@@ -34,10 +35,23 @@ public static class OscilloscopeEndpoints
                 if (!GeneratorEndpoints.TryMapChannel(request.GeneratorRight, "Right", out var right, out var rightError))
                     return Results.BadRequest(rightError);
 
+                // The chain rides on the channels this request already carries, rather than on two
+                // fields of its own: `GeneratorChannelRequest.Filter` is where every other caller
+                // puts it, so the client sends one shape and a chain cannot be attached to a
+                // channel that is not there. Refused by name, as the generator endpoint refuses
+                // one -- a block the analyzer cannot build must not be silently dropped into
+                // playing the unfiltered stimulus instead.
+                if (!GeneratorEndpoints.TryMapFilter(request.GeneratorLeft.Filter, "Left channel", out var leftFilter, out string filterError)
+                    || !GeneratorEndpoints.TryMapFilter(request.GeneratorRight.Filter, "Right channel", out var rightFilter, out filterError))
+                    return Results.BadRequest(filterError);
+
                 generator = new GeneratorConfig(left, right) { SnapToBin = request.SnapToBin ?? false };
+                generatorFilter = leftFilter is null && rightFilter is null
+                    ? null
+                    : new ChannelFilterSpec(leftFilter, rightFilter);
             }
 
-            var measurement = request.ToMeasurement(mode, triggerKind, source, slope, accumulation, generator);
+            var measurement = request.ToMeasurement(mode, triggerKind, source, slope, accumulation, generator, generatorFilter);
 
             try
             {
@@ -72,7 +86,8 @@ public static class OscilloscopeEndpoints
 
             try
             {
-                return Results.Ok(runner.Retune(request.ToMeasurement(mode, triggerKind, source, slope, accumulation, generator: null)));
+                return Results.Ok(runner.Retune(
+                    request.ToMeasurement(mode, triggerKind, source, slope, accumulation, generator: null, generatorFilter: null)));
             }
             catch (ArgumentException ex)
             {
@@ -728,7 +743,8 @@ public sealed record OscilloscopeStartRequest(
         TriggerSource triggerSource,
         TriggerSlope triggerSlope,
         RecordAccumulation accumulation,
-        GeneratorConfig? generator) =>
+        GeneratorConfig? generator,
+        ChannelFilterSpec? generatorFilter) =>
         new(
             SampleRateHz,
             RecordSeconds,
@@ -753,6 +769,7 @@ public sealed record OscilloscopeStartRequest(
             ProcessLeft ?? true,
             ProcessRight ?? true,
             generator,
+            generatorFilter,
             new ScopeTriggerReject(
                 TriggerLfReject ?? false,
                 TriggerLfRejectHz ?? ScopeTriggerReject.DefaultLfHz,

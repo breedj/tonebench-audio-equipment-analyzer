@@ -17,20 +17,38 @@
  * <p>Its own component rather than markup in the dialog because the arithmetic beneath it is
  * worth a test, and nothing in a `.vue` is testable here.</p>
  */
+import { computed } from 'vue'
 import {
+  ALL_FILTER_GROUPS,
   CHANNEL_INK,
   channelLetter,
   FILTER_POSITION_GROUPS,
   positionsInGroup,
   type FilterPosition,
+  type FilterPositionGroup,
 } from '../filters/chain'
 
 const position = defineModel<FilterPosition>({ required: true })
 
-const props = defineProps<{
-  /** Which positions hold at least one block — what the dot is drawn from. */
-  filled: ReadonlySet<FilterPosition>
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** Which positions hold at least one block — what the dot is drawn from. */
+    filled: ReadonlySet<FilterPosition>
+    /**
+     * Which ends of the analyzer this screen has.
+     *
+     * <p>Both on the FFT screen; the generator alone on the oscilloscope, whose capture is taken
+     * before the pipeline and so has nothing an analysis patch could filter. With one group the
+     * arrow between them is not drawn either, there being no second end for it to point at.</p>
+     */
+    groups?: readonly FilterPositionGroup[]
+  }>(),
+  { groups: () => ALL_FILTER_GROUPS },
+)
+
+const shownGroups = computed(() =>
+  FILTER_POSITION_GROUPS.filter((group) => props.groups.includes(group.group)),
+)
 
 /** The selected group's own line, which is what the strip has room to say. */
 defineExpose({})
@@ -38,7 +56,7 @@ defineExpose({})
 
 <template>
   <div class="flex items-center gap-3">
-    <template v-for="(group, index) in FILTER_POSITION_GROUPS" :key="group.group">
+    <template v-for="(group, index) in shownGroups" :key="group.group">
       <!-- The arrow, between the two groups and nowhere else: it says the signal goes out and
            comes back, which is the one thing the four names do not. -->
       <svg

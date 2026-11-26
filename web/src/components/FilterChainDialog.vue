@@ -35,7 +35,9 @@ import {
   chainSummary,
   clampDbWindow,
   FILTER_KIND_GROUPS,
+  ALL_FILTER_GROUPS,
   FILTER_POSITIONS,
+  positionsInGroups,
   SCRATCH_POSITION,
   kindFigurePath,
   kindSpec,
@@ -45,6 +47,7 @@ import {
   parseNumber,
   RESPONSE_DB_DEFAULT,
   type FilterPosition,
+  type FilterPositionGroup,
 } from '../filters/chain'
 import { kernelVersion } from '../filters/convolution'
 import { blockResponder, blockTransfer, patchResponder, validatePatch } from '../filters/graph'
@@ -72,6 +75,14 @@ const props = defineProps<{
    * the same library control, because the thing being composed is the same thing.</p>
    */
   designer?: boolean
+  /**
+   * Which ends of the analyzer the screen that opened this has.
+   *
+   * <p>Both by default. The oscilloscope passes the generator alone, for the reason
+   * <code>ALL_FILTER_GROUPS</code> gives: an analysis patch composed there would filter nothing,
+   * reach no analyzer and be stored in no measurement.</p>
+   */
+  groups?: readonly FilterPositionGroup[]
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -110,7 +121,12 @@ const MAX_CHAIN_NAME = 60
 /** For "Save as..." and "Load saved...", where a literal "..." would be three full stops. */
 const HELLIP = '\u2026'
 
-const position = ref<FilterPosition>(props.designer ? SCRATCH_POSITION : 'generatorLeft')
+// The first position of the first group this screen offers -- `generatorLeft` on both screens
+// today, derived rather than written so a screen offering only the analysis end would open on it
+// rather than on a position its own strip does not draw.
+const position = ref<FilterPosition>(
+  props.designer ? SCRATCH_POSITION : (positionsInGroups(props.groups ?? ALL_FILTER_GROUPS)[0]?.position ?? 'generatorLeft'),
+)
 const view = ref<ResponseView>('magnitude')
 
 /**
@@ -511,7 +527,12 @@ const ceilingNote = computed(
         <!-- One workspace in the designer, so there is nothing to choose between. Hidden rather
              than disabled, unlike the controls a reader comes back from: a strip of four positions
              none of which this patch is would be a question with no answer. -->
-        <FilterPositionBar v-if="!props.designer" v-model="position" :filled="filledPositions" />
+        <FilterPositionBar
+          v-if="!props.designer"
+          v-model="position"
+          :filled="filledPositions"
+          :groups="props.groups ?? ALL_FILTER_GROUPS"
+        />
 
         <!-- What this position does to the signal, and nothing else. What the library has to
              say is a notification over the patch instead: this row can hold one truncated line,

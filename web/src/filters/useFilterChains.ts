@@ -661,9 +661,9 @@ export function useFilterChains() {
    * <p>Bypassing is what a position with no blocks gets too, and leaving it out would make the flag
    * disagree with the button the moment a block is added to it.</p>
    */
-  function setAllBypassed(off: boolean) {
+  function setAllBypassed(off: boolean, positions: readonly FilterPosition[] = FILTER_POSITIONS.map((s) => s.position)) {
     const next = { ...bypassAll.value }
-    for (const spec of FILTER_POSITIONS) next[spec.position] = off
+    for (const position of positions) next[position] = off
     bypassAll.value = next
   }
 

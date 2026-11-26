@@ -65,11 +65,13 @@ const props = withDefaults(
     /**
      * Whether this screen's generator carries the filter chain editor's own chains.
      *
-     * <p>A prop rather than the store read here, and off by default, because <b>only the FFT
-     * screen stores one</b> (<code>FftSpectrumParameters.GeneratorFilter</code>). A filtered
-     * stimulus the measurement does not record is a measurement whose own settings cannot
-     * reproduce it, which is worse than one that is simply not filtered — so the oscilloscope's
-     * instance of this panel passes nothing and is exactly what it was.</p>
+     * <p>A prop rather than the store read here, and off by default, because <b>a screen may only
+     * pass it if it stores one</b>. A filtered stimulus the measurement does not record is a
+     * measurement whose own settings cannot reproduce it, which is worse than one that is simply
+     * not filtered. Two screens do: the FFT screen
+     * (<code>FftSpectrumParameters.GeneratorFilter</code>) and the oscilloscope
+     * (<code>OscilloscopeParameters.GeneratorFilter</code>), which gained one on 2026-11-26 so a
+     * band-limited square can be played at it. Every other screen passes nothing.</p>
      *
      * <p>Here rather than at App.vue's three call sites for <code>buildRequest</code>, which is
      * the seam this panel's own remarks already name: Run, a live edit and the measurement-type

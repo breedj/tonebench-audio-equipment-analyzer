@@ -1,4 +1,4 @@
-using Microsoft.Data.Sqlite;
+﻿using Microsoft.Data.Sqlite;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Json;
 using Tonebench.App.Endpoints;
@@ -262,4 +262,24 @@ public sealed class FilterLibraryTests : IDisposable
         Assert.NotNull(dir);
         return dir!.FullName;
     }
+
+    [Fact]
+    public void ARefusedSave_NamesTheChain_RatherThanAChannelItDoesNotHave()
+    {
+        // The library's route passes "Saved chain" where the generator's passes "Left channel",
+        // because a library entry belongs to no end of the analyzer until it is loaded into a
+        // position. It read "Saved channel, filter block 1: ..." until 2026-11-26, which names a
+        // thing that does not exist and sends the reader looking for a control that is not there.
+        var request = new FilterChainRequest(
+            Blocks: [new FilterBlockRequest("NotAFilterKind", 1_000.0)]);
+
+        Assert.False(GeneratorEndpoints.TryMapFilter(request, "Saved chain", out _, out string error));
+        Assert.StartsWith("Saved chain, filter block 1:", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("channel", error, StringComparison.OrdinalIgnoreCase);
+
+        // And the generator's own still reads as a channel, which is what its callers mean.
+        Assert.False(GeneratorEndpoints.TryMapFilter(request, "Left channel", out _, out error));
+        Assert.StartsWith("Left channel, filter block 1:", error, StringComparison.Ordinal);
+    }
+
 }

@@ -1,4 +1,4 @@
-using Tonebench.App.Services;
+﻿using Tonebench.App.Services;
 using Tonebench.App.Streaming;
 using Tonebench.Device;
 using Tonebench.Dsp;
@@ -129,8 +129,8 @@ public static class AcquisitionEndpoints
             var analysis = current.InputFilter;
             if (request.AnalysisFilter is { } requested)
             {
-                if (!GeneratorEndpoints.TryMapFilter(requested.Left, "Analysis left", out var analysisLeft, out string analysisError)
-                    || !GeneratorEndpoints.TryMapFilter(requested.Right, "Analysis right", out var analysisRight, out analysisError))
+                if (!GeneratorEndpoints.TryMapFilter(requested.Left, "Analysis left channel", out var analysisLeft, out string analysisError)
+                    || !GeneratorEndpoints.TryMapFilter(requested.Right, "Analysis right channel", out var analysisRight, out analysisError))
                 {
                     return Results.BadRequest(analysisError);
                 }

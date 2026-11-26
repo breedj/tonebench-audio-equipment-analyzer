@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Tonebench.App.Streaming;
@@ -523,7 +523,8 @@ public sealed class OscilloscopeRunner(
             };
 
             if (request.Generator is { } generator)
-                await session.ConfigureGeneratorAsync(generator, ct, new AcquisitionConfig(request.SampleRateHz, 2));
+                await session.ConfigureGeneratorAsync(
+                    generator, ct, new AcquisitionConfig(request.SampleRateHz, 2), request.GeneratorFilter);
 
             if (!session.Acquiring)
             {

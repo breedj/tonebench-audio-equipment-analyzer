@@ -14,7 +14,10 @@ import {
   delayFromSlider,
   FILTER_KINDS,
   FILTER_ORDERS,
+  ALL_FILTER_GROUPS,
   FILTER_POSITIONS,
+  GENERATOR_FILTER_GROUPS,
+  positionsInGroups,
   formatDelay,
   formatFrequency,
   formatGain,
@@ -611,5 +614,25 @@ describe('the two kinds that are not a shape', () => {
     expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.2)
     // Above the middle, so it reads as "more" rather than as a trace sitting on the axis.
     expect(ys[0]).toBeLessThan(16 / 2 - 1)
+  })
+})
+
+describe('the ends a screen has', () => {
+  it('names both by default and the generator alone for the oscilloscope', () => {
+    expect([...ALL_FILTER_GROUPS]).toEqual(['generator', 'analysis'])
+    expect([...GENERATOR_FILTER_GROUPS]).toEqual(['generator'])
+  })
+
+  it('gives the positions of the groups it is asked for, in strip order', () => {
+    expect(positionsInGroups(ALL_FILTER_GROUPS).map((s) => s.position)).toEqual(
+      FILTER_POSITIONS.map((s) => s.position),
+    )
+    expect(positionsInGroups(GENERATOR_FILTER_GROUPS).map((s) => s.position)).toEqual([
+      'generatorLeft',
+      'generatorRight',
+    ])
+    // Nothing offered is nothing shown, rather than everything: a screen that named no end would
+    // otherwise quietly get both.
+    expect(positionsInGroups([])).toEqual([])
   })
 })

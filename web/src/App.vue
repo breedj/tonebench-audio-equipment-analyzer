@@ -45,6 +45,7 @@ import BandwidthWeightingPanel from './components/BandwidthWeightingPanel.vue'
 import { useStagedSampleRate } from './composables/useStagedSampleRate'
 import FilterChainDialog from './components/FilterChainDialog.vue'
 import FilterChainPanel from './components/FilterChainPanel.vue'
+import { GENERATOR_FILTER_GROUPS } from './filters/chain'
 import { useFilterChains } from './filters/useFilterChains'
 import SpectrumChart from './components/SpectrumChart.vue'
 import SpectrogramChart from './components/SpectrogramChart.vue'
@@ -78,7 +79,11 @@ import ScopeTrendPanel from './components/ScopeTrendPanel.vue'
 import ScopeMeasurementPickerDialog from './components/ScopeMeasurementPickerDialog.vue'
 import { useOscilloscope } from './composables/useOscilloscope'
 import { useScopeStimulus } from './composables/useScopeStimulus'
-import { scopeGeneratorFromParams, scopeGeneratorToParams } from './scope/generator'
+import {
+  scopeGeneratorFilterFromParams,
+  scopeGeneratorFromParams,
+  scopeGeneratorToParams,
+} from './scope/generator'
 import {
   DEFAULT_SCOPE_DISPLAY,
   scopeDisplayFromParams,
@@ -254,6 +259,7 @@ import {
   isCrosstalkKind,
   isOscilloscopeKind,
   isOutputImpedanceKind,
+  OSCILLOSCOPE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
 } from './measurements/kinds'
@@ -2440,6 +2446,19 @@ const scopeGeneratorRestore = computed(() =>
 )
 
 /**
+ * The stimulus filter chains this measurement plays through, out of the same document and for the
+ * same reason as the stimulus above.
+ *
+ * <p>Read here only so a save can write back what a measurement already had when this screen is
+ * not the one open; what puts them on the <em>editor</em> is the restore in the display watcher
+ * below, which has to run for a scope measurement with no chain as well — the editor's store is
+ * shared, so arriving at an unfiltered measurement must clear whatever the last one left.</p>
+ */
+const scopeGeneratorFilterRestore = computed(() =>
+  isOscilloscope.value ? (scopeGeneratorFilterFromParams(currentType.value?.paramsJson) ?? null) : null,
+)
+
+/**
  * Pushes a generator edit to a scope that is already playing, and marks the measurement dirty.
  *
  * <p>The FFT screen's <code>applyGeneratorLive</code> one screen along, and through the same
@@ -2737,6 +2756,13 @@ watch(
   () => (isOscilloscope.value ? currentType.value?.paramsJson : undefined),
   (paramsJson) => {
     if (paramsJson) applyStoredScopeDisplay(paramsJson)
+    // The generator's filter chains, onto the editor. Unconditional within this kind rather than
+    // behind the `paramsJson` guard above: the editor's store is shared with the FFT screen, so
+    // arriving at a scope measurement that stores no chain has to CLEAR what the last measurement
+    // left, or its stimulus would be filtered by a patch belonging to another measurement. The
+    // analysis pair is deliberately not touched -- this screen stores none, and its capture is
+    // taken before the pipeline, so there is nothing one could filter.
+    if (isOscilloscope.value) applyStoredGeneratorFilter(scopeGeneratorFilterFromParams(paramsJson))
   },
   { immediate: true },
 )
@@ -3982,9 +4008,16 @@ watch(
     () => filterChainNames.value.generatorRight,
   ],
   () => {
-    if (!filterChainsAreTheOpenMeasurements()) return
-    markDirty()
-    void applyGeneratorLive()
+    // Two screens compose a stimulus and each pushes it its own way: the FFT screen through
+    // `applyGeneratorLive`, the oscilloscope through `applyScopeGeneratorLive`, which reads the
+    // scope's own panel and marks dirty itself. Sending the FFT screen's request from the scope
+    // would play the other screen's staged tone.
+    if (filterChainsAreTheOpenMeasurements()) {
+      markDirty()
+      void applyGeneratorLive()
+    } else if (scopeChainsAreTheOpenMeasurements()) {
+      void applyScopeGeneratorLive()
+    }
   },
 )
 
@@ -4015,6 +4048,9 @@ watch(
     () => filterChainNames.value.analysisRight,
   ],
   () => {
+    // The FFT screen alone: no other kind stores an analysis chain, and the one other screen that
+    // composes anything -- the oscilloscope -- captures before the pipeline, so there is nothing
+    // there for one to filter.
     if (!filterChainsAreTheOpenMeasurements()) return
     markDirty()
     void withErrorReporting(async () => {
@@ -4036,6 +4072,13 @@ function filterChainsAreTheOpenMeasurements(): boolean {
   if (restoringFilterChains.value) return false
   return types.value.find((t) => t.id === currentTypeId.value)?.kind === FFT_SPECTRUM_KIND
 }
+
+/** The same question for the oscilloscope, which stores a generator chain and no analysis one. */
+function scopeChainsAreTheOpenMeasurements(): boolean {
+  if (restoringFilterChains.value) return false
+  return types.value.find((t) => t.id === currentTypeId.value)?.kind === OSCILLOSCOPE_KIND
+}
+
 
 // Which runners hold the session. Read by the Measurements panel (`runner-active`), and the
 // reason a few controls stand down while a measurement is up: every runner ranges for itself,
@@ -5429,7 +5472,11 @@ function buildTypeParamsJsonCore(): string | undefined {
       ...scopeDisplayToParams(currentScopeDisplay()),
       // The stimulus this measurement plays, which is the one thing on this screen the server
       // cannot tell us back: ApplyAsync answers this kind with the live session's generator.
-      ...scopeGeneratorToParams(scopeGeneratorPanel.value?.buildRequest(), scopeGeneratorRestore.value),
+      ...scopeGeneratorToParams(
+        scopeGeneratorPanel.value?.buildRequest(),
+        scopeGeneratorRestore.value,
+        scopeGeneratorFilterRestore.value,
+      ),
     })
   }
 
@@ -6929,8 +6976,17 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :stimulus="scopeStimulus"
                   :show-load="false"
                   :staged-sample-rate-hz="scopeStagedSampleRateHz"
+                  filtered
                   @change="applyScopeGeneratorLive"
                 />
+
+                <!-- The generator end only. This screen's capture is taken in `PumpAsync` before
+                     the analysis pipeline, so an analysis patch composed here would filter
+                     nothing, reach no analyzer and be stored in no measurement -- see
+                     `ALL_FILTER_GROUPS`. What it buys is a band-limited square: the rise time this
+                     analyzer's own DAC imposes is about the edge it can produce, and a square
+                     rolled off at a stated corner is a figure rather than an artefact. -->
+                <FilterChainPanel :groups="GENERATOR_FILTER_GROUPS" />
 
                 <ScopeConfigPanel
                   ref="scopeConfigPanel"

@@ -15,7 +15,8 @@ import { computed, ref } from 'vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import FilterChainDialog from './FilterChainDialog.vue'
 import { useStagedSampleRate } from '../composables/useStagedSampleRate'
-import { chainSummary, FILTER_POSITIONS } from '../filters/chain'
+import type { FilterPositionGroup } from '../filters/chain'
+import { ALL_FILTER_GROUPS, chainSummary, positionsInGroups } from '../filters/chain'
 import { patchIsUnity } from '../filters/graph'
 import { useFilterChains } from '../filters/useFilterChains'
 
@@ -27,11 +28,27 @@ import { useFilterChains } from '../filters/useFilterChains'
  * it — so this panel cannot be handed a figure that goes stale.
  */
 const { stagedSampleRateHz } = useStagedSampleRate()
+const props = withDefaults(
+  defineProps<{
+    /**
+     * Which ends of the analyzer this screen has — both on the FFT screen, the generator alone
+     * on the oscilloscope.
+     *
+     * <p>It narrows every part of this panel at once: the rows, the summary line, Bypass all and
+     * the strip inside the dialog. One prop rather than four, because what it names is a property
+     * of the <i>screen</i> rather than four separate opinions about it — see
+     * <code>ALL_FILTER_GROUPS</code> for why the oscilloscope has one end and not two.</p>
+     */
+    groups?: readonly FilterPositionGroup[]
+  }>(),
+  { groups: () => ALL_FILTER_GROUPS },
+)
+
 const { chains, wires, bypassAll, droppedKinds, chainName, setAllBypassed } = useFilterChains()
 const dialogOpen = ref(false)
 
 const rows = computed(() =>
-  FILTER_POSITIONS.map((spec) => {
+  positionsInGroups(props.groups).map((spec) => {
     const blocks = chains.value[spec.position]
     const patchWires = wires.value[spec.position]
     const off = bypassAll.value[spec.position]
@@ -99,6 +116,31 @@ const anythingLive = computed(() => rows.value.some((row) => row.live > 0))
 
 /** Bypassed when every position carries the flag, which is the state the press produces. */
 const allBypassed = computed(() => rows.value.every((row) => bypassAll.value[row.position]))
+
+/**
+ * The header icon's explanation, which depends on which ends this screen has.
+ *
+ * <p>Computed rather than one paragraph covering both, because a screen with no analysis end would
+ * otherwise be told what an analysis patch does to its readings — which on the oscilloscope is
+ * nothing at all, there being no analysis patch to compose there.</p>
+ */
+const hint = computed(() => {
+  const shared =
+    'Biquad filters wired as a patch on a canvas, with a live response curve. A junction sums, so ' +
+    'a split and a sum need no block of their own — and two parallel branches of unity come to ' +
+    '+6 dB. The generator patches are applied to the stimulus before it reaches the DAC.'
+  const analysis = props.groups.includes('analysis')
+    ? ' The analysis patches are applied to the capture before the FFT, so every level, THD and ' +
+      'noise figure is of the filtered trace.'
+    : ' This screen has no analysis patch: its capture is taken before the analysis pipeline, so ' +
+      'there would be nothing for one to filter.'
+  return (
+    shared +
+    analysis +
+    ' Saved with the measurement. No measurement run is ever filtered — a sweep or a response ' +
+    'measures through neither.'
+  )
+})
 </script>
 
 <template>
@@ -106,7 +148,7 @@ const allBypassed = computed(() => rows.value.every((row) => bypassAll.value[row
     title="Filter patch"
     size="xs"
     panel-id="filter-chain"
-    hint="Biquad filters wired as a patch on a canvas, with a live response curve. A junction sums, so a split and a sum need no block of their own — and two parallel branches of unity come to +6 dB. The generator patches are applied to the stimulus before it reaches the DAC; the analysis patches are applied to the capture before the FFT, so every level, THD and noise figure is of the filtered trace. Both are saved with the measurement. No measurement run is ever filtered — a sweep or a response measures through neither."
+    :hint="hint"
   >
     <ul class="flex flex-col gap-1">
       <li
@@ -181,7 +223,7 @@ const allBypassed = computed(() => rows.value.every((row) => bypassAll.value[row
               : 'Switch every patch out of the path, keeping every block and wire as it is'
             : 'Nothing is composed to switch'
         "
-        @click="setAllBypassed(anythingLive)"
+        @click="setAllBypassed(anythingLive, rows.map((row) => row.position))"
       >
         Bypass all
       </button>
@@ -190,6 +232,7 @@ const allBypassed = computed(() => rows.value.every((row) => bypassAll.value[row
     <FilterChainDialog
       :open="dialogOpen"
       :sample-rate-hz="stagedSampleRateHz"
+      :groups="props.groups"
       @close="dialogOpen = false"
     />
   </CollapsibleSection>

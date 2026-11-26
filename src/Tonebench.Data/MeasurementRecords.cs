@@ -1334,6 +1334,19 @@ public sealed record OscilloscopeParameters(
     string? Accumulation = null,
     int? AverageCount = null,
     GeneratorConfig? Generator = null,
+    /// <summary>
+    /// The stimulus filter chain this capture was played through, one patch per channel.
+    ///
+    /// <para>Its own field rather than something inside <see cref="Generator"/>, which mirrors
+    /// <c>FftSpectrumParameters</c> and is forced by the same fact: the device's own
+    /// <c>GeneratorConfig</c> carries no filter, the chain being a separate argument to
+    /// <c>ConfigureGeneratorAsync</c>. The analysis half deliberately has no counterpart here —
+    /// this screen's capture is taken before the pipeline, so there is nothing for one to filter.
+    /// </para>
+    ///
+    /// <para>Null is unfiltered, which is every capture saved before this existed.</para>
+    /// </summary>
+    ChannelFilterSpec? GeneratorFilter = null,
     /// <summary>The unit the level boxes were typed in, so a measurement quoted in mV reads in mV again.</summary>
     string? GeneratorLevelUnit = null,
     /// <summary>The volts window the chart was showing, per channel.</summary>

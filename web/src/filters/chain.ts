@@ -440,6 +440,33 @@ export function positionsInGroup(group: FilterPositionGroup): readonly FilterPos
 }
 
 /**
+ * Both groups — what a screen offers unless it says otherwise.
+ *
+ * <p>The FFT screen is the one that has both ends: it composes the stimulus and it analyses what
+ * comes back. The oscilloscope has only the first, and not as a simplification — its capture is
+ * taken in <code>PumpAsync</code> before the pipeline, so an analysis patch composed there would
+ * filter nothing, be pushed nowhere and be saved in no measurement. Offering it would be a
+ * control that silently does not work.</p>
+ */
+export const ALL_FILTER_GROUPS: readonly FilterPositionGroup[] = ['generator', 'analysis']
+
+/**
+ * The oscilloscope's one end.
+ *
+ * <p>A module constant rather than an array literal at the call site: it is a prop, so a fresh
+ * array on every render would be a fresh identity on every render, and every computed derived from
+ * it would re-run for nothing.</p>
+ */
+export const GENERATOR_FILTER_GROUPS: readonly FilterPositionGroup[] = ['generator']
+
+/** The positions of the groups a screen offers, in the order the strip draws them. */
+export function positionsInGroups(
+  groups: readonly FilterPositionGroup[],
+): readonly FilterPositionSpec[] {
+  return FILTER_POSITIONS.filter((spec) => groups.includes(spec.group))
+}
+
+/**
  * The channel badge's own colour, which is the <b>chart's</b> left and right rather than the
  * design's.
  *

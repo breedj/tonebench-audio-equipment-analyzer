@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { GeneratorChannelRequest, StoredGeneratorConfig } from '../api/client'
-import { scopeGeneratorFromParams, scopeGeneratorToParams } from './generator'
+import {
+  scopeGeneratorFilterFromParams,
+  scopeGeneratorFromParams,
+  scopeGeneratorToParams,
+} from './generator'
+
+const lowPass = {
+  blocks: [{ kind: 'LowPass', frequencyHz: 2000, q: 0.707, gainDb: 0, order: 3 }],
+} as unknown as NonNullable<ReturnType<typeof scopeGeneratorFilterFromParams>>['left']
 
 const tone: GeneratorChannelRequest = {
   enabled: true,
@@ -70,5 +78,53 @@ describe('scopeGeneratorToParams', () => {
     // An empty object, so the spread into params_json adds no `generator` key rather than a null
     // one — a null would read back as "this measurement plays nothing", which is a different claim.
     expect(scopeGeneratorToParams(null)).toEqual({})
+  })
+})
+
+describe('the stimulus filter chain', () => {
+  const filtered: GeneratorChannelRequest = { ...tone, filter: { blocks: [{ kind: 'lowpass', frequencyHz: 2000, q: 0.707, gainDb: 0, order: 3 }] } as never }
+
+  it('is lifted out of the channels, so the document holds it once', () => {
+    // `buildRequest` puts the chain on each channel because that is where the WIRE carries it, and
+    // two copies in one stored document are two things that can come to disagree -- the server
+    // reads the `generator` half as a GeneratorConfig, which has no filter field at all.
+    const params = scopeGeneratorToParams({ left: filtered, right: silent, snapToBin: false })
+
+    expect(params.generatorFilter?.left).toBeTruthy()
+    expect((params.generator?.left as unknown as GeneratorChannelRequest).filter).toBeUndefined()
+    expect((params.generator?.right as unknown as GeneratorChannelRequest).filter).toBeUndefined()
+    // The rest of the channel is untouched by the lift.
+    expect(params.generator?.left.kind).toBe('Tones')
+    expect(params.generator?.left.enabled).toBe(true)
+  })
+
+  it('is null rather than a pair of nulls when neither channel is filtered', () => {
+    // So an unfiltered measurement says so by the absence the restore already reads as "none",
+    // rather than by an object that has to be looked inside.
+    expect(scopeGeneratorToParams({ left: tone, right: silent, snapToBin: false }).generatorFilter).toBeNull()
+  })
+
+  it('comes back out of the measurement that stored it', () => {
+    const params = scopeGeneratorToParams({ left: filtered, right: silent, snapToBin: false })
+    const restored = scopeGeneratorFilterFromParams(JSON.stringify({ sampleRateHz: 192000, ...params }))
+
+    expect(restored?.left?.blocks).toHaveLength(1)
+    expect(restored?.right).toBeNull()
+  })
+
+  it('answers undefined for a measurement that has none', () => {
+    // Undefined and not null, because that is what the editor's applyStoredGenerator reads as "no
+    // chain" -- which it has to do for a scope measurement saved before this existed, and for one
+    // that is simply unfiltered.
+    expect(scopeGeneratorFilterFromParams(JSON.stringify({ sampleRateHz: 192000 }))).toBeUndefined()
+    expect(scopeGeneratorFilterFromParams(null)).toBeUndefined()
+    expect(scopeGeneratorFilterFromParams('{ not json')).toBeUndefined()
+  })
+
+  it('keeps the chain a measurement already had when nothing is composed', () => {
+    // The stimulus's own rule, one field along: a save from a screen this measurement is not open
+    // on must not drop what it had.
+    const stored = { left: lowPass, right: null }
+    expect(scopeGeneratorToParams(null, null, stored).generatorFilter).toBe(stored)
   })
 })

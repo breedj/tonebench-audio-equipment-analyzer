@@ -1,4 +1,4 @@
-using Tonebench.App.Streaming;
+﻿using Tonebench.App.Streaming;
 using Tonebench.Device;
 using Tonebench.Dsp;
 
@@ -48,6 +48,11 @@ namespace Tonebench.App.Services;
 /// <param name="AverageCount">How many records an average combines. Ignored under Normal.</param>
 /// <param name="ProcessLeft">Whether the left channel is captured.</param>
 /// <param name="ProcessRight">Whether the right channel is captured.</param>
+/// <param name="GeneratorFilter">
+/// The stimulus chain per channel, or null for an unfiltered stimulus. Separate from
+/// <paramref name="Generator"/> because the device's own config carries no filter: the chain is a
+/// fourth argument to <c>ConfigureGeneratorAsync</c>, not a field of what it is configuring.
+/// </param>
 /// <param name="Generator">
 /// The scope screen's own staged stimulus, applied before arming. Null leaves whatever is playing
 /// alone, which is what a run against an external source wants.
@@ -73,6 +78,21 @@ public sealed record OscilloscopeRequest(
     bool ProcessLeft = true,
     bool ProcessRight = true,
     GeneratorConfig? Generator = null,
+
+    /// <summary>
+    /// The stimulus filter chain, one patch per channel, applied before the DAC.
+    ///
+    /// <para><b>The generator's and never the analysis path's.</b> This screen's capture is taken
+    /// in <c>PumpAsync</c> before <c>SpectrumPipeline.Enqueue</c>, so an analysis chain could not
+    /// reach it even if one were stored — and the display filter that once sat here was removed
+    /// on 2026-11-18 because a record has no signal outside itself. What a filtered stimulus buys
+    /// is a band-limited square: the slew-rate caveat this analyzer's own DAC imposes is about the
+    /// edge it can <i>produce</i>, and a square rolled off at a stated corner is an edge whose rise
+    /// time is a figure rather than an artefact.</para>
+    ///
+    /// <para>Null is unfiltered, which is every capture taken before this existed.</para>
+    /// </summary>
+    ChannelFilterSpec? GeneratorFilter = null,
 
     /// <summary>
     /// What the trigger scanner is allowed to see — see <see cref="ScopeTriggerReject"/>. Nothing

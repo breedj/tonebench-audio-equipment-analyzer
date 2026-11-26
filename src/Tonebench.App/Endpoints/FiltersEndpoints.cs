@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Tonebench.App.Json;
 using Tonebench.App.Services;
 using Tonebench.Data;
@@ -55,7 +55,9 @@ public static class FiltersEndpoints
             // The patch's own refusals, through the one mapping the generator seam uses — so a
             // chain that cannot be played cannot be saved either, and both answer in the same
             // words.
-            if (!GeneratorEndpoints.TryMapFilter(request, "Saved", out var chain, out string error))
+            // "Saved chain" rather than a channel: a library entry is one patch and belongs to no
+            // end of the analyzer until it is loaded into a position.
+            if (!GeneratorEndpoints.TryMapFilter(request, "Saved chain", out var chain, out string error))
                 return Results.BadRequest(error);
 
             // TryMapFilter answers null for a chain with no blocks, which is unity: there is

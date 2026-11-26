@@ -2069,6 +2069,16 @@ export interface OscilloscopeParameters {
   /** How many records an average combined. Null under Normal. */
   averageCount?: number | null
   generator?: StoredGeneratorConfig | null
+  /**
+   * The stimulus filter chains this measurement plays through — see
+   * `OscilloscopeParameters.GeneratorFilter` server-side.
+   *
+   * <p>Beside `generator` rather than inside its two channels, which mirrors the FFT screen and is
+   * forced by the same fact: the device's own generator config carries no filter. There is
+   * deliberately no analysis counterpart — this screen's capture is taken before the pipeline,
+   * so there is nothing an analysis patch could filter.</p>
+   */
+  generatorFilter?: StoredGeneratorFilter | null
   generatorLevelUnit?: string | null
   chartVoltsPerDivision?: number | null
   chartVoltOffsetV?: number | null

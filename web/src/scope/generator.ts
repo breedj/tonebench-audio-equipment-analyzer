@@ -1,4 +1,9 @@
-import type { GeneratorChannelRequest, OscilloscopeParameters, StoredGeneratorConfig } from '../api/client'
+import type {
+  GeneratorChannelRequest,
+  OscilloscopeParameters,
+  StoredGeneratorConfig,
+  StoredGeneratorFilter,
+} from '../api/client'
 
 /**
  * The oscilloscope measurement's own staged stimulus, in and out of its `params_json`.
@@ -44,16 +49,61 @@ export function scopeGeneratorFromParams(paramsJson: string | null | undefined):
 export function scopeGeneratorToParams(
   generator: { left: GeneratorChannelRequest; right: GeneratorChannelRequest; snapToBin: boolean } | null | undefined,
   stored: StoredGeneratorConfig | null = null,
+  storedFilter: StoredGeneratorFilter | null = null,
 ): Partial<OscilloscopeParameters> {
   // Nothing composed means the panel is not mounted to ask -- a save from a screen this measurement
   // is not open on. Writing nothing there would drop the stimulus it already had, so what it had is
-  // written back.
-  if (!generator) return stored ? { generator: stored } : {}
-  return {
-    generator: {
-      left: generator.left,
-      right: generator.right,
-      snapToBin: generator.snapToBin,
-    } as StoredGeneratorConfig,
+  // written back, chain included.
+  if (!generator) {
+    const kept: Partial<OscilloscopeParameters> = {}
+    if (stored) kept.generator = stored
+    if (storedFilter) kept.generatorFilter = storedFilter
+    return kept
   }
+
+  // The chain is LIFTED OUT of the two channels rather than left in them, so the document holds it
+  // exactly once. `buildRequest` puts it on each channel because that is where the wire carries it
+  // -- `GeneratorChannelRequest.Filter`, which is what the start request and `/api/generator` both
+  // read -- but two copies in one stored document are two things that can come to disagree, and
+  // the server reads this half as a `GeneratorConfig`, which has no filter field at all.
+  const { filter: leftFilter, ...left } = generator.left
+  const { filter: rightFilter, ...right } = generator.right
+
+  return {
+    generator: { left, right, snapToBin: generator.snapToBin } as StoredGeneratorConfig,
+    // Null rather than an object of two nulls where neither channel is filtered, so an unfiltered
+    // measurement's document says so by the absence the restore already reads as "none".
+    generatorFilter:
+      leftFilter || rightFilter
+        ? ({ left: leftFilter ?? null, right: rightFilter ?? null } as unknown as StoredGeneratorFilter)
+        : null,
+  }
+}
+
+/**
+ * The stimulus chains this measurement plays through, out of its own `params_json`.
+ *
+ * <p><code>scopeGeneratorFromParams</code>'s sibling and for its reason: a kind in
+ * <code>HasNoLiveConfiguration</code> is handed the live session's generator by
+ * <code>ApplyAsync</code>, so the measurement's own document is the only place that says what
+ * <em>this</em> measurement plays through.</p>
+ *
+ * <p>Undefined rather than null for a document that has none, because that is what the editor's
+ * <code>applyStoredGenerator</code> reads as "no chain" — which it must do for a scope
+ * measurement saved before this existed, and for one that is simply unfiltered.</p>
+ */
+export function scopeGeneratorFilterFromParams(
+  paramsJson: string | null | undefined,
+): StoredGeneratorFilter | undefined {
+  if (!paramsJson) return undefined
+
+  let stored: Partial<OscilloscopeParameters>
+  try {
+    stored = JSON.parse(paramsJson) as Partial<OscilloscopeParameters>
+  } catch {
+    return undefined
+  }
+
+  const filter = stored?.generatorFilter
+  return filter && typeof filter === 'object' ? filter : undefined
 }

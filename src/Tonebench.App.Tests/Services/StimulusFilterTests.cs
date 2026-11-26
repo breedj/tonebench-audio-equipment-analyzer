@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tonebench.App.Endpoints;
 using Tonebench.App.Services;
@@ -373,7 +373,7 @@ public class StimulusFilterTests
     [Fact]
     public void TheTerminalPositions_SurviveTheWire_AndAnAbsentOneStaysAbsent()
     {
-        Assert.True(GeneratorEndpoints.TryMapFilter(Request(), "Left", out var plain, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(Request(), "Left channel", out var plain, out _));
         Assert.Null(plain!.SourceAt);
         Assert.Null(plain.SinkAt);
 
@@ -382,7 +382,7 @@ public class StimulusFilterTests
             SourceAt = new FilterNodeLayoutRequest(-220.0, 64.0),
             SinkAt = new FilterNodeLayoutRequest(880.0, 64.0),
         };
-        Assert.True(GeneratorEndpoints.TryMapFilter(placed, "Left", out var mapped, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(placed, "Left channel", out var mapped, out _));
         Assert.Equal(new FilterNodeLayout(-220.0, 64.0), mapped!.SourceAt);
         Assert.Equal(new FilterNodeLayout(880.0, 64.0), mapped.SinkAt);
 
@@ -390,7 +390,7 @@ public class StimulusFilterTests
         // position is not part of the filter, and a chain that would not open because a node was
         // somewhere silly is the worse answer.
         var silly = Request() with { SourceAt = new FilterNodeLayoutRequest(double.NaN, 64.0) };
-        Assert.True(GeneratorEndpoints.TryMapFilter(silly, "Left", out var held, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(silly, "Left channel", out var held, out _));
         Assert.Equal(new FilterNodeLayout(0.0, 64.0), held!.SourceAt);
     }
 
@@ -400,31 +400,31 @@ public class StimulusFilterTests
         // Every bound here produces a filter rather than an exception if it is not checked: a Q of
         // zero fills the coefficients with NaN (which reaches the DAC as silence), and an order of
         // zero gives a cascade with no sections (which is unity -- a block on screen doing nothing).
-        Assert.False(GeneratorEndpoints.TryMapFilter(Request(q: 0.0), "Left", out _, out string error));
+        Assert.False(GeneratorEndpoints.TryMapFilter(Request(q: 0.0), "Left channel", out _, out string error));
         Assert.Contains("Q must be", error, StringComparison.Ordinal);
 
-        Assert.False(GeneratorEndpoints.TryMapFilter(Request(order: 0), "Left", out _, out error));
+        Assert.False(GeneratorEndpoints.TryMapFilter(Request(order: 0), "Left channel", out _, out error));
         Assert.Contains("order must be", error, StringComparison.Ordinal);
 
-        Assert.False(GeneratorEndpoints.TryMapFilter(Request(freqHz: 0.0), "Left", out _, out error));
+        Assert.False(GeneratorEndpoints.TryMapFilter(Request(freqHz: 0.0), "Left channel", out _, out error));
         Assert.Contains("frequency must be", error, StringComparison.Ordinal);
 
-        Assert.False(GeneratorEndpoints.TryMapFilter(Request(gainDb: 99.0), "Left", out _, out error));
+        Assert.False(GeneratorEndpoints.TryMapFilter(Request(gainDb: 99.0), "Left channel", out _, out error));
         Assert.Contains("gain must be", error, StringComparison.Ordinal);
 
-        Assert.False(GeneratorEndpoints.TryMapFilter(Request(kind: "bandpass"), "Left", out _, out error));
+        Assert.False(GeneratorEndpoints.TryMapFilter(Request(kind: "bandpass"), "Left channel", out _, out error));
         Assert.Contains("Left channel, filter block 1", error, StringComparison.Ordinal);
 
-        Assert.True(GeneratorEndpoints.TryMapFilter(Request(), "Left", out var chain, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(Request(), "Left channel", out var chain, out _));
         Assert.Equal(FilterKind.Notch, Assert.Single(chain!.Blocks).Kind);
     }
 
     [Fact]
     public void AnAbsentOrEmptyChainMapsToNothingAtAll()
     {
-        Assert.True(GeneratorEndpoints.TryMapFilter(null, "Left", out var none, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(null, "Left channel", out var none, out _));
         Assert.Null(none);
-        Assert.True(GeneratorEndpoints.TryMapFilter(new FilterChainRequest(), "Left", out none, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(new FilterChainRequest(), "Left channel", out none, out _));
         Assert.Null(none);
     }
 
@@ -494,7 +494,7 @@ public class StimulusFilterTests
     {
         var level = new FilterChainRequest(
             [new FilterBlockRequest("gain", 0.0, GainDb: -6.0, Invert: true)]);
-        Assert.True(GeneratorEndpoints.TryMapFilter(level, "Left", out var mappedLevel, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(level, "Left channel", out var mappedLevel, out _));
         Assert.Equal(-6.0, mappedLevel!.Blocks[0].GainDb);
         Assert.True(mappedLevel.Blocks[0].Invert);
 
@@ -502,11 +502,11 @@ public class StimulusFilterTests
         // state a flat equaliser band is in, and the one case the frequency check would have
         // refused if this kind had no arm of its own.
         var flat = new FilterChainRequest([new FilterBlockRequest("gain", 0.0)]);
-        Assert.True(GeneratorEndpoints.TryMapFilter(flat, "Left", out _, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(flat, "Left channel", out _, out _));
 
         var delay = new FilterChainRequest(
             [new FilterBlockRequest("delay", 0.0, DelaySeconds: 0.0025)]);
-        Assert.True(GeneratorEndpoints.TryMapFilter(delay, "Left", out var mappedDelay, out _));
+        Assert.True(GeneratorEndpoints.TryMapFilter(delay, "Left channel", out var mappedDelay, out _));
         Assert.Equal(0.0025, mappedDelay!.Blocks[0].DelaySeconds);
     }
 
@@ -520,18 +520,18 @@ public class StimulusFilterTests
         {
             var request = new FilterChainRequest(
                 [new FilterBlockRequest("delay", 0.0, DelaySeconds: asked)]);
-            Assert.False(GeneratorEndpoints.TryMapFilter(request, "Left", out _, out string error));
+            Assert.False(GeneratorEndpoints.TryMapFilter(request, "Left channel", out _, out string error));
             Assert.Contains("delay must be a positive", error, StringComparison.Ordinal);
         }
 
         var tooLong = new FilterChainRequest(
             [new FilterBlockRequest("delay", 0.0, DelaySeconds: 1.0)]);
-        Assert.False(GeneratorEndpoints.TryMapFilter(tooLong, "Left", out _, out string bound));
+        Assert.False(GeneratorEndpoints.TryMapFilter(tooLong, "Left channel", out _, out string bound));
         Assert.Contains("longest delay", bound, StringComparison.Ordinal);
 
         var tooLoud = new FilterChainRequest(
             [new FilterBlockRequest("gain", 0.0, GainDb: 99.0)]);
-        Assert.False(GeneratorEndpoints.TryMapFilter(tooLoud, "Left", out _, out string level));
+        Assert.False(GeneratorEndpoints.TryMapFilter(tooLoud, "Left channel", out _, out string level));
         Assert.Contains("level must be between", level, StringComparison.Ordinal);
     }
 

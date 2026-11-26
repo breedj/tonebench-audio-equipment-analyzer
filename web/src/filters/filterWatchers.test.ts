@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { GENERATOR_FILTER_GROUPS } from './chain'
 
 /**
  * App.vue's two filter watchers, read as text.
@@ -243,7 +244,36 @@ describe('the global filter designer', () => {
 
   it('hides the position strip, there being one workspace to show', () => {
     const DIALOG = readFileSync(new URL('../components/FilterChainDialog.vue', import.meta.url), 'utf8')
-    expect(DIALOG).toContain('<FilterPositionBar v-if="!props.designer"')
-    expect(DIALOG).toContain("props.designer ? SCRATCH_POSITION : 'generatorLeft'")
+    // Both decisions branch on `designer`, which is the one flag that says this dialog applies to
+    // nothing: the strip is not drawn, and the position it opens on is the workspace. Matched as
+    // a pattern rather than as exact text because the tag now takes the groups its screen has and
+    // so spans several lines -- what is being pinned is which flag decides, not the formatting.
+    expect(DIALOG).toMatch(/<FilterPositionBar\s+v-if="!props\.designer"/)
+    expect(DIALOG).toContain('props.designer ? SCRATCH_POSITION :')
+  })
+
+})
+
+describe('the oscilloscope’s generator patch', () => {
+  const PANEL = readFileSync(new URL('../components/FilterChainPanel.vue', import.meta.url), 'utf8')
+
+  it('offers the generator end alone on the oscilloscope', () => {
+    // The scope's capture is taken in PumpAsync before the analysis pipeline, so an analysis patch
+    // composed there would filter nothing, be pushed nowhere and be stored in no measurement --
+    // a control that silently does not work. The rail panel is what narrows it, and the dialog it
+    // opens inherits the same groups, so the two cannot come to offer different sets.
+    expect(APP).toMatch(/<FilterChainPanel :groups="GENERATOR_FILTER_GROUPS" \/>/)
+    expect(PANEL).toContain(':groups="props.groups"')
+    expect(GENERATOR_FILTER_GROUPS).toEqual(['generator'])
+  })
+
+  it('restores the scope measurement\u2019s own chain, including when it has none', () => {
+    // Unconditional within the kind rather than behind the paramsJson guard beside it: the store
+    // is shared with the FFT screen, so arriving at an unfiltered scope measurement has to clear
+    // what the last one left, or its stimulus is filtered by another measurement's patch.
+    expect(APP).toContain('if (isOscilloscope.value) applyStoredGeneratorFilter(scopeGeneratorFilterFromParams(paramsJson))')
+    // And the panel actually sends it: without `filtered` the chain reaches neither the device nor
+    // the start request, and the editor beside it would be a control with nothing behind it.
+    expect(APP).toMatch(/ref="scopeGeneratorPanel"[\s\S]{0,600}?\sfiltered\s/)
   })
 })

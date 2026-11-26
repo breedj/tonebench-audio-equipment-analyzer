@@ -1076,6 +1076,7 @@ public sealed class MeasurementSaveService(
                 Accumulation: request.Accumulation.ToString(),
                 AverageCount: request.Accumulation == RecordAccumulation.Normal ? null : request.AverageCount,
                 Generator: request.Generator,
+                GeneratorFilter: request.GeneratorFilter,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb,
                 ExternalGainRightDb: session.ExternalGainRightDb,

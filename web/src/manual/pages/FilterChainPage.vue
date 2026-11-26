@@ -17,9 +17,9 @@ const { showPage } = useManual()
     <h1>Filter patches</h1>
 
     <p>
-      The <strong>Filter patch</strong> panel on the FFT screen opens a canvas where filter blocks
-      are wired together, with the response of the whole patch drawn above it and redrawn while a
-      slider is dragged. A patch can sit in four places, and they are not the same kind of thing:
+      The <strong>Filter patch</strong> panel opens a canvas where filter blocks are wired
+      together, with the response of the whole patch drawn above it and redrawn while a slider is
+      dragged. A patch can sit in four places, and they are not the same kind of thing:
     </p>
 
     <ul>
@@ -39,6 +39,15 @@ const { showPage } = useManual()
       on one side, <em>ADC in → Analysis</em> on the other. Everything is saved with the
       measurement, and both curves are drawn on the same chart: the whole patch in violet, and
       whichever block you have selected on its own in teal.
+    </p>
+
+    <p>
+      <strong>The FFT screen has all four; the oscilloscope has the two generator positions and no
+      analysis ones.</strong> That is not a simplification — the oscilloscope takes its record
+      straight off the stream, before the analysis pipeline, so there is nothing on that screen for
+      an analysis patch to filter. Its panel and its canvas therefore offer the generator pair
+      alone, and what they buy there is a stimulus whose shape you chose: a square rolled off at a
+      stated corner has an edge whose rise time is a figure rather than this analyzer’s own.
     </p>
 
     <h2>Wiring</h2>
@@ -301,9 +310,9 @@ const { showPage } = useManual()
     <h2>The oscilloscope’s trigger has its own</h2>
 
     <p>
-      A patch is the FFT screen’s, so it cannot help an oscilloscope trigger that is firing on
-      the wrong thing — and that is the commonest reason anyone goes looking for a filter here.
-      The oscilloscope answers it on its own screen, with two switches on the trigger path:
+      The oscilloscope’s own patch is on its <em>generator</em>, so it cannot help a trigger that
+      is firing on the wrong thing — and that is the commonest reason anyone goes looking for a
+      filter here. The trigger is answered separately, with two switches on the trigger path:
       <button type="button" class="manual-link" @click="showPage('oscilloscope')">
         LF reject and HF reject
       </button>.
@@ -313,9 +322,10 @@ const { showPage } = useManual()
       They are deliberately not a patch and deliberately not on this canvas. What a trigger reject
       is for is making one feature of the signal the loudest thing the <em>scanner</em> sees, which
       a single pole does as well as a steep skirt and with the least delay of any filter of that
-      slope — so there is nothing for a chain of blocks to add. And like a patch on this canvas
-      they filter nothing that is kept: the record the oscilloscope draws, measures and stores is
-      the one the analyzer delivered.
+      slope — so there is nothing for a chain of blocks to add. They filter nothing that is kept
+      either: the record the oscilloscope draws, measures and stores is the one the analyzer
+      delivered. A generator patch is the opposite case — it changes the signal itself, which is
+      why that one <em>is</em> a canvas and <em>is</em> saved with the measurement.
     </p>
 
     <h2>What an analysis filter does to the numbers</h2>

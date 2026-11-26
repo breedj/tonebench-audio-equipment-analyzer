@@ -1,4 +1,4 @@
-using Tonebench.App.Services;
+﻿using Tonebench.App.Services;
 using Tonebench.Device;
 using Tonebench.Dsp;
 
@@ -37,8 +37,8 @@ public static class GeneratorEndpoints
                 ? new AcquisitionConfig(sampleRateHz, request.ChannelCount ?? 2, request.BlockFrameCount ?? 4096)
                 : null;
 
-            if (!TryMapFilter(request.Left.Filter, "Left", out var leftFilter, out error)
-                || !TryMapFilter(request.Right.Filter, "Right", out var rightFilter, out error))
+            if (!TryMapFilter(request.Left.Filter, "Left channel", out var leftFilter, out error)
+                || !TryMapFilter(request.Right.Filter, "Right channel", out var rightFilter, out error))
             {
                 return Results.BadRequest(error);
             }
@@ -83,8 +83,18 @@ public static class GeneratorEndpoints
     /// known.</para>
     /// </summary>
     /// <remarks>Public so the mapping and its validation can be unit-tested without the host.</remarks>
+    /// <param name="subject">
+    /// What the chain belongs to, named as the refusal should read it — <c>"Left channel"</c>,
+    /// <c>"Analysis right channel"</c>, <c>"Saved chain"</c>.
+    ///
+    /// <para><b>The whole subject rather than a channel name this appends "channel" to</b>, which
+    /// is what it was until 2026-11-26: the library's save route has no channel, and a refusal
+    /// reading <i>"Saved channel, filter block 1: an impulse response needs a file"</i> names a
+    /// thing that does not exist and sends the reader looking for a control that is not there.
+    /// Every caller now spells its own, which also lets a position say which end it is.</para>
+    /// </param>
     public static bool TryMapFilter(
-        FilterChainRequest? request, string channelName, out FilterChainSpec? chain, out string error)
+        FilterChainRequest? request, string subject, out FilterChainSpec? chain, out string error)
     {
         chain = null;
         error = string.Empty;
@@ -96,7 +106,7 @@ public static class GeneratorEndpoints
         for (int i = 0; i < blocks.Count; i++)
         {
             var block = blocks[i];
-            string where = $"{channelName} channel, filter block {i + 1}";
+            string where = $"{subject}, filter block {i + 1}";
 
             if (!EnumParsing.TryParse(block.Kind, FilterKind.LowPass, out FilterKind kind, out error))
             {
@@ -228,7 +238,7 @@ public static class GeneratorEndpoints
             {
                 if (wire.From is not { } from || wire.To is not { } to)
                 {
-                    error = $"{channelName} channel: a wire is missing one of its two ends.";
+                    error = $"{subject}: a wire is missing one of its two ends.";
                     return false;
                 }
 
@@ -265,7 +275,7 @@ public static class GeneratorEndpoints
         string? name = string.IsNullOrWhiteSpace(request.Name) ? null : request.Name.Trim();
         if (name is { Length: > FilterChainSpec.MaxNameLength })
         {
-            error = $"{channelName} channel: a filter chain's name cannot be longer than "
+            error = $"{subject}: a filter chain's name cannot be longer than "
                 + $"{FilterChainSpec.MaxNameLength} characters.";
             return false;
         }
@@ -285,7 +295,7 @@ public static class GeneratorEndpoints
         // reads as unity, so the block would sit on the canvas doing nothing.
         if (mapped.Validate() is { } problem)
         {
-            error = $"{channelName} channel: {problem}";
+            error = $"{subject}: {problem}";
             return false;
         }
 

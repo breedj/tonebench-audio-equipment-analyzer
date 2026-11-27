@@ -360,6 +360,31 @@ const wires = ref(emptyWires())
 const bypassAll = ref(noBypass())
 
 /**
+ * What the analyzer said when the edited patch was last pushed to it, or null where it took it.
+ *
+ * <p><b>Here because the editor is a modal.</b> A chain the analyzer cannot apply is refused with a
+ * message — an impulse response whose <code>.wav</code> has gone, a corner this rate cannot carry,
+ * a stimulus with no period to filter — and App.vue reports it on the status bar, which is behind
+ * the dialog's own backdrop while the editor is open. So a refusal read as nothing happening at
+ * all, which is how it was reported from a bench, 2026-11-27.</p>
+ *
+ * <p>In the store rather than as a prop for the same reason <code>insertAt</code> is: there are two
+ * instances of the dialog — the rail's and the global designer's — and a prop would have to be
+ * threaded through <code>FilterChainPanel</code> to reach one of them. Module level, like every
+ * other ref here, so both see one value: the "store is one store" audit says so.</p>
+ *
+ * <p>Set to null on a push that succeeds, which is what lets the <i>same</i> refusal be raised a
+ * second time: the dialog raises it from a watcher, and a watcher does not fire on an unchanged
+ * value.</p>
+ */
+const applyError = ref<string | null>(null)
+
+/** See {@link applyError}. Called by whatever pushed the patch, with its refusal or with null. */
+function noteApplyError(message: string | null) {
+  applyError.value = message
+}
+
+/**
  * Which node is drawn on its own curve beside the patch's, or null.
  *
  * <p>In the store rather than in the dialog, because the canvas's node bodies read it: a node that
@@ -804,6 +829,8 @@ export function useFilterChains() {
   }
 
   return {
+    applyError,
+    noteApplyError,
     chains,
     wires,
     bypassAll,

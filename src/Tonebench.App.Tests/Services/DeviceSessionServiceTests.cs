@@ -845,10 +845,17 @@ public class DeviceSessionServiceTests
         }
     }
 
-    private static DeviceSessionService CreateStubService(StubDevice device) => new(
-        device,
-        new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance),
-        NullLogger<DeviceSessionService>.Instance);
+    private static DeviceSessionService CreateStubService(StubDevice device) =>
+        CreateStubService(device, new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance));
+
+    /// <summary>
+    /// With the pipeline in the caller's hands, for the two tests that need to say which kind of
+    /// consumer is running: <c>SingleShot</c> is what tells a runner's acquisition — whose records
+    /// accumulate into one result — from the free-running live display, whose latest record is the
+    /// whole of what is on screen.
+    /// </summary>
+    private static DeviceSessionService CreateStubService(StubDevice device, SpectrumPipeline pipeline) =>
+        new(device, pipeline, NullLogger<DeviceSessionService>.Instance);
 
     /// <summary>8.6 dBV on the left — the bench tone the ranging comparison was made with. Needs the 18 dBV output range and clips against anything below it.</summary>
     private static GeneratorConfig LoudTone() =>
@@ -1102,9 +1109,17 @@ public class DeviceSessionServiceTests
     [Fact]
     public async Task OutputClippedDuringAcquisition_SurvivesTheStimulusThatCausedIt_AndIsClearedByTheNextRun()
     {
-        var session = CreateStubService(new StubDevice());
+        var pipeline = new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance);
+        var session = CreateStubService(new StubDevice(), pipeline);
         await session.ConnectAsync(CancellationToken.None);
         await session.StartAcquisitionAsync(new AcquisitionConfig(48000.0, 2, 1024), CancellationToken.None);
+
+        // A sweep, which is what this test has always been about: every runner sets SingleShot, and
+        // it is what says the records are accumulating into one result rather than replacing one
+        // another. Said out loud here because it is now load-bearing -- free-running, the flag
+        // follows the stimulus (see the test below), and this one pinned the sticky behaviour while
+        // standing in for a sweep with a plain acquisition.
+        pipeline.Options = pipeline.Options with { SingleShot = true };
 
         Assert.False(session.GetStatus().OutputClippedDuringAcquisition);
 
@@ -1124,6 +1139,68 @@ public class DeviceSessionServiceTests
         // A fresh acquisition is a fresh measurement: a stale "it clipped" reads exactly like one
         // that just happened, which is the DroppedRxChunks lesson.
         await session.StopAcquisitionAsync();
+        await session.StartAcquisitionAsync(new AcquisitionConfig(48000.0, 2, 1024), CancellationToken.None);
+        Assert.False(session.GetStatus().OutputClippedDuringAcquisition);
+    }
+
+    /// <summary>
+    /// On the live FFT screen the badge follows the stimulus, because there the flush that resolved
+    /// the clipping has already emptied the window.
+    ///
+    /// <para>Reported from a bench 2026-11-27: "the generator clipped badge keeps showing even when
+    /// the clipping should have been resolved by bypassing the filter chain and lowering the
+    /// level". Both of those are a generator write, and both flush
+    /// (<c>FlushAfterStimulusChange</c>) — so by the next record nothing on screen came from before
+    /// the change, and a badge that still said "clipped" was describing audio that had scrolled
+    /// off. The sweep case above is the one it must not take with it, which is why the two differ
+    /// by <c>SingleShot</c> and by nothing else.</para>
+    /// </summary>
+    [Fact]
+    public async Task OnAFreeRunningDisplay_TheClippedFlagGoesWhenTheClippingDoes()
+    {
+        var pipeline = new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance);
+        var session = CreateStubService(new StubDevice(), pipeline);
+        await session.ConnectAsync(CancellationToken.None);
+        await session.StartAcquisitionAsync(new AcquisitionConfig(48000.0, 2, 1024), CancellationToken.None);
+
+        Assert.False(pipeline.Options.SingleShot, "this is the free-running case; the sweep is the test above");
+
+        await session.ConfigureGeneratorAsync(
+            new GeneratorConfig(LoudNoiseChannel(), ChannelGeneratorConfig.Off),
+            CancellationToken.None);
+        Assert.True(session.GetStatus().OutputRangeClipping);
+        Assert.True(session.GetStatus().OutputClippedDuringAcquisition);
+
+        // Lower the level -- or bypass the chain, which is the same write -- and both go.
+        await session.ConfigureGeneratorAsync(QuietTone(), CancellationToken.None);
+        Assert.False(session.GetStatus().OutputRangeClipping);
+        Assert.False(session.GetStatus().OutputClippedDuringAcquisition);
+    }
+
+    /// <summary>
+    /// And a run that has <b>stopped</b> keeps it, which is the tighter half of the same gate: the
+    /// last trace is still on screen, so a generator edit after Stop must not take the badge off a
+    /// capture that really did clip. That one waits for the next Run.
+    /// </summary>
+    [Fact]
+    public async Task AfterStop_TheClippedFlagStaysUntilTheNextRun()
+    {
+        var pipeline = new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance);
+        var session = CreateStubService(new StubDevice(), pipeline);
+        await session.ConnectAsync(CancellationToken.None);
+        await session.StartAcquisitionAsync(new AcquisitionConfig(48000.0, 2, 1024), CancellationToken.None);
+
+        await session.ConfigureGeneratorAsync(
+            new GeneratorConfig(LoudNoiseChannel(), ChannelGeneratorConfig.Off),
+            CancellationToken.None);
+        Assert.True(session.GetStatus().OutputClippedDuringAcquisition);
+
+        await session.StopAcquisitionAsync();
+        await session.ConfigureGeneratorAsync(QuietTone(), CancellationToken.None);
+
+        Assert.False(session.GetStatus().OutputRangeClipping);
+        Assert.True(session.GetStatus().OutputClippedDuringAcquisition);
+
         await session.StartAcquisitionAsync(new AcquisitionConfig(48000.0, 2, 1024), CancellationToken.None);
         Assert.False(session.GetStatus().OutputClippedDuringAcquisition);
     }

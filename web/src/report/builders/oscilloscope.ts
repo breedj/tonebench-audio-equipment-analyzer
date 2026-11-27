@@ -3,7 +3,6 @@ import { mathReadings, scopeChannelReadings } from '../../scope/readings'
 import { mathSliceAxisLabel } from '../../scope/math'
 import { xyReadings, xyTruncationNote } from '../../scope/xy'
 import { eyeReadings, eyeTruncationNote } from '../../scope/eye'
-import { pathSummary } from '../../scope/signalPath'
 import { formatScopeTime, timePerDivisionFor, toChartMs } from '../../scope/timeAxis'
 import { scopeMeasurementRows } from '../../scope/measurementRows'
 import { SCOPE_MEASUREMENT_ABSENT } from '../../scope/measurementCatalogue'
@@ -109,8 +108,6 @@ export function scopeMeasurementSections(
   voltsPerDivision: number,
   showLeft: boolean,
   showRight: boolean,
-  /** What the display path was doing, in the rail's own words, or null for a bare record. */
-  pathNote: string | null = null,
 ): ReportSection[] {
   if (!record || record.channels.length === 0) {
     return [{ kind: 'paragraph', title: 'Measurements', text: 'Nothing captured.' }]
@@ -222,19 +219,12 @@ export function scopeMeasurementSections(
   }
   sections.push({ kind: 'keyValues', title: 'The record', rows: facts })
 
-  // Paper has no tooltip, so what qualifies every figure above has to be a sentence of its own.
-  if (pathNote) {
-    sections.push({
-      kind: 'paragraph',
-      text: `Read through the display path: ${pathNote}. Every level figure above is of the coupled trace, moved by the record’s own mean. What is stored is always the capture as it arrived.`,
-    })
-  }
-
-  // Said on paper because paper has no tooltip, and because it is the one reading here that is
-  // routinely misread: both the QA403 and a sound card are AC-coupled.
+  // Said on paper because paper has no tooltip, and because it is what every level figure above
+  // is of. One paragraph rather than the two that stood here while the coupling was a setting:
+  // with no DC option left there is nothing to say "which way it was read".
   sections.push({
     kind: 'paragraph',
-    text: "The mean is measured on the samples themselves. Both this analyzer and a sound card are AC-coupled, so on a quiet input it is the input's own residual offset rather than the DUT's DC.",
+    text: "Every figure above is of the trace as the scope draws it: the record’s own mean is subtracted before anything is measured, because both this analyzer and a sound card are AC-coupled in hardware and what is left to remove is the input’s own standing offset rather than the DUT’s DC. What is stored is always the capture as it arrived.",
   })
 
   return sections
@@ -333,7 +323,6 @@ export function scopeSections(subject: ReportSubject, elements: readonly ReportE
         display.voltsPerDivision,
         display.showLeft,
         display.showRight,
-        pathSummary(display.path),
       ),
     )
   }

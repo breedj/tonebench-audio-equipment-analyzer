@@ -42,6 +42,34 @@ function configuredKinds(): string[] {
   return [...fn.matchAll(/case '(\w+)':/g)].map((m) => m[1])
 }
 
+/**
+ * Every settings block `currentConfig` puts on the request, by the name of the staged object it is
+ * spread from: `multitone`, `noise`, `wave`, `burst`, `dc`, `arbitrary`, `chirp`.
+ *
+ * <p>`tones` is deliberately not among them — it is a list rather than a block, and the restore
+ * splices it under a condition of its own.</p>
+ */
+function requestBlocks(): string[] {
+  const fn = source.slice(source.indexOf('function currentConfig('), source.indexOf('defineExpose('))
+  return [...new Set([...fn.matchAll(/\w+: \{ \.\.\.(\w+) \}/g)].map((m) => m[1]))]
+}
+
+/**
+ * The body of the watcher that stages this form from a measurement type's stored config, with its
+ * comments taken out so a block merely <em>mentioned</em> in one cannot pass for a block assigned.
+ */
+function restoreBody(): string {
+  const at = source.indexOf('() => props.loadState,')
+  expect(at, 'no watcher reads props.loadState').toBeGreaterThan(-1)
+  const open = source.lastIndexOf('watch(', at)
+  const close = source.indexOf('\n)', at)
+  expect(close).toBeGreaterThan(open)
+  return source
+    .slice(open, close)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '')
+}
+
 describe('the generator panel request', () => {
   it('finds both lists, so the assertion below is not vacuous', () => {
     expect(offeredKinds().length).toBeGreaterThan(5)
@@ -52,6 +80,33 @@ describe('the generator panel request', () => {
     const configured = new Set(configuredKinds())
     for (const kind of offeredKinds()) {
       expect(configured.has(kind), `${kind} is in the picker but not in currentConfig`).toBe(true)
+    }
+  })
+
+  /**
+   * <b>And every one of those blocks has to be read back by the restore</b>, which is the same
+   * fault from the other end and was real for eight days: the watcher that stages this form from a
+   * stored measurement assigned `multitone`, `noise`, `wave` and `chirp` and left `burst`, `dc` and
+   * `arbitrary` alone — so a stored tone burst reopened at the record's 5/20 cycles, a stored DC
+   * level at 0 V, and a stored arbitrary waveform with no file at all. Reported from a bench
+   * 2026-11-27: "the .wav file is not mentioned anymore in the textbox. Also when pressing the
+   * generator it says Arbitrary needs a .wav to play."
+   *
+   * <p>A block the restore does not assign is not an error anywhere. It is a silent <em>default</em>,
+   * and the measurement then saves that default back over what was stored — which is why this is
+   * asserted against `currentConfig`'s own list rather than against a list written here: the two
+   * halves of a settings block are what must agree, and a tenth kind cannot add one half.</p>
+   */
+  it('reads back every settings block it sends', () => {
+    const body = restoreBody()
+    const blocks = requestBlocks()
+    expect(blocks.length).toBeGreaterThan(5)
+
+    for (const block of blocks) {
+      expect(
+        new RegExp(`\\b${block}\\s*[.,]`).test(body),
+        `${block} is sent by currentConfig but never staged from a stored measurement`,
+      ).toBe(true)
     }
   })
 

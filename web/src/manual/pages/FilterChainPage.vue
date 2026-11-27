@@ -733,8 +733,23 @@ const { showPage } = useManual()
       On the generator side, <strong>continuous noise</strong> is refused: a filtered stimulus is
       computed once for one period and played on a loop, and continuous noise has no period. Every
       other stimulus can be filtered — including the periodic noise a measurement composes for
-      itself. A corner above 45 % of the sample rate is refused too, with the ceiling named: drop
-      the capture rate under a patch built at a higher one and a block can stop being realisable.
+      itself, and an arbitrary <code>.wav</code> of any length the analyzer will play. A corner above
+      45 % of the sample rate is refused too, with the ceiling named: drop the capture rate under a
+      patch built at a higher one and a block can stop being realisable.
+    </p>
+    <p>
+      <strong>A tone burst can be too long to filter</strong>, which is the one length limit left:
+      its two cycle counts run to 100 000 each, and a period of more than about 44 s at 192 kHz (175
+      at 48) is refused with its own length named, in seconds as well as samples. An arbitrary
+      waveform is not bounded that way — it is filtered from the loop it is already playing, in
+      pieces — but it is the one stimulus where filtering costs real time: see <em>Arbitrary
+      waveform</em> on the FFT analysis page.
+    </p>
+    <p>
+      <strong>A refusal is shown over the patch</strong> while the editor is open, as a notification
+      rather than only on the status bar: the editor is a dialog, and the status bar is behind it.
+      Without that, a block switched on under a stimulus that could not take it read as nothing
+      happening at all.
     </p>
     <p>
       An <strong>Impulse</strong> block whose file cannot be read is refused by name rather than

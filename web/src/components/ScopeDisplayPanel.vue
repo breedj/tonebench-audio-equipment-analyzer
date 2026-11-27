@@ -46,10 +46,6 @@ import { capturedScopeChannels, scopeChannelDrawn } from '../scope/display'
 import { PALETTE_NAMES } from '../measurements/decay'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { SCOPE_VIEWS_OFFERED, scopeViewIsXy, type ScopeView } from '../scope/xy'
-import {
-  SCOPE_COUPLINGS,
-  type ScopeSignalPathSettings,
-} from '../scope/signalPath'
 import ChannelPair from './ChannelPair.vue'
 import ScopeMathDialog from './ScopeMathDialog.vue'
 import ScopeToggleIcon from './ScopeToggleIcon.vue'
@@ -121,14 +117,6 @@ const cursorStyle = defineModel<ScopeCursorStyle>('cursorStyle', { required: tru
  * state stays on screen, which is the rule; it is the prose that goes.</p>
  */
 const drawingInForce = computed(() => !drawingNeedsRawSlice(drawing.value) || record.value?.channels?.[0]?.raw === true)
-
-/**
- * The display path, applied by the analyzer to the whole record before anything is drawn.
- *
- * <p>One field today. The in-path filter stood beside the coupling here until 2026-11-18 and
- * will again; see scope/signalPath.ts for what the first one got wrong.</p>
- */
-const path = defineModel<ScopeSignalPathSettings>('path', { required: true })
 
 
 /** True while the goniometer is the picture on screen, which hides the controls it has no axes for. */
@@ -663,24 +651,6 @@ const intensityOptions = computed(() =>
   SCOPE_INTENSITY_MODES.map((option) => ({ value: option.value, label: option.label })),
 )
 
-/**
- * The coupling as a pair of buttons.
- *
- * <p>Written through a computed rather than bound directly, because the model is the whole path
- * object: the setter replaces it, which is what the <code>@change</code> handler did before and
- * what keeps a future second field in the path from being dropped by a write to this one.</p>
- */
-const coupling = computed<ScopeSignalPathSettings['coupling']>({
-  get: () => path.value.coupling,
-  set: (value) => {
-    path.value = { ...path.value, coupling: value }
-  },
-})
-
-// Spread rather than picked field by field, so a column added to the table — the figure and the
-// hue were — reaches the control without a second edit here.
-const couplingOptions = computed(() => SCOPE_COUPLINGS.map((option) => ({ ...option })))
-
 const verticalLabel = computed(() => formatVoltsPerDivision(voltsPerDivision.value))
 
 /** The window's own reading, so a zoom can be seen in the rail as well as on the chart. */
@@ -1083,22 +1053,6 @@ function stepOffset(direction: 1 | -1) {
     </div>
   </CollapsibleSection>
 
-
-  <CollapsibleSection
-    title="Signal path"
-    size="xs"
-    hint="Runs on the analyzer, over the whole record, before anything is drawn or measured — so the picture and every figure beside it are of one waveform. Every level reading below is of the coupled trace, moved by the record’s own mean; what is stored is always the capture as it arrived."
-  >
-    <!-- It runs on the analyzer, over the whole record, before anything is drawn or measured:
-         doing it on the client would change the picture and leave every reading describing
-         something else. See scope/signalPath.ts, which also records what the in-path filter that
-         stood here until 2026-11-18 got wrong, and what rebuilding it properly needs. -->
-    <div class="tb-field">
-      <span class="tb-group">Coupling</span>
-      <SegmentedToggle v-model="coupling" :options="couplingOptions" group-label="Coupling" />
-    </div>
-
-  </CollapsibleSection>
 
   <CollapsibleSection
     title="Math"

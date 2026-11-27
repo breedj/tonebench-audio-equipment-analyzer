@@ -10,12 +10,14 @@ import {
   intensitySignature,
   scopeCaptureSignature,
   type ScopeCaptureFacts,
+  hiddenByPersistence,
   persistenceDecay,
   persistenceDraws,
   ScopeIntensityBuffer,
   SCOPE_PERSISTENCE_OPTIONS,
   SCOPE_PERSISTENCE_RECORDS,
   type ScopePersistence,
+  tracedByPersistence,
 } from './persistence'
 
 describe('persistenceDecay', () => {
@@ -349,6 +351,44 @@ describe('hexRgb', () => {
   })
 })
 
+describe('which traces the haze is a picture of', () => {
+  // A measured channel is one that carries none of the three flags -- spelled out rather than left
+  // empty, so the three are named here and a fourth cannot be added without this case being read.
+  const measured = { residual: false, math: false, reference: false }
+
+  it('is the measured ones, and never the three derived', () => {
+    expect(tracedByPersistence(measured)).toBe(true)
+    // A history of something computed from the trace is not a history of the trace, and a stored
+    // capture -- a reference, and the mask, which carries the same flag -- has no history to have.
+    expect(tracedByPersistence({ residual: true })).toBe(false)
+    expect(tracedByPersistence({ math: true })).toBe(false)
+    expect(tracedByPersistence({ reference: true })).toBe(false)
+  })
+
+  /**
+   * The report of 2026-11-27: under Colour map the accumulated picture is the whole point, and the
+   * newest record drawn over it in the channel's own blue covered the warm middle of it.
+   */
+  it('hides exactly those while the picture is drawn, and nothing while it is not', () => {
+    for (const persistence of SCOPE_PERSISTENCE_OPTIONS.map((o) => o.value)) {
+      expect(hiddenByPersistence(measured, persistence), persistence).toBe(persistence !== 'Off')
+      // The derived traces are the whole of what is still drawn over the haze: each of them is
+      // saying something the haze does not say, and neither is accumulated into it.
+      expect(hiddenByPersistence({ residual: true }, persistence), persistence).toBe(false)
+      expect(hiddenByPersistence({ math: true }, persistence), persistence).toBe(false)
+      expect(hiddenByPersistence({ reference: true }, persistence), persistence).toBe(false)
+    }
+  })
+
+  it('is one definition, so the picture and what is hidden cannot be of different traces', () => {
+    // tracedByPersistence is read by the accumulation, by the paint and by this -- which is the
+    // point of it rather than a tidying.
+    for (const channel of [measured, { residual: true }, { math: true }, { reference: true }]) {
+      expect(hiddenByPersistence(channel, 'Medium')).toBe(tracedByPersistence(channel))
+    }
+  })
+})
+
 describe('what the charts throw the picture away for', () => {
   // Both halves of this live in .vue files — a paint hook and three watchers — so this reads them
   // as text, the way display.test.ts audits its own channel gate: the components are Vue against a
@@ -373,6 +413,22 @@ describe('what the charts throw the picture away for', () => {
     expect(waveform).toContain('drawnChannels.some((channel) => channel.index === layer.index)')
   })
 
+it('hides the live trace under the haze in both of the places that draw it', () => {
+    // uPlot's own `show` reaches the line and the sample markers and nothing else, so the band --
+    // which at any ordinary timebase is most of what is on screen -- is drawn by a plugin that
+    // iterates the channels itself and has to ask the same question. One of the two asking and not
+    // the other is how the reported blue came back as a filled region with no line in it.
+    expect(waveform).toContain('show: !hiddenByPersistence(channel, props.persistence)')
+    expect(waveform).toContain('if (hiddenByPersistence(channel, props.persistence)) continue')
+  })
+
+  it('applies that to the plot it already has, rather than waiting for a rebuild', () => {
+    // The setting is reached for while the capture is stopped, where no record arrives to redraw --
+    // the same reason the layer gate and the Clear watcher exist a few lines above.
+    expect(waveform).toContain('function applyPersistenceVisibility()')
+    expect(waveform).toContain('u.setSeries(i + 1, { show })')
+  })
+
   it('asks one definition of which channels the haze is of, in both places', () => {
     // Two spellings of this rule is how a paint and an accumulation come to disagree about the
     // same picture -- the ImpedanceTraceBuilder lesson, one component along.
@@ -384,10 +440,8 @@ describe('what the charts throw the picture away for', () => {
     // The chart's own signature is in pixels, so it clears on a resize, a zoom or a V/div step and
     // cannot see a sample rate, a record length or a trigger level move -- each of which leaves
     // every axis exactly where it was while making the traces already accumulated a picture of
-    // something else. The coupling is in it for the same reason: AC moves the whole trace by the
-    // record's own mean.
+    // something else.
     expect(app).toContain('scopeCaptureSignature(scopeCaptureFacts.value)')
-    expect(app).toContain('${scopePath.value.coupling}')
   })
 
   it('takes those facts from the request, which is the only thing that carries all of them', () => {

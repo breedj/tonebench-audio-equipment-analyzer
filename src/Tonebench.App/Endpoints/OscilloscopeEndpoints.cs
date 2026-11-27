@@ -158,20 +158,16 @@ public static class OscilloscopeEndpoints
             string? math2,
             bool? xy,
             bool? eye,
-            string? coupling,
             int? maxColumns,
             int? marginSamples) =>
         {
             if (runner.Record is not { } raw)
                 return Results.NoContent();
 
-            if (!TryParsePath(coupling, out var path, out var pathError))
-                return Results.BadRequest(pathError);
-
             // The display path, applied once to the whole record: everything below works from the
             // result, so the picture, the readings, the math channel and the X-Y figure cannot
             // disagree about which trace they are of.
-            var record = path.Apply(raw);
+            var record = ScopeSignalPath.Apply(raw);
 
             // Asked for by name rather than always computed, like the residual: a math trace costs
             // a pass over the window per fetch, and Off is both the default and the commonest
@@ -347,7 +343,6 @@ public static class OscilloscopeEndpoints
                 mathSlices,
                 xySlice,
                 eyeSlice,
-                path.Changes,
                 record.Rolled,
                 record.IsEnvelope,
                 record.AveragesTaken));
@@ -428,38 +423,6 @@ public static class OscilloscopeEndpoints
         { ProcessLeft: false, ProcessRight: false } => true,
         _ => channel == 1 ? request.ProcessRight : request.ProcessLeft,
     };
-
-    /// <summary>
-    /// The display path a request names, parsed once and shared by the record route and the
-    /// preview, so the curve the rail draws is the filter the trace gets.
-    /// </summary>
-    /// <summary>
-    /// The same parse, for the stored-record route in MeasurementsEndpoints.
-    ///
-    /// <para>Shared rather than copied so a reference trace is read through exactly the path the
-    /// live trace is — two parsers would be two paths, and a comparison of two different
-    /// things.</para>
-    /// </summary>
-    internal static bool TryParseStoredPath(
-        string? coupling,
-        out ScopeSignalPath path,
-        out string? error) =>
-        TryParsePath(coupling, out path, out error);
-
-    private static bool TryParsePath(
-        string? coupling,
-        out ScopeSignalPath path,
-        out string? error)
-    {
-        path = ScopeSignalPath.Direct;
-
-        if (!EnumParsing.TryParse(coupling, ScopeCoupling.Dc, out var parsedCoupling, out error))
-            return false;
-
-        path = new ScopeSignalPath(parsedCoupling);
-        error = null;
-        return true;
-    }
 
     /// <summary>
     /// The four enums a start or a retune carries, parsed once. Shared rather than copied because
@@ -596,7 +559,6 @@ public sealed record ScopeRecordResponse(
     IReadOnlyList<ScopeMathSlice>? Maths = null,
     ScopeXySlice? Xy = null,
     ScopeEyeSlice? Eye = null,
-    bool Filtered = false,
     bool Rolled = false,
     bool Envelope = false,
     int AveragesTaken = 1);

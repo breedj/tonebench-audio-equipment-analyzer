@@ -50,10 +50,12 @@ import {
 import { triggerChannel, triggerIndicator, windowIndicator } from '../scope/triggerSpec'
 import {
   hexRgb,
+  hiddenByPersistence,
   intensityPixels,
   intensitySignature,
   persistenceDecay,
   persistenceDraws,
+  tracedByPersistence,
   ScopeIntensityBuffer,
   type ScopeIntensityMode,
   type ScopePersistence,
@@ -209,7 +211,6 @@ const props = withDefaults(defineProps<{
    * What the display path is doing to the trace, in the words the rail uses — or null for a bare
    * record. Shown as a badge, because the path changes what every reading beside it means.
    */
-  pathNote?: string | null
   /**
    * Committed, collected and drawn per second, or null when the readout is switched off, the run is
    * stopped, or the window is too short to divide by. See scope/captureRates.ts.
@@ -258,7 +259,6 @@ const props = withDefaults(defineProps<{
   persistence: 'Off',
   intensityMode: 'Single',
   intensityPalette: 'Jet',
-  pathNote: null,
   captureRates: null,
   drawing: 'Linear',
   accumulation: 'Normal',
@@ -1009,6 +1009,10 @@ function minMaxBandPlugin(): uPlot.Plugin {
           const ctx = u.ctx
           for (const channel of channels) {
             if (!channel.band) continue
+            // The band is most of what a dense trace draws -- a column holds many samples at any
+            // ordinary timebase -- so it goes with the line while the haze is a picture of this
+            // channel. uPlot's own `show` cannot reach it: this plugin iterates the channels.
+            if (hiddenByPersistence(channel, props.persistence)) continue
             ctx.save()
             ctx.beginPath()
             ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height)
@@ -1569,9 +1573,7 @@ let accumulatedRecord: ScopeRecordResponse | null = null
  * a history of. The three derived series are left out for the reasons
  * <code>accumulateIntensity</code> gives.</p>
  */
-const intensityChannels = computed(() =>
-  series.value.channels.filter((c) => !c.residual && !c.math && !c.reference),
-)
+const intensityChannels = computed(() => series.value.channels.filter(tracedByPersistence))
 
 /**
  * What the accumulated counts are a picture <em>of</em>.
@@ -1895,6 +1897,10 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         // signal small in its window: filling the window they coincide. ImpedanceChart's own rule,
         // in a chart written after it.
         scale: channel.scale ?? 'y',
+        // The trace the haze is a picture of is not drawn on top of it -- see hiddenByPersistence,
+        // which the band plugin above reads as well. Re-applied by the persistence watcher, since
+        // turning it on changes neither the series count nor the rebuild key.
+        show: !hiddenByPersistence(channel, props.persistence),
         stroke: channel.color,
         // Thinner and dashed for the residual: it is derived from the trace beside it rather than
         // measured, and at a quiet DUT it sits on the zero line where a solid line of the same
@@ -2328,7 +2334,7 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
 
     const record = props.record
     const detail = record
-      ? ` — ${timebaseLabel.value} · ${verticalLabel.value}${props.pathNote ? ` · ${props.pathNote}` : ''}${
+      ? ` — ${timebaseLabel.value} · ${verticalLabel.value}${
           record.spliced ? ' · spliced' : ''
         }${record.forced ? ' · untriggered' : ''}${record.rolled ? ' · rolling' : ''}`
       : ''
@@ -2675,13 +2681,39 @@ watch(
 
 // Switching persistence off throws the picture away rather than freezing it: what is on screen has
 // to be what the setting says, and a frozen haze over a live trace is neither.
+//
+// And the traces come back with it: turning persistence on hides the one the haze is a picture of
+// (see hiddenByPersistence), which changes neither the series count nor the rebuild key, so
+// nothing else would re-read it.
 watch(
   () => [props.persistence, props.intensityMode, props.intensityPalette] as const,
   ([mode]) => {
     if (!persistenceDraws(mode)) resetIntensity()
+    applyPersistenceVisibility()
     plot.value?.redraw()
   },
 )
+
+/**
+ * Hides, or brings back, the series the accumulated picture stands in for.
+ *
+ * <p>Through <code>setSeries</code> rather than a rebuild: a rebuild throws the uPlot instance away
+ * and is what the series <em>count</em> changing is for, where this changes only whether a line is
+ * stroked. The construction config carries the same flag, so a rebuild for any other reason lands
+ * on the right answer too.</p>
+ */
+function applyPersistenceVisibility() {
+  const u = plot.value
+  if (!u) return
+
+  const channels = series.value.channels
+  for (let i = 0; i < channels.length; i++) {
+    const show = !hiddenByPersistence(channels[i], props.persistence)
+    // Series 0 is uPlot's x. A guard on the current value because setSeries commits and redraws,
+    // and this runs for every channel on the chart.
+    if (u.series[i + 1] && u.series[i + 1].show !== show) u.setSeries(i + 1, { show })
+  }
+}
 
 // The rail's Clear and a measurement switch, which the key carries together -- see its own doc for
 // why this is watched as well as read into the signature.
@@ -2883,14 +2915,6 @@ const windowNote = computed(
         "
         :title="maskBadge.detail"
         >{{ maskBadge.label }}</span
-      >
-      <!-- A badge rather than a line, for recordFlag's reason: a note that comes and goes above the
-           plot takes its height off the canvas every time it appears. -->
-      <span
-        v-if="pathNote"
-        class="shrink-0 rounded bg-blue-500/15 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300"
-        title="Something in the display path is changing this trace, so every reading beside it is of the filtered waveform. What is stored is always the unfiltered capture."
-        >{{ pathNote }}</span
       >
       <!-- Last of the badges, so a warning always keeps the leftmost position and a diagnostic
            never pushes one rightward. Neutral rather than amber or blue: those two already mean

@@ -115,7 +115,6 @@ import {
   scopeStatsSignature,
 } from './scope/measurementRows'
 import { useScopeMeasurements } from './composables/useScopeMeasurements'
-import { DEFAULT_SCOPE_PATH, pathQuery, pathSummary, type ScopeSignalPathSettings } from './scope/signalPath'
 import { DEFAULT_SCOPE_TRIGGER } from './scope/triggerSpec'
 import {
   clampWindow,
@@ -303,13 +302,13 @@ const {
   load: loadMeasurements,
   setOverlayWindow,
   setScopeOverlayWindow,
-  setScopeOverlayPath,
 } = useMeasurements()
 const { config: spectrumConfig, load: reloadSpectrumConfig } = useSpectrumConfig()
 const { selectedMetrics, applyLoaded: applyLoadedMetrics } = useMetricSelection()
 // For the report's Metrics element — the power tiles need the load the Generator pane names.
 const { loadOhms } = useLoadOhms()
 const {
+  noteApplyError,
   chains: filterChains,
   wires: filterWires,
   bypassAll: filterBypassAll,
@@ -2195,7 +2194,7 @@ const scopePersistenceCleared = ref(0)
 const scopeCaptureFacts = ref<ScopeCaptureFacts | null>(null)
 const scopePersistenceKey = computed(
   () =>
-    `${currentTypeId.value ?? 0}:${scopePersistenceCleared.value}:${scopeCaptureSignature(scopeCaptureFacts.value)}:${scopePath.value.coupling}`,
+    `${currentTypeId.value ?? 0}:${scopePersistenceCleared.value}:${scopeCaptureSignature(scopeCaptureFacts.value)}`,
 )
 /** The two math channels — what each computes and on which inputs. See scope/math.ts. */
 const scopeMaths = ref<[ScopeMathSpec, ScopeMathSpec]>([
@@ -2209,8 +2208,6 @@ const scopeMathAxes = ref<[ScopeMathAxis, ScopeMathAxis]>([
 ])
 const scopeChartView = ref(DEFAULT_SCOPE_DISPLAY.chartView)
 
-/** The display path — the coupling and the in-path filter. One ref, because it is one thing. */
-const scopePath = ref<ScopeSignalPathSettings>({ ...DEFAULT_SCOPE_PATH })
 /** How the chart joins one sample to the next. See scope/interpolation.ts. */
 const scopeDrawing = ref(DEFAULT_SCOPE_DISPLAY.drawing)
 
@@ -2276,7 +2273,6 @@ const scopeViewWindow = ref<ScopeTimeWindow | null>(null)
 const SCOPE_DEFAULT_COLUMNS = 1600
 
 /** What is in the path, for the chart's badge and the measurements panel's note. */
-const scopePathNote = computed(() => pathSummary(scopePath.value))
 
 /** True while the goniometer is the picture on screen rather than the waveforms. */
 const scopeXyShowing = computed(() => scopeViewIsXy(scopeChartView.value))
@@ -2459,19 +2455,33 @@ const scopeGeneratorFilterRestore = computed(() =>
 )
 
 /**
- * Pushes a generator edit to a scope that is already playing, and marks the measurement dirty.
+ * Pushes a generator edit to a scope that is <b>running</b>, and marks the measurement dirty.
  *
  * <p>The FFT screen's <code>applyGeneratorLive</code> one screen along, and through the same
  * <code>/api/generator</code> rather than through <code>/oscilloscope/retune</code>, which refuses
  * a generator on purpose: reconfiguring one books a stimulus-latency and capture-delay discard,
  * which cannot ride on a control that moves per pointer move. The scope's own capture is unaffected
  * either way — it reads the stream, and the new stimulus simply arrives in it.</p>
+ *
+ * <p><b>The gate is the run, and nothing else — which is where this screen parts company with the
+ * FFT one.</b> There the generator is a live control in its own right: PLAY ON plays, with or
+ * without an acquisition. Here the stimulus belongs to the capture, so it goes out with Run or
+ * Single and stops with them (<code>OscilloscopeRunner</code> silences it in its own
+ * <code>finally</code>), and a control touched while the scope is stopped stages what the next run
+ * will play rather than playing it.</p>
+ *
+ * <p>It used to read <code>status.generatorLeft.enabled</code> as well, and that is how toggling a
+ * channel restarted the tone after Stop: the device status is a 2 s poll, so for a moment after
+ * Stop it still said the generator was on — and the push's own response then wrote that back into
+ * <code>status</code>, so each toggle kept the next one "live". Reported from a bench 2026-11-27
+ * with its own signature: clicking <b>L</b> started the <i>right</i> tone, because turning L off
+ * pushed a request with R still enabled. Unchecking both broke the chain, which is why it then
+ * stayed silent until Run.</p>
  */
 function applyScopeGeneratorLive() {
   return withErrorReporting(async () => {
     markDirty()
-    const live = scopeRunning.value || status.value?.generatorLeft.enabled || status.value?.generatorRight.enabled
-    if (!live) return
+    if (!scopeRunning.value) return
 
     const generator = scopeGeneratorPanel.value?.buildRequest()
     if (!generator) return
@@ -2479,8 +2489,10 @@ function applyScopeGeneratorLive() {
       left: generator.left,
       right: generator.right,
       snapToBin: generator.snapToBin,
-      // So a generator turned on before Run brings the stream up at this screen's rate rather than
-      // the FFT screen's -- see GeneratorEndpoints' streamConfigHint.
+      // This screen's rate rather than the FFT screen's -- see GeneratorEndpoints'
+      // streamConfigHint. A no-op while the run has the stream up at that rate already, which the
+      // gate above now makes the only case; it stays because the request should name the rate the
+      // stimulus is for rather than leave the server to guess at a screen.
       sampleRateHz: scopeStagedSampleRateHz.value,
     })
     scopeGeneratorPanel.value?.resyncTones(status.value)
@@ -2532,7 +2544,6 @@ const {
   setMaths: setOscilloscopeMaths,
   setXy: setOscilloscopeXy,
   setEye: setOscilloscopeEye,
-  setPath: setOscilloscopePath,
   setMargin: setOscilloscopeMargin,
 } = useOscilloscope()
 
@@ -2691,7 +2702,6 @@ function currentScopeDisplay() {
       ScopeMathAxis,
     ],
     chartView: scopeChartView.value,
-    path: { ...scopePath.value },
     drawing: scopeDrawing.value,
     showLeft: scopeShowLeft.value,
     showRight: scopeShowRight.value,
@@ -2732,7 +2742,6 @@ function applyStoredScopeDisplay(paramsJson: string) {
   scopeMaths.value = [{ ...display.maths[0] }, { ...display.maths[1] }]
   scopeMathAxes.value = [{ ...display.mathAxes[0] }, { ...display.mathAxes[1] }]
   scopeChartView.value = display.chartView
-  scopePath.value = { ...display.path }
   scopeDrawing.value = display.drawing
   scopeShowLeft.value = display.showLeft
   scopeShowRight.value = display.showRight
@@ -2792,7 +2801,6 @@ watch(
     // the three fields simply never reached params_json.
     scopeMathAxes,
     scopeChartView,
-    scopePath,
     scopeDrawing,
     // What the analyzer does with the records is a measurement setting, so a change to it is a
     // change to the measurement -- and both are bound here rather than inside the panel's form.
@@ -2891,26 +2899,6 @@ watch(
     if (isOscilloscope.value) void setOscilloscopeEye(on).catch(() => undefined)
   },
   { immediate: true },
-)
-
-/**
- * And so is the display path, which is the one of the four that changes the <em>trace</em> rather
- * than adding to it: the analyzer applies the coupling and the filter to the whole record before
- * slicing, so the picture and every figure beside it are of one filtered waveform.
- */
-watch(
-  scopePath,
-  (settings) => {
-    if (!isOscilloscope.value) return
-    void setOscilloscopePath(pathQuery(settings)).catch(() => undefined)
-    // And the references, which have to be read through the same path or the comparison is of two
-    // different things. The path alone, and that stands on its own: a function that needs no window
-    // must not reach for one. It was also the reading that made `scopeViewWindow` and
-    // `SCOPE_DEFAULT_COLUMNS` safe to touch here at all, before they were hoisted to the top of
-    // this screen's state -- this watcher is `immediate`, so it runs during setup.
-    void setScopeOverlayPath(pathQuery(settings)).catch(() => undefined)
-  },
-  { immediate: true, deep: true },
 )
 
 /**
@@ -3267,7 +3255,7 @@ function requestScopeSlice(window: { fromS: number; toS: number } | null, column
     // path: a stored capture cut to a different window is of a different moment, and one read
     // through a different filter is a comparison of two different things. Asked for here rather
     // than watched, so the live slice and the references are requested from one place.
-    void setScopeOverlayWindow(window, columns, pathQuery(scopePath.value)).catch(() => undefined)
+    void setScopeOverlayWindow(window, columns).catch(() => undefined)
   }, 120)
 }
 
@@ -3970,6 +3958,39 @@ function onSampleRateChange() {
 }
 
 /**
+ * How long a filter edit waits before the stimulus is rebuilt.
+ *
+ * <p><b>The editor's sliders report on <code>@input</code></b>, which is what makes the curve
+ * follow a drag — and it means one push per slider step. For every stimulus but one that is free:
+ * a tone is filtered in closed form, and the longest table a chirp or a noise sequence can ask for
+ * is an FFT size. An <b>arbitrary waveform</b>'s period is the whole file, so a drag under a
+ * 4½-minute <code>.wav</code> at 192 kS/s is a 51.8 M-sample pass and a 207 MB array <i>per
+ * step</i>, queued on the session lock — and on a sound card a burst of large-object allocations
+ * is this project's documented cause of dropped chunks.</p>
+ *
+ * <p>So the push waits for the drag to settle, exactly as the autosave does and for the same
+ * reason: only the value it lands on was ever asked for. <code>markDirty</code> stays immediate,
+ * because that is a fact about the measurement rather than work to be done. A quarter of a second
+ * is well below what anybody hears as a delay on "a block switched on while a tone is playing has
+ * to be heard".</p>
+ */
+const FILTER_PUSH_DEBOUNCE_MS = 250
+let filterPushTimer: ReturnType<typeof setTimeout> | undefined
+
+function pushFilteredStimulus(push: () => Promise<void>) {
+  clearTimeout(filterPushTimer)
+  filterPushTimer = setTimeout(async () => {
+    await push()
+
+    // And the refusal, to the editor, because the editor is a modal: the app's own error line is
+    // in the status bar, behind this dialog's backdrop, so a chain the analyzer cannot apply read
+    // as "nothing happens" — which is how it was reported, 2026-11-27. Null on success, which is
+    // what lets the same refusal be raised twice.
+    noteApplyError(error.value)
+  }, FILTER_PUSH_DEBOUNCE_MS)
+}
+
+/**
  * The generator's filter chains are a setting of the measurement, so editing one marks it dirty
  * and pushes the stimulus — the rule every control bound outside its panel's own `form` follows,
  * and which this project has paid for three times.
@@ -4014,9 +4035,9 @@ watch(
     // would play the other screen's staged tone.
     if (filterChainsAreTheOpenMeasurements()) {
       markDirty()
-      void applyGeneratorLive()
+      pushFilteredStimulus(applyGeneratorLive)
     } else if (scopeChainsAreTheOpenMeasurements()) {
-      void applyScopeGeneratorLive()
+      pushFilteredStimulus(applyScopeGeneratorLive)
     }
   },
 )
@@ -7113,7 +7134,6 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :intensity-palette="scopeIntensityPalette"
                   :maths="scopeMaths"
                   :math-axes="scopeMathAxes"
-                  :path-note="scopePathNote"
                   :drawing="scopeDrawing"
                   :references="visibleScopeOverlays"
                   :mask-reference-id="scopeMaskReferenceId"
@@ -7168,7 +7188,6 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:maths="scopeMaths"
                   v-model:math-axes="scopeMathAxes"
                   v-model:chart-view="scopeChartView"
-                  v-model:path="scopePath"
                   v-model:drawing="scopeDrawing"
                   v-model:cursors="scopeCursors"
                   v-model:mask-on="scopeMaskOn"

@@ -123,7 +123,6 @@ const { showPage } = useManual()
         <strong>Persistence</strong> — keep the last 8, 32 or 128 records as a haze, or every one of
         them, in the channel's own colour or on a colour map.
       </li>
-      <li><strong>Signal path</strong> — AC or DC coupling, applied once to the whole record.</li>
     </ul>
 
     <h3>Derived traces</h3>
@@ -941,7 +940,10 @@ const { showPage } = useManual()
       measurement — independently of the FFT screen's. Press <strong>Run</strong> or
       <strong>Single</strong> and the stimulus goes out with the capture; change it while the scope
       runs and the change reaches the device without interrupting anything. <strong>Stop</strong>
-      silences it. Ten stimuli, in the four groups the picker sorts them into: <strong>Tones</strong>
+      silences it. It plays only while the capture does: a control touched while the scope is
+      stopped — <strong>Play on</strong> included — stages what the next run will play rather than
+      playing it, which is the one place this differs from the FFT screen, where the generator is a
+      live control in its own right. Ten stimuli, in the four groups the picker sorts them into: <strong>Tones</strong>
       (one tone or several, and a <strong>tone burst</strong> — a tone switched on and off in whole
       cycles, for what an amplifier does with a signal that <em>starts</em>);
       <strong>Broadband</strong> (a multitone comb, white noise); <strong>Waveforms</strong>
@@ -1067,13 +1069,6 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
-          <td>Signal path</td>
-          <td>
-            The coupling — see <strong>The signal path</strong> below. It runs on the analyzer
-            before anything is drawn or measured.
-          </td>
-        </tr>
-        <tr>
           <td>View</td>
           <td>
             Which picture the chart draws — <strong>Y–T</strong>, the waveforms against time,
@@ -1159,7 +1154,7 @@ const { showPage } = useManual()
         <strong>The same goes for the panels themselves.</strong> What a panel is for is on its
         round icon — hover it and the sentence that used to sit under the controls appears. What a
         panel is saying about <em>right now</em> stays where you can see it: a warning, a count,
-        which coupling is in the path.
+        a pass/fail tally.
       </p>
     </div>
 
@@ -1216,43 +1211,33 @@ const { showPage } = useManual()
 
     <h2>The signal path</h2>
     <p>
-      One control that changes the <em>trace</em> rather than adding to it. It runs on the analyzer,
-      over the whole record, before anything is drawn, measured, combined or plotted — so the
-      picture and every figure beside it are of the same waveform.
+      One step, applied by the analyzer to the whole record before anything is drawn, measured,
+      combined or plotted: <strong>the record’s own mean is subtracted, per channel</strong>. So
+      the picture and every figure beside it are of the same waveform, and the trace sits on zero
+      however much standing offset the input carries.
     </p>
-    <table>
-      <thead>
-        <tr>
-          <th>Control</th>
-          <th>What it does</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Coupling</td>
-          <td>
-            <strong>DC</strong> shows what arrived. <strong>AC</strong> subtracts the record’s own
-            mean — see the note below, which is why it is a mean and not a filter. Whichever is
-            lit is what is in the path; the chart carries a badge for it as well, so a screenshot
-            says which trace it is.
-          </td>
-        </tr>
-      </tbody>
-    </table>
     <div class="manual-note">
       <p>
-        <strong>AC coupling here is the mean, not a high-pass, and that is the more correct
-        operation on this hardware.</strong> Both the QA403 and a sound card already block DC in
-        hardware, with a corner near 0.2 Hz — so what reaches a capture is the front end’s own
-        standing offset, measured at about −4.5 mV on the left input. That is a constant, and
-        subtracting the mean removes a constant <em>exactly</em>: no corner to choose, no settling,
-        and nothing to ring at the start of the record where the pre-trigger view is read.
+        <strong>There is no AC/DC control, because the hardware has only one of them.</strong>
+        Both the QA403 and a sound card block DC in hardware, with a corner near 0.2 Hz — so what
+        reaches a capture is never the DUT’s DC, only the front end’s own standing offset,
+        measured at about −4.5 mV on the left input and different on the two channels. A
+        <strong>DC</strong> setting could therefore only ever show you that, which reads as a DUT
+        offset and is not one, so it was taken out on 27 November 2026. A measurement saved while
+        it existed reopens with the mean subtracted whichever way it was stored.
+      </p>
+      <p>
+        <strong>It is the mean and not a high-pass, and that is the more correct operation here.</strong>
+        What is being removed is a constant, and subtracting the mean removes a constant
+        <em>exactly</em>: no corner to choose, no settling, and nothing to ring at the start of the
+        record where the pre-trigger view is read. It is the <em>record’s</em> mean rather than
+        the window’s, so scrolling along the record does not move the trace up and down.
       </p>
     </div>
     <div class="manual-note">
       <p>
         <strong>The in-path filter has been taken out for now.</strong> A low-pass, high-pass,
-        band-pass and notch used to sit beside the coupling. They were removed on 18 November 2026,
+        band-pass and notch used to sit here. They were removed on 18 November 2026,
         to be rebuilt properly later. The arithmetic was not the problem: the filter ran forward and
         then backward so that it added no delay, and in the middle of a record it was exact. The
         ends were not. Filtering a sample needs signal on <em>both</em> sides of it, a record has
@@ -1265,11 +1250,11 @@ const { showPage } = useManual()
     </div>
     <div class="manual-note">
       <p>
-        <strong>Every reading is of the trace on screen, and what is stored is not.</strong> AC
-        coupling moves every level figure by the record’s own mean. That is not wrong — the figures
-        are of what is on screen, which is the only honest arrangement — and the badge on the
-        chart's header says which trace that is. The samples that go into a saved result are always the capture as
-        it arrived, so a result can be reopened and read a different way, or raw.
+        <strong>Every reading is of the trace on screen, and what is stored is not.</strong>
+        Every level figure is of the trace with the mean taken off — the figures are of what is on
+        screen, which is the only honest arrangement. The samples that go into a saved result are
+        always the capture as it arrived, so a stored capture keeps whatever offset its front end
+        had, and a later build that reads it a different way can.
       </p>
     </div>
 
@@ -1956,9 +1941,9 @@ const { showPage } = useManual()
       the window moves.</strong> That is what makes the two comparable: a stored capture shown at
       its own full length beside a 1 ms zoom would be two pictures of different stretches of time
       laid over each other. Zoom in and the references come back cut to the zoom; drag the zoom bar
-      and they follow it. They are read through the <strong>signal path</strong> too — the same
-      coupling as the live trace — because a reference read a different way is a comparison of two
-      different things rather than of two measurements.
+      and they follow it. They go through the same <strong>signal path</strong> as the live trace
+      — each has its own record’s mean taken off — so a reference and the trace it is being
+      compared against are read the same way.
     </p>
 
     <p>
@@ -2254,8 +2239,20 @@ const { showPage } = useManual()
       With <strong>Keep</strong> set to anything but Off, the chart stops drawing each record over
       the last and starts <strong>accumulating</strong> them: how often the trace passes through a
       pixel decides how that pixel is painted. A steady waveform burns in bright; jitter, noise and
-      a once-in-a-while glitch show as a haze around it. The newest record is always drawn on top at
-      full strength, so the live trace is still the clearest thing on the chart.
+      a once-in-a-while glitch show as a haze around it.
+    </p>
+    <p>
+      <strong>In the Y–T view the measured traces themselves are not drawn while it is on</strong>,
+      and nothing is lost by that: the newest record has just added one to every cell it passed
+      through and the decay has not touched it yet, so it is already the brightest thing in the
+      picture — under <strong>Colour map</strong> the top of the palette, and under the channel’s
+      own colour full opacity. Drawn as a line on top as well it covered the warm middle of the very
+      haze it was part of, which is what it did until 27 November 2026 — and it was the
+      <em>band</em> between each column’s extremes that covered most of it, not the line. The
+      <em>derived</em> traces are still drawn: the residual, the two math channels, the references
+      and the mask, because each of them says something the haze does not and none of them is
+      accumulated into it. The <strong>X–Y</strong> and <strong>Eye</strong> views keep their own
+      locus, which is stroked faintly rather than filled and so does not hide what is under it.
     </p>
     <p>
       <strong>This is the one display here that answers a question the ordinary trace cannot.</strong>
@@ -2299,9 +2296,8 @@ const { showPage } = useManual()
           <td>
             Throws away what has been accumulated and starts again from the next record — for when
             you have changed something about the DUT and the old picture is no longer the one you
-            want to read. The newest trace is unaffected: it is drawn in full whatever the haze
-            holds. It clears the goniometer's and the eye's pictures too, so switching view does
-            not bring an old one back.
+            want to read. It clears the goniometer’s and the eye’s pictures too, so switching view
+            does not bring an old one back.
           </td>
         </tr>
       </tbody>

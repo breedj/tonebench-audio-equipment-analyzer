@@ -93,6 +93,58 @@ export function persistenceDraws(persistence: ScopePersistence): boolean {
 }
 
 /**
+ * Whether the haze is a picture <b>of</b> this series.
+ *
+ * <p>The measured traces are; the three derived ones are not — the residual and the math channel
+ * because a history of something computed from the trace is not a history of the trace, and a
+ * reference (the mask included, which carries the same flag) because it is one stored capture and
+ * has no history to have.</p>
+ *
+ * <p>One definition, read by the accumulation, by the paint <i>and</i> by
+ * {@link hiddenByPersistence} — which is the point of it rather than a tidying: the series the
+ * picture is of and the series that is hidden while it is drawn have to be the same series, or the
+ * chart draws a history of one trace and hides another.</p>
+ */
+export function tracedByPersistence(
+  channel: { residual?: boolean; math?: boolean; reference?: boolean },
+): boolean {
+  return !channel.residual && !channel.math && !channel.reference
+}
+
+/**
+ * And so whether it is drawn as a line at all right now: <b>the trace the haze is a picture of is
+ * not also drawn on top of it.</b>
+ *
+ * <p>Reported from a bench 2026-11-27 with a screenshot of exactly the problem: under
+ * <b>Colour map</b> the accumulated picture is the whole point — red and yellow where the trace
+ * dwells, cooler where it rarely goes — and the newest record, drawn over it as an ordinary line
+ * in the channel's own blue, covered the warm middle of it. "I see a lot of blue where only red,
+ * yellow, green should be."</p>
+ *
+ * <p><b>Nothing is lost with it.</b> The newest record is still the brightest thing on screen: it
+ * has just added one to every cell it passed through and the decay has not touched it yet, which
+ * under Colour map is the top of the palette and under the channel's own colour is full opacity.
+ * The line was saying a second time what the haze already says loudest.</p>
+ *
+ * <p>It takes the <b>band</b> with it, which is most of what was being seen: at any ordinary
+ * timebase a column holds many samples, so what the channel draws is a filled region between the
+ * column extremes rather than a hairline. The band is drawn by a plugin that iterates the channels
+ * itself, so it has to ask this too — uPlot's own <code>show</code> reaches the line and the
+ * sample markers and nothing else.</p>
+ *
+ * <p><b>Only the waveform view asks this</b>, and that is the same reasoning rather than an
+ * omission: the goniometer and the eye stroke their locus at alpha 0.55 and 0.3 with no band at
+ * all, so what they draw over the haze does not hide it. A filled region at full opacity does, and
+ * that is what the report was of.</p>
+ */
+export function hiddenByPersistence(
+  channel: { residual?: boolean; math?: boolean; reference?: boolean },
+  persistence: ScopePersistence,
+): boolean {
+  return persistenceDraws(persistence) && tracedByPersistence(channel)
+}
+
+/**
  * How opaque a pixel of a given normalised intensity is painted.
  *
  * <p>Zero hits is <b>transparent</b>, never the palette's own floor colour: a wash of dark blue

@@ -210,20 +210,77 @@ public class ArbitraryWaveformLoaderTests
     }
 
     /// <summary>
-    /// A file too long to loop is refused by name and with the limit in seconds, not truncated: a
-    /// stimulus silently cut to a fraction of itself is exactly the plausible wrong answer this
-    /// whole path is written against.
+    /// A file longer than the longest loop that will be built is <b>cut to it and says so</b>,
+    /// rather than refused.
+    ///
+    /// <para>It used to be refused, on the reasoning that a stimulus silently cut to a fraction of
+    /// itself is the plausible wrong answer this path is written against — which is right about
+    /// <i>silently</i> and not about cutting. The loop is still the file's own audio, the period is
+    /// the table's own length so nothing downstream can be misled by it, and refusing leaves
+    /// somebody holding a long file with nothing to do about it. So what this asserts is both
+    /// halves: the loop is exactly the cap, and the table still knows what the file held.</para>
     /// </summary>
     [Fact]
-    public void RefusesALoopLongerThanItWillBuild()
+    public void ALoopLongerThanItWillBuild_IsCutToTheCapAndSaysSo()
     {
-        // Short at its own rate, far too long at the analyzer's.
-        var file = Mono(Cycle(64), 1);
+        // 1024 frames at 48 kHz played at 192 would be 4096; the cap is a quarter of that.
+        var table = ArbitraryWaveformLoader.Build(
+            Mono(Cycle(1024, cycles: 8), 48_000), ArbitraryChannel.Left, 192_000, maxFrames: 1024);
 
+        Assert.Equal(1024, table.Frames);
+        Assert.True(table.Truncated);
+
+        // The loop is the file's *opening* stretch — a quarter of it, since the output was cut to a
+        // quarter — and the table reports both lengths so the panel can say which.
+        Assert.Equal(256, table.SourceFrames);
+        Assert.Equal(1024, table.FramesInFile);
+    }
+
+    /// <summary>
+    /// And what it plays is really the start of the file, not a resampling of the whole of it
+    /// squeezed into the cap — which is the way this could be wrong while every length above still
+    /// came out right. Two cycles of the source's eight survive in the quarter that is kept.
+    /// </summary>
+    [Fact]
+    public void WhatACutLoopPlays_IsTheOpeningStretchAtTheRightSpeed()
+    {
+        var table = ArbitraryWaveformLoader.Build(
+            Mono(Cycle(1024, cycles: 8), 48_000), ArbitraryChannel.Left, 192_000, maxFrames: 1024);
+
+        // 256 source frames hold 2 of the 8 cycles, and at 4x the rate they occupy all 1024 output
+        // frames: so the kept stretch is the sine it was, at its own frequency.
+        for (int i = 0; i < table.Frames; i++)
+        {
+            Assert.Equal(
+                Math.Sqrt(2.0) * Math.Sin(2.0 * Math.PI * 2 * i / table.Frames),
+                table.Samples[i],
+                tolerance: 5e-3);
+        }
+    }
+
+    /// <summary>A file that fits is not marked as cut, and reports one length for both.</summary>
+    [Fact]
+    public void AFileThatFits_IsNotMarkedAsCut()
+    {
+        var table = ArbitraryWaveformLoader.Build(Mono(Cycle(64), 48_000), ArbitraryChannel.Left, 48_000);
+
+        Assert.False(table.Truncated);
+        Assert.Equal(64, table.SourceFrames);
+        Assert.Equal(64, table.FramesInFile);
+    }
+
+    /// <summary>
+    /// A file so short that it cannot make two frames at the analyzer's rate is still refused —
+    /// truncation can shorten a loop, and there is nothing it can do about one that was never long
+    /// enough to be a loop at all.
+    /// </summary>
+    [Fact]
+    public void RefusesAFileTooShortToPlayAtAll()
+    {
         var ex = Assert.Throws<WaveFileException>(
-            () => ArbitraryWaveformLoader.Build(file, ArbitraryChannel.Left, 192_000));
+            () => ArbitraryWaveformLoader.Build(Mono(Cycle(4), 192_000), ArbitraryChannel.Left, 48_000));
 
-        Assert.Contains("the limit is", ex.Message);
+        Assert.Contains("too short to play", ex.Message);
     }
 
     /// <summary>
@@ -273,5 +330,47 @@ public class ArbitraryWaveformLoaderTests
 
         Assert.Equal(0.0, ArbitraryWave.Sample(new ArbitrarySettings { Path = "x.wav" }, 7));
         Assert.Equal(64, ArbitraryWave.PeriodFrames(settings));
+    }
+
+    /// <summary>
+    /// A build reports how far it has got, monotonically and ending at 1.
+    ///
+    /// <para>What it is for: a five-minute loop is some 12 G multiply-accumulates, which is tens of
+    /// seconds in a Debug build — and until the status poll carried this, a bench pressing RUN on a
+    /// long file saw nothing at all happen and then, suddenly, playback. The reports are what the
+    /// status bar draws; see <c>StimulusPreparation</c>.</para>
+    ///
+    /// <para>Through <see cref="ArbitraryWaveformLoader.Build"/> rather than <c>Load</c>, so there
+    /// is no file and no cache in the way: the resampling is the part with a length, and this is a
+    /// rate change, so there is some.</para>
+    /// </summary>
+    [Fact]
+    public void ABuildReportsItsProgress()
+    {
+        var seen = new List<double>();
+
+        ArbitraryWaveformLoader.Build(
+            Mono(Cycle(4096, cycles: 8), 48_000), ArbitraryChannel.Left, 96_000, onProgress: seen.Add);
+
+        Assert.NotEmpty(seen);
+        Assert.Equal(seen.OrderBy(v => v), seen);
+        Assert.All(seen, v => Assert.InRange(v, 0.0, 1.0));
+        Assert.Equal(1.0, seen[^1], tolerance: 1e-9);
+    }
+
+    /// <summary>
+    /// And a build nobody is watching reports nothing, which is what keeps the ordinary path free:
+    /// the callback is optional and every caller but the session leaves it alone.
+    /// </summary>
+    [Fact]
+    public void ABuildWithNoCallbackIsTheSameBuild()
+    {
+        var file = Mono(Cycle(4096, cycles: 8), 48_000);
+
+        var watched = ArbitraryWaveformLoader.Build(file, ArbitraryChannel.Left, 96_000, onProgress: _ => { });
+        var plain = ArbitraryWaveformLoader.Build(file, ArbitraryChannel.Left, 96_000);
+
+        Assert.Equal(plain.Samples, watched.Samples);
+        Assert.Equal(plain.PeakOfUnitRms, watched.PeakOfUnitRms, precision: 12);
     }
 }

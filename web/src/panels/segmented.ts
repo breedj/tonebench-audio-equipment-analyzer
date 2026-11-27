@@ -23,8 +23,9 @@ export interface SegmentedOption<T> {
    * A figure before the label, by name from <code>scope/displayIcons.ts</code>.
    *
    * <p>For the controls whose options differ in a way a picture says faster than a word — the
-   * oscilloscope's coupling is the first, where DC and AC are two names for "where the wave sits
-   * against zero", which is a shape. The figure is drawn in <code>currentColor</code>, so it takes
+   * oscilloscope's three views are the clearest, a waveform against its axes telling itself from a
+   * Lissajous figure and from an eye at a glance where "Y–T", "X–Y" and "Eye" are three labels a
+   * reader has to parse. The figure is drawn in <code>currentColor</code>, so it takes
    * the option's own <code>dot</code> hue when it is the chosen one and the track's grey when it is
    * not; an option carrying a figure draws no dot, the two being the same claim twice.</p>
    */

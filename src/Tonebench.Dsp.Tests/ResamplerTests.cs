@@ -1,4 +1,4 @@
-using Tonebench.Dsp;
+﻿using Tonebench.Dsp;
 
 namespace Tonebench.Dsp.Tests;
 
@@ -273,6 +273,109 @@ public class ResamplerTests
             im -= x[n] * Math.Sin(w * n);
         }
         return 2.0 * Math.Sqrt((re * re) + (im * im)) / x.Length;
+    }
+
+    /// <summary>
+    /// A long output computed in pieces is sample-for-sample what one pass writes.
+    ///
+    /// <para>That is what <c>firstOutputIndex</c> is for, and it holds because each output sample
+    /// is derived from the source alone: there is no state carried from one to the next, so where
+    /// the pass happened to start cannot matter. Asserted <b>exactly</b> rather than to a
+    /// tolerance, because anything less would pass against a chunking that was half a sample out
+    /// — which is exactly how this could be wrong.</para>
+    /// </summary>
+    [Fact]
+    public void ComputedInPieces_IsExactlyWhatOnePassWrites()
+    {
+        var source = new double[500];
+        for (int i = 0; i < source.Length; i++)
+            source[i] = Math.Sin(2.0 * Math.PI * 7 * i / source.Length) + (0.3 * Math.Sin(2.0 * Math.PI * 31 * i / source.Length));
+
+        var whole = new double[437];
+        Resampler.Decimate(source, 48_000, 42_000, whole);
+
+        var pieces = new double[whole.Length];
+        for (int start = 0; start < pieces.Length; start += 64)
+        {
+            int count = Math.Min(64, pieces.Length - start);
+            Resampler.Decimate(source, 48_000, 42_000, pieces.AsSpan(start, count), firstOutputIndex: start);
+        }
+
+        for (int i = 0; i < whole.Length; i++)
+            Assert.Equal(whole[i], pieces[i]);
+    }
+
+    /// <summary>
+    /// Circularly, a source that is one period of a signal resamples with no worse an error at its
+    /// joint than in its middle — which is the whole point of the mode, and is what a caller
+    /// building a loop needs.
+    ///
+    /// <para>Stated as a comparison rather than as a tolerance, because a tolerance loose enough
+    /// for the ordinary mode to pass would hide the artefact entirely.</para>
+    /// </summary>
+    [Fact]
+    public void Circular_LeavesNoArtefactAtTheJoint()
+    {
+        const int cycles = 3;
+        var source = new double[256];
+        for (int i = 0; i < source.Length; i++)
+            source[i] = Math.Sin(2.0 * Math.PI * cycles * i / source.Length);
+
+        var looped = new double[1024];
+        Resampler.Decimate(source, 48_000, 192_000, looped, circular: true);
+
+        double Error(int i) =>
+            Math.Abs(looped[i] - Math.Sin(2.0 * Math.PI * cycles * i / looped.Length));
+
+        double worstEnd = Enumerable.Range(0, 8).Concat(Enumerable.Range(looped.Length - 8, 8)).Max(Error);
+        double worstMiddle = Enumerable.Range(looped.Length / 4, looped.Length / 2).Max(Error);
+
+        Assert.True(
+            worstEnd <= Math.Max(worstMiddle * 2.0, 1e-3),
+            $"the joint is worse than the middle: {worstEnd:0.######} against {worstMiddle:0.######}");
+    }
+
+    /// <summary>
+    /// And without it the ends really are worse — so the test above is measuring the mode rather
+    /// than a resampler that never had an edge problem to begin with.
+    /// </summary>
+    [Fact]
+    public void WithoutCircular_TheEndsAreWorseThanTheMiddle()
+    {
+        const int cycles = 3;
+        var source = new double[256];
+        for (int i = 0; i < source.Length; i++)
+            source[i] = Math.Sin(2.0 * Math.PI * cycles * i / source.Length);
+
+        var plain = new double[1024];
+        Resampler.Decimate(source, 48_000, 192_000, plain);
+
+        double Error(int i) => Math.Abs(plain[i] - Math.Sin(2.0 * Math.PI * cycles * i / plain.Length));
+        double worstEnd = Enumerable.Range(0, 8).Concat(Enumerable.Range(plain.Length - 8, 8)).Max(Error);
+        double worstMiddle = Enumerable.Range(plain.Length / 4, plain.Length / 2).Max(Error);
+
+        Assert.True(worstEnd > worstMiddle * 10.0, $"{worstEnd:0.######} against {worstMiddle:0.######}");
+    }
+
+    /// <summary>
+    /// A source shorter than the kernel's own half-length wraps several times, which the circular
+    /// mode has to handle rather than index out of the array — a short file is a real case.
+    /// </summary>
+    [Fact]
+    public void Circular_OverASourceShorterThanTheKernel_StillResamples()
+    {
+        var source = new double[8];
+        for (int i = 0; i < source.Length; i++)
+            source[i] = Math.Sin(2.0 * Math.PI * i / source.Length);
+
+        var looped = new double[32];
+        Resampler.Decimate(source, 48_000, 192_000, looped, circular: true);
+
+        for (int i = 0; i < looped.Length; i++)
+        {
+            Assert.True(double.IsFinite(looped[i]));
+            Assert.InRange(looped[i], -1.5, 1.5);
+        }
     }
 
     /// <summary>

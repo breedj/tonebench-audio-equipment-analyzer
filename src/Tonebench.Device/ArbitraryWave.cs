@@ -41,17 +41,41 @@ public enum ArbitraryChannel
 /// <param name="Samples">One loop, at <paramref name="SampleRateHz"/>, with an rms of 1.</param>
 /// <param name="PeakOfUnitRms">The largest absolute sample of <paramref name="Samples"/>: the crest factor.</param>
 /// <param name="SampleRateHz">The rate this table was built for. A rate change needs a new one.</param>
-/// <param name="SourceFrames">How many frames the file held, before resampling — reported, not used.</param>
+/// <param name="SourceFrames">How many frames of the file this loop was built from — reported, not used.</param>
 /// <param name="SourceSampleRateHz">And at what rate, on the same terms.</param>
+/// <param name="SourceFramesAvailable">
+/// How many frames the file <b>holds</b>. More than <paramref name="SourceFrames"/> where the file
+/// was longer than the longest loop that will be built, in which case the loop is its opening
+/// stretch — see <see cref="Truncated"/>. Zero means "the same", so a table built before this was
+/// recorded reads as untruncated rather than as cut to nothing.
+/// </param>
 public sealed record ArbitraryWaveformTable(
     float[] Samples,
     double PeakOfUnitRms,
     double SampleRateHz,
     int SourceFrames,
-    double SourceSampleRateHz)
+    double SourceSampleRateHz,
+    int SourceFramesAvailable = 0)
 {
     /// <summary>The loop length in frames, which is also the stimulus's period.</summary>
     public int Frames => Samples.Length;
+
+    /// <summary><see cref="SourceFramesAvailable"/> with its zero read as "all of it".</summary>
+    public int FramesInFile => SourceFramesAvailable > 0 ? SourceFramesAvailable : SourceFrames;
+
+    /// <summary>
+    /// Whether the loop is the opening stretch of a longer file rather than the whole of it.
+    ///
+    /// <para>Worth reporting rather than hiding: the loop is still the file's own audio and nothing
+    /// downstream is misled by it — the period is the table's own length, so the scope's stimulus
+    /// trigger, the output range and the analysis all follow — but somebody who chose a ten-minute
+    /// file is owed the fact that they are hearing the first part of it.</para>
+    /// </summary>
+    public bool Truncated => FramesInFile > SourceFrames;
+
+    /// <summary>How long the whole file is, in seconds, at its own rate.</summary>
+    public double SourceDurationSeconds =>
+        SourceSampleRateHz <= 0.0 ? 0.0 : FramesInFile / SourceSampleRateHz;
 
     /// <summary>How long one loop lasts, in seconds.</summary>
     public double DurationSeconds => SampleRateHz <= 0.0 ? 0.0 : Frames / SampleRateHz;

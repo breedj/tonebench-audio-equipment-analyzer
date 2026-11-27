@@ -651,6 +651,30 @@ public sealed class OscilloscopeRunner(
         }
         finally
         {
+            // Silence the generator before anything else, which is what the other four runners do
+            // and for the reason ThdSweepRunner states: a run that ended — cancelled, finished or
+            // thrown — must not leave a tone playing into someone's amplifier. This one did not,
+            // and it is the one screen where the omission is most visible: reported from a bench
+            // 2026-11-27, "when I play a sine wave and the scope is running it keeps playing after
+            // I stop the scope capture". The Stop button's own tooltip has promised it all along.
+            //
+            // CancellationToken.None because this must run even — especially — when the run was
+            // cancelled, and unconditionally rather than only where the request carried a stimulus:
+            // the scope's generator can also be turned on by hand mid-run through /api/generator,
+            // exactly as the FFT screen's can, and Stop there silences whatever is playing. Safe
+            // ahead of StopAcquisitionAsync, unlike the client's stopRun: that order exists to
+            // protect the pipeline's retained SPECTRUM from the flush a generator write books while
+            // acquiring, and a scope result is saved from this runner's own record.
+            try
+            {
+                await session.ConfigureGeneratorAsync(GeneratorConfig.Off, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not silence the generator after the oscilloscope run");
+            }
+
             engine.Disarm();
 
             if (startedAcquisition)

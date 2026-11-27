@@ -121,6 +121,54 @@ public class OscilloscopeRunnerTests
         }
     }
 
+    /// <summary>
+    /// A run that ends leaves nothing playing — the rule every other runner follows, and the one
+    /// this one did not.
+    ///
+    /// <para>Reported from a bench 2026-11-27: "when I play a sine wave and the scope is running it
+    /// keeps playing after I stop the scope capture". The Stop button's own tooltip has said
+    /// <i>"Stops the run and silences the generator"</i> since it was written, and
+    /// <c>ThdSweepRunner</c> states the reason in as many words — a run that threw must not leave a
+    /// tone playing into someone's amplifier.</para>
+    ///
+    /// <para>Both endings, because they are different code paths through the same
+    /// <c>finally</c>: a Single that finishes on its own, and a Normal run cancelled while it is
+    /// still waiting for a trigger that is never going to come.</para>
+    /// </summary>
+    [Fact]
+    public async Task ARunThatEnds_SilencesTheGenerator()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            // Cancelled first, because it is the half that can be seen playing: a level nothing
+            // reaches leaves the run armed for as long as it is left, so the generator is
+            // demonstrably on before Stop and demonstrably off after it. StartAsync returns once
+            // the run has STARTED -- the stimulus is configured on its own task -- hence the wait.
+            await bench.Runner.StartAsync(
+                Request(mode: ScopeRunMode.Normal, levelV: 50.0), CancellationToken.None);
+            Assert.True(
+                await WaitForAsync(() => bench.Session.GetStatus().GeneratorLeft.Enabled),
+                "the run never started playing, so this would pass against the bug");
+
+            await bench.Runner.CancelAsync();
+            Assert.False(bench.Session.GetStatus().GeneratorLeft.Enabled);
+            Assert.False(bench.Session.GetStatus().GeneratorRight.Enabled);
+
+            // And a Single, which catches its record and ends by itself -- a different path out of
+            // the same finally, and the one nobody presses Stop on.
+            await bench.Runner.StartAsync(Request(), CancellationToken.None);
+            Assert.True(await WaitForAsync(() => !bench.Runner.Running));
+            Assert.True(await WaitForAsync(() => !bench.Session.GetStatus().GeneratorLeft.Enabled));
+            Assert.False(bench.Session.GetStatus().GeneratorRight.Enabled);
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
     [Fact]
     public async Task TheRunIsBusyWhileItIsArmed()
     {

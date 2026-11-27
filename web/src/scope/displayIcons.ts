@@ -169,31 +169,6 @@ export const SCOPE_TOGGLE_ICONS: Record<string, ScopeToggleShape[]> = {
     { t: 'path', d: 'M19.4,10.2 L17.6,12 L19.4,13.8', w: 1.9, mark: true, ink: SUPPLIED_INK.orange },
   ],
 
-  /**
-   * The two couplings, from Joost's drawings of 2026-11-20: a wave sitting clear of the dashed zero
-   * line with an arrow on the offset it keeps, against the same wave centred on that line.
-   *
-   * <p><b>Drawn in one ink like everything else here, where the drawings carry three.</b> These sit
-   * on a segmented toggle, where the lit option already takes its own hue through the option's
-   * <code>dot</code> and the unlit one is grey — so a figure that carried its own colours would
-   * either fight that or say "on" twice. What tells the pair apart is where the wave sits against
-   * the line, which is a difference of <em>shape</em> and survives being grey, a black-and-white
-   * screenshot, and 16 px.</p>
-   */
-  couplingDc: [
-    { t: 'path', d: 'M3,19 H21', dash: true },
-    { t: 'path', d: 'M3,9 C4.5,4 6,4 7.5,9 C9,14 10.5,14 12,9 C13.5,4 15,4 16.5,9' },
-    { t: 'path', d: 'M20,18 V10 M18.4,11.6 L20,10 L21.6,11.6' },
-  ],
-
-  couplingAc: [
-    { t: 'path', d: 'M3,12 H21', dash: true },
-    {
-      t: 'path',
-      d: 'M3,12 C4.5,7 6,7 7.5,12 C9,17 10.5,17 12,12 C13.5,7 15,7 16.5,12 C18,17 19.5,17 21,12',
-    },
-  ],
-
   // ---- The stimuli the generator offers ----
   //
   // Each carries its signal *and* what is worth noticing about it — a zero line, an envelope, the
@@ -459,11 +434,11 @@ export const SCOPE_TOGGLE_ICONS: Record<string, ScopeToggleShape[]> = {
    * The trigger coupling: a slope and the band it keeps, drawn as the response rather than as the
    * signal.
    *
-   * <p>A <em>response</em> here where the two couplings above draw a <em>wave</em>, and that is the
-   * honest difference between the pairs: AC and DC coupling are about where a waveform sits, which
-   * only a waveform can show, while an LF or HF reject is about which frequencies the scanner still
-   * sees — so the shape that says it is the skirt and the flat it leaves. The dashed floor is the
-   * part that is cut.</p>
+   * <p>A <em>response</em> rather than a <em>wave</em>, because what an LF or HF reject does is
+   * decide which frequencies the scanner still sees — so the shape that says it is the skirt and
+   * the flat it leaves. (The DC/AC pair that stood above this drew waves for the opposite reason,
+   * a coupling being about where a waveform sits; it went on 2026-11-27 with the control.) The
+   * dashed floor is the part that is cut.</p>
    */
   rejectLf: [
     { t: 'path', d: 'M3,19 H21', dash: true },
@@ -487,7 +462,7 @@ export const SCOPE_TOGGLE_ICONS: Record<string, ScopeToggleShape[]> = {
    * its two siblings): the waveform against its axes, the Lissajous figure on a crosshair, and an
    * eye with the cycle behind it ghosted.
    *
-   * <p><b>One ink, like the couplings above</b>, where the drawings carry three. These sit on the
+   * <p><b>One ink</b>, where the drawings carry three. These sit on the
    * same segmented toggle, where the lit option already takes a colour and the unlit ones are the
    * track's grey — which is exactly the "inactive grey, active in colour" the design asks for, got
    * for nothing. What tells the three apart is their shape, which survives being grey, a

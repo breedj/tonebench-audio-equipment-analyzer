@@ -1,15 +1,5 @@
 namespace Tonebench.App.Streaming;
 
-/// <summary>What the coupling control does to the trace before anything else sees it.</summary>
-public enum ScopeCoupling
-{
-    /// <summary>Nothing. The trace is what the analyzer captured, offset and all.</summary>
-    Dc,
-
-    /// <summary>The record's own mean subtracted — see <see cref="ScopeSignalPath"/> for why that, and not a filter.</summary>
-    Ac,
-}
-
 /// <summary>
 /// The display path, applied to a record before it is sliced, measured, combined or plotted against
 /// itself.
@@ -25,6 +15,15 @@ public enum ScopeCoupling
 /// a property of it: a saved result can be reopened and read a different way, or raw, which a
 /// processed-at-save record could not be.</para>
 ///
+/// <para><b>There is no coupling control any more, and that is not a simplification — it is the
+/// hardware.</b> Both the QA40x and every sound card are AC-coupled in their own front ends, with a
+/// corner near 0.2 Hz, so a DC reading here was never the DUT's: it was the analyzer's own standing
+/// offset, measured at about −4.5 mV on this bench's left input and different on the two channels.
+/// Offering DC offered a view of an artefact, and a reader who took it at face value was reading
+/// the instrument. Removed 2026-11-27 at the bench's request — "all sound cards and the QA40x are
+/// AC, so keep it AC, remove any DC" — so the mean is now always subtracted and
+/// <c>ScopeCoupling</c> is gone with the control.</para>
+///
 /// <para><b>The in-path filter was removed on 2026-11-18</b> (low-pass / high-pass / band-pass /
 /// notch, with its own order, Q and response preview), to be rebuilt properly later. It was
 /// zero-phase — run forward and then backward, so it added no delay and an edge stayed where it
@@ -36,36 +35,32 @@ public enum ScopeCoupling
 /// <i>in context</i> — keeping a margin of real samples either side of the record when it is taken
 /// — which is a change to the capture path and the reason the rebuild is its own piece of work. The
 /// arithmetic is in git: <c>Tonebench.Dsp/WaveformFilters.cs</c> and its 18 tests, deleted in the
-/// same commit as this note.</para>
+/// same commit as that note. This type is where it goes when it comes back.</para>
 /// </summary>
-/// <param name="Coupling">DC, or the mean removed.</param>
-public readonly record struct ScopeSignalPath(ScopeCoupling Coupling)
+public static class ScopeSignalPath
 {
-    public static ScopeSignalPath Direct { get; } = new(ScopeCoupling.Dc);
-
-    /// <summary>Whether this path would change the record at all.</summary>
-    public bool Changes => Coupling == ScopeCoupling.Ac;
-
     /// <summary>
-    /// The record as the screen sees it. The same instance when nothing is asked for, so a DC-coupled
-    /// fetch costs exactly what it did before this existed.
+    /// The record as the screen sees it: <b>the record's own mean subtracted</b>, per channel.
     ///
-    /// <para><b>AC coupling is the record's mean subtracted, not a high-pass</b>, and on this
-    /// hardware that is the more correct operation rather than the cheaper one. Both the QA403 and
-    /// a sound card are AC-coupled in hardware with a corner near 0.2 Hz, so there is no DC left to
-    /// block: what reaches a capture is the front end's own standing offset — measured at about
-    /// −4.5 mV on the left input — which is a constant, and subtracting the mean removes a constant
-    /// <i>exactly</i>, with no corner to choose, no settling and nothing to ring. A software
-    /// high-pass would do the same job approximately and add a transient to the start of the record,
-    /// which is where a pre-trigger view is read.</para>
+    /// <para><b>A mean and not a high-pass</b>, and on this hardware that is the more correct
+    /// operation rather than the cheaper one. There is no DC left to block — the front ends do that
+    /// — so what is being removed is a <i>constant</i>, which a mean removes exactly: no corner to
+    /// choose, no settling, and nothing to ring. A software high-pass would do the same job
+    /// approximately and put a transient at the start of the record, which is where a pre-trigger
+    /// view is read.</para>
     ///
     /// <para>The mean is the <b>record's</b> and not the window's, so scrolling a window along the
-    /// record does not move the trace up and down: the offset being removed is a property of the
-    /// input, not of what is being looked at.</para>
+    /// record does not move the trace up and down: what is removed is a property of the input
+    /// rather than of the stretch being looked at. The one case where that is more than an offset
+    /// is a record short against the signal's own period — a 20 ms window of a 10 Hz square has a
+    /// mean that is partly signal — which is what the removed DC setting could have shown and is
+    /// the whole of what it cost.</para>
     /// </summary>
-    public ScopeRecord Apply(ScopeRecord record)
+    public static ScopeRecord Apply(ScopeRecord record)
     {
-        if (!Changes || record.FrameCount <= 0)
+        ArgumentNullException.ThrowIfNull(record);
+
+        if (record.FrameCount <= 0)
             return record;
 
         var channels = new double[record.ChannelCount][];

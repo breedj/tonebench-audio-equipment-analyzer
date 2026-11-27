@@ -135,11 +135,46 @@ public static class Resampler
     /// interpolation. Cost works out at roughly <c>128 × sourceSamples</c> multiply-accumulates
     /// regardless of the ratio, because the tap count grows exactly as fast as the output shrinks.</para>
     /// </remarks>
+    /// <param name="source">The series to resample.</param>
+    /// <param name="sourceRateHz">Its grid.</param>
+    /// <param name="targetRateHz">The grid to put it on.</param>
+    /// <param name="destination">
+    /// Where the result goes. Its length is how many output samples are computed, which — with
+    /// <paramref name="firstOutputIndex"/> at its default — is the whole of the resampled series
+    /// the caller wants.
+    /// </param>
+    /// <param name="firstOutputIndex">
+    /// Which sample of the resampled series <paramref name="destination"/>[0] is, so a long output
+    /// can be computed <b>in pieces</b> rather than in one buffer. Each output sample is derived
+    /// from the source alone — there is no state carried between them — so a run of them computed
+    /// separately is sample-for-sample what one pass would have written, which is what makes this
+    /// safe rather than approximate.
+    ///
+    /// <para>It exists because the caller's output may be far larger than its input: a five-minute
+    /// 48 kHz file played at 192 kHz is 57.6 M samples, i.e. 460 MB as doubles, and that is an
+    /// allocation on the large object heap at a stimulus change. Chunked, the scratch is a couple
+    /// of megabytes and the only large array is the caller's own final one.</para>
+    /// </param>
+    /// <param name="circular">
+    /// Whether the source is <b>one period of a periodic signal</b> rather than a record with ends.
+    ///
+    /// <para>The kernel reaches a few hundred samples either side of each output sample, and at the
+    /// ends of a buffer it has nothing to reach into: the normalisation above stands in for the
+    /// missing taps, which is right for a record and wrong for a loop, where the samples before the
+    /// first really are the ones after the last. Set this and the kernel reads the source wrapped,
+    /// so every tap lands on a real sample and the joint is as good as the middle. A record must
+    /// not have it — it would fold the end of the signal into the start.</para>
+    ///
+    /// <para>It also means the caller needs no padded copy of its input, which on a long file is
+    /// the second largest allocation there was.</para>
+    /// </param>
     public static void Decimate(
         ReadOnlySpan<double> source,
         double sourceRateHz,
         double targetRateHz,
-        Span<double> destination)
+        Span<double> destination,
+        int firstOutputIndex = 0,
+        bool circular = false)
     {
         if (!(sourceRateHz > 0.0))
             throw new ArgumentOutOfRangeException(nameof(sourceRateHz));
@@ -147,6 +182,8 @@ public static class Resampler
             throw new ArgumentOutOfRangeException(nameof(targetRateHz));
         if (source.Length < 2)
             throw new ArgumentException("At least two samples are needed to resample.", nameof(source));
+        if (firstOutputIndex < 0)
+            throw new ArgumentOutOfRangeException(nameof(firstOutputIndex));
 
         double ratio = sourceRateHz / targetRateHz;
 
@@ -168,7 +205,7 @@ public static class Resampler
 
         for (int i = 0; i < destination.Length; i++)
         {
-            double centre = i * ratio;
+            double centre = (i + (long)firstOutputIndex) * ratio;
             int first = (int)Math.Ceiling(centre) - halfLength;
             int last = (int)Math.Floor(centre) + halfLength;
 
@@ -197,7 +234,24 @@ public static class Resampler
                     h = window * sin / (Math.PI * d);
                 }
 
-                if (k >= 0 && k < source.Length)
+                if (circular)
+                {
+                    // Only the taps near either end of the loop are out of range, so the modulo
+                    // runs for a handful of output samples and not in the body of the pass. It is
+                    // a full modulo rather than one conditional add because a source shorter than
+                    // the kernel wraps several times, and that is a real case: a short file.
+                    int wrapped = k;
+                    if (wrapped < 0 || wrapped >= source.Length)
+                    {
+                        wrapped %= source.Length;
+                        if (wrapped < 0)
+                            wrapped += source.Length;
+                    }
+
+                    sum += source[wrapped] * h;
+                    weightSum += h;
+                }
+                else if (k >= 0 && k < source.Length)
                 {
                     sum += source[k] * h;
                     weightSum += h;

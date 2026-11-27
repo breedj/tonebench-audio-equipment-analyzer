@@ -21,9 +21,18 @@ public sealed class DeviceSessionService(
     ILogger<DeviceSessionService> logger, ExternalGainSetting? externalGain = null,
     SoundCardSetting? soundCard = null, StreamRecorder? streamRecorder = null,
     AutoRangeStepDownDelaySetting? stepDownDelay = null, SplitDeviceSetting? split = null,
-    ScopeTriggerEngine? scopeEngine = null, CurrentProjectFile? projectFile = null)
+    ScopeTriggerEngine? scopeEngine = null, CurrentProjectFile? projectFile = null,
+    StimulusPreparation? preparation = null)
     : IDisposable, IMeasurementRun
 {
+    /// <summary>
+    /// What the status poll reports while a stimulus is being built — see
+    /// <see cref="StimulusPreparation"/>. Optional so every pinned-device test constructor keeps
+    /// working, and its own instance where there is none: reporting into one nothing reads is the
+    /// same as not reporting.
+    /// </summary>
+    private readonly StimulusPreparation _preparation = preparation ?? new StimulusPreparation();
+
     /// <summary>
     /// The step-down delay the ranger of a device that has none of its own uses — the same
     /// Configuration setting the QA403's own ranger is given, for the same question. Optional so
@@ -572,6 +581,13 @@ public sealed class DeviceSessionService(
     /// one, exactly like <see cref="DroppedRxChunks"/> and for the reason stated there: the only
     /// question it is ever asked is whether the measurement on screen can be trusted, and a running
     /// total since connect cannot answer it.</para>
+    ///
+    /// <para><b>And cleared again where the thing it describes has gone</b> — on a <i>free-running</i>
+    /// display, where a stimulus change flushes the analysis window, so by the time the next record
+    /// is drawn nothing on screen came from before the change. It did not, and it read as a badge
+    /// that would not go away: reported from a bench 2026-11-27, "the generator clipped badge keeps
+    /// showing even when the clipping should have been resolved by bypassing the filter chain and
+    /// lowering the level". See <see cref="NoteOutputClipping"/>, which is where the rule is.</para>
     /// </summary>
     public bool OutputClippedDuringAcquisition => _outputClippedDuringAcquisition;
 
@@ -1327,6 +1343,10 @@ public sealed class DeviceSessionService(
         var left = ToResponse(_generatorConfig.Left);
         var right = ToResponse(_generatorConfig.Right);
 
+        // Once, not per field: a configure on another thread can replace it between two reads, and
+        // a label with somebody else's fraction beside it is worse than either on its own.
+        var preparing = _preparation.Current;
+
         if (_info is not { } info)
             return new DeviceStatusResponse(
                 false, "", "", "", false, 0, 0, false, left, right, SimulatedNoiseEnabled, SimulatedHumEnabled, SimulatedHarmonicsEnabled,
@@ -1339,7 +1359,9 @@ public sealed class DeviceSessionService(
                 OutputClippedDuringAcquisition: OutputClippedDuringAcquisition,
                 ExternalGainUnit: ExternalGainUnit,
                 SplitInputKind: _kind == DeviceKind.Split ? _split.InputKind.ToString() : null,
-                SplitOutputKind: _kind == DeviceKind.Split ? _split.OutputKind.ToString() : null);
+                SplitOutputKind: _kind == DeviceKind.Split ? _split.OutputKind.ToString() : null,
+                PreparingStimulus: preparing?.What,
+                PreparingStimulusFraction: preparing?.Fraction);
 
         return new DeviceStatusResponse(
             true, info.ProductName, info.SerialNumber, info.FirmwareVersion, info.IsSimulated,
@@ -1359,7 +1381,9 @@ public sealed class DeviceSessionService(
                 : null,
             ExternalGainUnit: ExternalGainUnit,
             SplitInputKind: _kind == DeviceKind.Split ? _split.InputKind.ToString() : null,
-            SplitOutputKind: _kind == DeviceKind.Split ? _split.OutputKind.ToString() : null);
+            SplitOutputKind: _kind == DeviceKind.Split ? _split.OutputKind.ToString() : null,
+            PreparingStimulus: preparing?.What,
+            PreparingStimulusFraction: preparing?.Fraction);
     }
 
     /// <summary>
@@ -1481,7 +1505,8 @@ public sealed class DeviceSessionService(
             table.RepeatHz,
             20.0 * Math.Log10(Math.Max(table.PeakOfUnitRms, double.Epsilon)),
             table.SourceSampleRateHz,
-            table.SourceFrames);
+            table.SourceFrames,
+            table.FramesInFile);
     }
 
     /// <summary>
@@ -1874,7 +1899,15 @@ public sealed class DeviceSessionService(
             // Throws WaveFileException -- an InvalidOperationException -- which every caller of
             // ConfigureGeneratorAsync already turns into a refusal carrying its message. Silence
             // would be the wrong answer here: a stimulus that is not playing has to say so.
-            var table = ArbitraryWaveformLoader.Load(arbitrary, sampleRateHz, projectFile?.Path);
+            // Reported as it goes, because a five-minute loop is some 12 G multiply-accumulates --
+            // tens of seconds in a Debug build, which is what a bench meets. A cache hit reports
+            // nothing, so the label appears only where there is really a wait.
+            string name = Path.GetFileName(arbitrary.Path) ?? arbitrary.Path;
+            var table = ArbitraryWaveformLoader.Load(
+                arbitrary,
+                sampleRateHz,
+                projectFile?.Path,
+                fraction => _preparation.Report($"Reading {name}", fraction));
 
             // No tone list: a recorded waveform has no single line to name, and a figure invented
             // for one would be read as the fundamental by the trigger and the Gen tile alike.
@@ -1977,10 +2010,47 @@ public sealed class DeviceSessionService(
     /// is <see cref="OutputRangeClipping"/>'s. The log line is the half that survives being sent in:
     /// a flag on a status response is gone with the process, and this fault is one a user reports
     /// after the fact as "the harmonics look wrong".</para>
+    ///
+    /// <para><b>It clears as well as sets, and the gate is what makes that safe.</b> The flag is
+    /// about the measurement on screen, and what "on screen" means differs between the two
+    /// consumers. Under <c>SingleShot</c> — every runner, and the FFT screen's own SINGLE — the
+    /// records accumulate into <i>one</i> result that outlives the stimulus that made them, which
+    /// is the whole reason this flag exists: a sweep whose loudest points overran the DAC leaves
+    /// the live flag false the moment it steps down. Free-running, each record replaces the last
+    /// and the change that resolved the clipping has already flushed the window
+    /// (<see cref="FlushAfterStimulusChange"/>), so within one record there is nothing left on
+    /// screen for the badge to be about. Reported as a badge that would not go away — bypass the
+    /// chain, lower the level, and it still claimed the generator was clipping.</para>
+    ///
+    /// <para><b>And only while acquiring</b>, which is the tighter half of the gate: a run that has
+    /// <i>stopped</i> leaves its last trace on screen, so a generator edit after Stop must not take
+    /// the badge off a capture that really did clip. That one waits for the next Run, as it always
+    /// has.</para>
     /// </summary>
     private void NoteOutputClipping()
     {
-        if (_outputClippedDuringAcquisition || !OutputRangeClipping)
+        if (!OutputRangeClipping)
+        {
+            if (!_outputClippedDuringAcquisition || !_isAcquiring || spectrumPipeline.Options.SingleShot)
+                return;
+
+            _outputClippedDuringAcquisition = false;
+
+            // At Information, and not Debug: a log that carries the Warning below and nothing to
+            // end it reads as a run that clipped from there on, which is the opposite of what
+            // happened.
+            logger.LogInformation(
+                "Generator no longer clipping; the stimulus now needs a {PeakV:0.000} V peak against "
+                + "the {RangeDbv:0.#} dBV output range, and the flushed window holds nothing from "
+                + "before the change.",
+                Math.Max(
+                    OutputRangeSelector.RequiredPeakVolts(_generatorConfig.Left, GeneratorSampleRateHz),
+                    OutputRangeSelector.RequiredPeakVolts(_generatorConfig.Right, GeneratorSampleRateHz)),
+                _outputRangeDbv);
+            return;
+        }
+
+        if (_outputClippedDuringAcquisition)
             return;
 
         _outputClippedDuringAcquisition = true;
@@ -2086,6 +2156,13 @@ public sealed class DeviceSessionService(
     {
         _lastSampleRateHz = streamConfigHint?.SampleRateHz ?? _streamConfig?.SampleRateHz ?? _lastSampleRateHz;
 
+        // One window around the whole configure, so whatever inside it turns out to be slow can
+        // say so and nothing has to remember to clear the label. Almost every configure reports
+        // nothing at all and shows nothing: the only stimulus here that is not arithmetic on a
+        // handful of parameters is an arbitrary waveform, which is a file read off disk, resampled
+        // and then filtered. See StimulusPreparation.
+        using var preparing = _preparation.Begin();
+
         // The rate the *generator* runs at, which on everything but a composite is the rate being
         // captured. Taken once, here, because the five readers below are all generator quantities
         // and reading the analysis rate for any of them is wrong by the rate ratio -- see
@@ -2143,7 +2220,13 @@ public sealed class DeviceSessionService(
         // fail, so a chain whose file has been deleted must not be read on the way to switching it
         // off. StimulusFilter.PlaysNothing is that test, read from there rather than repeated, since
         // the two agreeing is the whole of what makes this safe.
-        config = StimulusFilter.Apply(config, ResolveKernels(filter, generatorRateHz), generatorRateHz);
+        config = StimulusFilter.Apply(
+            config,
+            ResolveKernels(filter, generatorRateHz),
+            generatorRateHz,
+            // Only ever called for an arbitrary waveform: every other stimulus here has a period of
+            // at most an FFT size, which filters in a millisecond and has nothing worth reporting.
+            fraction => _preparation.Report("Filtering the stimulus", fraction));
 
         // Silencing a generator there is no device to silence is a success, not a 409: deviceControl's
         // stopRun (Stop, and every measurement switch) disables both channels unconditionally, and

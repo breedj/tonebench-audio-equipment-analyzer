@@ -125,15 +125,6 @@ const wantXy = ref(false)
 const wantEye = ref(false)
 
 /**
- * The display path the fetch asks for, as query parameters.
- *
- * <p>The sixth thing a fetch is keyed on, and the one that changes the <em>trace</em> rather than
- * adding to it: the analyzer applies it to the whole record before slicing, so the picture and
- * every figure beside it are of the same processed waveform. See scope/signalPath.ts.</p>
- */
-const wantPath = shallowRef<Record<string, string>>({})
-
-/**
  * How many real samples either side of the window the fetch asks for.
  *
  * <p>Context for the sin(x)/x reconstruction's ends, and nothing else reads it — see
@@ -201,7 +192,7 @@ async function fetchRecord(force = false): Promise<void> {
   const taken = status.value?.recordsTaken ?? -1
 
   // Decided BEFORE the early return, and the whole reason this is not just `!force`. Eight callers
-  // pass force -- setWindow, setGate, setPath, setMath, setXy, setEye, cancel, switchOwner -- and
+  // pass force -- setWindow, setGate, setMath, setXy, setEye, cancel, switchOwner -- and
   // every one of them assigns record.value again with no new capture behind it. Counting those
   // would make dragging the trigger level inflate the drawn rate, so the diagnostic would report
   // the opposite of the truth precisely while somebody was watching it.
@@ -218,7 +209,6 @@ async function fetchRecord(force = false): Promise<void> {
       wantMaths.value,
       wantXy.value,
       wantEye.value,
-      wantPath.value,
       wantMargin.value,
     )
     if (token !== fetchToken) return
@@ -414,20 +404,6 @@ export function useOscilloscope() {
   }
 
   /**
-   * Sets the display path, and re-fetches so the trace on screen is the one the path describes.
-   *
-   * <p>Compared as a whole rather than field by field, because a path is one thing: turning the
-   * coupling on and moving a corner are the same kind of change and both have to reach the
-   * analyzer before the next picture is drawn.</p>
-   */
-  async function setPath(query: Record<string, string>): Promise<void> {
-    const next = JSON.stringify(query)
-    if (JSON.stringify(wantPath.value) === next) return
-    wantPath.value = query
-    await fetchRecord(true)
-  }
-
-  /**
    * Sets how much context either side the fetch asks for, and re-fetches.
    *
    * <p>Driven by the drawing mode: sin(x)/x wants it, the other two have no use for it. Re-fetches
@@ -523,7 +499,6 @@ export function useOscilloscope() {
     setMaths,
     setXy,
     setEye,
-    setPath,
     setMargin,
     setResidual,
     start,

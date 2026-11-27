@@ -20,12 +20,6 @@ import {
   type ScopeMathAxis,
 } from './mathAxis'
 import { SCOPE_DRAWINGS, type ScopeDrawing } from './interpolation'
-import {
-  DEFAULT_SCOPE_PATH,
-  SCOPE_COUPLINGS,
-  type ScopeCoupling,
-  type ScopeSignalPathSettings,
-} from './signalPath'
 import { PALETTE_NAMES } from '../measurements/decay'
 import { OSCILLOSCOPE_ANNOTATION_VIEW } from '../charts/annotationViews'
 import type { OscilloscopeParameters } from '../api/client'
@@ -139,15 +133,6 @@ export interface ScopeDisplay {
    * full height. See scope/xy.ts.</p>
    */
   chartView: ScopeView
-  /**
-   * The display path the trace is read through.
-   *
-   * <p>A display preference, so it is stored with the measurement and the <b>stored samples are
-   * never processed</b>: the path is a way of looking at a capture rather than a property of it,
-   * and a saved result can be reopened and read a different way, or raw. See
-   * scope/signalPath.ts, which also records what the removed in-path filter got wrong.</p>
-   */
-  path: ScopeSignalPathSettings
   /**
    * How the chart joins one sample to the next — lines, the band-limited reconstruction, or
    * nothing at all. See scope/interpolation.ts.
@@ -268,8 +253,6 @@ export const DEFAULT_SCOPE_DISPLAY: Readonly<ScopeDisplay> = Object.freeze({
   ],
   /** The waveform, which is what a scope is for; X–Y is a view a reader switches to on purpose. */
   chartView: 'Waveform',
-  /** DC: a scope shows what arrived until somebody asks it not to. */
-  path: { ...DEFAULT_SCOPE_PATH },
   /**
    * Lines, which is what a scope has always drawn — and the reconstruction is what a reader turns
    * on when they are looking at something near the top of the band, where lines stop being true.
@@ -347,7 +330,6 @@ export function scopeDisplayFromParams(
   const display: ScopeDisplay = {
     ...base,
     annotations: [...base.annotations],
-    path: { ...base.path },
     // Copied, not shared: the base is frozen and the restore below writes into this pair.
     maths: [{ ...base.maths[0] }, { ...base.maths[1] }],
     mathAxes: [{ ...base.mathAxes[0] }, { ...base.mathAxes[1] }],
@@ -451,10 +433,9 @@ export function scopeDisplayFromParams(
   )
     display.chartView = stored.chartView as ScopeView
 
-  // Validated against the table rather than cast, like the palettes: a name from a newer build,
-  // or a hand-edited one, would otherwise reach the analyzer as a coupling that does not exist.
-  if (typeof stored.chartCoupling === 'string' && SCOPE_COUPLINGS.some((c) => c.value === stored.chartCoupling))
-    display.path.coupling = stored.chartCoupling as ScopeCoupling
+  // `chartCoupling` is deliberately not read: the DC/AC control went on 2026-11-27, both halves
+  // of this bench being AC-coupled in hardware, so a measurement stored with either value reopens
+  // with the record's own mean subtracted -- the ChartDecayLightAzimuthDeg precedent.
   if (typeof stored.chartDrawing === 'string' && SCOPE_DRAWINGS.some((d) => d.value === stored.chartDrawing))
     display.drawing = stored.chartDrawing as ScopeDrawing
 
@@ -523,7 +504,6 @@ export function scopeDisplayToParams(display: ScopeDisplay): Partial<Oscilloscop
     chartMath2Centre: display.mathAxes[1].centre,
     chartMath2Autoscale: display.mathAxes[1].autoscale,
     chartView: display.chartView,
-    chartCoupling: display.path.coupling,
     chartDrawing: display.drawing,
     chartMeasurements: [...display.measurements],
     chartMeasurementStatistics: display.measurementStatistics,

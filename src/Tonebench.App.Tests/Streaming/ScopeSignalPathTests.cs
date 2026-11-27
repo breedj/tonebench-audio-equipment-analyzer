@@ -1,11 +1,15 @@
-using Tonebench.App.Streaming;
+﻿using Tonebench.App.Streaming;
 using Tonebench.Dsp;
 
 namespace Tonebench.App.Tests.Streaming;
 
 /// <summary>
-/// The display path on a record: the coupling, the filter, and what they do to everything measured
-/// from the result.
+/// The display path on a record: the record's own mean subtracted, per channel, and what that does
+/// to everything measured from the result.
+///
+/// <para>It is no longer a setting — there was a DC/AC control until 2026-11-27, and DC showed the
+/// analyzer's own standing offset rather than anything of the DUT's, both halves of this bench
+/// being AC-coupled in hardware. So these are now assertions about what the scope <i>is</i>.</para>
 /// </summary>
 public class ScopeSignalPathTests
 {
@@ -33,23 +37,6 @@ public class ScopeSignalPathTests
     // -----------------------------------------------------------------------
 
     /// <summary>
-    /// A path that asks for nothing hands back the <b>same instance</b>, so a DC-coupled fetch
-    /// costs exactly what it did before any of this existed.
-    /// </summary>
-    [Fact]
-    public void ADirectPath_HandsBackTheRecordItself()
-    {
-        var record = Record(i => Sine(i, 1_000.0));
-
-        Assert.False(ScopeSignalPath.Direct.Changes);
-        Assert.Same(record, ScopeSignalPath.Direct.Apply(record));
-    }
-
-    // -----------------------------------------------------------------------
-    // Coupling
-    // -----------------------------------------------------------------------
-
-    /// <summary>
     /// AC coupling is the record's mean subtracted, and on this hardware that is the more correct
     /// operation rather than the cheaper one: both the QA403 and a sound card already block DC, so
     /// what is left is the front end's own standing offset — a constant, which a mean removes
@@ -61,9 +48,8 @@ public class ScopeSignalPathTests
     {
         // A tone riding on the measured left-input offset.
         var record = Record(i => Sine(i, 1_000.0, 0.5) - 0.0045);
-        var path = new ScopeSignalPath(ScopeCoupling.Ac);
 
-        var coupled = path.Apply(record);
+        var coupled = ScopeSignalPath.Apply(record);
 
         var before = ScopeSliceMeasurements.Of(record.Channels[0], Fs);
         var after = ScopeSliceMeasurements.Of(coupled.Channels[0], Fs);
@@ -84,7 +70,7 @@ public class ScopeSignalPathTests
     {
         // A slow wave, so any window's own mean is far from the record's.
         var record = Record(i => Sine(i, 5.0) + 1.0);
-        var coupled = new ScopeSignalPath(ScopeCoupling.Ac).Apply(record);
+        var coupled = ScopeSignalPath.Apply(record);
 
         for (int i = 0; i < record.FrameCount; i += 97)
             Assert.Equal(record.Channels[0][i] - 1.0, coupled.Channels[0][i], 6);
@@ -94,7 +80,7 @@ public class ScopeSignalPathTests
     public void AcCoupling_TreatsEachChannelAsItsOwn()
     {
         var record = Record(i => Sine(i, 1_000.0) + 2.0, i => Sine(i, 1_000.0) - 5.0);
-        var coupled = new ScopeSignalPath(ScopeCoupling.Ac).Apply(record);
+        var coupled = ScopeSignalPath.Apply(record);
 
         Assert.Equal(0.0, ScopeSliceMeasurements.Of(coupled.Channels[0], Fs).MeanV, 9);
         Assert.Equal(0.0, ScopeSliceMeasurements.Of(coupled.Channels[1], Fs).MeanV, 9);
@@ -116,7 +102,7 @@ public class ScopeSignalPathTests
             [new double[1_024], new double[1_024]],
             Fs, FirstIndex: 7, TriggerPosition: 300.5, Epoch: 4, Spliced: true, Forced: true);
 
-        var filtered = new ScopeSignalPath(ScopeCoupling.Ac).Apply(raw);
+        var filtered = ScopeSignalPath.Apply(raw);
 
         Assert.Equal(raw.FirstIndex, filtered.FirstIndex);
         Assert.Equal(raw.TriggerPosition, filtered.TriggerPosition);
@@ -140,6 +126,21 @@ public class ScopeSignalPathTests
     {
         var empty = new ScopeRecord([], Fs, 0, 0, 0, false, false);
 
-        Assert.Same(empty, new ScopeSignalPath(ScopeCoupling.Ac).Apply(empty));
+        Assert.Same(empty, ScopeSignalPath.Apply(empty));
+    }
+
+    /// <summary>
+    /// And a record whose mean is already zero comes back unchanged to the last digit, which is the
+    /// whole of what removing the DC setting costs an honest capture: nothing.
+    /// </summary>
+    [Fact]
+    public void ATraceWithNoOffset_IsLeftWhereItWas()
+    {
+        var record = Record(i => Sine(i, 1_000.0, 0.5));
+
+        var coupled = ScopeSignalPath.Apply(record);
+
+        for (int i = 0; i < record.FrameCount; i += 61)
+            Assert.Equal(record.Channels[0][i], coupled.Channels[0][i], 12);
     }
 }

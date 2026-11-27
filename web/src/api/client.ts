@@ -137,6 +137,20 @@ export interface DeviceStatus {
   splitInputKind: SplitHalfKindName | null
   /** The generating half's kind. See `splitInputKind`. */
   splitOutputKind: SplitHalfKindName | null
+  /**
+   * What the generator is busy turning into a stimulus, or null when nothing is.
+   *
+   * Null for all but one kind. Every other stimulus here is arithmetic on a handful of parameters;
+   * an arbitrary waveform is a file read off disk, resampled onto the analyzer's grid and then
+   * filtered — tens of seconds for a long one, during which nothing used to say whether the app
+   * was working or wedged.
+   */
+  preparingStimulus: string | null
+  /**
+   * How far through, 0 to 1, or null where the step has no measurable length — which is why the
+   * bar is drawn only where this is a number, and the label alone where it is not.
+   */
+  preparingStimulusFraction: number | null
   soundCardInputDevice: string | null
   soundCardOutputDevice: string | null
   /**
@@ -631,7 +645,14 @@ export interface ArbitrarySettings {
   /** The file's own peak-to-rms, measured. What decides the output range. */
   crestFactorDb?: number | null
   sourceSampleRateHz?: number | null
+  /** How many of the file's frames the loop was built from. */
   sourceFrames?: number | null
+  /**
+   * And how many it holds. Larger than `sourceFrames` where the file was longer than the longest
+   * loop the analyzer will build, in which case what plays is its opening stretch — the panel says
+   * so rather than leaving the two figures to be compared.
+   */
+  sourceFramesAvailable?: number | null
 }
 
 export interface GeneratorChannelState {
@@ -1884,14 +1905,6 @@ export interface ScopeRecordResponse {
    * of the chart.</p>
    */
   averagesTaken?: number
-  /**
-   * The display path changed the trace.
-   *
-   * <p>Carried so the chart and the panel can say so where the figures are: AC coupling moves every
-   * level reading by the record's own mean, so a figure taken through it is of the coupled trace
-   * rather than of the capture. See scope/signalPath.ts.</p>
-   */
-  filtered?: boolean
 }
 
 export interface CrosstalkStarted {
@@ -2120,13 +2133,6 @@ export interface OscilloscopeParameters {
   chartMath2Autoscale?: boolean | null
   /** Which picture the chart drew — `Waveform` or `XY`. See scope/xy.ts. */
   chartView?: string | null
-  /**
-   * The display path the trace was read through — see scope/signalPath.ts.
-   *
-   * <p>The four <code>chartFilter*</code> fields that stood beside it went with the in-path filter
-   * on 2026-11-18. A measurement saved before that still carries them; nothing reads them.</p>
-   */
-  chartCoupling?: string | null
   /** How the chart joined its samples — `Linear`, `Sinc` or `Dots`. See scope/interpolation.ts. */
   chartDrawing?: string | null
   captureDelayMs?: number | null
@@ -5571,7 +5577,6 @@ export const api = {
     maths?: readonly (string | null)[],
     xy?: boolean,
     eye?: boolean,
-    path?: Record<string, string>,
     marginSamples?: number,
   ) => {
     const query = new URLSearchParams()
@@ -5599,9 +5604,6 @@ export const api = {
     // And again, and the most expensive of the four: an eye is folds of samples rather than one
     // trace. See ScopeFrameBuilder.MaxEyeFolds for what bounds it.
     if (eye) query.set('eye', 'true')
-    // The coupling and the in-path filter, which run on the analyzer over the whole record before
-    // anything is drawn or measured. See scope/signalPath.ts.
-    for (const [key, value] of Object.entries(path ?? {})) query.set(key, value)
     if (maxColumns !== undefined) query.set('maxColumns', String(maxColumns))
     // Context for the reconstruction kernel, asked for only by the one drawing mode that
     // reconstructs — see ScopeChannelSlice.leadSamples. Absent otherwise, so every other mode's
@@ -5621,20 +5623,19 @@ export const api = {
    * been captured.
    */
   /**
-   * A stored oscilloscope capture, cut to the same window and read through the same display path
-   * as the live one — a reference trace.
+   * A stored oscilloscope capture, cut to the same window as the live one — a reference trace.
    *
    * <p>It answers in the <em>same shape</em> as the live record, which is the point: a reference
    * is then not a second kind of object the chart has to learn, it is a record drawn by the code
-   * that draws the record. The window and the path are passed so the two are cut from the same
-   * stretch of time and read through the same filter; a reference read through a different filter
-   * would be a comparison of two different things.</p>
+   * that draws the record. The window is passed so the two are cut from the same stretch of time;
+   * a reference of a different moment would be a comparison of two different things. The display
+   * path needs no such argument — it is the record's own mean and nothing else since the coupling
+   * went on 2026-11-27, so both ends of the comparison are read the same way by construction.</p>
    */
   getStoredScopeRecord: (
     resultId: number,
     window?: { fromS: number; toS: number },
     maxColumns?: number,
-    path?: Record<string, string>,
   ) => {
     const query = new URLSearchParams()
     if (window) {
@@ -5642,7 +5643,6 @@ export const api = {
       query.set('toS', String(window.toS))
     }
     if (maxColumns !== undefined) query.set('maxColumns', String(maxColumns))
-    for (const [key, value] of Object.entries(path ?? {})) query.set(key, value)
     const suffix = query.size > 0 ? `?${query}` : ''
     return request<ScopeRecordResponse | null>(`/measurements/${resultId}/scope-record${suffix}`)
   },

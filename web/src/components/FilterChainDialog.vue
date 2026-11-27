@@ -103,6 +103,7 @@ const {
   toggleAll,
   update,
   reset,
+  applyError,
 } = useFilterChains()
 
 const {
@@ -200,6 +201,26 @@ function dismissToast(): void {
  */
 watch(
   () => libraryError.value,
+  (message) => {
+    if (message && props.open) notify(message, 'error')
+  },
+)
+
+/**
+ * And what the <i>analyzer</i> said when the edited patch was pushed to it.
+ *
+ * <p><b>The same mechanism for the same reason, one layer out.</b> A chain the analyzer cannot
+ * apply is refused with a message — a corner this rate cannot carry, an impulse response whose
+ * file has gone, a stimulus with no period to filter — and App.vue reports it on the status bar,
+ * which is behind this dialog's backdrop. So the refusal was invisible for exactly as long as the
+ * editor was open, and a block switched on under a stimulus that could not take it read as doing
+ * nothing at all: reported in those words from a bench, 2026-11-27.</p>
+ *
+ * <p>Guarded on <code>props.open</code> like the one above, and for the same reason: both
+ * instances of this dialog exist at once and share the store.</p>
+ */
+watch(
+  () => applyError.value,
   (message) => {
     if (message && props.open) notify(message, 'error')
   },

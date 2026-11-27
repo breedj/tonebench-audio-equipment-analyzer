@@ -27,7 +27,7 @@ describe('the display rail’s panels', () => {
     // Each opening tag, up to the first '>' that is not inside an attribute value.
     const opens = [...rail.matchAll(/<CollapsibleSection\b([\s\S]*?)>\s*\n/g)].map((m) => m[1])
 
-    expect(opens.length).toBeGreaterThanOrEqual(9)
+    expect(opens.length).toBeGreaterThanOrEqual(8)
     for (const attrs of opens) {
       const title = /:?title="([^"]*)"/.exec(attrs)?.[1] ?? '(untitled)'
       expect(/\bhint="|:hint="/.test(attrs), `${title} has no hint`).toBe(true)
@@ -71,12 +71,17 @@ describe('the display rail’s panels', () => {
     expect(rail).toMatch(/lines for now: this window is wide enough/)
   })
 
-  it('says the coupling on its toggle, now that it no longer says it underneath', () => {
+  /**
+   * And the coupling is not a control at all any more (2026-11-27): both halves of this bench are
+   * AC-coupled in hardware, so DC showed the analyzer's own standing offset and never the DUT's.
+   * The whole Signal path section went with it — it held nothing else — so what this pins is that
+   * neither the control nor its old caption came back.
+   */
+  it('offers no coupling, the hardware having only one', () => {
     expect(rail).not.toContain('In the path:')
     expect(rail).not.toContain('Nothing in the path:')
-    // The toggle is the state: each option carries its own figure and its own hue, so the lit half
-    // says which coupling is in force without a line under it.
-    expect(rail).toMatch(/:options="couplingOptions"/)
+    expect(rail).not.toContain('couplingOptions')
+    expect(rail).not.toContain('Signal path')
   })
 
   /**

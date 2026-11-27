@@ -285,4 +285,55 @@ public class WaveFileReaderTests
         Assert.IsAssignableFrom<InvalidOperationException>(ex);
         Assert.Contains("Could not read the file", ex.Message);
     }
+
+    /// <summary>
+    /// A caller that can only use part of a file says so in <b>seconds</b>, and only that much is
+    /// decoded — which is what bounds the float array and everything derived from it by what will
+    /// be played rather than by what is on disk.
+    ///
+    /// <para>Seconds and not frames because only this reader knows the file's own rate: at 48 kHz a
+    /// tenth of a second is 4800 frames, and the caller asking could not have worked that out.</para>
+    /// </summary>
+    [Fact]
+    public void DecodesOnlyAsMuchOfTheFileAsTheCallerAskedFor()
+    {
+        var bytes = Build(1, 1, 48_000, 16, Int16Data([.. Enumerable.Range(0, 9600).Select(i => (short)i)]));
+
+        var file = WaveFileReader.Parse(bytes, maxSeconds: 0.1);
+
+        Assert.Equal(4800, file.FrameCount);
+        Assert.Equal(9600, file.FramesInFile);
+        Assert.True(file.Truncated);
+
+        // The stretch kept is the *start* of the file, sample for sample.
+        Assert.Equal(0f, file.Samples[0]);
+        Assert.Equal(1f / 32768f, file.Samples[1], tolerance: 1e-9f);
+    }
+
+    /// <summary>A cap longer than the file leaves it whole and unmarked.</summary>
+    [Fact]
+    public void ACapLongerThanTheFileChangesNothing()
+    {
+        var bytes = Build(1, 1, 48_000, 16, Int16Data(16384, -16384, 8192, 0));
+
+        var file = WaveFileReader.Parse(bytes, maxSeconds: 10.0);
+
+        Assert.Equal(4, file.FrameCount);
+        Assert.Equal(4, file.FramesInFile);
+        Assert.False(file.Truncated);
+    }
+
+    /// <summary>
+    /// With no cap the whole file is decoded and nothing is marked — which is every caller that
+    /// existed before capping did, so their behaviour is unchanged.
+    /// </summary>
+    [Fact]
+    public void WithNoCapTheWholeFileIsRead()
+    {
+        var file = WaveFileReader.Parse(Build(1, 2, 48_000, 16, Int16Data(16384, -16384, 32767, 0)));
+
+        Assert.Equal(2, file.FrameCount);
+        Assert.Equal(2, file.FramesInFile);
+        Assert.False(file.Truncated);
+    }
 }

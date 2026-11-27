@@ -157,6 +157,11 @@ try
     builder.Services.AddSingleton(_ => new ScopeCaptureBuffer(channelCount: 2, capacityFrames: 8192));
     builder.Services.AddSingleton<ScopeTriggerEngine>();
     builder.Services.AddSingleton<CaptureDelaySetting>();
+
+    // Read by the device status poll while a stimulus is being built, written by the configure
+    // that is building it -- see StimulusPreparation. A singleton because those are two different
+    // requests on two different threads.
+    builder.Services.AddSingleton<StimulusPreparation>();
     builder.Services.AddSingleton<MainsFrequencySetting>();
     builder.Services.AddSingleton<Experimental384kSetting>();
     builder.Services.AddSingleton<AutoRangeStepDownDelaySetting>();

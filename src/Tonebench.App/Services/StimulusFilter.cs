@@ -1,3 +1,4 @@
+using System.Buffers;
 using Tonebench.Device;
 using Tonebench.Dsp;
 
@@ -19,9 +20,12 @@ namespace Tonebench.App.Services;
 /// computed. This is the cheapest and the most accurate of the three, which is a pleasant
 /// coincidence rather than a design.</item>
 /// <item><b>A pre-filtered table</b> — everything that repeats over a whole number of frames: the
-/// chirp, the four hard-switched shapes, a tone burst, a periodic noise sequence, an arbitrary
-/// waveform. One period is synthesized, filtered <i>circularly</i> and played on a loop, so the
-/// transfer loop does no filtering at all.</item>
+/// chirp, the four hard-switched shapes, a tone burst, a periodic noise sequence. One period is
+/// synthesized, filtered <i>circularly</i> and played on a loop, so the transfer loop does no
+/// filtering at all.</item>
+/// <item><b>An arbitrary waveform's own table, filtered in pieces</b> — the same answer as the one
+/// above by another route, because its period is not a few thousand frames but the whole file: see
+/// <see cref="ApplyArbitraryTable"/>.</item>
 /// <item><b>Refused</b> — continuous white and pink noise, which have no repeat and so no period to
 /// filter. A streaming cascade would serve them and is deliberately not built: it is the only part
 /// of this that would put per-sample work in the TX path.</item>
@@ -45,14 +49,54 @@ public static class StimulusFilter
         "measurement composes for itself.";
 
     /// <summary>
+    /// What an arbitrary stimulus with nothing loaded is refused with. Unreachable from the app —
+    /// the endpoint refuses a path-less Arbitrary channel by name and the session loads the file
+    /// before this runs — so what it guards is an in-process caller that has not resolved one.
+    /// </summary>
+    public const string NoWaveformRefusal =
+        "No waveform is loaded, so there is nothing to filter: choose a .wav file for the " +
+        "Arbitrary stimulus.";
+
+    /// <summary>
+    /// The longest period <see cref="ApplyTable"/> will synthesize and filter as one
+    /// <c>double[]</c> — 8 Mi frames, which is 44 s at 192 kS/s and 175 s at 48.
+    ///
+    /// <para><b>A bound on the memory, and the reason an arbitrary waveform does not use that
+    /// path.</b> It synthesizes one period as doubles and
+    /// <see cref="FilterGraphProcessor.FilterPeriodic"/> keeps two more arrays of the same length,
+    /// so this is already 200 MB on the large object heap at a stimulus change. Every kind that
+    /// <i>does</i> come through there has a period bounded by an FFT size — a chirp's repeat and a
+    /// periodic noise sequence's are at most 1 Mi frames — so the one kind that can reach this
+    /// bound is a tone burst, whose two cycle counts run to 100 000 each.</para>
+    ///
+    /// <para>An arbitrary waveform's period is the file, which the loader will build out to
+    /// 57.6 M frames, so it is filtered from its own table instead — in pieces, with no array
+    /// larger than the one being handed back. See <see cref="ApplyArbitraryTable"/>.</para>
+    /// </summary>
+    public const int MaxFilterableFrames = 8 * 1024 * 1024;
+
+    /// <summary>
+    /// How many frames <see cref="ApplyArbitraryTable"/> puts through the chain per call. 64 Ki of
+    /// doubles is half a megabyte, rented; the per-chunk cost is a span and a loop bound, so this
+    /// is only about keeping the scratch off the large object heap.
+    /// </summary>
+    private const int FilterChunkFrames = 1 << 16;
+
+    /// <summary>
     /// The pair applied, channel by channel. A null or empty <paramref name="filter"/> hands the
     /// config straight back, so an unfiltered session does no work at all and is byte-identical to
     /// one built before any of this existed.
     /// </summary>
+    /// <param name="onProgress">
+    /// How far a <i>long</i> filter pass has got, 0 to 1 — only ever called for an arbitrary
+    /// waveform, the one stimulus whose period is big enough to be worth reporting. See
+    /// <see cref="StimulusPreparation"/>.
+    /// </param>
     public static GeneratorConfig Apply(
         GeneratorConfig config,
         ChannelFilterSpec? filter,
-        double sampleRateHz)
+        double sampleRateHz,
+        Action<double>? onProgress = null)
     {
         ArgumentNullException.ThrowIfNull(config);
 
@@ -63,8 +107,8 @@ public static class StimulusFilter
 
         return config with
         {
-            Left = ApplyChannel(config.Left, filter.Left, sampleRateHz),
-            Right = ApplyChannel(config.Right, filter.Right, sampleRateHz),
+            Left = ApplyChannel(config.Left, filter.Left, sampleRateHz, onProgress),
+            Right = ApplyChannel(config.Right, filter.Right, sampleRateHz, onProgress),
         };
     }
 
@@ -78,10 +122,12 @@ public static class StimulusFilter
             };
 
     /// <summary>One channel. Throws <see cref="InvalidOperationException"/> where the stimulus cannot be filtered.</summary>
+    /// <param name="onProgress">See <see cref="Apply"/>.</param>
     public static ChannelGeneratorConfig ApplyChannel(
         ChannelGeneratorConfig channel,
         FilterChainSpec? chain,
-        double sampleRateHz)
+        double sampleRateHz,
+        Action<double>? onProgress = null)
     {
         ArgumentNullException.ThrowIfNull(channel);
 
@@ -107,6 +153,16 @@ public static class StimulusFilter
 
         if (StimulusPeriod.HasClosedFormFilter(channel.Kind))
             return ApplyClosedForm(channel, chain, sampleRateHz);
+
+        // An arbitrary waveform is filtered from the table it is already playing rather than
+        // through the generic synthesize-one-period path: its period is the whole file, which is
+        // three orders of magnitude past what that path will hold. See ApplyArbitraryTable.
+        if (channel.Kind == GeneratorKind.Arbitrary)
+        {
+            return channel.Arbitrary?.Table is { Frames: > 1 }
+                ? ApplyArbitraryTable(channel, chain, sampleRateHz, onProgress)
+                : throw new InvalidOperationException(NoWaveformRefusal);
+        }
 
         return ApplyTable(channel, chain, sampleRateHz);
     }
@@ -233,6 +289,38 @@ public static class StimulusFilter
             "raise the capture rate, or bypass the block.");
 
     /// <summary>
+    /// What a stimulus with no repeat at all is refused with.
+    ///
+    /// <para>Continuous noise is the case anybody meets and has the only message worth spelling
+    /// out, because it names the one thing a user can do about it. The rest is a backstop for a
+    /// kind whose own settings have made it degenerate — a chirp with a repeat of one frame, a
+    /// burst whose gate rounds to nothing — where naming the kind is the whole of what a reader
+    /// can use.</para>
+    /// </summary>
+    private static string NoPeriodRefusal(GeneratorKind kind) => kind switch
+    {
+        GeneratorKind.WhiteNoise or GeneratorKind.PinkNoise => ContinuousNoiseRefusal,
+        GeneratorKind.Arbitrary => NoWaveformRefusal,
+        _ => $"This {kind} stimulus has no repeat, so there is no period to filter on the generator.",
+    };
+
+    /// <summary>
+    /// And one whose repeat will not fit — see <see cref="MaxFilterableFrames"/>, which is the
+    /// bound.
+    ///
+    /// <para>In <b>seconds as well as frames</b>, because the frame count is a property of the rate
+    /// while the seconds are the thing the user set: a burst of 50 000 cycles at 20 Hz is 2500 s
+    /// whatever the analyzer is clocked at, and "480 000 000 frames" says nothing about which
+    /// control is too big.</para>
+    /// </summary>
+    private static string TooLongRefusal(GeneratorKind kind, long frames, double sampleRateHz) =>
+        $"This {kind} stimulus repeats every {frames:N0} frames "
+        + $"({frames / Math.Max(sampleRateHz, 1.0):0.##} s), which is too long to filter on the "
+        + "generator: one whole period has to be filtered in one piece. The longest this rate can "
+        + $"carry is {MaxFilterableFrames / Math.Max(sampleRateHz, 1.0):0.##} s "
+        + $"({MaxFilterableFrames:N0} frames). Shorten the repeat, or lower the capture rate.";
+
+    /// <summary>
     /// A tone list or a DC level, scaled and shifted exactly.
     ///
     /// <para><b>A tone the chain removes is dropped from the list rather than left at a level
@@ -288,8 +376,18 @@ public static class StimulusFilter
         FilterChainSpec chain,
         double sampleRateHz)
     {
-        double[]? period = StimulusPeriod.Synthesize(channel, sampleRateHz)
-            ?? throw new InvalidOperationException(ContinuousNoiseRefusal);
+        // Asked before the synthesis rather than read off its null, because that null has two
+        // causes and they want opposite messages. It had one: a stimulus with no repeat. A period
+        // too long to hold then reported itself as continuous noise — which is what a 4.5-minute
+        // .wav did on the bench, 2026-11-27, naming the one thing it was not.
+        long frames = StimulusPeriod.Frames(channel, sampleRateHz)
+            ?? throw new InvalidOperationException(NoPeriodRefusal(channel.Kind));
+
+        if (frames > MaxFilterableFrames)
+            throw new InvalidOperationException(TooLongRefusal(channel.Kind, frames, sampleRateHz));
+
+        double[]? period = StimulusPeriod.Synthesize(channel, sampleRateHz, MaxFilterableFrames)
+            ?? throw new InvalidOperationException(NoPeriodRefusal(channel.Kind));
 
         FilterGraphProcessor.FilterPeriodic(chain, sampleRateHz, period);
 
@@ -313,6 +411,130 @@ public static class StimulusFilter
             // under a 300 Hz low-pass went on reporting its unfiltered -0.906 dBV fundamental while
             // playing one some 20 dB below, which the Gen tile, the status bar and the scope's
             // trigger would all have believed.
+            Tones = ScaleReportedTones(channel.Tones, chain, sampleRateHz),
+        };
+    }
+
+    /// <summary>
+    /// An arbitrary waveform: its own table, filtered <b>circularly and in pieces</b>.
+    ///
+    /// <para><b>Why this is not <see cref="ApplyTable"/>.</b> That path synthesizes one period as a
+    /// <c>double[]</c> and hands it to <see cref="FilterGraphProcessor.FilterPeriodic"/>, which
+    /// keeps two more arrays of the same length — fine for a period bounded by an FFT size, and
+    /// 1.2 GB for a 4½-minute <c>.wav</c> at 192 kS/s. So a long file was refused, and refused with
+    /// the message for continuous noise. It is filtered here instead: the samples are
+    /// <i>already</i> in hand as a <c>float[]</c>, so the only array of that size is the one being
+    /// handed back and the scratch is one rented chunk.</para>
+    ///
+    /// <para><b>The warm-up is a stretch of the table rather than whole laps</b>, which is the
+    /// other half of what makes it affordable. <c>FilterPeriodic</c> runs <i>laps</i> because its
+    /// periods are short; one lap of 51.8 M frames would double the work for a filter that has
+    /// settled within the first few hundred. So the state is settled over the
+    /// <see cref="FilterGraphProcessor.SettlingFrames"/> frames that <i>precede</i> frame 0 — read
+    /// circularly, which wraps as many laps as a long delay block asks for — and then the table is
+    /// filtered once. Where the period is longer than the settling that is not an approximation of
+    /// the lap answer, it <b>is</b> the lap answer: a filter cannot tell the difference between a
+    /// period that has been repeating for ever and one that has repeated long enough.</para>
+    ///
+    /// <para><b>The level goes into the table</b>, because a filtered table is played by
+    /// <see cref="FilteredStimulus.Sample"/>, which returns volts and knows nothing about
+    /// <c>ArbitrarySettings.LevelDbv</c> — where <c>ArbitraryWave.Sample</c> applies it. The
+    /// unit-rms table itself is never written to: it is shared with the loader's cache, and the
+    /// crest factor the output range reads is measured from it.</para>
+    ///
+    /// <para><b>The peak is measured from the filtered samples</b>, as it is in
+    /// <see cref="ApplyTable"/> and for the same reason — a filter can raise a peak, and a range
+    /// derived from the unfiltered one would clip the very stimulus the filter was added to clean
+    /// up.</para>
+    /// </summary>
+    private static ChannelGeneratorConfig ApplyArbitraryTable(
+        ChannelGeneratorConfig channel,
+        FilterChainSpec chain,
+        double sampleRateHz,
+        Action<double>? onProgress)
+    {
+        var settings = channel.Arbitrary!;
+        var table = settings.Table!;
+
+        // Null is "nothing to do" -- an empty chain, or a patch whose wires form a loop, both of
+        // which the arms above have already answered for every other kind. It leaves the stimulus
+        // alone rather than building a table that is a copy of it.
+        var processor = FilterGraphProcessor.For(chain, sampleRateHz);
+        if (processor is null)
+            return channel.FilteredTable is null ? channel : channel with { FilteredTable = null };
+
+        float[] source = table.Samples;
+        int frames = source.Length;
+        double scale = Math.Pow(10.0, settings.LevelDbv / 20.0);
+
+        // Capped the way FilterPeriodic caps its own warm-up and for the same reason: a pole on the
+        // unit circle answers long.MaxValue, and a very high-Q notch hundreds of thousands.
+        long settling = processor.SettlingFrames == long.MaxValue
+            ? FilterGraphProcessor.MaxWarmupFrames
+            : Math.Min(processor.SettlingFrames, FilterGraphProcessor.MaxWarmupFrames);
+
+        var samples = new float[frames];
+        int chunk = Math.Min(FilterChunkFrames, frames);
+        double[] scratch = ArrayPool<double>.Shared.Rent(chunk);
+        double peak = 0.0;
+        try
+        {
+            long total = settling + frames;
+            long done = 0;
+
+            // The frames that come BEFORE frame 0, in order, ending at the last frame of the table:
+            // indices (frames - settling) .. (frames - 1), taken modulo the length so a settling
+            // longer than the loop simply wraps. Their output is thrown away -- all they are for is
+            // the state they leave behind.
+            for (long remaining = settling; remaining > 0;)
+            {
+                int count = (int)Math.Min(chunk, remaining);
+                long from = frames - remaining;
+                for (int i = 0; i < count; i++)
+                {
+                    long at = (from + i) % frames;
+                    if (at < 0)
+                        at += frames;
+                    scratch[i] = source[(int)at] * scale;
+                }
+
+                processor.Process(scratch.AsSpan(0, count));
+                remaining -= count;
+                done += count;
+                onProgress?.Invoke((double)done / total);
+            }
+
+            for (int start = 0; start < frames; start += chunk)
+            {
+                int count = Math.Min(chunk, frames - start);
+                for (int i = 0; i < count; i++)
+                    scratch[i] = source[start + i] * scale;
+
+                processor.Process(scratch.AsSpan(0, count));
+
+                for (int i = 0; i < count; i++)
+                {
+                    double v = scratch[i];
+                    samples[start + i] = (float)v;
+                    peak = Math.Max(peak, Math.Abs(v));
+                }
+
+                done += count;
+                onProgress?.Invoke((double)done / total);
+            }
+        }
+        finally
+        {
+            ArrayPool<double>.Shared.Return(scratch);
+        }
+
+        return channel with
+        {
+            FilteredTable = new FilteredStimulusTable(samples, peak, sampleRateHz),
+
+            // Empty for this kind -- a recorded waveform has no single line to name, which is what
+            // ResolveArbitrary decided -- so this is for the rule rather than for the list: the
+            // reported stimulus follows the filter wherever there is one to follow. See ApplyTable.
             Tones = ScaleReportedTones(channel.Tones, chain, sampleRateHz),
         };
     }

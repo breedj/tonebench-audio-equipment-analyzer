@@ -132,14 +132,17 @@ describe('App.vue declaring what its display restores read', () => {
 
   it('declares the viewport state the scope screen s immediate watchers reach for', () => {
     // Named as well as swept above, because these two are the pair that was wrong: the restore
-    // clears `scopeViewWindow`, and the display path's own `immediate` watcher is within reach of
+    // clears `scopeViewWindow`, and the display path's own `immediate` watcher was within reach of
     // `SCOPE_DEFAULT_COLUMNS`. A plain constant in a dead zone fails exactly as a ref does, which
     // is why the number is named here too.
+    //
+    // That watcher has gone with the coupling control (2026-11-27), so what is left to pin is the
+    // restore -- and the rule rather than the one caller: an immediate watcher on this screen runs
+    // during setup, and anything it reads has to be declared above it.
     for (const name of ['scopeViewWindow', 'SCOPE_DEFAULT_COLUMNS']) {
       const declared = declarationIndex(name)
       expect(declared, name).toBeGreaterThan(-1)
       expect(declared, name).toBeLessThan(appSource.indexOf('function applyStoredScopeDisplay('))
-      expect(declared, name).toBeLessThan(appSource.indexOf('void setScopeOverlayPath('))
     }
   })
 })

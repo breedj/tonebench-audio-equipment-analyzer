@@ -358,6 +358,24 @@ const RANGE_ICON = {
 const errorRetryable = computed(() => props.status != null && !props.status.connected)
 
 /**
+ * What the generator is busy building, with its percentage where it has one.
+ *
+ * <p>Asked for 2026-11-27 from a bench: selecting a 4½-minute `.wav` and pressing RUN did nothing
+ * at all for a long while and then suddenly played, with nothing anywhere saying the app was
+ * working rather than wedged. The whole of what it needed was a line that says so.</p>
+ *
+ * <p>The percentage is rounded and the label stands on its own without one — `preparingStimulus`
+ * has a fraction only while a step that can be measured is running, and a figure invented for the
+ * rest would sit at 0 % through the file read.</p>
+ */
+const preparingStimulus = computed(() => {
+  const what = props.status?.preparingStimulus
+  if (!what) return null
+  const fraction = props.status?.preparingStimulusFraction
+  return typeof fraction === 'number' ? `${what} · ${Math.round(fraction * 100)} %` : what
+})
+
+/**
  * Every control on the bar is 28 px tall on a 7 px radius, and every caption is the same muted
  * grey — the mockup's own measurements. One string each rather than seven copies, which is what
  * let the old bar's dropdowns drift apart from its readouts. Selects take no background of their
@@ -1010,6 +1028,19 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
     </span>
 
     <!--
+      The one badge here that is not a fault: work in progress, so blue rather than red or amber.
+      It appears only where there is really a wait — a cached waveform reports nothing — and it
+      goes as soon as the stimulus is ready, which is what makes it an answer to "is it doing
+      anything" rather than one more thing to read.
+    -->
+    <span
+      v-if="preparingStimulus"
+      class="rounded bg-blue-100 px-1.5 py-0.5 font-medium text-blue-800 dark:bg-blue-900/40 dark:text-blue-300"
+      title="The generator is building its stimulus: reading the .wav file, resampling it onto the analyzer's grid, and filtering it where a filter chain is in the path. A long file is tens of seconds of work the first time; it is cached afterwards, so the same file at the same rate is instant."
+    >
+      {{ preparingStimulus }}
+    </span>
+    <!--
       Only shown once it happens, because it should never happen. A dropped chunk splices the
       sample stream, which lifts the measured noise floor and smears tones — so this is a warning
       that the numbers on screen are wrong, not a throughput statistic.
@@ -1042,11 +1073,16 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
       points clipped and whose last point did not. A clipped stimulus adds harmonics, so on the
       distortion screens it is the quantity being plotted; nothing else on screen shows it, since the
       generator panel still reads the level that was asked for.
+
+      On a *free-running* display it goes again as soon as the stimulus stops clipping: the write
+      that fixed it flushed the window, so within a record nothing on screen came from before.
+      Without that it read as a badge that would not go away -- reported from a bench 2026-11-27,
+      after bypassing a filter chain and lowering the level.
     -->
     <span
       v-if="status?.outputClippedDuringAcquisition"
       class="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300"
-      title="The generator asked for more than the output range could deliver at some point during this run, so part of what reached the DUT was clipped — and a clipped stimulus has distortion of its own. Lower the generator level, or widen the output range if you pinned it. Cleared when the next run starts."
+      title="The generator asked for more than the output range could deliver at some point during this run, so part of what reached the DUT was clipped — and a clipped stimulus has distortion of its own. Lower the generator level, bypass a filter chain that is raising the peak, or widen the output range if you pinned it. On a live run this goes as soon as the stimulus stops clipping; after a sweep, or a run you have stopped, it stays until the next run starts — the curve on screen is still the one that clipped."
     >
       generator clipped
     </span>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { GeneratorChannelRequest, StoredGeneratorConfig } from '../api/client'
 import {
@@ -126,5 +127,49 @@ describe('the stimulus filter chain', () => {
     // on must not drop what it had.
     const stored = { left: lowPass, right: null }
     expect(scopeGeneratorToParams(null, null, stored).generatorFilter).toBe(stored)
+  })
+})
+/**
+ * And when it plays, read off App.vue as text — the handler lives in a `.vue` and this suite runs
+ * on `environment: 'node'`, the technique `filterWatchers.test.ts` and `display.test.ts` already
+ * use for the same reason.
+ *
+ * <p><b>The scope's stimulus belongs to the capture.</b> It goes out with Run or Single, the runner
+ * silences it when the run ends, and a control touched while the scope is stopped stages what the
+ * next run will play rather than playing it. That is where this screen parts company with the FFT
+ * one, where PLAY ON is a live control in its own right.</p>
+ *
+ * <p>The gate used to be <code>scopeRunning || status.generatorLeft.enabled ||
+ * status.generatorRight.enabled</code>, and the two extra terms are what let a toggle restart the
+ * tone after Stop: the device status is a 2 s poll, so for a moment after Stop it still said the
+ * generator was on, and the push's own response wrote that back into <code>status</code> — so each
+ * toggle kept the next one "live". Reported from a bench 2026-11-27 with the signature that names
+ * the mechanism exactly: clicking <b>L</b> started the <i>right</i> tone, because turning L off
+ * pushed a request with R still enabled.</p>
+ */
+describe('the scope pushes a generator edit only while it is running', () => {
+  const app = readFileSync(new URL('../App.vue', import.meta.url), 'utf8')
+
+  /** The body of `applyScopeGeneratorLive`, which is the one seam every scope generator write passes through. */
+  function handler(): string {
+    const at = app.indexOf('function applyScopeGeneratorLive()')
+    expect(at, 'applyScopeGeneratorLive has been renamed; this audit needs rewriting').toBeGreaterThan(-1)
+    const end = app.indexOf('\n}', at)
+    expect(end).toBeGreaterThan(at)
+    return app.slice(at, end)
+  }
+
+  it('returns early unless the run is live', () => {
+    expect(handler()).toContain('if (!scopeRunning.value) return')
+  })
+
+  it('does not read the device status to decide, which is the 2 s poll that caused this', () => {
+    const body = handler().replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+    expect(body).not.toMatch(/status\.value\?\.generator/)
+  })
+
+  it('still pushes something once it is running, so the gate is not the whole function', () => {
+    expect(handler()).toContain('api.setGenerator')
+    expect(handler()).toContain('markDirty()')
   })
 })

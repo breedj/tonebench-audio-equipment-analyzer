@@ -3,23 +3,45 @@ using System.Buffers.Binary;
 namespace Tonebench.App.Services;
 
 /// <summary>What a <c>.wav</c> file turned out to hold.</summary>
-/// <param name="Samples">Every frame, interleaved, as a value in [-1, 1].</param>
+/// <param name="Samples">The frames that were decoded, interleaved, as values in [-1, 1].</param>
 /// <param name="SampleRateHz">The file's own rate, which is not usually the analyzer's.</param>
 /// <param name="ChannelCount">How many channels <paramref name="Samples"/> interleaves.</param>
 /// <param name="BitsPerSample">What the file stored, for the panel to report — the samples above are always float.</param>
 /// <param name="IsFloat">Whether the file stored floats rather than integers, on the same terms.</param>
+/// <param name="TotalFrames">
+/// How many frames the file <b>holds</b>, which is more than were decoded when the caller asked
+/// for a cap — see <see cref="WaveFileReader.Read"/>. Never less than
+/// <see cref="FrameCount"/>: a caller that asked for no cap gets the two equal.
+/// </param>
 public sealed record WaveFileContents(
     float[] Samples,
     int SampleRateHz,
     int ChannelCount,
     int BitsPerSample,
-    bool IsFloat)
+    bool IsFloat,
+    int TotalFrames = 0)
 {
-    /// <summary>Frames, i.e. samples per channel.</summary>
+    /// <summary>Frames decoded, i.e. samples per channel of <see cref="Samples"/>.</summary>
     public int FrameCount => ChannelCount <= 0 ? 0 : Samples.Length / ChannelCount;
 
-    /// <summary>How long the file is, in seconds.</summary>
+    /// <summary>How long what was decoded lasts, in seconds.</summary>
     public double DurationSeconds => SampleRateHz <= 0 ? 0.0 : (double)FrameCount / SampleRateHz;
+
+    /// <summary>
+    /// How long the whole file is, in seconds — which is <see cref="DurationSeconds"/> unless it
+    /// was capped.
+    /// </summary>
+    public double TotalDurationSeconds =>
+        SampleRateHz <= 0 ? 0.0 : (double)FramesInFile / SampleRateHz;
+
+    /// <summary>
+    /// <see cref="TotalFrames"/>, with the default of 0 read as "all of it" so every existing
+    /// caller and every hand-built instance keeps meaning what it meant.
+    /// </summary>
+    public int FramesInFile => TotalFrames > 0 ? TotalFrames : FrameCount;
+
+    /// <summary>Whether the decode stopped short of the end of the file.</summary>
+    public bool Truncated => FramesInFile > FrameCount;
 }
 
 /// <summary>
@@ -68,15 +90,34 @@ public static class WaveFileReader
     private const int FormatExtensible = 0xFFFE;
 
     /// <summary>
-    /// The most frames this will read, per channel. 10 minutes at 192 kHz — far past any stimulus,
-    /// and short of the point where the float array itself is a problem. A longer file is refused
-    /// rather than truncated: a stimulus silently cut to a tenth of its length is the kind of wrong
-    /// answer this whole class is written against.
+    /// The most frames this will decode, per channel, when the caller asks for no cap of its own.
+    /// 10 minutes at 192 kHz — far past any stimulus, and short of the point where the float array
+    /// itself is a problem.
+    ///
+    /// <para><b>A longer file is refused here rather than truncated, and that is still right for
+    /// this layer.</b> Silently cutting a stimulus to a tenth of its length is the kind of wrong
+    /// answer this whole class is written against — so a caller that wants part of a file has to
+    /// <i>say</i> how much through <paramref name="maxSeconds"/>, and gets
+    /// <see cref="WaveFileContents.Truncated"/> back so it can report what it did.</para>
     /// </summary>
     public const int MaxFrames = 115_200_000;
 
-    /// <summary>Reads <paramref name="path"/>. Throws <see cref="WaveFileException"/> with a reason a user can act on.</summary>
-    public static WaveFileContents Read(string path)
+    /// <summary>
+    /// Reads <paramref name="path"/>. Throws <see cref="WaveFileException"/> with a reason a user
+    /// can act on.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="maxSeconds">
+    /// How much of it to decode, from the start, or null for all of it (up to
+    /// <see cref="MaxFrames"/>, past which the file is refused).
+    ///
+    /// <para>In <b>seconds</b> and not frames, because only this method knows the file's own rate —
+    /// a caller that knows how long a stimulus it can play cannot turn that into a frame count
+    /// until the header has been read. What it buys is the float array and everything derived from
+    /// it being bounded by what will actually be used, rather than by what happens to be on
+    /// disk.</para>
+    /// </param>
+    public static WaveFileContents Read(string path, double? maxSeconds = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -90,14 +131,16 @@ public static class WaveFileReader
             throw new WaveFileException($"Could not read the file: {ex.Message}");
         }
 
-        return Parse(bytes);
+        return Parse(bytes, maxSeconds);
     }
 
     /// <summary>
     /// The parse itself, over bytes already in hand — which is what makes it testable without a
     /// file, and what lets the loader read once and parse once.
     /// </summary>
-    public static WaveFileContents Parse(ReadOnlySpan<byte> bytes)
+    /// <param name="bytes">The whole file.</param>
+    /// <param name="maxSeconds">As <see cref="Read"/>'s: how much to decode, or null for all of it.</param>
+    public static WaveFileContents Parse(ReadOnlySpan<byte> bytes, double? maxSeconds = null)
     {
         if (bytes.Length < 12)
             throw new WaveFileException("The file is too short to be a WAV.");
@@ -181,16 +224,36 @@ public static class WaveFileReader
         }
 
         int totalSamples = data.Length / bytesPerSample;
-        int frames = totalSamples / channels;
-        if (frames < 2)
+        int framesInFile = totalSamples / channels;
+        if (framesInFile < 2)
             throw new WaveFileException("The file holds no audio.");
-        if (frames > MaxFrames)
-            throw new WaveFileException($"The file is {frames:N0} frames long; the limit is {MaxFrames:N0}.");
 
+        // What to decode. A cap is in the caller's seconds, which only here can be turned into
+        // frames; with none, the whole file, and MaxFrames is then a refusal rather than a cut.
+        int frames = framesInFile;
+        if (maxSeconds is { } seconds)
+        {
+            if (!(seconds > 0.0))
+                throw new WaveFileException($"Asked for {seconds} s of the file.");
+
+            // Ceiling, so a cap that lands between two frames keeps the one it reaches into rather
+            // than losing it -- the caller's own rounding then decides, and it is the one that
+            // knows what the figure was for.
+            long wanted = (long)Math.Ceiling(seconds * sampleRate);
+            frames = (int)Math.Min(framesInFile, Math.Max(2, Math.Min(wanted, MaxFrames)));
+        }
+        else if (framesInFile > MaxFrames)
+        {
+            throw new WaveFileException(
+                $"The file is {framesInFile:N0} frames long; the limit is {MaxFrames:N0}.");
+        }
+
+        // Bounded by data.Length by construction -- frames came out of it — so this cannot overflow.
+        int wantedBytes = (int)((long)frames * channels * bytesPerSample);
         var samples = new float[frames * channels];
-        Decode(data, bits, isFloat, samples);
+        Decode(data[..wantedBytes], bits, isFloat, samples);
 
-        return new WaveFileContents(samples, sampleRate, channels, bits, isFloat);
+        return new WaveFileContents(samples, sampleRate, channels, bits, isFloat, framesInFile);
     }
 
     private static bool IsSupportedWidth(int bits, bool isFloat) =>

@@ -162,15 +162,15 @@ public static class MeasurementsEndpoints
         // point of it answering in the same shape. A reference trace is then not a second kind of
         // object the chart has to learn: it is a record, drawn by the code that draws the record.
         //
-        // <para>The window and the display path are the caller's, so a reference is cut from the
-        // same stretch of time as the live trace and read through the same filter. A reference
-        // read through a different filter would be a comparison of two different things.</para>
+        // <para>The window is the caller's, so a reference is cut from the same stretch of time as
+        // the live trace; the display path is not a setting any more, so both go through the same
+        // one by construction -- see ScopeSignalPath. A reference read a different way would be a
+        // comparison of two different things.</para>
         group.MapGet("/{id:long}/scope-record", async (
             long id,
             MeasurementRepository repo,
             double? fromS,
             double? toS,
-            string? coupling,
             int? maxColumns,
             CancellationToken ct) =>
         {
@@ -183,9 +183,6 @@ public static class MeasurementsEndpoints
             var pcm = await repo.GetCapturePcmAsync(detail.CaptureId, ct);
             if (pcm is null || pcm.Channels.Length == 0 || pcm.Channels[0].Length == 0)
                 return Results.NoContent();
-
-            if (!OscilloscopeEndpoints.TryParseStoredPath(coupling, out var path, out var pathError))
-                return Results.BadRequest(pathError);
 
             // Read once, used four times -- and the one read is what decides where t = 0 is, so
             // the reference and the live trace cannot disagree about it.
@@ -201,7 +198,7 @@ public static class MeasurementsEndpoints
                 Forced: facts.Forced,
                 Rolled: facts.Rolled);
 
-            var record = path.Apply(raw);
+            var record = ScopeSignalPath.Apply(raw);
             int columns = Math.Clamp(maxColumns ?? ScopeFrameBuilder.DefaultMaxColumns, 1, 4096);
 
             var channels = new List<ScopeChannelSlice>(record.ChannelCount);
@@ -238,8 +235,7 @@ public static class MeasurementsEndpoints
                 record.Forced,
                 channels,
                 Maths: null,
-                Xy: null,
-                Filtered: path.Changes));
+                Xy: null));
         });
 
         group.MapGet("/{id:long}/export.csv", async (

@@ -423,6 +423,39 @@ const { showPage } = useManual()
       Where it is not, use a file whose ends match, or one holding a whole number of cycles.
     </p>
     <p>
+      <strong>A long file is cut to the longest loop the analyzer will build, and the panel says
+      so.</strong> That is five minutes at 192 kHz, ten at 96 and twenty at 48 — the limit is a
+      number of samples rather than a length of time, because samples are what it costs: the whole
+      loop is held in memory for as long as the file is selected, since the generator reads it one
+      sample at a time while the stream is running and there is nowhere in that path to read from a
+      disk. What plays is the opening stretch of the file; to use a different part of it, cut the
+      excerpt you want before choosing it.
+    </p>
+    <p>
+      <strong>A long file takes a noticeable moment to load, and a file already at the analyzer's
+      rate takes none.</strong> The resampling is a windowed sinc with a couple of hundred taps per
+      output sample, so a five-minute loop built from a 48 kHz file is of the order of ten seconds'
+      work the first time it is played — once per file and rate, after which it is cached. A file
+      whose rate already matches the one you are measuring at skips that step entirely, so for a
+      long loop it is worth converting the file to the analyzer's rate first.
+    </p>
+    <p>
+      <strong>The status bar says so while it happens</strong> — <em>Reading amp.wav · 42 %</em> in
+      blue, beside the drop counters. It appears only where there is really a wait: a cached
+      waveform, and every other stimulus here, report nothing and show nothing. Without it, pressing
+      Run on a long file looked exactly like a wedged app for as long as the build took, and then
+      suddenly played.
+    </p>
+    <p>
+      <strong>A filter chain can be applied to it, and that is a second pass over the loop.</strong>
+      The filtered stimulus is computed once and played from its own table, like every other
+      periodic kind — but here the period is the whole file, so a 4½-minute loop at 192 kHz is some
+      50 million samples through the chain and another table that size in memory. It is reported the
+      same way (<em>Filtering the stimulus</em>), and it happens again whenever the chain changes:
+      the editor's sliders wait for the drag to settle before the stimulus is rebuilt. For
+      iterating on a filter, a short loop is a great deal more comfortable than a long one.
+    </p>
+    <p>
       <strong>The level is the loop's rms, and the crest factor is measured.</strong> Every other
       stimulus here has a crest factor the app knows in advance; a file's has to be read off the
       samples, and it is — the panel shows it, and the output range is chosen from it. That matters:

@@ -7,6 +7,7 @@ import ImdPresetDialog from './ImdPresetDialog.vue'
 import PickerFigureWell from './PickerFigureWell.vue'
 import ScopeToggleIcon from './ScopeToggleIcon.vue'
 import StimulusPickerDialog from './StimulusPickerDialog.vue'
+import { arbitraryTruncationNote } from '../generator/arbitraryReading'
 import { stimulusKind, stimulusKindLabel, stimulusSection } from '../generator/stimulusKinds'
 import { sectionMarkColor } from '../panels/pickerSections'
 import { DEFAULT_TONE, useGeneratorStimulus, type GeneratorStimulusStore } from '../composables/useGeneratorStimulus'
@@ -113,6 +114,12 @@ const arbitraryBrowserOpen = ref(false)
  * no longer selected.</p>
  */
 const arbitraryReading = ref<ArbitrarySettings | null>(null)
+
+/**
+ * Amber under the two reading lines where the file was longer than the longest loop the analyzer
+ * will build, and nothing at all otherwise — see {@link arbitraryTruncationNote}.
+ */
+const arbitraryTruncation = computed(() => arbitraryTruncationNote(arbitraryReading.value))
 
 /** Just the file name: a path on a bench is mostly folders, and the whole of it is in the title. */
 const arbitraryName = computed(() => {
@@ -386,6 +393,28 @@ watch(
     // assigning undefined over a reactive object's fields.
     if (state.wave) Object.assign(wave, state.wave)
     Object.assign(chirp, state.chirp)
+
+    // And the three that were missing, which is a bug rather than three: a block the restore does
+    // not assign is not an error, it is a silent DEFAULT -- so a stored tone burst reopened at 5/20
+    // cycles, a stored DC level at 0 V, and a stored arbitrary waveform with its file forgotten,
+    // reported from a bench 2026-11-27 ("the .wav is not mentioned anymore in the textbox. Also
+    // when pressing the generator it says Arbitrary needs a .wav to play"). It is the
+    // `currentConfig` switch's own fault class one function along, and `generatorKinds.test.ts`
+    // reads both for it now.
+    if (state.burst) Object.assign(burst, state.burst)
+    if (state.dc) Object.assign(dc, state.dc)
+    if (state.arbitrary) {
+      // Field by field rather than Object.assign: every field of the response past `levelDbv` is a
+      // READING of the loaded file, and copying those into the staged form would send one
+      // measurement's loop length back as another's request.
+      arbitrary.path = state.arbitrary.path
+      arbitrary.channel = state.arbitrary.channel
+      arbitrary.levelDbv = state.arbitrary.levelDbv
+    }
+
+    // The readings belong to whatever file was last read, so they go with the measurement: a
+    // stored type carries a path and no table, and the panel says "Press Run to read the file".
+    arbitraryReading.value = null
   },
   { immediate: true },
 )
@@ -907,6 +936,9 @@ defineExpose({ currentConfig, syncFromStatus })
           File {{ ((arbitraryReading.sourceSampleRateHz ?? 0) / 1000).toPrecision(4) }} kHz,
           {{ arbitraryReading.sourceFrames }} frames · crest
           {{ (arbitraryReading.crestFactorDb ?? 0).toFixed(2) }} dB
+        </p>
+        <p v-if="arbitraryTruncation" class="text-amber-600 dark:text-amber-400">
+          {{ arbitraryTruncation }}
         </p>
       </div>
       <p v-else-if="arbitrary.path" class="text-xs text-neutral-400 dark:text-neutral-600">

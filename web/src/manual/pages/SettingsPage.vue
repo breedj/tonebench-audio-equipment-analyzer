@@ -555,11 +555,18 @@ const { showPage } = useManual()
             At some point during this run the generator asked for more than the output range could
             deliver, so part of what reached the DUT was clipped — and a clipped stimulus carries
             distortion of its own, which on the distortion screens is the very quantity being
-            plotted. It stays for the length of the run rather than only while it is happening,
-            because a sweep sets a level per point: the loud ones can overrun the DAC and be gone
-            again before the curve is finished. Lower the generator level, or widen the output
-            range if you have pinned it. The output range readout itself turns red while a clipping
-            stimulus is actually playing.
+            plotted. Lower the generator level, bypass a filter chain that is raising the peak, or
+            widen the output range if you have pinned it. The output range readout itself turns red
+            while a clipping stimulus is actually playing.
+            <p>
+              <strong>How long it stays depends on what is on screen.</strong> On a live FFT
+              display it goes as soon as the stimulus stops clipping: changing the generator
+              flushes the analysis window, so within a record nothing being drawn came from before
+              the change. After a <strong>sweep</strong>, or a run you have stopped, it stays until
+              the next run starts — a sweep sets a level per point, so the loud ones can overrun the
+              DAC and be gone again long before the curve is finished, and the curve on screen is
+              still the one they were measured into.
+            </p>
           </td>
         </tr>
         <tr>

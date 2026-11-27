@@ -458,7 +458,23 @@ public sealed record DeviceStatusResponse(
     /// </summary>
     string? SplitInputKind = null,
     /// <summary>The generating half's kind. See <see cref="SplitInputKind"/>.</summary>
-    string? SplitOutputKind = null);
+    string? SplitOutputKind = null,
+    /// <summary>
+    /// What the generator is busy turning into a stimulus, or null when nothing is — see
+    /// <see cref="Tonebench.App.Services.StimulusPreparation"/>, which is where the reasoning lives.
+    ///
+    /// <para>Carried on this poll rather than pushed, and that is what makes it work at all:
+    /// <c>GetStatus</c> takes no lock, so it still answers while the configure doing the work holds
+    /// the session. Null for all but one stimulus — an arbitrary waveform, which is a file read off
+    /// disk, resampled onto the analyzer's grid and then filtered.</para>
+    /// </summary>
+    string? PreparingStimulus = null,
+    /// <summary>
+    /// How far through, 0 to 1, or null where the step has no measurable length. Null rather than 0
+    /// so a reader can tell "no bar to draw" from "a bar at nothing", which on a step that takes
+    /// tens of seconds is the difference between working and wedged.
+    /// </summary>
+    double? PreparingStimulusFraction = null);
 
 /// <summary>
 /// Wire shape of <see cref="Tonebench.Device.DeviceTelemetry"/>: the figures QuantAsylum's own software
@@ -532,7 +548,12 @@ public sealed record DcLevelResponse(double Volts);
 /// <param name="RepeatHz">How often it repeats — what a scope's timebase is set from.</param>
 /// <param name="CrestFactorDb">The file's own peak-to-rms, measured. What decides the output range.</param>
 /// <param name="SourceSampleRateHz">The file's own rate, which is usually not the analyzer's.</param>
-/// <param name="SourceFrames">And its own length, before resampling.</param>
+/// <param name="SourceFrames">How many of the file's frames the loop was built from.</param>
+/// <param name="SourceFramesAvailable">
+/// And how many it holds. More than <paramref name="SourceFrames"/> where the file was longer than
+/// the longest loop that will be built — the panel says so rather than letting the two figures sit
+/// there for somebody to compare.
+/// </param>
 public sealed record ArbitraryResponse(
     string? Path,
     ArbitraryChannel Channel,
@@ -542,7 +563,8 @@ public sealed record ArbitraryResponse(
     double? RepeatHz = null,
     double? CrestFactorDb = null,
     double? SourceSampleRateHz = null,
-    int? SourceFrames = null);
+    int? SourceFrames = null,
+    int? SourceFramesAvailable = null);
 
 public sealed record DeviceRangesResponse(
     IReadOnlyList<double> SampleRatesHz,

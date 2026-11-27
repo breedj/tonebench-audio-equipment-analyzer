@@ -112,6 +112,7 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(LastDirectoryRequest))]
 [JsonSerializable(typeof(ExternalGainConfig))]
 [JsonSerializable(typeof(SoundCardConfig))]
+[JsonSerializable(typeof(SoundCardGainConfig))]
 [JsonSerializable(typeof(AnalyzerKindConfig))]
 [JsonSerializable(typeof(SplitDeviceConfig))]
 [JsonSerializable(typeof(Services.ClockDriftRequest))]

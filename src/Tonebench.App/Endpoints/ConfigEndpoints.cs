@@ -396,6 +396,46 @@ public static class ConfigEndpoints
     /// rule every setting here follows, because a configuration that will not parse must not stop
     /// the app starting.
     /// </summary>
+    /// <summary>
+    /// The card document with its two front-end gains replaced, or false and why not.
+    ///
+    /// <para><paramref name="request"/>'s unit is <b>display only</b> and optional: the stored
+    /// figures are dB whatever it says, which is the thing a caller driving this from a script gets
+    /// wrong first -- a 10:1 divider is -20, never 0.1. Null keeps whatever the card is already
+    /// displaying in, so a gain write does not quietly change how the bench reads.</para>
+    ///
+    /// <para>Static and internal so a test pins it without an HTTP round trip, like
+    /// <see cref="AcquisitionEndpoints.MergeMainsExclusion"/>.</para>
+    /// </summary>
+    internal static bool TryApplySoundCardGain(
+        SoundCardConfig current, SoundCardGainConfig request, out SoundCardConfig merged, out string error)
+    {
+        merged = current;
+
+        if (!double.IsFinite(request.LeftDb) || Math.Abs(request.LeftDb) > ExternalGainConfig.MaxAbsDb
+            || !double.IsFinite(request.RightDb) || Math.Abs(request.RightDb) > ExternalGainConfig.MaxAbsDb)
+        {
+            error = $"A front-end gain must be within ±{ExternalGainConfig.MaxAbsDb:0} dB per input.";
+            return false;
+        }
+
+        if (request.Unit is not null && !ExternalGainConfig.IsKnownUnit(request.Unit))
+        {
+            error = $"'{request.Unit}' is not a gain unit — use '{ExternalGainConfig.DefaultUnit}' or '{ExternalGainConfig.TimesUnit}'.";
+            return false;
+        }
+
+        merged = current with
+        {
+            FrontEndGainLeftDb = request.LeftDb,
+            FrontEndGainRightDb = request.RightDb,
+            GainDisplayUnit = request.Unit ?? current.GainDisplayUnit,
+        };
+
+        error = string.Empty;
+        return true;
+    }
+
     public static async Task<SoundCardConfig> ReadSoundCardAsync(
         ConfigRepository repo, CancellationToken ct)
     {
@@ -674,6 +714,55 @@ public static class ConfigEndpoints
             pipeline.Flush(0);
 
             return Results.Ok(config);
+        });
+
+        // The sound card's front-end gain on its own, without the reopen that writing the whole
+        // document costs. Asked for by a forum user building an Arduino-driven input attenuator:
+        // his hardware steps, and the app has to be told the new ratio or every level it reports is
+        // out by whatever the step was.
+        //
+        // The card's gain lives in SoundCardConfig rather than the external-gain document --
+        // DeviceSessionService.ApplyEffectiveExternalGain reads the card's own figure and ignores
+        // the shared one -- so PUT /external-gain cannot reach it, and PUT /soundcard reaches it
+        // only by rebuilding the device. This is the middle: the document is written so the figure
+        // survives a restart, and RefreshSoundCardGain re-applies it live, which is what that
+        // method exists for.
+        //
+        // Flushed like every other scale change: the gain is a multiply at the pipeline's
+        // door, and a step landing mid-record smears one whole FFT. Refused while another run owns
+        // the session for the same reason the rest are -- a sweep whose external gain moved
+        // half way through reports points referred to two different things, and records only the
+        // last of them. A bare live acquisition is the session's own run and is *not* refused,
+        // which is the case this endpoint is for.
+        group.MapGet("/soundcard/gain", async (ConfigRepository repo, CancellationToken ct) =>
+        {
+            var card = await ReadSoundCardAsync(repo, ct);
+            return Results.Ok(new SoundCardGainConfig(
+                card.FrontEndGainLeftDb, card.FrontEndGainRightDb, card.GainDisplayUnit));
+        });
+
+        group.MapPut("/soundcard/gain", async (
+            SoundCardGainConfig request, ConfigRepository repo, SoundCardSetting setting,
+            DeviceSessionService session, SpectrumPipeline pipeline, IEnumerable<IMeasurementRun> runs,
+            CancellationToken ct) =>
+        {
+            if (MeasurementRunGuard.AnotherRunIsActive(session, runs))
+                return Results.Conflict(MeasurementRunGuard.Message);
+
+            if (!TryApplySoundCardGain(setting.Config, request, out var merged, out string error))
+                return Results.BadRequest(error);
+
+            await repo.SetAsync(
+                ConfigRepository.SoundCardKey,
+                JsonSerializer.Serialize(merged, AppJsonContext.Default.SoundCardConfig),
+                ct);
+
+            setting.Config = merged;
+            session.RefreshSoundCardGain();
+            pipeline.Flush(0);
+
+            return Results.Ok(new SoundCardGainConfig(
+                merged.FrontEndGainLeftDb, merged.FrontEndGainRightDb, merged.GainDisplayUnit));
         });
 
         // The sound-card analyzer: which card, how it is wired, and where its full scale sits. One
@@ -1302,3 +1391,15 @@ public sealed record BenchClockDriftResponse(
     string? OutputLabel,
     string? InputLabel,
     bool TwoClocks);
+
+/// <summary>
+/// The sound card's front-end gain, the one part of <see cref="SoundCardConfig"/> that can be
+/// written without rebuilding the device.
+/// </summary>
+/// <param name="LeftDb">The gain ahead of the left input, in dB. A 10:1 divider is -20.</param>
+/// <param name="RightDb">The same for the right input.</param>
+/// <param name="Unit">
+/// How the app should <i>display</i> these, "Db" or "Times"; null keeps the current setting. It
+/// never changes what the two figures mean -- they are dB either way.
+/// </param>
+public sealed record SoundCardGainConfig(double LeftDb, double RightDb, string? Unit = null);

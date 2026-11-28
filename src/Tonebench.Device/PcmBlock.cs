@@ -82,6 +82,30 @@ public sealed class PcmBlock : IDisposable
     /// <summary>Interleaved calibrated samples in volts. Valid only until <see cref="Dispose"/> is called — see the type's ownership contract.</summary>
     public Span<float> Samples => (_buffer ?? throw new ObjectDisposedException(nameof(PcmBlock))).AsSpan(0, SampleCount);
 
+    /// <summary>
+    /// This block with <see cref="StartsAfterDiscontinuity"/> set, <b>taking the buffer with it</b>:
+    /// this instance is left holding nothing, its <see cref="Dispose"/> becomes a no-op and its
+    /// <see cref="Samples"/> throws. The caller must yield the returned block and touch this one no
+    /// more — there is still exactly one owner, which is the type's whole ownership contract.
+    ///
+    /// <para>It exists for <c>SplitAnalyzerDevice</c>, where the news that the stream broke does not
+    /// come from the device that produced the block: the generator is a second device, it gapped
+    /// what it was playing, and the capturing half cannot know. Copying the samples instead would
+    /// cost a rent and a copy per glitch on the consumer thread for a block that is about to be
+    /// thrown away anyway.</para>
+    /// </summary>
+    internal PcmBlock FlaggedAfterDiscontinuity()
+    {
+        if (StartsAfterDiscontinuity)
+            return this;
+
+        float[] buffer = _buffer ?? throw new ObjectDisposedException(nameof(PcmBlock));
+        _buffer = null;
+        return new PcmBlock(
+            buffer, SampleCount, SampleRateHz, ChannelCount, SequenceNumber, TimestampTicks,
+            startsAfterDiscontinuity: true);
+    }
+
     public void Dispose()
     {
         float[]? buffer = _buffer;

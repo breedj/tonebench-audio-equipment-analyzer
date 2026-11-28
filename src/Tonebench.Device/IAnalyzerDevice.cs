@@ -186,6 +186,27 @@ public interface IAnalyzerDevice
     int StreamStartSettleFrames(double sampleRateHz) => 0;
 
     /// <summary>
+    /// How many holes this device has put in the <i>stimulus</i> since the stream was opened — a
+    /// monotonically increasing count, zero for a device whose output cannot gap.
+    ///
+    /// <para><b>It exists because a hole in what is played is a splice in what comes back, and on a
+    /// split bench nothing else can say so.</b> A duplex device answers for both directions at once:
+    /// a sound card that underflows its output flags the <i>next input block</i> it produces, and
+    /// the pipeline throws the record away. An output-only card produces no input blocks at all —
+    /// "a generator wearing an IAnalyzerDevice's interface" — so that flag has nowhere to ride, and
+    /// the capturing half is a different device that knows nothing about it. Reported from a
+    /// DAC-Q5 → QA402 bench on 2026-11-27; the counters there were zero, so this is the gap the
+    /// report exposed rather than its cause.</para>
+    ///
+    /// <para>A count rather than an event, so the reader polls it per block with no subscription to
+    /// unwind and no ordering to get wrong; and <see cref="System.Threading.Interlocked"/>-updated,
+    /// since it is written on the transfer thread and read on the consumer's. Only
+    /// <c>SplitAnalyzerDevice</c> reads it — a duplex device must <b>not</b>, or its own
+    /// <c>StartsAfterDiscontinuity</c> and this would flush the same gap twice.</para>
+    /// </summary>
+    long StimulusDiscontinuities => 0;
+
+    /// <summary>
     /// The highest sample rate at which this analyzer's <i>generator</i> may be driven, when that is
     /// lower than the highest rate it can <i>capture</i> at. <see cref="double.PositiveInfinity"/>
     /// means no such limit, which is true of every implementation but the QA403.

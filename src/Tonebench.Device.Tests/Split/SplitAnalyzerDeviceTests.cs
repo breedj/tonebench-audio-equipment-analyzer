@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tonebench.Device.SoundCard;
 using Tonebench.Device.Split;
@@ -488,6 +488,96 @@ public class SplitAnalyzerDeviceTests
 
         // 512 frames at 48 kHz is 2048 at 192 kHz: two blocks, not half of one.
         Assert.Equal([2L, 3L, 4L], yielded);
+    }
+
+    [Fact]
+    public async Task AGapInTheStimulus_FlagsTheCaptureThatWasSplicedByIt()
+    {
+        // The generator is a device of its own, so a hole in what it played reaches the capturing
+        // half by no other route: an output-only card yields no blocks, so its own
+        // StartsAfterDiscontinuity has nothing to ride out on. Reported from a DAC-Q5 -> QA402
+        // bench on 2026-11-27.
+        var output = new FakeAnalyzerDevice("out");
+        var input = new FakeAnalyzerDevice("in") { BlocksToYield = 4, HoldOpen = false };
+
+        // The gap happens between the capture's block 0 and its block 1.
+        input.BeforeBlock = index =>
+        {
+            if (index == 1)
+                output.StimulusDiscontinuities++;
+        };
+
+        var split = Build(input, output);
+
+        var flagged = new List<long>();
+        await foreach (PcmBlock block in split.StreamAsync(Config(), CancellationToken.None))
+        {
+            if (block.StartsAfterDiscontinuity)
+                flagged.Add(block.SequenceNumber);
+            block.Dispose();
+        }
+
+        Assert.Equal([1L], flagged);
+    }
+
+    [Fact]
+    public async Task AGapDuringTheWithheldSettle_StillFlagsTheFirstBlockMeasured()
+    {
+        // The withheld window is where the generator is *most* likely to gap -- it is the stretch
+        // right after its stream opened -- and those blocks are disposed. Applied on the spot the
+        // news would go with them.
+        var output = new FakeAnalyzerDevice("out") { SettleFrames = 2048 };
+        var input = new FakeAnalyzerDevice("in") { BlocksToYield = 4, BlockFrames = 1024, HoldOpen = false };
+
+        input.BeforeBlock = index =>
+        {
+            if (index == 0)
+                output.StimulusDiscontinuities++;
+        };
+
+        var split = Build(input, output);
+
+        var flagged = new List<long>();
+        await foreach (PcmBlock block in split.StreamAsync(Config(), CancellationToken.None))
+        {
+            if (block.StartsAfterDiscontinuity)
+                flagged.Add(block.SequenceNumber);
+            block.Dispose();
+        }
+
+        // Blocks 0 and 1 are withheld; the news lands on 2, the first one actually measured.
+        Assert.Equal([2L], flagged);
+    }
+
+    [Fact]
+    public async Task WithNoGapAtAll_NoBlockIsFlagged_AndTheSamplesAreTheOnesCaptured()
+    {
+        var output = new FakeAnalyzerDevice("out");
+        var input = new FakeAnalyzerDevice("in") { BlocksToYield = 3, HoldOpen = false };
+        var split = Build(input, output);
+
+        var seen = new List<long>();
+        await foreach (PcmBlock block in split.StreamAsync(Config(), CancellationToken.None))
+        {
+            Assert.False(block.StartsAfterDiscontinuity);
+            Assert.Equal(1024 * 2, block.SampleCount);
+            seen.Add(block.SequenceNumber);
+            block.Dispose();
+        }
+
+        Assert.Equal([0L, 1L, 2L], seen);
+    }
+
+    [Fact]
+    public void TheGapCount_IsTheGeneratorsOwn()
+    {
+        // Forwarded for a reader that wants the figure. The capture half cannot gap a stimulus it
+        // does not produce, so taking this from the input would report zero on the one bench where
+        // it means something.
+        var input = new FakeAnalyzerDevice("in") { StimulusDiscontinuities = 7 };
+        var output = new FakeAnalyzerDevice("out") { StimulusDiscontinuities = 3 };
+
+        Assert.Equal(3, Build(input, output).StimulusDiscontinuities);
     }
 
     [Fact]

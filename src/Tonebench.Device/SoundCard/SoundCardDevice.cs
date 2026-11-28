@@ -116,6 +116,14 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
 
     private long _droppedRxChunks;
     private long _droppedBlocks;
+
+    /// <summary>
+    /// Backs <see cref="StimulusDiscontinuities"/>: one per output underflow or timed-out write,
+    /// i.e. per hole this card has put in what it is playing. Written on the transfer thread and
+    /// read on another, so every touch goes through <see cref="Interlocked"/>.
+    /// </summary>
+    private long _stimulusDiscontinuities;
+
     private volatile bool _stopRequested;
 
     /// <summary>
@@ -206,6 +214,9 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
     public long DroppedRxChunks => Interlocked.Read(ref _droppedRxChunks);
 
     public long DroppedBlocks => Interlocked.Read(ref _droppedBlocks);
+
+    /// <inheritdoc />
+    public long StimulusDiscontinuities => Interlocked.Read(ref _stimulusDiscontinuities);
 
     /// <summary>Never raised by polling: a card that disappears surfaces as a failed transfer in the stream.</summary>
     public event EventHandler? DeviceLost;
@@ -965,6 +976,12 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
                     {
                         Glitch("output underflowed", ++outputUnderflows);
                         discontinuity = true;
+
+                        // Also counted where another device can see it. `discontinuity` rides out on
+                        // the next *input* block, which an output-only stream never produces -- so
+                        // on a split bench the capturing half would be told nothing at all. See
+                        // IAnalyzerDevice.StimulusDiscontinuities.
+                        Interlocked.Increment(ref _stimulusDiscontinuities);
                     }
                 }
                 catch (PortAudioException ex) when (ex.ErrorCode == PaError.TimedOut)
@@ -977,6 +994,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
 
                     Glitch("write timed out", ++writeTimeouts);
                     discontinuity = true;
+                    Interlocked.Increment(ref _stimulusDiscontinuities);
                 }
                 finally
                 {

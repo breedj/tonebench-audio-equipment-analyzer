@@ -2341,7 +2341,10 @@ public sealed class DeviceSessionService(
         // Before the stream is brought up, so nothing it plays is missed -- see BeginStreamRecording.
         BeginStreamRecording(config);
 
-        bool streamOpened = await EnsureStreamRunningAsync(config, ct);
+        // Sets StreamSettleMs when it really opens one, and leaves it alone when it reuses the
+        // stream a generator write already brought up — which is why the bool it answers is not
+        // read here any more.
+        _ = await EnsureStreamRunningAsync(config, ct);
         spectrumPipeline.Start(config.SampleRateHz, config.ChannelCount);
 
         // Built per acquisition rather than per device, so it is given this device's ladder and
@@ -2391,14 +2394,6 @@ public sealed class DeviceSessionService(
         // generator or its tones silently drift off-bin at the new rate.
         if (config.SampleRateHz != previousSampleRateHz)
             await ReapplyGeneratorCoreAsync(ct);
-
-        // The device's settle is frames it will not deliver, so a runner waiting for its first
-        // record has to be told to wait that much longer -- otherwise a short-record, few-average
-        // sweep declares the card wedged. Reported in milliseconds, like CaptureDelayMs, and for
-        // the same reason.
-        StreamSettleMs = streamOpened
-            ? _device.StreamStartSettleFrames(config.SampleRateHz) * 1000.0 / config.SampleRateHz
-            : 0.0;
 
         // **What this acquisition is actually measuring with, in one line.** SpectrumPipeline.Start
         // already logs the analysis side (record length, window, averaging, weighting) and every
@@ -2515,15 +2510,22 @@ public sealed class DeviceSessionService(
     }
 
     /// <summary>
-    /// How long the device will withhold samples at the start of this acquisition while its
-    /// hardware settles — <see cref="IAnalyzerDevice.StreamStartSettleFrames"/> as a time. Zero for
-    /// everything but a sound card that has just been re-clocked.
+    /// How long the device may withhold samples at the start of the stream that is running while
+    /// its hardware settles — <see cref="IAnalyzerDevice.StreamStartSettleFrames"/> as a time. Zero
+    /// with no stream up, and for everything but a sound card.
     ///
     /// <para>Every runner's per-capture timeout carries this the way it carries
     /// <see cref="CaptureDelayMs"/>: the frames are genuinely not coming, so a budget that does not
     /// allow for them reads a settling card as a stopped one. At 8192 points and one average the
     /// budget is 3.3 s and the settle is 3 s, so this is not a margin — it is the difference
     /// between a measurement and a TimeoutException.</para>
+    ///
+    /// <para><b>It belongs to the stream, not to the acquisition</b>, and that is the fix for
+    /// reading zero on a bench that was really withholding two seconds: a generator write opens the
+    /// stream just as a start does, so <c>EnsureStreamRunningAsync</c> is the one place that can
+    /// know. It stays latched until the stream stops rather than counting down — the open is not
+    /// waited for, so a remainder measured from this process's clock would under-report by the open
+    /// latency, and under-reporting is the one direction that costs a measurement.</para>
     /// </summary>
     public double StreamSettleMs { get; private set; }
 
@@ -2550,6 +2552,18 @@ public sealed class DeviceSessionService(
         }
 
         await StopStreamIfRunningAsync();
+
+        // **Latched where the stream is opened, by whichever call opened it.** A generator write
+        // brings the stream up too (the branch above this method's other caller), and on the FFT
+        // screen that is the ordinary order: set the tone, then press Run. StartAcquisitionCoreAsync
+        // then *reuses* this stream, so a settle read from its own `streamOpened` is zero while the
+        // device is still withholding the whole of it -- reported from a split bench on 2026-11-27,
+        // where the acquisition line said "stream settle 0 ms" and the card logged "Discarded
+        // 2000 ms" two and a half seconds later. Every consumer adds this to a capture timeout, so
+        // under-reporting is a TimeoutException on a card that was working and over-reporting is
+        // slack; it therefore stays latched for the life of the stream rather than counting down,
+        // which would need the open latency this method deliberately does not wait for.
+        StreamSettleMs = _device.StreamStartSettleFrames(config.SampleRateHz) * 1000.0 / config.SampleRateHz;
 
         var cts = new CancellationTokenSource();
 
@@ -2769,6 +2783,10 @@ public sealed class DeviceSessionService(
             _streamTask = null;
             _streamConfig = null;
         }
+
+        // With no stream there is nothing left to withhold, so the next caller that reuses a stream
+        // without opening one cannot inherit the previous stream's figure.
+        StreamSettleMs = 0.0;
 
         if (cts is null)
             return;

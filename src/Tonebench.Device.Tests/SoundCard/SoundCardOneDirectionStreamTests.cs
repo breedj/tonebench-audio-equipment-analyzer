@@ -1,3 +1,4 @@
+﻿using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tonebench.Device.SoundCard;
 
@@ -157,6 +158,63 @@ public class SoundCardOneDirectionStreamTests
             pa.NextStream.WriteCount > 0,
             "an output-only stream that writes nothing is not playing anything");
         Assert.Equal(SoundCardStreamDirection.OutputOnly, pa.OpenedWith!.Direction);
+    }
+
+    /// <summary>
+    /// <b>A playback-only stream counts the holes it puts in the stimulus, because its own flag has
+    /// nowhere to ride.</b>
+    ///
+    /// <para>A duplex card answers an output underflow by flagging the <i>next input block</i>, and
+    /// the pipeline throws that record away. This stream produces no input blocks at all, so on a
+    /// split bench the gap reached nobody: the capturing half is a different device. The counter is
+    /// what <c>SplitAnalyzerDevice</c> watches instead — see
+    /// <see cref="IAnalyzerDevice.StimulusDiscontinuities"/>.</para>
+    /// </summary>
+    [Fact]
+    public async Task APlaybackOnlyStream_CountsTheHolesItPutsInTheStimulus()
+    {
+        var (device, pa) = BuildPlaybackOnly();
+        pa.NextStream.PaceWrites = true;
+        await device.ConnectAsync(CancellationToken.None);
+
+        var tone = new ChannelGeneratorConfig(Enabled: true, Tones: [new GeneratorTone(1_000.0, -6.0)]);
+        await device.ConfigureGeneratorAsync(new GeneratorConfig(tone, tone), CancellationToken.None);
+
+        Assert.Equal(0, device.StimulusDiscontinuities);
+
+        // Every write from the first loop iteration on, so this cannot depend on how many the
+        // priming made — the underflow-flags-the-next-block test's own reasoning. Generously wide
+        // because a paced output-only loop makes far fewer writes per second than a duplex one.
+        for (int i = 1; i <= 200; i++)
+            pa.NextStream.UnderflowOnWrite.Add(i);
+
+        // Cancelled as soon as the count moves rather than after a fixed wait: this loop is paced
+        // by its own writes, so a wall-clock budget large enough to be reliable is a slow test.
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Task streaming = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await foreach (PcmBlock block in device.StreamAsync(new AcquisitionConfig(48_000.0, 2), cts.Token))
+                        block.Dispose();
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            },
+            CancellationToken.None);
+
+        var clock = Stopwatch.StartNew();
+        while (device.StimulusDiscontinuities == 0 && clock.Elapsed < TimeSpan.FromSeconds(8))
+            await Task.Delay(10);
+
+        await cts.CancelAsync();
+        await streaming;
+
+        Assert.True(
+            device.StimulusDiscontinuities > 0,
+            "an output-only stream that underflowed reported no gap at all, so a split bench cannot be told");
     }
 
     [Fact]

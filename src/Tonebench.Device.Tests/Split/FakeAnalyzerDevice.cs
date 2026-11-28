@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Runtime.CompilerServices;
 
 namespace Tonebench.Device.Tests.Split;
@@ -40,6 +40,12 @@ internal sealed class FakeAnalyzerDevice : IAnalyzerDevice, IDisposable
     public long DroppedRxChunks { get; set; }
 
     public long DroppedBlocks { get; set; }
+
+    /// <summary>
+    /// What <see cref="IAnalyzerDevice.StimulusDiscontinuities"/> answers. Settable so a test can
+    /// make the generator half gap at a moment it chooses rather than hope for one.
+    /// </summary>
+    public long StimulusDiscontinuities { get; set; }
 
     /// <summary>What <see cref="StimulusLatencyFrames"/> answers, at whatever rate it is asked.</summary>
     public int StimulusLatency { get; set; }
@@ -99,6 +105,12 @@ internal sealed class FakeAnalyzerDevice : IAnalyzerDevice, IDisposable
     /// streams do things in rather than hope for it.
     /// </summary>
     public TaskCompletionSource? StartGate { get; set; }
+
+    /// <summary>
+    /// Run just before each block is handed out, with that block's index — the seam a test uses to
+    /// bump the *other* half's counters at a known point in this half's stream.
+    /// </summary>
+    public Action<int>? BeforeBlock { get; set; }
 
     public event EventHandler? DeviceLost;
 
@@ -161,6 +173,8 @@ internal sealed class FakeAnalyzerDevice : IAnalyzerDevice, IDisposable
         {
             if (StreamFault is not null && index == FaultAfterBlocks)
                 throw StreamFault;
+
+            BeforeBlock?.Invoke(index);
 
             int samples = BlockFrames * config.ChannelCount;
             var block = new PcmBlock(

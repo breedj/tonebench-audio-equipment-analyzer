@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Tonebench.Device.SoundCard;
 
@@ -51,6 +51,13 @@ public sealed class SplitAnalyzerDevice : IAnalyzerDevice, IDisposable
 {
     /// <summary>How long to wait for the generator side's drain to finish on teardown. <see cref="SoundCardDevice"/>'s own figure.</summary>
     private static readonly TimeSpan DrainJoinTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// How many of the generator's own gaps are named in the log per stream before the rest go
+    /// unsaid — <c>SoundCardDevice.GlitchesLoggedPerCause</c>'s reasoning: a card glitching steadily
+    /// must not make the log the glitch's biggest cost. Every one still flushes.
+    /// </summary>
+    private const int GeneratorGapsLogged = 5;
 
     private readonly IAnalyzerDevice _input;
     private readonly IAnalyzerDevice _output;
@@ -238,6 +245,15 @@ public sealed class SplitAnalyzerDevice : IAnalyzerDevice, IDisposable
     public long DroppedRxChunks => _input.DroppedRxChunks;
 
     public long DroppedBlocks => _input.DroppedBlocks;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The generator's, forwarded for a reader that wants the figure — a report, a status line. It
+    /// is <b>not</b> how this device consumes it: <see cref="StreamAsync"/> watches the same counter
+    /// and turns a change into <c>PcmBlock.StartsAfterDiscontinuity</c> on the next block it hands
+    /// out, so nothing downstream should flush on this as well.
+    /// </remarks>
+    public long StimulusDiscontinuities => _output.StimulusDiscontinuities;
 
     // ---- both ----
 
@@ -441,10 +457,44 @@ public sealed class SplitAnalyzerDevice : IAnalyzerDevice, IDisposable
             _output.StreamStartSettleFrames(outputConfig.SampleRateHz), fsIn, outputConfig.SampleRateHz);
         long withheld = 0;
 
+        // **A hole in what the generator played is a splice in what the capture returns, and only
+        // this loop can join the two.** A duplex device answers for both directions itself — a
+        // sound card that underflows flags its own next input block. An output-only card produces
+        // no input blocks, so that flag has nowhere to ride, and the capturing half here is a
+        // different device entirely. So the generator's gap count is read per block and the news is
+        // moved onto the first block actually handed out — see IAnalyzerDevice.StimulusDiscontinuities.
+        //
+        // Pending rather than applied on the spot, because the blocks inside the withheld window
+        // are disposed: a gap during the settle would otherwise be dropped with the block carrying
+        // it, which is the one window where the generator is most likely to gap.
+        long outputGaps = _output.StimulusDiscontinuities;
+        bool generatorGapped = false;
+        int gapsLogged = 0;
+
         try
         {
             await foreach (PcmBlock block in _input.StreamAsync(config, ct).ConfigureAwait(false))
             {
+                long gaps = _output.StimulusDiscontinuities;
+                if (gaps != outputGaps)
+                {
+                    // Information, not Warning, and the same level the session's own discontinuity
+                    // line uses: the generator side has already logged *what* glitched and how close
+                    // its margin was, and this one adds the half that log could not — that a capture
+                    // was spliced by it and is about to be thrown away. Capped for the reason
+                    // SoundCardDevice.Glitch is capped.
+                    if (++gapsLogged <= GeneratorGapsLogged)
+                    {
+                        _logger.LogInformation(
+                            "The split's generator side ({Output}) gapped the stimulus ({Gaps} times so far this "
+                                + "stream); flushing the analysis window, since what comes back is spliced",
+                            _settings.OutputLabel, gaps);
+                    }
+
+                    outputGaps = gaps;
+                    generatorGapped = true;
+                }
+
                 // A generator that has died ends the acquisition cleanly rather than throwing into
                 // the caller's await foreach, which is the interface's own contract: the loss is an
                 // event, and the enumeration simply stops.
@@ -461,6 +511,13 @@ public sealed class SplitAnalyzerDevice : IAnalyzerDevice, IDisposable
                 {
                     withheld += block.FrameCount;
                     block.Dispose();
+                    continue;
+                }
+
+                if (generatorGapped)
+                {
+                    generatorGapped = false;
+                    yield return block.FlaggedAfterDiscontinuity();
                     continue;
                 }
 

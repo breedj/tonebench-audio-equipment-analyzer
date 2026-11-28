@@ -741,6 +741,70 @@ public class DeviceSessionServiceTests
     }
 
     /// <summary>
+    /// <b>The settle belongs to the stream, not to the call that happened to be looking.</b>
+    ///
+    /// <para>It was read from <c>StartAcquisitionCoreAsync</c>'s own "did I open one" flag, which is
+    /// false whenever a generator write brought the stream up first — and on the FFT screen that is
+    /// the ordinary order: set the tone, then press Run. Reported from a DAC-Q5 → QA402 bench on
+    /// 2026-11-27, where the acquisition line read "stream settle 0 ms" and the card logged
+    /// "Discarded 2000 ms" two and a half seconds later. Every runner adds this to a capture
+    /// timeout, so zero there is a TimeoutException on a card that was working.</para>
+    /// </summary>
+    [Fact]
+    public async Task TheStreamSettle_IsReportedWhenAGeneratorWriteOpenedTheStream()
+    {
+        var device = new RecordingDevice { SettleFrames = 96_000 };
+        var pipeline = new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance);
+        var session = new DeviceSessionService(
+            device, pipeline, new CaptureDelaySetting(), NullLogger<DeviceSessionService>.Instance);
+        await session.ConnectAsync(CancellationToken.None);
+
+        var config = new AcquisitionConfig(SampleRateHz: 48_000, ChannelCount: 2, BlockFrameCount: 4096);
+
+        // Nothing running: nothing is being withheld.
+        Assert.Equal(0.0, session.StreamSettleMs);
+
+        // The generator write is what opens the stream — /api/generator, then /acquisition/start.
+        var tone = new GeneratorConfig(
+            new ChannelGeneratorConfig(true, [new GeneratorTone(1000.0, -20.0)]), ChannelGeneratorConfig.Off);
+        await session.ConfigureGeneratorAsync(tone, CancellationToken.None, config);
+        Assert.Equal(2000.0, session.StreamSettleMs);
+
+        // The start reuses that stream, and the settle it is still owed does not become zero.
+        await session.StartAcquisitionAsync(config, CancellationToken.None);
+        Assert.Equal(2000.0, session.StreamSettleMs);
+
+        await session.ShutdownAsync();
+    }
+
+    /// <summary>
+    /// The other half: a start that really does open the stream reports it, and a stream that has
+    /// stopped reports nothing — so the next acquisition cannot inherit the previous stream's
+    /// figure for a device that is no longer withholding anything.
+    /// </summary>
+    [Fact]
+    public async Task TheStreamSettle_IsTheRunningStreamsAndGoesWithIt()
+    {
+        var device = new RecordingDevice { SettleFrames = 96_000 };
+        var pipeline = new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance);
+        var session = new DeviceSessionService(
+            device, pipeline, new CaptureDelaySetting(), NullLogger<DeviceSessionService>.Instance);
+        await session.ConnectAsync(CancellationToken.None);
+
+        var config = new AcquisitionConfig(SampleRateHz: 48_000, ChannelCount: 2, BlockFrameCount: 4096);
+
+        await session.StartAcquisitionAsync(config, CancellationToken.None);
+        Assert.Equal(2000.0, session.StreamSettleMs);
+
+        // StopAcquisition leaves the generator-only stream up where one is playing; here nothing is,
+        // so the stream goes and with it anything left to withhold.
+        await session.StopAcquisitionAsync();
+        Assert.Equal(0.0, session.StreamSettleMs);
+
+        await session.ShutdownAsync();
+    }
+
+    /// <summary>
     /// Records stream lifecycle calls so tests can observe whether/when <see cref="IAnalyzerDevice.StreamAsync"/>
     /// is actually running, independent of <see cref="DeviceSessionService.Acquiring"/>.
     /// </summary>
@@ -760,6 +824,11 @@ public class DeviceSessionServiceTests
         public int LatencyFrames { get; init; }
 
         public int StimulusLatencyFrames(double sampleRateHz) => LatencyFrames;
+
+        /// <summary>What this device withholds after an open — a sound card's figure, for a test that wants one.</summary>
+        public int SettleFrames { get; init; }
+
+        public int StreamStartSettleFrames(double sampleRateHz) => SettleFrames;
 
         public Task<DeviceInfo> ConnectAsync(CancellationToken ct) =>
             Task.FromResult(new DeviceInfo("QA403", "HW-0001", "1.0", IsSimulated: false));

@@ -659,9 +659,10 @@ public sealed class StreamRecorder : IStimulusTap
                 + "both are below.");
         json.WriteString(
             "whatTheOutputCannotShow",
-            "A DAC starvation gap. The submitted stimulus is always continuous -- a gap is the device "
-                + "playing nothing while a transfer is late, which shows up in the transfer summary in "
-                + "the log and as a held-constant span on the way back in.");
+            "A gap in what the DAC actually played. The submitted stimulus is always continuous -- a "
+                + "gap is the device playing nothing while a transfer is late, which shows up in the log "
+                + "as a 'generator output gap' line and in the transfer summary, and as a held-constant "
+                + "span on the way back in.");
         json.WriteNumber("inputFrames", _inputFrames);
         json.WriteNumber("stimulusFrames", _stimulusFrames);
         json.WriteNumber("bytes", bytes);

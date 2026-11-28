@@ -914,8 +914,20 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     /// <see cref="_activePump"/> is null and the release is safe.</para>
     /// </summary>
     /// <summary>
-    /// Logs whatever the pump has recorded since the last call. Warning level on purpose: the app
-    /// ships at Information, and a DAC gap that only shows up under Debug is a DAC gap nobody sees.
+    /// Logs whatever the pump has recorded since the last call.
+    ///
+    /// <para><b>The level and the headline follow the outcome, and that is the point of them.</b>
+    /// Every event here was <c>QA40x DAC starvation</c> at Warning, on the reasoning that the app
+    /// ships at Information and a DAC gap visible only under Debug is a gap nobody sees — which is
+    /// right about a real gap and wrong about the ordinary case, because the record threshold is 4 ms
+    /// of lateness against a 128 ms queue. So a late completion the queue swallowed whole announced
+    /// itself with the word <i>starvation</i>, in a warning, next to a figure saying the queue was
+    /// still 97% full. Reported from the field 2026-11-28: users reading their log find it and take
+    /// it for an error, and answering that costs a mail each time.</para>
+    ///
+    /// <para>A real gap is still Warning and still visible at the shipping level; what changed is
+    /// that an absorbed one is Information and says so in words. <see cref="PumpStallOutcome"/>
+    /// carries what may and may not be concluded from a single event.</para>
     /// </summary>
     private void LogPumpStalls(TransferPumpDiagnostics diagnostics)
     {
@@ -924,16 +936,22 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
 
         foreach (var stall in stalls)
         {
-            logger.LogWarning(
-                "QA40x DAC starvation [{Cause}] iter {Iteration}: iteration {IterationMs:0.0} ms "
+            var outcome = diagnostics.Outcome(stall);
+
+            logger.Log(
+                outcome is PumpStallOutcome.Lost
+                    ? Microsoft.Extensions.Logging.LogLevel.Warning
+                    : Microsoft.Extensions.Logging.LogLevel.Information,
+                "QA40x {Event} [{Cause}] iter {Iteration}: iteration {IterationMs:0.0} ms "
                     + "(read wait {ReadWaitMs:0.0}, write wait {WriteWaitMs:0.0}, submit {SubmitMs:0.0}, "
-                    + "register+prime {RegisterMs:0.0}), TX slack now {SlackMs:0.0} ms of {PrimedMs:0.0}; "
-                    + "GC pause {GcPauseMs:0.0} ms total (gen0 {Gen0}/gen1 {Gen1}/gen2 {Gen2}), "
+                    + "register+prime {RegisterMs:0.0}), TX slack now {SlackMs:0.0} ms of {PrimedMs:0.0} — "
+                    + "{Verdict}; GC pause {GcPauseMs:0.0} ms total (gen0 {Gen0}/gen1 {Gen1}/gen2 {Gen2}), "
                     + "pool {ThreadPoolThreads} threads / {ThreadPoolPending} queued"
                     + "{MissingNote}",
-                stall.Cause, stall.Iteration, stall.IterationMs,
+                diagnostics.EventName(stall), stall.Cause, stall.Iteration, stall.IterationMs,
                 stall.ReadWaitMs, stall.WriteWaitMs, stall.SubmitMs, stall.RegisterMs,
                 stall.SlackMs, diagnostics.PrimedSlackMs,
+                diagnostics.Verdict(stall),
                 stall.GcPauseMs, stall.Gen0, stall.Gen1, stall.Gen2,
                 stall.ThreadPoolThreads, stall.ThreadPoolPending,
                 MissingBytesNote(stall));

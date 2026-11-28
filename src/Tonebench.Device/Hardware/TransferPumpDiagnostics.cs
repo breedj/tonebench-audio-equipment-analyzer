@@ -21,6 +21,36 @@ internal enum PumpStallCause
     ShortRead,
 }
 
+/// <summary>
+/// Whether a recorded event is known to have cost anything — which is the whole of what a reader of
+/// the log needs from it, and what the line used to leave them to work out.
+///
+/// <para>Every one of these events was named <c>DAC starvation</c> at Warning level, when the great
+/// majority are a late USB completion that the TX queue absorbed with over 90% of it still to spare:
+/// nothing reached the DAC late, nothing was lost, and there is nothing for the reader to do. Reported
+/// from the field 2026-11-28 — users reading a log find the word and take it for an error. The
+/// threshold is 4 ms of lateness against a queue that holds 128 ms, so a benign event is not the
+/// exception here, it is the ordinary case.</para>
+///
+/// <para><b>The one thing a single event can be judged on is its own length.</b> The queue is never
+/// more than full, so an iteration that runs longer than the whole queue depth emptied it whatever it
+/// started at — that is arithmetic, local to the event, and immune to the drift that makes
+/// <see cref="MinSlackMs"/> unreadable as a level. Anything shorter <i>may</i> have landed on a queue
+/// already drawn down by earlier events, which is what <see cref="MinSlackMs"/> and the end-of-stream
+/// summary are for; a per-event line must not claim to know it.</para>
+/// </summary>
+internal enum PumpStallOutcome
+{
+    /// <summary>The queue covered the lateness. Nothing reached the DAC late and nothing was lost.</summary>
+    Absorbed,
+
+    /// <summary>A quiesce: the drain is how a mid-stream register write is made safe, so the queue emptying is the design rather than a fault.</summary>
+    ByDesign,
+
+    /// <summary>Audio really did fail to reach the DAC, or captured samples really were lost.</summary>
+    Lost,
+}
+
 /// <summary>One recorded starvation event. A struct in a preallocated array — see <see cref="TransferPumpDiagnostics"/>.</summary>
 internal readonly record struct PumpStall(
     long Iteration,
@@ -135,6 +165,66 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
         _gen2AtStart = GC.CollectionCount(2);
         _clock.Start();
     }
+
+    /// <summary>
+    /// What this event is known to have cost — see <see cref="PumpStallOutcome"/>, which carries the
+    /// reasoning. Lives here because the two figures it needs, the chunk period and the primed depth,
+    /// are this type's own.
+    /// </summary>
+    public PumpStallOutcome Outcome(in PumpStall stall) => stall.Cause switch
+    {
+        // Bytes a transfer was handed and did not move are certainly gone, whatever the queue held.
+        PumpStallCause.ShortWrite or PumpStallCause.ShortRead => PumpStallOutcome.Lost,
+
+        PumpStallCause.RegisterWrite => PumpStallOutcome.ByDesign,
+
+        // One iteration is paced by one chunk of RX, so this is the slack it burned. Past the whole
+        // depth the queue is empty by arithmetic; below it, nothing local says the DAC went dry.
+        _ => stall.IterationMs - _chunkMs >= PrimedSlackMs ? PumpStallOutcome.Lost : PumpStallOutcome.Absorbed,
+    };
+
+    /// <summary>How long the DAC was left with nothing, for an event past the whole queue depth. Zero for any other outcome.</summary>
+    public double DryMs(in PumpStall stall) =>
+        Outcome(stall) == PumpStallOutcome.Lost && stall.Cause is PumpStallCause.LoopLate
+            ? stall.IterationMs - _chunkMs - PrimedSlackMs
+            : 0.0;
+
+    /// <summary>
+    /// What to call the event in the log. Named for what happened rather than for what the detector is
+    /// watching for, which is the whole of the 2026-11-28 report: a reader meets this word first and
+    /// reads every column after it in that light, so "starvation" on an event that starved nothing is
+    /// the one wording that cannot stay.
+    ///
+    /// <para><see cref="PumpStallCause.ShortRead"/> is the sharpest case — its own entry says "a hole
+    /// in the sample stream, not a DAC problem" and it was logged as a DAC fault regardless, which
+    /// sends a reader to look at the generator for something that happened on the input side.</para>
+    ///
+    /// <para>Here rather than at the log call because it is this type's classification being named,
+    /// and because nothing in <c>Qa40xUsbDevice</c> is reachable from a test.</para>
+    /// </summary>
+    public string EventName(in PumpStall stall) => stall.Cause switch
+    {
+        PumpStallCause.ShortWrite => "generator output gap",
+        PumpStallCause.ShortRead => "captured samples lost",
+        PumpStallCause.RegisterWrite => "transfer queue drained by a range change",
+        _ => Outcome(stall) is PumpStallOutcome.Lost ? "generator output gap" : "transfer ran late",
+    };
+
+    /// <summary>
+    /// The plain-English half of the line: whether this event cost anything. Written for somebody
+    /// reading their own log rather than for whoever wrote the pump, because that is who reads it and
+    /// the figures either side of it are no use to them on their own.
+    /// </summary>
+    public string Verdict(in PumpStall stall) => Outcome(stall) switch
+    {
+        PumpStallOutcome.Absorbed =>
+            "the queue covered it, so the generator output was not interrupted and nothing was lost",
+        PumpStallOutcome.ByDesign =>
+            "a mid-stream register write drains the queue deliberately, and the record spanning it is discarded",
+        _ when stall.Cause is PumpStallCause.LoopLate =>
+            $"longer than the whole queue, so the generator output held still for about {DryMs(stall):0.0} ms",
+        _ => "audio that was handed to the device did not arrive",
+    };
 
     /// <summary>Audio submitted minus DAC time, in ms — see the type remarks. <paramref name="framesSubmitted"/> is the pump's running frame index.</summary>
     public double SlackMs(long framesSubmitted) =>

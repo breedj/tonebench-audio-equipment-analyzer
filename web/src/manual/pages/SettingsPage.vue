@@ -279,9 +279,17 @@ const { showPage } = useManual()
       <code>-out</code> file holds what the generator was <em>asked</em> to play, which is always
       continuous. A gap in what the DAC actually played — a USB transfer that arrived late — is
       absent from that file by construction. It shows up in the log instead, as a
-      <code>DAC starvation</code> line and in the transfer summary at the end of each stream, and
-      on the way back in as a held-constant span that <strong>Capture suspect records</strong>
+      <code>generator output gap</code> line and in the transfer summary at the end of each stream,
+      and on the way back in as a held-constant span that <strong>Capture suspect records</strong>
       catches.
+    </p>
+    <p>
+      The log also carries <code>transfer ran late</code> lines, at information level, and those are
+      the ordinary case rather than a fault: a USB transfer arrived a few milliseconds late and the
+      queue of audio held ahead of the DAC — 128 ms of it — covered the delay, so the generator
+      output was not interrupted and nothing was lost. Each line says so in words. Only a
+      <code>generator output gap</code> means audio really failed to reach the DAC, and only that is
+      logged as a warning.
     </p>
 
     <h2>Status bar</h2>

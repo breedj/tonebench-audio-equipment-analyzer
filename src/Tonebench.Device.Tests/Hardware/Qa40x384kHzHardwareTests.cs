@@ -769,11 +769,15 @@ public class Qa40x384kHzHardwareTests(ITestOutputHelper output)
         long shortWrites = (long)summary.Number("ShortWrites");
         long shortReads = (long)summary.Number("ShortReads");
 
-        var stalls = logger.Entries.Where(e => e.Message.Contains("DAC starvation", StringComparison.Ordinal)).ToArray();
+        // Matched on the Iteration property rather than on the headline: the headline now follows the
+        // outcome ("transfer ran late", "generator output gap", …), so a string match would count one
+        // kind of event and silently miss the rest.
+        var stalls = logger.Entries.Where(e => e.Message.Contains("iter ", StringComparison.Ordinal)
+            && e.Message.Contains("TX slack now", StringComparison.Ordinal)).ToArray();
         double worstStallMs = stalls.Length == 0 ? 0.0 : stalls.Max(e => e.Number("IterationMs"));
 
         output.WriteLine($"{secondsSeen:0.0} s at 384 kHz: {device.DroppedRxChunks} RX chunks, {device.DroppedBlocks} blocks dropped");
-        output.WriteLine($"TX queue primed at {primedMs:0.0} ms; worst pump iteration {worstIterationMs:0.0} ms; {stalls.Length} starvation events, worst {worstStallMs:0.0} ms");
+        output.WriteLine($"TX queue primed at {primedMs:0.0} ms; worst pump iteration {worstIterationMs:0.0} ms; {stalls.Length} late iterations, worst {worstStallMs:0.0} ms");
         output.WriteLine($"short writes {shortWrites}, short reads {shortReads}");
 
         // Reported, never asserted: the slack metric compares frames submitted against the *host*

@@ -94,6 +94,28 @@ const { showPage } = useManual()
             Nothing is wrong — that is what an unaveraged spectrum does. Turn <strong>Averaging</strong> on.
           </td>
         </tr>
+        <tr>
+          <td>The floor jumps up 10–20 dB now and then, with no pattern to it</td>
+          <td>
+            <strong>Look at the shape before you call it noise.</strong> If what appeared is a row of
+            evenly spaced spikes — at twice your test frequency, three times, four times, and on up to
+            the top of the chart — those are harmonics, not noise, and the thing being measured really
+            is distorting. Noise is a ragged carpet with no pattern in it; harmonics march.
+          </td>
+        </tr>
+        <tr>
+          <td>…and those spikes are all about the same height, right up to the top</td>
+          <td>
+            That narrows it a long way. Ordinary analogue trouble — an output stage clipping, a bad
+            op-amp, crossover distortion — always makes harmonics that get <em>weaker</em> as you go up,
+            and usually favours either the even or the odd ones. A flat row of them, even and odd alike,
+            that does not fade out means something is going wrong with the <em>samples</em> rather than
+            with the analogue signal: on a sound-card bench, look at the computer's audio path first.
+            Tick <strong>Record every acquisition to WAV</strong> in Configuration ▸ Diagnostics, catch
+            it once, and look at the recording — the waveform will say in seconds what the spectrum can
+            only hint at.
+          </td>
+        </tr>
       </tbody>
     </table>
 

@@ -2015,7 +2015,11 @@ public sealed class MeasurementSaveService(
             parameters.GeneratorFilter,
             parameters.AnalysisFilter,
             parameters.MainsExcluded,
-            parameters.MainsFrequencyHz);
+            parameters.MainsFrequencyHz,
+            parameters.ImdAnalysisMode,
+            parameters.ImdToneLowHz,
+            parameters.ImdToneHighHz,
+            parameters.ImdMaxProductFreqHz);
 
     /// <summary>
     /// The live pipeline/device state as an <see cref="FftSpectrumParameters"/> snapshot, optionally
@@ -2083,6 +2087,10 @@ public sealed class MeasurementSaveService(
             ImdToneLowHz = options.Intermodulation?.ToneLowHz,
             ImdToneHighHz = options.Intermodulation?.ToneHighHz,
             ImdMaxProductFreqHz = options.Intermodulation?.MaxProductFreqHz,
+            // Client-staged like the template name, and recorded whether or not a spec is in force:
+            // the mode is the user's choice, and dropping it when the frequencies happen to be
+            // half-typed would lose Manual on the next reopen.
+            ImdAnalysisMode = staged?.ImdAnalysisMode,
             // Live pipeline state, like the IMD spec; the user tables' names come from the setting
             // so a result can say which file weighted it. Only recorded when the slot is in effect.
             Weighting = options.Weighting.Standard.ToString(),

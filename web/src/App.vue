@@ -480,7 +480,10 @@ watch(
         current.toneLowHz === spec.toneLowHz &&
         current.toneHighHz === spec.toneHighHz &&
         current.method === spec.method &&
-        current.maxOrder === spec.maxOrder
+        current.maxOrder === spec.maxOrder &&
+        // Compared like the four above it, or a changed product limit never reaches the server and
+        // three of DIM's eight products stay silently outside the sum.
+        (current.maxProductFreqHz ?? null) === (spec.maxProductFreqHz ?? null)
       : current === null
     if (!spec.enabled) intermodulation.value = {}
     if (same) return
@@ -684,10 +687,19 @@ watch(
     if (params) void reloadSpectrumConfig()
     // The IMD template/analysis choice is staged with the tones (see useGeneratorStimulus.ts);
     // a type without one is Custom, i.e. whatever its tone list says.
+    //
+    // The mode and the pinned pair have to come back together. Restored in Auto, a measurement
+    // whose stimulus is not two sine tones would have the spec the server just applied cleared
+    // again by the watcher above within a tick, and its product table would vanish; restored in
+    // Manual with no frequencies, the same thing happens because the pair fails validation.
     Object.assign(stimulusImd, {
       preset: (params?.imdPreset as ImdPresetId | null | undefined) ?? 'Custom',
       method: params?.imdMethod ?? 'Smpte',
       maxOrder: params?.imdMaxOrder ?? 5,
+      mode: params?.imdAnalysisMode ?? 'Auto',
+      toneLowHz: params?.imdToneLowHz ?? 0,
+      toneHighHz: params?.imdToneHighHz ?? 0,
+      maxProductFreqHz: params?.imdMaxProductFreqHz ?? null,
     })
     // Which unit the generator's level boxes read in — display only, staged with the tones. A type
     // saved before this existed has none, which is dBV.
@@ -4906,6 +4918,9 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     imdPreset: stimulusImd.preset,
     imdMethod: stimulusImd.method,
     imdMaxOrder: stimulusImd.maxOrder,
+    // The mode only. The pinned frequencies are live pipeline state by then, and the server reads
+    // them back out of the options when it writes the parameters.
+    imdAnalysisMode: stimulusImd.mode,
     dutGainDb: chartDutGainDb.value,
     chartUnit: chartSpectrumUnit.value,
     chartShowWeightingCurve: chartShowWeightingCurve.value,
@@ -7868,6 +7883,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 :ranges="ranges"
                 :device-kind="status?.deviceKind"
                 :restore="fftGeneratorRestore"
+                :measurement-hi-freq-hz="spectrumConfig?.measurementHiFreqHz"
                 filtered
                 @change="applyGeneratorLive"
               />

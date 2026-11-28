@@ -94,6 +94,10 @@ function formatHz(hz: number): string {
       FFT size.
     </div>
     <div v-else-if="configured" class="text-xs text-neutral-400 dark:text-neutral-600">Waiting for data…</div>
-    <div v-else class="text-xs text-neutral-400 dark:text-neutral-600">Set up exactly two sine tones (or pick an IMD preset) to measure intermodulation.</div>
+    <div v-else class="text-xs text-neutral-400 dark:text-neutral-600">
+      Set up exactly two sine tones, or pick an IMD preset. For a stimulus that is not two sines —
+      a square plus a sine, or a pair summed outside the app — set <b>Analysis</b> to Manual and
+      name the two frequencies to measure at.
+    </div>
   </CollapsibleSection>
 </template>

@@ -231,7 +231,13 @@ public sealed record StagedMeasurementConfig(
     /// A field missing from this DTO is not an error, it is a silent default: left off, the notes a
     /// user placed would quietly fail to survive a measurement switch.
     /// </summary>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null);
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>
+    /// Whether the IMD analysis is pinned rather than derived -- see
+    /// <see cref="Tonebench.Data.FftSpectrumParameters.ImdAnalysisMode"/>. The pinned frequencies
+    /// themselves are live pipeline state and are read from the options, not from here.
+    /// </summary>
+    string? ImdAnalysisMode = null);
 
 public sealed record MeasurementTypeResponse(
     long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, int SortOrder, DateTimeOffset CreatedUtc);
@@ -320,4 +326,17 @@ public sealed record MeasurementTypeAppliedResponse(
     /// client, so a field stored and not projected here reads back as a default.
     /// </summary>
     bool? MainsExcluded = null,
-    double? MainsFrequencyHz = null);
+    double? MainsFrequencyHz = null,
+    /// <summary>
+    /// The IMD analysis mode and, under Manual, the frequencies it is pinned to — see
+    /// <see cref="Tonebench.Data.FftSpectrumParameters.ImdAnalysisMode"/>.
+    ///
+    /// <para>The tone pair is projected here and the other three IMD fields above are not, because
+    /// under Auto the client can re-derive the pair from the stimulus and under Manual it cannot:
+    /// the boxes would come back empty and the next push would clear the spec the restore had just
+    /// put in place.</para>
+    /// </summary>
+    string? ImdAnalysisMode = null,
+    double? ImdToneLowHz = null,
+    double? ImdToneHighHz = null,
+    double? ImdMaxProductFreqHz = null);

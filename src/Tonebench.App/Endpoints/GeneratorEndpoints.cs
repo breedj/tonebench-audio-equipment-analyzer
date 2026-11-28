@@ -491,7 +491,7 @@ public static class GeneratorEndpoints
             return false;
 
         IReadOnlyList<GeneratorTone> tones = request.Tones is { } requested
-            ? requested.Select(t => new GeneratorTone(t.FreqHz, t.AmpDbv)).ToArray()
+            ? requested.Select(t => new GeneratorTone(t.FreqHz, t.AmpDbv, t.PhaseRad)).ToArray()
             : [];
 
         if (kind == GeneratorKind.Multitone)
@@ -754,7 +754,12 @@ public static class GeneratorEndpoints
     }
 }
 
-public sealed record GeneratorToneRequest(double FreqHz, double AmpDbv);
+/// <summary>
+/// One staged tone. <paramref name="PhaseRad"/> defaults to 0, which is what every stimulus
+/// composed of plain tones wants; the DIM test sets it to −pi/2 on each of its square's harmonics,
+/// without which the same amplitudes play a spike train. See <see cref="GeneratorTone.PhaseRad"/>.
+/// </summary>
+public sealed record GeneratorToneRequest(double FreqHz, double AmpDbv, double PhaseRad = 0.0);
 
 public sealed record MultitoneRequest(int? TonesPerOctave, double? TotalRmsDbv, double? RolloffDbPerOctave);
 

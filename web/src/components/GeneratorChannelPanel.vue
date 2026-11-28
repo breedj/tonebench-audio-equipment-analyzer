@@ -35,8 +35,10 @@ import { useMetricSelection } from '../composables/useMetricSelection'
 import {
   IMD_DEFAULT_MAX_ORDER,
   imdPreset,
+  imdReach,
+  imdSpecFromStimulus,
   presetTones,
-  sineEquivalentDbv,
+  sineEquivalentOf,
   type ImdPresetId,
 } from '../imd/presets'
 import { generatorLevelFromDbv, generatorLevelToDbv } from '../generatorLevel'
@@ -59,6 +61,15 @@ const props = withDefaults(
      * changes identity under it. See useScopeStimulus.ts for why there is more than one.</p>
      */
     stimulus?: GeneratorStimulusStore
+    /**
+     * The analysed band's upper edge, for the IMD reach note only — see `imdReach`.
+     *
+     * <p>A prop rather than a reach into `useSpectrumConfig()`, because that singleton is the FFT
+     * screen's analysis and this panel is also the oscilloscope's: read directly, the note would
+     * be computed against another screen's band. Absent means "this screen does not analyse", and
+     * the note is not shown at all — which is right for the scope, where no IMD is measured.</p>
+     */
+    measurementHiFreqHz?: number
   }>(),
   { stimulus: () => useGeneratorStimulus() },
 )
@@ -219,10 +230,57 @@ const presetActive = computed(() => kind.value === 'Tones' && imd.preset !== 'Cu
 // 0.562 from being an out-of-step value the browser marks invalid.
 const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
 const twoTones = computed(() => kind.value === 'Tones' && tones.length === 2)
+
+/**
+ * Whether the analysis row (method, order, and the Auto/Manual choice) is shown.
+ *
+ * <p>Two tones are an IMD test whether or not a preset put them there. <b>So is anything at all
+ * under Manual</b>, which is the whole point of that mode: DIM stages six tones and would lose the
+ * row — and with it the method the products are counted by — under a two-tone test.</p>
+ */
+const analysisShown = computed(() => twoTones.value || imd.mode === 'Manual')
+
+/**
+ * The level the preset's own box shows, read back out of the tone list through the preset's shape.
+ *
+ * <p><code>sineEquivalentOf</code> rather than <code>sineEquivalentDbv</code>: a square-plus-sine
+ * list is six tones, which the two-tone formula declines to read, so the box would fall back to
+ * −6 dBV every time a DIM measurement was reopened.</p>
+ */
 const presetLevelDbv = computed(() => {
-  const level = sineEquivalentDbv(tones)
+  const level = sineEquivalentOf(imdPreset(imd.preset), tones)
   return level === null ? -6 : Math.round(level * 100) / 100
 })
+
+/**
+ * What the configured analysis will not reach, as an amber line under the row — or null.
+ *
+ * <p>Built from the <em>same</em> spec the push watcher in App.vue sends, so the note and the
+ * reading cannot disagree about what is being measured.</p>
+ */
+const imdReachNote = computed(() => {
+  if (props.measurementHiFreqHz === undefined) return null
+  const spec = imdSpecFromStimulus(kind.value, tones, imd)
+  if (!spec.enabled || spec.toneLowHz === undefined || spec.toneHighHz === undefined) return null
+  return imdReach(
+    {
+      toneLowHz: spec.toneLowHz,
+      toneHighHz: spec.toneHighHz,
+      method: spec.method ?? imd.method,
+      maxOrder: spec.maxOrder ?? imd.maxOrder,
+      maxProductFreqHz: spec.maxProductFreqHz,
+    },
+    stagedSampleRateHz.value,
+    props.measurementHiFreqHz,
+  )
+})
+
+/** A pinned frequency, kept positive. Clamped on change rather than by a `min` attribute — see numberField.ts. */
+function onManualFrequencyChange() {
+  if (!(imd.toneLowHz >= 0)) imd.toneLowHz = 0
+  if (!(imd.toneHighHz >= 0)) imd.toneHighHz = 0
+  emit('change')
+}
 
 // Every level box below is stored in dBV and typed in `levelUnit` -- see generatorLevel.ts. The
 // level fields therefore bind `:value`/`@change` rather than v-model: an unedited box must keep
@@ -313,11 +371,18 @@ const canClearPreset = computed(
  * once as a convenience and a reader may have arranged them since, and with one tone the reading
  * is absent anyway (<code>imdSpecFromStimulus</code> needs exactly two), so removing them would be
  * tidying up something that has already stopped being shown.</p>
+ *
+ * <p>The analysis <b>mode</b> does go back to Auto, unlike those. It is not a preference a reader
+ * arranged — a preset pinned it, because its own stimulus needed pinning — so leaving it on Manual
+ * would have the one tone this leaves behind still measured as an intermodulation pair, against
+ * frequencies the generator is no longer playing.</p>
  */
 function clearPreset() {
   imd.preset = 'Custom'
   tones.splice(0, tones.length, { ...DEFAULT_TONE })
   actualFreqHz.splice(0, actualFreqHz.length, null)
+  imd.mode = 'Auto'
+  imd.maxProductFreqHz = null
   emit('change')
 }
 
@@ -353,6 +418,13 @@ function onPresetChange() {
     applyPreset(presetLevelDbv.value)
     imd.method = preset.method
     imd.maxOrder = preset.defaultMaxOrder
+    // A preset whose stimulus is not two sines has to pin the analysis, or the Auto gate clears
+    // the spec the moment its tone list lands. The frequencies are the preset's own pair, which
+    // for DIM is the square's fundamental and the sine -- not its six tones.
+    imd.mode = preset.analysisMode ?? 'Auto'
+    imd.toneLowHz = preset.lowHz
+    imd.toneHighHz = preset.highHz
+    imd.maxProductFreqHz = preset.maxProductFreqHz ?? null
     // Picking an IMD test is asking for the reading: surface the tiles once, the way a user
     // would have to via the metric picker otherwise. A later removal is respected.
     const missing = ['IMD %', 'IMD dB'].filter((label) => !selectedMetrics.value.includes(label))
@@ -648,10 +720,10 @@ defineExpose({ currentConfig, syncFromStatus })
         + Tone
       </button>
 
-      <!-- Two tones are an IMD test whether or not a preset put them there; the analysis needs to
-           know which convention to count products by. Hidden with any other tone count, where no
-           IMD is measured at all. -->
-      <div v-if="twoTones" class="mt-3 flex flex-wrap items-end gap-3 text-sm">
+      <!-- Two tones are an IMD test whether or not a preset put them there, and so is anything at
+           all under Manual; the analysis needs to know which convention to count products by.
+           Hidden only where no IMD is measured: some other tone count, under Auto. -->
+      <div v-if="analysisShown" class="mt-3 flex flex-wrap items-end gap-3 text-sm">
         <label class="flex flex-col gap-1" title="SMPTE/DIN: sidebands f2 ± n·f1, relative to the HF carrier. CCIF: difference products |m·f1 − n·f2|, relative to the RMS sum of both tones.">
           IMD method
           <select
@@ -673,7 +745,47 @@ defineExpose({ currentConfig, syncFromStatus })
             @change="emit('change')"
           />
         </label>
+        <label
+          class="flex flex-col gap-1"
+          title="Auto derives the pair from the staged stimulus: exactly two sine tones make a reading, anything else clears it. Manual measures at the pair set here whatever the generator plays — what DIM needs, since its stimulus is six tones, and what an external summing box needs, since its stimulus is not in this app at all."
+        >
+          Analysis
+          <select
+            v-model="imd.mode"
+            class="w-full rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+            @change="emit('change')"
+          >
+            <option value="Auto">Auto (follow the stimulus)</option>
+            <option value="Manual">Manual (the pair below)</option>
+          </select>
+        </label>
+        <template v-if="imd.mode === 'Manual'">
+          <label class="flex flex-col gap-1" title="The lower of the two frequencies the products are counted from. For DIM this is the square's fundamental, not one of its harmonics.">
+            f1 (Hz)
+            <input
+              type="number"
+              v-model.number="imd.toneLowHz"
+              class="w-20 rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
+              :class="NO_SPINNER"
+              @change="onManualFrequencyChange"
+            />
+          </label>
+          <label class="flex flex-col gap-1" title="The higher of the two. Under the SMPTE convention this is the carrier the sidebands are read against.">
+            f2 (Hz)
+            <input
+              type="number"
+              v-model.number="imd.toneHighHz"
+              class="w-20 rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
+              :class="NO_SPINNER"
+              @change="onManualFrequencyChange"
+            />
+          </label>
+        </template>
       </div>
+
+      <!-- What the analysis will not reach. Two different limits and only one has a setting: a
+           product past the band is left out of the sum, where one past Nyquist was never sampled. -->
+      <p v-if="imdReachNote" class="mt-1 text-xs text-amber-600 dark:text-amber-500">{{ imdReachNote }}</p>
     </div>
 
     <div v-else-if="kind === 'Multitone'" class="space-y-2 text-sm">

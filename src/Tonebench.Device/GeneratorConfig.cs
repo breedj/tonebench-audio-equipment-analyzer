@@ -4,12 +4,19 @@ namespace Tonebench.Device;
 /// <param name="PhaseRad">
 /// Where in its own cycle this tone starts, in radians — <c>cos(2*pi*f*t + phase)</c>.
 ///
-/// <para><b>Zero for everything that composes a stimulus, and written only by the generator's
-/// filter.</b> A filter acting on a sum of sinusoids scales each by |H| and advances it by arg H,
-/// so a tone list is filtered exactly in closed form — no table, no sample ever computed — and this
-/// is where the second half of that lands. Nothing else sets it: tones are cosines starting at
-/// their own peak, which is what makes <c>OutputRangeSelector</c>'s "the worst case is the sum of
-/// the peaks" true.</para>
+/// <para><b>Zero for everything that merely composes a stimulus, and written by two things.</b>
+/// A filter acting on a sum of sinusoids scales each by |H| and advances it by arg H, so a tone
+/// list is filtered exactly in closed form — no table, no sample ever computed — and this is where
+/// the second half of that lands.</para>
+///
+/// <para>The other writer is the <b>DIM test</b>, whose square is built as its own odd-harmonic
+/// series: a square is a sum of <i>sines</i> while this is a cosine, so every harmonic carries
+/// −pi/2. At zero the same amplitudes make a spike train — an identical spectrum with a 5.69 dB
+/// worse crest, which is a different stimulus driving the DUT — so the phase is the whole of what
+/// makes those tones a square. See <c>dimTones</c> in <c>web/src/imd/presets.ts</c>.</para>
+///
+/// <para>That is also why <c>OutputRangeSelector</c>'s "the worst case is the sum of the peaks" is
+/// an upper bound rather than an equality: it is exact only while every tone is at zero.</para>
 ///
 /// <para>Defaulting to 0 is what makes it safe under the <c>ResolveDutyPercent</c> trap: the
 /// source-generated JSON resolver leaves an unset <c>init</c> member at the type's <c>default</c>

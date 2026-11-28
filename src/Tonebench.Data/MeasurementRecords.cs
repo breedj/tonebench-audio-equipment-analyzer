@@ -271,6 +271,23 @@ public sealed record FftSpectrumParameters(
     /// which is why this is stored with the measurement at all rather than being a bench-wide
     /// preference, and why every reading taken under it is qualified on screen and on paper.</para>
     /// </summary>
+    /// <summary>
+    /// Whether the IMD analysis was pinned to frequencies of its own rather than derived from the
+    /// staged stimulus — <c>"Manual"</c>, or null for <c>Auto</c>, which is what every row written
+    /// before this field existed means.
+    ///
+    /// <para>It has to be stored, and that is the whole reason it exists. The tones, method and
+    /// order above are enough for <c>ApplyAsync</c> to put the spec back into the pipeline, but the
+    /// client re-derives the spec from its own staged stimulus on every change: reopened in
+    /// <c>Auto</c>, a measurement whose stimulus is not two sine tones would have its restored spec
+    /// cleared again within a tick, and its product table would vanish with nothing saying why.</para>
+    ///
+    /// <para>A body property rather than a positional parameter because the list above is already
+    /// fifty long; null is both the <c>default</c> and the intended "not stated", so the
+    /// <c>ResolveDutyPercent</c> trap cannot bite here.</para>
+    /// </summary>
+    public string? ImdAnalysisMode { get; init; }
+
     public bool? MainsExcluded { get; init; }
 
     /// <inheritdoc cref="MainsExcluded"/>

@@ -67,6 +67,47 @@ public class IntermodulationTypeParamsTests
     }
 
     [Fact]
+    public async Task Apply_OfAPinnedAnalysis_RestoresTheModeAndTheFrequenciesTogether()
+    {
+        // Both halves or neither. The mode alone leaves the client with empty boxes, so its next
+        // push fails validation and clears the very spec this restored; the frequencies alone come
+        // back under Auto, where a stimulus that is not two sine tones clears it just as fast. The
+        // product table would vanish either way, with nothing on screen saying why.
+        await WithHarnessAsync(async h =>
+        {
+            var dim = new IntermodulationSpec(3_150.0, 15_000.0, IntermodulationMethod.Smpte, 5, 30_000.0);
+            h.Pipeline.Options = h.Pipeline.Options with { Intermodulation = dim };
+            long typeId = await h.CreateFftTypeAsync(h.SaveService.BuildCurrentParametersJson(StagedManual("Dim")));
+            h.Pipeline.Options = h.Pipeline.Options with { Intermodulation = null };
+
+            var applied = await h.SaveService.ApplyAsync(typeId, CancellationToken.None);
+
+            Assert.Equal(dim, h.Pipeline.Options.Intermodulation);
+            Assert.Equal("Manual", applied.ImdAnalysisMode);
+            Assert.Equal(3_150.0, applied.ImdToneLowHz);
+            Assert.Equal(15_000.0, applied.ImdToneHighHz);
+            Assert.Equal(30_000.0, applied.ImdMaxProductFreqHz);
+        });
+    }
+
+    [Fact]
+    public async Task Apply_OfATypeSavedBeforeTheModeExisted_ReadsBackAsAuto()
+    {
+        // Null is Auto, which is what every row written before the field existed means -- so a
+        // stored two-tone measurement behaves exactly as it did.
+        await WithHarnessAsync(async h =>
+        {
+            h.Pipeline.Options = h.Pipeline.Options with { Intermodulation = SmpteSpec };
+            long typeId = await h.CreateFftTypeAsync(h.SaveService.BuildCurrentParametersJson(StagedWith("Smpte")));
+
+            var applied = await h.SaveService.ApplyAsync(typeId, CancellationToken.None);
+
+            Assert.Null(applied.ImdAnalysisMode);
+            Assert.Equal(SmpteSpec, h.Pipeline.Options.Intermodulation);
+        });
+    }
+
+    [Fact]
     public async Task Apply_OfATypeWithoutImd_ClearsTheSpec()
     {
         await WithHarnessAsync(async h =>
@@ -145,6 +186,9 @@ public class IntermodulationTypeParamsTests
             Assert.Equal("Smpte", parameters.ImdPreset);
         });
     }
+
+    private static StagedMeasurementConfig StagedManual(string preset) =>
+        StagedWith(preset) with { ImdAnalysisMode = "Manual" };
 
     private static StagedMeasurementConfig StagedWith(string preset) => new(
         48_000.0, 1, 0.0, true,

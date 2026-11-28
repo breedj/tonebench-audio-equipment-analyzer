@@ -1,6 +1,6 @@
 import { reactive, ref } from 'vue'
 import type { ArbitraryChannel, DcLevelSettings, GeneratorKind, GeneratorTone, ImdMethodName, MultitoneSettings, PeriodicWaveSettings, ToneBurstSettings, WhiteNoiseSettings, EchoChirpSettings, SmoothingOctaves } from '../api/client'
-import type { ImdPresetId } from '../imd/presets'
+import type { ImdAnalysisMode, ImdPresetId } from '../imd/presets'
 import type { GeneratorLevelUnit } from '../generatorLevel'
 
 /**
@@ -66,11 +66,31 @@ export function createGeneratorStimulus() {
   // The two-tone IMD template and analysis choice that go with the tone list — see
   // GeneratorChannelPanel.vue's "IMD preset" and imd/presets.ts. Staged like the tones (saved with
   // the measurement type, restored by App.vue's loadedParams watcher); the analysis itself reaches
-  // the pipeline through spectrum-config whenever exactly two sine tones are staged.
-  const imd = reactive<{ preset: ImdPresetId; method: ImdMethodName; maxOrder: number }>({
+  // the pipeline through spectrum-config.
+  //
+  // The last four are the Manual override's, and `mode` is what decides whether they are read at
+  // all. Under Auto — the default, and what every measurement saved before this field existed
+  // reads back as — the analysis is derived from the staged stimulus and these three are ignored.
+  // Under Manual the analyzer measures at `toneLowHz`/`toneHighHz` whatever the generator plays,
+  // which is what the DIM test needs (its stimulus is six tones) and what an external summing box
+  // needs (its stimulus is not in this app at all). `maxProductFreqHz` null means the measurement
+  // band's upper edge, which silently omits any product above it — see imdReach.
+  const imd = reactive<{
+    preset: ImdPresetId
+    method: ImdMethodName
+    maxOrder: number
+    mode: ImdAnalysisMode
+    toneLowHz: number
+    toneHighHz: number
+    maxProductFreqHz: number | null
+  }>({
     preset: 'Custom',
     method: 'Smpte',
     maxOrder: 5,
+    mode: 'Auto',
+    toneLowHz: 0,
+    toneHighHz: 0,
+    maxProductFreqHz: null,
   })
 
   return { kind, tones, multitone, noise, wave, burst, dc, arbitrary, chirp, imd, levelUnit }

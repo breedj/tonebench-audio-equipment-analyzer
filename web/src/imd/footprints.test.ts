@@ -81,6 +81,32 @@ describe('the IMD footprints', () => {
   })
 })
 
+describe('the DIM footprint', () => {
+  it('draws the square as a comb on the f1 path, not as a single sine', () => {
+    const plain = imdFootprint('Smpte')!
+    const dim = imdFootprint('Dim')!
+    // Five harmonics means five bars where a sine would draw one.
+    expect(dim.f1.match(/M/g)).toHaveLength(5)
+    expect(plain.f1.match(/M/g)).toHaveLength(1)
+  })
+
+  it('keeps the carrier and its sidebands, because DIM is still a modulation test', () => {
+    const dim = imdFootprint('Dim')!
+    const plain = imdFootprint('Smpte')!
+    expect(dim.products.match(/M/g)).toHaveLength(4)
+    expect(plain.products.match(/M/g)).toHaveLength(4)
+    // Same shape, different place: DIM's carrier is at 15 kHz, SMPTE's at 7 kHz.
+    expect(dim.products).not.toBe(plain.products)
+    expect(dim.dashed).toBe(false)
+  })
+
+  it('reaches further up the band than its own fundamental', () => {
+    // The comb climbing to 28.35 kHz is what tells DIM from SMPTE at 90 px.
+    const xs = [...imdFootprint('Dim')!.f1.matchAll(/M([\d.]+)/g)].map((m) => Number(m[1]))
+    expect(Math.max(...xs)).toBeGreaterThan(Math.min(...xs) + 20)
+  })
+})
+
 describe('the IMD picker’s sections', () => {
   it('offers every preset exactly once', () => {
     const offered = imdSections().flatMap((entry) => entry.items.map((item) => item.value))
@@ -92,7 +118,8 @@ describe('the IMD picker’s sections', () => {
     expect(shown.map((entry) => entry.section.id)).toEqual(IMD_SECTIONS.map((s) => s.id))
     expect(shown[0].items.map((p) => p.value)).toEqual(['Smpte', 'Din'])
     expect(shown[1].items.map((p) => p.value)).toEqual(['CcifItu', 'Ccif18p5'])
-    expect(shown[2].items.map((p) => p.value)).toEqual(['Custom'])
+    expect(shown[2].items.map((p) => p.value)).toEqual(['Dim'])
+    expect(shown[3].items.map((p) => p.value)).toEqual(['Custom'])
   })
 
   it('marks Custom as the one that is not a standard', () => {

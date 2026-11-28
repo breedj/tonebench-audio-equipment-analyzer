@@ -63,6 +63,15 @@ const props = withDefaults(
      */
     showLoad?: boolean
     /**
+     * The analysed band's upper edge, for the IMD reach note — see `imdReach`.
+     *
+     * <p>Passed down rather than read in the child for the reason `showLoad` is a prop: <b>only a
+     * screen that actually analyses may pass it</b>. The FFT screen's band comes from its own
+     * spectrum config; the oscilloscope has no band and measures no IMD, so it passes nothing and
+     * the note is not shown there at all.</p>
+     */
+    measurementHiFreqHz?: number | null
+    /**
      * Whether this screen's generator carries the filter chain editor's own chains.
      *
      * <p>A prop rather than the store read here, and off by default, because <b>a screen may only
@@ -257,6 +266,7 @@ defineExpose({ buildRequest, resyncTones })
         ref="channelPanel"
         :load-state="restore?.left"
         :stimulus="props.stimulus"
+        :measurement-hi-freq-hz="props.measurementHiFreqHz ?? undefined"
         @change="emit('change')"
       />
 

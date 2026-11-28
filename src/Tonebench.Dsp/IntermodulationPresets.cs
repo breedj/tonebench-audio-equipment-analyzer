@@ -19,6 +19,23 @@ public enum IntermodulationPreset
     /// on the even-order ones (the tutorial's "some prefer" variant).
     /// </summary>
     Ccif18p5,
+
+    /// <summary>
+    /// DIM / dynamic intermodulation, IEC 60268-3: a 3.15 kHz <b>square</b> plus a 15 kHz sine,
+    /// read by the SMPTE rule as the products at 15 kHz +- n*3.15 kHz. Otala's transient test.
+    ///
+    /// <para>The entry carries the two frequencies and nothing about the square, because nothing
+    /// here needs to know: the stimulus is composed client-side as a tone list (the square's own
+    /// odd harmonics — see <c>dimTones</c> in <c>web/src/imd/presets.ts</c>) and the analysis is a
+    /// tone pair like any other. What the pair is for is <c>ResolveImdPresetNameAsync</c>, which
+    /// names a stored result's template by matching its tones against this table.</para>
+    ///
+    /// <para><b>Those two frequencies are not interchangeable with any others.</b> 15/3.15 is not
+    /// an odd integer, so no odd harmonic of the square can ever coincide with a product — nearest
+    /// approach 750 Hz — which is what lets the square's own series sit in the spectrum counted as
+    /// neither tone nor distortion. At other frequencies that has to be re-derived.</para>
+    /// </summary>
+    Dim,
 }
 
 /// <summary>One preset's definition. <see cref="LowToHighRatio"/> is amplitude, so 4 means the LF tone is 12.04 dB above the HF one.</summary>
@@ -43,6 +60,7 @@ public static class IntermodulationPresets
         IntermodulationPreset.Din => new(preset, 250.0, 8_000.0, 4.0, IntermodulationMethod.Smpte, SmpteDefaultMaxOrder),
         IntermodulationPreset.CcifItu => new(preset, 19_000.0, 20_000.0, 1.0, IntermodulationMethod.Ccif, CcifDefaultMaxOrder),
         IntermodulationPreset.Ccif18p5 => new(preset, 18_500.0, 19_500.0, 1.0, IntermodulationMethod.Ccif, CcifDefaultMaxOrder),
+        IntermodulationPreset.Dim => new(preset, 3_150.0, 15_000.0, 4.0, IntermodulationMethod.Smpte, SmpteDefaultMaxOrder),
         IntermodulationPreset.Custom => throw new ArgumentException("Custom has no fixed tones; the caller supplies them.", nameof(preset)),
         _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
     };

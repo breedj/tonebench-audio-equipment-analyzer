@@ -23,6 +23,44 @@ public class GeneratorEndpointsTests
     }
 
     [Fact]
+    public void TryMapChannel_WithoutAPhase_LeavesEveryToneUnshifted()
+    {
+        // The wire record defaults PhaseRad to 0, so every request written before the field
+        // existed still maps to a list of plain cosines.
+        var request = new GeneratorChannelRequest(
+            Enabled: true,
+            Tones: [new GeneratorToneRequest(1000.0, -6.0), new GeneratorToneRequest(7000.0, -18.0)]);
+
+        Assert.True(GeneratorEndpoints.TryMapChannel(request, "Left", out var config, out _));
+
+        Assert.All(config.Tones, tone => Assert.Equal(0.0, tone.PhaseRad));
+    }
+
+    [Fact]
+    public void TryMapChannel_CarriesEachTonesPhase()
+    {
+        // The DIM stimulus is a square built as its own odd-harmonic series, and a square is a sum
+        // of SINES while the generator sums cosines -- so each harmonic arrives at -pi/2. Dropped
+        // here, the same amplitudes would play a spike train: an identical spectrum with a 5.69 dB
+        // worse crest, i.e. a different stimulus reaching the DUT, with nothing saying so.
+        double quarterTurn = -Math.PI / 2.0;
+        var request = new GeneratorChannelRequest(
+            Enabled: true,
+            Tones:
+            [
+                new GeneratorToneRequest(3150.0, -1.29, quarterTurn),
+                new GeneratorToneRequest(9450.0, -10.84, quarterTurn),
+                new GeneratorToneRequest(15000.0, -13.98),
+            ]);
+
+        Assert.True(GeneratorEndpoints.TryMapChannel(request, "Left", out var config, out _));
+
+        Assert.Equal(quarterTurn, config.Tones[0].PhaseRad);
+        Assert.Equal(quarterTurn, config.Tones[1].PhaseRad);
+        Assert.Equal(0.0, config.Tones[2].PhaseRad);
+    }
+
+    [Fact]
     public void TryMapChannel_Multitone_DerivesTheCombAndKeepsTheParameters()
     {
         var request = new GeneratorChannelRequest(

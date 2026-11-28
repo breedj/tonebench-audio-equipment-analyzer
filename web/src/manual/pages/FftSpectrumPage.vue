@@ -128,14 +128,17 @@ const { showPage } = useManual()
           <td>IMD preset</td>
           <td>
             Sine tones only. A button carrying the chosen test's own <strong>FFT footprint</strong>,
-            opening a picker of all of them: what separates these is not what they look like — every
-            one is two sine tones — but <em>where in the band</em> they put their energy and their
-            products, which is exactly what a picture of the spectrum shows and a name cannot. They
-            are in two groups by method: <strong>Modulation</strong> (<strong>SMPTE 60 Hz +
-            7 kHz</strong> and <strong>DIN 250 Hz + 8 kHz</strong>, both 4:1, a low tone modulating a
-            high one so the sidebands around the high tone are read) and <strong>Twin tone</strong>
+            opening a picker of all of them: what separates most of these is not what they look like
+            — five of the six are two sine tones — but <em>where in the band</em> they put their
+            energy and their products, which is exactly what a picture of the spectrum shows and a
+            name cannot. They are in three groups by method: <strong>Modulation</strong>
+            (<strong>SMPTE 60 Hz + 7 kHz</strong> and <strong>DIN 250 Hz + 8 kHz</strong>, both 4:1,
+            a low tone modulating a high one so the sidebands around the high tone are read),
+            <strong>Twin tone</strong>
             (<strong>CCIF/ITU-R 19 + 20 kHz</strong> and <strong>CCIF 18.5 + 19.5 kHz</strong>, both
-            1:1, two close equal tones whose difference product lands far down the band). A preset
+            1:1, two close equal tones whose difference product lands far down the band) and
+            <strong>Transient</strong> (<strong>DIM 3.15 kHz square + 15 kHz</strong>, the one whose
+            low tone is not a sine — see <em>The DIM test</em> below). A preset
             sets both tones up
             from one <strong>Level</strong>: the <em>sine-equivalent</em> level, i.e. the level
             of a single sine whose peak equals the pair's peak (a 4:1 pair sits 1.94 and 13.98 dB
@@ -151,12 +154,28 @@ const { showPage } = useManual()
         <tr>
           <td>IMD method, Max order</td>
           <td>
-            Shown whenever exactly two tones are staged. <strong>SMPTE / DIN</strong> counts the
+            Shown whenever exactly two tones are staged, and whenever <strong>Analysis</strong> is
+            Manual. <strong>SMPTE / DIN</strong> counts the
             sidebands f2 ± n·f1 relative to the HF carrier; <strong>CCIF / ITU-R</strong> counts the
             difference products |m·f1 − n·f2| relative to the RMS sum of both tones. Max order is the
             highest product order counted (SMPTE 5, CCIF 3 by default). See
             <button type="button" class="manual-link" @click="showPage('imd-vs-amplitude')">IMD vs amplitude</button>
             for the conventions in full.
+          </td>
+        </tr>
+        <tr>
+          <td>Analysis, f1, f2</td>
+          <td>
+            Where the two frequencies measured come from. <strong>Auto</strong>, the default, derives
+            them from the stimulus: exactly two sine tones make a reading and anything else — one
+            tone, three, a square, noise — switches it off, because an intermodulation figure taken
+            against a stimulus that is not two tones is usually meaningless.
+            <strong>Manual</strong> measures at <strong>f1</strong> and <strong>f2</strong> whatever
+            the generator is playing. Two things need that: the DIM preset, whose stimulus is six
+            tones, and a pair summed <em>outside</em> the app, whose stimulus this app cannot see at
+            all. Picking a preset sets all of it for you; <strong>Clear</strong> puts it back to
+            Auto, because a pinned pair left behind would go on reading an intermodulation figure off
+            a single tone.
           </td>
         </tr>
         <tr>
@@ -470,6 +489,54 @@ const { showPage } = useManual()
       oscilloscope screen.
     </p>
 
+    <h2>The DIM test</h2>
+    <p>
+      <strong>DIM</strong> — dynamic intermodulation, IEC 60268-3, and the test Matti Otala argued
+      for — drives the DUT with a <strong>3.15 kHz square plus a 15 kHz sine</strong> at 4:1 and
+      reads the products at 15 kHz ± n × 3.15 kHz. The square's edges ask the amplifier for slew rate
+      that the two gentle sines of an SMPTE or CCIF test never do, which is the whole point of it: a
+      transient test wearing an intermodulation test's clothes.
+    </p>
+    <p>
+      Picking it from the <strong>Transient</strong> group sets everything up — the tone list, the
+      method, the order, and <strong>Analysis</strong> to Manual at 3.15 and 15 kHz. Four things
+      about it are worth knowing.
+    </p>
+    <ul>
+      <li>
+        <strong>The square is built as a tone list</strong> rather than as the square-wave stimulus:
+        its own odd harmonics at 3.15, 9.45, 15.75, 22.05 and 28.35 kHz, each a quarter-cycle behind
+        the others — which is what makes them a square instead of a spike train with the same
+        spectrum. Stopping at 28.35 kHz is the band limit the standard itself puts on the square. The
+        tone rows show all six, read-only, and the <strong>Level</strong> box above them is still the
+        sine-equivalent level of the whole thing.
+      </li>
+      <li>
+        <strong>It needs 96 kHz or more.</strong> The highest product sits at 27.6 kHz, which at a
+        48 kHz sample rate is above Nyquist and was never sampled at all — the figure would quietly
+        be the sum of five products rather than eight. The panel says so in amber when that is the
+        case, and names what is missing.
+      </li>
+      <li>
+        <strong>Three of its products fall outside the default measurement band</strong>, and the
+        preset handles that by carrying a product limit of 30 kHz. Left to the 20 Hz – 20 kHz band,
+        the products at 21.3, 24.45 and 27.6 kHz would be left out of the sum rather than counted as
+        zero. Set a pair by hand instead and the amber line names the bandwidth to raise.
+      </li>
+      <li>
+        <strong>The conventions here are stated, not certified.</strong> This app reads DIM by the
+        SMPTE rule — the products referred to the 15 kHz sine — and splits the level so the square's
+        peak is four times the sine's. Those are the conventions the figures are taken under. If you
+        are comparing against a published DIM number, check which edition of the standard it was
+        measured to first: this is not a conformance-tested implementation.
+      </li>
+    </ul>
+    <p>
+      If you already sum a square and a sine in a box of your own you do not need the preset at all.
+      Set <strong>Analysis</strong> to Manual with f1 3150 and f2 15000, and the product table fills
+      in against whatever reaches the input.
+    </p>
+
     <h2>FFT settings panel</h2>
     <table>
       <thead>
@@ -771,8 +838,9 @@ const { showPage } = useManual()
       include level in several conventions (<code>dBV</code>, <code>dBu</code>, <code>Vrms</code>,
       watts), distortion as a percentage or in dB, THD+N, SNR, peak and RMS, the measured
       fundamental frequency and its nearest musical note, and gain relative to the generator.
-      <strong>IMD %</strong> and <strong>IMD dB</strong> read only while two sine tones are staged —
-      no reading is not a reading, so with any other stimulus the tiles are simply absent.
+      <strong>IMD %</strong> and <strong>IMD dB</strong> read while an intermodulation analysis is
+      configured: two sine tones under <strong>Analysis</strong> Auto, or any stimulus at all under
+      Manual. No reading is not a reading, so otherwise the tiles are simply absent.
       <strong>TD+N %</strong> and <strong>TD+N dB</strong> likewise appear only while a Multitone
       comb plays: total distortion plus noise, everything found between the comb's tones over the
       comb's own RMS (see the Multitone table below).

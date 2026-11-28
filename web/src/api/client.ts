@@ -3148,6 +3148,9 @@ export interface SpectrumConfig {
 
 export type ImdMethodName = 'Smpte' | 'Ccif'
 
+/** Mirrors `FftSpectrumParameters.ImdAnalysisMode`; see `ImdAnalysisMode` in `imd/presets.ts`. */
+export type ImdAnalysisModeName = 'Auto' | 'Manual'
+
 import type { WeightingSpec, WeightingStandardName } from '../streaming/protocol'
 // The listing's shape belongs with the dialog's own arithmetic, which is where it is read -- see
 // issueReport.ts. Re-exported here so a caller needs one import for the request and the response.
@@ -3614,6 +3617,18 @@ export interface MeasurementTypeAppliedResponse {
   imdPreset?: string | null
   imdMethod?: ImdMethodName | null
   imdMaxOrder?: number | null
+  /**
+   * Whether the analysis is pinned rather than derived from the stimulus, and under `Manual` the
+   * frequencies it is pinned to. Null mode means `Auto`, which is every type saved before this.
+   *
+   * <p>The pair is here and not merely in `params_json` because under Manual the client cannot
+   * re-derive it: left out, the boxes come back empty and the next push clears the very spec the
+   * server's own `ApplyAsync` just restored.</p>
+   */
+  imdAnalysisMode?: ImdAnalysisModeName | null
+  imdToneLowHz?: number | null
+  imdToneHighHz?: number | null
+  imdMaxProductFreqHz?: number | null
   /** The stored weighting (already applied to the pipeline by the server), for the settings panel to show. */
   weighting?: WeightingStandardName | null
   weightingUser1?: boolean | null
@@ -3765,6 +3780,11 @@ export interface StagedMeasurementConfig {
   imdPreset?: string | null
   imdMethod?: ImdMethodName | null
   imdMaxOrder?: number | null
+  /**
+   * Whether the analysis is pinned rather than derived. The pinned frequencies are not sent: they
+   * are live pipeline state the server reads back out of the options when it saves.
+   */
+  imdAnalysisMode?: ImdAnalysisModeName | null
   /** The DUT gain under the chart's unit dropdown, and that unit — see useChartDisplay.ts and spectrumUnits.ts. */
   dutGainDb?: number | null
   chartUnit?: string | null

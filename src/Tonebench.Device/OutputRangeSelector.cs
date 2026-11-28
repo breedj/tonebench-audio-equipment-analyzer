@@ -136,9 +136,16 @@ public static class OutputRangeSelector
         {
             GeneratorKind.Off => 0.0,
 
-            // Tones sum coherently at t=0 (every one is a cosine starting at its own peak — see
-            // Qa40xGeneratorWaveform.SumTones), so the true worst case really is the sum of peaks,
-            // not an RMS combination. Covers Multitone too: Tones holds the derived comb.
+            // Tones at phase 0 sum coherently at t=0 (every one is a cosine starting at its own
+            // peak — see Qa40xGeneratorWaveform.SumTones), so the sum of peaks is the true worst
+            // case rather than an RMS combination. Covers Multitone too: Tones holds the comb.
+            //
+            // Where a phase IS set it becomes an upper bound instead, and deliberately stays the
+            // sum: over-estimating the peak picks a wider range, which wastes headroom and cannot
+            // clip, where under-estimating clips the stimulus. The DIM square's harmonics sit at
+            // −pi/2, where the sum reads 4.81 dB above the real composite peak — about half a rung
+            // of the 10 dB output ladder. Measuring the true peak instead would mean searching the
+            // composite period, and a general tone list has no bounded one to search.
             GeneratorKind.Tones or GeneratorKind.Multitone => channel.Tones.Sum(t => PeakVolts(t.AmplitudeDbv)),
 
             GeneratorKind.WhiteNoise or GeneratorKind.PinkNoise => channel.Noise is { } noise

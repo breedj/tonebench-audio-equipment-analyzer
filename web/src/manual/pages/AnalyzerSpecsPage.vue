@@ -317,15 +317,25 @@ function formatTone(hz: number): string {
 
     <h2>Residuals, noise and ranges</h2>
     <p>
-      Measured in loopback on serial 1077527945, firmware 60, on 2026-09-23 — the reference set this
-      bench compares against. Your own unit will differ in the last decibel or two; what matters is
-      the order of magnitude, which is what tells you whether a DUT reading is the DUT.
+      Measured in loopback on serial 1077527945, firmware 60 — the reference set this bench compares
+      against. Most of it dates from 2026-09-23; the THD and noise-density rows carry their own dates,
+      having been re-measured since. Your own unit will differ in the last decibel or two; what
+      matters is the order of magnitude, which is what tells you whether a DUT reading is the DUT.
+    </p>
+    <p>
+      One caution about the THD row, because it is the figure most often quoted and the easiest to
+      quote wrongly. A harmonic sitting near the noise floor reads <em>high</em>, since its bin
+      carries noise as well as signal — so an analyzer THD residual is only as good as the record
+      length and the averaging behind it, and neither can be left out. The 2026-11-28 reading states
+      both. The earlier left-channel reading of −118.6 dBc does not, and the two differ by
+      1.8 dB for a reason that has not been established, so the newer and fully specified one is the
+      reference.
     </p>
     <SettingsTable
       :headings="['Figure', 'Measured']"
       :rows="[
-        ['THD, 1 kHz at −20 dBV, 8 averages', '−118.6 dBc left, −113.9 dBc right (H2 −125.7, H5 −122.9 dBc)'],
-        ['Noise density', '−159.3 / −158.7 dBV/√Hz — about 11 nV/√Hz'],
+        ['THD, 1 kHz at −20 dBV, 262144-point Hann, ×7, 96 kHz', '−116.8 dBc left (2026-11-28) — a power sum over H2–H12, of which H7, H2 and H3 are 71 %. Right input −113.9 dBc, 2026-09-23 at ×8.'],
+        ['Noise density', '−159.4 dBV/√Hz left with the mains excluded (2026-11-28), −158.7 right (2026-09-23) — about 11 nV/√Hz'],
         ['Noise floor, median 200 Hz – 20 kHz', '−161 dBV/√Hz at input range 0, output range −12'],
         ['Two-tone IMD, SMPTE 60 Hz + 7 kHz at −6 dBV', '−110.2 dB relative to the carrier'],
         ['Multitone TD+N, 5 tones/octave at −20 dBV', '−91.0 dB left, −89.0 dB right'],

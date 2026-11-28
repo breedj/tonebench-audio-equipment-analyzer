@@ -20,6 +20,7 @@ import {
   hexRgb,
   intensityPixels,
   intensitySignature,
+  recordGeometryKey,
   persistenceDecay,
   persistenceDraws,
   ScopeIntensityBuffer,
@@ -142,7 +143,7 @@ function currentSignature(width: number, height: number): string {
     v.xMax,
     v.yMin,
     v.yMax,
-    `${props.persistenceKey}:${props.persistence}`,
+    `${props.persistenceKey}:${props.persistence}:${recordGeometryKey(props.record)}`,
   )
 }
 

@@ -2934,6 +2934,17 @@ export interface DeviceRanges {
 export interface GeneratorTone {
   freqHz: number
   ampDbv: number
+  /**
+   * The tone's starting phase in radians, mirroring `GeneratorTone.PhaseRad`. Omitted means 0,
+   * which is what every stimulus composed of plain tones wants.
+   *
+   * <p>It is here for the DIM test, whose square is built as its own odd-harmonic series: the
+   * generator sums `cos(2*pi*f*t + phi)` and a square is a sum of *sines*, so each harmonic needs
+   * -90 degrees. At phase 0 the same amplitudes make a spike train -- an identical spectrum with a
+   * 5.69 dB worse crest, i.e. a different stimulus driving the DUT. See `dimTones` in
+   * `imd/presets.ts`.</p>
+   */
+  phaseRad?: number
 }
 
 /** Only the block matching `kind` needs to be sent; the server fills the rest from its own defaults. */

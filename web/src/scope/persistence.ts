@@ -396,6 +396,36 @@ export function intensitySignature(
 }
 
 /**
+ * The geometry of the capture a picture is of — the rate it was taken at and how long it is.
+ *
+ * <p>Folded into every chart’s own signature, and it is the half {@link intensitySignature} and
+ * <code>scopeCaptureSignature</code> between them cannot supply. The chart’s signature is in
+ * pixels, so it notices the axis moving; the capture signature is built from the <b>request</b>,
+ * so it notices a setting being asked for. What neither notices is the <b>gap between them</b>: a
+ * timebase change rewrites the window at once, client-side, while the analyzer goes on delivering
+ * records of the previous length for the second or so a retune takes — and those records are then
+ * accumulated into a picture keyed on the new axis.</p>
+ *
+ * <p>Reported from a bench 2026-11-28 as the picture not being cleared when the timebase is made
+ * longer, and that is what a reader sees: the short record is drawn in the middle of the wider
+ * window (a 10 ms record fills half of a 20 ms one), so the transient burns a bright band across
+ * the middle with the new records’ haze spread thinly either side of it. <b>Under Infinite
+ * persistence nothing decays</b>, so the band is permanent — which is why that is the setting it
+ * was reported on. The clear itself was never broken: the buffer really is rebuilt when the window
+ * moves, and then filled with a second or so of the wrong records.</p>
+ *
+ * <p>So the picture is per capture geometry: the first record of the new length rebuilds it and
+ * the transient goes with it. It costs nothing anywhere else, a record’s length and rate being
+ * constant for as long as a configuration is. <code>frameCount</code> is the whole record’s, not
+ * the slice’s, so zooming does not reach this.</p>
+ */
+export function recordGeometryKey(
+  record: { sampleRateHz: number; frameCount: number } | null | undefined,
+): string {
+  return record ? `${record.sampleRateHz}x${record.frameCount}` : 'none'
+}
+
+/**
  * The accumulated picture as RGBA bytes, ready for an <code>ImageData</code>.
  *
  * @param rgb the channel's own colour, for <code>Single</code>; ignored under <code>Multi</code>

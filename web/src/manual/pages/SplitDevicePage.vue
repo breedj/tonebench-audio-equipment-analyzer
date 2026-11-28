@@ -54,7 +54,9 @@ const { showPage } = useManual()
           <td>
             The rate the generating half runs at. <strong>Follow the capture rate</strong> makes a
             split behave exactly like a single device; a different rate is the subject of its own
-            section below.
+            section below. The list is the rates <em>that</em> half offers, so it follows the
+            Output card — and a rate the card you pick cannot play goes back to following the
+            capture rate rather than leaving a figure it would refuse.
           </td>
         </tr>
       </tbody>

@@ -555,12 +555,29 @@ const pairingProblem = computed(() => {
  * The rates the generating half can be driven at.
  *
  * <p>On a split these are deliberately not the capture ladder — that is what makes a QA403
- * capturing at 384 kHz against a 192 kHz DAC reachable — so they come from the server rather than
- * being assumed here.</p>
+ * capturing at 384 kHz against a 192 kHz DAC reachable — so they are never assumed here.</p>
+ *
+ * <p><b>The selected half’s, not the connected one’s.</b> It read
+ * <code>props.ranges.outputSampleRatesHz</code>, which is the <i>device that is open</i> — so
+ * choosing a different output card left the previous card’s ladder on screen until the bench was
+ * applied and the dialog reopened, which is how it was reported (2026-11-28). Staging a card
+ * cannot move the open device’s capabilities, so the answer has to come from where every other
+ * rate row here gets one: the probe, re-run on every change of either side for exactly this reason
+ * — its own watcher says "a rate list left over from the previous card would be a lie".</p>
+ *
+ * <p>Only where the output half <em>is</em> a card, because only then is there a probe to ask: a
+ * QA40x or the simulator on that side has no card to open, and the open device’s ladder is then
+ * the honest answer and the one that was always right. A probe in flight answers <code>[]</code>
+ * (<code>probePairing</code> clears it as it starts), which falls through to the same list for the
+ * moment it takes rather than emptying the dropdown.</p>
+ *
+ * <p><code>outputRates</code> is declared further down and read lazily here, which a computed may
+ * do and a watcher may not — see the one below.</p>
  */
-const generatorRates = computed(
-  () => props.ranges?.outputSampleRatesHz ?? props.ranges?.sampleRatesHz ?? [],
-)
+const generatorRates = computed(() => {
+  if (outputIsCard.value && outputRates.value.length > 0) return outputRates.value
+  return props.ranges?.outputSampleRatesHz ?? props.ranges?.sampleRatesHz ?? []
+})
 
 /** What each half is called in the sentence below the dropdowns. */
 function halfLabel(kind: SplitHalfKindName, cardKey: string): string {
@@ -765,6 +782,32 @@ const inputRates = computed(() =>
 )
 const outputRates = computed(() =>
   probe.value ? probe.value.sampleRatesHz : (probedBench.value.output?.rates ?? []),
+)
+
+/**
+ * A staged generator rate the selected half cannot play goes back to following the capture rate.
+ *
+ * <p>Two reasons, and the first is what a reader meets: a <code>v-model</code> whose value is not
+ * among its options renders <b>blank</b>, so a card that cannot do a stored 176.4 kHz would show an
+ * empty dropdown rather than a wrong one. The second is that it could be saved from there.
+ * Following the capture rate is the default and is always playable, which is what makes it the safe
+ * place to land — and resetting a selection the new card cannot offer is what the output-key
+ * watcher above already does.</p>
+ *
+ * <p>Guarded on a <b>non-empty</b> list, so a probe in flight never wipes the setting. And declared
+ * <em>here</em>, below {@link outputRates}, rather than beside {@link generatorRates}: a watcher
+ * runs its getter at once to collect its dependencies, so one placed up there would read a
+ * <code>const</code> still in its temporal dead zone — and Vue swallows what a watcher throws, so
+ * the dialog would simply stop updating with nothing on screen or in the console to say why.</p>
+ */
+watch(
+  () => [form.generatorSampleRateHz, generatorRates.value.join(',')].join('|'),
+  () => {
+    if (form.generatorSampleRateHz <= 0) return
+    const rates = generatorRates.value
+    if (rates.length === 0 || rates.includes(form.generatorSampleRateHz)) return
+    form.generatorSampleRateHz = 0
+  },
 )
 
 /**

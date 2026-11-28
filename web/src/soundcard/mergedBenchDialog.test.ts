@@ -287,6 +287,39 @@ describe('a control is on screen only where it applies', () => {
     expect(source.slice(label, at)).toContain('isSplitBench')
   })
 
+  /**
+   * Reported 2026-11-28: choosing a different output card left the previous card's rate list in
+   * the dropdown until the bench was applied and the dialog reopened. It read the <i>connected</i>
+   * device's capabilities, which staging a card cannot move.
+   */
+  it('takes the generator rates from the selected output half, not the connected device', () => {
+    const body = computedBody('generatorRates')
+
+    // The probe, which is re-run on every change of either side -- that watcher's own comment says
+    // "a rate list left over from the previous card would be a lie".
+    expect(body).toContain('outputIsCard.value && outputRates.value.length > 0')
+    expect(body).toContain('return outputRates.value')
+
+    // And the open device's ladder is still the answer for a half that is not a card, there being
+    // no probe to ask -- and for the moment a probe is in flight.
+    expect(body).toContain('props.ranges?.outputSampleRatesHz')
+  })
+
+  it('drops a staged generator rate the selected half cannot play', () => {
+    // A v-model whose value is not among its options renders blank, so without this a card that
+    // cannot do a stored 176.4 kHz shows an empty dropdown -- and could be saved from there.
+    const at = source.indexOf('form.generatorSampleRateHz = 0')
+    expect(at, 'the reset exists').toBeGreaterThan(-1)
+    const watcher = source.slice(source.lastIndexOf('watch(', at), at)
+    expect(watcher).toContain('generatorRates.value.join')
+    expect(watcher).toContain('rates.length === 0 || rates.includes(form.generatorSampleRateHz)')
+
+    // Declared below outputRates, which generatorRates reads: a watcher runs its getter at once,
+    // so one placed beside generatorRates would read a const still in its temporal dead zone --
+    // and Vue swallows what a watcher throws.
+    expect(source.indexOf('const outputRates = computed')).toBeLessThan(at)
+  })
+
   it('offers the device dropdowns on a split and the card list otherwise', () => {
     // A QA40x entry on a plain sound-card bench would have to re-point the whole session, which is
     // the status bar's Analyzer dropdown's job.

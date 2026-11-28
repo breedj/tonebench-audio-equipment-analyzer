@@ -53,6 +53,7 @@ import {
   hiddenByPersistence,
   intensityPixels,
   intensitySignature,
+  recordGeometryKey,
   persistenceDecay,
   persistenceDraws,
   tracedByPersistence,
@@ -1593,7 +1594,7 @@ function currentIntensitySignature(u: uPlot): string {
     u.scales.x.max ?? Number.NaN,
     u.scales.y.min ?? Number.NaN,
     u.scales.y.max ?? Number.NaN,
-    `${props.persistenceKey}:${props.showLeft}:${props.showRight}`,
+    `${props.persistenceKey}:${props.showLeft}:${props.showRight}:${recordGeometryKey(props.record)}`,
   )
 }
 

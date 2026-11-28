@@ -2307,8 +2307,12 @@ const { showPage } = useManual()
         <strong>The picture is thrown away whenever a pixel would stop meaning the same thing.</strong>
         Zoom, change the V/div or the centre, resize the window or open another measurement, and the
         accumulated history goes: every count in it was a claim about a different part of the
-        signal. It starts again from the next record, which is a second or two at most. It is not
-        saved with the measurement and not in a report either — what is kept is a history of a
+        signal. The same goes for anything that changes what the records <em>are</em> — the
+        timebase, the sample rate, the trigger, the averaging — and that one is thrown away
+        <em>twice</em>: once as the window moves, and again when the first record of the new length
+        arrives, because for the second or so a retune takes the analyzer is still delivering the
+        previous one. It starts again from the next record, which is a second or two at most. It is
+        not saved with the measurement and not in a report either — what is kept is a history of a
         <em>display</em>, not of a capture, and the setting is what is stored.
       </p>
       <p>

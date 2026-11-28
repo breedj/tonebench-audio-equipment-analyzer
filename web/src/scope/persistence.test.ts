@@ -13,6 +13,7 @@ import {
   hiddenByPersistence,
   persistenceDecay,
   persistenceDraws,
+  recordGeometryKey,
   ScopeIntensityBuffer,
   SCOPE_PERSISTENCE_OPTIONS,
   SCOPE_PERSISTENCE_RECORDS,
@@ -389,6 +390,39 @@ describe('which traces the haze is a picture of', () => {
   })
 })
 
+describe('recordGeometryKey', () => {
+  it('names the capture a picture is of, and nothing about the slice', () => {
+    expect(recordGeometryKey({ sampleRateHz: 384_000, frameCount: 7680 })).toBe('384000x7680')
+    // frameCount is the whole record's, whatever slice came back, so a zoom cannot reach this.
+    expect(recordGeometryKey({ sampleRateHz: 384_000, frameCount: 7680 })).toBe(
+      recordGeometryKey({ sampleRateHz: 384_000, frameCount: 7680 }),
+    )
+  })
+
+  /**
+   * The 2026-11-28 report. A longer timebase rewrites the window at once, client-side, while the
+   * analyzer goes on delivering records of the previous length for the second or so a retune takes
+   * -- and those were accumulated into a picture keyed on the new axis, which under Infinite
+   * persistence burns a permanent band across the middle.
+   */
+  it('changes with the record length, so the records of a retune in flight are thrown away', () => {
+    const before = recordGeometryKey({ sampleRateHz: 384_000, frameCount: 3840 })
+    const after = recordGeometryKey({ sampleRateHz: 384_000, frameCount: 7680 })
+    expect(before).not.toBe(after)
+  })
+
+  it('changes with the rate too, the same record length being a different capture at another one', () => {
+    expect(recordGeometryKey({ sampleRateHz: 192_000, frameCount: 7680 })).not.toBe(
+      recordGeometryKey({ sampleRateHz: 384_000, frameCount: 7680 }),
+    )
+  })
+
+  it('answers for no record at all, rather than throwing on a draw path', () => {
+    expect(recordGeometryKey(null)).toBe('none')
+    expect(recordGeometryKey(undefined)).toBe('none')
+  })
+})
+
 describe('what the charts throw the picture away for', () => {
   // Both halves of this live in .vue files — a paint hook and three watchers — so this reads them
   // as text, the way display.test.ts audits its own channel gate: the components are Vue against a
@@ -427,6 +461,20 @@ it('hides the live trace under the haze in both of the places that draw it', () 
     // the same reason the layer gate and the Clear watcher exist a few lines above.
     expect(waveform).toContain('function applyPersistenceVisibility()')
     expect(waveform).toContain('u.setSeries(i + 1, { show })')
+  })
+
+it('keys every picture on the capture it is of, in all three charts', () => {
+    // The chart's own signature is in pixels and the capture signature is built from the request;
+    // neither sees the gap between them, which is what the 2026-11-28 report was. One helper, so
+    // the three charts cannot come to disagree about what a picture is of.
+    for (const [name, chart] of [
+      ['waveform', waveform],
+      ['X-Y', xy],
+      ['eye', eye],
+    ] as const) {
+      expect(chart, name).toContain('recordGeometryKey(props.record)')
+      expect(chart, name).toContain('recordGeometryKey,')
+    }
   })
 
   it('asks one definition of which channels the haze is of, in both places', () => {

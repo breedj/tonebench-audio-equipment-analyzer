@@ -11,7 +11,25 @@ import type { GeneratorKind, GeneratorTone, ImdMethodName, IntermodulationConfig
  * the numbers to the tutorial's. `ratio` is amplitude (low:high), so 4 means the LF tone is
  * 12.04 dB above the HF one.
  */
-export type ImdPresetId = 'Custom' | 'Smpte' | 'Din' | 'CcifItu' | 'Ccif18p5'
+export type ImdPresetId = 'Custom' | 'Smpte' | 'Din' | 'CcifItu' | 'Ccif18p5' | 'Dim'
+
+/**
+ * What a preset plays. `Sines` is the two-tone default; `SquarePlusSine` is the DIM test, whose low
+ * "tone" is a band-limited square synthesized as its own odd-harmonic series -- see `dimTones`.
+ */
+export type ImdStimulusShape = 'Sines' | 'SquarePlusSine'
+
+/**
+ * Whether the IMD analysis follows the staged stimulus or is pinned to frequencies of its own: the
+ * same Auto/Manual choice the input range offers (`Tonebench.App.Services.RangingMode`).
+ *
+ * <p><b>Auto is the default and is right nearly always</b> -- an IMD figure measured against a
+ * stimulus that is not two tones is usually meaningless, which is `noiseFigureCaveat`'s own
+ * argument one screen along. `Manual` is for the counterexample: a stimulus that is not two sines
+ * for which exactly these products are the correct reading. DIM is the one in the box, and an
+ * external summing box feeding the analyzer is the other.</p>
+ */
+export type ImdAnalysisMode = 'Auto' | 'Manual'
 
 export interface ImdPreset {
   value: ImdPresetId
@@ -34,9 +52,26 @@ export interface ImdPreset {
   ratio: number
   method: ImdMethodName
   defaultMaxOrder: number
+  /** What the preset plays. Absent means `Sines`: the two frequencies above and nothing else. */
+  stimulus?: ImdStimulusShape
+  /**
+   * For a `SquarePlusSine` preset, the highest square harmonic synthesized -- the band-limiting
+   * filter the standard puts on the square, written as a corner. Absent means twice `highHz`.
+   */
+  squareCornerHz?: number
+  /**
+   * Absent means `Auto`. A preset whose stimulus is not two sines has to pin the analysis, or the
+   * gate in `imdSpecFromStimulus` clears the spec the moment the preset is applied.
+   */
+  analysisMode?: ImdAnalysisMode
+  /**
+   * The product band limit pushed with the spec. Absent means the measurement band's upper edge,
+   * which silently omits every product above it -- see `imdReach`.
+   */
+  maxProductFreqHz?: number
 }
 
-export type ImdSectionId = 'modulation' | 'twin' | 'custom'
+export type ImdSectionId = 'modulation' | 'twin' | 'transient' | 'custom'
 
 /** Highest order counted by default per method — the QA40x's own defaults (four SMPTE sideband pairs; the CCIF 2nd- and 3rd-order products). */
 export const IMD_DEFAULT_MAX_ORDER: Record<ImdMethodName, number> = { Smpte: 5, Ccif: 3 }
@@ -67,6 +102,12 @@ export const IMD_PRESETS: readonly ImdPreset[] = [
     description: 'The same pair 500 Hz lower. Products at 1 kHz, 17.5 and 20.5 kHz.',
     lowHz: 18500, highHz: 19500, ratio: 1, method: 'Ccif', defaultMaxOrder: 3,
   },
+  {
+    value: 'Dim', label: 'DIM 3.15 kHz square + 15 kHz (4:1)', name: 'DIM', section: 'transient',
+    description: 'A square modulates a high sine. The products around 15 kHz are what is read.',
+    lowHz: 3150, highHz: 15000, ratio: 4, method: 'Smpte', defaultMaxOrder: 5,
+    stimulus: 'SquarePlusSine', squareCornerHz: 30000, analysisMode: 'Manual', maxProductFreqHz: 30000,
+  },
 ]
 
 /**
@@ -81,6 +122,7 @@ export const IMD_PRESETS: readonly ImdPreset[] = [
 export const IMD_SECTIONS: readonly PickerSection[] = Object.freeze([
   { id: 'modulation', label: 'Modulation', note: 'low tone + high tone, 4:1', tone: 'blue', mark: 'orange' },
   { id: 'twin', label: 'Twin tone', note: 'two high tones, 1:1', tone: 'violet', mark: 'amber' },
+  { id: 'transient', label: 'Transient', note: 'square + high tone, 4:1', tone: 'teal', mark: 'pink' },
   { id: 'custom', label: 'Custom', note: 'your own pair', tone: 'slate', mark: 'blue' },
 ])
 
@@ -112,11 +154,17 @@ export function imdPresetChips(preset: ImdPreset): { text: string; tone: 'f1' | 
   ]
 }
 
-/** A preset frequency as its chip writes it: hertz under a kilohertz, kilohertz above. */
+/**
+ * A preset frequency as its chip writes it: hertz under a kilohertz, kilohertz above.
+ *
+ * <p>Two decimals where one would round a digit away, which DIM needs: 3150 Hz is 3.15 kHz, and
+ * one decimal writes it 3.2 kHz -- a chip that misquotes the frequency it is there to name.</p>
+ */
 export function formatPresetHz(hz: number): string {
   if (hz >= 1000) {
     const k = hz / 1000
-    return `${Number.isInteger(k) ? k : k.toFixed(1)} kHz`
+    if (Number.isInteger(k)) return `${k} kHz`
+    return `${Number.isInteger(k * 10) ? k.toFixed(1) : k.toFixed(2)} kHz`
   }
   return `${hz} Hz`
 }
@@ -147,8 +195,97 @@ export function sineEquivalentDbv(tones: readonly GeneratorTone[]): number | nul
   return 20 * Math.log10(sum)
 }
 
-/** The two tones a preset plays at a sine-equivalent level, low tone first. */
+/**
+ * The peak of a square's Fourier series truncated to `harmonics` odd terms, per unit fundamental
+ * amplitude. Five terms give 0.928598, eight 0.926993.
+ *
+ * <p><b>Closed form rather than a numerical search.</b> The partial sum of `sin(n x)/n` over odd n
+ * has derivative `sin(2mx)/(2 sin x)`, so its first maximum sits exactly at `x = pi/2m` and the peak
+ * is the sum evaluated there. Pinned against a numerical peak by test to 1e-9.</p>
+ *
+ * <p>It converges on 0.9262, not on the ideal square's `pi/4` = 0.7854, because a truncated series
+ * overshoots the square it approximates by the Wilbraham-Gibbs factor 1.179 -- about 18 % of the
+ * square's amplitude, which is the same 8.95 % of the jump the textbooks quote.</p>
+ */
+export function squarePeakFactor(harmonics: number): number {
+  let sum = 0
+  for (let k = 0; k < harmonics; k++) {
+    const n = 2 * k + 1
+    sum += Math.sin((n * Math.PI) / (2 * harmonics)) / n
+  }
+  return sum
+}
+
+/** How many odd harmonics of `lowHz` fit at or under `cornerHz`. At 3.15 kHz under 30 kHz: five. */
+export function squareHarmonicCount(lowHz: number, cornerHz: number): number {
+  if (!(lowHz > 0) || !(cornerHz >= lowHz)) return 1
+  return Math.floor((cornerHz / lowHz + 1) / 2)
+}
+
+/**
+ * The tones of a square-plus-sine (DIM) stimulus at a sine-equivalent level, square fundamental
+ * first and the sine last.
+ *
+ * <p><b>Every harmonic carries a -90 degree phase, and that is not a detail.</b> A square is a sum
+ * of *sines* while the generator sums `cos(2*pi*f*t + phi)`, so at phase 0 the same amplitudes make
+ * a spike train: the spectrum is identical and the crest factor is 5.69 dB worse, which is a
+ * different stimulus driving the DUT. The sine's own phase is free -- see below.</p>
+ *
+ * <p>The levels follow from two measured facts. The truncated square's peak is
+ * `squarePeakFactor` times its fundamental amplitude; and the composite peak is the square's plus
+ * the sine's <i>exactly</i>, whatever their relative phase, because the square's flat top
+ * guarantees the sine reaches its own peak somewhere on it (computed across every phase, the spread
+ * is 0.00 dB). So with square peak : sine peak = `ratio` : 1 and a sine-equivalent level S, the
+ * sine is `S/(ratio+1)` and the square's fundamental `ratio*S/((ratio+1)*peakFactor)` -- -13.98 dB
+ * and -1.29 dB at 4:1 with five harmonics. No run-time peak search is needed anywhere.</p>
+ */
+export function dimTones(preset: ImdPreset, sineEquivalentDbvValue: number): GeneratorTone[] {
+  const harmonics = squareHarmonicCount(preset.lowHz, preset.squareCornerHz ?? preset.highHz * 2)
+  const sineShare = 1 / (preset.ratio + 1)
+  const fundamentalShare = (preset.ratio * sineShare) / squarePeakFactor(harmonics)
+  const tones: GeneratorTone[] = []
+  for (let k = 0; k < harmonics; k++) {
+    const n = 2 * k + 1
+    tones.push({
+      freqHz: preset.lowHz * n,
+      ampDbv: round(sineEquivalentDbvValue + 20 * Math.log10(fundamentalShare / n)),
+      phaseRad: -Math.PI / 2,
+    })
+  }
+  tones.push({
+    freqHz: preset.highHz,
+    ampDbv: round(sineEquivalentDbvValue + 20 * Math.log10(sineShare)),
+  })
+  return tones
+}
+
+/**
+ * The sine-equivalent level of a staged stimulus, read back through the preset's own shape, or null
+ * where it cannot be read back at all.
+ *
+ * <p>Preset-aware because the composite peak is: two coincident sines add their peaks, while a
+ * square plus a sine adds `squarePeakFactor` times the fundamental to the sine. Reading a DIM list
+ * with the two-sine formula would report the sum of six amplitudes -- 4.81 dB high -- so the level
+ * box would climb every time a measurement was reopened.</p>
+ */
+export function sineEquivalentOf(
+  preset: ImdPreset,
+  tones: readonly GeneratorTone[],
+): number | null {
+  if (preset.stimulus !== 'SquarePlusSine') return sineEquivalentDbv(tones)
+  const fundamental = tones.find((t) => t.freqHz === preset.lowHz)
+  const sine = tones.find((t) => t.freqHz === preset.highHz)
+  if (!fundamental || !sine) return null
+  const harmonics = squareHarmonicCount(preset.lowHz, preset.squareCornerHz ?? preset.highHz * 2)
+  const peak =
+    squarePeakFactor(harmonics) * Math.pow(10, fundamental.ampDbv / 20) +
+    Math.pow(10, sine.ampDbv / 20)
+  return peak > 0 ? 20 * Math.log10(peak) : null
+}
+
+/** The tones a preset plays at a sine-equivalent level, low frequency first. */
 export function presetTones(preset: ImdPreset, sineEquivalentDbvValue: number): GeneratorTone[] {
+  if (preset.stimulus === 'SquarePlusSine') return dimTones(preset, sineEquivalentDbvValue)
   const { lowDbv, highDbv } = toneLevelsDbv(sineEquivalentDbvValue, preset.ratio)
   return [
     { freqHz: preset.lowHz, ampDbv: round(lowDbv) },
@@ -160,20 +297,150 @@ function round(dbv: number): number {
   return Math.round(dbv * 100) / 100
 }
 
+/** The staged analysis settings `imdSpecFromStimulus` reads. The last four are `Manual`'s. */
+export interface ImdAnalysisSettings {
+  method: ImdMethodName
+  maxOrder: number
+  mode?: ImdAnalysisMode
+  toneLowHz?: number
+  toneHighHz?: number
+  maxProductFreqHz?: number | null
+}
+
 /**
- * The IMD spec the FFT screen pushes to the pipeline for a staged stimulus: exactly two sine tones
- * make one, anything else clears it. The tones are ordered low first regardless of how they were
- * typed, since the method's product rules are written in terms of f1 < f2.
+ * The IMD spec the FFT screen pushes to the pipeline.
+ *
+ * <p><b>Auto</b> (the default) derives it from the staged stimulus: exactly two sine tones make one,
+ * anything else clears it. The tones are ordered low first regardless of how they were typed, since
+ * the method's product rules are written in terms of f1 &lt; f2.</p>
+ *
+ * <p><b>Manual</b> measures at the two frequencies it is given whatever the generator is playing --
+ * the override DIM needs, and the one an external summing box needs. It is a deliberate choice and
+ * not a loosening of the Auto rule: see `ImdAnalysisMode` for why that rule is right nearly always.
+ * The frequencies are still ordered and still validated, so a half-typed pair clears the spec rather
+ * than asking the analyzer to measure at 0 Hz.</p>
  */
 export function imdSpecFromStimulus(
   kind: GeneratorKind,
   tones: readonly GeneratorTone[],
-  analysis: { method: ImdMethodName; maxOrder: number },
+  analysis: ImdAnalysisSettings,
 ): IntermodulationConfigRequest {
+  const maxProductFreqHz = analysis.maxProductFreqHz ?? null
+  if (analysis.mode === 'Manual') {
+    return specFor(analysis.toneLowHz ?? 0, analysis.toneHighHz ?? 0, analysis, maxProductFreqHz)
+  }
   if (kind !== 'Tones' || tones.length !== 2) return { enabled: false }
   const [a, b] = tones as [GeneratorTone, GeneratorTone]
-  const lowHz = Math.min(a.freqHz, b.freqHz)
-  const highHz = Math.max(a.freqHz, b.freqHz)
+  return specFor(
+    Math.min(a.freqHz, b.freqHz),
+    Math.max(a.freqHz, b.freqHz),
+    analysis,
+    maxProductFreqHz,
+  )
+}
+
+function specFor(
+  lowHz: number,
+  highHz: number,
+  analysis: ImdAnalysisSettings,
+  maxProductFreqHz: number | null,
+): IntermodulationConfigRequest {
   if (!(lowHz > 0) || !(highHz > lowHz)) return { enabled: false }
-  return { enabled: true, toneLowHz: lowHz, toneHighHz: highHz, method: analysis.method, maxOrder: analysis.maxOrder }
+  return {
+    enabled: true,
+    toneLowHz: lowHz,
+    toneHighHz: highHz,
+    method: analysis.method,
+    maxOrder: analysis.maxOrder,
+    maxProductFreqHz,
+  }
+}
+
+/**
+ * The product frequencies a method counts for a tone pair, ascending and without duplicates.
+ *
+ * <p>A second implementation of `Intermodulation.EnumerateProductBins`, in hertz rather than bins,
+ * and it exists for one reason: to say what the analyzer will <i>not</i> reach before it is asked
+ * to (see `imdReach`). `presets.test.ts` pins it against the figures that file's own tests pin, so
+ * the two cannot drift.</p>
+ */
+export function imdProductFrequencies(
+  lowHz: number,
+  highHz: number,
+  method: ImdMethodName,
+  maxOrder: number,
+): number[] {
+  const out: number[] = []
+  if (method === 'Smpte') {
+    for (let n = 1; n <= maxOrder - 1; n++) out.push(highHz - n * lowHz, highHz + n * lowHz)
+  } else {
+    for (let order = 2; order <= maxOrder; order++) {
+      for (let m = 1; m <= order - 1; m++) out.push(Math.abs(m * lowHz - (order - m) * highHz))
+    }
+  }
+  return [...new Set(out.filter((f) => f > 0))].sort((a, b) => a - b)
+}
+
+/**
+ * What a configured analysis cannot reach, as a sentence, or null when it reaches every product.
+ *
+ * <p><b>Two different limits, and only one of them has a setting.</b> A product above
+ * `maxProductFreqHz` -- or, unset, the measurement band's upper edge -- is <b>omitted from the sum
+ * rather than counted as zero</b> (`IntermodulationAnalyzerTests` pins that), so the figure is
+ * quietly short. That is why the DIM preset carries a product limit of its own instead of leaving
+ * the default 20 kHz band to drop three of its eight products. A product above <b>Nyquist</b> no
+ * setting can rescue: it was never sampled, and at 48 kHz DIM's top product is one.</p>
+ *
+ * <p>Nyquist is reported first where both apply, because it is the one the reader has to change the
+ * sample rate for rather than a band.</p>
+ */
+export function imdReach(
+  analysis: {
+    toneLowHz: number
+    toneHighHz: number
+    method: ImdMethodName
+    maxOrder: number
+    maxProductFreqHz?: number | null
+  },
+  sampleRateHz: number,
+  measurementHiFreqHz: number,
+): string | null {
+  const products = imdProductFrequencies(
+    analysis.toneLowHz,
+    analysis.toneHighHz,
+    analysis.method,
+    analysis.maxOrder,
+  )
+  if (products.length === 0) return null
+
+  const nyquist = sampleRateHz / 2
+  const aboveNyquist = products.filter((f) => f >= nyquist)
+  if (aboveNyquist.length > 0) {
+    const needed = Math.max(...products) * 2
+    return (
+      `${aboveNyquist.length} of the ${products.length} products are at or above Nyquist ` +
+      `(${formatPresetHz(nyquist)}) and were never sampled: ${listHz(aboveNyquist)}. ` +
+      `The figure is the sum of the ${products.length - aboveNyquist.length} that remain. ` +
+      `Reaching them all needs a sample rate above ${formatPresetHz(needed)}.`
+    )
+  }
+
+  const limit = analysis.maxProductFreqHz ?? measurementHiFreqHz
+  const aboveLimit = products.filter((f) => f > limit)
+  if (aboveLimit.length > 0) {
+    return (
+      `${aboveLimit.length} of the ${products.length} products are above the ` +
+      `${formatPresetHz(limit)} product limit and are left out of the sum: ${listHz(aboveLimit)}. ` +
+      `Raise the measurement bandwidth to ${formatPresetHz(Math.max(...products))} or more.`
+    )
+  }
+
+  return null
+}
+
+/** A short list of frequencies for a message: at most four, then "and N more". */
+function listHz(hz: readonly number[]): string {
+  const shown = hz.slice(0, 4).map(formatPresetHz)
+  const rest = hz.length - shown.length
+  return rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ')
 }

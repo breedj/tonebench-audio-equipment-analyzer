@@ -22,6 +22,7 @@ import { formatDb, formatHz } from '../response/format'
 import { formatCapacitance, formatInductance, formatOhms } from '../impedance/equivalent'
 import { formatVrms } from '../metrics'
 import { formatSiValue } from '../scope/math'
+import type { MeasurementKindTone } from '../measurements/kinds'
 import type { Relation } from './solve/relation'
 
 /**
@@ -56,8 +57,30 @@ export interface CalcFieldOption {
 export interface CalcField {
   /** Carries its unit, per the Style rule: `loadOhms`, never `load`. */
   id: string
-  /** The `tb-field` caption, without its unit. */
+  /** The caption, without its unit. */
   label: string
+  /**
+   * The badge before the caption — the letter this quantity is written as in the formulas: `I`,
+   * `Vk`, `f₀`, `Δt`. Short by construction, since it sits in a 22px square.
+   *
+   * <p>It is the one thing that ties a box to the arithmetic. A card reading "Load current" beside a
+   * formula pill reading `Vpp = I / (f · C)` leaves the reader to work out which box is `I`; a card
+   * reading `I` Load current does not.</p>
+   */
+  symbol?: string
+  /**
+   * The hue this <em>quantity</em> is drawn in, everywhere it appears.
+   *
+   * <p><b>Per quantity, never per calculator</b>, which is the whole of the scheme: the symbol
+   * badge, the tint a solved box takes, the dot beside each result the quantity produces and (once
+   * the figures are drawn) the marks in the figure all read this one tone. So on the supply-smoothing
+   * card the load current is orange in its badge and the ripple it produces is violet in its dot and
+   * on its arrow, and a reader can follow one quantity through the card by colour alone.</p>
+   *
+   * <p>It is deliberately not the section's own tone. A section tone groups the <em>tiles</em> in the
+   * launcher; inside one calculator every box would then be the same colour, which says nothing.</p>
+   */
+  tone?: MeasurementKindTone
   /** Written in the caption's parentheses — 'Hz', 'Ω', 'V', '°C'. */
   unit?: string
   default: number
@@ -85,6 +108,14 @@ export interface CalcResult {
   label: string
   unit?: string
   format?: CalcFormat
+  /**
+   * The dot beside this row, in the hue of the quantity it is.
+   *
+   * <p>Shares `CalcField.tone`'s scheme and its reason: a result dot matching a box's badge says
+   * "this answer is that quantity" without a word. Absent reads as `slate`, which is what a figure
+   * belonging to no particular quantity should be.</p>
+   */
+  tone?: MeasurementKindTone
   /** At most one per calculator, drawn larger — the figure the calculator exists to produce. */
   primary?: boolean
   help?: string

@@ -31,6 +31,7 @@ export const sensitivityCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'sensitivityDb',
+      symbol: 'S', tone: 'orange',
       label: 'Sensitivity',
       unit: 'dB SPL at 1 W / 1 m',
       default: 89,
@@ -39,9 +40,9 @@ export const sensitivityCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'efficiencyPercent', label: 'Efficiency', format: 'percent', primary: true },
-    { id: 'wattsFor96Db', label: 'Watts for 96 dB at 1 m', format: 'si', unit: 'W' },
-    { id: 'wattsFor106Db', label: 'Watts for 106 dB at 1 m', format: 'si', unit: 'W' },
+    { id: 'efficiencyPercent', tone: 'orange', label: 'Efficiency', format: 'percent', primary: true },
+    { id: 'wattsFor96Db', tone: 'blue', label: 'Watts for 96 dB at 1 m', format: 'si', unit: 'W' },
+    { id: 'wattsFor106Db', tone: 'blue', label: 'Watts for 106 dB at 1 m', format: 'si', unit: 'W' },
   ],
   evaluate(values) {
     const efficiency = Math.pow(10, (values.sensitivityDb - EFFICIENCY_REFERENCE_DB) / 10)
@@ -72,15 +73,15 @@ export const splFromPowerCalculator: CalculatorSpec = {
     source: 'Free field. A room holds the level up beyond the critical distance, often by several decibels.',
   },
   fields: [
-    { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB SPL at 1 W / 1 m', default: 89, step: 'any' },
-    { id: 'powerW', label: 'Power', unit: 'W', default: 10, step: 'any', min: 0 },
-    { id: 'distanceM', label: 'Listening distance', unit: 'm', default: 3, step: 'any', min: 0.01 },
+    { id: 'sensitivityDb', symbol: 'S', tone: 'orange', label: 'Sensitivity', unit: 'dB SPL at 1 W / 1 m', default: 89, step: 'any' },
+    { id: 'powerW', symbol: 'P', tone: 'blue', label: 'Power', unit: 'W', default: 10, step: 'any', min: 0 },
+    { id: 'distanceM', symbol: 'd', tone: 'pink', label: 'Listening distance', unit: 'm', default: 3, step: 'any', min: 0.01 },
   ],
   results: [
-    { id: 'splDb', label: 'Level at that distance', format: 'fixed2', unit: 'dB SPL', primary: true },
-    { id: 'splAtOneMetreDb', label: 'At one metre', format: 'fixed2', unit: 'dB SPL' },
-    { id: 'powerGainDb', label: 'Gain from the power', format: 'fixed2', unit: 'dB' },
-    { id: 'distanceLossDb', label: 'Lost to distance', format: 'fixed2', unit: 'dB' },
+    { id: 'splDb', tone: 'slate', label: 'Level at that distance', format: 'fixed2', unit: 'dB SPL', primary: true },
+    { id: 'splAtOneMetreDb', tone: 'orange', label: 'At one metre', format: 'fixed2', unit: 'dB SPL' },
+    { id: 'powerGainDb', tone: 'blue', label: 'Gain from the power', format: 'fixed2', unit: 'dB' },
+    { id: 'distanceLossDb', tone: 'pink', label: 'Lost to distance', format: 'fixed2', unit: 'dB' },
   ],
   evaluate(values) {
     const { sensitivityDb, powerW, distanceM } = values
@@ -121,11 +122,12 @@ export const amplifierPowerCalculator: CalculatorSpec = {
     text: 'The inverse of the level-from-power card, with the half that is usually left out: headroom. A level quoted as an average needs peaks well above it, and ten decibels — the usual allowance for programme material — is ten times the power. An amplifier chosen for the average figure alone clips on every transient, which is both audible and hard on tweeters.',
   },
   fields: [
-    { id: 'sensitivityDb', label: 'Sensitivity', unit: 'dB SPL at 1 W / 1 m', default: 89, step: 'any' },
-    { id: 'targetDb', label: 'Level wanted', unit: 'dB SPL', default: 95, step: 'any' },
-    { id: 'distanceM', label: 'At a distance of', unit: 'm', default: 3, step: 'any', min: 0.01 },
+    { id: 'sensitivityDb', symbol: 'S', tone: 'orange', label: 'Sensitivity', unit: 'dB SPL at 1 W / 1 m', default: 89, step: 'any' },
+    { id: 'targetDb', symbol: 'L', tone: 'slate', label: 'Level wanted', unit: 'dB SPL', default: 95, step: 'any' },
+    { id: 'distanceM', symbol: 'd', tone: 'pink', label: 'At a distance of', unit: 'm', default: 3, step: 'any', min: 0.01 },
     {
       id: 'headroomDb',
+      symbol: 'H', tone: 'blue',
       label: 'Headroom',
       unit: 'dB',
       default: 10,
@@ -135,9 +137,9 @@ export const amplifierPowerCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'withHeadroomW', label: 'Amplifier needed', format: 'si', unit: 'W', primary: true },
-    { id: 'averageW', label: 'For the average level', format: 'si', unit: 'W' },
-    { id: 'headroomFactor', label: 'Headroom costs', format: 'fixed1', unit: '×' },
+    { id: 'withHeadroomW', tone: 'blue', label: 'Amplifier needed', format: 'si', unit: 'W', primary: true },
+    { id: 'averageW', tone: 'orange', label: 'For the average level', format: 'si', unit: 'W' },
+    { id: 'headroomFactor', tone: 'blue', label: 'Headroom costs', format: 'fixed1', unit: '×' },
   ],
   evaluate(values) {
     const { sensitivityDb, targetDb, distanceM, headroomDb } = values
@@ -181,9 +183,10 @@ export const speakerArrayCalculator: CalculatorSpec = {
     text: 'Drivers in series add their impedances; strings of them in parallel divide. Four 8 Ω drivers as two series pairs in parallel come back to 8 Ω, which is why that wiring exists. The power is shared equally between identical drivers, but the extra radiating area makes it back up again, so doubling the count is about 3 dB at the same drive. Watch the load: under 2 Ω is below what most amplifiers will drive.',
   },
   fields: [
-    { id: 'driverOhms', label: 'Each driver', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
+    { id: 'driverOhms', symbol: 'Z', tone: 'orange', label: 'Each driver', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
     {
       id: 'perString',
+      symbol: '×', tone: 'slate',
       label: 'In series, per string',
       default: 1,
       step: 1,
@@ -193,6 +196,7 @@ export const speakerArrayCalculator: CalculatorSpec = {
     },
     {
       id: 'strings',
+      symbol: '∥', tone: 'slate',
       label: 'Strings in parallel',
       default: 2,
       step: 1,
@@ -202,10 +206,10 @@ export const speakerArrayCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'loadOhms', label: 'Load the amplifier sees', format: 'ohms', primary: true },
-    { id: 'driverCount', label: 'Drivers in all', format: 'int' },
-    { id: 'sharePercent', label: 'Power into each driver', format: 'percent' },
-    { id: 'arrayGainDb', label: 'Level gained over one driver', format: 'fixed2', unit: 'dB' },
+    { id: 'loadOhms', tone: 'teal', label: 'Load the amplifier sees', format: 'ohms', primary: true },
+    { id: 'driverCount', tone: 'orange', label: 'Drivers in all', format: 'int' },
+    { id: 'sharePercent', tone: 'blue', label: 'Power into each driver', format: 'percent' },
+    { id: 'arrayGainDb', tone: 'slate', label: 'Level gained over one driver', format: 'fixed2', unit: 'dB' },
   ],
   evaluate(values) {
     const perString = Math.max(1, Math.round(values.perString))
@@ -253,9 +257,10 @@ export const dampingFactorCalculator: CalculatorSpec = {
     source: 'The app′s own output-impedance measurement reports Zout directly; this card is for turning a published damping factor back into one.',
   },
   fields: [
-    { id: 'loadOhms', label: 'Load impedance', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
+    { id: 'loadOhms', symbol: 'RL', tone: 'blue', label: 'Load impedance', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
     {
       id: 'outputOhms',
+      symbol: 'Zo', tone: 'red',
       label: 'Output impedance',
       unit: 'Ω',
       default: 0.9,
@@ -265,9 +270,9 @@ export const dampingFactorCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'dampingFactor', label: 'Damping factor', format: 'fixed2', primary: true },
-    { id: 'lossDb', label: 'Level lost into the load', format: 'fixed3', unit: 'dB' },
-    { id: 'swingDb', label: 'Swing over a 4 to 8 Ω range', format: 'fixed3', unit: 'dB' },
+    { id: 'dampingFactor', tone: 'slate', label: 'Damping factor', format: 'fixed2', primary: true },
+    { id: 'lossDb', tone: 'red', label: 'Level lost into the load', format: 'fixed3', unit: 'dB' },
+    { id: 'swingDb', tone: 'blue', label: 'Swing over a 4 to 8 Ω range', format: 'fixed3', unit: 'dB' },
   ],
   evaluate(values) {
     const { loadOhms, outputOhms } = values
@@ -313,9 +318,10 @@ export const lPadCalculator: CalculatorSpec = {
     text: 'Two resistors sized so the driver is attenuated while the amplifier — and the crossover above it — still see the impedance they were designed for. That second condition is what makes it an L-pad rather than a plain series resistor, which attenuates and raises the load at the same time. Both resistors carry real power and the series one carries most of it: 6 dB off a 50 W feed is a resistor dissipating over 20 W, not a quarter-watt part.',
   },
   fields: [
-    { id: 'loadOhms', label: 'Driver impedance', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
+    { id: 'loadOhms', symbol: 'Z', tone: 'orange', label: 'Driver impedance', unit: 'Ω', default: 8, step: 'any', min: 0.1 },
     {
       id: 'attenuationDb',
+      symbol: 'A', tone: 'slate',
       label: 'Attenuation',
       unit: 'dB',
       default: 3,
@@ -326,6 +332,7 @@ export const lPadCalculator: CalculatorSpec = {
     },
     {
       id: 'inputW',
+      symbol: 'P', tone: 'blue',
       label: 'Power into the pad',
       unit: 'W',
       default: 50,
@@ -335,11 +342,11 @@ export const lPadCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'seriesOhms', label: 'Series resistor', format: 'ohms', primary: true },
-    { id: 'shuntOhms', label: 'Shunt resistor', format: 'ohms' },
-    { id: 'seriesW', label: 'Series resistor dissipates', format: 'si', unit: 'W' },
-    { id: 'shuntW', label: 'Shunt resistor dissipates', format: 'si', unit: 'W' },
-    { id: 'presentedOhms', label: 'Impedance the amplifier sees', format: 'ohms' },
+    { id: 'seriesOhms', tone: 'violet', label: 'Series resistor Rs', format: 'ohms', primary: true },
+    { id: 'shuntOhms', tone: 'green', label: 'Shunt resistor Rp', format: 'ohms' },
+    { id: 'seriesW', tone: 'violet', label: 'Series resistor dissipates', format: 'si', unit: 'W' },
+    { id: 'shuntW', tone: 'green', label: 'Shunt resistor dissipates', format: 'si', unit: 'W' },
+    { id: 'presentedOhms', tone: 'teal', label: 'Impedance the amplifier sees', format: 'ohms' },
   ],
   evaluate(values) {
     const { loadOhms, attenuationDb, inputW } = values

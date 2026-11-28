@@ -84,6 +84,7 @@ export const fftSettingsCalculator: CalculatorSpec = {
     },
     {
       id: 'averages',
+      symbol: 'n', tone: 'green',
       label: 'Averages',
       default: 1,
       step: 1,
@@ -93,12 +94,12 @@ export const fftSettingsCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'binWidthHz', label: 'Bin width', format: 'hz', primary: true },
-    { id: 'recordS', label: 'One record lasts', format: 'si', unit: 's' },
-    { id: 'enbwHz', label: 'Equivalent noise bandwidth', format: 'hz' },
-    { id: 'enbwBins', label: 'Which is in bins', format: 'fixed4' },
-    { id: 'totalS', label: 'The whole measurement takes', format: 'si', unit: 's' },
-    { id: 'binsBelow20k', label: 'Bins below 20 kHz', format: 'int' },
+    { id: 'binWidthHz', tone: 'blue', label: 'Bin width', format: 'hz', primary: true },
+    { id: 'recordS', tone: 'slate', label: 'One record lasts', format: 'si', unit: 's' },
+    { id: 'enbwHz', tone: 'green', label: 'Equivalent noise bandwidth', format: 'hz' },
+    { id: 'enbwBins', tone: 'green', label: 'Which is in bins', format: 'fixed4' },
+    { id: 'totalS', tone: 'slate', label: 'The whole measurement takes', format: 'si', unit: 's' },
+    { id: 'binsBelow20k', tone: 'slate', label: 'Bins below 20 kHz', format: 'int' },
   ],
   evaluate(values) {
     const { sampleRateHz, fftSize, averages } = values
@@ -157,11 +158,11 @@ export const nyquistCalculator: CalculatorSpec = {
     { id: 'fftSize', label: 'FFT size', default: 65536, options: FFT_SIZES },
   ],
   results: [
-    { id: 'nyquistHz', label: 'Nyquist', format: 'hz', primary: true },
-    { id: 'usableHz', label: 'Usable to about', format: 'hz' },
-    { id: 'binWidthHz', label: 'Bin width', format: 'hz' },
-    { id: 'recordS', label: 'Record length', format: 'si', unit: 's' },
-    { id: 'bins', label: 'Bins in the spectrum', format: 'int' },
+    { id: 'nyquistHz', tone: 'slate', label: 'Nyquist', format: 'hz', primary: true },
+    { id: 'usableHz', tone: 'green', label: 'Usable to about', format: 'hz' },
+    { id: 'binWidthHz', tone: 'blue', label: 'Bin width', format: 'hz' },
+    { id: 'recordS', tone: 'slate', label: 'Record length', format: 'si', unit: 's' },
+    { id: 'bins', tone: 'slate', label: 'Bins in the spectrum', format: 'int' },
   ],
   evaluate(values) {
     const { sampleRateHz, fftSize } = values
@@ -213,6 +214,7 @@ export const bitDepthCalculator: CalculatorSpec = {
     },
     {
       id: 'fullScaleDbv',
+      symbol: 'FS', tone: 'red',
       label: '0 dBFS is',
       unit: 'dBV',
       default: 18,
@@ -221,10 +223,10 @@ export const bitDepthCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'dynamicRangeDb', label: 'Dynamic range', format: 'fixed2', unit: 'dB', primary: true },
-    { id: 'floorDbv', label: 'Quantisation floor', format: 'fixed2', unit: 'dBV' },
-    { id: 'lsbV', label: 'One least-significant bit', format: 'si', unit: 'V' },
-    { id: 'steps', label: 'Steps in all', format: 'int' },
+    { id: 'dynamicRangeDb', tone: 'green', label: 'Dynamic range', format: 'fixed2', unit: 'dB', primary: true },
+    { id: 'floorDbv', tone: 'green', label: 'Quantisation floor', format: 'fixed2', unit: 'dBV' },
+    { id: 'lsbV', tone: 'blue', label: 'One least-significant bit', format: 'si', unit: 'V' },
+    { id: 'steps', tone: 'slate', label: 'Steps in all', format: 'int' },
   ],
   evaluate(values) {
     const bits = Math.round(values.bits)
@@ -267,6 +269,7 @@ export const alignmentCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'fullScaleDbv',
+      symbol: 'FS', tone: 'red',
       label: '0 dBFS is',
       unit: 'dBV',
       default: 18,
@@ -275,6 +278,7 @@ export const alignmentCalculator: CalculatorSpec = {
     },
     {
       id: 'alignmentDbfs',
+      symbol: 'dBFS', tone: 'blue',
       label: 'Align at',
       unit: 'dBFS',
       default: -18,
@@ -284,11 +288,11 @@ export const alignmentCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'alignmentDbv', label: 'Which is', format: 'fixed3', unit: 'dBV', primary: true },
-    { id: 'alignmentDbu', label: 'In dBu', format: 'fixed3', unit: 'dBu' },
-    { id: 'alignmentVrms', label: 'In volts', format: 'si', unit: 'V' },
-    { id: 'headroomDb', label: 'Headroom above it', format: 'fixed2', unit: 'dB' },
-    { id: 'clipDbv', label: 'Clipping at', format: 'fixed3', unit: 'dBV' },
+    { id: 'alignmentDbv', tone: 'blue', label: 'Which is', format: 'fixed3', unit: 'dBV', primary: true },
+    { id: 'alignmentDbu', tone: 'blue', label: 'In dBu', format: 'fixed3', unit: 'dBu' },
+    { id: 'alignmentVrms', tone: 'blue', label: 'In volts', format: 'si', unit: 'V' },
+    { id: 'headroomDb', tone: 'amber', label: 'Headroom above it', format: 'fixed2', unit: 'dB' },
+    { id: 'clipDbv', tone: 'red', label: 'Clipping at', format: 'fixed3', unit: 'dBV' },
   ],
   evaluate(values) {
     const { fullScaleDbv, alignmentDbfs } = values
@@ -348,7 +352,7 @@ export const micSensitivityCalculator: CalculatorSpec = {
     source: '94 dB SPL is one pascal, which is the level every sensitivity figure is quoted at.',
   },
   fields: [
-    { id: 'sensitivityValue', label: 'Sensitivity', default: 12, step: 'any' },
+    { id: 'sensitivityValue', symbol: 'S', tone: 'green', label: 'Sensitivity', default: 12, step: 'any' },
     {
       id: 'unitIndex',
       label: 'is in',
@@ -357,6 +361,7 @@ export const micSensitivityCalculator: CalculatorSpec = {
     },
     {
       id: 'splDb',
+      symbol: 'L', tone: 'amber',
       label: 'At a level of',
       unit: 'dB SPL',
       default: 94,
@@ -365,10 +370,10 @@ export const micSensitivityCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'mvPerPa', label: 'Sensitivity', format: 'fixed3', unit: 'mV/Pa', primary: true },
-    { id: 'dbvPerPa', label: 'In decibels', format: 'fixed2', unit: 'dB re 1 V/Pa' },
-    { id: 'outputVrms', label: 'Output at that level', format: 'si', unit: 'V' },
-    { id: 'outputDbv', label: 'Which is', format: 'fixed2', unit: 'dBV' },
+    { id: 'mvPerPa', tone: 'green', label: 'Sensitivity', format: 'fixed3', unit: 'mV/Pa', primary: true },
+    { id: 'dbvPerPa', tone: 'green', label: 'In decibels', format: 'fixed2', unit: 'dB re 1 V/Pa' },
+    { id: 'outputVrms', tone: 'blue', label: 'Output at that level', format: 'si', unit: 'V' },
+    { id: 'outputDbv', tone: 'blue', label: 'Which is', format: 'fixed2', unit: 'dBV' },
   ],
   evaluate(values) {
     const unit = MIC_SENSITIVITY_UNITS[Math.round(values.unitIndex)] ?? MIC_SENSITIVITY_UNITS[0]
@@ -407,6 +412,7 @@ export const micHeadroomCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'sensitivityMvPerPa',
+      symbol: 'S', tone: 'green',
       label: 'Microphone sensitivity',
       unit: 'mV/Pa',
       default: 12,
@@ -415,6 +421,7 @@ export const micHeadroomCalculator: CalculatorSpec = {
     },
     {
       id: 'maxInputDbv',
+      symbol: 'Vmax', tone: 'red',
       label: 'Preamp takes up to',
       unit: 'dBV',
       default: 18,
@@ -423,6 +430,7 @@ export const micHeadroomCalculator: CalculatorSpec = {
     },
     {
       id: 'gainDb',
+      symbol: 'G', tone: 'blue',
       label: 'Gain ahead of it',
       unit: 'dB',
       default: 0,
@@ -432,10 +440,10 @@ export const micHeadroomCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'maxSplDb', label: 'Clips at', format: 'fixed1', unit: 'dB SPL', primary: true },
-    { id: 'outputAt94Dbv', label: 'Output at 94 dB SPL', format: 'fixed2', unit: 'dBV' },
-    { id: 'outputAt130Dbv', label: 'Output at 130 dB SPL', format: 'fixed2', unit: 'dBV' },
-    { id: 'headroomOver94Db', label: 'Headroom over 94 dB SPL', format: 'fixed1', unit: 'dB' },
+    { id: 'maxSplDb', tone: 'red', label: 'Clips at', format: 'fixed1', unit: 'dB SPL', primary: true },
+    { id: 'outputAt94Dbv', tone: 'amber', label: 'Output at 94 dB SPL', format: 'fixed2', unit: 'dBV' },
+    { id: 'outputAt130Dbv', tone: 'blue', label: 'Output at 130 dB SPL', format: 'fixed2', unit: 'dBV' },
+    { id: 'headroomOver94Db', tone: 'green', label: 'Headroom over 94 dB SPL', format: 'fixed1', unit: 'dB' },
   ],
   evaluate(values) {
     const { sensitivityMvPerPa, maxInputDbv, gainDb } = values
@@ -508,6 +516,7 @@ export const cableCalculator: CalculatorSpec = {
     },
     {
       id: 'lengthM',
+      symbol: 'ℓ', tone: 'slate',
       label: 'Length of the run',
       unit: 'm',
       default: 5,
@@ -517,6 +526,7 @@ export const cableCalculator: CalculatorSpec = {
     },
     {
       id: 'loadOhms',
+      symbol: 'RL', tone: 'blue',
       label: 'Load at the end',
       unit: 'Ω',
       default: 8,
@@ -532,11 +542,11 @@ export const cableCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'areaMm2', label: 'Cross-section', format: 'fixed3', unit: 'mm²', primary: true },
-    { id: 'loopOhms', label: 'Resistance there and back', format: 'ohms' },
-    { id: 'lossDb', label: 'Level lost into the load', format: 'fixed3', unit: 'dB' },
-    { id: 'dampingLimit', label: 'Damping factor it alone allows', format: 'fixed1' },
-    { id: 'ohmsPerMetre', label: 'Per metre, one conductor', format: 'si', unit: 'Ω' },
+    { id: 'areaMm2', tone: 'orange', label: 'Cross-section', format: 'fixed3', unit: 'mm²', primary: true },
+    { id: 'loopOhms', tone: 'orange', label: 'Resistance there and back', format: 'ohms' },
+    { id: 'lossDb', tone: 'blue', label: 'Level lost into the load', format: 'fixed3', unit: 'dB' },
+    { id: 'dampingLimit', tone: 'slate', label: 'Damping factor it alone allows', format: 'fixed1' },
+    { id: 'ohmsPerMetre', tone: 'slate', label: 'Per metre, one conductor', format: 'si', unit: 'Ω' },
   ],
   evaluate(values) {
     const awg = Math.round(values.awg)
@@ -642,10 +652,10 @@ export const resistorColourCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'ohms', label: 'Resistance', format: 'ohms', primary: true },
-    { id: 'tolerancePercent', label: 'Tolerance', format: 'percent' },
-    { id: 'lowOhms', label: 'As low as', format: 'ohms' },
-    { id: 'highOhms', label: 'As high as', format: 'ohms' },
+    { id: 'ohms', tone: 'slate', label: 'Resistance', format: 'ohms', primary: true },
+    { id: 'tolerancePercent', tone: 'amber', label: 'Tolerance', format: 'percent' },
+    { id: 'lowOhms', tone: 'slate', label: 'As low as', format: 'ohms' },
+    { id: 'highOhms', tone: 'slate', label: 'As high as', format: 'ohms' },
   ],
   evaluate(values) {
     const first = BAND_COLOURS[Math.round(values.band1)] === undefined ? 0 : Math.round(values.band1)

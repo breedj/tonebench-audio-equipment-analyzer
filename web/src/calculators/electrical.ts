@@ -66,6 +66,7 @@ export const ohmsLawCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'voltageV',
+      symbol: 'V', tone: 'blue',
       label: 'Voltage',
       unit: 'V',
       default: 10,
@@ -75,6 +76,7 @@ export const ohmsLawCalculator: CalculatorSpec = {
     },
     {
       id: 'currentA',
+      symbol: 'I', tone: 'orange',
       label: 'Current',
       unit: 'A',
       default: Number.NaN,
@@ -84,6 +86,7 @@ export const ohmsLawCalculator: CalculatorSpec = {
     },
     {
       id: 'resistanceOhms',
+      symbol: 'R', tone: 'green',
       label: 'Resistance',
       unit: 'Ω',
       default: 8,
@@ -93,6 +96,7 @@ export const ohmsLawCalculator: CalculatorSpec = {
     },
     {
       id: 'powerW',
+      symbol: 'P', tone: 'red',
       label: 'Power',
       unit: 'W',
       default: Number.NaN,
@@ -102,7 +106,7 @@ export const ohmsLawCalculator: CalculatorSpec = {
     },
   ],
   // The boxes are the answer; this is the one reading worth having beside them that no box holds.
-  results: [{ id: 'dbv', label: 'Voltage as a level', format: 'fixed2', unit: 'dBV' }],
+  results: [{ id: 'dbv', tone: 'blue', label: 'Voltage as a level', format: 'fixed2', unit: 'dBV' }],
   evaluate(values) {
     const voltage = values.voltageV
     return { dbv: Number.isFinite(voltage) && voltage > 0 ? 20 * Math.log10(voltage) : null }
@@ -145,8 +149,8 @@ export const seriesParallelCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'equivalentOhms', label: 'Equivalent resistance', format: 'ohms', primary: true },
-    { id: 'counted', label: 'Resistors counted', format: 'int' },
+    { id: 'equivalentOhms', tone: 'slate', label: 'Equivalent resistance', format: 'ohms', primary: true },
+    { id: 'counted', tone: 'slate', label: 'Resistors counted', format: 'int' },
   ],
   evaluate(values) {
     const resistors = Array.from({ length: RESISTOR_SLOTS }, (_, index) => values[`r${index + 1}Ohms`])
@@ -196,11 +200,12 @@ export const voltageDividerCalculator: CalculatorSpec = {
     text: 'The unloaded ratio is the easy half. What catches people is that whatever the divider feeds sits in parallel with the lower resistor, so the real output is lower than the design — and by how much depends on the load against the divider′s own output impedance. A divider feeding an input ten times its own output impedance loses about 0.8 dB; one feeding an equal impedance loses 6 dB.',
   },
   fields: [
-    { id: 'inputV', label: 'Input', unit: 'V', default: 10, step: 'any' },
-    { id: 'seriesOhms', label: 'Series R (top)', unit: 'Ω', default: 9000, step: 'any', min: 0 },
-    { id: 'shuntOhms', label: 'Shunt R (bottom)', unit: 'Ω', default: 1000, step: 'any', min: 0 },
+    { id: 'inputV', symbol: 'Vin', tone: 'blue', label: 'Input', unit: 'V', default: 10, step: 'any' },
+    { id: 'seriesOhms', symbol: 'R1', tone: 'violet', label: 'Series R (top)', unit: 'Ω', default: 9000, step: 'any', min: 0 },
+    { id: 'shuntOhms', symbol: 'R2', tone: 'green', label: 'Shunt R (bottom)', unit: 'Ω', default: 1000, step: 'any', min: 0 },
     {
       id: 'loadOhms',
+      symbol: 'RL', tone: 'orange',
       label: 'Load on the output',
       unit: 'Ω',
       default: Number.NaN,
@@ -211,11 +216,11 @@ export const voltageDividerCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'outputV', label: 'Output', format: 'si', unit: 'V', primary: true },
-    { id: 'unloadedV', label: 'Unloaded output', format: 'si', unit: 'V' },
-    { id: 'attenuationDb', label: 'Attenuation', format: 'fixed2', unit: 'dB' },
-    { id: 'loadingLossDb', label: 'Lost to the load', format: 'fixed2', unit: 'dB' },
-    { id: 'outputOhms', label: 'Output impedance', format: 'ohms' },
+    { id: 'outputV', tone: 'teal', label: 'Output', format: 'si', unit: 'V', primary: true },
+    { id: 'unloadedV', tone: 'teal', label: 'Unloaded output', format: 'si', unit: 'V' },
+    { id: 'attenuationDb', tone: 'violet', label: 'Attenuation', format: 'fixed2', unit: 'dB' },
+    { id: 'loadingLossDb', tone: 'orange', label: 'Lost to the load', format: 'fixed2', unit: 'dB' },
+    { id: 'outputOhms', tone: 'cyan', label: 'Output impedance', format: 'ohms' },
   ],
   evaluate(values) {
     const { inputV, seriesOhms, shuntOhms, loadOhms } = values
@@ -277,9 +282,10 @@ export const reactanceCalculator: CalculatorSpec = {
     text: 'A capacitor′s reactance falls with frequency and an inductor′s rises, and they are of opposite sign, so in series they subtract. Where they cancel exactly the impedance collapses to the series resistance and the phase passes through zero — that is the resonance. The phase is taken with atan2 rather than a plain arctangent so a purely reactive network still answers ±90° instead of dividing by a zero resistance.',
   },
   fields: [
-    { id: 'freqHz', label: 'Frequency', unit: 'Hz', default: 1000, step: 'any', min: 1e-6 },
+    { id: 'freqHz', symbol: 'f', tone: 'slate', label: 'Frequency', unit: 'Hz', default: 1000, step: 'any', min: 1e-6 },
     {
       id: 'capacitanceUf',
+      symbol: 'C', tone: 'blue',
       label: 'Capacitance',
       unit: 'µF',
       default: 1,
@@ -290,6 +296,7 @@ export const reactanceCalculator: CalculatorSpec = {
     },
     {
       id: 'inductanceMh',
+      symbol: 'L', tone: 'orange',
       label: 'Inductance',
       unit: 'mH',
       default: Number.NaN,
@@ -298,14 +305,14 @@ export const reactanceCalculator: CalculatorSpec = {
       blankable: true,
       help: 'Leave it empty, or zero, for no inductor at all.',
     },
-    { id: 'resistanceOhms', label: 'Series resistance', unit: 'Ω', default: 0, step: 'any', min: 0 },
+    { id: 'resistanceOhms', symbol: 'R', tone: 'green', label: 'Series resistance', unit: 'Ω', default: 0, step: 'any', min: 0 },
   ],
   results: [
-    { id: 'magnitudeOhms', label: 'Impedance', format: 'ohms', primary: true },
-    { id: 'phaseDeg', label: 'Phase', format: 'fixed2', unit: '°' },
-    { id: 'xcOhms', label: 'Capacitive reactance', format: 'ohms' },
-    { id: 'xlOhms', label: 'Inductive reactance', format: 'ohms' },
-    { id: 'resonanceHz', label: 'Series resonance', format: 'hz' },
+    { id: 'magnitudeOhms', tone: 'violet', label: 'Impedance |Z|', format: 'ohms', primary: true },
+    { id: 'phaseDeg', tone: 'violet', label: 'Phase', format: 'fixed2', unit: '°' },
+    { id: 'xcOhms', tone: 'blue', label: 'Capacitive reactance', format: 'ohms' },
+    { id: 'xlOhms', tone: 'orange', label: 'Inductive reactance', format: 'ohms' },
+    { id: 'resonanceHz', tone: 'teal', label: 'Series resonance', format: 'hz' },
   ],
   evaluate(values) {
     const { freqHz, resistanceOhms } = values
@@ -393,6 +400,7 @@ export const timeConstantCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'resistanceOhms',
+      symbol: 'R', tone: 'violet',
       label: 'Resistance',
       unit: 'Ω',
       default: 100000,
@@ -400,13 +408,13 @@ export const timeConstantCalculator: CalculatorSpec = {
       blankable: true,
       help: 'Clear a box to solve for it. For a coupling capacitor this is the next stage’s grid resistor.',
     },
-    { id: 'capacitanceUf', label: 'Capacitance', unit: 'µF', default: 0.1, step: 'any', blankable: true },
-    { id: 'cornerHz', label: 'Corner frequency', unit: 'Hz', default: Number.NaN, step: 'any', blankable: true },
+    { id: 'capacitanceUf', symbol: 'C', tone: 'blue', label: 'Capacitance', unit: 'µF', default: 0.1, step: 'any', blankable: true },
+    { id: 'cornerHz', symbol: 'fc', tone: 'teal', label: 'Corner frequency', unit: 'Hz', default: Number.NaN, step: 'any', blankable: true },
   ],
   results: [
-    { id: 'tauS', label: 'Time constant', format: 'si', unit: 's', primary: true },
-    { id: 'riseTimeS', label: '10 % to 90 % rise', format: 'si', unit: 's' },
-    { id: 'inductanceH', label: 'Same corner as an RL', format: 'henries' },
+    { id: 'tauS', tone: 'violet', label: 'Time constant τ', format: 'si', unit: 's', primary: true },
+    { id: 'riseTimeS', tone: 'amber', label: '10 % to 90 % rise', format: 'si', unit: 's' },
+    { id: 'inductanceH', tone: 'orange', label: 'Same corner as an RL', format: 'henries' },
   ],
   evaluate(values) {
     const { resistanceOhms, capacitanceUf, cornerHz } = values
@@ -478,6 +486,7 @@ export const qBandwidthCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'centreHz',
+      symbol: 'f₀', tone: 'violet',
       label: 'Centre frequency',
       unit: 'Hz',
       default: 1000,
@@ -485,14 +494,14 @@ export const qBandwidthCalculator: CalculatorSpec = {
       blankable: true,
       help: 'Clear a box to solve for it.',
     },
-    { id: 'q', label: 'Q', default: 2, step: 'any', blankable: true },
-    { id: 'bandwidthHz', label: 'Bandwidth', unit: 'Hz', default: Number.NaN, step: 'any', blankable: true },
+    { id: 'q', symbol: 'Q', tone: 'slate', label: 'Q', default: 2, step: 'any', blankable: true },
+    { id: 'bandwidthHz', symbol: 'BW', tone: 'teal', label: 'Bandwidth', unit: 'Hz', default: Number.NaN, step: 'any', blankable: true },
   ],
   results: [
-    { id: 'lowerHz', label: 'Lower corner', format: 'hz', primary: true },
-    { id: 'upperHz', label: 'Upper corner', format: 'hz' },
-    { id: 'octaves', label: 'Bandwidth', format: 'fixed3', unit: 'octaves' },
-    { id: 'dampingRatio', label: 'Damping ratio', format: 'fixed3' },
+    { id: 'lowerHz', tone: 'amber', label: 'Lower corner f₁', format: 'hz', primary: true },
+    { id: 'upperHz', tone: 'amber', label: 'Upper corner f₂', format: 'hz' },
+    { id: 'octaves', tone: 'teal', label: 'Bandwidth', format: 'fixed3', unit: 'octaves' },
+    { id: 'dampingRatio', tone: 'slate', label: 'Damping ratio ζ', format: 'fixed3' },
   ],
   evaluate(values) {
     const { centreHz, q } = values

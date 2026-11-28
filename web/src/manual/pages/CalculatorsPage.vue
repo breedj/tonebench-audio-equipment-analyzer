@@ -17,11 +17,14 @@
     </p>
 
     <p>
-      It opens on a grid of every calculator, grouped into six sections. Click one to open it;
-      <strong>All calculators</strong> at the top right goes back to the grid, and the close button
-      or <kbd>Esc</kbd> shuts the window. The filter box at the top matches names, descriptions and
-      the units each one deals in, so typing <code>dBu</code> finds <em>Level units</em> and
-      <code>AWG</code> finds <em>Cable resistance</em>.
+      It opens on a grid of every calculator, grouped into six sections, each tile carrying the
+      formula that calculator is built on where there is one short enough to read. Click a tile to
+      open it; <strong>All calculators</strong> at the top right goes back to the grid, and the
+      close button or <kbd>Esc</kbd> shuts the window. The filter box at the top — <kbd>Ctrl</kbd>
+      <kbd>K</kbd> reaches it — matches names, descriptions and the units each one deals in, so
+      typing <code>dBu</code> finds <em>Level units</em> and <code>AWG</code> finds <em>Cable
+      resistance</em>. Under it, a row of chips names the calculators opened since the application
+      started.
     </p>
 
     <p>
@@ -30,11 +33,38 @@
       restart — the arithmetic is cheap to redo and the typing is not.
     </p>
 
+    <h2>Reading one</h2>
+    <p>
+      An open calculator says where it sits above its name, and what it computes beside it. Under
+      that: its figure where one helps, a card per quantity, then the answers.
+    </p>
+    <p>
+      <strong>Every quantity has a colour of its own</strong>, and it is the same colour wherever
+      that quantity appears — the letter in the little square beside its name, the tint of its card
+      while the calculator is filling it in, and the dot beside its answer. So the answer marked in
+      green is the one belonging to the green box, without a line of text saying so. The colour is
+      per <em>quantity</em>, not per section: resistance is green on Ohm's law and violet on
+      <em>Time constant</em>, because on the second of those it is the resistance of an RC rather
+      than a load.
+    </p>
+    <p>
+      Each answer carries a copy button. Where this window will not write to the clipboard — it is
+      refused in some embedded browsers — the figure is selected in place instead and a line says
+      so, so <kbd>Ctrl</kbd> <kbd>C</kbd> still reaches it.
+    </p>
+    <p>
+      <strong>How it works</strong> at the foot of every calculator opens on the formulas it uses,
+      set in a dark box, and a paragraph on what they assume. It is closed to begin with: it is the
+      answer to <em>why</em>, which is a question asked once, where the boxes above are read every
+      time.
+    </p>
+
     <h2>Filling in any two</h2>
     <p>
       Some calculators have no separate answers: every box is both a question and an answer, and you
       fill in the ones you know. Ohm's law is the obvious one — type any two of voltage, current,
-      resistance and power and the other two appear, marked <strong>solved</strong>.
+      resistance and power and the other two appear, tinted in their own colour and marked
+      <strong>solved</strong> where the ones you typed are marked <strong>given</strong>.
     </p>
     <p>
       If you then type into a box that was solved, the calculator believes the <em>most recently
@@ -76,21 +106,21 @@
           </td>
         </tr>
         <tr>
-          <td>Loudspeaker &amp; power amp</td>
+          <td>Loudspeakers</td>
           <td>
             Sensitivity and efficiency, the level a driver reaches, the amplifier a target level
             needs, drivers wired together, damping factor, and an L-pad.
           </td>
         </tr>
         <tr>
-          <td>Tube amplifier</td>
+          <td>Valves</td>
           <td>
             Output transformer loads, plate dissipation, cathode bias resistors, supply smoothing
             and heater dropping resistors.
           </td>
         </tr>
         <tr>
-          <td>Analyzer &amp; workshop</td>
+          <td>Measurement</td>
           <td>
             FFT settings and noise bandwidth, Nyquist and the usable band, bit depth, alignment
             levels, microphone sensitivity and headroom, cable resistance, and the resistor colour

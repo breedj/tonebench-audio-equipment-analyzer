@@ -27,6 +27,16 @@ export type CalculatorSectionId =
   | 'tube'
   | 'workshop'
 
+/**
+ * The six groups.
+ *
+ * <p><b>The labels are short because they are read twice.</b> A section's label names its heading in
+ * the launcher <em>and</em> the group in an open calculator's breadcrumb — `Calculators › Valves` —
+ * where the room is a line above the title. "Tube amplifier", "Loudspeaker & power amp" and
+ * "Analyzer & workshop" were the headings' own wording and are too long for the second position, so
+ * all three were shortened to the designs' own: Valves, Loudspeakers, Measurement. The `note` beside
+ * each heading still carries what the group has in common, which is where that detail belongs.</p>
+ */
 export const CALCULATOR_SECTIONS: readonly PickerSection[] = Object.freeze([
   Object.freeze({
     id: 'levels',
@@ -51,21 +61,21 @@ export const CALCULATOR_SECTIONS: readonly PickerSection[] = Object.freeze([
   }),
   Object.freeze({
     id: 'speaker',
-    label: 'Loudspeaker & power amp',
+    label: 'Loudspeakers',
     note: 'what a driver needs and what an amplifier gives it',
     tone: 'orange',
     mark: 'blue',
   }),
   Object.freeze({
     id: 'tube',
-    label: 'Tube amplifier',
+    label: 'Valves',
     note: 'valve operating points, loads and supplies',
     tone: 'red',
     mark: 'cyan',
   }),
   Object.freeze({
     id: 'workshop',
-    label: 'Analyzer & workshop',
+    label: 'Measurement',
     note: 'settings, digital levels and the parts bin',
     tone: 'green',
     mark: 'red',

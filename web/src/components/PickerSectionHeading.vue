@@ -13,7 +13,16 @@
  */
 import { sectionBadgeStyle, type PickerSection } from '../panels/pickerSections'
 
-const props = defineProps<{ section: PickerSection }>()
+const props = defineProps<{
+  section: PickerSection
+  /**
+   * How many tiles are under it, printed past the hairline. Worth having only where the list can be
+   * filtered — the calculators' launcher, where a section showing one of its six should say so — so
+   * it is optional and the three pickers that offer no filter pass nothing and keep exactly the
+   * heading they had.
+   */
+  count?: number
+}>()
 </script>
 
 <template>
@@ -31,5 +40,10 @@ const props = defineProps<{ section: PickerSection }>()
     </h3>
     <span class="text-xs text-neutral-500 dark:text-neutral-400">{{ props.section.note }}</span>
     <span class="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" aria-hidden="true"></span>
+    <span
+      v-if="props.count !== undefined"
+      class="shrink-0 text-[11px] tabular-nums text-neutral-400 dark:text-neutral-500"
+      >{{ props.count }}</span
+    >
   </div>
 </template>

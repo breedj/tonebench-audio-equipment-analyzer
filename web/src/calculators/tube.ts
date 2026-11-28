@@ -63,6 +63,7 @@ export const transformerCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'turnsRatio',
+      symbol: 'n', tone: 'slate',
       label: 'Turns ratio (n : 1)',
       default: Number.NaN,
       step: 'any',
@@ -71,6 +72,7 @@ export const transformerCalculator: CalculatorSpec = {
     },
     {
       id: 'primaryOhms',
+      symbol: 'Za', tone: 'red',
       label: 'Primary impedance',
       unit: 'Ω',
       default: 5000,
@@ -80,6 +82,7 @@ export const transformerCalculator: CalculatorSpec = {
     },
     {
       id: 'secondaryOhms',
+      symbol: 'Zs', tone: 'blue',
       label: 'Speaker on the secondary',
       unit: 'Ω',
       default: 8,
@@ -88,10 +91,10 @@ export const transformerCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'withFourOhms', label: 'Primary with a 4 Ω speaker', format: 'ohms', primary: true },
-    { id: 'withEightOhms', label: 'Primary with an 8 Ω speaker', format: 'ohms' },
-    { id: 'withSixteenOhms', label: 'Primary with a 16 Ω speaker', format: 'ohms' },
-    { id: 'voltageRatio', label: 'Voltage steps down by', format: 'fixed2', unit: '×' },
+    { id: 'withFourOhms', tone: 'red', label: 'Primary with a 4 Ω speaker', format: 'ohms', primary: true },
+    { id: 'withEightOhms', tone: 'red', label: 'Primary with an 8 Ω speaker', format: 'ohms' },
+    { id: 'withSixteenOhms', tone: 'red', label: 'Primary with a 16 Ω speaker', format: 'ohms' },
+    { id: 'voltageRatio', tone: 'slate', label: 'Voltage steps down by', format: 'fixed2', unit: '×' },
   ],
   evaluate(values) {
     const ratio = values.turnsRatio
@@ -138,6 +141,7 @@ export const plateDissipationCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'plateV',
+      symbol: 'Va', tone: 'slate',
       label: 'Plate to cathode',
       unit: 'V',
       default: 250,
@@ -145,9 +149,10 @@ export const plateDissipationCalculator: CalculatorSpec = {
       min: 0,
       help: 'The voltage across the valve itself, which is the supply less whatever the cathode sits at.',
     },
-    { id: 'plateMa', label: 'Plate current', unit: 'mA', default: 48, step: 'any', min: 0 },
+    { id: 'plateMa', symbol: 'Ia', tone: 'orange', label: 'Plate current', unit: 'mA', default: 48, step: 'any', min: 0 },
     {
       id: 'maxPlateW',
+      symbol: 'Pmax', tone: 'red',
       label: 'Rated plate dissipation',
       unit: 'W',
       default: 12,
@@ -157,6 +162,7 @@ export const plateDissipationCalculator: CalculatorSpec = {
     },
     {
       id: 'screenMa',
+      symbol: 'Ig2', tone: 'blue',
       label: 'Screen current',
       unit: 'mA',
       default: Number.NaN,
@@ -167,10 +173,10 @@ export const plateDissipationCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'plateW', label: 'Plate dissipation', format: 'si', unit: 'W', primary: true },
-    { id: 'percentOfMax', label: 'Of the rated maximum', format: 'percent' },
-    { id: 'screenW', label: 'Screen dissipation', format: 'si', unit: 'W' },
-    { id: 'cathodeMa', label: 'Total cathode current', format: 'fixed2', unit: 'mA' },
+    { id: 'plateW', tone: 'red', label: 'Plate dissipation', format: 'si', unit: 'W', primary: true },
+    { id: 'percentOfMax', tone: 'red', label: 'Of the rated maximum', format: 'percent' },
+    { id: 'screenW', tone: 'blue', label: 'Screen dissipation', format: 'si', unit: 'W' },
+    { id: 'cathodeMa', tone: 'orange', label: 'Total cathode current', format: 'fixed2', unit: 'mA' },
   ],
   evaluate(values) {
     const { plateV, plateMa, maxPlateW, screenMa } = values
@@ -223,6 +229,7 @@ export const cathodeBiasCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'biasV',
+      symbol: 'Vk', tone: 'violet',
       label: 'Bias wanted',
       unit: 'V',
       default: 12,
@@ -230,9 +237,10 @@ export const cathodeBiasCalculator: CalculatorSpec = {
       min: 0,
       help: 'The grid-to-cathode voltage, as a magnitude. The cathode sits this far above the grid.',
     },
-    { id: 'plateMa', label: 'Plate current', unit: 'mA', default: 48, step: 'any', min: 0 },
+    { id: 'plateMa', symbol: 'Ia', tone: 'orange', label: 'Plate current', unit: 'mA', default: 48, step: 'any', min: 0 },
     {
       id: 'screenMa',
+      symbol: 'Ig2', tone: 'orange',
       label: 'Screen current',
       unit: 'mA',
       default: 5,
@@ -242,6 +250,7 @@ export const cathodeBiasCalculator: CalculatorSpec = {
     },
     {
       id: 'bypassUf',
+      symbol: 'Ck', tone: 'blue',
       label: 'Bypass capacitor',
       unit: 'µF',
       default: 100,
@@ -252,10 +261,10 @@ export const cathodeBiasCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'cathodeOhms', label: 'Cathode resistor', format: 'ohms', primary: true },
-    { id: 'cathodeW', label: 'It dissipates', format: 'si', unit: 'W' },
-    { id: 'ratedW', label: 'Rate it at least', format: 'si', unit: 'W' },
-    { id: 'bypassCornerHz', label: 'Bypass corner', format: 'hz' },
+    { id: 'cathodeOhms', tone: 'red', label: 'Cathode resistor', format: 'ohms', primary: true },
+    { id: 'cathodeW', tone: 'red', label: 'It dissipates', format: 'si', unit: 'W' },
+    { id: 'ratedW', tone: 'amber', label: 'Rate it at least', format: 'si', unit: 'W' },
+    { id: 'bypassCornerHz', tone: 'blue', label: 'Bypass corner', format: 'hz' },
   ],
   evaluate(values) {
     const { biasV, plateMa, screenMa, bypassUf } = values
@@ -317,9 +326,9 @@ export const psuRippleCalculator: CalculatorSpec = {
     source: 'A constant-current approximation, so it reads ten or twenty per cent high. That is the safe direction to design a supply in.',
   },
   fields: [
-    { id: 'loadMa', label: 'Load current', unit: 'mA', default: 100, step: 'any', min: 0 },
-    { id: 'capacitanceUf', label: 'Reservoir capacitor', unit: 'µF', default: 47, step: 'any', min: 0.1 },
-    { id: 'mainsHz', label: 'Mains frequency', unit: 'Hz', default: 50, step: 'any', min: 1 },
+    { id: 'loadMa', symbol: 'I', tone: 'orange', label: 'Load current', unit: 'mA', default: 100, step: 'any', min: 0 },
+    { id: 'capacitanceUf', symbol: 'C', tone: 'blue', label: 'Reservoir capacitor', unit: 'µF', default: 47, step: 'any', min: 0.1 },
+    { id: 'mainsHz', symbol: 'f', tone: 'slate', label: 'Mains frequency', unit: 'Hz', default: 50, step: 'any', min: 1 },
     {
       id: 'rectifierIndex',
       label: 'Rectifier',
@@ -331,10 +340,10 @@ export const psuRippleCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'ripplePp', label: 'Ripple, peak to peak', format: 'si', unit: 'V', primary: true },
-    { id: 'rippleRms', label: 'Ripple, rms', format: 'si', unit: 'V' },
-    { id: 'rippleHz', label: 'At a frequency of', format: 'hz' },
-    { id: 'forHalfTheRippleUf', label: 'For half this ripple', format: 'fixed1', unit: 'µF' },
+    { id: 'ripplePp', tone: 'violet', label: 'Ripple, peak to peak', format: 'si', unit: 'V', primary: true },
+    { id: 'rippleRms', tone: 'violet', label: 'Ripple, rms', format: 'si', unit: 'V' },
+    { id: 'rippleHz', tone: 'blue', label: 'At a frequency of', format: 'hz' },
+    { id: 'forHalfTheRippleUf', tone: 'blue', label: 'For half this ripple', format: 'fixed1', unit: 'µF' },
   ],
   evaluate(values) {
     const { loadMa, capacitanceUf, mainsHz } = values
@@ -376,10 +385,11 @@ export const filamentCalculator: CalculatorSpec = {
     text: 'Plain Ohm′s law on the voltage that has to be got rid of. It is a card of its own because of the dissipation: the resistor carries the whole heater current, so dropping 6.3 V at 0.76 A is nearly five watts in a part that has to live inside a hot chassis for the life of the amplifier. Rate it at twice the computed figure and give it air.',
   },
   fields: [
-    { id: 'supplyV', label: 'Supply', unit: 'V', default: 12.6, step: 'any', min: 0 },
-    { id: 'heaterV', label: 'Heater wants', unit: 'V', default: 6.3, step: 'any', min: 0 },
+    { id: 'supplyV', symbol: 'Vs', tone: 'slate', label: 'Supply', unit: 'V', default: 12.6, step: 'any', min: 0 },
+    { id: 'heaterV', symbol: 'Vh', tone: 'amber', label: 'Heater wants', unit: 'V', default: 6.3, step: 'any', min: 0 },
     {
       id: 'heaterA',
+      symbol: 'Ih', tone: 'orange',
       label: 'Heater current',
       unit: 'A',
       default: 0.76,
@@ -389,10 +399,10 @@ export const filamentCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'droppingOhms', label: 'Dropping resistor', format: 'ohms', primary: true },
-    { id: 'dissipationW', label: 'It dissipates', format: 'si', unit: 'W' },
-    { id: 'ratedW', label: 'Rate it at least', format: 'si', unit: 'W' },
-    { id: 'droppedV', label: 'Voltage across it', format: 'fixed2', unit: 'V' },
+    { id: 'droppingOhms', tone: 'red', label: 'Dropping resistor', format: 'ohms', primary: true },
+    { id: 'dissipationW', tone: 'red', label: 'It dissipates', format: 'si', unit: 'W' },
+    { id: 'ratedW', tone: 'amber', label: 'Rate it at least', format: 'si', unit: 'W' },
+    { id: 'droppedV', tone: 'slate', label: 'Voltage across it', format: 'fixed2', unit: 'V' },
   ],
   evaluate(values) {
     const { supplyV, heaterV, heaterA } = values

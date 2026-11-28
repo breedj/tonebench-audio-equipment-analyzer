@@ -236,8 +236,21 @@
   --kind-card-hover-border: #94a3b8;
   --kind-card-hover-shadow: 0 4px 14px rgb(15 23 42 / 0.08);
 
+  /* The box the calculators print their formulas in - deliberately a DARK box in the light theme,
+     which is the one place in this app a surface inverts. It is a quotation of the arithmetic
+     rather than a surface of the page, and the designs draw it that way so the formulas read as
+     something lifted out of a datasheet and set down.
+
+     One value serves both themes because #0f172a is darker than `--surface-panel` in either: on
+     white it is a strong block, on the dark theme's #1b1e23 it still reads as a recess. The dark
+     theme nudges it down a step all the same, since the separation there is only a few per cent. */
+  --calc-code-bg: #0f172a;
+  --calc-code-fg: #e2e8f0;
+
 }
 .dark {
+  --calc-code-bg: #0b0f17;
+  --calc-code-fg: #e2e8f0;
   --kind-blue-chip-bg: #60a5fa24;
   --kind-blue-chip-fg: #60a5fa;
   --kind-violet-chip-bg: #a78bfa24;
@@ -695,6 +708,157 @@
   .tb-progress {
     @apply h-1.5 overflow-hidden rounded-full;
     background-color: var(--surface-progress);
+  }
+
+  /* -------------------------------------------------------------------------------------------
+     The calculators' own chrome.
+
+     Every colour below is either a surface tone or a `--kind-*` pair, which is what carries the
+     design into the dark theme at all: the designs are light-only, and the chip backgrounds are
+     already the same hue at 24/255 alpha under `.dark`, so a card tinted in a quantity's own tone
+     reads in both themes with no second rule.
+
+     The per-quantity tint itself is NOT here. It is written inline from `--kind-<tone>-chip-bg` at
+     the call site, because the tone belongs to the quantity rather than to the class - see
+     `CalcField.tone`. These classes carry geometry, type and the neutral case only. */
+
+  /* One field: a quantity's badge, its label, its state and its well. */
+  .calc-card {
+    @apply flex min-w-0 flex-col gap-1.5 rounded-xl border border-neutral-200 px-3 pt-2.5 pb-3 dark:border-neutral-800;
+    background-color: var(--surface-panel);
+  }
+  /* A solved card takes the quantity's tint and gives up its border, so the colour is the edge. */
+  .calc-card-solved {
+    @apply border-transparent dark:border-transparent;
+  }
+
+  /* The letter the formulas call this quantity. `min-w` rather than a fixed width: `Vmax` and `Ig2`
+     are three and four characters and must not be clipped, where `I` must not be a wide box. */
+  .calc-symbol {
+    @apply flex h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-md px-1 text-[12.5px] font-bold;
+  }
+
+  /* Given or solved. Uppercase and tiny: it is a state, read once per glance, not a label. */
+  .calc-pill {
+    @apply inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold uppercase tracking-[0.04em];
+  }
+  .calc-pill-given {
+    @apply border border-neutral-300 text-neutral-600 dark:border-neutral-600 dark:text-neutral-300;
+    background-color: var(--surface-panel);
+  }
+  /* On a solved card the pill sits on the quantity's own tint, so it carries no ground of its own:
+     what reads is the word in the tone, which is the designs' own quiet treatment. */
+  .calc-pill-solved {
+    @apply border border-transparent bg-transparent;
+  }
+
+  /* The well a figure is typed into. 40px and 16px mono, which is the designs' own: a number that
+     is the point of the card is set larger than its caption, not smaller. */
+  .calc-well {
+    @apply flex h-10 items-center gap-1.5 rounded-[9px] border border-neutral-300 px-3 dark:border-neutral-700;
+    background-color: var(--surface-control);
+  }
+  .calc-well-solved {
+    @apply border-transparent dark:border-transparent;
+  }
+  .calc-input {
+    @apply min-w-0 flex-1 border-none bg-transparent p-0 font-mono text-[16px] font-medium outline-none;
+    @apply text-neutral-900 dark:text-neutral-100;
+    /* No native spinner. A well that already carries a unit has no room for one, and `step` is
+       `any` on most of these fields, so the arrows would offer a grid the figure does not sit on. */
+    appearance: textfield;
+  }
+  .calc-input::-webkit-inner-spin-button,
+  .calc-input::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+  /* A unit that cannot be changed is a quiet suffix; one that can is a chip that looks pressable. */
+  .calc-unit {
+    @apply shrink-0 text-[13px] font-semibold text-neutral-500 dark:text-neutral-400;
+  }
+  .calc-unit-chip {
+    @apply inline-flex shrink-0 items-center gap-1 rounded-md py-0.5 pr-1.5 pl-2 text-[12.5px] font-semibold;
+    @apply text-neutral-600 dark:text-neutral-300;
+    background-color: var(--surface-track);
+  }
+
+  /* The answers. A table rather than a list: a unit column of its own is what lets a column of
+     figures be scanned down, which is the whole reason the unit is split off the value. */
+  .calc-results-head {
+    @apply flex h-8 items-center justify-between border-b border-neutral-200 px-3.5 text-[11px] font-semibold uppercase tracking-[0.06em] dark:border-neutral-800;
+    @apply text-neutral-500 dark:text-neutral-400;
+    background-color: var(--surface-control);
+  }
+  .calc-result-row {
+    @apply flex h-[42px] items-center gap-2.5 border-b border-neutral-100 pr-1.5 pl-3.5 last:border-b-0 dark:border-neutral-800;
+  }
+  .calc-result-row-primary {
+    @apply h-[46px];
+  }
+  .calc-dot {
+    @apply size-2 shrink-0 rounded-full;
+  }
+  .calc-result-value {
+    @apply shrink-0 font-mono text-[15px] font-medium tabular-nums text-neutral-900 dark:text-neutral-100;
+  }
+  .calc-result-value-primary {
+    @apply text-[17px] font-semibold;
+  }
+  /* Fixed, so every unit in the column starts at the same x however wide the figure beside it is. */
+  .calc-result-unit {
+    @apply w-[52px] shrink-0 text-[12px] text-neutral-500 dark:text-neutral-400;
+  }
+  .calc-copy {
+    @apply grid size-[30px] shrink-0 place-items-center rounded-md text-neutral-400;
+    @apply hover:bg-neutral-100 hover:text-neutral-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200;
+  }
+
+  /* The formulas, quoted. */
+  .calc-code {
+    @apply rounded-lg px-3 py-2.5 font-mono text-[12.5px] leading-[1.7];
+    background-color: var(--calc-code-bg);
+    color: var(--calc-code-fg);
+  }
+
+  /* The headline formula beside an open calculator's title. */
+  .calc-formula-pill {
+    @apply ml-1.5 inline-block rounded-[5px] px-1.5 py-px font-mono text-[12px] font-medium whitespace-nowrap;
+  }
+
+  /* The launcher's filter. The ring is `focus-within` rather than `focus` because the box is a
+     label wrapping the input, which is what puts the magnifier and the shortcut hint inside it. */
+  .calc-filter {
+    @apply flex h-10 shrink-0 items-center gap-2.5 rounded-[10px] border border-neutral-300 px-3 dark:border-neutral-700;
+    @apply focus-within:border-blue-500 focus-within:ring-[3px] focus-within:ring-blue-100;
+    @apply dark:focus-within:border-blue-400 dark:focus-within:ring-blue-500/20;
+    background-color: var(--surface-panel);
+  }
+  .calc-kbd {
+    @apply shrink-0 rounded-[5px] border border-neutral-200 px-1.5 font-mono text-[11px] text-neutral-400;
+    @apply dark:border-neutral-700 dark:text-neutral-500;
+  }
+
+  /* A calculator the reader has already had open this session. */
+  .calc-chip {
+    @apply inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 pr-2.5 pl-1.5 text-[12.5px] dark:border-neutral-700;
+    @apply hover:border-neutral-300 dark:hover:border-neutral-600;
+    background-color: var(--surface-control);
+  }
+
+  /* One tile in the grid. */
+  .calc-tile {
+    @apply flex items-start gap-3 rounded-[10px] border border-neutral-200 p-2.5 text-left transition-colors dark:border-neutral-800;
+    background-color: var(--surface-panel);
+  }
+  .calc-tile:hover {
+    border-color: var(--kind-card-hover-border);
+  }
+  .calc-tile-name {
+    @apply text-[14px] font-semibold text-neutral-900 dark:text-neutral-100;
+  }
+  .calc-tile-blurb {
+    @apply text-[12.5px] leading-[1.45] text-neutral-600 dark:text-neutral-400;
   }
 }
 

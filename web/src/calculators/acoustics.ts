@@ -41,6 +41,7 @@ export const speedOfSoundCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'tempC',
+      symbol: 'T', tone: 'pink',
       label: 'Air temperature',
       unit: '°C',
       default: REFERENCE_TEMP_C,
@@ -51,9 +52,9 @@ export const speedOfSoundCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'speedMs', label: 'Speed of sound', format: 'fixed2', unit: 'm/s', primary: true },
-    { id: 'perMs', label: 'Travels in 1 ms', format: 'fixed1', unit: 'mm' },
-    { id: 'msPerMetre', label: 'Takes per metre', format: 'fixed3', unit: 'ms' },
+    { id: 'speedMs', tone: 'teal', label: 'Speed of sound', format: 'fixed2', unit: 'm/s', primary: true },
+    { id: 'perMs', tone: 'cyan', label: 'Travels in 1 ms', format: 'fixed1', unit: 'mm' },
+    { id: 'msPerMetre', tone: 'pink', label: 'Takes per metre', format: 'fixed3', unit: 'ms' },
   ],
   evaluate(values) {
     const speed = speedOfSoundMs(values.tempC)
@@ -103,6 +104,7 @@ export const wavelengthCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'freqHz',
+      symbol: 'f', tone: 'blue',
       label: 'Frequency',
       unit: 'Hz',
       default: 1000,
@@ -110,9 +112,10 @@ export const wavelengthCalculator: CalculatorSpec = {
       blankable: true,
       help: 'Clear a box to solve for it.',
     },
-    { id: 'wavelengthM', label: 'Wavelength', unit: 'm', default: Number.NaN, step: 'any', blankable: true },
+    { id: 'wavelengthM', symbol: 'λ', tone: 'teal', label: 'Wavelength', unit: 'm', default: Number.NaN, step: 'any', blankable: true },
     {
       id: 'speedMs',
+      symbol: 'c', tone: 'slate',
       label: 'Speed of sound',
       unit: 'm/s',
       default: Number(REFERENCE_SPEED_MS.toFixed(1)),
@@ -122,9 +125,9 @@ export const wavelengthCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'halfM', label: 'Half wavelength', format: 'si', unit: 'm' },
-    { id: 'quarterM', label: 'Quarter wavelength', format: 'si', unit: 'm' },
-    { id: 'periodS', label: 'Period', format: 'si', unit: 's' },
+    { id: 'halfM', tone: 'pink', label: 'Half wavelength', format: 'si', unit: 'm' },
+    { id: 'quarterM', tone: 'amber', label: 'Quarter wavelength', format: 'si', unit: 'm' },
+    { id: 'periodS', tone: 'blue', label: 'Period', format: 'si', unit: 's' },
   ],
   evaluate(values) {
     const wavelength = Number.isFinite(values.wavelengthM) ? values.wavelengthM : null
@@ -161,6 +164,7 @@ export const inverseSquareCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'refDistanceM',
+      symbol: 'd₁', tone: 'blue',
       label: 'Measured at',
       unit: 'm',
       default: 1,
@@ -170,6 +174,7 @@ export const inverseSquareCalculator: CalculatorSpec = {
     },
     {
       id: 'refLevelDb',
+      symbol: 'L₁', tone: 'blue',
       label: 'Level there',
       unit: 'dB SPL',
       default: 90,
@@ -178,6 +183,7 @@ export const inverseSquareCalculator: CalculatorSpec = {
     },
     {
       id: 'distanceM',
+      symbol: 'd₂', tone: 'orange',
       label: 'Level wanted at',
       unit: 'm',
       default: 4,
@@ -187,9 +193,9 @@ export const inverseSquareCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'levelDb', label: 'Level at that distance', format: 'fixed2', unit: 'dB SPL', primary: true },
-    { id: 'changeDb', label: 'Change', format: 'db' },
-    { id: 'doublings', label: 'Doublings of distance', format: 'fixed2' },
+    { id: 'levelDb', tone: 'orange', label: 'Level at that distance', format: 'fixed2', unit: 'dB SPL', primary: true },
+    { id: 'changeDb', tone: 'slate', label: 'Change', format: 'db' },
+    { id: 'doublings', tone: 'slate', label: 'Doublings of distance', format: 'fixed2' },
   ],
   evaluate(values) {
     const { refDistanceM, refLevelDb, distanceM } = values
@@ -251,6 +257,7 @@ export const delayDistanceCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'delayMs',
+      symbol: 't', tone: 'pink',
       label: 'Delay',
       unit: 'ms',
       default: Number.NaN,
@@ -258,9 +265,10 @@ export const delayDistanceCalculator: CalculatorSpec = {
       blankable: true,
       help: 'Clear a box to solve for it.',
     },
-    { id: 'distanceM', label: 'Distance', unit: 'm', default: 3, step: 'any', blankable: true },
+    { id: 'distanceM', symbol: 'd', tone: 'slate', label: 'Distance', unit: 'm', default: 3, step: 'any', blankable: true },
     {
       id: 'speedMs',
+      symbol: 'c', tone: 'teal',
       label: 'Speed of sound',
       unit: 'm/s',
       default: Number(REFERENCE_SPEED_MS.toFixed(1)),
@@ -270,9 +278,9 @@ export const delayDistanceCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'samplesAt48k', label: 'Samples at 48 kHz', format: 'fixed1' },
-    { id: 'samplesAt192k', label: 'Samples at 192 kHz', format: 'fixed1' },
-    { id: 'feet', label: 'In feet', format: 'fixed2', unit: 'ft' },
+    { id: 'samplesAt48k', tone: 'blue', label: 'Samples at 48 kHz', format: 'fixed1' },
+    { id: 'samplesAt192k', tone: 'blue', label: 'Samples at 192 kHz', format: 'fixed1' },
+    { id: 'feet', tone: 'slate', label: 'In feet', format: 'fixed2', unit: 'ft' },
   ],
   evaluate(values) {
     const delayMs = values.delayMs
@@ -314,6 +322,7 @@ export const combFilterCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'delayMs',
+      symbol: 'Δt', tone: 'pink',
       label: 'Delay between arrivals',
       unit: 'ms',
       default: 1,
@@ -323,6 +332,7 @@ export const combFilterCalculator: CalculatorSpec = {
     },
     {
       id: 'secondLevelDb',
+      symbol: 'Δ', tone: 'slate',
       label: 'Second arrival, relative',
       unit: 'dB',
       default: 0,
@@ -332,6 +342,7 @@ export const combFilterCalculator: CalculatorSpec = {
     },
     {
       id: 'speedMs',
+      symbol: 'c', tone: 'teal',
       label: 'Speed of sound',
       unit: 'm/s',
       default: Number(REFERENCE_SPEED_MS.toFixed(1)),
@@ -340,12 +351,12 @@ export const combFilterCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'firstNotchHz', label: 'First notch', format: 'hz', primary: true },
-    { id: 'spacingHz', label: 'Notches repeat every', format: 'hz' },
-    { id: 'firstPeakHz', label: 'First peak', format: 'hz' },
-    { id: 'depthDb', label: 'Depth of the notches', format: 'fixed2', unit: 'dB' },
-    { id: 'peakDb', label: 'Height of the peaks', format: 'fixed2', unit: 'dB' },
-    { id: 'pathDifferenceM', label: 'Path difference', format: 'si', unit: 'm' },
+    { id: 'firstNotchHz', tone: 'pink', label: 'First notch', format: 'hz', primary: true },
+    { id: 'spacingHz', tone: 'amber', label: 'Notches repeat every', format: 'hz' },
+    { id: 'firstPeakHz', tone: 'teal', label: 'First peak', format: 'hz' },
+    { id: 'depthDb', tone: 'pink', label: 'Depth of the notches', format: 'fixed2', unit: 'dB' },
+    { id: 'peakDb', tone: 'teal', label: 'Height of the peaks', format: 'fixed2', unit: 'dB' },
+    { id: 'pathDifferenceM', tone: 'slate', label: 'Path difference', format: 'si', unit: 'm' },
   ],
   evaluate(values) {
     const { delayMs, secondLevelDb, speedMs } = values

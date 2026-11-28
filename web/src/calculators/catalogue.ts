@@ -75,6 +75,19 @@ export interface CalculatorEntry {
   section: CalculatorSectionId
   /** One line: the dialog's subtitle while it is open, and the tile's `title=`. */
   blurb: string
+  /**
+   * The headline formula, shown as a mono pill beside the title and on the tile.
+   *
+   * <p>One short line — the thing this calculator <em>is</em>, written the way a datasheet writes
+   * it. Not derived from `explain.formulas`, whose first line is often a step rather than the
+   * headline: the supply-smoothing card's pill is `Vpp = I / (f · C)` while its first formula is
+   * the ripple frequency the capacitance is then divided into.</p>
+   *
+   * <p>Optional, and absent on purpose where a pill would be noise rather than a reminder: a
+   * conversion between units is not a formula anybody needs quoting, and Ohm's law has four of
+   * them, none of which is the headline.</p>
+   */
+  formula?: string
   /** The glyph beside the dialog's title while this one is open. */
   icon: PanelIconName
   figure?: FigureName
@@ -118,6 +131,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'dB voltage ratio',
     section: 'levels',
     blurb: 'Gain or loss in decibels from two voltages, or the voltage a gain implies.',
+    formula: 'dB = 20·log(Vout / Vin)',
     icon: 'signalOut',
     spec: dbVoltageRatioCalculator,
     keywords: ['gain', 'loss', '20 log', 'attenuation'],
@@ -127,6 +141,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'dB power ratio',
     section: 'levels',
     blurb: 'The same in watts, where a decibel is ten times the logarithm rather than twenty.',
+    formula: 'dB = 10·log(Pout / Pin)',
     icon: 'bars',
     spec: dbPowerRatioCalculator,
     keywords: ['watts', 'gain', '10 log', 'power gain'],
@@ -199,6 +214,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Voltage divider',
     section: 'electrical',
     blurb: 'The output of two resistors, loaded and unloaded, and what the load costs.',
+    formula: 'Vout = Vin · R2 / (R1 + R2)',
     icon: 'resistor',
     figure: 'divider',
     spec: voltageDividerCalculator,
@@ -219,6 +235,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Time constant and corner',
     section: 'electrical',
     blurb: 'R, C and the corner frequency they make, with the time constant beside them.',
+    formula: 'fc = 1 / 2πRC',
     icon: 'stopwatch',
     spec: timeConstantCalculator,
     keywords: ['rc', 'rl', 'tau', 'cutoff', 'coupling capacitor', 'high pass', 'low pass'],
@@ -228,6 +245,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Q and bandwidth',
     section: 'electrical',
     blurb: 'Q against bandwidth, and where a resonance’s two corners actually fall.',
+    formula: 'Q = f₀ / BW',
     icon: 'gate',
     figure: 'q-bell',
     spec: qBandwidthCalculator,
@@ -240,6 +258,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Inverse square law',
     section: 'acoustics',
     blurb: 'The level at a new distance, from a level measured at a known one.',
+    formula: '−6.02 dB per doubling',
     icon: 'target',
     figure: 'inverse-square',
     spec: inverseSquareCalculator,
@@ -250,6 +269,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Frequency and wavelength',
     section: 'acoustics',
     blurb: 'λ = c / f — any two of frequency, wavelength and the speed of sound.',
+    formula: 'λ = c / f',
     icon: 'sine',
     spec: wavelengthCalculator,
     keywords: ['lambda', 'wavelength', 'quarter wave', 'half wave', 'room mode', 'period'],
@@ -259,6 +279,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Speed of sound',
     section: 'acoustics',
     blurb: 'The speed in dry air at a given temperature, and the time it takes per metre.',
+    formula: 'c = 331.3·√(1 + T/273.15)',
     icon: 'stopwatch',
     spec: speedOfSoundCalculator,
     keywords: ['c', 'temperature', 'delay', 'metres per second', '343'],
@@ -268,6 +289,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Delay and distance',
     section: 'acoustics',
     blurb: 'Milliseconds against metres, for setting a delay or reading one off a measurement.',
+    formula: 't = d / c',
     icon: 'clock',
     spec: delayDistanceCalculator,
     keywords: ['ms', 'metres', 'feet', 'alignment', 'latency', 'samples'],
@@ -277,6 +299,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Comb filtering',
     section: 'acoustics',
     blurb: 'Where one signal arriving twice puts its notches, and how deep they are.',
+    formula: 'f_notch = (2n − 1) / 2Δt',
     icon: 'bars',
     figure: 'comb',
     spec: combFilterCalculator,
@@ -289,6 +312,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Sensitivity and efficiency',
     section: 'speaker',
     blurb: 'A sensitivity figure as a percentage, and what it takes to reach a level.',
+    formula: 'η = 10^((S − 112.1) / 10)',
     icon: 'soundcard',
     spec: sensitivityCalculator,
     keywords: ['efficiency', 'db spl', '1 watt', 'driver', 'percent'],
@@ -298,6 +322,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Level from power',
     section: 'speaker',
     blurb: 'The level a driver reaches from its sensitivity, the power and the distance.',
+    formula: 'L = S + 10·log P − 20·log d',
     icon: 'signalOut',
     spec: splFromPowerCalculator,
     keywords: ['spl', 'loudness', 'watts', 'listening distance'],
@@ -307,6 +332,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Amplifier power needed',
     section: 'speaker',
     blurb: 'The watts a target level needs, with headroom for the peaks on top.',
+    formula: 'P = 10^((L + 20·log d + H − S) / 10)',
     icon: 'bars',
     spec: amplifierPowerCalculator,
     keywords: ['headroom', 'watts', 'how big', 'sizing', 'peaks'],
@@ -316,6 +342,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Drivers together',
     section: 'speaker',
     blurb: 'The load several drivers present, wired in series strings and those in parallel.',
+    formula: 'Z = Z₁ · series / parallel',
     icon: 'component',
     figure: 'array-wiring',
     spec: speakerArrayCalculator,
@@ -326,6 +353,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Damping factor',
     section: 'speaker',
     blurb: 'An output impedance as a damping factor, and what it costs in level.',
+    formula: 'DF = RL / Zout',
     icon: 'resistor',
     spec: dampingFactorCalculator,
     keywords: ['zout', 'output impedance', 'source impedance', 'df', 'control'],
@@ -347,6 +375,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Output transformer load',
     section: 'tube',
     blurb: 'Turns ratio against the load the valves see, and what a different speaker does to it.',
+    formula: 'Za = n² · Zs',
     icon: 'component',
     figure: 'opt-load',
     spec: transformerCalculator,
@@ -357,6 +386,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Plate dissipation',
     section: 'tube',
     blurb: 'What the plate is dissipating, against what the datasheet allows.',
+    formula: 'Pa = Va · Ia',
     icon: 'target',
     spec: plateDissipationCalculator,
     keywords: ['anode', 'valve', 'operating point', 'red plate', 'idle', 'bias'],
@@ -366,6 +396,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Cathode bias resistor',
     section: 'tube',
     blurb: 'The resistor that biases a valve, and the capacitor that bypasses it.',
+    formula: 'Rk = Vk / Ik',
     icon: 'resistor',
     spec: cathodeBiasCalculator,
     keywords: ['rk', 'self bias', 'bypass', 'cathode', 'valve'],
@@ -375,6 +406,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Supply smoothing',
     section: 'tube',
     blurb: 'How much ripple a reservoir capacitor leaves, and at what frequency.',
+    formula: 'Vpp = I / (f · C)',
     icon: 'waveform',
     spec: psuRippleCalculator,
     keywords: ['hum', 'reservoir', 'rectifier', 'smoothing', 'psu', '100 hz'],
@@ -384,6 +416,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Heater dropping resistor',
     section: 'tube',
     blurb: 'The series resistor for a heater on too high a supply, and what it dissipates.',
+    formula: 'R = (Vs − Vh) / Ih',
     icon: 'component',
     spec: filamentCalculator,
     keywords: ['heater', 'filament', '6.3 v', '12.6 v', 'dropper'],
@@ -395,6 +428,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'FFT settings',
     section: 'workshop',
     blurb: 'Bin width, record length and noise bandwidth from a rate, a size and a window.',
+    formula: 'Δf = fs / N',
     icon: 'bars',
     figure: 'fft-bin',
     spec: fftSettingsCalculator,
@@ -405,6 +439,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Nyquist and usable band',
     section: 'workshop',
     blurb: 'How much of a sample rate is actually usable on this analyzer, and how much is not.',
+    formula: 'f_N = fs / 2',
     icon: 'rangeX',
     spec: nyquistCalculator,
     keywords: ['sample rate', 'bandwidth', '96 khz', '192 khz', 'aliasing'],
@@ -414,6 +449,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Bit depth',
     section: 'workshop',
     blurb: 'What a number of bits buys in dynamic range, and where the quantisation floor lands.',
+    formula: 'DR = 6.02·N + 1.76',
     icon: 'steps',
     spec: bitDepthCalculator,
     keywords: ['24 bit', '16 bit', 'dynamic range', 'quantisation', 'lsb', 'dither'],
@@ -423,6 +459,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Alignment level',
     section: 'workshop',
     blurb: 'Where a chosen dBFS sits in volts, and how much room is left above it.',
+    formula: 'dBV = FS + dBFS',
     icon: 'ruler',
     spec: alignmentCalculator,
     keywords: ['dbfs', 'headroom', 'minus 18', 'minus 20', 'calibration', 'reference'],
@@ -432,6 +469,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Microphone sensitivity',
     section: 'workshop',
     blurb: 'Millivolts per pascal against dB re 1 V/Pa, and the output at a given level.',
+    formula: 'dB = 20·log(S / 1 V/Pa)',
     icon: 'signalIn',
     spec: micSensitivityCalculator,
     keywords: ['mic', 'mv/pa', 'pascal', '94 db', 'measurement microphone'],
@@ -441,6 +479,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Microphone headroom',
     section: 'workshop',
     blurb: 'The level at which a microphone and its preamp together run out of room.',
+    formula: 'SPL_clip = 94 + Vmax − S − G',
     icon: 'shield',
     spec: micHeadroomCalculator,
     keywords: ['max spl', 'clipping', 'preamp', 'overload', 'mic'],
@@ -450,6 +489,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     label: 'Cable resistance',
     section: 'workshop',
     blurb: 'What a gauge and a length cost in level, and the damping factor they cap.',
+    formula: 'R = ρ · 2ℓ / A',
     icon: 'paperclip',
     spec: cableCalculator,
     keywords: ['awg', 'mm2', 'speaker cable', 'gauge', 'copper', 'wire', 'loss'],

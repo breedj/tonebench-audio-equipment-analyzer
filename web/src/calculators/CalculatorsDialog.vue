@@ -12,11 +12,11 @@
  * opens on the grid every time: coming back to the calculator somebody picked three days ago reads
  * as the dialog having lost its place, and it matters more here than in the oscilloscope's pickers
  * because the grid is a menu of things the reader has mostly never seen. What <em>does</em> survive
- * is the typing — `values` is keyed by calculator and lives in a component mounted for the life of
- * the app, so Back and forward does not wipe the figures you just entered, while a reload clears
- * everything. The arithmetic is cheap to redo; the typing is not.
+ * is the typing and the recent list — both keyed in a component mounted for the life of the app, so
+ * Back and forward does not wipe the figures you just entered, while a reload clears everything. The
+ * arithmetic is cheap to redo; the typing is not.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import Modal from '../components/Modal.vue'
 import PanelIcon from '../components/PanelIcon.vue'
 import PickerSectionHeading from '../components/PickerSectionHeading.vue'
@@ -35,12 +35,31 @@ const query = ref('')
 const values = ref<Record<string, Record<string, number>>>({})
 const touched = ref<Record<string, string[]>>({})
 
+/**
+ * The calculators opened this session, newest first.
+ *
+ * <p>Session-level on purpose, and compatible with the rule above rather than an exception to it:
+ * the dialog still opens on the grid, so this does not decide what the reader sees — it is a short
+ * way back to the two or three things they have been moving between, which on a bench is the whole
+ * of what a recent list is for. A reload clears it, as it clears the typing.</p>
+ */
+const RECENT_MAX = 5
+const recent = ref<string[]>([])
+
+const recentEntries = computed(() =>
+  recent.value.map((id) => calculatorById(id)).filter((entry): entry is CalculatorEntry => !!entry),
+)
+
+const filterRef = ref<HTMLInputElement | null>(null)
+
 watch(
   () => props.open,
   (open) => {
     if (!open) return
     openId.value = null
     query.value = ''
+    // The filter is the one thing on the grid that is typed into, so it takes the caret.
+    nextTick(() => filterRef.value?.focus())
   },
 )
 
@@ -59,12 +78,34 @@ function toneOf(entry: CalculatorEntry): string {
 const LAUNCHER_SUBTITLE =
   'Standalone arithmetic — nothing here reads or writes the analyzer or the project.'
 
+/**
+ * `Ctrl K` to reach the filter, and it is <b>scoped to this dialog</b> rather than to the window: it
+ * cannot shadow the shortcut anywhere else in the app, and Chrome lets this one be prevented where
+ * it refuses Ctrl+N, Ctrl+T and Ctrl+W outright. Only on the grid — the open calculator has no
+ * filter to reach.
+ *
+ * <p>It is bound on `Modal` rather than on the body inside it, which Vue's fallthrough puts on the
+ * `<dialog>` element itself. On the body it reached nothing in the commonest state there is: a
+ * keypress goes to whatever has focus and bubbles <em>upward</em>, so with focus on the dialog or
+ * on its close button — both outside that body — the event never passes the handler. Measured: it
+ * did nothing at all until the pointer had been inside the grid.</p>
+ */
+function onKeydown(event: KeyboardEvent) {
+  if (!(event.key === 'k' || event.key === 'K')) return
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+  if (openId.value !== null) return
+  event.preventDefault()
+  filterRef.value?.focus()
+  filterRef.value?.select()
+}
+
 function openCalculator(entry: CalculatorEntry) {
   // Seeded on first open rather than up front, so a session that never opens one builds nothing.
   if (!values.value[entry.id]) {
     values.value = { ...values.value, [entry.id]: defaultValues(entry.spec) }
   }
   openId.value = entry.id
+  recent.value = [entry.id, ...recent.value.filter((id) => id !== entry.id)].slice(0, RECENT_MAX)
 }
 
 function set(entryId: string, fieldId: string, value: number) {
@@ -91,14 +132,42 @@ function set(entryId: string, fieldId: string, value: number) {
     :title="current ? current.label : 'Calculators'"
     :subtitle="current ? current.blurb : LAUNCHER_SUBTITLE"
     @close="emit('close')"
+    @keydown="onKeydown"
   >
+    <!-- Where the open calculator sits. A breadcrumb reads above the thing it locates, which is why
+         `Modal` has an `eyebrow` slot at all: its `subtitle` renders underneath. -->
+    <template v-if="current" #eyebrow>
+      <p class="truncate text-[11.5px] text-neutral-500 dark:text-neutral-400">
+        Calculators
+        <span class="px-0.5" aria-hidden="true">›</span>
+        <span class="font-semibold" :style="{ color: `var(--kind-${toneOf(current)}-chip-fg)` }">{{
+          calculatorSection(current.section)?.label
+        }}</span>
+      </p>
+    </template>
+
+    <!-- The headline formula, beside the name rather than under it: it says what the calculator
+         computes in the one notation that needs no sentence, and the subtitle is already the
+         sentence. Absent on the calculators where a pill would be noise. -->
+    <template v-if="current?.formula" #title-after>
+      <code
+        class="calc-formula-pill"
+        :style="{
+          backgroundColor: `var(--kind-${toneOf(current)}-chip-bg)`,
+          color: `var(--kind-${toneOf(current)}-chip-fg)`,
+        }"
+        >{{ current.formula }}</code
+      >
+    </template>
+
     <!-- Navigation rather than an action, so it goes beside the title and not on the footer strip:
          the footer's convention here is a secondary button then a primary one, and a calculator has
          no Apply, so a strip holding only Back would be an orphan. -->
     <template v-if="current" #header-right>
       <button
         type="button"
-        class="mr-1 flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 text-[13px] hover:bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800 dark:hover:bg-neutral-700"
+        class="mr-1 flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 text-[13px] hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+        :style="{ backgroundColor: 'var(--surface-panel)' }"
         @click="openId = null"
       >
         <svg
@@ -127,21 +196,59 @@ function set(entryId: string, fieldId: string, value: number) {
         :entry="current"
         :values="values[current.id] ?? {}"
         :touched="touched[current.id] ?? []"
-        :tone="toneOf(current)"
         @set="(fieldId, value) => set(current!.id, fieldId, value)"
       />
 
       <template v-else>
-        <input
-          v-model="query"
-          type="search"
-          class="tb-input shrink-0"
-          placeholder="Filter — a name, a unit, or what you are working out"
-          aria-label="Filter the calculators"
-        />
+        <label class="calc-filter">
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            class="shrink-0 text-neutral-400"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M16.5 16.5L21 21" />
+          </svg>
+          <input
+            ref="filterRef"
+            v-model="query"
+            type="search"
+            class="min-w-0 flex-1 border-none bg-transparent p-0 text-[13px] outline-none placeholder:text-neutral-400"
+            placeholder="Filter — a name, a unit, or what you are working out"
+            aria-label="Filter the calculators"
+          />
+          <kbd v-if="query === ''" class="calc-kbd">Ctrl K</kbd>
+        </label>
+
+        <!-- Only once something has been opened, and hidden while filtering: the chips are a way
+             back to what you were just using, and a filtered grid is already a short list. -->
+        <section v-if="recentEntries.length > 0 && query === ''" class="flex shrink-0 flex-col gap-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-400 dark:text-neutral-500"
+            >Recent</span
+          >
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="entry in recentEntries"
+              :key="entry.id"
+              type="button"
+              class="calc-chip"
+              :title="entry.blurb"
+              @click="openCalculator(entry)"
+            >
+              <PanelIcon :icon="entry.icon" :tone="(toneOf(entry) as never)" :size="20" />
+              {{ entry.label }}
+            </button>
+          </div>
+        </section>
 
         <section v-for="group in sections" :key="group.section.id" class="flex shrink-0 flex-col gap-2">
-          <PickerSectionHeading :section="group.section" />
+          <PickerSectionHeading :section="group.section" :count="group.items.length" />
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <!-- No PickerTileCheck: a calculator tile is a link, not a choice, so there is no
                  checked state for one to report. -->
@@ -149,16 +256,25 @@ function set(entryId: string, fieldId: string, value: number) {
               v-for="entry in group.items"
               :key="entry.id"
               type="button"
-              class="flex items-start gap-2.5 rounded-[10px] border border-neutral-200 p-2.5 text-left transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              class="calc-tile"
               :title="entry.blurb"
               @click="openCalculator(entry)"
             >
-              <PanelIcon :icon="entry.icon" :tone="group.section.tone" :size="32" />
-              <span class="flex min-w-0 flex-col gap-0.5">
-                <span class="text-[13px] font-medium">{{ entry.label }}</span>
-                <span class="text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">{{
-                  entry.blurb
-                }}</span>
+              <PanelIcon :icon="entry.icon" :tone="group.section.tone" :size="40" />
+              <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span class="flex min-w-0 items-center gap-1.5">
+                  <span class="calc-tile-name truncate">{{ entry.label }}</span>
+                  <code
+                    v-if="entry.formula"
+                    class="shrink-0 rounded-[4px] px-1 py-px font-mono text-[10.5px] whitespace-nowrap"
+                    :style="{
+                      backgroundColor: `var(--kind-${group.section.tone}-chip-bg)`,
+                      color: `var(--kind-${group.section.tone}-chip-fg)`,
+                    }"
+                    >{{ entry.formula }}</code
+                  >
+                </span>
+                <span class="calc-tile-blurb">{{ entry.blurb }}</span>
               </span>
             </button>
           </div>

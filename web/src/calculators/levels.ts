@@ -110,6 +110,7 @@ export const levelUnitsCalculator: CalculatorSpec = {
   fields: [
     {
       id: 'levelValue',
+      tone: 'violet',
       label: 'Level',
       default: 1,
       step: 'any',
@@ -124,6 +125,7 @@ export const levelUnitsCalculator: CalculatorSpec = {
     },
     {
       id: 'refOhms',
+      symbol: 'R', tone: 'slate',
       label: 'dBm reference',
       unit: 'Ω',
       default: 600,
@@ -133,6 +135,7 @@ export const levelUnitsCalculator: CalculatorSpec = {
     },
     {
       id: 'fullScaleDbv',
+      symbol: 'FS', tone: 'red',
       label: '0 dBFS is',
       unit: 'dBV',
       default: 18,
@@ -141,12 +144,12 @@ export const levelUnitsCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'vrms', label: 'Vrms', format: 'si', unit: 'V', primary: true },
-    { id: 'mv', label: 'Millivolts', format: 'fixed2', unit: 'mV' },
-    { id: 'dbv', label: 'dBV', format: 'fixed3', unit: 'dBV' },
-    { id: 'dbu', label: 'dBu', format: 'fixed3', unit: 'dBu' },
-    { id: 'dbm', label: 'dBm', format: 'fixed3', unit: 'dBm' },
-    { id: 'dbfs', label: 'dBFS', format: 'fixed3', unit: 'dBFS' },
+    { id: 'vrms', tone: 'violet', label: 'Vrms', format: 'si', unit: 'V', primary: true },
+    { id: 'mv', tone: 'blue', label: 'Millivolts', format: 'fixed2', unit: 'mV' },
+    { id: 'dbv', tone: 'orange', label: 'dBV', format: 'fixed3', unit: 'dBV' },
+    { id: 'dbu', tone: 'amber', label: 'dBu', format: 'fixed3', unit: 'dBu' },
+    { id: 'dbm', tone: 'pink', label: 'dBm', format: 'fixed3', unit: 'dBm' },
+    { id: 'dbfs', tone: 'slate', label: 'dBFS', format: 'fixed3', unit: 'dBFS' },
   ],
   evaluate(values) {
     return convertAll(LEVEL_UNITS, unitAt(LEVEL_UNITS, values.unitIndex).id, values.levelValue, {
@@ -224,10 +227,11 @@ export const amplitudeFormsCalculator: CalculatorSpec = {
     text: 'A scope reads peak-to-peak and a meter reads rms, and the figure that ties them together is the crest factor — a property of the waveform rather than a constant. It is √2 for a sine, exactly 1 for a square, √3 for a triangle, and ten or more for programme material. Set it wrong and every conversion here is wrong by that ratio.',
   },
   fields: [
-    { id: 'amplitudeValue', label: 'Amplitude', default: 1, step: 'any' },
+    { id: 'amplitudeValue', tone: 'violet', label: 'Amplitude', default: 1, step: 'any' },
     { id: 'unitIndex', label: 'is in', default: 0, options: unitOptions(AMPLITUDE_UNITS) },
     {
       id: 'crestFactor',
+      symbol: 'CF', tone: 'teal',
       label: 'Crest factor',
       default: Number(SINE_CREST.toFixed(4)),
       step: 'any',
@@ -236,11 +240,11 @@ export const amplitudeFormsCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'vrms', label: 'Vrms', format: 'si', unit: 'V', primary: true },
-    { id: 'vpk', label: 'Peak', format: 'si', unit: 'V' },
-    { id: 'vpp', label: 'Peak-to-peak', format: 'si', unit: 'V' },
-    { id: 'dbv', label: 'dBV', format: 'fixed3', unit: 'dBV' },
-    { id: 'crestDb', label: 'Crest factor in decibels', format: 'fixed2', unit: 'dB' },
+    { id: 'vrms', tone: 'violet', label: 'Vrms', format: 'si', unit: 'V', primary: true },
+    { id: 'vpk', tone: 'blue', label: 'Peak', format: 'si', unit: 'V' },
+    { id: 'vpp', tone: 'orange', label: 'Peak-to-peak', format: 'si', unit: 'V' },
+    { id: 'dbv', tone: 'slate', label: 'dBV', format: 'fixed3', unit: 'dBV' },
+    { id: 'crestDb', tone: 'teal', label: 'Crest factor in decibels', format: 'fixed2', unit: 'dB' },
   ],
   evaluate(values) {
     const crest = values.crestFactor
@@ -315,6 +319,11 @@ function dbRatioCalculator(relation: Relation<string>, unit: string, defaults: [
     fields: [
       {
         id: 'inValue',
+        // The symbol follows the quantity rather than the card: the same two boxes are Vin and
+        // Vout on the voltage card and Pin and Pout on the power one, which is most of what tells
+        // the two apart at a glance.
+        symbol: unit === 'V' ? 'Vin' : 'Pin',
+        tone: 'blue',
         label: 'In',
         unit,
         default: defaults[0],
@@ -322,10 +331,28 @@ function dbRatioCalculator(relation: Relation<string>, unit: string, defaults: [
         blankable: true,
         help: `The ${quantity} going in. Clear a box to solve for it.`,
       },
-      { id: 'outValue', label: 'Out', unit, default: defaults[1], step: 'any', blankable: true },
-      { id: 'db', label: 'Ratio', unit: 'dB', default: Number.NaN, step: 'any', blankable: true },
+      {
+        id: 'outValue',
+        symbol: unit === 'V' ? 'Vout' : 'Pout',
+        tone: 'orange',
+        label: 'Out',
+        unit,
+        default: defaults[1],
+        step: 'any',
+        blankable: true,
+      },
+      {
+        id: 'db',
+        symbol: 'dB',
+        tone: 'violet',
+        label: 'Ratio',
+        unit: 'dB',
+        default: Number.NaN,
+        step: 'any',
+        blankable: true,
+      },
     ],
-    results: [{ id: 'factor', label: 'As a plain factor', format: 'si' }],
+    results: [{ id: 'factor', tone: 'slate', label: 'As a plain factor', format: 'si' }],
     evaluate(values) {
       const inValue = values.inValue
       const outValue = values.outValue
@@ -383,7 +410,7 @@ export const ratioCalculator: CalculatorSpec = {
     text: 'A decibel is a logarithm of a ratio, and whether it is ten or twenty times that logarithm depends on whether the ratio is of power or of something that squares into power, such as voltage or pressure. The same factor of two is 3.01 dB of power and 6.02 dB of voltage — which is the commonest way to be out by a factor of two anywhere in audio.',
   },
   fields: [
-    { id: 'ratioValue', label: 'Ratio', default: 2, step: 'any' },
+    { id: 'ratioValue', tone: 'blue', label: 'Ratio', default: 2, step: 'any' },
     { id: 'unitIndex', label: 'is in', default: 0, options: unitOptions(RATIO_UNITS) },
     {
       id: 'modeIndex',
@@ -397,9 +424,9 @@ export const ratioCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'ratio', label: 'As a factor', format: 'si', primary: true },
-    { id: 'db', label: 'In decibels', format: 'fixed3', unit: 'dB' },
-    { id: 'percent', label: 'As a percentage', format: 'percent' },
+    { id: 'ratio', tone: 'blue', label: 'As a factor', format: 'si', primary: true },
+    { id: 'db', tone: 'violet', label: 'In decibels', format: 'fixed3', unit: 'dB' },
+    { id: 'percent', tone: 'orange', label: 'As a percentage', format: 'percent' },
   ],
   evaluate(values) {
     return convertAll(RATIO_UNITS, unitAt(RATIO_UNITS, values.unitIndex).id, values.ratioValue, {
@@ -445,10 +472,11 @@ export const thdCalculator: CalculatorSpec = {
     text: 'Distortion is a voltage ratio against the fundamental, so it is twenty times the logarithm. A tenth of a per cent is 60 dB down, one per cent is 40 dB down, and ten per cent is 20 dB down. Giving the fundamental its own level turns that ratio into a figure you can go and look for on the trace, which is what the harmonic markers on the FFT screen are showing.',
   },
   fields: [
-    { id: 'thdValue', label: 'Distortion', default: 0.1, step: 'any' },
+    { id: 'thdValue', tone: 'violet', label: 'Distortion', default: 0.1, step: 'any' },
     { id: 'unitIndex', label: 'is in', default: 0, options: unitOptions(THD_UNITS) },
     {
       id: 'fundamentalDbv',
+      symbol: 'f0', tone: 'orange',
       label: 'Fundamental',
       unit: 'dBV',
       default: 0,
@@ -457,10 +485,10 @@ export const thdCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'percent', label: 'As a percentage', format: 'percent', primary: true },
-    { id: 'dbc', label: 'Below the fundamental', format: 'fixed2', unit: 'dBc' },
-    { id: 'harmonicDbv', label: 'Harmonic level', format: 'fixed2', unit: 'dBV' },
-    { id: 'harmonicVrms', label: 'Harmonic amplitude', format: 'si', unit: 'V' },
+    { id: 'percent', tone: 'violet', label: 'As a percentage', format: 'percent', primary: true },
+    { id: 'dbc', tone: 'violet', label: 'Below the fundamental', format: 'fixed2', unit: 'dBc' },
+    { id: 'harmonicDbv', tone: 'orange', label: 'Harmonic level', format: 'fixed2', unit: 'dBV' },
+    { id: 'harmonicVrms', tone: 'orange', label: 'Harmonic amplitude', format: 'si', unit: 'V' },
   ],
   evaluate(values) {
     const converted = convertAll(THD_UNITS, unitAt(THD_UNITS, values.unitIndex).id, values.thdValue, {})
@@ -528,9 +556,9 @@ export const levelSummationCalculator: CalculatorSpec = {
     },
   ],
   results: [
-    { id: 'totalDb', label: 'Total', format: 'fixed2', unit: 'dB', primary: true },
-    { id: 'overLoudest', label: 'Above the loudest one', format: 'fixed2', unit: 'dB' },
-    { id: 'counted', label: 'Levels counted', format: 'int' },
+    { id: 'totalDb', tone: 'teal', label: 'Total', format: 'fixed2', unit: 'dB', primary: true },
+    { id: 'overLoudest', tone: 'slate', label: 'Above the loudest one', format: 'fixed2', unit: 'dB' },
+    { id: 'counted', tone: 'slate', label: 'Levels counted', format: 'int' },
   ],
   evaluate(values) {
     const factor = Math.round(values.modeIndex) === 1 ? 20 : 10

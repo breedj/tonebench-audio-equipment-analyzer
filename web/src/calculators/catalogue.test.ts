@@ -214,27 +214,117 @@ describe('every calculator in the catalogue', () => {
  * dropdowns with the ten digit colours while computing its answer from the right ones, so the card
  * said "Green" and "5 %" at once. It is silent, it looks deliberate, and only the DOM shows it.</p>
  */
-describe('the form that renders them', () => {
-  const source = readFileSync(
-    resolve(import.meta.dirname, 'bodies', 'CalculatorForm.vue'),
-    'utf8',
-  )
+/**
+ * The per-quantity hue, which is the organising idea of the 2026-11-29 designs: one tone per
+ * quantity, carried by its symbol badge, the tint of its card while the solver is filling it, and
+ * the dot beside its answer. A wrong tone here is silent — `var(--kind-fuchsia-chip-bg)` resolves to
+ * nothing, which paints a badge with no ground and reads as a badge that was never styled.
+ */
+describe('the quantities’ own tones', () => {
+  const css = readFileSync(resolve(import.meta.dirname, '..', 'style.css'), 'utf8')
+  const dark = css.slice(css.indexOf('.dark {'))
+
+  const tones = new Set<string>()
+  for (const entry of CALCULATORS) {
+    for (const field of entry.spec.fields) if (field.tone) tones.add(field.tone)
+    for (const result of entry.spec.results) if (result.tone) tones.add(result.tone)
+  }
+
+  it('uses more than a handful, which is the point of a tone per quantity', () => {
+    expect(tones.size).toBeGreaterThan(6)
+  })
+
+  it('names only tones style.css defines, in both themes', () => {
+    for (const tone of tones) {
+      for (const part of ['chip-bg', 'chip-fg']) {
+        expect(css, `--kind-${tone}-${part}`).toContain(`--kind-${tone}-${part}:`)
+        expect(dark, `--kind-${tone}-${part} under .dark`).toContain(`--kind-${tone}-${part}:`)
+      }
+    }
+  })
+
   /**
-   * The markup alone. The component's own comment explains at length why it must not cache these,
-   * and naming the thing it is forbidding is not doing it — the same false positive the figure
-   * audit has for the colours it forbids. Comments are stripped for the same reason: the one that
-   * matters here is several paragraphs about exactly this hazard, sitting inside the template.
+   * A symbol sits in a 22 px square that grows by its padding alone, so `Vmax` and `Ig2` are the
+   * longest that still read as a badge rather than as a word in a box.
    */
-  const form = source.slice(source.indexOf('<template>')).replace(/<!--[\s\S]*?-->/g, '')
+  it('keeps a symbol short enough to be a badge', () => {
+    for (const entry of CALCULATORS) {
+      for (const field of entry.spec.fields) {
+        if (!field.symbol) continue
+        expect(field.symbol.length, `${entry.id}.${field.id}`).toBeLessThanOrEqual(4)
+      }
+    }
+  })
+
+  it('gives a field that carries a symbol a tone to draw it in', () => {
+    for (const entry of CALCULATORS) {
+      for (const field of entry.spec.fields) {
+        if (!field.symbol) continue
+        expect(field.tone, `${entry.id}.${field.id}`).toBeTypeOf('string')
+      }
+    }
+  })
+
+  /**
+   * The headline formula shares the title's line, so it is a notation rather than a derivation —
+   * what the calculator computes, said once. The longer ones belong in "How it works".
+   */
+  it('keeps a formula pill short enough to sit beside the title', () => {
+    for (const entry of CALCULATORS) {
+      if (!entry.formula) continue
+      expect(entry.formula.length, entry.id).toBeLessThanOrEqual(44)
+      expect(entry.formula, entry.id).not.toContain('`')
+    }
+  })
+})
+
+describe('the form that renders them', () => {
+  /**
+   * The markup alone. A component's own comment explains at length why it must not cache these, and
+   * naming the thing it is forbidding is not doing it — the same false positive the figure audit has
+   * for the colours it forbids. Comments are stripped for the same reason: the one that matters here
+   * is several paragraphs about exactly this hazard, sitting inside the template.
+   */
+  const templateOf = (...parts: string[]) => {
+    const source = readFileSync(resolve(import.meta.dirname, ...parts), 'utf8')
+    return source.slice(source.indexOf('<template>')).replace(/<!--[\s\S]*?-->/g, '')
+  }
+
+  const form = templateOf('bodies', 'CalculatorForm.vue')
+  const card = templateOf('bodies', 'CalcFieldCard.vue')
+
+  /**
+   * What removes the hazard rather than merely avoiding it: one component instance per field, so
+   * each select has a render slot of its own and caching could not collapse them even if somebody
+   * added a `v-once`. Inline the card back into the form and the fault returns, silently.
+   */
+  it('draws one field card per field, so no two selects share a render slot', () => {
+    expect(form).toContain('<CalcFieldCard')
+    expect(form).toContain('v-for="field in props.entry.spec.fields"')
+  })
 
   it('does not cache its option lists, which would give every select the first one', () => {
-    expect(form, 'v-once on a shared render slot collapses every option list into one').not.toContain(
+    expect(card, 'v-once on a shared render slot collapses every option list into one').not.toContain(
       'v-once',
     )
   })
 
   it('still renders an option per entry of the field’s own list', () => {
-    expect(form).toContain('v-for="option in field.options"')
+    expect(card).toContain('v-for="option in props.field.options"')
+  })
+
+  /**
+   * `Ctrl K` has to be bound on the dialog element, which is where Vue's fallthrough puts a listener
+   * written on `Modal`. On the body inside it the shortcut reached nothing in the commonest state
+   * there is: a keypress goes to whatever has focus and bubbles upward, so with focus on the dialog
+   * itself or on its close button the event never passes a handler sitting further in.
+   */
+  it('binds the filter shortcut where a keypress can reach it', () => {
+    const dialog = templateOf('CalculatorsDialog.vue')
+    expect(dialog).toMatch(/<Modal[^>]*@keydown="onKeydown"/s)
+    expect(dialog, 'on the body it misses every focus outside the grid').not.toMatch(
+      /<div v-if="props\.open"[^>]*@keydown/,
+    )
   })
 
   /**

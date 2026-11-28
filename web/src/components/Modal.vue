@@ -110,7 +110,13 @@ function onCancel(e: Event) {
       <PanelIcon v-if="props.icon" :icon="props.icon" :tone="props.tone" :size="32" class="mr-3" />
       <div class="flex min-w-0 flex-1 flex-col gap-0.5">
         <!-- `title-after` is for what sits *beside* the name — the project a report is of, the file
-             a dialog is about. `subtitle` is what sits under it. -->
+             a dialog is about. `subtitle` is what sits under it, and `eyebrow` over it.
+
+             `eyebrow` is the one that cannot be expressed by the other two: the calculators' own
+             breadcrumb (`Calculators › Valves`) names where the open calculator sits, and a
+             breadcrumb reads above the thing it locates, not below it. `empty:hidden`, so the
+             nineteen dialogs that pass nothing keep exactly the header they had. -->
+        <div class="min-w-0 empty:hidden"><slot name="eyebrow" /></div>
         <div class="flex min-w-0 items-center gap-2.5">
           <h2 :class="titled ? 'text-[17px] font-semibold' : 'text-sm font-semibold'">{{ props.title }}</h2>
           <slot name="title-after" />

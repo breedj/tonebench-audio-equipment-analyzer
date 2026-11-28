@@ -1,31 +1,29 @@
 <script setup lang="ts">
 /**
- * One calculator, rendered from its spec: its figure, its boxes, its answers.
+ * One calculator, rendered from its spec: its figure, its boxes, its answers, and the arithmetic
+ * behind them.
  *
- * <p>This is the only place in the feature that draws a number box, and that is what satisfies
- * `numberField.test.ts` by construction — it walks every `.vue` under `src` and fails on a literal
- * `min` that is not a multiple of its literal `step`, because HTML anchors a number input's step
- * grid on `min`. So <b>no `min` attribute is emitted at all, ever</b>: a field's floor lives in its
- * spec and is applied by `clampFieldValue` on `@change`. `max` is an attribute, being no part of the
- * step base. (That audit sees only literal attributes, so a bound `:min` would slip past it in
- * silence — a second reason not to emit one.)
+ * <p>Laid out to the 2026-11-29 designs. The card-per-field and the answer table are
+ * `CalcFieldCard` and `CalcResultTable`; what stays here is the <b>solving</b> — which fields are
+ * knowns, what the solver filled in, what the refusal and the notes say — because all of it is a
+ * fact about the calculator as a whole and none of it is a fact about one box.</p>
  *
- * <p><b>Every box goes through `useNumberDrafts`</b>, and on a relation calculator that is not an
- * optimisation but the thing that makes it usable: a derived box is bound `:value`, and Vue's
- * `patchDOMProp` carve-out re-stamps `value` on every re-render — so without a draft, typing into a
- * box the solver is currently filling would be undone between keystrokes. It is a `:value` binding
- * rather than `v-model` for the plainer reason too: a derived box's figure is not a ref anywhere,
- * it is an answer.
+ * <p><b>The field card is instantiated once per field, and that is load-bearing rather than
+ * tidiness.</b> While every select on a card came from one `v-for` here, they shared a single
+ * render slot, so the standing `v-once` rule for a frozen option list would have handed the first
+ * list rendered to every other select on the card. One component per field gives each its own slot.
+ * `catalogue.test.ts` pins both halves.</p>
  */
 import { computed } from 'vue'
 import CollapsibleSection from '../../components/CollapsibleSection.vue'
-import { useNumberDrafts } from '../../composables/useNumberDrafts'
 import { splitUnit } from '../../response/format'
 import type { CalculatorEntry } from '../catalogue'
 import CalculatorFigure from '../figures/CalculatorFigure.vue'
 import { displacedNote, knownsFrom, knownValues } from '../solve/known'
 import { solveRelation } from '../solve/relation'
-import { clampFieldValue, formatCalcResult, roundToPrecision, type CalcField } from '../spec'
+import { formatCalcResult, roundToPrecision, type CalcField } from '../spec'
+import CalcFieldCard from './CalcFieldCard.vue'
+import CalcResultTable, { type CalcReading } from './CalcResultTable.vue'
 
 const props = defineProps<{
   entry: CalculatorEntry
@@ -33,13 +31,9 @@ const props = defineProps<{
   values: Record<string, number>
   /** Field ids in the order they were committed, oldest first — what decides the knowns. */
   touched: readonly string[]
-  /** The section's accent, for the one chip that marks a solved box. */
-  tone: string
 }>()
 
 const emit = defineEmits<{ set: [fieldId: string, value: number] }>()
-
-const drafts = useNumberDrafts()
 
 const fieldById = (id: string) => props.entry.spec.fields.find((field) => field.id === id)
 
@@ -94,10 +88,6 @@ const notes = computed(() => {
   return lines
 })
 
-function caption(field: CalcField): string {
-  return field.unit ? `${field.label} (${field.unit})` : field.label
-}
-
 /**
  * What a box shows.
  *
@@ -111,120 +101,64 @@ function boxValue(field: CalcField): string {
   return String(derived.value.has(field.id) ? roundToPrecision(value) : value)
 }
 
-function reading(result: { id: string }): { value: string; unit: string } {
-  const spec = props.entry.spec.results.find((candidate) => candidate.id === result.id)!
-  return splitUnit(formatCalcResult(outputs.value[result.id] ?? null, spec))
-}
-
-function commit(field: CalcField, event: Event) {
-  // Before anything else, per the composable's own contract: the lines below write a clamped figure
-  // straight back into the element, and the next render has to agree with that rather than with a
-  // draft that is now stale.
-  drafts.end(field.id)
-
-  const element = event.target as HTMLInputElement
-  const raw = element.value.trim()
-  const parsed = raw === '' ? Number.NaN : Number(raw)
-  const next = Number.isFinite(parsed) ? clampFieldValue(field, parsed) : Number.NaN
-
-  emit('set', field.id, next)
-  element.value = Number.isFinite(next) ? String(next) : ''
-}
-
-function commitChoice(field: CalcField, event: Event) {
-  emit('set', field.id, Number((event.target as HTMLSelectElement).value))
-}
+const readings = computed<CalcReading[]>(() =>
+  props.entry.spec.results.map((result) => {
+    const split = splitUnit(formatCalcResult(outputs.value[result.id] ?? null, result))
+    return {
+      id: result.id,
+      label: result.label,
+      help: result.help,
+      value: split.value,
+      unit: split.unit,
+      tone: result.tone ?? 'slate',
+      primary: result.primary === true,
+    }
+  }),
+)
 </script>
 
 <template>
-  <div class="flex flex-col gap-3.5">
+  <div class="flex flex-col gap-3">
     <section v-if="props.entry.figure" class="dialog-card shrink-0 px-3.5 pt-2.5 pb-1">
       <CalculatorFigure :figure="props.entry.figure" />
     </section>
 
-    <section class="dialog-card shrink-0 p-3.5">
-      <div class="grid gap-2.5 sm:grid-cols-2">
-        <label v-for="field in props.entry.spec.fields" :key="field.id" class="tb-field" :title="field.help">
-          <span class="flex items-center gap-1.5">
-            {{ caption(field) }}
-            <!-- A solved box is still typable: typing into it makes it a known and frees another.
-                 So it is marked rather than disabled, and the chip says which it is. -->
-            <span
-              v-if="derived.has(field.id)"
-              class="rounded px-1 text-[10px] font-semibold uppercase tracking-wide"
-              :style="{
-                backgroundColor: `var(--kind-${props.tone}-chip-bg)`,
-                color: `var(--kind-${props.tone}-chip-fg)`,
-              }"
-              >solved</span
-            >
-          </span>
-          <select
-            v-if="field.options"
-            class="tb-input"
-            :value="props.values[field.id]"
-            @change="commitChoice(field, $event)"
-          >
-            <!--
-              NOT `v-once`, although every one of these lists is a frozen module-level table and the
-              standing rule for such a list is that it takes one. The rule assumes one list per
-              position in the render function, and here there is not: all of a calculator's selects
-              come from this single `v-for` over its fields, so they share one `v-once` cache slot
-              and the first list rendered is handed to every other select as well.
+    <div class="grid shrink-0 gap-2.5 sm:grid-cols-2">
+      <CalcFieldCard
+        v-for="field in props.entry.spec.fields"
+        :key="field.id"
+        :field="field"
+        :value="boxValue(field)"
+        :solved="derived.has(field.id)"
+        @set="emit('set', field.id, $event)"
+      />
+    </div>
 
-              Measured, which is the only way this shows: the resistor colour code drew its
-              multiplier and tolerance dropdowns with the ten digit colours -- no gold, no silver --
-              while the readings beside them were computed from the right lists, so the card said
-              "Green" and "5 %" at the same time. Every calculator with two selects of different
-              lengths had it, the FFT settings card worst of all.
+    <!-- A refusal replaces the answers rather than sitting beside them: there is nothing to show,
+         and a stale table under a red line reads as an answer that is merely questionable. The two
+         callouts carry their colour inline from the kind pair, which is what gives a tinted box both
+         themes without a `dark:bg-*` anywhere. -->
+    <p
+      v-if="refusal"
+      class="shrink-0 rounded-lg border border-transparent px-3 py-2 text-[12px] leading-snug"
+      :style="{
+        backgroundColor: 'var(--kind-red-chip-bg)',
+        color: 'var(--kind-red-chip-fg)',
+      }"
+    >
+      {{ refusal }}
+    </p>
 
-              What `v-once` buys is one repaint of an open dropdown per re-render, and this form
-              re-renders when a figure is typed rather than several times a second, so there is very
-              little here to buy.
-            -->
-            <option v-for="option in field.options" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-          <input
-            v-else
-            class="tb-input"
-            type="number"
-            inputmode="decimal"
-            :step="field.step ?? 'any'"
-            :max="field.max"
-            :value="drafts.show(field.id, boxValue(field))"
-            @input="drafts.type(field.id, $event)"
-            @change="commit(field, $event)"
-          />
-        </label>
-      </div>
-    </section>
-
-    <p v-if="refusal" class="shrink-0 text-[12px] text-red-600 dark:text-red-400">{{ refusal }}</p>
-
-    <section v-else-if="props.entry.spec.results.length > 0" class="dialog-card shrink-0 px-3.5 py-1">
-      <dl class="text-[13px]">
-        <div
-          v-for="result in props.entry.spec.results"
-          :key="result.id"
-          class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-t border-neutral-100 py-2 first:border-t-0 dark:border-neutral-800"
-        >
-          <dt class="text-neutral-500 dark:text-neutral-400" :title="result.help">{{ result.label }}</dt>
-          <dd class="text-right tabular-nums" :class="result.primary ? 'text-[17px] font-semibold' : ''">
-            <!-- Value then unit, the unit a step quieter: the app's own reading convention, so a
-                 column of answers is scanned for its numbers rather than read. -->
-            {{ reading(result).value }}
-            <span class="text-neutral-500 dark:text-neutral-400">{{ reading(result).unit }}</span>
-          </dd>
-        </div>
-      </dl>
-    </section>
+    <CalcResultTable v-else-if="readings.length > 0" :readings="readings" />
 
     <p
       v-for="(line, index) in notes"
       :key="index"
-      class="shrink-0 text-[12px] leading-snug text-amber-700 dark:text-amber-400"
+      class="shrink-0 rounded-lg border border-transparent px-3 py-2 text-[12px] leading-snug"
+      :style="{
+        backgroundColor: 'var(--kind-amber-chip-bg)',
+        color: 'var(--kind-amber-chip-fg)',
+      }"
     >
       {{ line }}
     </p>
@@ -242,20 +176,17 @@ function commitChoice(field: CalcField, event: Event) {
         hint="The formulas this calculator uses, and what they assume."
       >
         <div class="flex flex-col gap-2.5 text-[12px] leading-snug">
-          <div class="flex flex-col gap-1">
-            <p
-              v-for="(formula, index) in props.entry.spec.explain.formulas"
-              :key="index"
-              class="font-mono text-[12.5px] text-neutral-900 dark:text-neutral-100"
-            >
+          <!-- The formulas in a dark box, which is the designs' own and the one place in this app a
+               surface inverts in the light theme: it is a quotation of the arithmetic rather than a
+               surface of the page. One `div` per formula, so a stack of them reads as a derivation
+               rather than as a paragraph that happens to be in mono. -->
+          <div class="calc-code">
+            <div v-for="(formula, index) in props.entry.spec.explain.formulas" :key="index">
               {{ formula }}
-            </p>
+            </div>
           </div>
           <p class="text-neutral-600 dark:text-neutral-300">{{ props.entry.spec.explain.text }}</p>
-          <p
-            v-if="props.entry.spec.explain.source"
-            class="text-neutral-500 dark:text-neutral-400"
-          >
+          <p v-if="props.entry.spec.explain.source" class="text-neutral-500 dark:text-neutral-400">
             {{ props.entry.spec.explain.source }}
           </p>
         </div>

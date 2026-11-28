@@ -234,10 +234,22 @@ public sealed record StagedMeasurementConfig(
     IReadOnlyList<JsonElement>? ChartAnnotations = null,
     /// <summary>
     /// Whether the IMD analysis is pinned rather than derived -- see
-    /// <see cref="Tonebench.Data.FftSpectrumParameters.ImdAnalysisMode"/>. The pinned frequencies
-    /// themselves are live pipeline state and are read from the options, not from here.
+    /// <see cref="Tonebench.Data.FftSpectrumParameters.ImdAnalysisMode"/>.
     /// </summary>
-    string? ImdAnalysisMode = null);
+    string? ImdAnalysisMode = null,
+    /// <summary>
+    /// The pinned pair and its product limit, staged beside the mode above.
+    ///
+    /// <para>Read from the pipeline options where a spec is in force, since that is what was
+    /// measured; from here where it is not. Both are needed because <b>the spec is cleared the
+    /// moment the stimulus stops being two sine tones under Auto</b>, and a figure that exists
+    /// only in the options is lost with it -- which is how a measurement saved in Auto with DIM's
+    /// six tones staged came back as Custom, with its template, its method and its pinned pair all
+    /// forgotten (Joost, 2026-11-28). Carried only under Manual: under Auto the pair really is
+    /// derived from the stimulus, and a stale one stored there would have
+    /// <c>ApplyAsync</c> push a spec the client clears again a tick later.</para>
+    /// </summary>
+    double? ImdToneLowHz = null, double? ImdToneHighHz = null, double? ImdMaxProductFreqHz = null);
 
 public sealed record MeasurementTypeResponse(
     long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, int SortOrder, DateTimeOffset CreatedUtc);

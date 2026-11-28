@@ -8,6 +8,8 @@ import {
   imdProductFrequencies,
   imdReach,
   imdSpecFromStimulus,
+  pinnedPairFor,
+  pinnedPairIsSet,
   presetTones,
   sineEquivalentDbv,
   sineEquivalentOf,
@@ -329,6 +331,49 @@ describe('imdProductFrequencies', () => {
 
   it('drops products that would fall at or below DC', () => {
     expect(imdProductFrequencies(7000, 8000, 'Smpte', 5).every((f) => f > 0)).toBe(true)
+  })
+})
+
+describe('pinnedPairFor', () => {
+  it('seeds Manual from the preset in force, not from two of its six tones', () => {
+    // The whole point: DIM's analysis pair is the square's fundamental and the sine, which is two
+    // of the six frequencies staged -- picking any other two would measure nothing that exists.
+    expect(pinnedPairFor(imdPreset('Dim'), dimTones(imdPreset('Dim'), -6))).toEqual({
+      toneLowHz: 3150,
+      toneHighHz: 15000,
+      maxProductFreqHz: 30000,
+    })
+  })
+
+  it('carries the preset product limit with the pair, since that is what the pair needs', () => {
+    expect(pinnedPairFor(imdPreset('Smpte'), [])?.maxProductFreqHz).toBeNull()
+    expect(pinnedPairFor(imdPreset('CcifItu'), [])).toEqual({
+      toneLowHz: 19000,
+      toneHighHz: 20000,
+      maxProductFreqHz: null,
+    })
+  })
+
+  it('falls back to a two-tone list, ordered low first, which is what Auto was measuring', () => {
+    expect(pinnedPairFor(imdPreset('Custom'), [
+      { freqHz: 20000, ampDbv: -6 },
+      { freqHz: 19000, ampDbv: -6 },
+    ])).toEqual({ toneLowHz: 19000, toneHighHz: 20000, maxProductFreqHz: null })
+  })
+
+  it('has no honest guess for one tone or for six under Custom', () => {
+    expect(pinnedPairFor(imdPreset('Custom'), [{ freqHz: 1000, ampDbv: -6 }])).toBeNull()
+    expect(pinnedPairFor(imdPreset('Custom'), dimTones(imdPreset('Dim'), -6))).toBeNull()
+    expect(pinnedPairFor(imdPreset('Custom'), [])).toBeNull()
+  })
+})
+
+describe('pinnedPairIsSet', () => {
+  it('is false for the state a reopened Auto measurement comes back in', () => {
+    expect(pinnedPairIsSet({ toneLowHz: 0, toneHighHz: 0 })).toBe(false)
+    expect(pinnedPairIsSet({ toneLowHz: 3150, toneHighHz: 0 })).toBe(false)
+    expect(pinnedPairIsSet({ toneLowHz: 15000, toneHighHz: 3150 })).toBe(false)
+    expect(pinnedPairIsSet({ toneLowHz: 3150, toneHighHz: 15000 })).toBe(true)
   })
 })
 

@@ -3781,10 +3781,16 @@ export interface StagedMeasurementConfig {
   imdMethod?: ImdMethodName | null
   imdMaxOrder?: number | null
   /**
-   * Whether the analysis is pinned rather than derived. The pinned frequencies are not sent: they
-   * are live pipeline state the server reads back out of the options when it saves.
+   * Whether the analysis is pinned rather than derived, and under Manual the pair it is pinned to.
+   *
+   * <p>The server prefers the live pipeline spec for the frequencies — that is what was measured —
+   * and falls back to these. Both are needed: the spec is cleared the moment the stimulus stops
+   * being two sine tones under Auto, and anything that exists only in the options goes with it.</p>
    */
   imdAnalysisMode?: ImdAnalysisModeName | null
+  imdToneLowHz?: number | null
+  imdToneHighHz?: number | null
+  imdMaxProductFreqHz?: number | null
   /** The DUT gain under the chart's unit dropdown, and that unit — see useChartDisplay.ts and spectrumUnits.ts. */
   dutGainDb?: number | null
   chartUnit?: string | null

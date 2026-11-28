@@ -2064,6 +2064,12 @@ public sealed class MeasurementSaveService(
                 : new ChannelFilterSpec(leftFilter, rightFilter);
         }
 
+        // Whether the staged pair is the user's choice or a leftover. Under Auto the pair is
+        // derived from the stimulus, so there is nothing of theirs to keep; under Manual it is the
+        // whole of what they typed. See StagedMeasurementConfig.ImdToneLowHz.
+        bool pinnedPair = string.Equals(staged?.ImdAnalysisMode, "Manual", StringComparison.OrdinalIgnoreCase);
+        var imdSpec = options.Intermodulation;
+
         return new FftSpectrumParameters(
             options.FftSize, options.Window, options.Averaging, options.AverageCount,
             options.MeasurementLoFreqHz, options.MeasurementHiFreqHz, options.NotchOctaves,
@@ -2080,13 +2086,26 @@ public sealed class MeasurementSaveService(
         {
             // The spec itself is live pipeline state (the FFT screen pushes it through
             // spectrum-config the moment the stimulus changes), so it is read from the options like
-            // FftSize; only the template name is a staged, client-side notion.
-            ImdPreset = options.Intermodulation is null ? null : staged?.ImdPreset ?? "Custom",
-            ImdMethod = options.Intermodulation?.Method.ToString(),
-            ImdMaxOrder = options.Intermodulation?.MaxOrder,
-            ImdToneLowHz = options.Intermodulation?.ToneLowHz,
-            ImdToneHighHz = options.Intermodulation?.ToneHighHz,
-            ImdMaxProductFreqHz = options.Intermodulation?.MaxProductFreqHz,
+            // FftSize -- and the staged half is the fallback for when there is no spec to read.
+            //
+            // <b>The template name is unconditional</b>, which it was not: a preset used to be
+            // written only alongside a spec, on the reading that "no spec is no IMD, whatever was
+            // staged". DIM breaks that reading, because a preset now owns a *stimulus* as well as
+            // an analysis -- its six tones are still on screen when the analysis is cleared, so a
+            // name dropped there loses the one word that says what they are. The rest follow the
+            // same rule for the same reason: these are the controls the user set, and a figure that
+            // survives only as long as the spec does is a setting that disappears when a dropdown
+            // is touched.
+            // The spec whole, or the staged block whole -- never field by field. A null
+            // MaxProductFreqHz is a legitimate value *inside* a spec (no limit, so the measurement
+            // band), so a per-field ?? would let the staged 30 kHz stand in for a spec that really
+            // had none and record a limit the run never applied.
+            ImdPreset = staged?.ImdPreset,
+            ImdMethod = imdSpec is null ? staged?.ImdMethod : imdSpec.Method.ToString(),
+            ImdMaxOrder = imdSpec is null ? staged?.ImdMaxOrder : imdSpec.MaxOrder,
+            ImdToneLowHz = imdSpec is null ? (pinnedPair ? staged?.ImdToneLowHz : null) : imdSpec.ToneLowHz,
+            ImdToneHighHz = imdSpec is null ? (pinnedPair ? staged?.ImdToneHighHz : null) : imdSpec.ToneHighHz,
+            ImdMaxProductFreqHz = imdSpec is null ? (pinnedPair ? staged?.ImdMaxProductFreqHz : null) : imdSpec.MaxProductFreqHz,
             // Client-staged like the template name, and recorded whether or not a spec is in force:
             // the mode is the user's choice, and dropping it when the frequencies happen to be
             // half-typed would lose Manual on the next reopen.

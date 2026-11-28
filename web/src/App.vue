@@ -4918,9 +4918,14 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     imdPreset: stimulusImd.preset,
     imdMethod: stimulusImd.method,
     imdMaxOrder: stimulusImd.maxOrder,
-    // The mode only. The pinned frequencies are live pipeline state by then, and the server reads
-    // them back out of the options when it writes the parameters.
+    // The mode and, under it, the pinned pair. The server prefers the live pipeline spec for the
+    // four figures it holds — that is what was measured — and falls back to these, which is what
+    // keeps a measurement saved with no spec in force (Auto over a stimulus that is not two sine
+    // tones) from coming back with its template and its pair forgotten.
     imdAnalysisMode: stimulusImd.mode,
+    imdToneLowHz: stimulusImd.toneLowHz,
+    imdToneHighHz: stimulusImd.toneHighHz,
+    imdMaxProductFreqHz: stimulusImd.maxProductFreqHz,
     dutGainDb: chartDutGainDb.value,
     chartUnit: chartSpectrumUnit.value,
     chartShowWeightingCurve: chartShowWeightingCurve.value,

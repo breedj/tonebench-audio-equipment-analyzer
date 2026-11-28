@@ -297,6 +297,42 @@ function round(dbv: number): number {
   return Math.round(dbv * 100) / 100
 }
 
+/**
+ * The pair `Manual` should start from when nothing is pinned yet, or null when there is nothing to
+ * start from.
+ *
+ * <p>Switching to Manual with two empty boxes measures nothing and says nothing about why, so the
+ * pair is seeded: from the <b>preset</b> in force, which is the case that matters (DIM's own
+ * 3.15 and 15 kHz, not two of its six tones), and failing that from a two-tone list, which is
+ * exactly what Auto was measuring a moment earlier. With neither — one tone, or six under Custom —
+ * there is no honest guess and the boxes are left for the user, which is the external-summing-box
+ * case the mode exists for.</p>
+ */
+export function pinnedPairFor(
+  preset: ImdPreset,
+  tones: readonly GeneratorTone[],
+): { toneLowHz: number; toneHighHz: number; maxProductFreqHz: number | null } | null {
+  if (preset.value !== 'Custom' && preset.lowHz > 0 && preset.highHz > preset.lowHz) {
+    return {
+      toneLowHz: preset.lowHz,
+      toneHighHz: preset.highHz,
+      maxProductFreqHz: preset.maxProductFreqHz ?? null,
+    }
+  }
+  if (tones.length === 2) {
+    const [a, b] = tones as [GeneratorTone, GeneratorTone]
+    const low = Math.min(a.freqHz, b.freqHz)
+    const high = Math.max(a.freqHz, b.freqHz)
+    if (low > 0 && high > low) return { toneLowHz: low, toneHighHz: high, maxProductFreqHz: null }
+  }
+  return null
+}
+
+/** Whether a staged pair names two frequencies an analysis can be run at. */
+export function pinnedPairIsSet(analysis: { toneLowHz: number; toneHighHz: number }): boolean {
+  return analysis.toneLowHz > 0 && analysis.toneHighHz > analysis.toneLowHz
+}
+
 /** The staged analysis settings `imdSpecFromStimulus` reads. The last four are `Manual`'s. */
 export interface ImdAnalysisSettings {
   method: ImdMethodName

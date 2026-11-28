@@ -158,9 +158,25 @@ const { showPage } = useManual()
             Manual. <strong>SMPTE / DIN</strong> counts the
             sidebands f2 ± n·f1 relative to the HF carrier; <strong>CCIF / ITU-R</strong> counts the
             difference products |m·f1 − n·f2| relative to the RMS sum of both tones. Max order is the
-            highest product order counted (SMPTE 5, CCIF 3 by default). See
+            highest product order counted (SMPTE 5, CCIF 3 by default).
+            <br /><br />
+            <strong>What it changes is which bins are measured and what they are measured
+            against — never the trace</strong>, which is why it can look inert: the spectrum is the
+            same capture either way, and the answer is in the <em>Intermodulation</em> table under
+            the chart (a collapsed section until you open it) and in the <em>IMD %</em> and
+            <em>IMD dB</em> tiles. At DIM's own 3.15 + 15 kHz, SMPTE counts <strong>eight</strong>
+            products — 2.4, 5.55, 8.7, 11.85, 18.15, 21.3, 24.45 and 27.6 kHz — against the 15 kHz
+            sine; CCIF at its own default order counts <strong>three</strong> — 8.7, 11.85 and
+            26.85 kHz — against the RMS sum of both tones, which on a DIM pair sits 12.9 dB above
+            that sine. Only two frequencies are in both lists, and the product they share reads
+            12.9 dB apart purely because the reference moved. Measured on one capture of the
+            simulator's Class AB crossover model at −6 dBV, the same record reads
+            <strong>0.0121 % (−78.3 dB) as SMPTE and 0.0017 % (−95.3 dB) as CCIF</strong>. Picking a
+            method also resets <strong>Max order</strong> to that method's own default, which is why
+            the number of products moves as well as the reference. Neither convention is more
+            correct than the other and a figure quoted without its method means nothing; see
             <button type="button" class="manual-link" @click="showPage('imd-vs-amplitude')">IMD vs amplitude</button>
-            for the conventions in full.
+            for them in full.
           </td>
         </tr>
         <tr>
@@ -173,9 +189,14 @@ const { showPage } = useManual()
             <strong>Manual</strong> measures at <strong>f1</strong> and <strong>f2</strong> whatever
             the generator is playing. Two things need that: the DIM preset, whose stimulus is six
             tones, and a pair summed <em>outside</em> the app, whose stimulus this app cannot see at
-            all. Picking a preset sets all of it for you; <strong>Clear</strong> puts it back to
-            Auto, because a pinned pair left behind would go on reading an intermodulation figure off
-            a single tone.
+            all. Picking a preset sets all of it for you, and switching to Manual with nothing pinned
+            yet fills the pair in — from the preset in force, or from a two-tone stimulus, which is
+            what Auto was measuring a moment earlier. <strong>Clear</strong> puts the mode and the
+            pair back to Auto and empty, because a pinned pair left behind would go on reading an
+            intermodulation figure off a single tone.
+            <strong>Auto never hides this dropdown</strong>: it is the only way back to Manual, so it
+            stays on screen whatever the stimulus is, even where the method and the order beside it
+            do not.
           </td>
         </tr>
         <tr>

@@ -38,12 +38,63 @@ public class IntermodulationTypeParamsTests
             Assert.Equal(7001.95, parameters.ImdToneHighHz);
             Assert.Null(parameters.ImdMaxProductFreqHz);
 
-            // A spec with nothing staged is a typed pair; no spec is no IMD, whatever was staged.
-            Assert.Equal("Custom", Deserialize(h.SaveService.BuildCurrentParametersJson()).ImdPreset);
+            // A spec with nothing staged has no template name to record. Null, where this used to
+            // write "Custom": the two read the same everywhere downstream (the client's own `??`,
+            // and ResolveImdPresetNameAsync's IsNullOrEmpty), and the name is now purely the
+            // client's to state.
+            Assert.Null(Deserialize(h.SaveService.BuildCurrentParametersJson()).ImdPreset);
+            await Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task BuildCurrentParametersJson_WithNoSpecInForce_StillKeepsWhatTheUserChose()
+    {
+        // This used to write the whole IMD block as null whenever the pipeline had no spec, on the
+        // reading that "no spec is no IMD, whatever was staged". DIM breaks that reading: a preset
+        // now owns a *stimulus* as well as an analysis, so its six tones are still on screen when
+        // the analysis is cleared -- and clearing it is one dropdown away, since choosing Auto over
+        // a stimulus that is not two sine tones is exactly what Auto means. Saved in that state, a
+        // DIM measurement came back as Custom with its template, method and order all forgotten
+        // (Joost, 2026-11-28).
+        await WithHarnessAsync(async h =>
+        {
             h.Pipeline.Options = h.Pipeline.Options with { Intermodulation = null };
-            var without = Deserialize(h.SaveService.BuildCurrentParametersJson(StagedWith("Smpte")));
-            Assert.Null(without.ImdPreset);
-            Assert.Null(without.ImdToneLowHz);
+
+            var auto = Deserialize(h.SaveService.BuildCurrentParametersJson(StagedWith("Dim")));
+            Assert.Equal("Dim", auto.ImdPreset);
+            Assert.Equal("Smpte", auto.ImdMethod);
+            Assert.Equal(5, auto.ImdMaxOrder);
+            // Under Auto the pair really is derived from the stimulus, so there is nothing of the
+            // user's to keep -- and a stale one stored here would have ApplyAsync push a spec the
+            // client clears again a tick later.
+            Assert.Null(auto.ImdToneLowHz);
+            Assert.Null(auto.ImdToneHighHz);
+
+            // Pinned, the pair is the whole of what they typed and is kept with the mode.
+            var manual = Deserialize(h.SaveService.BuildCurrentParametersJson(StagedDim()));
+            Assert.Equal("Manual", manual.ImdAnalysisMode);
+            Assert.Equal(3_150.0, manual.ImdToneLowHz);
+            Assert.Equal(15_000.0, manual.ImdToneHighHz);
+            Assert.Equal(30_000.0, manual.ImdMaxProductFreqHz);
+            await Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task BuildCurrentParametersJson_PrefersTheSpecThatRanOverTheStagedPair()
+    {
+        // The spec is what was measured; the staged pair is only the fallback for when there is
+        // none. A result that recorded the typed figures rather than the snapped ones would name
+        // frequencies the analyzer never looked at.
+        await WithHarnessAsync(async h =>
+        {
+            h.Pipeline.Options = h.Pipeline.Options with { Intermodulation = SmpteSpec };
+
+            var parameters = Deserialize(h.SaveService.BuildCurrentParametersJson(StagedDim()));
+            Assert.Equal(58.59, parameters.ImdToneLowHz);
+            Assert.Equal(7001.95, parameters.ImdToneHighHz);
+            Assert.Null(parameters.ImdMaxProductFreqHz);
             await Task.CompletedTask;
         });
     }
@@ -189,6 +240,14 @@ public class IntermodulationTypeParamsTests
 
     private static StagedMeasurementConfig StagedManual(string preset) =>
         StagedWith(preset) with { ImdAnalysisMode = "Manual" };
+
+    /// <summary>The DIM template as the panel stages it: pinned, with its own pair and product limit.</summary>
+    private static StagedMeasurementConfig StagedDim() => StagedManual("Dim") with
+    {
+        ImdToneLowHz = 3_150.0,
+        ImdToneHighHz = 15_000.0,
+        ImdMaxProductFreqHz = 30_000.0,
+    };
 
     private static StagedMeasurementConfig StagedWith(string preset) => new(
         48_000.0, 1, 0.0, true,

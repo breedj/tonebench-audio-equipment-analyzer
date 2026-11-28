@@ -37,6 +37,8 @@ import {
   imdPreset,
   imdReach,
   imdSpecFromStimulus,
+  pinnedPairFor,
+  pinnedPairIsSet,
   presetTones,
   sineEquivalentOf,
   type ImdPresetId,
@@ -232,13 +234,20 @@ const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appear
 const twoTones = computed(() => kind.value === 'Tones' && tones.length === 2)
 
 /**
- * Whether the analysis row (method, order, and the Auto/Manual choice) is shown.
+ * Whether there is an analysis for the method, the order and the pinned pair to decide: two tones
+ * are an IMD test whether or not a preset put them there, and <b>so is anything at all under
+ * Manual</b>, which is the whole point of that mode.
  *
- * <p>Two tones are an IMD test whether or not a preset put them there. <b>So is anything at all
- * under Manual</b>, which is the whole point of that mode: DIM stages six tones and would lose the
- * row — and with it the method the products are counted by — under a two-tone test.</p>
+ * <p><b>The Analysis select itself is deliberately not gated on this</b>, and that is the rule
+ * rather than a detail: a control may not be hidden by its own value. It was — the row as a whole
+ * was shown on this test, so choosing Auto with DIM's six tones staged took the Analysis dropdown
+ * off the screen with it and there was no way back (the preset picker is a no-op when the preset
+ * picked is the one already in force, so re-picking DIM did not help either; Joost, 2026-11-28).
+ * Leaving it rendered is also what makes the one case Manual was built for reachable at all: a
+ * pair summed <em>outside</em> the app, where this panel's own tone list is one tone or none of
+ * the two being measured.</p>
  */
-const analysisShown = computed(() => twoTones.value || imd.mode === 'Manual')
+const analysisConfigured = computed(() => twoTones.value || imd.mode === 'Manual')
 
 /**
  * The level the preset's own box shows, read back out of the tone list through the preset's shape.
@@ -274,6 +283,21 @@ const imdReachNote = computed(() => {
     props.measurementHiFreqHz,
   )
 })
+
+/**
+ * The Analysis choice. Switching to Manual seeds the pair where nothing is pinned yet — see
+ * `pinnedPairFor` — so the mode never lands on two empty boxes measuring nothing.
+ *
+ * <p>Only where it is unset: a pair the user typed is theirs, and a trip through Auto and back
+ * must give it back rather than replace it with the preset's.</p>
+ */
+function onAnalysisModeChange() {
+  if (imd.mode === 'Manual' && !pinnedPairIsSet(imd)) {
+    const seed = pinnedPairFor(imdPreset(imd.preset), tones)
+    if (seed) Object.assign(imd, seed)
+  }
+  emit('change')
+}
 
 /** A pinned frequency, kept positive. Clamped on change rather than by a `min` attribute — see numberField.ts. */
 function onManualFrequencyChange() {
@@ -372,16 +396,19 @@ const canClearPreset = computed(
  * is absent anyway (<code>imdSpecFromStimulus</code> needs exactly two), so removing them would be
  * tidying up something that has already stopped being shown.</p>
  *
- * <p>The analysis <b>mode</b> does go back to Auto, unlike those. It is not a preference a reader
- * arranged — a preset pinned it, because its own stimulus needed pinning — so leaving it on Manual
- * would have the one tone this leaves behind still measured as an intermodulation pair, against
- * frequencies the generator is no longer playing.</p>
+ * <p>The analysis <b>mode</b> does go back to Auto, unlike those, <b>and so does the pair it
+ * pinned</b>. Neither is a preference a reader arranged — a preset set them, because its own
+ * stimulus needed pinning — so leaving them would have the one tone this leaves behind still
+ * measured as an intermodulation pair, against frequencies the generator is no longer playing, and
+ * would hand the next switch to Manual a stale pair instead of seeding a fresh one.</p>
  */
 function clearPreset() {
   imd.preset = 'Custom'
   tones.splice(0, tones.length, { ...DEFAULT_TONE })
   actualFreqHz.splice(0, actualFreqHz.length, null)
   imd.mode = 'Auto'
+  imd.toneLowHz = 0
+  imd.toneHighHz = 0
   imd.maxProductFreqHz = null
   emit('change')
 }
@@ -720,31 +747,11 @@ defineExpose({ currentConfig, syncFromStatus })
         + Tone
       </button>
 
-      <!-- Two tones are an IMD test whether or not a preset put them there, and so is anything at
-           all under Manual; the analysis needs to know which convention to count products by.
-           Hidden only where no IMD is measured: some other tone count, under Auto. -->
-      <div v-if="analysisShown" class="mt-3 flex flex-wrap items-end gap-3 text-sm">
-        <label class="flex flex-col gap-1" title="SMPTE/DIN: sidebands f2 ± n·f1, relative to the HF carrier. CCIF: difference products |m·f1 − n·f2|, relative to the RMS sum of both tones.">
-          IMD method
-          <select
-            v-model="imd.method"
-            class="w-full rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
-            @change="onMethodChange"
-          >
-            <option v-for="m in IMD_METHODS" :key="m.value" :value="m.value">{{ m.label }}</option>
-          </select>
-        </label>
-        <label class="flex flex-col gap-1" title="Highest product order counted. SMPTE 5 = four sideband pairs; CCIF 3 = the 2nd-order difference tone plus both 3rd-order products.">
-          Max order
-          <input
-            type="number"
-            min="2"
-            max="12"
-            v-model.number="imd.maxOrder"
-            class="w-16 rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
-            @change="emit('change')"
-          />
-        </label>
+      <!-- Analysis first: it is the control that decides whether the rest of this row exists, and
+           it is always rendered for that reason — see `analysisConfigured`. The method and the
+           order follow when there is an analysis for them to decide, the pinned pair when it is
+           pinned. -->
+      <div class="mt-3 flex flex-wrap items-end gap-3 text-sm">
         <label
           class="flex flex-col gap-1"
           title="Auto derives the pair from the staged stimulus: exactly two sine tones make a reading, anything else clears it. Manual measures at the pair set here whatever the generator plays — what DIM needs, since its stimulus is six tones, and what an external summing box needs, since its stimulus is not in this app at all."
@@ -753,12 +760,35 @@ defineExpose({ currentConfig, syncFromStatus })
           <select
             v-model="imd.mode"
             class="w-full rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
-            @change="emit('change')"
+            @change="onAnalysisModeChange"
           >
             <option value="Auto">Auto (follow the stimulus)</option>
             <option value="Manual">Manual (the pair below)</option>
           </select>
         </label>
+        <template v-if="analysisConfigured">
+          <label class="flex flex-col gap-1" title="SMPTE/DIN: sidebands f2 ± n·f1, relative to the HF carrier. CCIF: difference products |m·f1 − n·f2|, relative to the RMS sum of both tones.">
+            IMD method
+            <select
+              v-model="imd.method"
+              class="w-full rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+              @change="onMethodChange"
+            >
+              <option v-for="m in IMD_METHODS" :key="m.value" :value="m.value">{{ m.label }}</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1" title="Highest product order counted. SMPTE 5 = four sideband pairs; CCIF 3 = the 2nd-order difference tone plus both 3rd-order products.">
+            Max order
+            <input
+              type="number"
+              min="2"
+              max="12"
+              v-model.number="imd.maxOrder"
+              class="w-16 rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
+              @change="emit('change')"
+            />
+          </label>
+        </template>
         <template v-if="imd.mode === 'Manual'">
           <label class="flex flex-col gap-1" title="The lower of the two frequencies the products are counted from. For DIM this is the square's fundamental, not one of its harmonics.">
             f1 (Hz)

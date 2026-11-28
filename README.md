@@ -16,7 +16,7 @@ Developed with the help of Claude.ai
 
 ## What it measures
 
-Ten measurement kinds, each with its own settings, charts and stored results:
+Eleven measurement kinds, each with its own settings, charts and stored results:
 
 | Measurement | What it does |
 |---|---|
@@ -27,6 +27,7 @@ Ten measurement kinds, each with its own settings, charts and stored results:
 | **Frequency response** | A periodic chirp deconvolved to gain and phase, with −1 dB / −3 dB bandwidth corners, group and phase delay, and Bode, Nyquist, Nichols, pole–zero and H(s)-surface views. |
 | **Stepped sine response** | The same curves one tone at a time — slower, but nothing else is playing while each point is measured. |
 | **Impulse response** | The chirp deconvolved to an impulse, with a gated magnitude and phase, harmonic distortion against frequency, and cumulative-spectral-decay and burst-decay surfaces. |
+| **Oscilloscope** | The waveform itself against time, triggered on an edge, a pulse width, a window, a dropout, a runt or the generator’s own repeat, with pre-trigger, averaging and envelope, cursors, a math channel, X–Y and eye views, and a pass/fail mask against a stored capture. |
 | **Impedance** | Magnitude and phase in ohms through a series reference resistor, with open/short calibration and a Thiele–Small readout for drivers. |
 | **Output impedance** | A two-load load step giving output impedance in ohms and damping factor against frequency. |
 | **Crosstalk** | One channel driven, the other read: dB against frequency, either direction or both. |

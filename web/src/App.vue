@@ -444,10 +444,14 @@ const showFundamentalMarkers = computed(() => stimulusKind.value === 'Tones' || 
  * acquisition panel's own state forces the rail's, see ChartDisplayPanel, so a channel that is not
  * measured can never be ticked here.)</p>
  */
+// The peak tables' columns follow the display rail's Channels checkboxes. One channel takes the
+// chart column's own width rather than half of it, which is what it took while these grids spanned
+// the whole view: there, full width was 1700 px of four mono columns; here it is the chart's width,
+// so the table lines up with the trace it is a reading of.
 const peakTableGridClass = computed(() =>
   chartVisibleL.value && chartVisibleR.value
     ? 'grid grid-cols-1 gap-4 xl:grid-cols-2'
-    : 'grid grid-cols-1 gap-4 xl:mx-auto xl:w-1/2',
+    : 'grid grid-cols-1 gap-4',
 )
 
 // Whether the pipeline is measuring two-tone IMD right now — what the Intermodulation table
@@ -7996,14 +8000,48 @@ onBeforeUnmount(() => stopLoadPolling?.())
                    Here it is the chart's own width, which is Notes' width. -->
               <OverlayList class="mt-3" />
 
-              <!-- Notes sits here, under the charts, and is the one screen where it is NOT directly
-                   above History details. On the other six screens the two are adjacent because both
-                   are in the chart column; here History spans the whole view at the foot of the page,
-                   below the harmonics/other-peaks grids, and a Notes box that followed it down was
-                   three screens of scrolling away — reported as missing (Joost, 2026-10-14), having
-                   last been visible at the foot of the settings rail before it moved to History's
-                   width on 2026-09-19. -->
-              <MeasurementNotesPanel class="mt-3" />
+              <!-- The multitone table takes the harmonics table's place while a comb plays: it is
+                   the comb's own distortion reading, and the harmonics grid below is gated off for
+                   it. Its own container rather than a widening of that gate, which is there for a
+                   reason. Its columns follow the display rail's Channels checkboxes exactly as the
+                   harmonics grid below does -- see peakTableGridClass. -->
+              <div v-if="multitoneConfigured && chartShowHarmonics" :class="peakTableGridClass" class="mt-4">
+                <MultitoneTable v-if="chartVisibleL" :multitone="multitone" :channel="0" channel-label="L" />
+                <MultitoneTable v-if="chartVisibleR" :multitone="multitone" :channel="1" channel-label="R" />
+              </div>
+
+              <!-- Harmonics/other-peaks only mean something relative to a single fundamental tone —
+                   Multitone's comb and White noise have none (see showFundamentalMarkers above).
+                   The Display panel's own two checkboxes are on top of that, and can hide either
+                   table on a stimulus that does have a fundamental; its Channels checkboxes decide
+                   which columns exist at all (peakTableGridClass). -->
+              <div
+                v-if="showFundamentalMarkers && (chartShowHarmonics || chartShowOtherPeaks) && (chartVisibleL || chartVisibleR)"
+                :class="peakTableGridClass"
+                class="mt-4"
+              >
+                <div v-if="chartVisibleL" class="flex flex-col gap-4">
+                  <HarmonicsTable v-if="chartShowHarmonics" :meters="meters" :channel="0" channel-label="L" />
+                  <ImdProductsTable v-if="chartShowHarmonics && imdConfigured" :imd="intermodulation" :channel="0" channel-label="L" :configured="imdConfigured" :unresolved="imdUnresolved[0] ?? false" />
+                  <OtherPeaksTable v-if="chartShowOtherPeaks" :meters="meters" :channel="0" channel-label="L" />
+                </div>
+                <div v-if="chartVisibleR" class="flex flex-col gap-4">
+                  <HarmonicsTable v-if="chartShowHarmonics" :meters="meters" :channel="1" channel-label="R" />
+                  <ImdProductsTable v-if="chartShowHarmonics && imdConfigured" :imd="intermodulation" :channel="1" channel-label="R" :configured="imdConfigured" :unresolved="imdUnresolved[1] ?? false" />
+                  <OtherPeaksTable v-if="chartShowOtherPeaks" :meters="meters" :channel="1" channel-label="R" />
+                </div>
+              </div>
+
+              <!-- Notes sits under the tables and directly above History details, which is where
+                   the other six screens put it (Joost, 2026-11-28). It was above the tables until
+                   then, for a reason that this same change removes: the tables used to span the
+                   whole view *after* the layout, so they began below the longest rail — some six
+                   hundred pixels of nothing under a Notes box that was itself pinned above the gap,
+                   because following the tables down had put it three screens away (reported
+                   2026-10-14). In the chart column there is no gap to be on either side of: the
+                   chart, its tables and its notes are one run, the rails sit beside them, and
+                   History still spans the view at the foot. -->
+              <MeasurementNotesPanel class="mt-4" />
             </div>
 
             <template #aside>
@@ -8013,42 +8051,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
             </template>
           </MeasurementLayout>
 
-          <!-- The multitone table takes the harmonics table's place while a comb plays: it is the
-               comb's own distortion reading, and the harmonics grid below is gated off for it.
-               Its own container rather than a widening of that gate, which is there for a reason.
-               Its columns follow the display rail's Channels checkboxes exactly as the harmonics
-               grid below does -- see peakTableGridClass. -->
-          <div v-if="multitoneConfigured && chartShowHarmonics" :class="peakTableGridClass">
-            <MultitoneTable v-if="chartVisibleL" :multitone="multitone" :channel="0" channel-label="L" />
-            <MultitoneTable v-if="chartVisibleR" :multitone="multitone" :channel="1" channel-label="R" />
-          </div>
-
-          <!-- Harmonics/other-peaks only mean something relative to a single fundamental tone —
-               Multitone's comb and White noise have none (see showFundamentalMarkers above). The
-               Display panel's own two checkboxes are on top of that, and can hide either table on a
-               stimulus that does have a fundamental; its Channels checkboxes decide which columns
-               exist at all (peakTableGridClass). -->
-          <div
-            v-if="showFundamentalMarkers && (chartShowHarmonics || chartShowOtherPeaks) && (chartVisibleL || chartVisibleR)"
-            :class="peakTableGridClass"
-          >
-            <div v-if="chartVisibleL" class="flex flex-col gap-4">
-              <HarmonicsTable v-if="chartShowHarmonics" :meters="meters" :channel="0" channel-label="L" />
-              <ImdProductsTable v-if="chartShowHarmonics && imdConfigured" :imd="intermodulation" :channel="0" channel-label="L" :configured="imdConfigured" :unresolved="imdUnresolved[0] ?? false" />
-              <OtherPeaksTable v-if="chartShowOtherPeaks" :meters="meters" :channel="0" channel-label="L" />
-            </div>
-            <div v-if="chartVisibleR" class="flex flex-col gap-4">
-              <HarmonicsTable v-if="chartShowHarmonics" :meters="meters" :channel="1" channel-label="R" />
-              <ImdProductsTable v-if="chartShowHarmonics && imdConfigured" :imd="intermodulation" :channel="1" channel-label="R" :configured="imdConfigured" :unresolved="imdUnresolved[1] ?? false" />
-              <OtherPeaksTable v-if="chartShowOtherPeaks" :meters="meters" :channel="1" channel-label="R" />
-            </div>
-          </div>
-
           <!-- History details sits at the bottom, spanning the whole measurement view rather than
                the centre column it used to share with the charts: its rows are a name, a timestamp,
                per-channel headlines and three buttons, which a third of the width could only wrap.
-               Notes does NOT follow it down here, unlike on the other six screens — see the chart
-               column above for why. -->
+               Notes is directly above it, at the foot of the chart column — see there. -->
           <MeasurementHistoryPanel @error="reportError" @report="openReport" />
           </template>
         </template>

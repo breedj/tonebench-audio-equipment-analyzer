@@ -789,13 +789,17 @@ defineExpose({ currentConfig, syncFromStatus })
             />
           </label>
         </template>
-        <template v-if="imd.mode === 'Manual'">
+        <!-- The two ends of one pair on one row, the idiom every axis window on these rails uses:
+             nobody sets f1 without looking at f2, and stacked they made a two-line section out of a
+             one-line one (Joost, 2026-11-28). `w-full` so the pair takes a whole line of the
+             wrapping row rather than being split by it. -->
+        <div v-if="imd.mode === 'Manual'" class="grid w-full grid-cols-2 gap-3">
           <label class="flex flex-col gap-1" title="The lower of the two frequencies the products are counted from. For DIM this is the square's fundamental, not one of its harmonics.">
             f1 (Hz)
             <input
               type="number"
               v-model.number="imd.toneLowHz"
-              class="w-20 rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
+              class="w-full rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
               :class="NO_SPINNER"
               @change="onManualFrequencyChange"
             />
@@ -805,12 +809,12 @@ defineExpose({ currentConfig, syncFromStatus })
             <input
               type="number"
               v-model.number="imd.toneHighHz"
-              class="w-20 rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
+              class="w-full rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
               :class="NO_SPINNER"
               @change="onManualFrequencyChange"
             />
           </label>
-        </template>
+        </div>
       </div>
 
       <!-- What the analysis will not reach. Two different limits and only one has a setting: a

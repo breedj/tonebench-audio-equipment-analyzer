@@ -1048,7 +1048,7 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
     <span
       v-if="status && status.droppedRxChunks > 0"
       class="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300"
-      title="RX chunks dropped because the host fell behind. Each one splices the sample stream, so noise-floor and THD+N readings taken since are unreliable."
+      title="USB transfers lost because this PC could not collect them fast enough — almost always other load competing for CPU, not a fault in the analyzer. Each one splices the sample stream, so the noise floor, THD+N and SNR read since are unreliable. Re-run with the machine otherwise idle."
     >
       {{ status.droppedRxChunks }} dropped
     </span>
@@ -1062,7 +1062,7 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
     <span
       v-if="status && status.droppedBlocks > 0"
       class="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300"
-      title="Assembled blocks dropped because the consumer fell behind calibration. Each one is a hole in the sample stream, so noise-floor and THD+N readings taken since are unreliable."
+      title="Blocks of samples the analyzer delivered and this app could not analyse in time — almost always other load on this PC competing for CPU, not a fault in the analyzer. Each one is a hole in the sample stream, so the noise floor, THD+N and SNR read since are unreliable. Re-run with the machine otherwise idle."
     >
       {{ status.droppedBlocks }} blocks dropped
     </span>

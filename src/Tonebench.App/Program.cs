@@ -31,6 +31,56 @@ var simulate = args.Contains("--simulate");
 var startupProject = StartupProjectArgument.Parse(args);
 
 string poolFloorNote;
+string priorityNote;
+
+// The three threads this app pins itself — the USB transfer pump, the block assembler and the
+// sound card's STA pump — each run at ThreadPriority.AboveNormal, which raises them *within* this
+// process and does nothing at all about the rest of the machine: a thread's scheduling priority on
+// Windows is its process's priority class plus the thread's own offset, so at Normal class an
+// AboveNormal thread still sits level with an ordinary thread of a compiler or a browser. That is
+// the gap this closes, and it is the one that bites: measured 2026-11-28 14:37-14:42 on a loaded
+// machine, 0 RX chunks and 1510 assembled blocks were lost — 64 s of audio out of a 280 s run, 23 %
+// of the stream — while the identical configuration ran ten other times the same day with nothing
+// lost at all, and the worst pump iteration reached 217 ms against a 128 ms TX queue. GC was not
+// the cause (92 ms of pause over 278 s); the AboveNormal pump thread was simply descheduled.
+//
+// AboveNormal and deliberately no higher. High starves the shell and the input stack on a machine
+// that is already short of CPU, and Realtime outranks most driver threads — including the USB stack
+// this app's own transfers are delivered by, so it makes the very failure it would be reached for
+// worse rather than better. Neither needs a privilege this process has, which is exactly why the
+// restraint has to be written down rather than enforced.
+//
+// It never throws: a priority class is a nicety, and a bench that will not start because Windows
+// declined one is a worse fault than a bench that drops a block. Linux and macOS have no equivalent
+// of the class (nice(2) is per process and lowering-only without privileges), so the call is
+// Windows-only by the same reasoning as the console-close handler's blocking wait.
+{
+    try
+    {
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var was = self.PriorityClass;
+        if (OperatingSystem.IsWindows() && was == System.Diagnostics.ProcessPriorityClass.Normal)
+        {
+            self.PriorityClass = System.Diagnostics.ProcessPriorityClass.AboveNormal;
+
+            // Read back rather than assumed, for SetMinThreads' reason: the setter can be refused
+            // by policy, and a priority that was never applied looks exactly like one that did not
+            // help. Refreshed first, since PriorityClass is cached from the last read.
+            self.Refresh();
+            priorityNote = $"process priority {was} -> {self.PriorityClass}";
+        }
+        else
+        {
+            // A class somebody set by hand — Task Manager, a shortcut, `start /high` — is theirs and
+            // is left alone, including a deliberately *lower* one.
+            priorityNote = $"process priority {was} (left as found)";
+        }
+    }
+    catch (Exception ex)
+    {
+        priorityNote = $"process priority NOT applied: {ex.GetType().Name}";
+    }
+}
 
 // The QA403's RX transfer completions are delivered through the thread pool, and the USB transfer
 // pump blocks on them: a completion that arrives late is a pump iteration that submits no TX, which
@@ -392,7 +442,7 @@ try
 
     // Logged, because "the fix is in the binary" and "the fix took effect" are different claims and
     // a pump stall looks the same either way.
-    Log.Information("Tonebench {PoolFloorNote}", poolFloorNote);
+    Log.Information("Tonebench {PoolFloorNote}, {PriorityNote}", poolFloorNote, priorityNote);
 
     if (configMigrationNote is not null)
         Log.Information("Tonebench {ConfigMigrationNote}", configMigrationNote);

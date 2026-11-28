@@ -543,10 +543,17 @@ const { showPage } = useManual()
         <tr>
           <td>n dropped / n blocks dropped</td>
           <td>
-            The host fell behind the USB stream. Each dropped chunk or block is a hole in the sample
-            stream, which splices the record being analysed — it smears tones into skirts and lifts
-            the broadband floor. These appear only when it happens, because it should not: treat any
-            non-zero count as "the numbers on screen are wrong" and re-run the measurement.
+            This PC fell behind the analyzer. <strong>n dropped</strong> counts USB transfers it did
+            not collect in time; <strong>n blocks dropped</strong> counts samples it collected and
+            then could not analyse in time. Neither is a fault in the analyzer, and the usual cause
+            is other load competing for CPU — a build, a test run, other applications, several open
+            views of this app. Each dropped chunk or block is a hole in the sample stream, which
+            splices the record being analysed: it smears tones into skirts and lifts the broadband
+            floor, so the noise floor, THD+N and SNR are the readings it ruins first. These appear
+            only when it happens, because it should not: treat any non-zero count as "the numbers on
+            screen are wrong" and re-run the measurement with the machine otherwise idle. The log
+            records both counts at the end of every acquisition, in seconds of audio lost as well as
+            blocks.
           </td>
         </tr>
         <tr>

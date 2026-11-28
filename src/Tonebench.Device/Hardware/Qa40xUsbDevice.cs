@@ -814,12 +814,27 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                 // blocks drop when whoever consumes this stream could not keep up with the assembler.
                 // A single combined number would have said "something fell behind" and left the next
                 // person to guess which half — exactly the guess this split exists to remove.
+                //
+                // Each half names the stage it sits between rather than "before/after calibration":
+                // the calibration meant here is the raw-counts-to-volts conversion this layer does
+                // per chunk, and a reader meets that word as the loopback or sound-card calibration
+                // instead — which is a different thing on a different screen. The seconds of audio
+                // are what make the figure actionable, a block count meaning nothing without the
+                // block size and the rate; and both halves are the host being too busy, so the
+                // cause is stated once rather than left to be deduced from which counter moved.
+                long chunkFrames = dropped * TransferChunkFrames;
+                long blockFrames = droppedBlocks * config.BlockFrameCount;
                 logger.LogWarning(
-                    "QA40x stream lost data: {Chunks} RX chunks ({ChunkFrames} frames) dropped before calibration, "
-                        + "{Blocks} assembled blocks ({BlockFrames} frames) dropped after it — FFT records over this run "
-                        + "contain splices and any noise-floor reading from them is suspect",
-                    dropped, dropped * TransferChunkFrames,
-                    droppedBlocks, droppedBlocks * config.BlockFrameCount);
+                    "QA40x stream lost data: {Chunks} RX chunks ({ChunkFrames} frames, {ChunkSeconds:0.00} s of audio) "
+                        + "lost between the USB pump and the block assembler, {Blocks} assembled blocks "
+                        + "({BlockFrames} frames, {BlockSeconds:0.00} s of audio) lost between the assembler and the "
+                        + "analysis. Both counters are this PC failing to keep up with the analyzer rather than a fault "
+                        + "in the analyzer itself, and the usual cause is other load competing for CPU — a build, a test "
+                        + "run, other applications, several open views of this app. FFT records over this run contain "
+                        + "splices, so the noise floor, THD+N and SNR read from them are suspect; re-run the measurement "
+                        + "with the machine otherwise idle",
+                    dropped, chunkFrames, chunkFrames / config.SampleRateHz,
+                    droppedBlocks, blockFrames, blockFrames / config.SampleRateHz);
             }
 
             // _activePump was cleared above and the pump has joined, so this releases the handle here
@@ -947,9 +962,10 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     private void LogDropBurst(long chunkDelta, long blockDelta, long chunkTotal, long blockTotal, AcquisitionConfig config)
     {
         logger.LogWarning(
-            "QA40x lost data now: +{ChunkDelta} RX chunks ({ChunkFrames} frames, before calibration), "
-                + "+{BlockDelta} blocks ({BlockFrames} frames, after it); run totals {ChunkTotal}/{BlockTotal}. "
-                + "Any FFT record spanning this instant is spliced",
+            "QA40x lost data now: +{ChunkDelta} RX chunks ({ChunkFrames} frames, USB pump to assembler), "
+                + "+{BlockDelta} blocks ({BlockFrames} frames, assembler to analysis); run totals "
+                + "{ChunkTotal}/{BlockTotal}. The host could not keep up with the analyzer at this instant — "
+                + "usually other load on this PC competing for CPU. Any FFT record spanning it is spliced",
             chunkDelta, chunkDelta * TransferChunkFrames,
             blockDelta, blockDelta * config.BlockFrameCount,
             chunkTotal, blockTotal);

@@ -9,6 +9,7 @@
  */
 import { formatFftSize } from '../metrics'
 import { convertAll, type ConvertUnit } from './solve/convert'
+import type { WindowRecipe } from './figures/windowShape'
 import type { CalcFieldOption, CalculatorSpec } from './spec'
 
 // ---------------------------------------------------------------------------------------------
@@ -33,14 +34,42 @@ import type { CalcFieldOption, CalculatorSpec } from './spec'
  * cosine-sum window ENBW is `(a₀² + ½·Σaₖ²) / a₀²`, independent of length — and the two Kaiser
  * figures are the ones `WindowTests.Kaiser_HasTheEnbwOfTheAlphaTimesPiConvention` pins.</p>
  */
-export const WINDOW_ENBW: readonly { label: string; enbw: number }[] = Object.freeze([
-  Object.freeze({ label: 'Rectangular', enbw: 1 }),
-  Object.freeze({ label: 'Hann', enbw: 1.5 }),
-  Object.freeze({ label: 'Hamming', enbw: 1.362826 }),
-  Object.freeze({ label: 'Blackman-Harris', enbw: 2.004353 }),
-  Object.freeze({ label: 'Kaiser 5', enbw: 2.283048 }),
-  Object.freeze({ label: 'Kaiser 7', enbw: 2.684814 }),
-  Object.freeze({ label: 'Flat Top', enbw: 3.770246 }),
+export interface WindowEntry {
+  label: string
+  /** The analyzer's own figure, kept as a constant and used as the oracle — see below. */
+  enbw: number
+  /**
+   * How the window is generated, which is `Window.cs`'s own recipe.
+   *
+   * <p><b>Carried so the figure can draw the window that was chosen.</b> The card's picture is a
+   * main lobe with a brick wall across it of the same area, and it drew a Hann lobe whatever this
+   * list said — so Flat Top was labelled correctly and drawn as a curve a third its width. A
+   * shape cannot come from a table of paths, because the shape is the claim.</p>
+   *
+   * <p>`enbw` above is <b>not</b> derived from it: those seven figures are the analyzer's, pinned
+   * on the C# side, and are what the app must show. The recipe is checked <em>against</em> them by
+   * `windowShape.test.ts`, which is the standing arrangement for anything implemented twice here
+   * — so a wrong coefficient fails a test rather than drawing a plausible curve.</p>
+   */
+  recipe: WindowRecipe
+}
+
+export const WINDOW_ENBW: readonly WindowEntry[] = Object.freeze([
+  Object.freeze({ label: 'Rectangular', enbw: 1, recipe: { cosine: [1] } }),
+  Object.freeze({ label: 'Hann', enbw: 1.5, recipe: { cosine: [0.5, 0.5] } }),
+  Object.freeze({ label: 'Hamming', enbw: 1.362826, recipe: { cosine: [0.54, 0.46] } }),
+  Object.freeze({
+    label: 'Blackman-Harris',
+    enbw: 2.004353,
+    recipe: { cosine: [0.35875, 0.48829, 0.14128, 0.01168] },
+  }),
+  Object.freeze({ label: 'Kaiser 5', enbw: 2.283048, recipe: { kaiserAlpha: 5 } }),
+  Object.freeze({ label: 'Kaiser 7', enbw: 2.684814, recipe: { kaiserAlpha: 7 } }),
+  Object.freeze({
+    label: 'Flat Top',
+    enbw: 3.770246,
+    recipe: { cosine: [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368] },
+  }),
 ])
 
 /** The sample rates this analyzer offers, as the acquisition panel lists them. */
@@ -74,12 +103,29 @@ export const fftSettingsCalculator: CalculatorSpec = {
   },
   fields: [
     { id: 'sampleRateHz', label: 'Sample rate', default: 192000, options: SAMPLE_RATES },
-    { id: 'fftSize', label: 'FFT size', default: 65536, options: FFT_SIZES },
+    {
+      id: 'fftSize',
+      label: 'FFT size',
+      default: 65536,
+      options: FFT_SIZES,
+      // A ladder whose step is a ratio, so the buttons say which ratio: each press is twice the
+      // resolution and twice the time, which is the whole trade this card is read for.
+      control: 'stepper',
+      stepLabels: ['÷2', '×2'],
+      note: 'Each step doubles the resolution and the time.',
+    },
     {
       id: 'windowIndex',
       label: 'Window',
       default: 1,
-      options: WINDOW_ENBW.map((entry, index) => ({ value: index, label: entry.label })),
+      // Tiles rather than a dropdown: the bandwidth is the figure the choice turns on, and in a
+      // dropdown all seven of them are behind a press. Here they are on screen with the shapes.
+      control: 'tiles',
+      options: WINDOW_ENBW.map((entry, index) => ({
+        value: index,
+        label: entry.label,
+        badge: `${entry.enbw.toFixed(3)} bins`,
+      })),
       help: 'Decides the equivalent noise bandwidth, which is what turns a bin into a density.',
     },
     {

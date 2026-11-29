@@ -51,7 +51,39 @@ export type CalcFormat =
 export interface CalcFieldOption {
   value: number
   label: string
+  /**
+   * A figure beside the name, where the option's own number is what the choice is made on — a
+   * window's equivalent noise bandwidth, say. Drawn only by the `tiles` control, which is the one
+   * that has room for it.
+   */
+  badge?: string
 }
+
+/** One press that fills a number box with a figure worth knowing. */
+export interface CalcFieldPreset {
+  label: string
+  value: number
+  help?: string
+}
+
+/**
+ * How a field is drawn, where the default would not do.
+ *
+ * <p>Absent is the default and covers every field but three: a number box, or — for a short
+ * list of short labels — a segmented track, or a dropdown. The two named here are for lists
+ * the default cannot serve.</p>
+ *
+ * <p><b>stepper</b>: two buttons walking the option list, for a ladder whose steps mean something
+ * (each FFT size is twice the one before, and so is the time it costs). A dropdown of nine offers
+ * them as nine unrelated choices and costs a press, a scan and a second press for a step the
+ * reader almost always wants to take one at a time.</p>
+ *
+ * <p><b>tiles</b>: a row of pressable tiles, for a list whose entries carry a figure and a shape.
+ * Seven windows in a dropdown hide the one number the choice turns on — the bandwidth —
+ * behind a press; as tiles all seven are on screen with their shapes beside them. Takes the full
+ * width of the grid, a tile row needing the room.</p>
+ */
+export type CalcControl = 'stepper' | 'tiles'
 
 /** One box the reader types into. */
 export interface CalcField {
@@ -98,6 +130,30 @@ export interface CalcField {
   help?: string
   /** Present for a choice rather than a number: rendered as a `<select>`, frozen, so `v-once`. */
   options?: readonly CalcFieldOption[]
+  /** How the choice is drawn, where a track or a dropdown will not do. Needs `options`. */
+  control?: CalcControl
+  /**
+   * What the two step buttons say, for a `stepper`. Defaults to a minus and a plus.
+   *
+   * <p>Spelled out where the step is a ratio rather than a difference: the FFT ladder's buttons
+   * read ÷2 and ×2, which says what the press does without the caption under it.</p>
+   */
+  stepLabels?: readonly [string, string]
+  /**
+   * A line under the control, where what the control <em>does</em> wants a word — not what the
+   * quantity means, which is `help` and belongs on the label.
+   */
+  note?: string
+  /**
+   * Figures worth one press, under a number box.
+   *
+   * <p>For a quantity with a handful of textbook values and a continuum between them: a crest
+   * factor is √2 for a sine, 1 for a square and √3 for a triangle, and ten or more for
+   * programme material — so the three are chips and the box stays typable. The chip matching
+   * the current figure is lit, which is `ExternalGainPopover`'s own rule for its probe presets and
+   * for its reason: what this setting most needs is to be <em>visible</em>.</p>
+   */
+  presets?: readonly CalcFieldPreset[]
   /** True for a relation calculator's boxes: an empty one means "solve for this". */
   blankable?: boolean
 }

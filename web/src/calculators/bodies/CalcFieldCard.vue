@@ -29,6 +29,8 @@ import { computed } from 'vue'
 import SegmentedToggle from '../../components/SegmentedToggle.vue'
 import { useNumberDrafts } from '../../composables/useNumberDrafts'
 import type { SegmentedOption } from '../../panels/segmented'
+import { windowShapePath } from '../figures/windowShape'
+import { WINDOW_ENBW } from '../workshop'
 import { clampFieldValue, type CalcField } from '../spec'
 
 const props = defineProps<{
@@ -59,10 +61,55 @@ const SEGMENTED_MAX_LABEL = 9
 
 const segmented = computed<readonly SegmentedOption<number>[] | null>(() => {
   const options = props.field.options
-  if (!options || options.length > SEGMENTED_MAX_OPTIONS) return null
+  if (!options || props.field.control) return null
+  if (options.length > SEGMENTED_MAX_OPTIONS) return null
   if (options.some((option) => option.label.length > SEGMENTED_MAX_LABEL)) return null
   return options.map((option) => ({ value: option.value, label: option.label }))
 })
+
+/* ------------------------------------------------------------------------------ The stepper */
+
+const options = computed(() => props.field.options ?? [])
+
+/** Where the current figure sits in the ladder. Off it — which nothing here can reach — reads as the start. */
+const optionIndex = computed(() => {
+  const picked = Number(props.value)
+  const found = options.value.findIndex((option) => option.value === picked)
+  return found < 0 ? 0 : found
+})
+
+const stepLabels = computed(() => props.field.stepLabels ?? (['−', '+'] as const))
+
+function step(by: number) {
+  const next = options.value[optionIndex.value + by]
+  if (next) emit('set', next.value)
+}
+
+/* -------------------------------------------------------------------------------- The tiles */
+
+const shapeBox = { left: 6, right: 74, top: 4, bottom: 26 }
+
+/**
+ * A tile's own thumbnail.
+ *
+ * <p>Only the window list has one, and it is drawn from the window's own samples rather than from
+ * a stored path — see `windowShape.ts`, and the figure above the card, which is the same port.
+ * A list with no shape to draw simply has none, and the tiles are a name and a figure.</p>
+ */
+const shapeFor = (optionValue: number): string | null => {
+  if (props.field.id !== 'windowIndex') return null
+  const entry = WINDOW_ENBW[Math.round(optionValue)]
+  return entry ? windowShapePath(entry.recipe, shapeBox) : null
+}
+
+/* ------------------------------------------------------------------------------ The presets */
+
+/** Lit where the box already holds this figure, to four significant figures as the box writes it. */
+const presetIsSet = (presetValue: number): boolean => {
+  const current = Number(props.value)
+  if (!Number.isFinite(current)) return false
+  return Math.abs(current - presetValue) < Math.abs(presetValue || 1) * 1e-4
+}
 
 /** The track needs a value of its own type, and an empty box is not one of its options. */
 const segmentedValue = computed(() => {
@@ -140,6 +187,74 @@ function commit(event: Event) {
       @update:model-value="emit('set', $event)"
     />
 
+    <!-- Two buttons and a well, over the field's own option list. Disabled at the ends rather than
+         wrapping: a ladder that jumped from the longest record to the shortest on a mis-click would
+         throw away the setting the reader was stepping toward. -->
+    <div v-else-if="props.field.control === 'stepper'" class="flex items-stretch gap-1.5">
+      <button
+        type="button"
+        class="calc-step"
+        :disabled="optionIndex === 0"
+        :aria-label="`${props.field.label}: ${stepLabels[0]}`"
+        @click="step(-1)"
+      >
+        {{ stepLabels[0] }}
+      </button>
+      <div class="calc-well min-w-0 flex-1 justify-center gap-2">
+        <span class="font-mono text-[15px] font-semibold text-neutral-900 dark:text-neutral-100">
+          {{ options[optionIndex]?.label }}
+        </span>
+        <!-- The exact figure beside the short one: `64k` is what a reader says and `65 536` is what
+             the arithmetic above is of, and the card can afford both. -->
+        <span class="calc-unit tabular-nums">{{ options[optionIndex]?.value.toLocaleString('en-GB').replace(/,/g, ' ') }}</span>
+      </div>
+      <button
+        type="button"
+        class="calc-step"
+        :disabled="optionIndex >= options.length - 1"
+        :aria-label="`${props.field.label}: ${stepLabels[1]}`"
+        @click="step(1)"
+      >
+        {{ stepLabels[1] }}
+      </button>
+    </div>
+
+    <!-- Every option on screen at once, with the figure the choice turns on beside each. A radio
+         group rather than a row of buttons, so arrow keys move between them as they would in a
+         dropdown and a screen reader reads it as one control. -->
+    <div
+      v-else-if="props.field.control === 'tiles'"
+      class="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+      role="radiogroup"
+      :aria-label="props.field.label"
+    >
+      <button
+        v-for="option in options"
+        :key="option.value"
+        type="button"
+        role="radio"
+        class="calc-option-tile"
+        :class="option.value === Number(props.value) ? 'calc-option-tile-on' : ''"
+        :style="option.value === Number(props.value) ? { backgroundColor: tint, borderColor: ink } : undefined"
+        :aria-checked="option.value === Number(props.value)"
+        @click="emit('set', option.value)"
+      >
+        <svg
+          v-if="shapeFor(option.value)"
+          class="w-full"
+          viewBox="0 0 80 30"
+          aria-hidden="true"
+          preserveAspectRatio="none"
+        >
+          <path :d="shapeFor(option.value) ?? ''" fill="none" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+        <span class="w-full truncate text-[11.5px] font-semibold">{{ option.label }}</span>
+        <span v-if="option.badge" class="text-[10.5px] text-neutral-500 dark:text-neutral-400">
+          {{ option.badge }}
+        </span>
+      </button>
+    </div>
+
     <div
       v-else
       class="calc-well"
@@ -190,5 +305,29 @@ function commit(event: Event) {
       />
       <span v-if="props.field.unit" class="calc-unit">{{ props.field.unit }}</span>
     </div>
+
+    <!-- One press each, under the box rather than replacing it: the three named waveforms are what
+         a reader usually wants and programme material is none of them, so the box stays typable and
+         the chips are a shortcut. Lit where the box already holds that figure. -->
+    <div v-if="props.field.presets" class="flex flex-wrap gap-1.5">
+      <button
+        v-for="preset in props.field.presets"
+        :key="preset.label"
+        type="button"
+        class="calc-preset"
+        :class="presetIsSet(preset.value) ? 'calc-preset-on' : ''"
+        :style="presetIsSet(preset.value) ? { backgroundColor: tint, borderColor: ink, color: ink } : undefined"
+        :title="preset.help"
+        :aria-pressed="presetIsSet(preset.value)"
+        @click="emit('set', preset.value)"
+      >
+        <span>{{ preset.label }}</span>
+        <span class="font-mono tabular-nums opacity-70">{{ preset.value }}</span>
+      </button>
+    </div>
+
+    <p v-if="props.field.note" class="text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
+      {{ props.field.note }}
+    </p>
   </div>
 </template>

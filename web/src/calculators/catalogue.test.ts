@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { CALCULATORS, calculatorById, matchesQuery } from './catalogue'
 import { CALCULATOR_SECTIONS, calculatorSection } from './sections'
 import { FIGURE_NAMES } from './figures/figureBox'
-import { defaultValues, resultLabel, type CalculatorSpec } from './spec'
+import { clampFieldValue, defaultValues, resultLabel, type CalculatorSpec } from './spec'
 import { groupIntoSections } from '../panels/pickerSections'
 import { PANEL_GLYPHS } from '../panels/panelIcons'
 
@@ -135,6 +135,59 @@ describe('every calculator in the catalogue', () => {
         if (typeof result.label === 'string') continue
         const names = new Set(labelsOf(entry.spec, result))
         expect(names.size, `${entry.id}.${result.id} computes a label that never changes`).toBeGreaterThan(1)
+      }
+    }
+  })
+
+  /**
+   * Each of these is drawn nowhere rather than drawn wrongly, which is the silent kind: a control
+   * over a list that is not there, a step label on a field with no steps, a badge on a list that
+   * has no room for one, presets under a dropdown.
+   */
+  it('asks only for controls its own field can carry', () => {
+    for (const entry of CALCULATORS) {
+      for (const field of entry.spec.fields) {
+        const where = `${entry.id}.${field.id}`
+        if (field.control) {
+          expect(field.options?.length ?? 0, `${where} has a control but no list`).toBeGreaterThan(1)
+        }
+        if (field.stepLabels) {
+          expect(field.control, `${where} labels steps it does not take`).toBe('stepper')
+          expect(field.stepLabels).toHaveLength(2)
+          for (const label of field.stepLabels) expect(label.trim(), where).not.toBe('')
+        }
+        if (field.options?.some((option) => option.badge)) {
+          expect(field.control, `${where} badges a list that is not tiles`).toBe('tiles')
+        }
+        if (field.presets) {
+          expect(field.options, `${where} has presets and a list`).toBeUndefined()
+          expect(field.presets.length, where).toBeGreaterThan(0)
+        }
+      }
+    }
+  })
+
+  /** A tile row with a figure on some tiles and not others reads as a list that failed to load. */
+  it('badges all of a tile list or none of it', () => {
+    for (const entry of CALCULATORS) {
+      for (const field of entry.spec.fields) {
+        if (field.control !== 'tiles') continue
+        const badged = (field.options ?? []).filter((option) => option.badge).length
+        expect([0, field.options?.length], `${entry.id}.${field.id}`).toContain(badged)
+      }
+    }
+  })
+
+  /** A preset that writes a figure the box would clamp away is a press that appears not to work. */
+  it('offers presets inside the box’s own bounds', () => {
+    for (const entry of CALCULATORS) {
+      for (const field of entry.spec.fields) {
+        for (const preset of field.presets ?? []) {
+          const where = `${entry.id}.${field.id}: ${preset.label}`
+          expect(Number.isFinite(preset.value), where).toBe(true)
+          expect(clampFieldValue(field, preset.value), where).toBe(preset.value)
+          expect(preset.label.trim(), where).not.toBe('')
+        }
       }
     }
   })
@@ -447,6 +500,24 @@ describe('the classes they draw with', () => {
 
   it('reaches every component of the feature', () => {
     expect(sources.length).toBeGreaterThan(5)
+  })
+
+  /** The names in use, which both directions of the audit read. */
+  const used = new Set<string>()
+  for (const source of sources) {
+    const text = readFileSync(resolve(__dirname, source), 'utf8')
+    for (const match of text.matchAll(/(?<![-\w])calc-[a-z0-9-]+/g)) used.add(match[0])
+  }
+
+  /**
+   * And the other way: a class defined and drawn with nowhere is dead weight that reads as a
+   * convention the next component should follow. `calc-unit-chip` was one, written for a pressable
+   * unit the chrome ended up not having.
+   */
+  it('draws with every calc- class it defines', () => {
+    for (const match of css.matchAll(/^ *\.(calc-[a-z0-9-]+) \{/gm)) {
+      expect(used, `${match[1]} is defined and used nowhere`).toContain(match[1])
+    }
   })
 
   it('defines every calc- class the calculator components use', () => {

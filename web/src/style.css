@@ -773,16 +773,10 @@
     appearance: none;
     margin: 0;
   }
-  /* A unit that cannot be changed is a quiet suffix; one that can is a chip that looks pressable. */
+  /* A unit is a quiet suffix after the figure, never a word of the same weight. */
   .calc-unit {
     @apply shrink-0 text-[13px] font-semibold text-neutral-500 dark:text-neutral-400;
   }
-  .calc-unit-chip {
-    @apply inline-flex shrink-0 items-center gap-1 rounded-md py-0.5 pr-1.5 pl-2 text-[12.5px] font-semibold;
-    @apply text-neutral-600 dark:text-neutral-300;
-    background-color: var(--surface-track);
-  }
-
   /* The answers. A table rather than a list: a unit column of its own is what lets a column of
      figures be scanned down, which is the whole reason the unit is split off the value. */
   .calc-results-head {
@@ -812,6 +806,36 @@
   .calc-copy {
     @apply grid size-[30px] shrink-0 place-items-center rounded-md text-neutral-400;
     @apply hover:bg-neutral-100 hover:text-neutral-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200;
+  }
+
+  /* One step of a ladder. Square, so the pair reads as a set of controls around the well rather
+     than as two words; `disabled` at the ends, where a press would do nothing. */
+  .calc-step {
+    @apply grid h-10 w-10 shrink-0 place-items-center rounded-[9px] border border-neutral-300 text-[13px] font-semibold dark:border-neutral-700;
+    @apply text-neutral-700 hover:border-neutral-400 dark:text-neutral-200 dark:hover:border-neutral-500;
+    @apply disabled:cursor-default disabled:opacity-35 disabled:hover:border-neutral-300 dark:disabled:hover:border-neutral-700;
+    background-color: var(--surface-control);
+  }
+
+  /* One choice of a tile list: its shape, its name and the figure it is chosen on. The selected
+     tile takes the quantity's tint and ink inline, as a solved field card does. */
+  .calc-option-tile {
+    @apply flex min-w-0 flex-col items-center gap-0.5 rounded-[9px] border border-neutral-200 px-1.5 py-1.5 text-center dark:border-neutral-800;
+    @apply text-neutral-600 hover:border-neutral-300 dark:text-neutral-300 dark:hover:border-neutral-600;
+    background-color: var(--surface-control);
+  }
+  .calc-option-tile-on {
+    @apply text-neutral-900 dark:text-neutral-100;
+  }
+
+  /* A figure worth one press. Lit where the box already holds it. */
+  .calc-preset {
+    @apply inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 px-2 text-[11.5px] font-medium dark:border-neutral-700;
+    @apply text-neutral-600 hover:border-neutral-300 dark:text-neutral-300 dark:hover:border-neutral-600;
+    background-color: var(--surface-control);
+  }
+  .calc-preset-on {
+    @apply font-semibold;
   }
 
   /* A card's own caption, over a list or a strip: a state read once per glance, so tiny and

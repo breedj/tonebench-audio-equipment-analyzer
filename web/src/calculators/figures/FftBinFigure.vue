@@ -64,7 +64,10 @@ const figure = computed(() => fftBinFigure(props))
         {{ figure.bin }}
       </text>
 
-      <text :x="BIN_LEFT_X + 140" y="110" text-anchor="end">{{ figure.windowName }} main lobe</text>
+      <!-- Top left, which is the one corner every one of the seven lobes leaves clear: set beside
+           the curve it would be legible for a Hann and struck through by a Flat Top, whose lobe is
+           two and a half times as wide. -->
+      <text :x="BIN_LEFT_X" :y="BIN_TOP_Y + 10">{{ figure.windowName }} main lobe</text>
       <text x="744" y="202" text-anchor="end" font-size="11" class="muted">bins</text>
     </svg>
   </figure>

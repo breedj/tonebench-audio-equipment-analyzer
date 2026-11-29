@@ -17,6 +17,7 @@ import {
 } from '../workshop'
 import { figureNumber } from './figureBox'
 import type { FigureProps } from './figureBox'
+import { windowLobePower } from './windowShape'
 
 /* ------------------------------------------------------------------------------ FFT settings */
 
@@ -52,6 +53,13 @@ export interface FftBinFigure {
  * the rectangle across the lobe has the lobe's own area, and that holds only against a peak of
  * one, which is what the test integrates to check.</p>
  */
+/**
+ * A Hann window's main lobe, as a power, from the closed form: three Dirichlet kernels.
+ *
+ * <p>No longer what the figure is drawn with — that is `windowLobePower`, which answers for
+ * whichever window was chosen. It stays as the <b>oracle</b> that port is checked against, which
+ * is the one thing that says the numerical route is the same curve rather than a similar one.</p>
+ */
 export function hannPower(bins: number): number {
   const sinc = (value: number) =>
     Math.abs(value) < 1e-12 ? 1 : Math.sin(Math.PI * value) / (Math.PI * value)
@@ -68,10 +76,15 @@ export function fftBinFigure(props: FigureProps): FftBinFigure {
   const at = (bins: number) =>
     BIN_LEFT_X + ((bins + BIN_SPAN) / (2 * BIN_SPAN)) * (BIN_RIGHT_X - BIN_LEFT_X)
 
+  // The window that was chosen, not always Hann. The picture's whole claim is that the brick wall
+  // across the lobe has the lobe's own area, and that is true of one curve only: drawn as a Hann
+  // lobe, Flat Top was labelled correctly and given a 3.77-bin rectangle over a 1.5-bin curve.
+  const window = WINDOW_ENBW[windowIndex] ?? WINDOW_ENBW[1]
+
   const steps: string[] = []
   for (let index = 0; index < BIN_POINTS; index += 1) {
     const bins = -BIN_SPAN + (index / (BIN_POINTS - 1)) * 2 * BIN_SPAN
-    const y = BIN_BASE_Y - hannPower(bins) * (BIN_BASE_Y - BIN_TOP_Y)
+    const y = BIN_BASE_Y - windowLobePower(window.recipe, bins) * (BIN_BASE_Y - BIN_TOP_Y)
     steps.push(`${index === 0 ? 'M' : 'L'}${at(bins).toFixed(1)} ${y.toFixed(1)}`)
   }
 
@@ -87,7 +100,7 @@ export function fftBinFigure(props: FigureProps): FftBinFigure {
     enbwRightX: at(enbwBins / 2),
     binLeftX: at(0),
     binRightX: at(1),
-    windowName: WINDOW_ENBW[windowIndex]?.label ?? '',
+    windowName: window.label,
     enbw:
       enbwHz === null
         ? `${formatCalcValue(enbwBins, 'si')} bins`

@@ -29,6 +29,7 @@ import {
   resistorColourFigure,
 } from './workshopFigures'
 import type { FigureProps } from './figureBox'
+import { WINDOW_ENBW } from '../workshop'
 
 function props(
   values: Record<string, number>,
@@ -62,6 +63,41 @@ describe('the window and its bandwidth', () => {
     let area = 0
     for (let bins = -5; bins <= 5; bins += step) area += hannPower(bins) * step
     expect(area).toBeCloseTo(1.5, 3)
+  })
+
+  /**
+   * The fault the port exists for. It drew a Hann lobe whatever the dropdown said, so Flat Top was
+   * labelled correctly and given a 3.77-bin brick wall over a 1.5-bin curve — the equal-area
+   * claim the figure is built on, false for six of the seven.
+   */
+  it('draws the lobe of the window that was chosen, not always Hann', () => {
+    const lobeAt = (windowIndex: number, bins: number) => {
+      const figure = fftBinFigure(props({ windowIndex }))
+      const points = pairs(figure.path)
+      // The drawn height of the point nearest that offset, as a fraction of the plot.
+      const x = figure.binLeftX + (bins / 1) * (figure.binRightX - figure.binLeftX)
+      const nearest = points.reduce((best, point) =>
+        Math.abs(point.x - x) < Math.abs(best.x - x) ? point : best,
+      )
+      return (BIN_BASE_Y - nearest.y) / (BIN_BASE_Y - BIN_TOP_Y)
+    }
+
+    // One bin out, a rectangular window is at a null and a Flat Top is still near its top.
+    const rectangular = WINDOW_ENBW.findIndex((entry) => entry.label === 'Rectangular')
+    const flatTop = WINDOW_ENBW.findIndex((entry) => entry.label === 'Flat Top')
+    expect(lobeAt(rectangular, 1)).toBeLessThan(0.01)
+    expect(lobeAt(flatTop, 1)).toBeGreaterThan(0.5)
+
+    // And every window peaks at the tone's own bin, so the curves differ in width and not in level.
+    for (const index of WINDOW_ENBW.keys()) {
+      expect(lobeAt(index, 0), WINDOW_ENBW[index].label).toBeCloseTo(1, 2)
+    }
+  })
+
+  it('names the window it drew', () => {
+    for (const [index, entry] of WINDOW_ENBW.entries()) {
+      expect(fftBinFigure(props({ windowIndex: index })).windowName).toBe(entry.label)
+    }
   })
 
   it('centres the rectangle on the lobe and keeps the curve in the plot', () => {

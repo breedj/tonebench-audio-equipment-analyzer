@@ -197,13 +197,13 @@ export const AMPLITUDE_UNITS: readonly ConvertUnit<{ crest: number }>[] = Object
   }),
   Object.freeze({
     id: 'vpk',
-    label: 'V peak',
+    label: 'Peak',
     toCanonical: (value: number, ctx: { crest: number }) => (ctx.crest > 0 ? value / ctx.crest : null),
     fromCanonical: (vrms: number, ctx: { crest: number }) => vrms * ctx.crest,
   }),
   Object.freeze({
     id: 'vpp',
-    label: 'V peak-to-peak',
+    label: 'Pk-pk',
     toCanonical: (value: number, ctx: { crest: number }) =>
       ctx.crest > 0 ? value / (2 * ctx.crest) : null,
     fromCanonical: (vrms: number, ctx: { crest: number }) => vrms * 2 * ctx.crest,
@@ -237,6 +237,13 @@ export const amplitudeFormsCalculator: CalculatorSpec = {
       step: 'any',
       min: 1,
       help: 'Peak over rms, a property of the waveform: 1.414 for a sine, 1 for a square, 1.732 for a triangle, and 10 or more for programme material.',
+      // The three waveforms with a closed form, as chips; the box stays typable because programme
+      // material is none of them and is the case a bench most often has in hand.
+      presets: [
+        { label: 'Sine', value: Number(SINE_CREST.toFixed(4)), help: '√2, which is 3.01 dB.' },
+        { label: 'Triangle', value: Number(Math.sqrt(3).toFixed(4)), help: '√3, which is 4.77 dB.' },
+        { label: 'Square', value: 1, help: 'Exactly one: a square wave is at its peak all the time.' },
+      ],
     },
   ],
   results: [

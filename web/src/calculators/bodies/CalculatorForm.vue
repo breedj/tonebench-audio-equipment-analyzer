@@ -134,9 +134,13 @@ const readings = computed<CalcReading[]>(() =>
     <CalcFormulaCard :spec="props.entry.spec" :solution="solution" />
 
     <div class="grid shrink-0 gap-2.5 sm:grid-cols-2">
+      <!-- A tile row takes the whole width, which is the control's own requirement rather than
+           the field's: seven tiles across half a dialog is 55 pixels each, where the shape is a
+           smudge and "Blackman-Harris" is three dots. -->
       <CalcFieldCard
         v-for="field in props.entry.spec.fields"
         :key="field.id"
+        :class="field.control === 'tiles' ? 'sm:col-span-2' : ''"
         :field="field"
         :value="boxValue(field)"
         :solved="derived.has(field.id)"

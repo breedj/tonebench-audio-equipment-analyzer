@@ -120,7 +120,11 @@ const readings = computed<CalcReading[]>(() =>
 <template>
   <div class="flex flex-col gap-3">
     <section v-if="props.entry.figure" class="dialog-card shrink-0 px-3.5 pt-2.5 pb-1">
-      <CalculatorFigure :figure="props.entry.figure" />
+      <CalculatorFigure
+        :figure="props.entry.figure"
+        :values="effective"
+        :outputs="outputs"
+      />
     </section>
 
     <div class="grid shrink-0 gap-2.5 sm:grid-cols-2">

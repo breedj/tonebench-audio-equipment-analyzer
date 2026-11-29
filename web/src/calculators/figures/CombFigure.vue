@@ -12,13 +12,18 @@
  * its own clamp; a step down shows the depth and the peak that the calculator reports.</p>
  */
 import { COMB_FIGURE, COMB_PLOT } from './curves'
-import { FIGURE_VIEWBOX } from './figureBox'
+import { LEGACY_VIEWBOX } from './figureBox'
+import type { FigureProps } from './figureBox'
+
+// Handed every calculator's values like any figure, and reading none of them: this one has
+// not taken its design yet, and is still the illustration it was.
+defineProps<FigureProps>()
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="FIGURE_VIEWBOX"
+      :viewBox="LEGACY_VIEWBOX"
       role="img"
       aria-label="A comb filter response against a linear frequency axis: a regular series of deep notches with peaks between them, the first notch at half the notch spacing."
     >

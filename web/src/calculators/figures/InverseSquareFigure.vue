@@ -10,13 +10,18 @@
  * mistake the figure exists to prevent: the law is about absolute distance from the source, so a
  * reader measuring the second distance from the first gets the wrong answer.</p>
  */
-import { FIGURE_VIEWBOX } from './figureBox'
+import { LEGACY_VIEWBOX } from './figureBox'
+import type { FigureProps } from './figureBox'
+
+// Handed every calculator's values like any figure, and reading none of them: this one has
+// not taken its design yet, and is still the illustration it was.
+defineProps<FigureProps>()
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="FIGURE_VIEWBOX"
+      :viewBox="LEGACY_VIEWBOX"
       role="img"
       aria-label="A point source at the left radiating into a widening cone, with an arc at each of two measuring distances. Both distances are dimensioned from the source itself."
     >

@@ -11,13 +11,18 @@
  * picture with a wider or narrower rectangle.</p>
  */
 import { BIN_FIGURE, BIN_PLOT, HANN_ENBW_BINS } from './curves'
-import { FIGURE_VIEWBOX } from './figureBox'
+import { LEGACY_VIEWBOX } from './figureBox'
+import type { FigureProps } from './figureBox'
+
+// Handed every calculator's values like any figure, and reading none of them: this one has
+// not taken its design yet, and is still the illustration it was.
+defineProps<FigureProps>()
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="FIGURE_VIEWBOX"
+      :viewBox="LEGACY_VIEWBOX"
       role="img"
       aria-label="A Hann window's power response spread over several FFT bins, with a dashed rectangle of equal area and equal peak drawn across it: the equivalent noise bandwidth."
     >

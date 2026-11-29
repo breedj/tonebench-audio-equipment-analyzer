@@ -206,12 +206,22 @@ const NOT_APPLICABLE = 'n/a'
 export function formatCalcResult(value: number | string | null, result: CalcResult): string {
   if (value === null) return NOT_APPLICABLE
   if (typeof value === 'string') return value
+  return formatCalcValue(value, result.format ?? 'si', result.unit ?? '')
+}
+
+/**
+ * One number, written the way a result of that format is written.
+ *
+ * <p>Split out of `formatCalcResult` for the figures, which print the same quantities their answers
+ * do — a figure's own `21.28 V` and the Ripple answer's must be one function, or the picture and
+ * the table beside it come to disagree about the figure they are both of.</p>
+ */
+export function formatCalcValue(value: number, format: CalcFormat, unit = ''): string {
   if (!Number.isFinite(value)) return NOT_APPLICABLE
 
-  const unit = result.unit ?? ''
   const withUnit = (written: string) => (unit ? `${written} ${unit}` : written)
 
-  switch (result.format ?? 'si') {
+  switch (format) {
     case 'si':
       return formatSiValue(value, unit)
     case 'hz':

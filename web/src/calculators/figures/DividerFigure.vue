@@ -7,13 +7,18 @@
  * <em>parallel</em> with the lower resistor. Drawn beside R2 rather than mentioned in the caption,
  * because that parallel is a picture and not a sentence.</p>
  */
-import { FIGURE_VIEWBOX } from './figureBox'
+import { LEGACY_VIEWBOX } from './figureBox'
+import type { FigureProps } from './figureBox'
+
+// Handed every calculator's values like any figure, and reading none of them: this one has
+// not taken its design yet, and is still the illustration it was.
+defineProps<FigureProps>()
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="FIGURE_VIEWBOX"
+      :viewBox="LEGACY_VIEWBOX"
       role="img"
       aria-label="A voltage divider: a series resistor from the input down to a node, a shunt resistor from that node to ground, and the load sitting in parallel with the shunt resistor."
     >

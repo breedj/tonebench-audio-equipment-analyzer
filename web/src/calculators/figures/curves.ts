@@ -9,7 +9,7 @@
  * <p>Everything here returns points rather than a path string, so `figureBox.test.ts` can assert
  * each one lands inside the box before anything is stringified.</p>
  */
-import { FIGURE_HEIGHT, FIGURE_WIDTH } from './figureBox'
+import { LEGACY_BOX } from './figureBox'
 
 export interface Point {
   x: number
@@ -110,7 +110,7 @@ export const BELL_FIGURE = Object.freeze({
 /** Guard: nothing computed here may leave the figure's own box. */
 export function bellPointsInsideBox(): boolean {
   return bellPoints().every(
-    (point) => point.x >= 0 && point.x <= FIGURE_WIDTH && point.y >= 0 && point.y <= FIGURE_HEIGHT,
+    (point) => point.x >= 0 && point.x <= LEGACY_BOX.width && point.y >= 0 && point.y <= LEGACY_BOX.height,
   )
 }
 
@@ -156,7 +156,7 @@ export const SINE_FIGURE = Object.freeze({
 /** Guard: nothing computed here may leave the figure's own box. */
 export function sinePointsInsideBox(): boolean {
   return sinePoints().every(
-    (point) => point.x >= 0 && point.x <= FIGURE_WIDTH && point.y >= 0 && point.y <= FIGURE_HEIGHT,
+    (point) => point.x >= 0 && point.x <= LEGACY_BOX.width && point.y >= 0 && point.y <= LEGACY_BOX.height,
   )
 }
 
@@ -325,6 +325,6 @@ export const BIN_FIGURE = Object.freeze({
 export function extraCurvesInsideBox(): boolean {
   const all = [...combPoints(), ...binPoints(), REACTANCE_FIGURE.crossing, BIN_FIGURE.enbwLeft, BIN_FIGURE.enbwRight]
   return all.every(
-    (point) => point.x >= 0 && point.x <= FIGURE_WIDTH && point.y >= 0 && point.y <= FIGURE_HEIGHT,
+    (point) => point.x >= 0 && point.x <= LEGACY_BOX.width && point.y >= 0 && point.y <= LEGACY_BOX.height,
   )
 }

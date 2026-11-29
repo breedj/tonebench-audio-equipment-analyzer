@@ -1,7 +1,17 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FIGURE_HEIGHT, FIGURE_NAMES, FIGURE_WIDTH, insideFigureBox, isFigureName } from './figureBox'
+import { CALCULATORS } from '../catalogue'
+import { ALLOWED_FIGURE_COLOURS, SEMANTIC_TONES } from './ink'
+import {
+  FIGURE_BOXES,
+  FIGURE_NAMES,
+  figureViewBox,
+  insideFigureBox,
+  isFigureName,
+  LEGACY_VIEWBOX,
+  type FigureName,
+} from './figureBox'
 import {
   bandpassDb,
   BELL_FIGURE,
@@ -24,6 +34,29 @@ const figureFiles = readdirSync(HERE)
   .sort()
 
 const sourceOf = (file: string) => readFileSync(resolve(HERE, file), 'utf8')
+
+/**
+ * Which figure a file draws, from its name.
+ *
+ * <p>Derived rather than tabulated, so a file and its registry entry cannot drift apart: the pair is
+ * checked both ways below, and a figure whose file does not spell its own name fails there rather
+ * than being quietly left out of every audit in this file.</p>
+ */
+function figureNameOf(file: string): string {
+  return file
+    .replace(/Figure\.vue$/, '')
+    .replace(/(?!^)([A-Z])/g, '-$1')
+    .toLowerCase()
+}
+
+/** Every tone a figure may draw in: its calculator's own quantities, plus the semantic three. */
+function tonesOf(name: FigureName): Set<string> {
+  const entry = CALCULATORS.find((candidate) => candidate.figure === name)
+  const tones = new Set<string>(SEMANTIC_TONES)
+  for (const field of entry?.spec.fields ?? []) if (field.tone) tones.add(field.tone)
+  for (const result of entry?.spec.results ?? []) if (result.tone) tones.add(result.tone)
+  return tones
+}
 
 /**
  * Every point a path visits, including its control points.
@@ -143,11 +176,20 @@ describe('the figure registry', () => {
     expect(isFigureName('nonesuch')).toBe(false)
   })
 
-  it('knows what its box is', () => {
-    expect(insideFigureBox(0, 0)).toBe(true)
-    expect(insideFigureBox(FIGURE_WIDTH, FIGURE_HEIGHT)).toBe(true)
-    expect(insideFigureBox(FIGURE_WIDTH + 1, 0)).toBe(false)
-    expect(insideFigureBox(0, -1)).toBe(false)
+  it('knows what each box is', () => {
+    for (const name of FIGURE_NAMES) {
+      const box = FIGURE_BOXES[name]
+      expect(insideFigureBox(name, 0, 0), name).toBe(true)
+      expect(insideFigureBox(name, box.width, box.height), name).toBe(true)
+      expect(insideFigureBox(name, box.width + 1, 0), name).toBe(false)
+      expect(insideFigureBox(name, 0, -1), name).toBe(false)
+    }
+  })
+
+  it('has a file for every name and a name for every file', () => {
+    // The pair `figureNameOf` rests on. A file whose name does not spell its registry entry is one
+    // every per-file audit below would silently skip.
+    expect(figureFiles.map(figureNameOf).sort()).toEqual([...FIGURE_NAMES].sort())
   })
 })
 
@@ -163,10 +205,19 @@ describe.each(figureFiles)('%s', (file) => {
    */
   const template = source.slice(source.indexOf("<template>"))
 
-  it('declares the one shared box, rather than a size of its own', () => {
-    // Bound to the constant and not written out, so a figure cannot drift to its own proportions —
-    // which would move the dialog's layout as the reader walks the launcher.
-    expect(source).toContain(':viewBox="FIGURE_VIEWBOX"')
+  const name = figureNameOf(file) as FigureName
+  const box = FIGURE_BOXES[name]
+
+  it('declares the box the registry gives it', () => {
+    // Either spelling, and both have to agree with the table: a redrawn figure writes its own
+    // design's box out, where one still on the pre-design box binds the shared constant. A figure
+    // whose viewBox and whose registered box disagree is one whose every audited coordinate below
+    // is checked against the wrong rectangle.
+    const declared = /:?viewBox="([^"]+)"/.exec(source)?.[1]
+    const expected = figureViewBox(name)
+    // A bound one names the constant rather than carrying the string, so it is read as that.
+    const resolved = declared === 'LEGACY_VIEWBOX' ? LEGACY_VIEWBOX : declared
+    expect(resolved, `declares ${declared}`).toBe(expected)
   })
 
   it('says what it is, for a reader who cannot see it', () => {
@@ -177,15 +228,35 @@ describe.each(figureFiles)('%s', (file) => {
     expect(label![1].trim(), 'aria-label is a sentence').toMatch(/[.!?]$/)
   })
 
-  it('draws in the theme’s own ink, naming no colour of its own', () => {
-    // `.manual-figure` gives the svg `stroke: currentColor`, so a figure follows the page in both
-    // themes for free — and a colour spelled here would need a `dark:` twin beside it.
+  it('names colour only from the table, never a literal of its own', () => {
+    // The designs draw their figures in colour and this app has two themes, so the rule is not "no
+    // colour" but "no colour of your own": a hex is light-theme-only by construction, where a
+    // `var(--kind-*)` carries both. `.manual-figure` still gives the svg `stroke: currentColor`, so
+    // structure needs no colour attribute at all.
     expect(template, 'a hex colour').not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
     expect(template, 'an rgb() colour').not.toContain('rgb(')
     expect(template, 'a dark-theme class').not.toContain('dark:')
     // `class="label"` appears in the manual's own figures and has never matched a rule anywhere:
     // a figure reaching for it silently gets nothing. Grey figure text is `class="muted"`.
     expect(template, 'class="label" matches no rule anywhere').not.toContain('class="label"')
+
+    for (const match of template.matchAll(/\s(?:fill|stroke)="([^"{]+)"/g)) {
+      expect(
+        ALLOWED_FIGURE_COLOURS.includes(match[1]),
+        `'${match[1]}' is not one of the names in ink.ts`,
+      ).toBe(true)
+    }
+  })
+
+  it('draws a quantity in the colour its own box carries', () => {
+    // The per-quantity rule, across the two halves of the feature: the figure's blue arrow and the
+    // blue field card under it have to be the same voltage. A figure naming a tone its calculator
+    // does not use is one drawing a quantity in somebody else's colour, which is worse than drawing
+    // it in none — and nothing but this would say so.
+    const allowed = tonesOf(name)
+    for (const match of template.matchAll(/var\(--kind-([a-z]+)-chip-(?:fg|bg)\)/g)) {
+      expect(allowed.has(match[1]), `'${match[1]}' is not a tone this calculator uses`).toBe(true)
+    }
   })
 
   /**
@@ -197,7 +268,7 @@ describe.each(figureFiles)('%s', (file) => {
    * block after this one, which is the stronger check anyway: it reads what will be drawn rather
    * than what was typed.</p>
    */
-  const computed = source.includes("from './curves'")
+  const computed = /from '\.\/(curves|\w*Figures)'/.test(source)
 
   /**
    * Every text element's own words, with where it is anchored and how.
@@ -220,6 +291,11 @@ describe.each(figureFiles)('%s', (file) => {
 
     for (const label of labels) {
       if (label.text === '') continue
+      // A bound body is unknowable too, and for the same reason as a bound anchor: what is in
+      // the source is `{{ figure.peakLabel }}`, whose length is the mustache's and not the text's,
+      // so measuring it fails a figure that prints a reading rather than a word. Those are kept
+      // short by their own module, whose test walks what it produces.
+      if (label.text.includes('{{')) continue
       const literalX = /\sx="(-?[\d.]+)"/.exec(label.attrs)
       // A bound anchor is unknowable here; the computed figures keep their labels short and centred
       // for that reason, and their anchors are walked in `curves.ts`.
@@ -232,8 +308,8 @@ describe.each(figureFiles)('%s', (file) => {
       const right = left + width
 
       expect(
-        left >= -2 && right <= FIGURE_WIDTH + 2,
-        `"${label.text}" anchored ${how} at x=${anchor} spans ${left.toFixed(0)}..${right.toFixed(0)}, outside 0..${FIGURE_WIDTH}`,
+        left >= -2 && right <= box.width + 2,
+        `"${label.text}" anchored ${how} at x=${anchor} spans ${left.toFixed(0)}..${right.toFixed(0)}, outside 0..${box.width}`,
       ).toBe(true)
     }
   })
@@ -290,8 +366,8 @@ describe.each(figureFiles)('%s', (file) => {
     if (!computed) expect(points.length, 'nothing was drawn at all').toBeGreaterThan(4)
     for (const point of points) {
       expect(
-        insideFigureBox(point.x, point.y),
-        `${point.where} reaches (${point.x}, ${point.y}), outside ${FIGURE_WIDTH}x${FIGURE_HEIGHT}`,
+        insideFigureBox(name, point.x, point.y),
+        `${point.where} reaches (${point.x}, ${point.y}), outside ${box.width}x${box.height}`,
       ).toBe(true)
     }
   })

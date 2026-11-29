@@ -12,13 +12,18 @@
  * `.manual-figure` in style.css, so it follows the theme. Grey is `class="muted"`, which sets
  * `fill` and so reaches text only.</p>
  */
-import { FIGURE_VIEWBOX } from './figureBox'
+import { LEGACY_VIEWBOX } from './figureBox'
+import type { FigureProps } from './figureBox'
+
+// Handed every calculator's values like any figure, and reading none of them: this one has
+// not taken its design yet, and is still the illustration it was.
+defineProps<FigureProps>()
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="FIGURE_VIEWBOX"
+      :viewBox="LEGACY_VIEWBOX"
       role="img"
       aria-label="A source on the left driving a single resistance on the right: the voltage is measured across the resistance, the current runs through the loop, and the power is dissipated in the resistance."
     >

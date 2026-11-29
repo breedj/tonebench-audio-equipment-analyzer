@@ -1050,8 +1050,18 @@
   stroke-width: 1.4;
   stroke-linecap: round;
 }
-.manual-figure svg text {
+/* `:not([fill])` is load-bearing and was measured rather than reasoned about: a CSS rule beats a
+   presentation attribute whatever their specificities, so with a bare `text` selector a calculator
+   figure's `fill="var(--kind-blue-chip-fg)"` resolved to currentColor and its labels came out in
+   the page's own ink -- a figure drawing every quantity in one colour, which is the whole of what
+   the colours are there to prevent. Only `text` has the problem: `stroke` and `fill` on the `svg`
+   are *inherited* by its paths, and an attribute on an element beats a value it inherited, which is
+   why the curves were right while the labels were not. No manual figure sets `fill` on a text, so
+   they are untouched. */
+.manual-figure svg text:not([fill]) {
   fill: currentColor;
+}
+.manual-figure svg text {
   stroke: none;
 }
 .manual-figure svg .muted {
@@ -1065,6 +1075,17 @@
 }
 .manual-figure svg .dashed {
   stroke-dasharray: 4 3;
+}
+/* A rule or a grid line a figure is read against rather than a line of its own: an axis's
+   gridlines, a zero line, the minor ticks of a scale. Pale enough to stay behind what is drawn on
+   it, and themed, which is why it is a class and not an attribute -- the calculators' figures carry
+   colour now, and every colour in one is either a quantity's own (a --kind-* variable) or one of
+   these. */
+.manual-figure svg .faint {
+  stroke: rgb(203 213 225);
+}
+.dark .manual-figure svg .faint {
+  stroke: rgb(71 85 105);
 }
 .manual-figure svg .tap {
   stroke-width: 1;

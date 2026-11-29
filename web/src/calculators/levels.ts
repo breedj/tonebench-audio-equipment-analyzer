@@ -476,7 +476,7 @@ export const thdCalculator: CalculatorSpec = {
     { id: 'unitIndex', label: 'is in', default: 0, options: unitOptions(THD_UNITS) },
     {
       id: 'fundamentalDbv',
-      symbol: 'f0', tone: 'orange',
+      symbol: 'f0', tone: 'blue',
       label: 'Fundamental',
       unit: 'dBV',
       default: 0,

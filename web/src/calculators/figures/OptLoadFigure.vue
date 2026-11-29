@@ -7,13 +7,18 @@
  * impedance multiplied by the square of the turns ratio. Drawn as a transformer rather than written
  * as a formula because the two sides being different things is the half people lose.</p>
  */
-import { FIGURE_VIEWBOX } from './figureBox'
+import { LEGACY_VIEWBOX } from './figureBox'
+import type { FigureProps } from './figureBox'
+
+// Handed every calculator's values like any figure, and reading none of them: this one has
+// not taken its design yet, and is still the illustration it was.
+defineProps<FigureProps>()
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="FIGURE_VIEWBOX"
+      :viewBox="LEGACY_VIEWBOX"
       role="img"
       aria-label="An output transformer with the valves connected to its primary and the loudspeaker to its secondary, the primary impedance being the secondary's multiplied by the square of the turns ratio."
     >

@@ -7,13 +7,18 @@
  * shape is the same whatever the components are, and that is the whole thing worth illustrating.</p>
  */
 import { REACTANCE_FIGURE, REACTANCE_PLOT } from './curves'
-import { FIGURE_VIEWBOX } from './figureBox'
+import { LEGACY_VIEWBOX } from './figureBox'
+import type { FigureProps } from './figureBox'
+
+// Handed every calculator's values like any figure, and reading none of them: this one has
+// not taken its design yet, and is still the illustration it was.
+defineProps<FigureProps>()
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="FIGURE_VIEWBOX"
+      :viewBox="LEGACY_VIEWBOX"
       role="img"
       aria-label="Capacitive reactance falling and inductive reactance rising with frequency, as two straight lines on logarithmic axes crossing at the series resonance."
     >

@@ -153,6 +153,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     blurb: 'A bare factor, a level and a percentage, which are three spellings of one ratio.',
     icon: 'formula',
     spec: ratioCalculator,
+    figure: 'ratio-scales',
     keywords: ['times', 'factor', 'percentage', '6 db', 'double'],
   }),
   Object.freeze({
@@ -162,6 +163,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     blurb: 'THD as a percentage against the dBc a harmonic marker reads, and what that is in volts.',
     icon: 'bars',
     spec: thdCalculator,
+    figure: 'thd-spectrum',
     keywords: ['thd', 'harmonic', 'dbc', 'distortion', 'sinad'],
   }),
   Object.freeze({

@@ -12,13 +12,18 @@
  * rather than their average.</p>
  */
 import { BELL_FIGURE, BELL_PLOT } from './curves'
-import { FIGURE_VIEWBOX } from './figureBox'
+import { LEGACY_VIEWBOX } from './figureBox'
+import type { FigureProps } from './figureBox'
+
+// Handed every calculator's values like any figure, and reading none of them: this one has
+// not taken its design yet, and is still the illustration it was.
+defineProps<FigureProps>()
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="FIGURE_VIEWBOX"
+      :viewBox="LEGACY_VIEWBOX"
       role="img"
       aria-label="A resonance curve on a logarithmic frequency axis, with its centre frequency marked and its two minus three decibel corners falling symmetrically either side of it."
     >

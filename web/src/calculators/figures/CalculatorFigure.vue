@@ -14,8 +14,11 @@
  * neither.</p>
  */
 import ArrayWiringFigure from './ArrayWiringFigure.vue'
+import BitDepthFigure from './BitDepthFigure.vue'
+import CableFigure from './CableFigure.vue'
 import ColourBandsFigure from './ColourBandsFigure.vue'
 import AmplifierPowerFigure from './AmplifierPowerFigure.vue'
+import AlignmentLevelFigure from './AlignmentLevelFigure.vue'
 import CombFigure from './CombFigure.vue'
 import CathodeBiasFigure from './CathodeBiasFigure.vue'
 import DelayDistanceFigure from './DelayDistanceFigure.vue'
@@ -27,7 +30,10 @@ import FilamentDropperFigure from './FilamentDropperFigure.vue'
 import type { FigureName, FigureProps } from './figureBox'
 import InverseSquareFigure from './InverseSquareFigure.vue'
 import LPadFigure from './LPadFigure.vue'
+import MicHeadroomFigure from './MicHeadroomFigure.vue'
+import MicSensitivityFigure from './MicSensitivityFigure.vue'
 import OhmsLawFigure from './OhmsLawFigure.vue'
+import NyquistFigure from './NyquistFigure.vue'
 import OptLoadFigure from './OptLoadFigure.vue'
 import PlateDissipationFigure from './PlateDissipationFigure.vue'
 import PsuRippleFigure from './PsuRippleFigure.vue'
@@ -173,6 +179,36 @@ const props = defineProps<FigureProps & { figure: FigureName }>()
   />
   <FftBinFigure
     v-else-if="props.figure === 'fft-bin'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <NyquistFigure
+    v-else-if="props.figure === 'nyquist'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <BitDepthFigure
+    v-else-if="props.figure === 'bit-depth'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <AlignmentLevelFigure
+    v-else-if="props.figure === 'alignment-level'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <MicSensitivityFigure
+    v-else-if="props.figure === 'mic-sensitivity'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <MicHeadroomFigure
+    v-else-if="props.figure === 'mic-headroom'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <CableFigure
+    v-else-if="props.figure === 'cable'"
     :values="props.values"
     :outputs="props.outputs"
   />

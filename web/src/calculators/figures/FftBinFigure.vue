@@ -1,58 +1,71 @@
 <script setup lang="ts">
 /**
- * One bin's power response, and the rectangle that has the same area.
+ * A window's main lobe in bins, with the equivalent noise bandwidth drawn across it as the brick
+ * wall it is defined to be.
  *
- * <p>That rectangle <em>is</em> the equivalent noise bandwidth, which is the whole reason the figure
- * is drawn against power rather than amplitude: ENBW is the width of a brick-wall filter that would
- * let through the same noise at the same peak gain. A Hann window's power response integrates to
- * exactly 1.5 bins, so the rectangle here is literally true rather than indicative.</p>
- *
- * <p>Drawn at Hann because that is what the FFT screen opens on. Every other window is the same
- * picture with a wider or narrower rectangle.</p>
+ * <p>That rectangle is the figure. An ENBW is the width of a perfect filter that would let through
+ * as much noise as this window does, so a rectangle of the same area <em>is</em> the definition —
+ * and seeing it wider than one bin is the thing that explains why a noise reading depends on the
+ * window at all.</p>
  */
-import { BIN_FIGURE, BIN_PLOT, HANN_ENBW_BINS } from './curves'
-import { LEGACY_VIEWBOX } from './figureBox'
+import { computed } from 'vue'
+import { BIN_BASE_Y, BIN_LEFT_X, BIN_RIGHT_X, BIN_TOP_Y, fftBinFigure } from './workshopFigures'
 import type { FigureProps } from './figureBox'
 
-// Handed every calculator's values like any figure, and reading none of them: this one has
-// not taken its design yet, and is still the illustration it was.
-defineProps<FigureProps>()
+const props = defineProps<FigureProps>()
+const figure = computed(() => fftBinFigure(props))
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="LEGACY_VIEWBOX"
+      viewBox="0 0 750 224"
       role="img"
-      aria-label="A Hann window's power response spread over several FFT bins, with a dashed rectangle of equal area and equal peak drawn across it: the equivalent noise bandwidth."
+      aria-label="A window's main lobe measured in bins, with its equivalent noise bandwidth drawn across it as an equal-area rectangle."
     >
-      <!-- The bin axis, with a tick at every whole bin. -->
-      <path :d="`M${BIN_PLOT.left} ${BIN_PLOT.bottom}H${BIN_PLOT.right}`" />
-      <template v-for="tick in BIN_FIGURE.bins" :key="tick.bin">
-        <path class="tap" :d="`M${tick.x} ${BIN_PLOT.bottom}v6`" />
-        <text class="muted" :x="tick.x" :y="BIN_PLOT.bottom + 20" text-anchor="middle">
-          {{ tick.bin }}
+      <rect
+        :x="figure.enbwLeftX"
+        :y="BIN_TOP_Y"
+        :width="figure.enbwRightX - figure.enbwLeftX"
+        :height="BIN_BASE_Y - BIN_TOP_Y"
+        fill="var(--kind-green-chip-bg)"
+        stroke="none"
+      />
+      <path
+        :d="`M${figure.enbwLeftX} ${BIN_BASE_Y} V${BIN_TOP_Y} H${figure.enbwRightX} V${BIN_BASE_Y}`"
+        stroke="var(--kind-green-chip-fg)"
+        stroke-width="2"
+        stroke-dasharray="6 4"
+      />
+
+      <path :d="`M${BIN_LEFT_X - 10} ${BIN_BASE_Y} H${BIN_RIGHT_X + 10}`" class="faint" stroke-width="1.4" />
+      <template v-for="tick in figure.ticks" :key="tick.label">
+        <path :d="`M${tick.x} ${BIN_BASE_Y} V${BIN_BASE_Y + 6}`" class="faint" />
+        <text :x="tick.x" y="202" text-anchor="middle" font-size="11" class="muted">
+          {{ tick.label }}
         </text>
       </template>
 
-      <!-- The equal-area rectangle: same peak, ENBW bins wide. -->
-      <path
-        class="dashed"
-        :d="`M${BIN_FIGURE.enbwLeft.x} ${BIN_PLOT.bottom}V${BIN_FIGURE.enbwLeft.y}H${BIN_FIGURE.enbwRight.x}V${BIN_PLOT.bottom}`"
-      />
+      <path :d="figure.path" stroke-width="2.2" />
 
-      <path :d="BIN_FIGURE.curve" />
-
-      <text :x="BIN_FIGURE.enbwRight.x + 10" :y="BIN_FIGURE.enbwRight.y + 14" text-anchor="start">
-        {{ HANN_ENBW_BINS }} bins
+      <text :x="figure.enbwRightX + 12" y="56" font-weight="600" fill="var(--kind-green-chip-fg)">
+        equivalent noise bandwidth
       </text>
-      <text class="muted" :x="BIN_PLOT.left - 8" :y="BIN_PLOT.top + 10" text-anchor="end">power</text>
-      <text class="muted" :x="BIN_PLOT.right" :y="BIN_PLOT.bottom + 36" text-anchor="end">bins</text>
+      <text :x="figure.enbwRightX + 12" y="74" font-weight="600" fill="var(--kind-green-chip-fg)">
+        {{ figure.enbw }}
+      </text>
+
+      <path
+        :d="`M${figure.binLeftX} 214 H${figure.binRightX} M${figure.binLeftX} 209 V219 M${figure.binRightX} 209 V219`"
+        stroke="var(--kind-blue-chip-fg)"
+        stroke-width="1.8"
+      />
+      <text :x="figure.binRightX + 8" y="219" font-weight="600" fill="var(--kind-blue-chip-fg)">
+        {{ figure.bin }}
+      </text>
+
+      <text :x="BIN_LEFT_X + 140" y="110" text-anchor="end">{{ figure.windowName }} main lobe</text>
+      <text x="744" y="202" text-anchor="end" font-size="11" class="muted">bins</text>
     </svg>
-    <figcaption>
-      A tone does not land in one bin: the window spreads it. The equivalent noise bandwidth is the
-      width of the brick-wall filter that would gather the same noise, and it is what a density
-      figure is divided by.
-    </figcaption>
   </figure>
 </template>

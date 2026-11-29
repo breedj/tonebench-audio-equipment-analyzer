@@ -36,12 +36,22 @@
     <h2>Reading one</h2>
     <p>
       An open calculator says where it sits above its name, and what it computes beside it. Under
-      that: its figure where one helps, a card per quantity, then the answers.
+      that: its figure, a card per quantity, then the answers.
+    </p>
+    <p>
+      <strong>The figure is drawn from your own numbers</strong>, and it is not decoration: it
+      shows the thing the boxes cannot. The divider's figure draws the load hanging in parallel
+      with the lower resistor; the damping factor's draws the tenth of the voltage that never
+      leaves the amplifier; the ripple's is a sawtooth because that is what it is, and the shape
+      says why a rectifier's peak current is so much larger than its average. Thirty-three of the
+      thirty-seven have one. The four that do not — level units, the two dB ratios and adding
+      levels — have nothing to draw that their own boxes do not already say.
     </p>
     <p>
       <strong>Every quantity has a colour of its own</strong>, and it is the same colour wherever
       that quantity appears — the letter in the little square beside its name, the tint of its card
-      while the calculator is filling it in, and the dot beside its answer. So the answer marked in
+      while the calculator is filling it in, the curve or the arrow in the figure, and the dot
+      beside its answer. So the answer marked in
       green is the one belonging to the green box, without a line of text saying so. The colour is
       per <em>quantity</em>, not per section: resistance is green on Ohm's law and violet on
       <em>Time constant</em>, because on the second of those it is the resistance of an RC rather

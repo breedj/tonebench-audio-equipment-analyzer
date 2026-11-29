@@ -29,18 +29,6 @@
 /** The width the designs draw every figure at, and the width every redrawn one takes. */
 export const FIGURE_WIDTH = 750
 
-/** The box the figures were drawn in before the designs — see the transitional note below. */
-export const LEGACY_BOX = Object.freeze({ width: 520, height: 190 })
-
-/**
- * The pre-design box's own `viewBox`.
- *
- * <p>Read by the figures that have not taken their design yet, and by nothing else — so the import
- * is itself the marker for which those are, and the day the last one is redrawn this export and the
- * width column above go together.</p>
- */
-export const LEGACY_VIEWBOX = `0 0 ${LEGACY_BOX.width} ${LEGACY_BOX.height}`
-
 /**
  * Every figure the calculators draw, against its own box.
  *
@@ -48,12 +36,11 @@ export const LEGACY_VIEWBOX = `0 0 ${LEGACY_BOX.width} ${LEGACY_BOX.height}`
  * two dB ratios and adding levels — have nothing to draw that their own boxes do not already say,
  * and the designs give them no figure either.</p>
  *
- * <p><b>The width column is transitional and says which figures have taken the designs.</b> Every
- * redrawn figure is 750 wide, which is what the designs draw and what makes the strokes and type
- * come out one weight from calculator to calculator; the ones still at 520 are the pre-design
- * drawings, which take their design a section at a time. When the last one moves, the width is one
- * number again and this column collapses. Nothing but this table needs to know, because the audit
- * reads each figure against its own entry.</p>
+ * <p><b>Every one of them is 750 wide</b>, which is what the designs draw and what makes the
+ * strokes and type come out one weight from calculator to calculator. The height is each design's
+ * own. The width is still a column rather than a constant because the audit reads each figure
+ * against its own entry, and a figure whose declared box and registered box disagree is one whose
+ * every audited coordinate is checked against the wrong rectangle.</p>
  *
  * <p><b>It grows a section at a time, and must name only figures that exist.</b> A name added ahead
  * of its drawing fails `figureBox.test.ts`, which is the point: it is the one direction that
@@ -91,8 +78,14 @@ export const FIGURE_BOXES = Object.freeze({
   'psu-ripple': { width: FIGURE_WIDTH, height: 196 },
   'filament-dropper': { width: FIGURE_WIDTH, height: 232 },
   // Analyzer & workshop
-  'fft-bin': LEGACY_BOX,
-  'colour-bands': LEGACY_BOX,
+  'fft-bin': { width: FIGURE_WIDTH, height: 224 },
+  nyquist: { width: FIGURE_WIDTH, height: 156 },
+  'bit-depth': { width: FIGURE_WIDTH, height: 180 },
+  'alignment-level': { width: FIGURE_WIDTH, height: 210 },
+  'mic-sensitivity': { width: FIGURE_WIDTH, height: 160 },
+  'mic-headroom': { width: FIGURE_WIDTH, height: 170 },
+  cable: { width: FIGURE_WIDTH, height: 224 },
+  'colour-bands': { width: FIGURE_WIDTH, height: 194 },
 } as const)
 
 export type FigureName = keyof typeof FIGURE_BOXES

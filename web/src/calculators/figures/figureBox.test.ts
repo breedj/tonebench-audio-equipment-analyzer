@@ -6,19 +6,12 @@ import { ALLOWED_FIGURE_COLOURS, SEMANTIC_TONES } from './ink'
 import {
   FIGURE_BOXES,
   FIGURE_NAMES,
+  FIGURE_WIDTH,
   figureViewBox,
   insideFigureBox,
   isFigureName,
-  LEGACY_VIEWBOX,
   type FigureName,
 } from './figureBox'
-import {
-  COMB_FIGURE_RATIO,
-  combDb,
-  extraCurvesInsideBox,
-  HANN_ENBW_BINS,
-  hannPower,
-} from './curves'
 
 const HERE = import.meta.dirname
 
@@ -197,6 +190,14 @@ describe('the figure registry', () => {
     expect(figureFiles.length, 'a figure file exists for every name').toBe(FIGURE_NAMES.length)
   })
 
+  it('draws every one of them at the designs’ own width', () => {
+    // The height is each design's own, from 150 for a row of aligned scales to 296 for the
+    // inverse-square cone; the width never is, so the card scales them all alike.
+    for (const name of FIGURE_NAMES) {
+      expect(FIGURE_BOXES[name].width, name).toBe(FIGURE_WIDTH)
+    }
+  })
+
   it('recognises its own names and nothing else', () => {
     for (const name of FIGURE_NAMES) expect(isFigureName(name)).toBe(true)
     expect(isFigureName('nonesuch')).toBe(false)
@@ -235,15 +236,10 @@ describe.each(figureFiles)('%s', (file) => {
   const box = FIGURE_BOXES[name]
 
   it('declares the box the registry gives it', () => {
-    // Either spelling, and both have to agree with the table: a redrawn figure writes its own
-    // design's box out, where one still on the pre-design box binds the shared constant. A figure
-    // whose viewBox and whose registered box disagree is one whose every audited coordinate below
-    // is checked against the wrong rectangle.
-    const declared = /:?viewBox="([^"]+)"/.exec(source)?.[1]
-    const expected = figureViewBox(name)
-    // A bound one names the constant rather than carrying the string, so it is read as that.
-    const resolved = declared === 'LEGACY_VIEWBOX' ? LEGACY_VIEWBOX : declared
-    expect(resolved, `declares ${declared}`).toBe(expected)
+    // A figure whose viewBox and whose registered box disagree is one whose every audited
+    // coordinate below is checked against the wrong rectangle.
+    const declared = /viewBox="([^"]+)"/.exec(source)?.[1]
+    expect(declared, `declares ${declared}`).toBe(figureViewBox(name))
   })
 
   it('says what it is, for a reader who cannot see it', () => {
@@ -463,44 +459,5 @@ describe('the path walker the audit above rests on', () => {
 
   it('refuses a command it does not know, rather than skipping it', () => {
     expect(() => pathPoints('M0 0A10 10 0 0 1 20 20')).toThrow(/does not know/)
-  })
-})
-
-describe('the later computed curves', () => {
-  it('stays inside the figure box too', () => {
-    expect(extraCurvesInsideBox()).toBe(true)
-  })
-
-  /**
-   * The comb's own arithmetic: two arrivals cancel at every half cycle of the delay and add at every
-   * whole one, and how far they cancel is set by how closely they match rather than by the delay.
-   */
-  it('nulls the comb at every half cycle and peaks it at every whole one', () => {
-    for (const cycles of [0.5, 1.5, 2.5, 3.5]) {
-      expect(combDb(cycles, COMB_FIGURE_RATIO), `${cycles}`).toBeCloseTo(-13.98, 2)
-    }
-    for (const cycles of [0, 1, 2, 3]) {
-      expect(combDb(cycles, COMB_FIGURE_RATIO), `${cycles}`).toBeCloseTo(5.11, 2)
-    }
-  })
-
-  it('cancels completely for two equal arrivals, which is why the figure uses a step down', () => {
-    expect(combDb(0.5, 1)).toBeLessThan(-100)
-  })
-
-  /**
-   * The load-bearing claim of the FFT figure: the rectangle drawn across the window really does have
-   * the same area as the window's own power response. A Hann window integrates to exactly 1.5 bins,
-   * so the figure is true rather than indicative — and if the curve or the constant ever drift apart
-   * this is what says so.
-   */
-  it('draws an equal-area rectangle, because the Hann power really integrates to its ENBW', () => {
-    const step = 1 / 400
-    let area = 0
-    for (let bins = -5; bins <= 5; bins += step) area += hannPower(bins) * step
-    expect(area).toBeCloseTo(HANN_ENBW_BINS, 3)
-    expect(hannPower(0)).toBeCloseTo(1, 9)
-    // The main lobe really does close at two bins either side, which is where the figure shows it.
-    expect(hannPower(2)).toBeCloseTo(0, 6)
   })
 })

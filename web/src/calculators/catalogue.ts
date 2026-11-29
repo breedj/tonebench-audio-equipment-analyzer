@@ -457,6 +457,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'f_N = fs / 2',
     icon: 'rangeX',
     spec: nyquistCalculator,
+    figure: 'nyquist',
     keywords: ['sample rate', 'bandwidth', '96 khz', '192 khz', 'aliasing'],
   }),
   Object.freeze({
@@ -467,6 +468,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'DR = 6.02·N + 1.76',
     icon: 'steps',
     spec: bitDepthCalculator,
+    figure: 'bit-depth',
     keywords: ['24 bit', '16 bit', 'dynamic range', 'quantisation', 'lsb', 'dither'],
   }),
   Object.freeze({
@@ -477,6 +479,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'dBV = FS + dBFS',
     icon: 'ruler',
     spec: alignmentCalculator,
+    figure: 'alignment-level',
     keywords: ['dbfs', 'headroom', 'minus 18', 'minus 20', 'calibration', 'reference'],
   }),
   Object.freeze({
@@ -487,6 +490,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'dB = 20·log(S / 1 V/Pa)',
     icon: 'signalIn',
     spec: micSensitivityCalculator,
+    figure: 'mic-sensitivity',
     keywords: ['mic', 'mv/pa', 'pascal', '94 db', 'measurement microphone'],
   }),
   Object.freeze({
@@ -497,6 +501,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'SPL_clip = 94 + Vmax − S − G',
     icon: 'shield',
     spec: micHeadroomCalculator,
+    figure: 'mic-headroom',
     keywords: ['max spl', 'clipping', 'preamp', 'overload', 'mic'],
   }),
   Object.freeze({
@@ -507,6 +512,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'R = ρ · 2ℓ / A',
     icon: 'paperclip',
     spec: cableCalculator,
+    figure: 'cable',
     keywords: ['awg', 'mm2', 'speaker cable', 'gauge', 'copper', 'wire', 'loss'],
   }),
   Object.freeze({

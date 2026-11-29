@@ -1,52 +1,75 @@
 <script setup lang="ts">
 /**
- * A four-band resistor, with each band labelled by what it means.
+ * A four-band resistor with the bands drawn in their own colours.
  *
- * <p>Outlined rather than filled, and labelled beneath: this figure draws no colours — the
- * calculator's own dropdowns name them — so what it can usefully say is <em>which band is which</em>.
- * That is the half a reader actually gets wrong, because the tolerance band is read from the other
- * end and gold means a multiplier in one position and five per cent in the other.</p>
+ * <p>The one figure here that is a picture of a physical object rather than of a quantity, which
+ * is why it is the one that names literal colours and the one that does not follow the theme: a
+ * brown band is brown in any light. The colours are bound from `BAND_INK` rather than written
+ * into this template, so the audit that forbids a hex in a figure needs no exemption for it —
+ * see that table's own note.</p>
  *
- * <p>The gap before the fourth band is how a real resistor is printed, and is what tells you which
- * end to start from.</p>
+ * <p>What it adds to four dropdowns of colour names is the reading order: the tolerance band sits
+ * apart at the far end, and which end you read from is the thing that is actually hard about a
+ * resistor.</p>
  */
-import { LEGACY_VIEWBOX } from './figureBox'
+import { computed } from 'vue'
+import {
+  BODY_EDGE,
+  BODY_FILL,
+  BODY_LEFT_X,
+  BODY_RIGHT_X,
+  resistorColourFigure,
+} from './workshopFigures'
 import type { FigureProps } from './figureBox'
 
-// Handed every calculator's values like any figure, and reading none of them: this one has
-// not taken its design yet, and is still the illustration it was.
-defineProps<FigureProps>()
+const props = defineProps<FigureProps>()
+const figure = computed(() => resistorColourFigure(props))
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="LEGACY_VIEWBOX"
+      viewBox="0 0 750 194"
       role="img"
-      aria-label="A resistor with four bands: two digit bands, a multiplier band, and a tolerance band set apart by a gap at the far end."
+      aria-label="A four-band resistor with its bands drawn in their own colours, each labelled with what it means, and the value they come to."
     >
-      <!-- Leads and body. -->
-      <path d="M50 95h100M370 95h100" />
-      <rect x="150" y="68" width="220" height="54" rx="10" />
+      <path :d="`M60 100 H${BODY_LEFT_X} M${BODY_RIGHT_X} 100 H690`" class="faint" stroke-width="3" />
+      <rect
+        :x="BODY_LEFT_X"
+        y="62"
+        :width="BODY_RIGHT_X - BODY_LEFT_X"
+        height="76"
+        rx="30"
+        :fill="BODY_FILL"
+        :stroke="BODY_EDGE"
+        stroke-width="2"
+      />
 
-      <!-- The four bands. The gap before the last is how a real one is printed. -->
-      <rect x="176" y="68" width="18" height="54" />
-      <rect x="214" y="68" width="18" height="54" />
-      <rect x="252" y="68" width="18" height="54" />
-      <rect x="326" y="68" width="18" height="54" />
+      <template v-for="band in figure.bands" :key="band.role">
+        <rect :x="band.x" y="62" width="22" height="76" :fill="band.colour" stroke="none" />
+        <!-- The reading is in the page's own ink and not the band's, which is the one place this
+             figure departs from the design: a black band's digit is black, and the designs are a
+             light-only page. It sits directly under its own band, so nothing is lost. -->
+        <text :x="band.x + 11" y="164" text-anchor="middle" font-size="14" font-weight="700">
+          {{ band.reading }}
+        </text>
+        <text :x="band.x + 11" y="182" text-anchor="middle" font-size="11" class="muted">
+          {{ band.role }}
+        </text>
+      </template>
 
-      <!-- What each one says. -->
-      <path class="tap" d="M185 122v16M223 122v16M261 122v22M335 122v16" />
-      <text class="muted" x="185" y="152" text-anchor="middle">1st</text>
-      <text class="muted" x="223" y="152" text-anchor="middle">2nd</text>
-      <text class="muted" x="261" y="158" text-anchor="middle">× 10ⁿ</text>
-      <text class="muted" x="335" y="152" text-anchor="middle">± %</text>
-
-      <text class="muted" x="50" y="80" text-anchor="start">read from this end</text>
+      <text x="60" y="84" class="muted">read from this end</text>
+      <rect x="560" y="18" width="150" height="30" rx="15" fill="currentColor" stroke="none" />
+      <text
+        x="635"
+        y="38"
+        text-anchor="middle"
+        font-size="13"
+        font-weight="600"
+        fill="var(--surface-plot)"
+      >
+        {{ figure.value }}
+      </text>
     </svg>
-    <figcaption>
-      Two digits and a power of ten, then the tolerance set apart at the far end. Black 0, brown 1,
-      red 2, orange 3, yellow 4, green 5, blue 6, violet 7, grey 8, white 9.
-    </figcaption>
   </figure>
 </template>

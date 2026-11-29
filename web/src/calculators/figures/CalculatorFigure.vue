@@ -16,6 +16,7 @@
 import ArrayWiringFigure from './ArrayWiringFigure.vue'
 import ColourBandsFigure from './ColourBandsFigure.vue'
 import CombFigure from './CombFigure.vue'
+import DelayDistanceFigure from './DelayDistanceFigure.vue'
 import CrestFigure from './CrestFigure.vue'
 import DividerFigure from './DividerFigure.vue'
 import FftBinFigure from './FftBinFigure.vue'
@@ -28,8 +29,10 @@ import QBellFigure from './QBellFigure.vue'
 import RatioScalesFigure from './RatioScalesFigure.vue'
 import ReactanceFigure from './ReactanceFigure.vue'
 import ResistorsTogetherFigure from './ResistorsTogetherFigure.vue'
+import SpeedOfSoundFigure from './SpeedOfSoundFigure.vue'
 import ThdSpectrumFigure from './ThdSpectrumFigure.vue'
 import TimeConstantFigure from './TimeConstantFigure.vue'
+import WavelengthFigure from './WavelengthFigure.vue'
 
 const props = defineProps<FigureProps & { figure: FigureName }>()
 </script>
@@ -82,6 +85,21 @@ const props = defineProps<FigureProps & { figure: FigureName }>()
   />
   <InverseSquareFigure
     v-else-if="props.figure === 'inverse-square'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <WavelengthFigure
+    v-else-if="props.figure === 'wavelength'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <SpeedOfSoundFigure
+    v-else-if="props.figure === 'speed-of-sound'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <DelayDistanceFigure
+    v-else-if="props.figure === 'delay-distance'"
     :values="props.values"
     :outputs="props.outputs"
   />

@@ -1,64 +1,103 @@
 <script setup lang="ts">
 /**
- * What one signal arriving twice does to a response.
+ * The response two arrivals make together: a comb, with the first notch, the first peak and the
+ * spacing between them marked.
  *
- * <p>The axis is <b>linear</b> in frequency, deliberately: the teeth are evenly spaced in hertz, so
- * that is the axis on which a comb looks like a comb. On the log axis every other chart in this app
- * uses, the same response crowds together at the top and reads as a mess — which is itself worth
- * knowing, and is why a comb is often mistaken for noise on a Bode plot.</p>
+ * <p>A comb is unreadable as numbers and obvious as a picture, which is the whole case for drawing
+ * it. The two things a reader takes from it are that the notches are evenly spaced in <em>hertz</em>
+ * rather than in octaves, and that how deep they go is set by how closely the two arrivals match
+ * and not by the delay at all — the delay only moves them along.</p>
  *
- * <p>Drawn with the second arrival a little below the first rather than equal to it. Equal arrivals
- * cancel completely, so the notches would run off the bottom and the figure would be a picture of
- * its own clamp; a step down shows the depth and the peak that the calculator reports.</p>
+ * <p>The axis runs to five whole periods of the comb whatever the delay is, so the picture reads
+ * the same at a metre and at a centimetre; what changes are the frequencies on it.</p>
  */
-import { COMB_FIGURE, COMB_PLOT } from './curves'
-import { LEGACY_VIEWBOX } from './figureBox'
+import { computed } from 'vue'
+import {
+  COMB_BASE_Y,
+  COMB_LEFT_X,
+  COMB_RIGHT_X,
+  COMB_TOP_Y,
+  combFigure,
+} from './acousticsFigures'
 import type { FigureProps } from './figureBox'
 
-// Handed every calculator's values like any figure, and reading none of them: this one has
-// not taken its design yet, and is still the illustration it was.
-defineProps<FigureProps>()
+const props = defineProps<FigureProps>()
+const figure = computed(() => combFigure(props))
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="LEGACY_VIEWBOX"
+      viewBox="0 0 750 226"
       role="img"
-      aria-label="A comb filter response against a linear frequency axis: a regular series of deep notches with peaks between them, the first notch at half the notch spacing."
+      aria-label="The comb-filter response two arrivals make together, with the first notch, the first peak and the spacing between successive notches marked."
     >
-      <!-- The axis, and the level the two arrivals would give on their own. -->
-      <path :d="`M${COMB_PLOT.left} ${COMB_PLOT.top}V${COMB_PLOT.bottom}H${COMB_PLOT.right}`" />
-      <path class="dashed" :d="`M${COMB_PLOT.left} ${COMB_FIGURE.zeroDbY}H${COMB_PLOT.right}`" />
-      <text class="muted" :x="COMB_PLOT.left - 8" :y="COMB_FIGURE.zeroDbY + 4" text-anchor="end">
-        0 dB
+      <template v-for="tick in figure.ticks" :key="tick.label">
+        <path :d="`M${tick.x} ${COMB_TOP_Y} V${COMB_BASE_Y}`" class="faint" />
+        <text :x="tick.x" y="200" text-anchor="middle" font-size="11" class="muted">
+          {{ tick.label }}
+        </text>
+      </template>
+      <template v-for="rung in figure.rungs" :key="rung.label">
+        <path :d="`M${COMB_LEFT_X} ${rung.y} H${COMB_RIGHT_X}`" class="faint" />
+        <text :x="COMB_LEFT_X - 8" :y="rung.y + 4" text-anchor="end" font-size="11" class="muted">
+          {{ rung.label }}
+        </text>
+      </template>
+      <path :d="`M${COMB_LEFT_X} ${COMB_BASE_Y} H${COMB_RIGHT_X}`" class="faint" stroke-width="1.4" />
+
+      <path v-if="!figure.noDelay" :d="figure.path" stroke-width="2" />
+      <text v-else :x="(COMB_LEFT_X + COMB_RIGHT_X) / 2" :y="(COMB_TOP_Y + COMB_BASE_Y) / 2" text-anchor="middle" class="muted">
+        No delay between the two arrivals, so there is no comb to draw.
       </text>
 
-      <path :d="COMB_FIGURE.curve" />
+      <template v-if="!figure.noDelay">
+        <circle
+          :cx="figure.firstNotchX"
+          :cy="COMB_BASE_Y"
+          r="5"
+          fill="var(--kind-pink-chip-fg)"
+          stroke="none"
+        />
+        <text
+          :x="figure.firstNotchX + 8"
+          :y="COMB_BASE_Y - 8"
+          font-weight="600"
+          fill="var(--kind-pink-chip-fg)"
+        >
+          {{ figure.notchLabel }}
+        </text>
+        <circle
+          :cx="figure.firstPeakX"
+          :cy="COMB_TOP_Y"
+          r="5"
+          fill="var(--kind-teal-chip-fg)"
+          stroke="none"
+        />
+        <text
+          :x="figure.firstPeakX"
+          :y="COMB_TOP_Y - 10"
+          text-anchor="middle"
+          font-weight="600"
+          fill="var(--kind-teal-chip-fg)"
+        >
+          {{ figure.peakLabel }}
+        </text>
 
-      <!-- The first notch and the first peak, which is what the readings name. -->
-      <path
-        class="tap"
-        :d="`M${COMB_FIGURE.firstNotch.x} ${COMB_FIGURE.firstNotch.y}V${COMB_PLOT.bottom + 6}`"
-      />
-      <text class="muted" :x="COMB_FIGURE.firstNotch.x" :y="COMB_PLOT.bottom + 20" text-anchor="middle">
-        1 / 2Δt
-      </text>
-      <path
-        class="tap"
-        :d="`M${COMB_FIGURE.firstPeak.x} ${COMB_FIGURE.firstPeak.y}V${COMB_PLOT.bottom + 6}`"
-      />
-      <text class="muted" :x="COMB_FIGURE.firstPeak.x" :y="COMB_PLOT.bottom + 20" text-anchor="middle">
-        1 / Δt
-      </text>
-
-      <text class="muted" :x="COMB_PLOT.right" :y="COMB_PLOT.bottom + 36" text-anchor="end">
-        frequency, linear
-      </text>
+        <path
+          :d="`M${figure.spacingLeftX} 214 H${figure.spacingRightX} M${figure.spacingLeftX} 209 V219 M${figure.spacingRightX} 209 V219`"
+          stroke="var(--kind-amber-chip-fg)"
+          stroke-width="1.8"
+        />
+        <text
+          :x="figure.spacingRightX + 8"
+          y="219"
+          font-weight="600"
+          fill="var(--kind-amber-chip-fg)"
+        >
+          repeats every {{ figure.spacing }}
+        </text>
+      </template>
     </svg>
-    <figcaption>
-      The spacing is set by the delay; the depth is set by how closely the two arrivals match. A
-      shallow comb is a room, and a deep one is usually a wiring fault.
-    </figcaption>
   </figure>
 </template>

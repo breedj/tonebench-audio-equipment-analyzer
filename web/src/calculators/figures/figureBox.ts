@@ -72,8 +72,11 @@ export const FIGURE_BOXES = Object.freeze({
   'time-constant': { width: FIGURE_WIDTH, height: 240 },
   'q-bell': { width: FIGURE_WIDTH, height: 230 },
   // Acoustics
-  'inverse-square': LEGACY_BOX,
-  comb: LEGACY_BOX,
+  'inverse-square': { width: FIGURE_WIDTH, height: 296 },
+  wavelength: { width: FIGURE_WIDTH, height: 190 },
+  'speed-of-sound': { width: FIGURE_WIDTH, height: 200 },
+  'delay-distance': { width: FIGURE_WIDTH, height: 170 },
+  comb: { width: FIGURE_WIDTH, height: 226 },
   // Loudspeaker & power amp
   'array-wiring': LEGACY_BOX,
   'l-pad': LEGACY_BOX,

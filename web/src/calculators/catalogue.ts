@@ -276,6 +276,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'λ = c / f',
     icon: 'sine',
     spec: wavelengthCalculator,
+    figure: 'wavelength',
     keywords: ['lambda', 'wavelength', 'quarter wave', 'half wave', 'room mode', 'period'],
   }),
   Object.freeze({
@@ -286,6 +287,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'c = 331.3·√(1 + T/273.15)',
     icon: 'stopwatch',
     spec: speedOfSoundCalculator,
+    figure: 'speed-of-sound',
     keywords: ['c', 'temperature', 'delay', 'metres per second', '343'],
   }),
   Object.freeze({
@@ -296,6 +298,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 't = d / c',
     icon: 'clock',
     spec: delayDistanceCalculator,
+    figure: 'delay-distance',
     keywords: ['ms', 'metres', 'feet', 'alignment', 'latency', 'samples'],
   }),
   Object.freeze({

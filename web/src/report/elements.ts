@@ -27,6 +27,7 @@ export type ReportElementId =
   | 'equivalent'
   | 'metrics'
   | 'harmonics'
+  | 'otherPeaks'
   | 'oscilloscope'
   | 'spectrogram'
   | 'annotations'
@@ -106,13 +107,34 @@ const IMPULSE_MEASUREMENTS: ReportElement = {
 const METRICS: ReportElement = {
   id: 'metrics',
   label: 'Metrics',
-  hint: 'The metric tiles above the chart, per channel — the ones chosen with the Metrics button.',
+  hint: "The readouts on the chart's header strip, per channel — the ones chosen with its + button.",
 }
 
 const HARMONICS: ReportElement = {
   id: 'harmonics',
   label: 'Harmonics table',
   hint: 'The fundamental and each harmonic with its frequency, level and dBc, per channel.',
+}
+
+/**
+ * The biggest things in the spectrum that are <em>not</em> the fundamental or its harmonics.
+ *
+ * <p>Added 2026-11-28, after a report where it was the one table that could have settled the
+ * question and could not be put in the PDF. The screen computes 20 of these and shows them; only
+ * the report could not carry them, so a flat row of "harmonics" that was really a 1 kHz comb from a
+ * DAC's USB frame clock went undiagnosed through two rounds of e-mail.</p>
+ *
+ * <p><b>Live subject only</b>, and the hint says so: other peaks are not persisted — there are no
+ * rows for them the way there are for harmonics, so <c>storedMeterFrames</c> hands back an empty
+ * list. A stored result therefore gets no section at all rather than an empty table, which is the
+ * same rule the noise rows already follow: a figure a result never measured is not back-filled.</p>
+ */
+const OTHER_PEAKS: ReportElement = {
+  id: 'otherPeaks',
+  label: 'Other peaks table',
+  hint:
+    'The strongest lines that are neither the fundamental nor a harmonic — mains hum, interference, '
+    + 'a comb from something clocked. Only for the measurement on screen: a stored result keeps no peak list.',
 }
 
 const OSCILLOSCOPE: ReportElement = {
@@ -155,7 +177,7 @@ export function reportElementsForKind(kind: string | null | undefined): readonly
   if (isImpulseResponseKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, IMPULSE_MEASUREMENTS]
   if (isOscilloscopeKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SCOPE_MEASUREMENTS]
   if (kind === FFT_SPECTRUM_KIND)
-    return [CHART, DESCRIPTION, SETTINGS, METRICS, HARMONICS, ANNOTATIONS, OSCILLOSCOPE, SPECTROGRAM]
+    return [CHART, DESCRIPTION, SETTINGS, METRICS, HARMONICS, OTHER_PEAKS, ANNOTATIONS, OSCILLOSCOPE, SPECTROGRAM]
   return GENERIC_REPORT_ELEMENTS
 }
 

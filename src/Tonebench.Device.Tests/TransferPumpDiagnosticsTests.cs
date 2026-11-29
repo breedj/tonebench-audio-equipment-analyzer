@@ -278,6 +278,138 @@ public class TransferPumpDiagnosticsTests
         Assert.Contains("held still for about", entry.Message);
     }
 
+    /// <summary>The end-of-stream summary as it will be read, at the level it will carry.</summary>
+    private static LogEntry RenderSummary(TransferPumpDiagnostics diagnostics)
+    {
+        var logger = new CapturingLogger();
+        var device = new Qa40xUsbDevice(logger);
+
+        var log = typeof(Qa40xUsbDevice).GetMethod("LogPumpSummary", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("LogPumpSummary has been renamed; this test renders nothing.");
+
+        log.Invoke(device, [diagnostics, RateHz]);
+
+        return Assert.Single(logger.Entries);
+    }
+
+    /// <summary>
+    /// A run whose queue low-water mark is the whole depth below where it started, with nothing
+    /// actually lost. The clock is never started, so elapsed is zero and
+    /// <c>SlackMs(0)</c> is exactly 0 — a 128 ms shortfall against the primed depth, with no wall
+    /// clock involved and therefore nothing for this to be flaky about.
+    /// </summary>
+    private static TransferPumpDiagnostics CleanRunWithADeepLowWaterMark()
+    {
+        var diagnostics = Create();
+        for (int i = 0; i < 4; i++)
+        {
+            diagnostics.EndIteration(
+                framesSubmitted: 0,
+                iterationMs: 18.0,
+                readWaitMs: 17.4,
+                writeWaitMs: 0.0,
+                submitMs: 0.5,
+                registerMs: 0.0,
+                quiesced: false);
+        }
+
+        return diagnostics;
+    }
+
+    [Fact]
+    public void TheSummary_DoesNotCallTheQueuesLowWaterMarkALoss()
+    {
+        // The 2026-11-28 correction. This line read "TX slack floor 94.1 ms of 128.0 (≈33.9 ms of
+        // DAC time lost)" at Warning on five field runs where every loss counter was zero -- the
+        // shortfall being host-against-device clock drift, which the slack metric carries by
+        // construction. Here the shortfall is the whole 128 ms and still nothing was lost.
+        var diagnostics = CleanRunWithADeepLowWaterMark();
+        Assert.Equal(0.0, diagnostics.MinSlackMs, 3);
+        Assert.Equal(128.0, diagnostics.PrimedSlackMs, 3);
+
+        var entry = RenderSummary(diagnostics);
+
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.DoesNotContain("DAC time lost", entry.Message);
+        Assert.Contains("nothing was lost on this run", entry.Message);
+
+        // The figure itself is still reported -- it is the headroom question, which is worth having.
+        Assert.Contains("low-water mark 0.0 ms of 128.0", entry.Message);
+        Assert.Contains("clock drift", entry.Message);
+    }
+
+    [Fact]
+    public void TheSummarysLevel_IgnoresTheSlackFloorEntirely()
+    {
+        // Said as the property rather than as a case: two runs with the same worst iteration and
+        // the same (zero) loss counters must read the same however far their low-water marks differ,
+        // or a long run starts reporting itself as a fault purely for having been long.
+        var deep = CleanRunWithADeepLowWaterMark();
+
+        var shallow = Create();
+        shallow.EndIteration(
+            framesSubmitted: (long)(RateHz * 10.0),   // ten seconds of audio submitted, clock at zero
+            iterationMs: 18.0,
+            readWaitMs: 17.4,
+            writeWaitMs: 0.0,
+            submitMs: 0.5,
+            registerMs: 0.0,
+            quiesced: false);
+
+        Assert.True(shallow.MinSlackMs > deep.MinSlackMs + 1000.0, "the two low-water marks differ hugely");
+        Assert.Equal(RenderSummary(shallow).Level, RenderSummary(deep).Level);
+        Assert.Equal(LogLevel.Information, RenderSummary(deep).Level);
+    }
+
+    [Fact]
+    public void TheSummary_OfARunWithAnIterationPastTheWholeQueue_IsAWarning()
+    {
+        // The half that must not be softened. 200 ms against a 128 ms queue plus one chunk period
+        // emptied it by arithmetic, which is the same drift-free test every event is judged on.
+        var diagnostics = Create();
+        diagnostics.EndIteration(
+            framesSubmitted: 0,
+            iterationMs: 200.0,
+            readWaitMs: 199.0,
+            writeWaitMs: 0.0,
+            submitMs: 0.5,
+            registerMs: 0.0,
+            quiesced: false);
+
+        Assert.True(diagnostics.WorstIterationEmptiedTheQueue);
+
+        var entry = RenderSummary(diagnostics);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("audio was lost on this run", entry.Message);
+    }
+
+    [Fact]
+    public void TheSummary_OfARunWithShortTransfers_IsAWarning()
+    {
+        // Bytes a transfer was handed and did not move are gone whatever the queue held -- the one
+        // thing in this line that was always sound evidence of loss.
+        var diagnostics = CleanRunWithADeepLowWaterMark();
+        diagnostics.RecordShortWrite(framesSubmitted: 0, expectedBytes: 1024, actualBytes: 512);
+
+        var entry = RenderSummary(diagnostics);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("audio was lost on this run", entry.Message);
+    }
+
+    [Fact]
+    public void WorstIterationEmptiedTheQueue_IsTheSameBoundaryEveryEventIsJudgedOn()
+    {
+        // One rule, asked of the worst iteration instead of each one, so the summary and the events
+        // above it can never disagree about whether a run lost anything.
+        var under = Create();
+        under.EndIteration(0, 128.0 + ChunkMs - 0.1, 0, 0, 0, 0, false);
+        Assert.False(under.WorstIterationEmptiedTheQueue);
+
+        var over = Create();
+        over.EndIteration(0, 128.0 + ChunkMs + 0.1, 0, 0, 0, 0, false);
+        Assert.True(over.WorstIterationEmptiedTheQueue);
+    }
+
     private sealed record LogEntry(LogLevel Level, string Message);
 
     private sealed class CapturingLogger : ILogger<Qa40xUsbDevice>

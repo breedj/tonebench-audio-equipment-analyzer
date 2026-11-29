@@ -198,6 +198,43 @@ describe('benchPairingProblem', () => {
     expect(benchPairingProblem(card(''), qa40x)).toContain('captures')
     expect(benchPairingProblem(qa40x, card(''))).toContain('generates')
   })
+
+  it('refuses by name every bench that is missing a half, over all nine kind pairs', () => {
+    // **This is what licenses the dialog having no "Capture only" / "Playback only" notice.**
+    // That notice keyed on `devicePairing`, which reads two *card* keys, so a QA40x or simulator
+    // half -- which has no card key -- read as a half that was not there at all. Reported
+    // 2026-11-28 by a user whose QA402-in / DAC-Q5-out split was told it "measures nothing".
+    //
+    // Rewording it buys nothing only if this holds: a split's two kinds are always set
+    // (`SplitHalfKindName` has no "none"), so the only absent half is a `SoundCard` with no card,
+    // and every such bench already gets a sentence here that says what to do about it. Asserted
+    // over the whole 3 x 3 rather than the two cases above, because the claim is about the set.
+    const kinds: BenchHalf[] = [qa40x, simulator, card(motuKey), card('')]
+    for (const input of kinds) {
+      for (const output of kinds) {
+        const absent = (h: BenchHalf) => h.kind === 'SoundCard' && !h.cardKey
+        const problem = benchPairingProblem(input, output)
+        if (absent(input) || absent(output)) {
+          expect(problem, `${input.kind}/${input.cardKey} -> ${output.kind}/${output.cardKey}`)
+            .not.toBeNull()
+        }
+      }
+    }
+  })
+
+  it('allows every bench whose two halves are both there, bar the two it refuses on purpose', () => {
+    // The other half of the same claim: with both halves present nothing here fires, so there is
+    // no state the removed notice was the only thing reporting. The two deliberate refusals are a
+    // QA40x twice (one device opened twice) and two ASIO cards.
+    expect(benchPairingProblem(qa40x, card(toppingKey))).toBeNull()
+    expect(benchPairingProblem(card(motuKey), qa40x)).toBeNull()
+    expect(benchPairingProblem(qa40x, simulator)).toBeNull()
+    expect(benchPairingProblem(simulator, qa40x)).toBeNull()
+    expect(benchPairingProblem(simulator, card(toppingKey))).toBeNull()
+    expect(benchPairingProblem(card(motuKey), simulator)).toBeNull()
+    expect(benchPairingProblem(simulator, simulator)).toBeNull()
+    expect(benchPairingProblem(card(motuKey), card(toppingKey))).toBeNull()
+  })
 })
 
 const stored: SoundCardConfig = {

@@ -171,6 +171,7 @@ public sealed class IssueReportService(
 
         var included = new List<string>();
         var warnings = new List<string>();
+        var omitted = new List<string>();
 
         // Snapshot the live state *before* the zip is opened, and before any file copying: the
         // device status is a question asked of a running stream, and the whole value of this button
@@ -212,10 +213,18 @@ public sealed class IssueReportService(
             {
                 CopyFolder(zip, Paths.Diagnostics, "diagnostics", "*", included, warnings);
             }
+            else
+            {
+                NoteLeftOut(Paths.Diagnostics, "*", "the per-record diagnostic captures", omitted);
+            }
 
             if (request.IncludeRecordings)
             {
                 CopyNewestRecordingSet(zip, Paths.Recordings, included, warnings);
+            }
+            else
+            {
+                NoteLeftOut(Paths.Recordings, "*", "the recorded audio", omitted);
             }
 
             if (request.IncludeSettings)
@@ -234,7 +243,7 @@ public sealed class IssueReportService(
             // an unticked box from a file that failed to copy. Now it prints `included` and
             // `warnings`, which are assembled by the copying above, so the list cannot disagree
             // with the archive.
-            await WriteTextEntryAsync(zip, "report.md", BuildMarkdown(request, now, included, warnings), ct);
+            await WriteTextEntryAsync(zip, "report.md", BuildMarkdown(request, now, included, omitted, warnings), ct);
         }
 
         long bytes = new FileInfo(path).Length;
@@ -293,7 +302,7 @@ public sealed class IssueReportService(
 
     private string BuildMarkdown(
         IssueReportRequest request, DateTimeOffset now,
-        IReadOnlyList<string> included, IReadOnlyList<string> warnings)
+        IReadOnlyList<string> included, IReadOnlyList<string> omitted, IReadOnlyList<string> warnings)
     {
         var sb = new StringBuilder();
         sb.AppendLine("# Tonebench issue report");
@@ -354,6 +363,22 @@ public sealed class IssueReportService(
         sb.AppendLine();
         foreach (string line in included)
             sb.AppendLine($"- {line}");
+
+        if (omitted.Count > 0)
+        {
+            // **What the bench had and this report does not.** Added 2026-11-28 after a user was
+            // asked by e-mail for the WAV pair, armed the recorder, ran the tests and sent a report
+            // with no recordings in it -- because including them is a second tick-box, defaulted
+            // off. That default is right (it is the row that turns a 500 kB report into a 300 MB
+            // one) and is deliberately unchanged; what was missing is that the recipient could not
+            // tell, so the files were neither sent nor asked for. Naming them costs nothing and
+            // turns a dead end into a request.
+            sb.AppendLine();
+            sb.AppendLine("### Available on that bench but not included");
+            sb.AppendLine();
+            foreach (string line in omitted)
+                sb.AppendLine($"- {line}");
+        }
 
         if (warnings.Count > 0)
         {
@@ -553,6 +578,24 @@ public sealed class IssueReportService(
     /// on screen, which is the whole reason to send one; a report that needs an older one is a
     /// request the maintainer can make, with the file sitting in a folder the dialog names.</para>
     /// </summary>
+    /// <summary>
+    /// Records a folder the user chose not to include but that had something in it.
+    ///
+    /// <para>Deliberately not a warning and deliberately not a changed default: leaving the audio
+    /// out is usually right. The point is only that the report should say what exists, so that a
+    /// reply can ask for it by name instead of the maintainer inferring its absence -- and
+    /// inferring wrongly, since "not included" and "never recorded" look identical from here.</para>
+    /// </summary>
+    private static void NoteLeftOut(string directory, string pattern, string what, List<string> omitted)
+    {
+        var files = ListFiles(directory, pattern);
+        if (files.Count == 0)
+            return;
+
+        long bytes = files.Sum(f => f.Bytes);
+        omitted.Add($"{what}: {files.Count} file(s), {Describe(bytes)} — not ticked in the report dialog");
+    }
+
     private static void CopyNewestRecordingSet(
         ZipArchive zip, string directory, List<string> included, List<string> warnings)
     {

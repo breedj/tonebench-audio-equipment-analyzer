@@ -16,7 +16,6 @@ import { isPeriodicRatePair } from '../measurements/ratePairing'
 import {
   buildCards,
   clampChannelOffset,
-  devicePairing,
   hostApiNotes,
   keyOf,
   reselectCardKey,
@@ -425,9 +424,6 @@ const RENDER_LOOPBACK_SUFFIX = ' [loopback]'
  */
 const inputCardKey = computed(() => (isSplitBench.value ? form.inputCardKey : form.cardKey))
 const outputCardKey = computed(() => (isSplitBench.value ? form.outputCardKey : form.cardKey))
-
-/** What the two chosen cards amount to — one clock, two clocks, or half a bench. */
-const pairing = computed(() => devicePairing(inputCardKey.value, outputCardKey.value))
 
 // NOTE: `cardsFor` stood here, and collapsed each card dropdown towards the *other* side's host
 // API so the pair could not be one PortAudio refuses. It had one caller left once the non-split
@@ -1118,33 +1114,30 @@ const calibrationNotices = computed<CalibrationNotice[]>(() => {
   return notices
 })
 
-/**
- * What the chosen pair costs, said once and beside the dropdowns that caused it.
- *
- * <p>Advisory, never a refusal — the precedent is <c>SoundCardEnumerator.Pairing</c>, which warns
- * about two clocks rather than blocking, because the alternative is making a bench that has no
- * other option unusable.</p>
- *
- * <p><b>The two-clock sentence left on 2026-11-15</b> along with this dialog's ability to express a
- * two-card bench: that is a split now, and the split dialog says what its own pairing costs. What
- * is left is the half a bench is <i>missing</i>, which a one-interface card can still be.</p>
- *
- * <p>Both remaining cases were unreachable until that day, and not because they were wrong — the
- * only thing rendering this was a paragraph inside the Clock drift panel, whose own
- * <c>v-if</c> was <c>pairing === 'separate'</c>, so the two sentences about a half-finished bench
- * could never be the pairing that showed them. They are rendered beside the dropdowns now, which
- * is where this comment always said they were.</p>
- */
-const modeNote = computed(() => {
-  switch (pairing.value) {
-    case 'inputOnly':
-      return 'Capture only: there is no generator, so this bench measures whatever arrives and cannot drive a sweep. Choose an output as well to run one.'
-    case 'outputOnly':
-      return 'Playback only: this bench generates but measures nothing. Choose an input as well to take a reading.'
-    default:
-      return null
-  }
-})
+// NOTE: `modeNote` stood here -- "Capture only: there is no generator ..." and "Playback only:
+// this bench generates but measures nothing ...", keyed on `pairing`. **Both were wrong on a
+// split and redundant everywhere else, and it is the same fact twice.** `pairing` is
+// `devicePairing`, which reads two *card* keys; a QA40x or simulator half has no card key, so a
+// perfectly good split read as a bench with one side missing. Reported 2026-11-28 by a user whose
+// bench was a QA402 capturing a DAC-Q5: the dialog told him it "measures nothing" while it was
+// measuring, on exactly the configuration this dialog exists to create.
+//
+// Rewording it was the obvious fix and buys nothing, because every genuinely missing half is
+// already named, better, by `benchPairingProblem` through `pairingProblem` above: a split's two
+// kinds are always set (`SplitHalfKindName` has no "none"), so the only absent half is a
+// `SoundCard` with no card chosen, and that returns "Choose the card that captures, or pick the
+// QA40x or the simulator instead" -- which says what to do where this said what was wrong. On a
+// plain card bench both keys are `form.cardKey`, so `devicePairing` can only answer 'none' or
+// 'duplex' and these two arms were unreachable there from the start.
+//
+// `benchHalves.test.ts`'s "every bench missing a half is refused by name" is what licenses the
+// removal; `deviceSettingsNotices.test.ts` fails if the sentence comes back.
+//
+// The `pairing` computed went with it, and with that `devicePairing` has no production caller
+// left. It is kept in `cardList.ts` with its tests -- it is a small pure helper and the four
+// states it names are still the right vocabulary for a card pair -- but note the trap this file's
+// own history records: a test guarding something production no longer calls proves nothing about
+// the app. Delete both together if nothing picks it up.
 
 /**
  * What to say when the stored bench names two interfaces — the one state the card dropdown is
@@ -1659,13 +1652,6 @@ function mvRms(value: number | null | undefined) {
              simply has no channel rows under it. What took its place is the summary at the foot of
              this group, which says the bench in one sentence so the two dropdowns cannot be read
              the wrong way round. -->
-
-        <p
-          v-if="modeNote"
-          class="rounded border border-amber-300 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-700/60 dark:text-amber-200"
-        >
-          {{ modeNote }}
-        </p>
 
         <!-- Above the groups rather than in one of them: what it describes is the pair, and the
              dropdown it leaves empty is the one both directions hang off. What to do first on its

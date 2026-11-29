@@ -2,6 +2,7 @@ import type { ReportRow, ReportSection } from '../../api/client'
 import { channelTiles, GEN_METRIC_LABEL, NOT_APPLICABLE } from '../../metrics'
 import type { IntermodulationFrame, MetersFrame, MultitoneFrame } from '../../streaming/protocol'
 import { imdProductLabel } from '../../imd/products'
+import { harmonicCombVerdict } from '../../measurements/harmonicComb'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
 import { descriptionSections, genericSettingsSection } from './generic'
@@ -82,17 +83,37 @@ export function harmonicsSections(subject: ReportSubject): ReportSection[] {
 
   for (const [channel, frame] of channelsOf(subject.data.meters)) {
     if (frame.harmonics.length === 0) continue
+
+    // A "harmonic" measured away from its own frequency is probably not that harmonic, and paper
+    // has no tooltip -- so the row is starred and the reason is spelled out underneath. See
+    // measurements/harmonicComb.ts; this is the table that was read the wrong way in the report
+    // that prompted it.
+    const verdict = harmonicCombVerdict(
+      frame.harmonics.map((h, i) => ({ order: i + 1, freqHz: h.freqHz })),
+      frame.fundamentalFreqHz,
+      frame.binSizeHz,
+    )
+    const displaced = new Set(verdict.displacedOrders)
+
     sections.push({
       kind: 'table',
       title: `Harmonics — ${CHANNEL_LABELS[channel]}`,
       headers: ['Order', 'Frequency', 'Level', 'dBc'],
       cells: frame.harmonics.map((h, i) => [
         i === 0 ? 'Fundamental' : `H${i + 1}`,
-        `${h.freqHz.toFixed(1)} Hz`,
+        `${h.freqHz.toFixed(1)} Hz${displaced.has(i + 1) ? ' *' : ''}`,
         `${(frame.fundamentalDbv + h.dbc).toFixed(2)} dBV`,
         i === 0 ? '—' : `${h.dbc.toFixed(1)} dB`,
       ]),
     })
+
+    if (verdict.note) {
+      sections.push({
+        kind: 'paragraph',
+        title: `Harmonics — ${CHANNEL_LABELS[channel]} — note`,
+        text: `* ${verdict.note}`,
+      })
+    }
   }
 
   if (sections.length === 0) {
@@ -100,6 +121,40 @@ export function harmonicsSections(subject: ReportSubject): ReportSection[] {
   }
   sections.push(...intermodulationSections(subject.data.intermodulation))
   sections.push(...multitoneSections(subject.data.multitone ?? {}))
+  return sections
+}
+
+/**
+ * The Other peaks table per channel: the strongest lines that are neither the fundamental nor one
+ * of its harmonics, as the screen's OtherPeaksTable lays them out.
+ *
+ * <p><b>Nothing at all when there are none</b>, and that is the ordinary case for a stored result
+ * rather than an error: other peaks are not persisted, so <c>storedMeterFrames</c> hands back an
+ * empty list and this produces no section. An empty table in a PDF would claim the measurement had
+ * no interference in it, which is a different and false statement.</p>
+ *
+ * <p>The rank column is the screen's: the peak's place in the strongest-first ranking the top-N was
+ * selected on, kept so the two listings can be read against each other.</p>
+ */
+export function otherPeaksSections(subject: ReportSubject): ReportSection[] {
+  if (subject.data.kind !== 'spectrum') return []
+  const sections: ReportSection[] = []
+
+  for (const [channel, frame] of channelsOf(subject.data.meters)) {
+    if (frame.otherPeaks.length === 0) continue
+    sections.push({
+      kind: 'table',
+      title: `Other peaks — ${CHANNEL_LABELS[channel]}`,
+      headers: ['#', 'Frequency', 'Level', 'dBc'],
+      cells: frame.otherPeaks.map((p, i) => [
+        `${i + 1}`,
+        `${p.freqHz.toFixed(1)} Hz`,
+        `${(frame.fundamentalDbv + p.dbc).toFixed(2)} dBV`,
+        `${p.dbc.toFixed(1)} dB`,
+      ]),
+    })
+  }
+
   return sections
 }
 
@@ -198,6 +253,7 @@ export function spectrumSections(subject: ReportSubject, elements: readonly Repo
   const sections: ReportSection[] = []
   if (elements.includes('metrics')) sections.push(...metricsSections(subject))
   if (elements.includes('harmonics')) sections.push(...harmonicsSections(subject))
+  if (elements.includes('otherPeaks')) sections.push(...otherPeaksSections(subject))
   if (elements.includes('description')) sections.push(...descriptionSections(subject))
   if (elements.includes('settings')) sections.push(genericSettingsSection(subject.paramsJson))
   return sections

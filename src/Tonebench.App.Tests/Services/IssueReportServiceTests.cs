@@ -232,6 +232,69 @@ public class IssueReportServiceTests : IDisposable
     }
 
     /// <summary>
+    /// What the bench had and the report does not. Reported 2026-11-28: a user was asked by e-mail
+    /// for the WAV pair, armed the recorder, ran the tests and sent a report with no recordings in
+    /// it — because including them is a second tick-box and it is defaulted off. The default stays
+    /// (that row is what turns a 500 kB report into a 300 MB one); what was missing is that
+    /// <c>report.md</c> gave the recipient no way to tell "not ticked" from "never recorded", so
+    /// the files were neither sent nor asked for.
+    /// </summary>
+    [Fact]
+    public async Task TheReadableReport_NamesWhatWasAvailableAndLeftOut()
+    {
+        IssueReportService service = await BuildAsync(("soundcard.settings", "{}"));
+        await File.WriteAllTextAsync(Path.Combine(_root, "recordings", "acq-in.wav"), "wav");
+        await File.WriteAllTextAsync(Path.Combine(_root, "recordings", "acq-out.wav"), "wav");
+        await File.WriteAllTextAsync(Path.Combine(_root, "diagnostics", "capture-1-L.wav"), "wav");
+
+        IssueReportResult result = await service.BuildAsync(
+            new IssueReportRequest(LogDays: 0, IncludeDiagnostics: false, IncludeRecordings: false),
+            CancellationToken.None);
+
+        string markdown = Read(result.Path)["report.md"];
+
+        Assert.Contains("Available on that bench but not included", markdown);
+        Assert.Contains("the recorded audio: 2 file(s)", markdown);
+        Assert.Contains("the per-record diagnostic captures: 1 file(s)", markdown);
+        Assert.Contains("not ticked in the report dialog", markdown);
+
+        // It is a note about the bench, not a failure: nothing here is a warning, and nothing
+        // claims the files are in the zip.
+        Assert.Empty(result.Warnings);
+        Assert.DoesNotContain("recordings/", markdown);
+    }
+
+    [Fact]
+    public async Task WithNothingLeftBehind_TheReportSaysNothingAboutIt()
+    {
+        // The commonest case by far -- a bench that never armed the recorder. A standing section
+        // saying "0 files not included" would be furniture on every report ever sent.
+        IssueReportService service = await BuildAsync(("soundcard.settings", "{}"));
+
+        IssueReportResult result = await service.BuildAsync(
+            new IssueReportRequest(LogDays: 0, IncludeDiagnostics: false, IncludeRecordings: false),
+            CancellationToken.None);
+
+        Assert.DoesNotContain("Available on that bench but not included", Read(result.Path)["report.md"]);
+    }
+
+    [Fact]
+    public async Task WhatWasIncluded_IsNotAlsoReportedAsLeftOut()
+    {
+        // The obvious way to get this wrong: list the folder whatever the tick-box said.
+        IssueReportService service = await BuildAsync(("soundcard.settings", "{}"));
+        await File.WriteAllTextAsync(Path.Combine(_root, "recordings", "acq-in.wav"), "wav");
+
+        IssueReportResult result = await service.BuildAsync(
+            new IssueReportRequest(LogDays: 0, IncludeDiagnostics: false, IncludeRecordings: true),
+            CancellationToken.None);
+
+        string markdown = Read(result.Path)["report.md"];
+        Assert.DoesNotContain("the recorded audio:", markdown);
+        Assert.Contains("recording file(s)", markdown);
+    }
+
+    /// <summary>
     /// A screenshot that will not decode costs a line in <c>Warnings</c> and nothing else. The
     /// report is the thing being asked for; the picture is an attachment to it.
     /// </summary>

@@ -353,4 +353,24 @@ describe('a control is on screen only where it applies', () => {
     expect(panel, 'the panel is rendered').toBeGreaterThan(-1)
     expect(inputStep).toBeLessThan(panel)
   })
+
+  it('tells no split bench that it measures nothing, or generates nothing', () => {
+    // Reported 2026-11-28: a QA402-in / DAC-Q5-out split -- the very bench this dialog exists to
+    // create -- was told "Playback only: this bench generates but measures nothing" while it was
+    // measuring. The notice keyed on `devicePairing`, which reads two *card* keys, and the QA40x
+    // half has none. Every genuinely missing half is named by `benchPairingProblem` instead; see
+    // benchHalves.test.ts, which asserts that over all nine kind pairs.
+    //
+    // Read with the `//` comments stripped: the dialog's own note explaining why the sentence is
+    // gone quotes it, and an unstripped audit fires on the prose describing the rule -- the same
+    // false positive `figureBox.test.ts` and `catalogue.test.ts` each carry.
+    const prose = source.replace(/^\s*\/\/.*$/gm, '')
+    expect(prose).not.toContain('measures nothing')
+    expect(prose).not.toContain('Playback only')
+    expect(prose).not.toContain('Capture only')
+
+    // And nothing is keyed on the card pairing any more, which is the mechanism rather than the
+    // wording -- a differently worded notice on the same predicate would be the same bug.
+    expect(prose).not.toContain('devicePairing(')
+  })
 })

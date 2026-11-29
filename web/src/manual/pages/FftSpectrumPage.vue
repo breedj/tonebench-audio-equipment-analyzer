@@ -41,7 +41,7 @@ const { showPage } = useManual()
       transforms one record at a time. Distortion figures are referred to the fundamental you asked
       the generator for. Noise-based figures — THD+N, SNR, the noise floor, the band RMS and the
       noise density — are integrated over the <strong>Bandwidth</strong> chosen behind the
-      <strong>Metrics</strong> button above the chart, which also keeps DC out of the sum, and optionally through a
+      <strong>+</strong> on the chart's header strip, which also keeps DC out of the sum, and optionally through a
       <strong>Weighting</strong> curve (A, C, ITU-R 468, CCIR/ARM, RIAA, or your own table). A weighting changes what "noise"
       means and nothing else: the fundamental, the harmonics, THD, gain and peak are always measured
       flat, and THD+N and SNR keep the unweighted fundamental as their reference.
@@ -143,10 +143,10 @@ const { showPage } = useManual()
             from one <strong>Level</strong>: the <em>sine-equivalent</em> level, i.e. the level
             of a single sine whose peak equals the pair's peak (a 4:1 pair sits 1.94 and 13.98 dB
             below it, a 1:1 pair 6.02 dB below). Picking a preset also turns the IMD reading on and
-            adds the <strong>IMD %</strong> and <strong>IMD dB</strong> tiles. <strong>Custom</strong>
+            adds the <strong>IMD %</strong> and <strong>IMD dB</strong> chips. <strong>Custom</strong>
             frees the tone rows again; any two tones still get a reading. <strong>Clear</strong>,
             beside the caption, is the way back out: one 1 kHz tone at −6 dBV, which is where the
-            panel starts. It leaves the IMD method and the tiles alone — with one tone there is no
+            panel starts. It leaves the IMD method and the chips alone — with one tone there is no
             reading to take, so there is nothing to tidy away — and it is greyed when there is
             nothing to clear.
           </td>
@@ -164,7 +164,7 @@ const { showPage } = useManual()
             against — never the trace</strong>, which is why it can look inert: the spectrum is the
             same capture either way, and the answer is in the <em>Intermodulation</em> table under
             the chart (a collapsed section until you open it) and in the <em>IMD %</em> and
-            <em>IMD dB</em> tiles. At DIM's own 3.15 + 15 kHz, SMPTE counts <strong>eight</strong>
+            <em>IMD dB</em> chips. At DIM's own 3.15 + 15 kHz, SMPTE counts <strong>eight</strong>
             products — 2.4, 5.55, 8.7, 11.85, 18.15, 21.3, 24.45 and 27.6 kHz — against the 15 kHz
             sine; CCIF at its own default order counts <strong>three</strong> — 8.7, 11.85 and
             26.85 kHz — against the RMS sum of both tones, which on a DIM pair sits 12.9 dB above
@@ -343,11 +343,11 @@ const { showPage } = useManual()
       own high-frequency response, read straight off the harmonics table. Two caveats. The folding
       above lifts the top of the series slightly — 0.17 dB by H7 at 20 samples a cycle, more as the
       harmonic approaches Nyquist — so compare the lower harmonics, not the last ones. And THD+N,
-      SNR, N+D, N−D and the noise tiles read <code>n/a</code>: the stimulus <em>is</em> harmonics, so
+      SNR, N+D, N−D and the noise chips read <code>n/a</code>: the stimulus <em>is</em> harmonics, so
       an ideal square reads THD+N around 48 % and SNR around 6 dB however clean the amplifier is, a
       triangle 12 %, a sawtooth 80 % (a little less in a narrower measurement bandwidth, which
       leaves the top of the series out).
-      The <strong>THD</strong> tile is a different sum again — only the harmonics the analyzer
+      The <strong>THD</strong> chip is a different sum again — only the harmonics the analyzer
       tracks, a dozen by default — so it reads lower still, around 44 % on an ideal square. Compare
       the harmonics line by line rather than reading one number.
     </p>
@@ -402,7 +402,7 @@ const { showPage } = useManual()
       the <em>carrier line</em> in a spectrum is lower again, by the duty itself (14 dB for that same
       burst), because the gating moves the rest of the energy into sidebands at multiples of the
       repetition rate either side of the carrier. Those sidebands are the burst, not a fault — which
-      is why THD+N, SNR and the noise tiles read <code>n/a</code> on this stimulus too.
+      is why THD+N, SNR and the noise chips read <code>n/a</code> on this stimulus too.
     </p>
 
     <h2>DC level</h2>
@@ -504,7 +504,7 @@ const { showPage } = useManual()
       at one setting deliver the same power into the same load.
     </p>
     <p>
-      Note that THD+N, SNR and the noise tiles read <code>n/a</code> here as they do for the shapes
+      Note that THD+N, SNR and the noise chips read <code>n/a</code> here as they do for the shapes
       and the burst: the analyzer takes the loudest line as the fundamental and counts the rest as
       noise and distortion, which on a file describes nothing in particular. Read it on the
       oscilloscope screen.
@@ -701,8 +701,8 @@ const { showPage } = useManual()
       Below FFT settings, and separate from it on purpose: the FFT size, window and averaging decide
       how a record is <em>transformed</em>, while this decides what the numbers read from it
       <em>mean</em>. It applies live, like the FFT settings, and is saved with the measurement. The
-      measurement band is the other half of that and lives behind the <strong>Metrics</strong>
-      button above the chart, with the tiles it governs — see Metric tiles below.
+      measurement band is the other half of that and lives behind the <strong>+</strong> on the
+      chart's header strip, with the readouts it governs — see Readout chips below.
     </p>
     <table>
       <thead>
@@ -721,8 +721,8 @@ const { showPage } = useManual()
             to 0 dB at 2 kHz, the Dolby convention: 5.6 dB more than 468 everywhere),
             <strong>RIAA playback</strong> and <strong>RIAA record</strong> (its inverse — weighting
             a phono stage's output by the record curve reports its noise as a flat chain would).
-            Every curve is 0 dB at 1 kHz except CCIR/ARM. Weighted tiles carry a small amber tag
-            naming the curve, and the chart shows the same name beside its title.
+            Every curve is 0 dB at 1 kHz except CCIR/ARM. Weighted readouts carry a small amber tag
+            naming the curve, and the chart's header strip shows the same name beside the run state.
           </td>
         </tr>
         <tr>
@@ -773,7 +773,7 @@ const { showPage } = useManual()
     </p>
     <p>
       It is ordinary practice and perfectly defensible, <strong>as long as you say you did it</strong>.
-      A hum-excluded THD+N is not a THD+N: every tile it applies to carries a
+      A hum-excluded THD+N is not a THD+N: every chip it applies to carries a
       <strong>hum excl.</strong> tag, and a report prints the same tag on those rows, so the figure
       cannot leave the app claiming to be the standard one. Put it in the datasheet the same way.
     </p>
@@ -806,7 +806,7 @@ const { showPage } = useManual()
     </p>
     <p>
       Ticking it does not need a new measurement. The figures for the capture on screen are worked
-      out again from the record you already have, so the tiles and the <strong>hum excl.</strong> tag
+      out again from the record you already have, so the chips and the <strong>hum excl.</strong> tag
       change the moment you tick the box, with the analyzer stopped. The same is true of
       <strong>Weighting</strong> and of the two <strong>Bandwidth</strong> boxes.
     </p>
@@ -850,24 +850,40 @@ const { showPage } = useManual()
 
     <h2>What the views show</h2>
 
-    <h3>Metric tiles</h3>
+    <h3>The header strip</h3>
     <p>
-      Above the chart, one violet <strong>Gen</strong> tile summarising what the generator is
-      playing, then the selected readings for each processed channel.
-      <strong>Metrics</strong> chooses which appear and carries the measurement
-      <strong>Bandwidth</strong> with them; the ✕ on a tile removes it. The choices
+      This screen has no separate status bar: the run's state, every readout and the chart's own
+      actions share one row at the top of the chart card — two rows when there are more readings
+      than fit — and the progress bar is the thin line along its top edge: blue while a capture
+      runs, green once there is a spectrum to look at.
+      The row reads, from the left: a coloured dot and a word (<strong>Idle</strong>,
+      <strong>Acquiring</strong>, <strong>Single capture</strong>, <strong>Stopped</strong>), how
+      far the averaging has got (<em>7/8 avg</em>, with the averaging mode and the record length on
+      its tooltip), the weighting tag if a curve is in force, then the readouts, then the cursor
+      reading while the pointer is over the plot, and finally the zoom buttons and expand.
+    </p>
+    <h3>Readout chips</h3>
+    <p>
+      One violet <strong>Gen</strong> chip summarising what the generator is playing, then the
+      selected readings for each processed channel. The <strong>+</strong> at the end of the row
+      chooses which appear and carries the measurement <strong>Bandwidth</strong> with them; the ✕
+      on a chip removes it. A chip is one line, so a summary of several — the Gen chip with more
+      than one tone — shows its first line and a <em>+n</em>, with the whole of it on the chip's
+      tooltip. Pick more readings than the row can hold and they continue on a second row beneath,
+      which the chart gives up the height for; folding a rail, or a wider window, brings them back
+      onto one. The choices
       include level in several conventions (<code>dBV</code>, <code>dBu</code>, <code>Vrms</code>,
       watts), distortion as a percentage or in dB, THD+N, SNR, peak and RMS, the measured
       fundamental frequency and its nearest musical note, and gain relative to the generator.
       <strong>IMD %</strong> and <strong>IMD dB</strong> read while an intermodulation analysis is
       configured: two sine tones under <strong>Analysis</strong> Auto, or any stimulus at all under
-      Manual. No reading is not a reading, so otherwise the tiles are simply absent.
+      Manual. No reading is not a reading, so otherwise the chips are simply absent.
       <strong>TD+N %</strong> and <strong>TD+N dB</strong> likewise appear only while a Multitone
       comb plays: total distortion plus noise, everything found between the comb's tones over the
       comb's own RMS (see the Multitone table below).
     </p>
     <p>
-      Three tiles are for noise work. <strong>RMS dBV(bw)</strong> is the RMS of everything inside
+      Three chips are for noise work. <strong>RMS dBV(bw)</strong> is the RMS of everything inside
       the measurement band (the plain <strong>RMS dBV</strong> is the whole record, time domain, no
       band and no weighting). <strong>Noise dBV/√Hz</strong> is the noise density: the mean over the
       band with the fundamental's notch and the harmonics taken out, so it reads the same at every
@@ -875,9 +891,9 @@ const { showPage } = useManual()
       <strong>Noise in nV/√Hz</strong> is the same density referred to the DUT's input through the
       DUT gain in the display panel: −150 dBV/√Hz is 31.6 nV/√Hz at 0 dB and 3.16 nV/√Hz through
       20 dB. All three exist with the generator off, when there is no fundamental to report. When a
-      weighting is selected, the tiles it applies to — THD+N, N+D, N-D, SNR and these three — carry
+      weighting is selected, the chips it applies to — THD+N, N+D, N-D, SNR and these three — carry
       an amber tag naming it (<code>A</code>, <code>468</code>, <code>A+U1</code>); the fundamental,
-      THD, gain, peak and RMS tiles never do, because nothing weights them.
+      THD, gain, peak and RMS chips never do, because nothing weights them.
     </p>
     <p>
       <strong>Bandwidth</strong>, in the same dialog, is the band all of those figures are
@@ -890,19 +906,19 @@ const { showPage } = useManual()
       applies when you press <strong>Apply</strong>. Its lower edge is held a few bins clear of DC,
       because a window spreads the input's DC offset across its own main lobe and a band that
       reached into it would report that offset as noise; at 4096 points and 192 kHz that floor is
-      about 235 Hz, so a short record cannot give you a band starting at 20 Hz however you set it. Every tile it governs prints it in small grey
-      type under the number — the band that figure was actually read with, which is not
-      necessarily the one the dialog shows now — and a report states it once per channel.
+      about 235 Hz, so a short record cannot give you a band starting at 20 Hz however you set it. Every
+      chip it governs carries it on its tooltip — the band that figure was actually read with, which
+      is not necessarily the one the dialog shows now — and a report states it once per channel.
     </p>
     <p>
-      Those same tiles read <code>n/a</code> whenever the stimulus is more than one tone — an IMD
+      Those same chips read <code>n/a</code> whenever the stimulus is more than one tone — an IMD
       preset, any Sine tones stimulus with two or more tones, or a Multitone comb — and for a square
       or a triangle, whose own harmonic series fills the noise band. Every one of them
       is defined against a single fundamental: the loudest tone is treated as the signal and
       everything else in the band as noise and distortion. Play a second tone and the figure is
       still arithmetically correct and completely meaningless — SMPTE's 7 kHz tone sits 12.04 dB
       under its 60 Hz one, which reads as THD+N 399.8 % and SNR −12.04 dB on a perfectly healthy
-      analyzer. Hovering an <code>n/a</code> tile says why. THD, the harmonics table, the IMD figure
+      analyzer. Hovering an <code>n/a</code> chip says why. THD, the harmonics table, the IMD figure
       and its products table are unaffected and keep their numbers — those are what a two-tone test
       is for, and TD+N is the multitone equivalent. A report of such a measurement prints
       <code>n/a</code> for the same rows and gives the reason once per channel.
@@ -925,14 +941,14 @@ const { showPage } = useManual()
       The solid trace is each column's <em>loudest</em> bin. That is the right choice for finding a
       spur and the wrong one for reading a noise floor: the maximum of a few hundred random bins
       sits above their average, so the drawn floor reads <strong>2 to 4 dB worse</strong> than the
-      <strong>Noise dBV/√Hz</strong> tile reports for the same capture — and by more towards the
+      <strong>Noise dBV/√Hz</strong> chip reports for the same capture — and by more towards the
       right of the plot, where one column covers more bins. Nothing is wrong with either number;
       they are answering different questions.
     </p>
     <p>
       <strong>Mean</strong> draws the other answer: each column's bins averaged in power, which is
       the level the density figure reports. Switch to the <strong>dBV/√Hz</strong> unit and the mean
-      curve lands <em>on</em> that tile's value; in plain dBV it sits the window's noise bandwidth
+      curve lands <em>on</em> that chip's value; in plain dBV it sits the window's noise bandwidth
       above it. That is the curve to put in a datasheet, and it is what a published analyser graph
       drawn as a single row of pixels is showing.
     </p>
@@ -941,7 +957,7 @@ const { showPage } = useManual()
       a noise figure, putting a graph in a datasheet or a report, or comparing a trace against one
       published by somebody else, where reading the maxima would make your DUT look several decibels
       worse than it is. It is also the curve to point at when a reader asks why the drawn floor and
-      the <strong>Noise dBV/√Hz</strong> tile disagree — they never did; they were two statistics of
+      the <strong>Noise dBV/√Hz</strong> chip disagree — they never did; they were two statistics of
       one capture, and now both are on the screen.
     </p>
     <p>
@@ -1078,7 +1094,7 @@ const { showPage } = useManual()
       <strong>Harmonics</strong> lists the fundamental and each harmonic with its frequency, level
       in dBV and level relative to the fundamental in dBc. How each of those levels is arrived at —
       the peak search, the skirt sum, the noise-floor subtraction — and how they are combined into
-      the THD tiles is set out under
+      the THD chips is set out under
       <button type="button" class="manual-link" @click="showPage('thd-vs-frequency')">
         THD vs frequency
       </button>.
@@ -1097,6 +1113,35 @@ const { showPage } = useManual()
       display panel's <strong>Channels</strong> row has ticked: with one channel the single column
       sits in the middle of the page rather than beside an empty card for the one you are not
       measuring.
+    </p>
+    <h3>When a harmonic is not where it should be</h3>
+    <p>
+      The Frequency column of the Harmonics table is where the peak was <em>found</em>, not the
+      frequency the order should be at — the analyzer searches a couple of bins either side of each
+      harmonic and reports the strongest line it finds there. Normally the two are the same and the
+      column reads as confirmation. When they differ, the row's frequency turns amber and gains a
+      <strong>*</strong>; hovering it gives the arithmetic, and a line under the table names every
+      order affected.
+    </p>
+    <p>
+      <strong>It means one of two things, and they need telling apart.</strong> Either the
+      fundamental is not coherent with the record — then each harmonic drifts by its own order
+      times the fundamental's error, and the marks grow with order — or something that is not a
+      harmonic is sitting near those frequencies and the search has locked onto it instead. In the
+      second case the distortion figures taken from those rows are not distortion at all.
+      <strong>Other peaks</strong> is what separates them: if the extra lines turn out to be evenly
+      spaced at some rate of their own rather than at multiples of your tone, they are
+      interference, not the DUT.
+    </p>
+    <p>
+      The case this was added for is worth knowing, because it is easy to meet and hard to see.
+      A USB DAC that damages one sample per USB frame puts a comb of lines at exactly 1 kHz
+      intervals into everything it plays. Test at a round 1 kHz and those lines land within a bin
+      or two of every harmonic of your tone, and the Harmonics table reports a flat row of
+      distortion out to 19 kHz that is nothing of the kind. <strong>Testing a little off a round
+      kilohertz — 1234.5 Hz rather than 1000 — separates the two in one measurement</strong>, because
+      interference clocked to something else stays where it was while the harmonics move with the
+      tone.
     </p>
     <p>
       <strong>Click a column heading</strong> — Frequency, Level or dBc — to sort either table by
@@ -1152,7 +1197,7 @@ const { showPage } = useManual()
       refits the range. Picking the input-referred unit reveals a <strong>DUT gain</strong> field
       under the dropdown: the DUT's gain in dB from its own input to the analyzer's input, so a
       preamp's output floor reads as the noise at its input. It also divides the
-      <strong>Noise in nV/√Hz</strong> tile, which is why the field stays visible once it is
+      <strong>Noise in nV/√Hz</strong> chip, which is why the field stays visible once it is
       non-zero even if the axis is switched back to dBV — a hidden field always means 0 dB, and
       nothing on screen is changed by a value you cannot see. Leave it at 0 for a loopback. It is
       saved with the measurement, unlike the load. Note it is not the same as the

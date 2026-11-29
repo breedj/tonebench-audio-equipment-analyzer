@@ -7,7 +7,7 @@ import { NO_WEIGHTING } from '../../weighting'
 import type { StimulusSummary } from '../../metrics'
 import type { ReportSubject } from '../types'
 import { chapterSections } from './index'
-import { harmonicsSections, metricsSections, multitoneSections } from './spectrum'
+import { harmonicsSections, metricsSections, multitoneSections, otherPeaksSections } from './spectrum'
 
 /** A stored FFT result the way MeasurementSaveService writes one: a metric row per meter and a pair per harmonic. */
 const detail: MeasurementDetail = {
@@ -253,13 +253,14 @@ describe('spectrum report sections', () => {
 })
 
 describe('report element defaults', () => {
-  it('offers the FFT its metrics, harmonics, annotations and the two secondary charts', () => {
+  it('offers the FFT its metrics, both peak tables, annotations and the two secondary charts', () => {
     expect(reportElementsForKind('FFTSpectrum').map((e) => e.id)).toEqual([
       'chart',
       'description',
       'settings',
       'metrics',
       'harmonics',
+      'otherPeaks',
       'annotations',
       'oscilloscope',
       'spectrogram',
@@ -272,6 +273,7 @@ describe('report element defaults', () => {
       'description',
       'metrics',
       'harmonics',
+      'otherPeaks',
       'annotations',
       'oscilloscope',
       'spectrogram',
@@ -490,6 +492,53 @@ describe('multitone', () => {
     const metricRows = metricsSections(withMultitone).find((s) => s.title === 'Metrics — L')
     expect(metricRows?.kind === 'keyValues' && (metricRows.rows ?? []).some((r) => r.label === 'TD+N %')).toBe(true)
     expect(harmonicsSections(subjectOf([])).map((s) => s.title)).not.toContain('Multitone — L')
+  })
+})
+
+describe('otherPeaksSections', () => {
+  it('prints nothing for a stored result, which keeps no peak list', () => {
+    // `storedMetersFrames` hands back `otherPeaks: []` because the rows are not persisted the way
+    // the harmonics are. An empty table would claim the measurement had no interference in it,
+    // which is a different and false statement -- the same rule the noise rows follow.
+    expect(subjectOf([]).data.kind === 'spectrum' && subjectOf([]).data.meters[0].otherPeaks).toEqual([])
+    expect(otherPeaksSections(subjectOf([]))).toEqual([])
+  })
+
+  it('lists the live subject\u2019s peaks, strongest first, with the level alongside the dBc', () => {
+    // The 1 kHz comb from the report this element was added for: lines that are not harmonics of
+    // a 999.02 Hz tone and that the harmonics table was reporting as if they were.
+    const subject = subjectOf([])
+    if (subject.data.kind !== 'spectrum') throw new Error('not a spectrum subject')
+    subject.data.meters[0] = {
+      ...subject.data.meters[0],
+      fundamentalDbv: -22.33,
+      otherPeaks: [
+        { freqHz: 1999.9, dbc: -50.9 },
+        { freqHz: 2999.4, dbc: -50.9 },
+        { freqHz: 3999.9, dbc: -50.9 },
+      ],
+    }
+
+    const sections = otherPeaksSections(subject)
+    expect(sections).toHaveLength(1)
+    const table = sections[0]
+    if (table.kind !== 'table') throw new Error('expected a table')
+    expect(table.title).toBe('Other peaks — L')
+    expect(table.headers).toEqual(['#', 'Frequency', 'Level', 'dBc'])
+    expect(table.cells[0]).toEqual(['1', '1999.9 Hz', '-73.23 dBV', '-50.9 dB'])
+    expect(table.cells.map((c) => c[1])).toEqual(['1999.9 Hz', '2999.4 Hz', '3999.9 Hz'])
+  })
+
+  it('is built by chapterSections only when it was chosen', () => {
+    const subject = subjectOf([])
+    if (subject.data.kind !== 'spectrum') throw new Error('not a spectrum subject')
+    subject.data.meters[0] = {
+      ...subject.data.meters[0],
+      otherPeaks: [{ freqHz: 1999.9, dbc: -50.9 }],
+    }
+
+    expect(chapterSections(subject, ['otherPeaks']).map((s) => s.title)).toEqual(['Other peaks — L'])
+    expect(chapterSections(subject, ['harmonics']).map((s) => s.title)).not.toContain('Other peaks — L')
   })
 })
 

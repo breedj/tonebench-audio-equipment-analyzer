@@ -282,13 +282,17 @@ const { showPage } = useManual()
         inductance or capacitance that reactance makes); for an impulse response its <strong>Measurement</strong>
         block (peak, gate, what the gate resolves, the record, the reference, the records taken, the
         generator level and the removed DUT delay) and, when harmonics were extracted, each order's
-        level at 100 Hz, 1 kHz and 10 kHz with the frequency it stays valid to. For an FFT the <strong>Metrics</strong> tiles chosen
-        with the Metrics button, the <strong>Harmonics table</strong>, the
+        level at 100 Hz, 1 kHz and 10 kHz with the frequency it stays valid to. For an FFT the <strong>Metrics</strong> readouts chosen
+        with the + on the chart's header strip, the <strong>Harmonics table</strong>, the
+        <strong>Other peaks table</strong> (the strongest lines that are neither the fundamental nor
+        a harmonic — the one element that names interference for what it is, and worth ticking on
+        any report asking whether a distortion figure is really distortion), the
         <strong>Annotations</strong> drawn on the chart as a numbered table (the numbers are the
         labels on the chart image, and a result prints the annotations it was saved with), and the
-        <strong>Oscilloscope</strong> and <strong>Spectrogram</strong> under the spectrum. Those last
-        two exist only for the measurement on screen (a stored result keeps no waveform and no
-        history), and the spectrogram only while the display panel shows it. Until you choose, a report
+        <strong>Oscilloscope</strong> and <strong>Spectrogram</strong> under the spectrum. Other
+        peaks, the oscilloscope and the spectrogram exist only for the measurement on screen (a
+        stored result keeps no peak list, no waveform and no history), and the spectrogram only
+        while the display panel shows it. Until you choose, a report
         has the current measurement ticked, every element but the settings, and a chart per
         measurement. <strong>Charts in black and white</strong> renders every chart in greys, for a
         monochrome printer; it is one setting for every kind. Views, layout and elements are

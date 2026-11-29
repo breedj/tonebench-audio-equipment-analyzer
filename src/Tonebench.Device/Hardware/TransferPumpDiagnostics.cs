@@ -141,8 +141,40 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
     /// <summary>Bytes of captured audio never delivered because a read came back short.</summary>
     public long ShortReadBytes { get; private set; }
 
-    /// <summary>Lowest slack seen. <c>PrimedSlackMs</c> minus this is the total DAC time lost over the run.</summary>
+    /// <summary>
+    /// Lowest slack seen over the run — the queue's low-water mark.
+    ///
+    /// <para><b>This is not the DAC time lost, and it used to be reported as if it were.</b>
+    /// <c>PrimedSlackMs</c> minus this was printed as "≈N ms of DAC time lost", which overstates it
+    /// by whatever the host-against-device clock drift has accumulated: slack is frames submitted
+    /// (paced by the <i>device</i>) less elapsed time (the <i>host</i> Stopwatch), so a constant
+    /// offset between the two is a linear ramp downward that has nothing to do with starvation.
+    /// This file's own remarks have said so for a year — the level is meaningless, only the steps
+    /// are meaningful — and the summary line asserted the level anyway.</para>
+    ///
+    /// <para>Measured in the field 2026-11-28: five runs claimed 16 to 62 ms lost while every loss
+    /// counter read zero — 0 short writes, 0 short reads, 0 dropped chunks, 0 dropped blocks — and
+    /// the held-constant detector did not fire in 7 974 analysed records. Nothing was lost in any
+    /// of them. On a <b>split</b> bench it is worse still: the stimulus comes from the other half,
+    /// so the QA40x's own DAC is playing silence and the line was reporting lost DAC time for a
+    /// DAC that was not generating anything.</para>
+    ///
+    /// <para>What the floor is still good for is the headroom question — how close the queue came
+    /// to empty — so it is reported as that. Whether anything was actually lost is
+    /// <see cref="PumpStallOutcome"/>'s job, which judges each event on its own length and so
+    /// carries no drift.</para>
+    /// </summary>
     public double MinSlackMs => _minSlackMs == double.MaxValue ? PrimedSlackMs : _minSlackMs;
+
+    /// <summary>
+    /// Whether the worst single iteration of the run was long enough to empty the queue by itself.
+    ///
+    /// <para>The same drift-free test <see cref="Outcome"/> applies per event, asked of the worst
+    /// one: an iteration longer than the whole depth emptied it whatever it started at. This is what
+    /// the summary's log level keys on, in place of the slack floor, so a long clean run stops
+    /// reporting itself as a fault.</para>
+    /// </summary>
+    public bool WorstIterationEmptiedTheQueue => _worstIterationMs - _chunkMs >= PrimedSlackMs;
 
     public double WorstIterationMs => _worstIterationMs;
 

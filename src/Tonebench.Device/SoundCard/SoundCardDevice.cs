@@ -1013,17 +1013,43 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
             // Logged whether or not anything went wrong, because the worst iteration is the
             // number that says how close the stream came -- and a clean run that came within a
             // millisecond of the margin is a report worth having before the next one does not.
-            SoundCardLoopWindow worst = timing.Worst;
-            _logger.LogInformation(
-                "Sound card stream margin over {Blocks} blocks at {Rate:0} Hz: worst iteration {WorstMs:0.0} ms "
-                    + "— read wait {ReadWaitMs:0.0}, our work {WorkMs:0.0}, write wait {WriteWaitMs:0.0}, of which "
-                    + "{WorstGcMs:0.0} ms was GC — at block {WorstBlock}, against {PrimeMs:0.0} ms primed ahead of the DAC "
-                    + "and {InputMs:0.0} ms of input ring{Queued}",
-                sequence, config.SampleRateHz,
-                worst.TotalMs, worst.ReadWaitMs, worst.WorkMs, worst.WriteWaitMs, worst.GcMs, worst.Block,
-                primed * frames * 1000.0 / config.SampleRateHz,
-                stream.InputLatencyS * 1000.0,
-                worst.DescribeQueue());
+            double primeMs = primed * frames * 1000.0 / config.SampleRateHz;
+
+            if (!carriesInput)
+            {
+                // **A playback-only stream has no per-iteration timing, so it must not print a line
+                // of zeros.** NoteIteration is armed on the capture path only -- deliberately, for
+                // the reason given where the blocks are built: the three segments describe a *duplex*
+                // iteration, and on a write-paced loop there is no read wait to attribute. What that
+                // left behind was "margin over 0 blocks ... worst iteration 0.0 ms -- read wait 0.0,
+                // our work 0.0, write wait 0.0 ... and 0.0 ms of input ring", which reads as a
+                // measurement that failed rather than one that was never taken, and breaks this
+                // project's own "absent rather than wrong" rule.
+                //
+                // Seen in the field 2026-11-28 on a split bench whose generating half was a sound
+                // card: the one place a reader would go looking for output-side margin printed
+                // nothing but zeros, while that DAC really was glitching. So say what is known --
+                // what was primed ahead of the DAC, and which counters carry the answer here.
+                _logger.LogInformation(
+                    "Sound card stream margin at {Rate:0} Hz: playback only, so the loop is write-paced and "
+                        + "there is no per-iteration breakdown to report. {PrimeMs:0.0} ms primed ahead of the DAC; "
+                        + "output underflows and write timeouts are the figures that say whether it held",
+                    config.SampleRateHz, primeMs);
+            }
+            else
+            {
+                SoundCardLoopWindow worst = timing.Worst;
+                _logger.LogInformation(
+                    "Sound card stream margin over {Blocks} blocks at {Rate:0} Hz: worst iteration {WorstMs:0.0} ms "
+                        + "— read wait {ReadWaitMs:0.0}, our work {WorkMs:0.0}, write wait {WriteWaitMs:0.0}, of which "
+                        + "{WorstGcMs:0.0} ms was GC — at block {WorstBlock}, against {PrimeMs:0.0} ms primed ahead of the DAC "
+                        + "and {InputMs:0.0} ms of input ring{Queued}",
+                    sequence, config.SampleRateHz,
+                    worst.TotalMs, worst.ReadWaitMs, worst.WorkMs, worst.WriteWaitMs, worst.GcMs, worst.Block,
+                    primeMs,
+                    stream.InputLatencyS * 1000.0,
+                    worst.DescribeQueue());
+            }
 
             if (readTimeouts + inputOverflows + outputUnderflows + writeTimeouts > 0)
             {

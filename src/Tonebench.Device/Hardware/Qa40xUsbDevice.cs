@@ -990,34 +990,49 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     }
 
     /// <summary>
-    /// End-of-stream verdict. <c>PrimedSlackMs - MinSlackMs</c> is the total DAC time the host failed
-    /// to cover over the whole run — the sum of every flat span a scope would have shown — so a clean
-    /// run reports a number near zero and a run with gaps reports their total directly.
+    /// End-of-stream verdict.
+    ///
+    /// <para><b>The slack floor is the queue's low-water mark and not a loss</b>, which is the whole
+    /// of the 2026-11-28 correction here: this printed <c>PrimedSlackMs - MinSlackMs</c> as
+    /// "≈N ms of DAC time lost" and raised a Warning past 2 ms of it, while that difference is
+    /// mostly host-against-device clock drift accumulating over the run. See
+    /// <see cref="TransferPumpDiagnostics.MinSlackMs"/> for the measurement: five field runs claimed
+    /// 16 to 62 ms lost with every loss counter at zero.</para>
+    ///
+    /// <para>So the level now keys on the two things that are evidence of loss and carry no drift:
+    /// bytes a transfer was handed and did not move, and an iteration long enough to empty the whole
+    /// queue by itself — <see cref="TransferPumpDiagnostics.WorstIterationEmptiedTheQueue"/>, the
+    /// same per-event test <see cref="PumpStallOutcome"/> applies. A run that merely drifted reads
+    /// as Information, as it should.</para>
     /// </summary>
     private void LogPumpSummary(TransferPumpDiagnostics diagnostics, double sampleRateHz)
     {
-        double lostMs = diagnostics.PrimedSlackMs - diagnostics.MinSlackMs;
+        bool lostSomething = diagnostics.ShortWrites > 0
+            || diagnostics.ShortReads > 0
+            || diagnostics.WorstIterationEmptiedTheQueue;
 
-        // A few ms is host-vs-device clock drift over a long run, not starvation — see the slack
-        // metric's remarks. Report at Warning only once it is past anything drift can explain.
-        var level = lostMs > 2.0 || diagnostics.ShortWrites > 0 || diagnostics.ShortReads > 0
+        var level = lostSomething
             ? Microsoft.Extensions.Logging.LogLevel.Warning
             : Microsoft.Extensions.Logging.LogLevel.Information;
 
         logger.Log(
             level,
             "QA40x transfer summary at {SampleRateHz:0} Hz: {Iterations} iterations, worst {WorstMs:0.0} ms, "
-                + "TX slack floor {MinSlackMs:0.0} ms of {PrimedMs:0.0} (≈{LostMs:0.0} ms of DAC time lost), "
+                + "TX queue low-water mark {MinSlackMs:0.0} ms of {PrimedMs:0.0} "
+                + "(includes host-vs-device clock drift, so it is headroom rather than loss), "
                 + "{ShortWrites} short writes ({ShortWriteBytes} bytes), "
                 + "{ShortReads} short reads ({ShortReadBytes} bytes), "
-                + "{GcPauseMs:0.0} ms GC pause over gen0 {Gen0}/gen1 {Gen1}/gen2 {Gen2}"
+                + "{GcPauseMs:0.0} ms GC pause over gen0 {Gen0}/gen1 {Gen1}/gen2 {Gen2} — {Verdict}"
                 + "{Suppressed}",
             sampleRateHz, diagnostics.Iterations, diagnostics.WorstIterationMs,
-            diagnostics.MinSlackMs, diagnostics.PrimedSlackMs, lostMs,
+            diagnostics.MinSlackMs, diagnostics.PrimedSlackMs,
             diagnostics.ShortWrites, diagnostics.ShortWriteBytes,
             diagnostics.ShortReads, diagnostics.ShortReadBytes,
             diagnostics.GcPauseDuringStream.TotalMilliseconds,
             diagnostics.Gen0Collections, diagnostics.Gen1Collections, diagnostics.Gen2Collections,
+            lostSomething
+                ? "audio was lost on this run; the events above say where"
+                : "nothing was lost on this run",
             diagnostics.SuppressedStalls > 0 ? $", {diagnostics.SuppressedStalls} further events not logged" : string.Empty);
     }
 

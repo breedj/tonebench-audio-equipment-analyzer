@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tonebench.Device.SoundCard;
 
@@ -254,7 +255,75 @@ public class SoundCardOneDirectionStreamTests
             () => new SoundCardEnumerator(pa).SupportedRatesHz(input: null, output: null, exclusive: true));
     }
 
-    private static (SoundCardDevice Device, FakePortAudio Pa) BuildCaptureOnly()
+    [Fact]
+    public async Task APlaybackOnlyStreams_MarginLine_ReportsWhatIsKnownRatherThanZeros()
+    {
+        // Reported 2026-11-28 from a split bench whose generating half was a sound card. The line
+        // read "margin over 0 blocks ... worst iteration 0.0 ms -- read wait 0.0, our work 0.0,
+        // write wait 0.0 ... and 0.0 ms of input ring" -- every figure zero, because NoteIteration
+        // is armed on the capture path only and this loop never takes it. A measurement that was
+        // never taken must read as absent rather than as zero; the DAC in that report really was
+        // glitching, and this is the line a reader would have gone to for the output-side margin.
+        var log = new RecordingLogger<SoundCardDevice>();
+        var (device, pa) = BuildPlaybackOnly(log);
+        pa.NextStream.PaceWrites = true;
+        await device.ConnectAsync(CancellationToken.None);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+        try
+        {
+            await foreach (PcmBlock block in device.StreamAsync(new AcquisitionConfig(48_000.0, 2), cts.Token))
+                block.Dispose();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        string margin = Assert.Single(log.Messages, m => m.Contains("stream margin", StringComparison.Ordinal));
+
+        Assert.Contains("playback only", margin);
+        Assert.Contains("write-paced", margin);
+        Assert.Contains("primed ahead of the DAC", margin);
+
+        // None of the duplex breakdown, because none of it was measured.
+        Assert.DoesNotContain("over 0 blocks", margin);
+        Assert.DoesNotContain("read wait", margin);
+        Assert.DoesNotContain("input ring", margin);
+
+        // And it names where the answer actually is on this kind of stream.
+        Assert.Contains("output underflows", margin);
+    }
+
+    [Fact]
+    public async Task ACaptureOnlyStream_KeepsTheDuplexBreakdown()
+    {
+        // The other side of the same rule: a stream that does take NoteIteration still reports the
+        // three segments, so this did not quietly remove the figure everywhere.
+        var log = new RecordingLogger<SoundCardDevice>();
+        var (device, pa) = BuildCaptureOnly(log);
+        pa.NextStream.InputSample = (_, _) => 0.5f;
+        await device.ConnectAsync(CancellationToken.None);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+        try
+        {
+            await foreach (PcmBlock block in device.StreamAsync(new AcquisitionConfig(48_000.0, 2), cts.Token))
+                block.Dispose();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        string margin = Assert.Single(log.Messages, m => m.Contains("stream margin", StringComparison.Ordinal));
+
+        Assert.Contains("read wait", margin);
+        Assert.Contains("our work", margin);
+        Assert.Contains("write wait", margin);
+        Assert.DoesNotContain("playback only", margin);
+    }
+
+    private static (SoundCardDevice Device, FakePortAudio Pa) BuildCaptureOnly(
+        RecordingLogger<SoundCardDevice>? log = null)
     {
         var pa = new FakePortAudio();
         var api = pa.AddHostApi("WASAPI", SoundCardHostApiKind.Wasapi);
@@ -279,10 +348,11 @@ public class SoundCardOneDirectionStreamTests
 
         return (new SoundCardDevice(
             settings, SoundCardCalibration.Uncalibrated,
-            NullLogger<SoundCardDevice>.Instance, pa), pa);
+            (ILogger<SoundCardDevice>?)log ?? NullLogger<SoundCardDevice>.Instance, pa), pa);
     }
 
-    private static (SoundCardDevice Device, FakePortAudio Pa) BuildPlaybackOnly()
+    private static (SoundCardDevice Device, FakePortAudio Pa) BuildPlaybackOnly(
+        RecordingLogger<SoundCardDevice>? log = null)
     {
         var pa = new FakePortAudio();
         var api = pa.AddHostApi("WASAPI", SoundCardHostApiKind.Wasapi);
@@ -301,6 +371,6 @@ public class SoundCardOneDirectionStreamTests
 
         return (new SoundCardDevice(
             settings, SoundCardCalibration.Uncalibrated,
-            NullLogger<SoundCardDevice>.Instance, pa), pa);
+            (ILogger<SoundCardDevice>?)log ?? NullLogger<SoundCardDevice>.Instance, pa), pa);
     }
 }

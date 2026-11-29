@@ -27,9 +27,14 @@ describe('the position strip', () => {
     }
   })
 
-  it('puts the generator before the analysis, which is what the arrow says', () => {
-    // The strip draws one arrow, between the two groups: it is only true in this order.
-    expect(FILTER_POSITION_GROUPS.map((g) => g.group)).toEqual(['generator', 'analysis'])
+  it('puts the three groups in signal order, which is what the arrows say', () => {
+    // The strip draws an arrow between each pair, so it is only true in this order: the stimulus is
+    // composed, the insert sits between the converters, and what comes back is analysed.
+    expect(FILTER_POSITION_GROUPS.map((g) => g.group)).toEqual([
+      'generator',
+      'passthrough',
+      'analysis',
+    ])
   })
 
   it('keeps each spec’s own label agreeing with its two axes', () => {

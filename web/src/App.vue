@@ -17,6 +17,7 @@ import { useSpectrumConfig } from './composables/useSpectrumConfig'
 import { useMetricSelection } from './composables/useMetricSelection'
 import { useDiagnostics } from './composables/useDiagnostics'
 import { DEFAULT_LOAD_OHMS, useLoadOhms } from './composables/useLoadOhms'
+import { usePassthroughSettings } from './generator/passthrough'
 import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
@@ -27,7 +28,7 @@ import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
 import { useCaptureDelay } from './composables/useCaptureDelay'
 import { useExternalGain } from './composables/useExternalGain'
 import { useAutosave } from './composables/useAutosave'
-import { formatAveraging, stimulusSummary } from './metrics'
+import { formatAveraging, formatAveragingShort, stimulusSummary } from './metrics'
 import { isWaveKind } from './periodicWave'
 import { stopRun } from './deviceControl'
 import DeviceStatusBar from './components/DeviceStatusBar.vue'
@@ -307,6 +308,8 @@ const { config: spectrumConfig, load: reloadSpectrumConfig } = useSpectrumConfig
 const { selectedMetrics, applyLoaded: applyLoadedMetrics } = useMetricSelection()
 // For the report's Metrics element — the power tiles need the load the Generator pane names.
 const { loadOhms } = useLoadOhms()
+// The pass-through queue choice, which rides on the generator request beside its chain.
+const { lowLatency: passthroughLowLatency } = usePassthroughSettings()
 const {
   noteApplyError,
   chains: filterChains,
@@ -316,6 +319,7 @@ const {
   analysisRequest: analysisFilterRequest,
   applyStoredGenerator: applyStoredGeneratorFilter,
   applyStoredAnalysis: applyStoredAnalysisFilter,
+  applyStoredPassthrough: applyStoredPassthroughFilter,
   restoringGenerator: restoringFilterChains,
 } = useFilterChains()
 
@@ -509,9 +513,10 @@ void loadCaptureDelay()
 const { load: loadExternalGain, set: setSharedExternalGain } = useExternalGain()
 void loadExternalGain()
 
-// Moved out of SystemMetricsPanel's Sys:* grid into its own readout between the Metrics button
-// and the chart — same formatAveraging formula, just relocated. Either channel's averagesTaken is
-// fine (both average together, see SystemMetricsPanel's own meters prop).
+// The long form of the averaging reading. It was a readout of its own above the chart; since the
+// one-strip header it is the tooltip behind `7/8 avg` (see fftRunDetailTitle), same formatAveraging
+// formula. Either channel's averagesTaken is fine — both average together, see SystemMetricsPanel's
+// own meters prop.
 const averagesLabel = computed(() => {
   if (!spectrumConfig.value) return ''
   return formatAveraging(
@@ -539,6 +544,24 @@ const fftAveragesTaken = computed(() => (meters.value[0] ?? meters.value[1])?.av
 const fftAverageCount = computed(() =>
   spectrumConfig.value && spectrumConfig.value.averaging !== 'Off' ? spectrumConfig.value.averageCount : 0,
 )
+/**
+ * The few characters after the state word on the one-strip header, and the whole of what they
+ * shortened on its tooltip.
+ *
+ * <p>The strip carries the status, every readout and the chart's actions on one row, so the
+ * sentence the status bar used to end with — "Averages Linear x7 (7/7)" and "262144 pts" — is two
+ * readings too many for it. The fraction is the one that moves while a capture runs; the mode and
+ * the record length are set two panels away in Acquisition and are on the tooltip.</p>
+ */
+const fftRunDetail = computed(() =>
+  spectrumConfig.value
+    ? formatAveragingShort(spectrumConfig.value.averaging, spectrumConfig.value.averageCount, fftAveragesTaken.value)
+    : '',
+)
+const fftRunDetailTitle = computed(() => {
+  if (!spectrumConfig.value) return null
+  return `Averages ${averagesLabel.value} · ${spectrumConfig.value.fftSize} pts`
+})
 
 const {
   currentProject,
@@ -681,6 +704,12 @@ watch(
       // the stored row), so selecting a measurement filters the analyzer whether or not this
       // client is looking.
       applyStoredAnalysisFilter(params?.analysisFilter)
+      // And the insert's own pair, unconditionally within the kind like the analysis one: arriving
+      // at a measurement that stores none has to CLEAR what the last one left, or a pass-through is
+      // filtered by another measurement's patch. Nothing server-side re-applies it -- unlike the
+      // analysis chain, which the pipeline holds -- so this is also what puts it back in the path on
+      // the next generator write.
+      applyStoredPassthroughFilter(params?.passthroughFilter)
     }
     if (fftViewNeedsReset) {
       fftViewNeedsReset = false
@@ -779,8 +808,6 @@ const projectDialogOpen = ref(false)
 const projectDialogMode = ref<ProjectDialogMode>('new')
 const openProjectDialogOpen = ref(false)
 const metricPickerOpen = ref(false)
-// The FFT screen's metrics block, handed to SpectrumChart so its height fit leaves room for it.
-const fftAbove = ref<HTMLDivElement | null>(null)
 const configDialogOpen = ref(false)
 // One dialog for the devices a bench is made of: the cards and their calibrations on a plain sound
 // card, and on a split the pairing, the generator's rate and the clock drift as well. It was three
@@ -3842,6 +3869,8 @@ function runMeasurement(runConfig: RunConfig, singleShot = false) {
         sampleRateHz,
         channelCount,
         snapToBin: generator.snapToBin,
+        passthroughFilter: generator.passthroughFilter,
+        passthroughLowLatency: generator.passthroughLowLatency,
       })
       generatorPanel.value?.resyncTones(status.value)
 
@@ -3960,7 +3989,16 @@ function applyGeneratorLive() {
 
     const generator = generatorPanel.value?.buildRequest()
     if (!generator) return
-    status.value = await api.setGenerator({ left: generator.left, right: generator.right, snapToBin: generator.snapToBin })
+    status.value = await api.setGenerator({
+      left: generator.left,
+      right: generator.right,
+      snapToBin: generator.snapToBin,
+      // Carried on every write from this screen, because the field is read as "leave it alone"
+      // when absent: a live edit that omitted it would leave the insert filtering by a patch the
+      // reader has since cleared.
+      passthroughFilter: generator.passthroughFilter,
+      passthroughLowLatency: generator.passthroughLowLatency,
+    })
     generatorPanel.value?.resyncTones(status.value)
   })
 }
@@ -4057,6 +4095,63 @@ watch(
     }
   },
 )
+
+/**
+ * The pass-through chains, which reach the analyzer on the generator's own request.
+ *
+ * <p>Its own watcher rather than the generator's, although they travel together, because the gate
+ * differs: this position exists on the FFT screen alone, so the oscilloscope arm the generator's
+ * watcher carries would be wrong here — see <code>ALL_FILTER_GROUPS</code>.</p>
+ *
+ * <p><b>Pushed even while nothing is playing</b>, unlike the generator's. The session keeps the
+ * insert's chain as its own state, so sending it now is what makes the next Run pass audio through
+ * it; and <code>applyGeneratorLive</code>'s own gate stops it short while nothing is live, which is
+ * why this does not simply ride on that watcher.</p>
+ */
+watch(
+  [
+    () => filterChains.value.passthroughLeft,
+    () => filterChains.value.passthroughRight,
+    () => filterWires.value.passthroughLeft,
+    () => filterWires.value.passthroughRight,
+    () => filterBypassAll.value.passthroughLeft,
+    () => filterBypassAll.value.passthroughRight,
+    // The provenance, for the two other watchers' reason: it changes none of the three above, and
+    // the save reads the session's chain rather than this store.
+    () => filterChainNames.value.passthroughLeft,
+    () => filterChainNames.value.passthroughRight,
+    // And the queue choice, which is not a chain and is not stored -- but it rides on the same
+    // request, so a tick of the checkbox has to reach the analyzer the same way a block does.
+    () => passthroughLowLatency.value,
+  ],
+  () => {
+    if (!filterChainsAreTheOpenMeasurements()) return
+    markDirty()
+    pushFilteredStimulus(applyPassthroughLive)
+  },
+)
+
+/**
+ * The insert's own push: the whole generator request, because that is where the chain rides.
+ *
+ * <p>Not <code>applyGeneratorLive</code>, whose gate is "something is already playing" — right for
+ * a stimulus, wrong for an insert's chain, which the session has to be holding <i>before</i> Run so
+ * the first block of audio is already filtered.</p>
+ */
+function applyPassthroughLive() {
+  return withErrorReporting(async () => {
+    const generator = generatorPanel.value?.buildRequest()
+    if (!generator) return
+    status.value = await api.setGenerator({
+      left: generator.left,
+      right: generator.right,
+      snapToBin: generator.snapToBin,
+      passthroughFilter: generator.passthroughFilter,
+      passthroughLowLatency: generator.passthroughLowLatency,
+    })
+    generatorPanel.value?.resyncTones(status.value)
+  })
+}
 
 /**
  * The analysis chains, which reach the analyzer through the pipeline rather than the generator.
@@ -7894,6 +7989,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 :restore="fftGeneratorRestore"
                 :measurement-hi-freq-hz="spectrumConfig?.measurementHiFreqHz"
                 filtered
+                passthrough
                 @change="applyGeneratorLive"
               />
               <SpectrumConfigPanel
@@ -7906,24 +8002,29 @@ onBeforeUnmount(() => stopLoadPolling?.())
               <FilterChainPanel />
             </template>
 
-            <template #status>
-              <MeasurementStatusBar :tone="fftTone" :label="fftHeadline" :done="fftAveragesTaken" :total="fftAverageCount">
-                <span v-if="averagesLabel">
-                  Averages <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ averagesLabel }}</span>
-                </span>
-                <span v-if="spectrumConfig">
-                  <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ spectrumConfig.fftSize }}</span> pts
-                </span>
-              </MeasurementStatusBar>
-            </template>
-
+            <!-- No #status slot, and that is this screen's whole header change (Joost's
+                 "A · one strip" mockup, 2026-11-28): the state, the readouts and the chart's own
+                 actions are one 46 px row at the top of the chart card now, so the card itself is
+                 the first thing in this column and its top edge keeps the alignment with the RUN
+                 row that the status bar was there to hold. Every other screen keeps its bar. -->
             <div class="min-w-0 flex-1">
-              <!-- The metrics row and the averages line are one block for SpectrumChart's fit-above,
-                   which reserves one line of tiles of it — see oneLineOfMetrics there. The tiles
-                   flow in the inner row, which is the one it measures. -->
-              <div ref="fftAbove">
-              <div class="mb-3 flex flex-wrap items-start gap-3">
-                <div data-metrics-row class="flex flex-1 flex-wrap gap-3">
+              <SpectrumChart
+                ref="spectrumChart"
+                @axis-window="onSpectrumAxisWindow"
+                :spectrum="spectrum"
+                :meters="meters"
+                :multitone="multitone"
+                :overlays="overlays"
+                :weighting-label="weightingAnnunciator"
+                :run-tone="fftTone"
+                :run-label="fftHeadline"
+                :run-done="fftAveragesTaken"
+                :run-total="fftAverageCount"
+                :run-detail="fftRunDetail"
+                :run-detail-title="fftRunDetailTitle"
+                @viewport-change="onSpectrumViewportChange"
+              >
+                <template #readouts>
                   <GeneratorMetricsPanel />
                   <MetricsPanel
                     v-if="spectrumConfig?.processLeft ?? true"
@@ -7945,31 +8046,20 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :noise="noise[1] ?? null"
                     :multitone="multitone[1] ?? null"
                   />
-                </div>
-                <button
-                  type="button"
-                  class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
-                  title="Choose which metrics appear above the graph."
-                  @click="metricPickerOpen = true"
-                >
-                  <ToolbarIcon name="metrics" />
-                  Metrics
-                </button>
-              </div>
-
-              </div>
-
-              <SpectrumChart
-                ref="spectrumChart"
-                @axis-window="onSpectrumAxisWindow"
-                :fit-above="fftAbove"
-                :spectrum="spectrum"
-                :meters="meters"
-                :multitone="multitone"
-                :overlays="overlays"
-                :weighting-label="weightingAnnunciator"
-                @viewport-change="onSpectrumViewportChange"
-              />
+                  <!-- The mockup's dashed +. Icon-only: the row's width belongs to the readings,
+                       and a reader who empties the strip still has this button standing where the
+                       chips were. Its tooltip is the word it lost. -->
+                  <button
+                    type="button"
+                    class="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 text-neutral-500 hover:bg-neutral-50 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+                    title="Choose which readings appear on this strip."
+                    aria-label="Choose which readings appear on this strip"
+                    @click="metricPickerOpen = true"
+                  >
+                    <ToolbarIcon name="plus" />
+                  </button>
+                </template>
+              </SpectrumChart>
               <!-- v-show, not v-if: the spectrogram's history is collected frame by frame by the
                    mounted instance (it is what the report exports, see SpectrogramChart.exportPng),
                    and the oscilloscope's period count and channel are its own state. Unchecking

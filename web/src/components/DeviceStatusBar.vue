@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { DeviceKindName, DeviceRanges, DeviceStatus, ProgrammableLoadStatus, RangingModeName, SimulatedDutModel, SimulatedLoad, SimulatedOutputStageModel, SimulatedProfileRequest } from '../api/client'
+import type { DeviceKindName, DeviceRanges, DeviceStatus, ProgrammableLoadStatus, RangingModeName, SimulatedDutModel, SimulatedExternalSourceModel, SimulatedLoad, SimulatedOutputStageModel, SimulatedProfileRequest } from '../api/client'
 import { useProjects } from '../composables/useProjects'
 import { api, type DatabaseRepairResult } from '../api/client'
 import {
@@ -376,6 +376,32 @@ const preparingStimulus = computed(() => {
 })
 
 /**
+ * The insert badge's own sentence, built rather than written inline because the one figure a reader
+ * can act on — the delay — is on the badge and the <em>reason</em> for it is not.
+ *
+ * <p>It names the clip count only when there is one: the output range is derived from a bound that
+ * should make it impossible, so a non-zero count means the range was pinned by hand or the bound
+ * was not enough, and that is worth saying where it happens rather than as a fourth badge.</p>
+ */
+const passthroughTitle = computed(() => {
+  const s = props.status
+  const queue = s?.passthroughLowLatency
+    ? 'the shortened DAC queue, which trades dropout margin for delay'
+    : 'the full DAC queue, which is what keeps a late transfer from being a gap in the music'
+  const clipped =
+    s && s.passthroughClippedSamples > 0
+      ? ` ${s.passthroughClippedSamples} samples have clipped the DAC — widen the output range, or lower the pass-through gain.`
+      : ''
+
+  return (
+    'The DAC is playing what the input captured, through the pass-through filter chain. The delay is ' +
+    queue +
+    ", plus one block of the analysis stream. Input autoranging is held while this plays, because a range step drains and re-primes that queue. Every level on screen is the source's, not this analyzer's." +
+    clipped
+  )
+})
+
+/**
  * Every control on the bar is 28 px tall on a 7 px radius, and every caption is the same muted
  * grey — the mockup's own measurements. One string each rather than seven copies, which is what
  * let the old bar's dropdowns drift apart from its readouts. Selects take no background of their
@@ -461,6 +487,30 @@ function onSimulatedOutputStageChange(e: Event) {
 
 function onSimulatedLoadChange(e: Event) {
   emit('setSimulatedProfile', { load: (e.target as HTMLSelectElement).value as SimulatedLoad })
+}
+
+/**
+ * What the simulator has wired to its <em>input</em> instead of its own generator.
+ *
+ * <p>It <b>replaces</b> the generator's contribution there rather than adding to it, which is what
+ * makes a pass-through testable at all under <code>--simulate</code>: the simulator wires its
+ * generator to its own input, so adding would be an insert patched back to itself — positive
+ * feedback at unity loop gain.</p>
+ */
+const EXTERNAL_SOURCES: { value: SimulatedExternalSourceModel; label: string; title: string }[] = [
+  { value: 'None', label: 'None', title: 'The input carries what this simulator played, as it always has.' },
+  { value: 'Tone', label: '1 kHz', title: 'A 1 kHz sine at −20 dBV, as if a generator were plugged into the input.' },
+  {
+    value: 'PinkNoise',
+    label: 'Pink',
+    title: 'Pink noise at −20 dBV — the better stimulus for looking at what a filter chain is doing to the shape of a signal.',
+  },
+]
+
+function onSimulatedExternalSourceChange(e: Event) {
+  emit('setSimulatedProfile', {
+    externalSource: (e.target as HTMLSelectElement).value as SimulatedExternalSourceModel,
+  })
 }
 
 /**
@@ -922,6 +972,29 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
         </select>
       </label>
       <label
+        v-if="knobs.externalSource"
+        class="flex items-center gap-1.5"
+        :class="BAR_LABEL"
+        title="What is plugged into the simulated analyzer's input instead of its own generator -- the stand-in for a CD player, so a pass-through has something to pass through. It REPLACES the generator at the input rather than adding to it, which is what stops a simulated insert feeding back into itself."
+      >
+        In
+        <select
+          :class="BAR_SELECT"
+          :value="status.simulatedExternalSource ?? 'None'"
+          @change="onSimulatedExternalSourceChange"
+        >
+          <option
+            v-for="source in EXTERNAL_SOURCES"
+            :key="source.value"
+            v-once
+            :value="source.value"
+            :title="source.title"
+          >
+            {{ source.label }}
+          </option>
+        </select>
+      </label>
+      <label
         class="flex items-center gap-1.5"
         :class="BAR_LABEL"
         title="What the simulator pretends is patched between its generator and its input. A straight wire has no response and no memory, so the impulse response is a single spike and both decay surfaces show nothing."
@@ -1039,6 +1112,45 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
       title="The generator is building its stimulus: reading the .wav file, resampling it onto the analyzer's grid, and filtering it where a filter chain is in the path. A long file is tens of seconds of work the first time; it is cached afterwards, so the same file at the same rate is instant."
     >
       {{ preparingStimulus }}
+    </span>
+    <!--
+      The insert, and the one badge here that is not a fault: it says the DAC is playing what the
+      input captured, with the delay that costs. Shown whenever a pass-through is attached rather
+      than only when something is wrong, because what a reader needs to know about an insert is that
+      it IS one -- every level on screen is then the source's rather than this analyzer's, and input
+      autoranging is held for the length of it.
+
+      Blue, like the preparing-stimulus badge, for that reason. Its own field rather than inferred
+      from the generator kinds: those say what was asked for, this says whether a source is really
+      feeding the DAC, and the two differ for the moment between a configure and the stream coming
+      up -- which is exactly when a reader wonders why it has gone quiet.
+    -->
+    <span
+      v-if="status?.passthroughActive"
+      class="rounded bg-blue-100 px-1.5 py-0.5 font-medium text-blue-800 dark:bg-blue-900/40 dark:text-blue-300"
+      :title="passthroughTitle"
+    >
+      pass-through {{ Math.round(status.passthroughLatencyMs) }} ms
+    </span>
+    <!--
+      And its two faults, which are different faults. An underrun is this PC not keeping up, so the
+      DAC was handed silence: a gap in the music. An overrun is the ring filling, which on a
+      one-clock analyzer means a stall longer than the ring and on a split bench means the two
+      clocks drifting apart -- nothing in this path resamples, so that one does not recover.
+    -->
+    <span
+      v-if="status && status.passthroughUnderrunFrames > 0"
+      class="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300"
+      title="The DAC asked the pass-through for audio this PC had not supplied yet, and was handed silence instead of a repeat -- a gap in the music rather than a buzz. Almost always other load competing for CPU. Turn the low-latency option off, or re-run with the machine otherwise idle."
+    >
+      {{ status.passthroughUnderrunFrames }} frames late
+    </span>
+    <span
+      v-if="status && status.passthroughOverrunFrames > 0"
+      class="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+      title="The pass-through's buffer filled and frames had to be thrown away. On an analyzer with one clock this means a stall longer than the buffer; on a split bench with two cards it means their clocks are drifting apart, which nothing in this path corrects -- the audio will keep breaking up."
+    >
+      {{ status.passthroughOverrunFrames }} frames dropped
     </span>
     <!--
       Only shown once it happens, because it should never happen. A dropped chunk splices the

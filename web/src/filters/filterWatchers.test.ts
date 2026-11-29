@@ -34,9 +34,28 @@ function watcherNaming(field: string): string {
   return APP.slice(open, close)
 }
 
+/**
+ * One function's body, found by brace balance from its declaration so a nested object literal or an
+ * arrow does not cut it short. The same technique the server's own source audits use.
+ */
+function bodyOf(name: string): string {
+  const start = APP.indexOf(`function ${name}(`)
+  expect(start, name).toBeGreaterThan(0)
+
+  const open = APP.indexOf('{', start)
+  let depth = 0
+  for (let i = open; i < APP.length; i++) {
+    if (APP[i] === '{') depth++
+    else if (APP[i] === '}' && --depth === 0) return APP.slice(open, i + 1)
+  }
+
+  throw new Error(`${name}'s body is unbalanced; this audit needs rewriting.`)
+}
+
 describe('the filter watchers', () => {
   it.each([
     ['generatorLeft', 'generatorRight'],
+    ['passthroughLeft', 'passthroughRight'],
     ['analysisLeft', 'analysisRight'],
   ])('watches the wires of %s and %s as well as their blocks', (left, right) => {
     const body = watcherNaming(left)
@@ -60,6 +79,7 @@ describe('the filter watchers', () => {
    */
   it.each([
     ['generatorLeft', 'generatorRight'],
+    ['passthroughLeft', 'passthroughRight'],
     ['analysisLeft', 'analysisRight'],
   ])('watches which saved chain %s and %s came from', (left, right) => {
     const body = watcherNaming(left)
@@ -74,23 +94,60 @@ describe('the filter watchers', () => {
     // effect whatever the values -- the mistake the s-plane chart's zoom watcher made once.
     const body = watcherNaming('generatorLeft')
     expect(body).not.toMatch(/\[\s*filterChains\.value/)
-    // Four sources per position now: the blocks, the wires, the bypass and the saved name.
+    // Four sources per position: the blocks, the wires, the bypass and the saved name.
     expect(body.match(/\(\) => filter/g)?.length).toBe(8)
   })
 
-  it('gates both watchers on the measurement that is open', () => {
+  it('gates every watcher on the measurement that is open', () => {
     // A restore writes the store, so without the gate selecting a measurement would mark it dirty
     // and push its own patch straight back at the server.
-    for (const field of ['generatorLeft', 'analysisLeft']) {
+    for (const field of ['generatorLeft', 'passthroughLeft', 'analysisLeft']) {
       expect(watcherNaming(field)).toContain('filterChainsAreTheOpenMeasurements()')
     }
   })
 
-  it('marks the measurement dirty from both, so a rewire is a change that can be saved', () => {
-    for (const field of ['generatorLeft', 'analysisLeft']) {
+  it('marks the measurement dirty from every one, so a rewire is a change that can be saved', () => {
+    for (const field of ['generatorLeft', 'passthroughLeft', 'analysisLeft']) {
       expect(watcherNaming(field)).toContain('markDirty()')
     }
   })
+
+  /**
+   * The insert's watcher also carries the queue choice, which is not a chain and is not stored —
+   * but it rides on the same request, so a tick of the checkbox has to reach the analyzer the same
+   * way a block does. The rule this project has paid for three times, one field along.
+   */
+  it('watches the pass-through queue choice, which rides on the same request', () => {
+    expect(watcherNaming('passthroughLeft')).toContain('() => passthroughLowLatency.value,')
+  })
+
+  /**
+   * And it pushes through its <b>own</b> call rather than the generator's.
+   *
+   * <p><code>applyGeneratorLive</code>'s gate is "something is already playing", which is right for
+   * a stimulus and wrong for an insert's chain: the session has to be holding it <i>before</i> Run,
+   * or the first block of audio reaches the amplifier unfiltered.</p>
+   */
+  it('pushes the insert through a call whose gate is not "already playing"', () => {
+    expect(watcherNaming('passthroughLeft')).toContain('pushFilteredStimulus(applyPassthroughLive)')
+
+    const body = bodyOf('applyPassthroughLive')
+    expect(body).not.toContain('acquiring')
+  })
+
+  /**
+   * Every write from the FFT screen carries the insert's chain, because the field is read as "leave
+   * it alone" when absent: a live edit that omitted it would leave the analyzer filtering by a
+   * patch the reader has since cleared.
+   */
+  it.each(['applyGeneratorLive', 'applyPassthroughLive'])(
+    'sends the pass-through chain from %s',
+    (fn) => {
+      const body = bodyOf(fn)
+      expect(body).toContain('passthroughFilter: generator.passthroughFilter')
+      expect(body).toContain('passthroughLowLatency: generator.passthroughLowLatency')
+    },
+  )
 })
 
 /**

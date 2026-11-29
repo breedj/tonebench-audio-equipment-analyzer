@@ -121,6 +121,63 @@
   background-color: var(--surface-ground);
 }
 
+/* The bar a result chart is dragged taller by — created by charts/useResultChartHeight.ts, which
+   is also where the gestures and the reasoning live. Bottom centre of the card rather than its
+   bottom-right corner: a corner grip means "resize both axes" everywhere else it appears, and this
+   changes only the height.
+
+   Drawn in `currentColor` at low alpha, so it follows the card's own ink in both themes and needs
+   no `dark:` rule of its own — the standing rule that a control carrying its own dark background
+   beats the base one. It sits over the card's bottom padding, where nothing else is drawn.
+
+   `touch-action: none` is what stops a touch drag scrolling the view instead of resizing; the
+   pointerdown handler's preventDefault covers the mouse. */
+.chart-height-grip {
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4rem;
+  height: 0.875rem;
+  cursor: ns-resize;
+  border-radius: 9999px;
+  touch-action: none;
+}
+
+.chart-height-grip::before {
+  content: '';
+  width: 2rem;
+  height: 3px;
+  border-radius: 9999px;
+  background-color: currentColor;
+  opacity: 0.25;
+  transition: opacity 120ms ease, width 120ms ease;
+}
+
+/* Hovered, focused or held, the bar says it is a control. Nothing moves in the layout — only the
+   bar's own width and alpha — so a chart does not twitch as the pointer crosses it. */
+.chart-height-grip:hover::before,
+.chart-height-grip:focus-visible::before,
+.chart-height-grip.is-dragging::before {
+  width: 2.75rem;
+  opacity: 0.7;
+}
+
+.chart-height-grip:focus-visible {
+  outline: 2px solid var(--color-violet-500);
+  outline-offset: 1px;
+}
+
+/* An expanded chart fills the window and has nothing to share the space with, so there is nothing
+   for a height to be dragged against — see useResultChartHeight's own note on why the override is
+   not applied there either. */
+[data-chart-expanded] .chart-height-grip {
+  display: none;
+}
+
 /* The plot well. A chart's box is a step *away* from its card in the dark theme, the way a text box
    is — so a chart reads as something let into the panel rather than as the panel with lines on it.
    In the light theme it is the panel's own white, i.e. deliberately no well at all: white is already

@@ -44,6 +44,8 @@ export interface DeviceStatus {
   simulatedOutputStage: SimulatedOutputStageModel | null
   /** What hangs on the simulated amplifier's output; null when the device isn't the simulator. */
   simulatedLoad: SimulatedLoad | null
+  /** What the simulator has wired to its input instead of its own generator; null when the device isn't the simulator. */
+  simulatedExternalSource: SimulatedExternalSourceModel | null
   /**
    * Which analyzer the session is talking to. Separate from `isSimulated`, which describes a
    * *connected* device and so reads false while the simulator is selected but not yet up.
@@ -151,6 +153,25 @@ export interface DeviceStatus {
    * bar is drawn only where this is a number, and the label alone where it is not.
    */
   preparingStimulusFraction: number | null
+  /**
+   * Whether a pass-through is attached — whether the DAC is playing what the input captured.
+   *
+   * Its own field rather than inferred from the generator kinds, because those say what was *asked*
+   * for and this says whether a source is really feeding the DAC. The two differ for the moment
+   * between a configure and the stream coming up, and after a stream stops, which is exactly when a
+   * reader wonders why it has gone quiet.
+   */
+  passthroughActive: boolean
+  /** Frames the DAC asked a pass-through for and did not get, played as silence. Zero on a healthy stream of any length. */
+  passthroughUnderrunFrames: number
+  /** Frames a pass-through had to throw away because its ring was full — on a split bench, two clocks drifting apart. */
+  passthroughOverrunFrames: number
+  /** Samples a pass-through would clip the DAC with. The output range is derived to make this impossible. */
+  passthroughClippedSamples: number
+  /** Whether the shortened DAC queue was asked for. */
+  passthroughLowLatency: boolean
+  /** How much audio the DAC is holding ahead of real time, in ms — the floor on a pass-through's own delay. */
+  passthroughLatencyMs: number
   soundCardInputDevice: string | null
   soundCardOutputDevice: string | null
   /**
@@ -285,7 +306,18 @@ export interface SimulatedProfileRequest {
   crosstalkEnabled?: boolean
   outputStage?: SimulatedOutputStageModel
   load?: SimulatedLoad
+  externalSource?: SimulatedExternalSourceModel
 }
+
+/**
+ * What the simulator has wired to its *input* instead of its own generator — the knob that makes a
+ * pass-through testable without hardware.
+ *
+ * It *replaces* the generator's contribution at the input rather than adding to it, which is what
+ * removes the feedback loop: the simulator wires its generator to its own input, so adding would be
+ * an insert patched back to itself.
+ */
+export type SimulatedExternalSourceModel = 'None' | 'Tone' | 'PinkNoise'
 
 /** How a voltage was entered. A card calibrated against the wrong one is 3.01 dB out. */
 export type VoltageEntryUnitName = 'Rms' | 'Peak'
@@ -548,6 +580,7 @@ export type GeneratorKind =
   | 'ToneBurst'
   | 'DcLevel'
   | 'Arbitrary'
+  | 'Passthrough'
 
 /** Mirrors Tonebench.Device.SmoothingOctaves. Stored and round-tripped only; the FR measurement that consumes it is a later phase. */
 export type SmoothingOctaves =
@@ -619,6 +652,17 @@ export interface DcLevelSettings {
   volts: number
 }
 
+/**
+ * Pass-through parameters — mirrors Tonebench.Device.PassthroughSettings.
+ *
+ * One field, and deliberately not a level: what comes out is what went in, so the only thing left
+ * to say about it is how much louder or quieter. Applied ahead of the chain, so the figure means
+ * the same thing whatever the chain does.
+ */
+export interface PassthroughSettings {
+  gainDb: number
+}
+
 /** Mirrors Tonebench.Device.ArbitraryChannel — which channel of a multi-channel file to play. */
 export type ArbitraryChannel = 'Left' | 'Right' | 'Mix'
 
@@ -667,6 +711,7 @@ export interface GeneratorChannelState {
   burst: ToneBurstSettings
   dc: DcLevelSettings
   arbitrary: ArbitrarySettings
+  passthrough: PassthroughSettings
 }
 
 
@@ -835,6 +880,17 @@ export interface PanelRailOrder {
  */
 export interface PanelOrderConfig {
   kinds: Record<string, PanelRailOrder>
+}
+
+/**
+ * The height each screen's chart was dragged to, in CSS pixels, keyed per measurement kind
+ * (`ui.chartHeight` in the configuration database) — see charts/chartHeightDrag.ts for how the key
+ * is composed and what the bounds are. A key with no entry means "fit the chart to the view",
+ * which is what every chart did before the grip existed. Here and not in the project file for the
+ * reason above: it describes this bench's screen, not what a measurement was.
+ */
+export interface ChartHeightConfig {
+  charts: Record<string, number>
 }
 
 /**
@@ -3057,6 +3113,7 @@ export interface GeneratorChannelRequest {
   burst?: Partial<ToneBurstSettings>
   dc?: Partial<DcLevelSettings>
   arbitrary?: Partial<ArbitrarySettings>
+  passthrough?: Partial<PassthroughSettings>
   /**
    * This channel's filter chain, applied to the stimulus before it reaches the DAC. Absent is
    * unfiltered, which is what every screen but the FFT generator panel sends.
@@ -3080,6 +3137,20 @@ export interface GeneratorRequest {
    * server-side. Off-bin tones leak across neighbouring bins no matter which window is used.
    */
   snapToBin?: boolean
+  /**
+   * The chain between the ADC and the DAC, per channel — the pass-through position.
+   *
+   * A pair in one object rather than a field on each channel, unlike `filter`: the two generator
+   * chains belong to two stimuli configured independently, while these two are one insert with two
+   * channels and are read together. Always sent by the screen that owns it, because an absent field
+   * leaves the chain alone and switching the last block off has to *clear* it.
+   */
+  passthroughFilter?: { left?: FilterChainRequest; right?: FilterChainRequest }
+  /**
+   * Shortens the DAC queue while a pass-through plays, trading dropout margin for delay. Absent
+   * leaves the choice as it was, so a runner's own generator writes carry no opinion about it.
+   */
+  passthroughLowLatency?: boolean
 }
 
 export interface AcquisitionStartRequest {
@@ -3653,6 +3724,14 @@ export interface MeasurementTypeAppliedResponse {
    * change what the stored figures mean.
    */
   analysisFilter?: StoredGeneratorFilter | null
+  /**
+   * The chains between the input and the output — see `FftSpectrumParameters.PassthroughFilter`.
+   *
+   * Stored apart from `generatorFilter` because they are two different things in the same request:
+   * that one is applied to a stimulus this app synthesized, offline, over one period, and this one
+   * runs on live audio block by block. Null means no pass-through was configured.
+   */
+  passthroughFilter?: StoredGeneratorFilter | null
   /**
    * Whether this measurement leaves mains hum out of its noise figures, and the grid frequency it
    * was stored with. Null means a row saved before this existed, i.e. the hum was left in.
@@ -5395,6 +5474,7 @@ export const api = {
 
   getUiLayout: () => request<UiLayoutConfig>('/config/ui-layout'),
   getPanelOrder: () => request<PanelOrderConfig>('/config/panel-order'),
+  getChartHeight: () => request<ChartHeightConfig>('/config/chart-height'),
 
   getReportSettings: () => request<ReportSettingsConfig>('/config/report-settings'),
 
@@ -5424,6 +5504,8 @@ export const api = {
     request<UiLayoutConfig>('/config/ui-layout', { method: 'PUT', body: JSON.stringify(layout) }),
   setPanelOrder: (order: PanelOrderConfig) =>
     request<PanelOrderConfig>('/config/panel-order', { method: 'PUT', body: JSON.stringify(order) }),
+  setChartHeight: (heights: ChartHeightConfig) =>
+    request<ChartHeightConfig>('/config/chart-height', { method: 'PUT', body: JSON.stringify(heights) }),
 
   getCaptureDelay: () => request<CaptureDelayConfig>('/config/capture-delay'),
   getMainsFrequency: () => request<MainsFrequencyConfig>('/config/mains-frequency'),

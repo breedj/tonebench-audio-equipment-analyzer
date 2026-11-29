@@ -207,7 +207,7 @@ const fftSeries = computed<ManualSeries[]>(() => [
       curve's slope at its own frequency. The 20 Hz tone
       is the one to try with care: sent at −20 dBV it comes back at −0.7 dBV; sent at −6 dBV it
       would come back at +13 dBV, which is 4.5 V rms and past the simulated ADC's clip on the range
-      the FFT screen sits on. The metric tiles would then report clipping-shaped distortion that is
+      the FFT screen sits on. The readout chips would then report clipping-shaped distortion that is
       entirely the analyzer's — exactly what a real phono stage does to an unwary bench at 20 Hz.
     </p>
   </div>

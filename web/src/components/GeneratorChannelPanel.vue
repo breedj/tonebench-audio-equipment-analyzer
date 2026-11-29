@@ -45,6 +45,7 @@ import {
 } from '../imd/presets'
 import { generatorLevelFromDbv, generatorLevelToDbv } from '../generatorLevel'
 import GeneratorLevelUnitSelect from './GeneratorLevelUnitSelect.vue'
+import { usePassthroughSettings } from '../generator/passthrough'
 
 const props = withDefaults(
   defineProps<{
@@ -110,7 +111,12 @@ const SMOOTHING: { value: SmoothingOctaves; label: string }[] = [
 // it's a silent no-op for Multitone/WhiteNoise) and with GeneratorMetricsPanel.vue, which needs this
 // staged config reactively even after Stop silences DeviceStatus.generatorLeft/Right — see
 // useGeneratorStimulus.ts.
-const { kind, tones, multitone, noise, wave, burst, dc, arbitrary, chirp, imd, levelUnit } = props.stimulus
+const { kind, tones, multitone, noise, wave, burst, dc, arbitrary, passthrough, chirp, imd, levelUnit } =
+  props.stimulus
+
+// Not part of the staged stimulus: it is neither per channel nor stored with the measurement -- see
+// usePassthroughSettings, where both halves of that are written down.
+const { lowLatency: passthroughLowLatency } = usePassthroughSettings()
 
 /** The .wav browser, opened from the Arbitrary form. Its folder is remembered under its own purpose. */
 const arbitraryBrowserOpen = ref(false)
@@ -502,6 +508,7 @@ watch(
     // reads both for it now.
     if (state.burst) Object.assign(burst, state.burst)
     if (state.dc) Object.assign(dc, state.dc)
+    if (state.passthrough) Object.assign(passthrough, state.passthrough)
     if (state.arbitrary) {
       // Field by field rather than Object.assign: every field of the response past `levelDbv` is a
       // READING of the loaded file, and copying those into the staged form would send one
@@ -574,6 +581,8 @@ function currentConfig(): Omit<GeneratorChannelRequest, 'enabled'> {
       return { ...base, dc: { ...dc } }
     case 'Arbitrary':
       return { ...base, arbitrary: { ...arbitrary } }
+    case 'Passthrough':
+      return { ...base, passthrough: { ...passthrough } }
     case 'EchoChirp':
       return { ...base, chirp: { ...chirp } }
     default:
@@ -1137,6 +1146,44 @@ defineExpose({ currentConfig, syncFromStatus })
       <p class="text-xs text-neutral-400 dark:text-neutral-600">
         Measure it at the DUT with a meter: both analyzer inputs are AC-coupled, so nothing here
         reads DC. A sound card's output is AC-coupled too and will not pass this at all.
+      </p>
+    </div>
+
+    <!-- The one stimulus with no level of its own: what comes out is what went in, so the only
+         thing to set is how much louder or quieter. The chain that shapes it is the Filters
+         panel's pass-through position, which is said here because the two are read together. -->
+    <div v-else-if="kind === 'Passthrough'" class="space-y-2 text-sm">
+      <label class="flex flex-col gap-1">
+        Gain (dB)
+        <input
+          type="number"
+          step="0.5"
+          v-model.number="passthrough.gainDb"
+          class="w-24 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"
+          :class="NO_SPINNER"
+          @change="emit('change')"
+        />
+      </label>
+      <p class="text-xs text-neutral-500 dark:text-neutral-400">
+        Applied ahead of the filter chain, so this figure means the same thing whatever the chain
+        does. 0 dB passes the signal through at the level it arrived.
+      </p>
+      <label class="tb-check-row">
+        <input
+          type="checkbox"
+          class="tb-check"
+          v-model="passthroughLowLatency"
+          @change="emit('change')"
+        />
+        <span
+          title="Shortens the audio the DAC holds ahead of real time from 128 ms to 20 ms. The queue is what keeps a late transfer from being a gap in the music, and the stalls measured on this analyzer reach 125 ms — so this trades dropout margin for delay, and may click. Not stored with the measurement: it is a property of this bench rather than of what was measured."
+          >Low latency (may click)</span
+        >
+      </label>
+      <p class="text-xs text-neutral-400 dark:text-neutral-600">
+        Shape it in <strong>Filters → Pass-through</strong>. The output range is derived from the
+        input range, this gain and the chain's peak gain together, and input autoranging is held
+        while this plays — a range step drains and re-primes the DAC queue, which is an audible gap.
       </p>
     </div>
 

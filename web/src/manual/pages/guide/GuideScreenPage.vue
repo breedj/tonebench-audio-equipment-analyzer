@@ -78,10 +78,12 @@ const { showPage } = useManual()
       <strong>Stop</strong> always silences the generator as well as stopping the measurement.
     </p>
     <p>
-      Next to the green button, above the chart, a small bar tells you what is happening: a coloured
-      dot and a word — <em>Idle</em> before you start, then what it is doing, then <em>Finished</em>
-      — with a progress line underneath and a figure or two about the run. Green means it got to the
-      end; red means you stopped it or something went wrong.
+      Next to the green button, a coloured dot and a word tell you what is happening:
+      <em>Idle</em> before you start, then what it is doing, then <em>Finished</em> — with a
+      progress line and a figure or two about the run. Green means it got to the end; red means you
+      stopped it or something went wrong. On most screens that sits in a small bar above the chart;
+      on <strong>FFT analysis</strong> it is the first thing on the chart's own top row, and the
+      progress is the thin coloured line along the top edge of the chart.
     </p>
 
     <h2>The chart</h2>

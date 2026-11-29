@@ -108,8 +108,8 @@ const { showPage } = useManual()
         That is noise — the analyzer's own, since there is nothing else in the circuit.
       </li>
       <li>
-        <strong>Numbers in tiles above the chart</strong>: the level, the distortion, the
-        signal-to-noise ratio.
+        <strong>Numbers in small chips along the chart's top row</strong>: the level, the
+        distortion, the signal-to-noise ratio.
       </li>
       <li>Possibly some very small spikes at 2 kHz, 3 kHz and so on. Those are distortion.</li>
     </ul>

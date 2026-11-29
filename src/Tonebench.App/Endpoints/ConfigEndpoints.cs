@@ -1360,6 +1360,46 @@ public static class ConfigEndpoints
 
             return Results.Ok(order);
         });
+
+        // The height each screen's chart was dragged to, per kind. Same contract again, and the
+        // default — an empty document — means "fit the chart to the view", which is what every
+        // chart did before this existed, so a document this build cannot read costs a dragged
+        // height and nothing else.
+        group.MapGet("/chart-height", async (
+            ConfigRepository repo, CancellationToken ct) =>
+        {
+            string? stored = await repo.GetAsync(ConfigRepository.ChartHeightKey, ct);
+            if (string.IsNullOrWhiteSpace(stored))
+                return Results.Ok(ChartHeightConfig.Default);
+
+            try
+            {
+                var heights = JsonSerializer.Deserialize(stored, AppJsonContext.Default.ChartHeightConfig);
+                return Results.Ok(heights is { IsValid: true } ? heights : ChartHeightConfig.Default);
+            }
+            catch (JsonException)
+            {
+                return Results.Ok(ChartHeightConfig.Default);
+            }
+        });
+
+        group.MapPut("/chart-height", async (
+            ChartHeightConfig heights, ConfigRepository repo, CancellationToken ct) =>
+        {
+            if (!heights.IsValid)
+            {
+                return Results.BadRequest(
+                    $"Every chart height must be between {ChartHeightConfig.MinHeightPx} and "
+                        + $"{ChartHeightConfig.MaxHeightPx} pixels, under a non-empty key.");
+            }
+
+            await repo.SetAsync(
+                ConfigRepository.ChartHeightKey,
+                JsonSerializer.Serialize(heights, AppJsonContext.Default.ChartHeightConfig),
+                ct);
+
+            return Results.Ok(heights);
+        });
     }
 }
 

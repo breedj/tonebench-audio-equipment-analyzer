@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 import {
@@ -25,7 +25,8 @@ import {
 import { useZoomBounds } from '../composables/useZoomBounds'
 import { useGeneratorStimulus } from '../composables/useGeneratorStimulus'
 import { useAppTheme } from '../composables/useAppTheme'
-import { fullHeightWithMargin, useResultChartHeight } from '../charts/useResultChartHeight'
+import { useResultChartHeight } from '../charts/useResultChartHeight'
+import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import ExpandToggle from './ExpandToggle.vue'
 import ChartZoomControls from './ChartZoomControls.vue'
 import type { ZoomWindow } from '../charts/zoomHistory'
@@ -54,26 +55,45 @@ import {
 import ChartAnnotationOverlay from './ChartAnnotationOverlay.vue'
 import { peakSnapIndex } from '../measurements/spectrumPeakSnap'
 
-const props = defineProps<{
-  spectrum: Record<number, SpectrumFrame>
-  meters: Record<number, MetersFrame>
-  /** Each channel's multitone figure while a comb plays — its resolved gaps' highest lines are marked, the way harmonics are for a sine. */
-  multitone?: Record<number, MultitoneFrame>
-  /** Stored measurements loaded onto the chart, in add order — see useMeasurements.ts. */
-  overlays: OverlayEntry[]
-  /**
-   * The block above this chart in the same column — the metrics row and the averages line —
-   * that the fit should leave room for, so the readings and the chart share the view. See
-   * oneLineOfMetrics for how much of it is reserved.
-   */
-  fitAbove?: HTMLElement | null
-  /**
-   * The weighting in effect, as the annunciator names it ("A-weighted", "ITU-R 468 + User 1 (x)"),
-   * or null when the trace is unweighted. Shown in the header and in the PNG export's title, so a
-   * weighted trace is never mistaken for a flat one. See weighting.ts's weightingLabel.
-   */
-  weightingLabel?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    spectrum: Record<number, SpectrumFrame>
+    meters: Record<number, MetersFrame>
+    /** Each channel's multitone figure while a comb plays — its resolved gaps' highest lines are marked, the way harmonics are for a sine. */
+    multitone?: Record<number, MultitoneFrame>
+    /** Stored measurements loaded onto the chart, in add order — see useMeasurements.ts. */
+    overlays: OverlayEntry[]
+    /**
+     * The run's state, for the dot, the word beside it and the 3 px line along the card's top edge.
+     *
+     * <p>The FFT screen has no runner — the pipeline is simply on or off — so App.vue derives these
+     * four from the device status and the averager, exactly as it did while they fed a
+     * MeasurementStatusBar of their own above the chart. They are props rather than a composable
+     * because this chart is also rendered headlessly for a report, where there is no live run at
+     * all and `idle` is the honest answer.</p>
+     */
+    runTone: RunTone
+    /** The word beside the dot: "Acquiring", "Single capture", "Stopped", "Idle". */
+    runLabel: string
+    /** How many averages are in, out of how many are asked for. Zero total = an empty track. */
+    runDone?: number
+    runTotal?: number
+    /** The few characters after the word — "7/7 avg". See metrics.ts's formatAveragingShort. */
+    runDetail?: string | null
+    /** The whole of what that shortened: the averaging mode and the record length, on the tooltip. */
+    runDetailTitle?: string | null
+    /**
+     * The weighting in effect, as the annunciator names it ("A-weighted", "ITU-R 468 + User 1 (x)"),
+     * or null when the trace is unweighted. Shown in the header and in the PNG export's title, so a
+     * weighted trace is never mistaken for a flat one. See weighting.ts's weightingLabel.
+     */
+    weightingLabel?: string | null
+  }>(),
+  // The report renders this chart headlessly, with no live run behind it — `idle` and an empty
+  // track are the honest answer there, and a required prop would throw on the one path that has
+  // nothing to pass. See the runTone block above.
+  { runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runDetailTitle: null },
+)
 
 /**
  * This chart's own drag-zoom, and what the Box gesture puts back when it is disarmed — one constant
@@ -371,22 +391,19 @@ const containerRef = ref<HTMLDivElement>()
 // Fitted to the view — see charts/useResultChartHeight.ts. uPlot sizes the container itself, so a
 // new height is applied through setSize, the same call a width change makes in handleResize.
 //
-// The metrics row above the chart is reserved at ONE line of tiles, however many lines it wraps
-// to: the first line is what a glance at the screen reads together with the chart, and a wall of
-// metrics must not squeeze the chart into a strip — the row scrolls, the chart does not shrink
-// past it. The averages line under the row is one line already and is taken whole.
-function oneLineOfMetrics(block: HTMLElement): number {
-  const row = block.querySelector<HTMLElement>('[data-metrics-row]')
-  if (!row) return fullHeightWithMargin(block)
-  const tiles = [...row.children] as HTMLElement[]
-  const firstTop = tiles[0]?.offsetTop
-  const firstLine = tiles.filter((t) => t.offsetTop === firstTop).reduce((h, t) => Math.max(h, t.offsetHeight), 0)
-  return fullHeightWithMargin(block) - row.offsetHeight + firstLine
-}
-const chartHeight = useResultChartHeight(rootRef, containerRef, {
-  above: toRef(props, 'fitAbove'),
-  aboveHeight: oneLineOfMetrics,
-})
+// Nothing is reserved above the chart any more: the metrics row that used to stand there is the
+// header strip inside this card since 2026-11-28, so it is part of the chart's own furniture and
+// the fit — root height less the plot box — counts it without being told. That is also what keeps
+// it bounded: the strip is one fixed-height row whatever is on it, where the tile row grew a line
+// at a time and had to be reserved at one line of it by hand.
+const chartHeight = useResultChartHeight(rootRef, containerRef)
+
+// The run's colour, and how full the line along the top edge is. The same two functions the other
+// screens' MeasurementStatusBar reads, so one state is one colour everywhere — this screen simply
+// draws them as a 3 px rule across the card rather than as a track on a bar of its own.
+const runLook = computed(() => runToneLook(props.runTone))
+const runFraction = computed(() => progressFraction(props.runTone, props.runDone ?? 0, props.runTotal ?? 0))
+
 const cursorReadout = ref<{ freqHz: number; dbv: number } | null>(null)
 
 // uPlot instance is created exactly once and reused via setData()/setSize() for the component's
@@ -1610,51 +1627,126 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section ref="rootRef" class="relative flex flex-col gap-2 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
-    <ExpandToggle class="absolute right-3 top-3" :target="rootRef" />
-    <!-- Three slots — title, cursor readout, zoom state — that never take each other's place, and a
-         min-height the Reset zoom button fits inside: the readout used to *replace* the button while
-         the cursor was over the plot, and since the button is taller than a line of text the header
-         shrank on every hover and the plot below jumped up by the difference. -->
-    <div class="min-h-6 pr-9 flex items-center justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
-      <!-- Title and the weighting annunciator in one fixed group, and the middle slot always
-           flex-1 whatever it holds: with the chip as its own flex item and the readout/spacer
-           sized differently, justify-between redistributed the chip every time the cursor entered
-           the plot, so it slid sideways on hover. -->
-      <span class="flex shrink-0 items-center gap-2">
-        <span>Spectrum</span>
-        <!-- The weighting annunciator: a weighted trace and its noise figures read differently
-             from flat ones, and nothing else on the chart would say which it is. -->
+  <!-- ONE STRIP (Joost's "A · one strip" mockup, 2026-11-28). The status bar, the metric tiles and
+       this chart's own header were three rows and two gaps above the plot — some 174 px of the view
+       before a single sample was drawn. They are one 46 px row at the top of the card now: the
+       run's state, every readout as a chip, and the chart's actions as icon buttons. 46 px while
+       the readouts fit, which is the ordinary case; they wrap onto a second row rather than
+       scrolling, so the strip is 46 px plus 36 for each row they need beyond the first.
+
+       Two consequences worth knowing before anything here is moved. The card is the first thing in
+       its column, so its top edge lines up with the RUN row across the gutter the way the status
+       bar used to — the strip is 46 px against that row's 44, which is the alignment that bar
+       existed for. And everything in here is the chart's own furniture, so useResultChartHeight
+       counts it without being told: nothing above this card is reserved any more. -->
+  <section ref="rootRef" class="relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800">
+    <!-- The progress bar, as a 3 px rule along the card's top edge: blue while a capture is
+         running, green once there is a spectrum to look at. A track behind it rather than bare
+         card, or a part-filled line reads as a line that stops rather than as a bar part of the way
+         along. `overflow-hidden` is what rounds the fill into the card's own corner. -->
+    <div
+      class="h-[3px] w-full shrink-0 overflow-hidden rounded-t-xl"
+      style="background-color: var(--surface-progress)"
+      role="progressbar"
+      :aria-label="runLabel"
+      :aria-valuemin="0"
+      :aria-valuemax="runTotal || 100"
+      :aria-valuenow="runTotal ? (runDone ?? 0) : Math.round((runFraction ?? 0) * 100)"
+    >
+      <div
+        class="h-full transition-[width] duration-200"
+        :class="runLook.fill"
+        :style="{ width: `${(runFraction ?? 0) * 100}%` }"
+      ></div>
+    </div>
+
+    <!-- `items-start`, so the state on the left and the actions on the right stay on the FIRST
+         row when the readouts wrap onto a second. Each of those two is its own 30 px group, which
+         is what centres them on that row rather than on the whole strip. -->
+    <div class="flex min-h-[43px] shrink-0 items-start gap-1.5 px-2.5 py-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+      <div class="flex h-[30px] shrink-0 items-center gap-1.5">
+        <!-- The state, and after it the one short reading the row has room for. The sentence this
+             replaced — "Averages Linear x7 (7/7)" with the record length beside it — is on the
+             group's own tooltip; both are set two panels away in Acquisition. -->
+        <span
+          class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold"
+          :class="runLook.label"
+          :title="runDetailTitle ?? undefined"
+        >
+          <span
+            class="h-[7px] w-[7px] shrink-0 rounded-full"
+            :class="[runLook.dot, runTone === 'busy' ? 'animate-pulse' : '']"
+          ></span>
+          <span>{{ runLabel }}</span>
+          <span v-if="runDetail" class="font-mono text-[11.5px] font-medium text-neutral-500 dark:text-neutral-400">{{
+            runDetail
+          }}</span>
+        </span>
+
+        <!-- The weighting annunciator: a weighted trace and its noise figures read differently from
+             flat ones, and nothing else on the chart would say which it is. Beside the state rather
+             than among the chips, which carry their own per-figure qualifier. -->
         <span
           v-if="props.weightingLabel"
           data-weighting-annunciator
-          class="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+          class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
           :title="`The trace and the noise figures are weighted: ${props.weightingLabel}. The fundamental, harmonics and THD are not.`"
         >
           {{ props.weightingLabel }}
         </span>
-      </span>
-      <span v-if="cursorReadout" class="min-w-0 flex-1 truncate text-right font-mono">
-        {{ cursorReadout.freqHz.toFixed(1) }} Hz · {{ cursorReadout.dbv.toFixed(1) }} {{ unitSuffix(spectrumUnit) }}
-      </span>
-      <span v-else-if="!spectrum[0] && !spectrum[1]" class="min-w-0 flex-1 truncate text-right">Waiting for data…</span>
-      <span v-else class="flex-1"></span>
-      <!-- The only visible sign that the frequency axis is no longer showing the full data span —
-           double-clicking does the same thing, but nothing else on screen would say so. -->
-      <ChartZoomControls
-        :zoomed="zoomed"
-        :can-go-back="canGoBack"
-        reset-title="Back to the full frequency span."
-        apply-title="Write this window into the display panel's frequency and dBV boxes."
-        @back="zoomBack"
-        @apply="applyZoomToAxis"
-        @reset="resetZoom"
-      />
+
+        <span class="h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800"></span>
+      </div>
+
+      <!-- The readouts, and the control that adds one. More than the row can hold go on a SECOND
+           row beneath, and that is Joost's call of 2026-11-28 against the scrollbar this had for
+           an hour: a scrollbar is 15 px of a 43 px row in Chromium, so it cropped the 30 px chips
+           it was there to reach, and what it reached was off screen until somebody thought to
+           drag it. A wrapped row costs 36 px of the plot and shows every reading.
+
+           It is not rare: the default three readouts need 602 px and get 457 at a 1600 px window
+           with both rails open, against 777 at 1920. Folding a rail is the other way back to one
+           row. The fit follows, because the thing that makes a row appear or disappear is almost
+           always the width, and a width change resizes `<main>`, which is what
+           useResultChartHeight observes — see its own note on why it does not observe this root.
+           Adding or removing a reading at a fixed width is the exception, and costs the page a row
+           of scroll until the next resize. -->
+      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+        <slot name="readouts" />
+        <!-- The cursor reading is INSIDE the wrapping group, last, and `flex-1` — which is what
+             stops it moving a chip. A flex item with a zero basis has a hypothetical size of zero,
+             so line breaking never counts it: it is placed on whatever row the chips ended on and
+             then grows into the space left over there. Put it in the group on the right instead
+             and it takes 140-odd px off the chips the moment the pointer enters the plot, which at
+             the wrong width wraps one of them and moves the whole plot down under the pointer —
+             the jump the old header's three fixed slots were there to prevent. It truncates
+             instead, on the rare row that has nothing left to give it. -->
+        <span v-if="cursorReadout" class="min-w-0 flex-1 truncate text-right font-mono">
+          {{ cursorReadout.freqHz.toFixed(1) }} Hz · {{ cursorReadout.dbv.toFixed(1) }} {{ unitSuffix(spectrumUnit) }}
+        </span>
+        <span v-else-if="!spectrum[0] && !spectrum[1]" class="min-w-0 flex-1 truncate text-right">Waiting for data…</span>
+      </div>
+
+      <div class="flex h-[30px] shrink-0 items-center gap-1.5">
+        <!-- The only visible sign that the frequency axis is no longer showing the full data span —
+             double-clicking does the same thing, but nothing else on screen would say so. -->
+        <ChartZoomControls
+          icons
+          :zoomed="zoomed"
+          :can-go-back="canGoBack"
+          reset-title="Back to the full frequency span."
+          apply-title="Write this window into the display panel's frequency and dBV boxes."
+          @back="zoomBack"
+          @apply="applyZoomToAxis"
+          @reset="resetZoom"
+        />
+        <ExpandToggle :target="rootRef" />
+      </div>
     </div>
     <!-- L/R/min-max/thick-lines/show-points/dBV-range/frequency-range controls now live in
          ChartDisplayPanel.vue, a sibling column next to the chart — see App.vue — all reading and
          writing the same useChartDisplay() state this component reacts to. -->
-    <div class="relative" :class="annotationArmed ? 'cursor-crosshair' : ''">
+    <div class="relative px-3 pb-3" :class="annotationArmed ? 'cursor-crosshair' : ''">
       <div ref="containerRef" class="w-full"></div>
       <ChartAnnotationOverlay :controller="annotationOverlay" />
       <!-- Off-scale cue: a visible channel or overlay has a value above/below the current dBV window. -->

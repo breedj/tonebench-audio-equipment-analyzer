@@ -294,8 +294,14 @@ const { showPage } = useManual()
       coloured dot and a word for what the measurement is doing — <em>Idle</em>, what it is working
       on, <em>Finished</em>, <em>Cancelled</em> or <em>Failed</em> — a progress track, and the two or
       three figures that run has to report, such as the point it has reached, the generator level and
-      the resolution it is measuring at. It is the same bar on every screen, and it is the height of
-      the button beside it, so the settings panel and the chart start on the same line.
+      the resolution it is measuring at. It is the height of the button beside it, so the settings
+      panel and the chart start on the same line.
+    </p>
+    <p>
+      The <strong>FFT analysis</strong> screen says the same things in a different place: it has no
+      separate bar, because the state, the readouts and the chart's own actions share one row at the
+      top of the chart card, with the progress as a thin line along the card's top edge. The card
+      itself is then what lines up with the button.
     </p>
     <p>
       Nothing you type reaches the hardware until you press one of those. Selecting a measurement in

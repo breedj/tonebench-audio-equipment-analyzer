@@ -19,6 +19,16 @@ defineProps<{
   resetTitle: string
   /** What Set axis writes into, in its own words. Left out where the chart has no panel boxes to write. */
   applyTitle?: string
+  /**
+   * Icon-only buttons, for a header that is a strip rather than a line of text.
+   *
+   * <p>The FFT screen's header carries the run's state, every readout and these actions on one
+   * 46 px row (Joost's "A · one strip" mockup, 2026-11-28), where three labelled buttons are most
+   * of the width the readouts need. The word each one loses is on its own `title` and its
+   * `aria-label`, so nothing is lost to a reader who hovers or to a screen reader — only to one
+   * who is scanning, which is the trade the strip is.</p>
+   */
+  icons?: boolean
 }>()
 
 defineEmits<{ back: []; apply: []; reset: [] }>()
@@ -32,7 +42,38 @@ defineEmits<{ back: []; apply: []; reset: [] }>()
        middle, Set axis two thirds along — instead of keeping them together. The FFT screen was the
        exception only because its header has a `flex-1` readout that absorbs the free space, which
        is exactly the arrangement this makes unnecessary. -->
-  <span v-if="zoomed" class="ml-auto flex shrink-0 items-center gap-2">
+  <span v-if="zoomed && icons" class="flex shrink-0 items-center gap-1">
+    <button
+      v-if="canGoBack"
+      type="button"
+      class="flex h-7 w-7 shrink-0 items-center justify-center rounded border btn-action"
+      title="Back to the previous zoom."
+      aria-label="Back to the previous zoom"
+      @click="$emit('back')"
+    >
+      <ToolbarIcon name="zoom-back" />
+    </button>
+    <button
+      v-if="applyTitle"
+      type="button"
+      class="flex h-7 w-7 shrink-0 items-center justify-center rounded border btn-action"
+      :title="applyTitle"
+      aria-label="Set axis"
+      @click="$emit('apply')"
+    >
+      <ToolbarIcon name="set-axis" />
+    </button>
+    <button
+      type="button"
+      class="flex h-7 w-7 shrink-0 items-center justify-center rounded border btn-action"
+      :title="resetTitle"
+      aria-label="Reset zoom"
+      @click="$emit('reset')"
+    >
+      <ToolbarIcon name="reset-zoom" />
+    </button>
+  </span>
+  <span v-else-if="zoomed" class="ml-auto flex shrink-0 items-center gap-2">
     <button
       v-if="canGoBack"
       type="button"

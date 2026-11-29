@@ -262,6 +262,23 @@ export const SCOPE_TOGGLE_ICONS: Record<string, ScopeToggleShape[]> = {
     { t: 'path', d: 'M8,15 C9,11 10.5,11 11.5,15 C12.5,19 14,19 15,15' },
   ],
 
+  /**
+   * The pass-through: in on the left, a block in the middle, out on the right.
+   *
+   * <p>The <b>block</b> is the figure rather than a waveform, because what tells this kind from
+   * every other one in the picker is not what it looks like — the shape is whatever is plugged in —
+   * but that the signal comes from outside and goes out again. The two arrows are the mark, as the
+   * annotation on every other stimulus figure is.</p>
+   */
+  stimPassthrough: [
+    { t: 'path', d: 'M2,12 H8', mark: true },
+    { t: 'path', d: 'M6,10 L8,12 L6,14', mark: true },
+    { t: 'path', d: 'M8,7 H16 V17 H8 Z' },
+    { t: 'path', d: 'M10,14 C11,10 13,10 14,14' },
+    { t: 'path', d: 'M16,12 H22', mark: true },
+    { t: 'path', d: 'M20,10 L22,12 L20,14', mark: true },
+  ],
+
   // ---- The cursors (the Display rail) ----
 
   /** Two cursors across the time axis, with the span they measure between them. */

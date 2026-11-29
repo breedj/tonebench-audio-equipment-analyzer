@@ -313,6 +313,15 @@ const positionSpec = computed(() => FILTER_POSITIONS.find((p) => p.position === 
 const isAnalysis = computed(() => position.value.startsWith('analysis'))
 
 /**
+ * The insert: the one position whose two ends are different halves of the analyzer.
+ *
+ * <p>Its own flag rather than a third arm of <code>isAnalysis</code>, because the questions are
+ * different ones. That one asks "does this change what every reading is"; this asks "is this in the
+ * signal path" — and a pass-through is in the path while changing no reading at all.</p>
+ */
+const isPassthrough = computed(() => position.value.startsWith('passthrough'))
+
+/**
  * Which positions hold at least one block, for the strip's dots.
  *
  * <p>Blocks rather than wires, and a <em>bypassed</em> block still counts: the dot says "there is
@@ -453,7 +462,14 @@ const problem = computed(() => validatePatch(blocks.value, patchWires.value))
  * of the position.</p>
  */
 const terminals = computed(() =>
-  isAnalysis.value
+  isPassthrough.value
+    ? {
+        source: 'ADC in',
+        sink: 'DAC out',
+        sourceNote: 'from the analyzer',
+        sinkNote: 'to the amplifier',
+      }
+    : isAnalysis.value
     ? {
         source: 'ADC in',
         sink: 'Analysis',
@@ -918,14 +934,18 @@ const ceilingNote = computed(
       <span
         class="text-[11px]"
         :class="
-          isAnalysis && !props.designer ? 'text-amber-700 dark:text-amber-400' : 'text-neutral-500'
+          (isAnalysis || isPassthrough) && !props.designer
+            ? 'text-amber-700 dark:text-amber-400'
+            : 'text-neutral-500'
         "
         >{{
           props.designer
             ? 'Applied to nothing. This patch belongs to no measurement until you save it and load it into one.'
-            : isAnalysis
-              ? 'Changes what every reading is. Saved with this measurement; no measurement run is filtered.'
-              : 'Saved with this measurement. No measurement run is ever filtered.'
+            : isPassthrough
+              ? 'In the signal path: this is what reaches the amplifier. Changes no reading. Saved with this measurement; no measurement run plays a pass-through.'
+              : isAnalysis
+                ? 'Changes what every reading is. Saved with this measurement; no measurement run is filtered.'
+                : 'Saved with this measurement. No measurement run is ever filtered.'
         }}</span
       >
       <button type="button" class="btn-secondary" @click="resetPatch">Reset</button>

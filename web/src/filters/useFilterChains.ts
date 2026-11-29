@@ -767,6 +767,22 @@ export function useFilterChains() {
   }
 
   /**
+   * The two pass-through patches as the generator endpoint wants them.
+   *
+   * <p><b>Always an object, never null — the analysis pair's rule rather than the generator's.</b>
+   * It rides on the same request as the generator's two, and that endpoint reads an absent field as
+   * "leave it alone": switching the last block off has to <i>clear</i> the insert's chain, or the
+   * audio goes on being filtered by a patch that is no longer on screen. A pair of absent patches is
+   * what says "nothing".</p>
+   */
+  function passthroughRequest(): { left?: FilterChainRequest; right?: FilterChainRequest } {
+    return {
+      left: toChainRequest(chains.value.passthroughLeft, bypassAll.value.passthroughLeft, wires.value.passthroughLeft, terminals.value.passthroughLeft, chainName('passthroughLeft')),
+      right: toChainRequest(chains.value.passthroughRight, bypassAll.value.passthroughRight, wires.value.passthroughRight, terminals.value.passthroughRight, chainName('passthroughRight')),
+    }
+  }
+
+  /**
    * The two analysis patches as `spectrum-config` wants them.
    *
    * <p><b>Always an object, never null — the opposite of the generator's.</b> That endpoint reads
@@ -828,6 +844,15 @@ export function useFilterChains() {
     applyStored(stored, 'analysisLeft', 'analysisRight')
   }
 
+  /**
+   * And the pass-through pair. <b>Called unconditionally for an FFT measurement</b>, like the
+   * analysis pair: arriving at an unfiltered measurement has to <i>clear</i> what the last one left,
+   * or an insert is filtered by another measurement's patch.
+   */
+  function applyStoredPassthrough(stored: StoredGeneratorFilter | null | undefined) {
+    applyStored(stored, 'passthroughLeft', 'passthroughRight')
+  }
+
   return {
     applyError,
     noteApplyError,
@@ -856,9 +881,11 @@ export function useFilterChains() {
     placeTerminal,
     reset,
     generatorRequest,
+    passthroughRequest,
     analysisRequest,
     applyStoredGenerator,
     applyStoredAnalysis,
+    applyStoredPassthrough,
     restoringGenerator,
   }
 }

@@ -4,12 +4,14 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import type {
   DeviceRanges,
   DeviceStatus,
+  FilterChainRequest,
   GeneratorChannelRequest,
   GeneratorKind,
   StoredGeneratorConfig,
 } from '../api/client'
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useFilterChains } from '../filters/useFilterChains'
+import { usePassthroughSettings } from '../generator/passthrough'
 import { useGeneratorStimulus, type GeneratorStimulusStore } from '../composables/useGeneratorStimulus'
 import { canSnapToBin as canSnapToBinKind, snapToBinOnLoad } from '../measurements/snapToBin'
 import { useStagedSampleRate } from '../composables/useStagedSampleRate'
@@ -88,15 +90,28 @@ const props = withDefaults(
      * changed when it was saved.</p>
      */
     filtered?: boolean
+    /**
+     * Whether this screen owns a <b>pass-through</b>, i.e. whether its request carries the chain
+     * between the ADC and the DAC and the low-latency choice.
+     *
+     * <p>Separate from <code>filtered</code>, which both screens set, because the two positions are
+     * not offered on the same screens: the oscilloscope composes a stimulus chain and has no
+     * pass-through — see <code>ALL_FILTER_GROUPS</code> and <code>GENERATOR_FILTER_GROUPS</code> —
+     * so reading the shared store for one here would send the FFT screen's insert chain from the
+     * scope's panel.</p>
+     */
+    passthrough?: boolean
   }>(),
-  { stimulus: () => useGeneratorStimulus(), showLoad: true, filtered: false },
+  { stimulus: () => useGeneratorStimulus(), showLoad: true, filtered: false, passthrough: false },
 )
 
 // Shared with both channels' Metrics panels — one amplifier load, edited here instead of twice.
 const { loadOhms } = useLoadOhms()
 
 // The filter editor's own chains, read only where this screen is the one that stores them.
-const { generatorRequest: generatorFilterRequest } = useFilterChains()
+const { generatorRequest: generatorFilterRequest, passthroughRequest: passthroughFilterRequest } =
+  useFilterChains()
+const { lowLatency: passthroughLowLatency } = usePassthroughSettings()
 
 // Forwarded to App.vue, which pushes the edit live if a generator is already playing (see
 // applyGeneratorLive) — otherwise a no-op, since the value is already staged in this component's
@@ -190,7 +205,13 @@ watch(
 )
 
 /** Reads the currently staged form state for App.vue's Run handler — building this has no side effects of its own. */
-function buildRequest(): { left: GeneratorChannelRequest; right: GeneratorChannelRequest; snapToBin: boolean } | null {
+function buildRequest(): {
+  left: GeneratorChannelRequest
+  right: GeneratorChannelRequest
+  snapToBin: boolean
+  passthroughFilter?: { left?: FilterChainRequest; right?: FilterChainRequest }
+  passthroughLowLatency?: boolean
+} | null {
   const shared = channelPanel.value?.currentConfig()
   if (!shared) return null
   // Both channels are forced silent at a capture-only rate, here rather than by clearing the
@@ -205,6 +226,16 @@ function buildRequest(): { left: GeneratorChannelRequest; right: GeneratorChanne
     left: { ...shared, enabled: voiced && leftEnabled.value, filter: filter?.left },
     right: { ...shared, enabled: voiced && rightEnabled.value, filter: filter?.right },
     snapToBin: snapToBin.value,
+    // Carried through this one seam rather than added at each call site, so Run, a live edit and
+    // the type save cannot come to disagree about which chain is in the path. Always both patches
+    // where the screen owns the position -- an absent field leaves the insert's chain alone, and
+    // switching the last block off has to clear it.
+    ...(props.passthrough
+      ? {
+          passthroughFilter: passthroughFilterRequest(),
+          passthroughLowLatency: passthroughLowLatency.value,
+        }
+      : {}),
   }
 }
 

@@ -1,6 +1,12 @@
-import { onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import { expandedChart } from '../composables/useExpandedChart'
+import { useChartHeight } from '../composables/useChartHeight'
+import { useProjects } from '../composables/useProjects'
+import { CHART_HEIGHT_KEY_STEP_PX, chartHeightKey, heightFromDrag } from './chartHeightDrag'
 import { MIN_RESULT_CHART_HEIGHT_PX, RESULT_CHART_HEIGHT_PX } from './dimensions'
+
+/** The class the grab bar carries; its look is the `.chart-height-grip` rule in style.css. */
+export const CHART_GRIP_CLASS = 'chart-height-grip'
 
 export interface ResultChartHeightOptions {
   /**
@@ -32,6 +38,13 @@ export interface ResultChartHeightOptions {
    * the page last saw.</p>
    */
   pageHeightPx?: MaybeRefOrGetter<number | undefined>
+  /**
+   * What distinguishes this chart from another of the same measurement kind that is on screen **at
+   * the same time**, for the stored dragged height — see `chartHeightKey`. Almost no screen needs
+   * one: a kind's fitted charts are nearly all alternatives chosen by a view switch, and one height
+   * across those is what a reader wants rather than a surprise.
+   */
+  heightKey?: MaybeRefOrGetter<string | null | undefined>
 }
 
 /** The whole element plus its bottom margin — what a block above the chart costs the column. */
@@ -149,6 +162,35 @@ export function useResultChartHeight(
   let furniture = 0
   let rootPadding = 0
 
+  // ---- the dragged height ------------------------------------------------------------------
+  // The grab bar under the chart, and the override it writes. Asked for 2026-11-28: the fit is the
+  // view less whatever is above the chart, so a tall Gen tile or a row of metrics takes the chart
+  // down with it — and there was no way to say "I want this one taller than that arithmetic".
+  const { load: loadHeights, heightFor, setHeight } = useChartHeight()
+  // Idempotent — the promise is memoised — so every chart asking is one request, the way
+  // PanelRail asks for the panel order. No App.vue line to forget, and a chart mounted before the
+  // answer lands simply paints fitted and then settles.
+  void loadHeights()
+  const { types, currentTypeId } = useProjects()
+  const storageKey = computed(() =>
+    chartHeightKey(
+      types.value.find((t) => t.id === currentTypeId.value)?.kind,
+      toValue(options.heightKey),
+    ),
+  )
+  /** The height the pointer is at mid-drag; null when no drag is in flight. */
+  const dragging = ref<number | null>(null)
+  /**
+   * What the chart is being held at: the drag while one is in flight, otherwise whatever is
+   * stored. A drag therefore never races `measure()` for the same ref — it writes this and
+   * `measure()` reads it, which is also what makes a drag survive a ResizeObserver firing.
+   */
+  const override = computed(() => dragging.value ?? heightFor(storageKey.value))
+  let grip: HTMLElement | null = null
+  let dragStartY = 0
+  let dragStartHeight = 0
+  let dragPointerId: number | null = null
+
   function verticalPadding(el: Element): number {
     const style = getComputedStyle(el)
     return parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
@@ -178,6 +220,17 @@ export function useResultChartHeight(
       return
     }
 
+    // Dragged, and so above the fit — which is the whole of what the grip is for. Below the
+    // expanded branch on purpose: an expanded chart is alone on the screen and fills it, so a
+    // height dragged in the page would make the one state that has no competing content the one
+    // state that does not use it. Below the `main` check too, so a chart rendered for a report
+    // (no `<main>` — see report/renderChart.ts) is drawn at its own height rather than at
+    // whatever this bench last dragged a screen to.
+    if (override.value !== null) {
+      height.value = override.value
+      return
+    }
+
     let visible = main.clientHeight - verticalPadding(main) - fitOffset(main, rootEl)
     // The offset already holds the whole of `above`; the caller decides how much of it to keep.
     const above = options.above?.value
@@ -191,8 +244,144 @@ export function useResultChartHeight(
     if (observedAbove) aboveObserver?.observe(observedAbove)
   }
 
+  /** Writes the height the drag or a key landed on, and lets the stored value take over again. */
+  function commit(px: number | null) {
+    // setHeight applies locally before it awaits, so `override` already reads the new value by the
+    // time the drag is released — clearing it the other way round would flash the old height for a
+    // frame.
+    void setHeight(storageKey.value, px)
+    dragging.value = null
+  }
+
+  function endDrag() {
+    if (dragPointerId === null) return
+    grip?.classList.remove('is-dragging')
+    grip?.releasePointerCapture?.(dragPointerId)
+    dragPointerId = null
+    document.removeEventListener('pointermove', onPointerMove)
+    document.removeEventListener('pointerup', onPointerUp)
+    document.removeEventListener('pointercancel', onPointerCancel)
+  }
+
+  function onPointerMove(event: PointerEvent) {
+    if (dragPointerId === null) return
+    dragging.value = heightFromDrag(dragStartHeight, event.clientY - dragStartY)
+  }
+
+  function onPointerUp() {
+    const px = dragging.value
+    endDrag()
+    if (px !== null) commit(px)
+  }
+
+  /** A cancelled drag puts the height back where it started rather than leaving it mid-gesture. */
+  function onPointerCancel() {
+    endDrag()
+    dragging.value = null
+  }
+
+  function onPointerDown(event: PointerEvent) {
+    if (event.button !== 0) return
+    // Stops the press selecting the card's text and, on a touch screen, scrolling the view — the
+    // grip's own `touch-action: none` covers the second only once the gesture is recognised.
+    event.preventDefault()
+    dragStartY = event.clientY
+    dragStartHeight = height.value
+    dragPointerId = event.pointerId
+    dragging.value = height.value
+    grip?.classList.add('is-dragging')
+    grip?.setPointerCapture?.(event.pointerId)
+    // On `document` rather than on the grip: pointer capture normally keeps the events coming, and
+    // where it is refused (a synthetic pointer, an older engine) a drag that left the 64 px bar
+    // would otherwise stop dead with the chart stuck at whatever height it had reached.
+    document.addEventListener('pointermove', onPointerMove)
+    document.addEventListener('pointerup', onPointerUp)
+    document.addEventListener('pointercancel', onPointerCancel)
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && dragPointerId !== null) {
+      event.preventDefault()
+      onPointerCancel()
+      return
+    }
+    const step = event.key === 'ArrowDown' ? CHART_HEIGHT_KEY_STEP_PX
+      : event.key === 'ArrowUp' ? -CHART_HEIGHT_KEY_STEP_PX
+        : 0
+    if (step !== 0) {
+      event.preventDefault()
+      // Stepped from the override rather than from `height`, and that is not a detail: `height`
+      // is written by `measure()`, which this reaches through a watcher — and a watcher is
+      // flushed on the microtask queue, so a held arrow key sends several keydowns before any of
+      // them has moved it. Measured: four presses moved one step. `override` reads the store,
+      // which `commit` updates synchronously, so each press steps from where the last one landed.
+      commit(heightFromDrag(override.value ?? height.value, step))
+      return
+    }
+    // The keyboard's way back to the fit, since a double-click is a pointer gesture only.
+    if (event.key === 'Home' || event.key === 'Escape') {
+      event.preventDefault()
+      commit(null)
+    }
+  }
+
+  /** Back to the fitted height — the entry is deleted, so the chart follows the window again. */
+  function onDoubleClick(event: MouseEvent) {
+    event.preventDefault()
+    commit(null)
+  }
+
+  /**
+   * The grab bar, created here rather than in each chart's template because fourteen charts are
+   * fitted this way and a template edit apiece is fourteen chances to miss one — the composable is
+   * already the one place that decides the height, so it is the one place the control belongs.
+   *
+   * <p><b>Bottom centre, not the bottom-right corner</b> (asked for as either, 2026-11-28): a
+   * corner grip means "resize both axes" everywhere else it appears, and this only changes the
+   * height. Centred it says so, it cannot land on top of a caption or a legend in the corner, and
+   * it is a wider target than a corner square.</p>
+   *
+   * <p>Only on a chart that is <i>fitted</i> — one with a kept `pageHeightPx` is a preview whose
+   * height is the layout's rather than the view's — and only inside a `<main>`, which keeps it out
+   * of the headless render a report is drawn from.</p>
+   */
+  function createGrip(rootEl: HTMLElement) {
+    if (grip || pageHeight() !== undefined) return
+    // Absolutely positioned against the card, so the card has to be a containing block. Only set
+    // where it is not already one: most of these cards are relative for their expand button.
+    if (getComputedStyle(rootEl).position === 'static') rootEl.style.position = 'relative'
+
+    grip = document.createElement('div')
+    grip.className = CHART_GRIP_CLASS
+    grip.tabIndex = 0
+    grip.setAttribute('role', 'separator')
+    grip.setAttribute('aria-orientation', 'horizontal')
+    grip.setAttribute('aria-label', 'Chart height')
+    grip.title = 'Drag to set the chart height. Double-click to fit it to the window again.'
+    grip.addEventListener('pointerdown', onPointerDown)
+    grip.addEventListener('dblclick', onDoubleClick)
+    grip.addEventListener('keydown', onKeydown)
+    rootEl.appendChild(grip)
+  }
+
+  function destroyGrip() {
+    endDrag()
+    grip?.removeEventListener('pointerdown', onPointerDown)
+    grip?.removeEventListener('dblclick', onDoubleClick)
+    grip?.removeEventListener('keydown', onKeydown)
+    grip?.remove()
+    grip = null
+  }
+
   onMounted(() => {
     measure()
+    const rootEl = root.value
+    // Inside the page only: a report's charts are rendered headlessly, with no <main> above them.
+    if (rootEl?.closest('main')) createGrip(rootEl)
+    // A dragged height arriving — the store's first load, a measurement of another kind selected,
+    // a key written by this grip or by the same chart in another tab — re-measures like any other
+    // input to the fit.
+    watch(override, () => measure())
     if (typeof ResizeObserver === 'undefined') return
     const main = root.value?.closest('main')
     if (main) {
@@ -215,6 +404,7 @@ export function useResultChartHeight(
     watch(pageHeight, () => measure())
   })
   onBeforeUnmount(() => {
+    destroyGrip()
     mainObserver?.disconnect()
     aboveObserver?.disconnect()
     mainObserver = aboveObserver = null

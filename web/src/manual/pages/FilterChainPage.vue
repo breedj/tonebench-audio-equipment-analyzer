@@ -19,7 +19,8 @@ const { showPage } = useManual()
     <p>
       The <strong>Filter patch</strong> panel opens a canvas where filter blocks are wired
       together, with the response of the whole patch drawn above it and redrawn while a slider is
-      dragged. A patch can sit in four places, and they are not the same kind of thing:
+      dragged. A patch can sit in six places, in three pairs, and they are not the same kind of
+      thing:
     </p>
 
     <ul>
@@ -29,21 +30,27 @@ const { showPage } = useManual()
         with.
       </li>
       <li>
+        <strong>Pass-through L</strong> and <strong>Pass-through R</strong> filter what the input
+        captured on its way back out of the DAC — the analyzer used as an <em>insert</em>. This is
+        the one position that is in the signal path: it changes what reaches the amplifier and no
+        reading at all. See <a class="manual-link" href="#" @click.prevent="showPage('passthrough')">Pass-through</a>.
+      </li>
+      <li>
         <strong>Analysis L</strong> and <strong>Analysis R</strong> filter the <em>capture</em>,
         between the ADC and the FFT. This changes what every reading on the screen is.
       </li>
     </ul>
 
     <p>
-      Each position has its own two terminals, named for what they are: <em>Generator → DAC out</em>
-      on one side, <em>ADC in → Analysis</em> on the other. Everything is saved with the
+      Each position has its own two terminals, named for what they are: <em>Generator → DAC out</em>,
+      <em>ADC in → DAC out</em>, and <em>ADC in → Analysis</em>. Everything is saved with the
       measurement, and both curves are drawn on the same chart: the whole patch in violet, and
       whichever block you have selected on its own in teal.
     </p>
 
     <p>
-      <strong>The FFT screen has all four; the oscilloscope has the two generator positions and no
-      analysis ones.</strong> That is not a simplification — the oscilloscope takes its record
+      <strong>The FFT screen has all six; the oscilloscope has the two generator positions and
+      nothing else.</strong> That is not a simplification — the oscilloscope takes its record
       straight off the stream, before the analysis pipeline, so there is nothing on that screen for
       an analysis patch to filter. Its panel and its canvas therefore offer the generator pair
       alone, and what they buy there is a stimulus whose shape you chose: a square rolled off at a

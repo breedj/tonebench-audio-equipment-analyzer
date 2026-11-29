@@ -706,6 +706,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/FilterChainPage.vue')),
   },
   {
+    id: 'passthrough',
+    title: 'Pass-through',
+    summary:
+      'The analyzer as an insert between a source and an amplifier: what the delay is and why, why autoranging is held, and how to play another program through it.',
+    group: 'Reference',
+    component: manualPage(() => import('./pages/PassthroughPage.vue')),
+  },
+  {
     id: 'programmable-load',
     title: 'The programmable load',
     summary:

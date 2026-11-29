@@ -134,8 +134,16 @@ const hint = computed(() => {
       'noise figure is of the filtered trace.'
     : ' This screen has no analysis patch: its capture is taken before the analysis pipeline, so ' +
       'there would be nothing for one to filter.'
+  // The one position that is in the signal path rather than before a converter, so it is the one
+  // whose sentence is about what reaches the DUT rather than about what is measured.
+  const passthrough = props.groups.includes('passthrough')
+    ? ' The pass-through patches are applied on the way through, from the input to the output: that ' +
+      'is the analyzer used as an insert, and what they shape is what reaches the amplifier rather ' +
+      'than any reading.'
+    : ''
   return (
     shared +
+    passthrough +
     analysis +
     ' Saved with the measurement. No measurement run is ever filtered — a sweep or a response ' +
     'measures through neither.'

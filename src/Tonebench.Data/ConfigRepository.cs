@@ -1028,6 +1028,43 @@ public sealed record PanelOrderConfig(Dictionary<string, PanelRailOrder> Kinds)
 }
 
 /// <summary>
+/// The height each measurement screen's chart was dragged to, in CSS pixels, keyed by the client's
+/// own composed key (the measurement kind, and for a screen that shows two fitted charts at once
+/// the chart as well — see the client's <c>chartHeightKey</c>).
+///
+/// <para>Here rather than in the project database for <see cref="UiLayoutConfig"/>'s and
+/// <see cref="PanelOrderConfig"/>'s reason: how tall somebody likes their chart describes this
+/// bench's screen, not what a measurement was, and a project file copied to another machine must
+/// not carry one window's layout with it. A key with no entry means "fit the chart to the view",
+/// which is what every chart did before this existed and what a reset writes back.</para>
+///
+/// <para>The <b>bounds are the client's, repeated</b>, and that duplication is deliberate: the
+/// client clamps so a drag cannot run away, and the server clamps because this document is also
+/// reachable by hand and is read on every startup. Neither check is the other's backstop — they
+/// answer a drag and a file. The figures must stay in step with
+/// <c>MIN_RESULT_CHART_HEIGHT_PX</c>/<c>MAX_RESULT_CHART_HEIGHT_PX</c>, which is what
+/// <c>ChartHeightConfigTests</c> pins.</para>
+/// </summary>
+/// <param name="Charts">The per-chart heights, keyed by the client's composed key.</param>
+public sealed record ChartHeightConfig(Dictionary<string, int> Charts)
+{
+    /// <summary>The floor a chart will not be dragged below — the client's MIN_RESULT_CHART_HEIGHT_PX.</summary>
+    public const int MinHeightPx = 320;
+
+    /// <summary>The ceiling a chart will not be dragged past — the client's MAX_RESULT_CHART_HEIGHT_PX.</summary>
+    public const int MaxHeightPx = 4000;
+
+    public static ChartHeightConfig Default { get; } = new(new Dictionary<string, int>());
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid =>
+        Charts is not null
+        && Charts.All(chart => !string.IsNullOrWhiteSpace(chart.Key)
+                               && chart.Value >= MinHeightPx
+                               && chart.Value <= MaxHeightPx);
+}
+
+/// <summary>
 /// Reads and writes the configuration database's key/value documents.
 ///
 /// <para>Deliberately takes <see cref="ConfigConnectionFactory"/> and not
@@ -1102,6 +1139,9 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
 
     /// <summary>The panel order's key. One document, see <see cref="PanelOrderConfig"/>.</summary>
     public const string PanelOrderKey = "ui.panelOrder";
+
+    /// <summary>The dragged chart heights' key. One document, see <see cref="ChartHeightConfig"/>.</summary>
+    public const string ChartHeightKey = "ui.chartHeight";
 
     /// <summary>The recent-projects list's key. One document, see <see cref="RecentProjectsConfig"/>.</summary>
     public const string RecentProjectsKey = "projects.recent";

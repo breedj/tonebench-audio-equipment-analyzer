@@ -132,7 +132,7 @@ const frSeries = computed<ManualSeries[]>(() => {
       cleanest possible statement that the signal is the DUT's own. Turn the generator's 1 kHz tone
       back on at −6 dBV and the two lines sit {{ (spectrum.fundamentalHz - 999).toFixed(0) }} Hz
       apart — resolved at 2.9 Hz per bin, and beating visibly in the oscilloscope view at
-      {{ (spectrum.fundamentalHz - 999).toFixed(0) }} Hz. The metric tiles then pick the generator's
+      {{ (spectrum.fundamentalHz - 999).toFixed(0) }} Hz. The readout chips then pick the generator's
       tone as the fundamental and the oscillation appears in <em>Other peaks</em>, which is exactly
       where a spurious tone on a real amplifier shows up first.
     </p>

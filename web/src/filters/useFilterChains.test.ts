@@ -243,16 +243,22 @@ describe('the generator request', () => {
 })
 
 describe('which positions are applied', () => {
-  it('is all four, and each note says where', () => {
-    // Both paths reach the analyzer now: the generator's chains are filtered into the stimulus
-    // before the DAC, the analysis chains into the capture before the FFT.
+  it('is all six, and each note says where', () => {
+    // Every path reaches the analyzer: the generator's chains are filtered into the stimulus before
+    // the DAC, the pass-through's on the way through, and the analysis chains into the capture
+    // before the FFT.
     expect(FILTER_POSITIONS.every((p) => p.applied)).toBe(true)
     expect(positionIsApplied('generatorLeft')).toBe(true)
+    expect(positionIsApplied('passthroughLeft')).toBe(true)
     expect(positionIsApplied('analysisRight')).toBe(true)
 
     for (const spec of FILTER_POSITIONS) {
-      const where = spec.position.startsWith('analysis') ? 'capture' : 'stimulus'
-      expect(spec.note.toLowerCase()).toContain(where)
+      const where = spec.position.startsWith('analysis')
+        ? 'capture'
+        : spec.position.startsWith('passthrough')
+          ? 'through'
+          : 'stimulus'
+      expect(spec.note.toLowerCase(), spec.position).toContain(where)
     }
   })
 

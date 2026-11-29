@@ -57,6 +57,40 @@ export const NOT_APPLICABLE = 'n/a'
 export const GEN_METRIC_LABEL = 'Gen'
 
 /**
+ * How many lines of a tile's value are shown before the rest go behind the ellipsis — see
+ * splitTileLines() and GeneratorMetricsPanel.vue.
+ */
+export const COLLAPSED_TILE_LINES = 2
+
+/**
+ * Splits a tile's value into the lines shown while it is collapsed and a count of the rest.
+ *
+ * <p>Only the <code>Tones</code> kind produces a multi-line value today, and it produces one line
+ * per tone: an IMD pair is two lines and the six-tone stimulus a bench composes is six, which at
+ * the tile's own text size is a box several times the height of the IMD figures standing beside it.
+ * Reported 2026-11-28 in those words — the tile is a *summary*, and a summary that grows without
+ * bound is the one thing a summary may not do.</p>
+ *
+ * <p>Here rather than in the component because nothing in a <code>.vue</code> is testable under the
+ * node environment this suite runs in, and "which lines are shown" is the whole of the rule. It is
+ * written against the line count rather than against the stimulus kind, so a later kind that
+ * reports several lines is collapsed without anything being added here — and a value that already
+ * fits is returned whole, with <code>hidden</code> zero, so the caller offers no control at all.</p>
+ *
+ * <p><code>maxLines</code> is floored at one: a caller asking for zero would hide the entire value
+ * behind a control, leaving a tile that says nothing until it is pressed.</p>
+ */
+export function splitTileLines(
+  value: string,
+  maxLines: number = COLLAPSED_TILE_LINES,
+): { head: string; hidden: number } {
+  const lines = value.split('\n')
+  const keep = Math.max(1, Math.floor(maxLines))
+  if (lines.length <= keep) return { head: value, hidden: 0 }
+  return { head: lines.slice(0, keep).join('\n'), hidden: lines.length - keep }
+}
+
+/**
  * The fixed, user-selectable subset of channelTiles()'s labels, in the same order. Used to back
  * MetricPickerDialog.vue and to filter MetricsPanel.vue's display down to what's selected — see
  * useMetricSelection.ts.
@@ -278,6 +312,26 @@ export function formatAveraging(mode: AveragingMode, count: number, taken?: numb
   if (mode === 'Off') return 'Off'
   const progress = taken === undefined ? '' : ` (${Math.min(taken, count)}/${count})`
   return (mode === 'Linear' ? `Linear x${count}` : `Exponential τ=${count}`) + progress
+}
+
+/**
+ * The same reading in the few characters the FFT screen's one-strip header has for it — "7/7 avg",
+ * where the full form is "Linear x7 (7/7)".
+ *
+ * <p>Status, every readout and the chart's own actions share one 46 px row there (Joost's
+ * "A · one strip" mockup, 2026-11-28), so the sentence that used to sit at the right-hand end of
+ * the status bar — "Averages Linear x7 (7/7)" with the record length beside it — has no room to be
+ * a sentence. What a glance wants off that row is how far the averaging has got, which is the
+ * fraction; the mode and the record length are on the strip's own tooltip, and both are set two
+ * panels away in Acquisition.</p>
+ *
+ * <p>Empty for <code>Off</code> rather than the word, and empty for a count of zero: with no
+ * averaging there is no progress to report, the bar beside it has no total either, and a lone
+ * "Off" next to the state word reads as the state. The tooltip still says it.</p>
+ */
+export function formatAveragingShort(mode: AveragingMode, count: number, taken?: number): string {
+  if (mode === 'Off' || !(count > 0)) return ''
+  return `${Math.min(taken ?? 0, count)}/${count} avg`
 }
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']

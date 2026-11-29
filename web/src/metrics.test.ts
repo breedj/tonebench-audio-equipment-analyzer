@@ -6,6 +6,7 @@ import {
   dbvToDbu,
   dbvToVrms,
   formatAveraging,
+  formatAveragingShort,
   formatFftSize,
   formatVrms,
   formatNvPerRootHz,
@@ -18,6 +19,8 @@ import {
   noteName,
   powerWatts,
   ratioPercentToDb,
+  splitTileLines,
+  COLLAPSED_TILE_LINES,
   stimulusSummary,
   systemTiles,
   vrmsToDbv,
@@ -100,6 +103,26 @@ describe('formatAveraging', () => {
     expect(formatAveraging('Linear', 8, 8)).toBe('Linear x8 (8/8)')
     expect(formatAveraging('Linear', 8, 20)).toBe('Linear x8 (8/8)') // capped, never over target
     expect(formatAveraging('Off', 8, 0)).toBe('Off') // Off ignores taken entirely
+  })
+})
+
+describe('formatAveragingShort', () => {
+  it('is the fraction and nothing else — what the one-strip header has room for', () => {
+    expect(formatAveragingShort('Linear', 7, 7)).toBe('7/7 avg')
+    expect(formatAveragingShort('Linear', 8, 3)).toBe('3/8 avg')
+    expect(formatAveragingShort('Exponential', 16, 4)).toBe('4/16 avg')
+  })
+
+  it('caps at the target and reads 0 before the first record, like the long form', () => {
+    expect(formatAveragingShort('Linear', 8, 20)).toBe('8/8 avg')
+    expect(formatAveragingShort('Linear', 8)).toBe('0/8 avg')
+  })
+
+  // Off has no progress to report and the bar beside it has no total either; a lone "Off" next to
+  // the state word would read as the state. The strip's tooltip still carries the long form.
+  it('says nothing at all when there is no averaging to be part of the way through', () => {
+    expect(formatAveragingShort('Off', 8, 3)).toBe('')
+    expect(formatAveragingShort('Linear', 0, 0)).toBe('')
   })
 })
 
@@ -371,6 +394,42 @@ describe('stimulusSummary for the hard-switched shapes', () => {
     ]
     expect(stimulusSummary('Square', stale, multitone)).toEqual({ kind: 'Square', toneCount: 1 })
     expect(stimulusSummary('Triangle', stale, multitone)).toEqual({ kind: 'Triangle', toneCount: 1 })
+  })
+})
+
+describe('splitTileLines', () => {
+  it('leaves a value that already fits whole, and offers no control for it', () => {
+    expect(splitTileLines('White noise, -20.00 dBV')).toEqual({ head: 'White noise, -20.00 dBV', hidden: 0 })
+    expect(splitTileLines('a\nb')).toEqual({ head: 'a\nb', hidden: 0 })
+  })
+
+  it('keeps the first lines and counts the rest', () => {
+    // The report that asked for this: six tones, two shown.
+    const tones = ['3150.000 Hz, -7.29 dBV', '9450.000 Hz, -16.84 dBV', '15750.000 Hz, -21.27 dBV',
+      '22050.000 Hz, -24.20 dBV', '28350.000 Hz, -26.38 dBV', '15000.000 Hz, -19.98 dBV']
+    const split = splitTileLines(tones.join('\n'))
+    expect(split.head).toBe('3150.000 Hz, -7.29 dBV\n9450.000 Hz, -16.84 dBV')
+    expect(split.hidden).toBe(4)
+  })
+
+  it('accounts for every line — what is shown plus what is hidden is the whole value', () => {
+    for (const count of [1, 2, 3, 6, 60]) {
+      const value = Array.from({ length: count }, (_, i) => `line ${i}`).join('\n')
+      const split = splitTileLines(value)
+      expect(split.head.split('\n').length + split.hidden).toBe(count)
+    }
+  })
+
+  it('never hides the whole value, however few lines it is asked to keep', () => {
+    // A caller asking for zero would leave a tile that says nothing until it is pressed.
+    expect(splitTileLines('a\nb\nc', 0)).toEqual({ head: 'a', hidden: 2 })
+    expect(splitTileLines('a\nb\nc', -5)).toEqual({ head: 'a', hidden: 2 })
+  })
+
+  it('defaults to the constant the panel reports against', () => {
+    const value = 'a\nb\nc\nd'
+    expect(splitTileLines(value)).toEqual(splitTileLines(value, COLLAPSED_TILE_LINES))
+    expect(COLLAPSED_TILE_LINES).toBeGreaterThanOrEqual(1)
   })
 })
 

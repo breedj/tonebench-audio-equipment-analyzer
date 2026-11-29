@@ -266,10 +266,12 @@ describe('the kind table', () => {
     expect(new Set(FILTER_ORDERS).size).toBe(FILTER_ORDERS.length)
   })
 
-  it('names four positions, each with its own label and a note saying what it does', () => {
+  it('names six positions, each with its own label and a note saying what it does', () => {
+    // Three groups of two: the stimulus before the DAC, the insert between the two converters, and
+    // the capture before the FFT -- see ALL_FILTER_GROUPS.
     const positions = FILTER_POSITIONS.map((p) => p.position)
-    expect(new Set(positions).size).toBe(4)
-    expect(new Set(FILTER_POSITIONS.map((p) => p.label)).size).toBe(4)
+    expect(new Set(positions).size).toBe(6)
+    expect(new Set(FILTER_POSITIONS.map((p) => p.label)).size).toBe(6)
     for (const spec of FILTER_POSITIONS) expect(spec.note.length).toBeGreaterThan(0)
   })
 
@@ -619,7 +621,7 @@ describe('the two kinds that are not a shape', () => {
 
 describe('the ends a screen has', () => {
   it('names both by default and the generator alone for the oscilloscope', () => {
-    expect([...ALL_FILTER_GROUPS]).toEqual(['generator', 'analysis'])
+    expect([...ALL_FILTER_GROUPS]).toEqual(['generator', 'passthrough', 'analysis'])
     expect([...GENERATOR_FILTER_GROUPS]).toEqual(['generator'])
   })
 

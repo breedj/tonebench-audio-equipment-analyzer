@@ -37,7 +37,7 @@ export interface StimulusKindOption {
   section: StimulusSectionId
 }
 
-export type StimulusSectionId = 'tones' | 'broadband' | 'waveforms' | 'steady'
+export type StimulusSectionId = 'tones' | 'broadband' | 'waveforms' | 'steady' | 'insert'
 
 /**
  * The picker's four sections — Joost's design of 2026-11-20.
@@ -54,6 +54,13 @@ export const STIMULUS_SECTIONS: readonly PickerSection[] = Object.freeze([
   { id: 'broadband', label: 'Broadband', note: 'the whole band at once', tone: 'violet', mark: 'amber' },
   { id: 'waveforms', label: 'Waveforms', note: 'known harmonics, edges', tone: 'teal', mark: 'pink' },
   { id: 'steady', label: 'Steady & file', note: 'DC and your own signal', tone: 'red', mark: 'cyan' },
+  {
+    id: 'insert',
+    label: 'Insert',
+    note: 'live audio, in and out again',
+    tone: 'green',
+    mark: 'red',
+  },
 ])
 
 /**
@@ -153,6 +160,14 @@ export const STIMULUS_KINDS: readonly StimulusKindOption[] = Object.freeze([
     icon: 'stimArbitrary',
     title: 'A file played on a loop, resampled to the analyzer’s own rate and normalised to the level you set.',
     section: 'steady',
+  },
+  {
+    value: 'Passthrough' as const,
+    label: 'Pass-through',
+    icon: 'stimPassthrough',
+    title:
+      'What the analyzer’s own input just captured, filtered and played back out — the analyzer as an insert between a source and an amplifier. The one stimulus with no level of its own.',
+    section: 'insert',
   },
 ])
 

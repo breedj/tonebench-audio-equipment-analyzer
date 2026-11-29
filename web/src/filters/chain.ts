@@ -341,6 +341,8 @@ export const FILTER_ORDERS: readonly number[] = [1, 2, 3, 4, 6, 8] as const
 export type FilterPosition =
   | 'generatorLeft'
   | 'generatorRight'
+  | 'passthroughLeft'
+  | 'passthroughRight'
   | 'analysisLeft'
   | 'analysisRight'
   | 'scratch'
@@ -378,7 +380,7 @@ export interface FilterPositionSpec {
  * every reading is — which is the whole of what a reader has to get right before composing
  * anything.</p>
  */
-export type FilterPositionGroup = 'generator' | 'analysis'
+export type FilterPositionGroup = 'generator' | 'passthrough' | 'analysis'
 export type FilterChannel = 'left' | 'right'
 
 export const FILTER_POSITIONS: readonly FilterPositionSpec[] = [
@@ -396,6 +398,22 @@ export const FILTER_POSITIONS: readonly FilterPositionSpec[] = [
     note: 'Applied to the stimulus before the DAC',
     applied: true,
     group: 'generator',
+    channel: 'right',
+  },
+  {
+    position: 'passthroughLeft',
+    label: 'Pass-through L',
+    note: 'Applied on the way through, from the input to the output',
+    applied: true,
+    group: 'passthrough',
+    channel: 'left',
+  },
+  {
+    position: 'passthroughRight',
+    label: 'Pass-through R',
+    note: 'Applied on the way through, from the input to the output',
+    applied: true,
+    group: 'passthrough',
     channel: 'right',
   },
   {
@@ -428,6 +446,11 @@ export const FILTER_POSITION_GROUPS: readonly {
 }[] = [
   { group: 'generator', label: 'Generator', note: 'Applied to the stimulus before the DAC' },
   {
+    group: 'passthrough',
+    label: 'Pass-through',
+    note: 'Applied on the way through, from the input to the output — the one position that is in the signal path',
+  },
+  {
     group: 'analysis',
     label: 'Analysis',
     note: 'Applied to the capture before the FFT — every reading is of the filtered trace',
@@ -442,13 +465,19 @@ export function positionsInGroup(group: FilterPositionGroup): readonly FilterPos
 /**
  * Both groups — what a screen offers unless it says otherwise.
  *
- * <p>The FFT screen is the one that has both ends: it composes the stimulus and it analyses what
- * comes back. The oscilloscope has only the first, and not as a simplification — its capture is
- * taken in <code>PumpAsync</code> before the pipeline, so an analysis patch composed there would
- * filter nothing, be pushed nowhere and be saved in no measurement. Offering it would be a
- * control that silently does not work.</p>
+ * <p>The FFT screen is the one that has every position: it composes the stimulus, it can pass audio
+ * through, and it analyses what comes back. The oscilloscope has the generator alone, and not as a
+ * simplification — its capture is taken in <code>PumpAsync</code> before the pipeline, so an
+ * analysis patch composed there would filter nothing, be pushed nowhere and be saved in no
+ * measurement. Offering it would be a control that silently does not work. The pass-through is left
+ * off that screen for the plainer reason that it is not a capture setting at all: it is an insert,
+ * set up once on the screen that owns the generator's own configuration.</p>
  */
-export const ALL_FILTER_GROUPS: readonly FilterPositionGroup[] = ['generator', 'analysis']
+export const ALL_FILTER_GROUPS: readonly FilterPositionGroup[] = [
+  'generator',
+  'passthrough',
+  'analysis',
+]
 
 /**
  * The oscilloscope's one end.

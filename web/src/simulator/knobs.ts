@@ -42,7 +42,14 @@ import {
  * because "off because this DUT distorts on its own" is worth reading. No knob is hidden on DUT
  * grounds.
  */
-export type SimulatorKnob = 'noise' | 'hum' | 'harmonics' | 'crosstalk' | 'outputStage' | 'load'
+export type SimulatorKnob =
+  | 'noise'
+  | 'hum'
+  | 'harmonics'
+  | 'crosstalk'
+  | 'outputStage'
+  | 'load'
+  | 'externalSource'
 
 /**
  * The kinds whose reading can carry the generator's harmonic stack.
@@ -82,7 +89,15 @@ const CROSSTALK_IS_READ: readonly string[] = [
 
 /** Every knob shown: no measurement open, an unrecognised kind, or the bar's own reveal button. */
 export function allSimulatorKnobsVisible(): Record<SimulatorKnob, boolean> {
-  return { noise: true, hum: true, harmonics: true, crosstalk: true, outputStage: true, load: true }
+  return {
+    noise: true,
+    hum: true,
+    harmonics: true,
+    crosstalk: true,
+    outputStage: true,
+    load: true,
+    externalSource: true,
+  }
 }
 
 /**
@@ -106,6 +121,14 @@ export function visibleSimulatorKnobs(
     (status?.simulatedOutputStage ?? 'None') !== 'None' || (status?.simulatedLoad ?? 'Open') !== 'Open'
   const stage = kind === OUTPUT_IMPEDANCE_KIND || stageEngaged
 
+  // Tier two, like the pair above: hidden at its no-effect value, shown the moment it is engaged.
+  // What it is *for* is the FFT screen's pass-through, which is the one measurement that plays what
+  // the input captured -- but an engaged source REPLACES the generator's contribution at the input
+  // on every measurement, so hiding it while engaged would leave every reading coming from a signal
+  // nothing on screen names, which is the worse fault.
+  const externalSource =
+    kind === FFT_SPECTRUM_KIND || (status?.simulatedExternalSource ?? 'None') !== 'None'
+
   return {
     // Hum and noise are added to both channels after the DUT, the output stage and the crosstalk, so
     // they set the floor, the SNR and THD+N figures and the coherence of every run there is. They
@@ -117,5 +140,6 @@ export function visibleSimulatorKnobs(
     crosstalk: CROSSTALK_IS_READ.includes(kind) || (status?.simulatedCrosstalkEnabled ?? false),
     outputStage: stage,
     load: stage,
+    externalSource,
   }
 }

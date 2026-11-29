@@ -195,7 +195,7 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     term: 'dBr',
     definition:
-      'Decibels relative to the reference the measurement is using — normally the fundamental, so a THD+N of −80 dBr is 80 dB below the tone. The dBV version of the same tile gives the absolute level instead.',
+      'Decibels relative to the reference the measurement is using — normally the fundamental, so a THD+N of −80 dBr is 80 dB below the tone. The dBV version of the same readout gives the absolute level instead.',
   },
   {
     term: 'dBu',
@@ -513,7 +513,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: 'Peak',
     aliases: ['Pk', 'peak level'],
     definition:
-      'The largest instantaneous excursion in the record, as against its RMS. Converters clip on peaks, so this is the number that decides whether a range is wide enough; the tiles report it referenced to an equivalent sine, which is 3.01 dB below the raw peak.',
+      'The largest instantaneous excursion in the record, as against its RMS. Converters clip on peaks, so this is the number that decides whether a range is wide enough; the readouts report it referenced to an equivalent sine, which is 3.01 dB below the raw peak.',
     see: ['fft-spectrum'],
   },
   {
@@ -634,7 +634,7 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     term: 'Stimulus',
     definition:
-      'Whatever the generator is playing — one tone, two, a comb, a chirp or noise. The analysis on screen follows from it, which is why the distortion and noise tiles change what they are willing to report when it changes.',
+      'Whatever the generator is playing — one tone, two, a comb, a chirp or noise. The analysis on screen follows from it, which is why the distortion and noise readouts change what they are willing to report when it changes.',
     see: ['fft-spectrum'],
   },
   {

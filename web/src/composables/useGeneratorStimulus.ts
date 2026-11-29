@@ -1,5 +1,5 @@
 import { reactive, ref } from 'vue'
-import type { ArbitraryChannel, DcLevelSettings, GeneratorKind, GeneratorTone, ImdMethodName, MultitoneSettings, PeriodicWaveSettings, ToneBurstSettings, WhiteNoiseSettings, EchoChirpSettings, SmoothingOctaves } from '../api/client'
+import type { ArbitraryChannel, DcLevelSettings, GeneratorKind, PassthroughSettings, GeneratorTone, ImdMethodName, MultitoneSettings, PeriodicWaveSettings, ToneBurstSettings, WhiteNoiseSettings, EchoChirpSettings, SmoothingOctaves } from '../api/client'
 import type { ImdAnalysisMode, ImdPresetId } from '../imd/presets'
 import type { GeneratorLevelUnit } from '../generatorLevel'
 
@@ -51,6 +51,10 @@ export function createGeneratorStimulus() {
     channel: 'Left',
     levelDbv: -20,
   })
+  // One field, and not a level: a pass-through has none of its own -- what comes out is what went
+  // in. Zero is unity, which is also what every document written before this field existed reads
+  // back as, so an old measurement opens on a pass-through that neither boosts nor cuts.
+  const passthrough = reactive<PassthroughSettings>({ gainDb: 0 })
   const chirp = reactive<EchoChirpSettings>({
     amplitudeDbv: -20,
     startFreqHz: 20,
@@ -93,7 +97,7 @@ export function createGeneratorStimulus() {
     maxProductFreqHz: null,
   })
 
-  return { kind, tones, multitone, noise, wave, burst, dc, arbitrary, chirp, imd, levelUnit }
+  return { kind, tones, multitone, noise, wave, burst, dc, arbitrary, passthrough, chirp, imd, levelUnit }
 }
 
 /** What one screen's staged generator form looks like, for a panel that is handed one. */

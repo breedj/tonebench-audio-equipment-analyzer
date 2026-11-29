@@ -31,7 +31,9 @@ function shown(kind: string | null, over: Partial<DeviceStatus> = {}): Simulator
  * every two-channel ratio; the Zout/Load pair only where it is the subject.
  */
 const EXPECTED: Record<string, SimulatorKnob[]> = {
-  FFTSpectrum: ['noise', 'hum', 'harmonics', 'crosstalk'],
+  // The external source is the FFT screen's alone at its default, because the one measurement that
+  // plays what the input captured -- the pass-through -- is composed there.
+  FFTSpectrum: ['noise', 'hum', 'harmonics', 'crosstalk', 'externalSource'],
   ThdVsFrequency: ['noise', 'hum', 'harmonics'],
   ThdVsAmplitude: ['noise', 'hum', 'harmonics'],
   ImdVsAmplitude: ['noise', 'hum', 'harmonics'],
@@ -66,6 +68,14 @@ describe('visibleSimulatorKnobs', () => {
     // may hide it only while it is off.
     for (const kind of Object.keys(EXPECTED)) {
       expect(shown(kind, { simulatedCrosstalkEnabled: true }), kind).toContain('crosstalk')
+    }
+  })
+
+  it('never hides an engaged external source, on any kind', () => {
+    // It REPLACES the generator's contribution at the input, on every measurement -- so hiding it
+    // while engaged would leave every reading coming from a signal nothing on screen names.
+    for (const kind of Object.keys(EXPECTED)) {
+      expect(shown(kind, { simulatedExternalSource: 'Tone' }), kind).toContain('externalSource')
     }
   })
 

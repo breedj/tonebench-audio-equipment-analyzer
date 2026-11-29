@@ -78,8 +78,12 @@ export const FIGURE_BOXES = Object.freeze({
   'delay-distance': { width: FIGURE_WIDTH, height: 170 },
   comb: { width: FIGURE_WIDTH, height: 226 },
   // Loudspeaker & power amp
-  'array-wiring': LEGACY_BOX,
-  'l-pad': LEGACY_BOX,
+  sensitivity: { width: FIGURE_WIDTH, height: 216 },
+  'spl-from-power': { width: FIGURE_WIDTH, height: 244 },
+  'amplifier-power': { width: FIGURE_WIDTH, height: 160 },
+  'array-wiring': { width: FIGURE_WIDTH, height: 200 },
+  'damping-factor': { width: FIGURE_WIDTH, height: 214 },
+  'l-pad': { width: FIGURE_WIDTH, height: 220 },
   // Tube amplifier
   'opt-load': LEGACY_BOX,
   // Analyzer & workshop

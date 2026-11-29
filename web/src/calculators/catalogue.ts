@@ -322,6 +322,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'η = 10^((S − 112.1) / 10)',
     icon: 'soundcard',
     spec: sensitivityCalculator,
+    figure: 'sensitivity',
     keywords: ['efficiency', 'db spl', '1 watt', 'driver', 'percent'],
   }),
   Object.freeze({
@@ -332,6 +333,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'L = S + 10·log P − 20·log d',
     icon: 'signalOut',
     spec: splFromPowerCalculator,
+    figure: 'spl-from-power',
     keywords: ['spl', 'loudness', 'watts', 'listening distance'],
   }),
   Object.freeze({
@@ -342,6 +344,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'P = 10^((L + 20·log d + H − S) / 10)',
     icon: 'bars',
     spec: amplifierPowerCalculator,
+    figure: 'amplifier-power',
     keywords: ['headroom', 'watts', 'how big', 'sizing', 'peaks'],
   }),
   Object.freeze({
@@ -363,6 +366,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'DF = RL / Zout',
     icon: 'resistor',
     spec: dampingFactorCalculator,
+    figure: 'damping-factor',
     keywords: ['zout', 'output impedance', 'source impedance', 'df', 'control'],
   }),
   Object.freeze({

@@ -71,6 +71,9 @@ function pathPoints(d: string): { x: number; y: number }[] {
   let startX = 0
   let startY = 0
   let command = ''
+  // The previous cubic's second control point, which is what a smooth cubic reflects.
+  let lastControlX = 0
+  let lastControlY = 0
   let i = 0
   const next = (): number => {
     const value = Number(tokens[i])
@@ -137,6 +140,36 @@ function pathPoints(d: string): { x: number; y: number }[] {
         points.push({ x: cx, y: cy })
         x += next()
         y += next()
+        break
+      }
+      case 'C':
+      case 'c': {
+        const relative = command === 'c'
+        const c1x = (relative ? x : 0) + next()
+        const c1y = (relative ? y : 0) + next()
+        const c2x = (relative ? x : 0) + next()
+        const c2y = (relative ? y : 0) + next()
+        points.push({ x: c1x, y: c1y }, { x: c2x, y: c2y })
+        lastControlX = c2x
+        lastControlY = c2y
+        x = (relative ? x : 0) + next()
+        y = (relative ? y : 0) + next()
+        break
+      }
+      case 'S':
+      case 's': {
+        const relative = command === 's'
+        // The first control point of a smooth cubic is the reflection of the previous one, and it
+        // can be outside the box on its own — so it is computed rather than skipped.
+        const c1x = 2 * x - lastControlX
+        const c1y = 2 * y - lastControlY
+        const c2x = (relative ? x : 0) + next()
+        const c2y = (relative ? y : 0) + next()
+        points.push({ x: c1x, y: c1y }, { x: c2x, y: c2y })
+        lastControlX = c2x
+        lastControlY = c2y
+        x = (relative ? x : 0) + next()
+        y = (relative ? y : 0) + next()
         break
       }
       case 'Z':
@@ -403,6 +436,28 @@ describe('the path walker the audit above rests on', () => {
     expect(pathPoints('M0 0 10 10')).toEqual([
       { x: 0, y: 0 },
       { x: 10, y: 10 },
+    ])
+  })
+
+  it('keeps a cubic’s two control points', () => {
+    expect(pathPoints('M10 10C20 0 30 20 40 10')).toEqual([
+      { x: 10, y: 10 },
+      { x: 20, y: 0 },
+      { x: 30, y: 20 },
+      { x: 40, y: 10 },
+    ])
+  })
+
+  it('reflects a smooth cubic’s first control point, which can leave the box on its own', () => {
+    // `s` after `c`: the reflection of (30, 20) about (40, 10) is (50, 0).
+    expect(pathPoints('M10 10c10 -10 20 10 30 0s10 10 20 0')).toEqual([
+      { x: 10, y: 10 },
+      { x: 20, y: 0 },
+      { x: 30, y: 20 },
+      { x: 40, y: 10 },
+      { x: 50, y: 0 },
+      { x: 50, y: 20 },
+      { x: 60, y: 10 },
     ])
   })
 

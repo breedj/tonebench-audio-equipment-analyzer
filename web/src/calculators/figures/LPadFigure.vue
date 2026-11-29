@@ -1,56 +1,98 @@
 <script setup lang="ts">
 /**
- * An L-pad: one resistor in series with the driver and one across it.
+ * The two resistors of an L-pad in front of a driver, and where the power they divert goes.
  *
- * <p>The shape is the point. A plain series resistor attenuates and <em>raises</em> what the
- * amplifier sees; the shunt resistor is what brings the pair back to the driver's own impedance, so
- * the crossover above it still works into the load it was designed for. Both resistors have to
- * change together when the attenuation does, which the picture makes obvious and a formula does
- * not.</p>
+ * <p>Two things a reader needs and neither is the resistance: that the amplifier still sees the
+ * load it had, which is what makes an L-pad an L-pad rather than a series resistor; and that
+ * everything the driver does not get is burnt in the two resistors, which is why they are
+ * routinely the largest components in a crossover. The share bar is the second of those.</p>
  */
-import { LEGACY_VIEWBOX } from './figureBox'
+import { computed } from 'vue'
+import { lPadFigure } from './speakerFigures'
 import type { FigureProps } from './figureBox'
 
-// Handed every calculator's values like any figure, and reading none of them: this one has
-// not taken its design yet, and is still the illustration it was.
-defineProps<FigureProps>()
+const props = defineProps<FigureProps>()
+const figure = computed(() => lPadFigure(props))
 </script>
 
 <template>
   <figure class="manual-figure manual-figure-card">
     <svg
-      :viewBox="LEGACY_VIEWBOX"
+      viewBox="0 0 750 220"
       role="img"
-      aria-label="An L-pad: a series resistor in the signal path, a shunt resistor to ground after it, and the driver across that same point."
+      aria-label="An L-pad's series and shunt resistors in front of a driver, the load the amplifier still sees, and how the input power divides between the three."
     >
-      <!-- In, through the series resistor, to the node. -->
-      <circle class="node" cx="100" cy="60" r="4" />
-      <text x="92" y="64" text-anchor="end">In</text>
-      <path d="M100 60h65" />
-      <rect x="165" y="48" width="50" height="24" />
-      <text x="190" y="40" text-anchor="middle">series R</text>
-      <path d="M215 60h85" />
+      <circle cx="70" cy="100" r="24" fill="var(--surface-plot)" stroke-width="2" />
+      <path d="M57 100c4-9 9-9 13 0s9 9 13 0" stroke-width="2" />
+      <text x="70" y="148" text-anchor="middle" class="muted">in</text>
 
-      <!-- The node, with the shunt resistor and the driver both hanging off it. -->
-      <circle class="node" cx="300" cy="60" r="4" />
-      <path d="M300 60v25" />
-      <rect x="288" y="85" width="24" height="46" />
-      <text x="280" y="112" text-anchor="end">shunt R</text>
-      <path d="M300 131v19" />
+      <path
+        d="M70 76 V50 H170 M250 50 H520 V82 M330 50 V76 M330 124 V150 H70 V124 M520 118 V150 H330"
+        stroke-width="2"
+      />
+      <rect
+        x="170"
+        y="38"
+        width="80"
+        height="24"
+        rx="3"
+        fill="var(--kind-violet-chip-bg)"
+        stroke="var(--kind-violet-chip-fg)"
+        stroke-width="2.2"
+      />
+      <text x="210" y="28" text-anchor="middle" font-weight="600" fill="var(--kind-violet-chip-fg)">
+        {{ figure.series }}
+      </text>
+      <rect
+        x="318"
+        y="76"
+        width="24"
+        height="48"
+        rx="3"
+        fill="var(--kind-green-chip-bg)"
+        stroke="var(--kind-green-chip-fg)"
+        stroke-width="2.2"
+      />
+      <text x="350" y="96" font-weight="600" fill="var(--kind-green-chip-fg)">Rp</text>
+      <text x="350" y="112" fill="var(--kind-green-chip-fg)">{{ figure.shunt }}</text>
+      <circle cx="330" cy="50" r="3.5" class="node" />
 
-      <path d="M300 60h100" />
-      <path d="M400 60v25" />
-      <rect x="388" y="85" width="24" height="46" />
-      <text x="424" y="112" text-anchor="start">driver</text>
-      <path d="M400 131v19" />
+      <path
+        d="M512 92 h9 v16 h-9z M521 92 l11 -10 v36 l-11 -10"
+        fill="var(--kind-orange-chip-bg)"
+        stroke="var(--kind-orange-chip-fg)"
+        stroke-width="2"
+        stroke-linejoin="round"
+      />
+      <text x="548" y="96" font-weight="600" fill="var(--kind-orange-chip-fg)">
+        {{ figure.driver }}
+      </text>
+      <text x="548" y="112" fill="var(--kind-orange-chip-fg)">{{ figure.attenuation }}</text>
 
-      <!-- One ground rail under both. -->
-      <path d="M270 150h160" />
-      <path d="M338 155h24M342 160h16M346 165h8" />
+      <text x="150" y="140" font-weight="600" fill="var(--kind-teal-chip-fg)">
+        {{ figure.presented }}
+      </text>
+
+      <rect
+        v-for="(share, index) in figure.split"
+        :key="index"
+        :x="share.x"
+        y="176"
+        :width="share.width"
+        height="18"
+        rx="3"
+        :fill="`var(--kind-${share.tone}-chip-fg)`"
+        stroke="none"
+      />
+      <text x="76" y="212" font-weight="600" fill="var(--kind-violet-chip-fg)">
+        {{ figure.seriesPower }}
+      </text>
+      <text x="300" y="212" text-anchor="middle" font-weight="600" fill="var(--kind-green-chip-fg)">
+        {{ figure.shuntPower }}
+      </text>
+      <text x="720" y="212" text-anchor="end" font-weight="600" fill="var(--kind-orange-chip-fg)">
+        {{ figure.driverPower }}
+      </text>
     </svg>
-    <figcaption>
-      The shunt resistor is what keeps the pair looking like the driver′s own impedance. Both carry
-      real power, and the series one carries most of it.
-    </figcaption>
   </figure>
 </template>

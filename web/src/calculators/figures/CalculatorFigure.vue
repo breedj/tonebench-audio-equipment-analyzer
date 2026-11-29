@@ -15,9 +15,11 @@
  */
 import ArrayWiringFigure from './ArrayWiringFigure.vue'
 import ColourBandsFigure from './ColourBandsFigure.vue'
+import AmplifierPowerFigure from './AmplifierPowerFigure.vue'
 import CombFigure from './CombFigure.vue'
 import DelayDistanceFigure from './DelayDistanceFigure.vue'
 import CrestFigure from './CrestFigure.vue'
+import DampingFactorFigure from './DampingFactorFigure.vue'
 import DividerFigure from './DividerFigure.vue'
 import FftBinFigure from './FftBinFigure.vue'
 import type { FigureName, FigureProps } from './figureBox'
@@ -29,7 +31,9 @@ import QBellFigure from './QBellFigure.vue'
 import RatioScalesFigure from './RatioScalesFigure.vue'
 import ReactanceFigure from './ReactanceFigure.vue'
 import ResistorsTogetherFigure from './ResistorsTogetherFigure.vue'
+import SensitivityFigure from './SensitivityFigure.vue'
 import SpeedOfSoundFigure from './SpeedOfSoundFigure.vue'
+import SplFromPowerFigure from './SplFromPowerFigure.vue'
 import ThdSpectrumFigure from './ThdSpectrumFigure.vue'
 import TimeConstantFigure from './TimeConstantFigure.vue'
 import WavelengthFigure from './WavelengthFigure.vue'
@@ -105,6 +109,26 @@ const props = defineProps<FigureProps & { figure: FigureName }>()
   />
   <CombFigure
     v-else-if="props.figure === 'comb'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <SensitivityFigure
+    v-else-if="props.figure === 'sensitivity'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <SplFromPowerFigure
+    v-else-if="props.figure === 'spl-from-power'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <AmplifierPowerFigure
+    v-else-if="props.figure === 'amplifier-power'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <DampingFactorFigure
+    v-else-if="props.figure === 'damping-factor'"
     :values="props.values"
     :outputs="props.outputs"
   />

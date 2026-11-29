@@ -58,6 +58,30 @@
       than a load.
     </p>
     <p>
+      <strong>Most boxes are typed into</strong>, and the rest are a choice. A short choice is a
+      row of buttons; a long one is a dropdown. Three are drawn their own way, because the list is
+      the point:
+    </p>
+    <ul>
+      <li>
+        <strong>A ladder is stepped.</strong> The FFT size on <em>FFT settings</em> has
+        <kbd>÷2</kbd> and <kbd>×2</kbd> either side of it rather than nine entries in a
+        dropdown, because each step is twice the resolution and twice the time and that is the
+        trade the card is read for. The buttons stop at the ends of the ladder.
+      </li>
+      <li>
+        <strong>A window is a tile.</strong> The seven windows are shown together with their
+        shapes and their equivalent noise bandwidths, because the bandwidth is the figure the
+        choice turns on and in a dropdown all seven of them are behind a press.
+      </li>
+      <li>
+        <strong>Some numbers come with presets.</strong> The crest factor on <em>Vrms, peak and
+        peak-to-peak</em> carries <em>Sine</em>, <em>Triangle</em> and <em>Square</em> as chips,
+        and the one matching what the box holds is lit. The box stays typable, because programme
+        material is none of the three and is the case a bench most often has in hand.
+      </li>
+    </ul>
+    <p>
       Each answer carries a copy button. Where this window will not write to the clipboard — it is
       refused in some embedded browsers — the figure is selected in place instead and a line says
       so, so <kbd>Ctrl</kbd> <kbd>C</kbd> still reaches it.
@@ -81,6 +105,14 @@
       typed</em> values and recomputes the rest. An amber line underneath says which boxes are being
       computed and from what, so nothing is silently ignored. Clearing a box frees it to be solved
       for again.
+    </p>
+    <p>
+      <strong>Formulas used</strong>, above the boxes, lists the arithmetic that calculator knows
+      and marks the lines it has just done, each in the colour of the quantity it answered. On
+      Ohm's law from a voltage and a resistance that is <code>I = V / R</code> in the current's
+      orange and <code>P = V · I</code> in the power's red, while <code>R = V / I</code> stays
+      plain — the resistance is yours, not the calculator's. It is the answer to "what did it
+      just do", which the list of formulas on its own cannot give.
     </p>
 
     <h2>The six sections</h2>

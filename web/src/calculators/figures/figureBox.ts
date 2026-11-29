@@ -65,10 +65,12 @@ export const FIGURE_BOXES = Object.freeze({
   'ratio-scales': { width: FIGURE_WIDTH, height: 150 },
   'thd-spectrum': { width: FIGURE_WIDTH, height: 200 },
   // Electrical
-  'ohms-law': LEGACY_BOX,
-  divider: LEGACY_BOX,
-  reactance: LEGACY_BOX,
-  'q-bell': LEGACY_BOX,
+  'ohms-law': { width: FIGURE_WIDTH, height: 230 },
+  'resistors-together': { width: FIGURE_WIDTH, height: 210 },
+  divider: { width: FIGURE_WIDTH, height: 280 },
+  reactance: { width: FIGURE_WIDTH, height: 220 },
+  'time-constant': { width: FIGURE_WIDTH, height: 240 },
+  'q-bell': { width: FIGURE_WIDTH, height: 230 },
   // Acoustics
   'inverse-square': LEGACY_BOX,
   comb: LEGACY_BOX,
@@ -128,6 +130,20 @@ export interface FigureProps {
 export function figureValue(values: Readonly<Record<string, number>>, id: string): number | null {
   const value = values[id]
   return Number.isFinite(value) ? value : null
+}
+
+/**
+ * A quantity's number, wherever it lives: a box first, then an answer.
+ *
+ * <p>Which of the two a quantity is depends on the calculator rather than on the quantity: a
+ * relation's corner frequency is a <em>box</em> on the time-constant calculator and an answer on
+ * another, and `values` already carries whatever the solver filled in. One lookup rather than two
+ * is what keeps a figure from reading an empty answer and printing nothing where the box beside it
+ * has the figure — which is exactly what the time-constant figure did until this existed. Ids are
+ * unique within a calculator, so there is nothing for the two to disagree about.</p>
+ */
+export function figureNumber(props: FigureProps, id: string): number | null {
+  return figureValue(props.values, id) ?? figureOutput(props.outputs, id)
 }
 
 /** An answer's number, or null where it has none — an answer may legitimately be absent or a word. */

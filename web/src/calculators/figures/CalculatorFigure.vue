@@ -27,7 +27,9 @@ import OptLoadFigure from './OptLoadFigure.vue'
 import QBellFigure from './QBellFigure.vue'
 import RatioScalesFigure from './RatioScalesFigure.vue'
 import ReactanceFigure from './ReactanceFigure.vue'
+import ResistorsTogetherFigure from './ResistorsTogetherFigure.vue'
 import ThdSpectrumFigure from './ThdSpectrumFigure.vue'
+import TimeConstantFigure from './TimeConstantFigure.vue'
 
 const props = defineProps<FigureProps & { figure: FigureName }>()
 </script>
@@ -65,6 +67,16 @@ const props = defineProps<FigureProps & { figure: FigureName }>()
   />
   <QBellFigure
     v-else-if="props.figure === 'q-bell'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <ResistorsTogetherFigure
+    v-else-if="props.figure === 'resistors-together'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <TimeConstantFigure
+    v-else-if="props.figure === 'time-constant'"
     :values="props.values"
     :outputs="props.outputs"
   />

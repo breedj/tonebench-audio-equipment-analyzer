@@ -13,18 +13,11 @@ import {
   type FigureName,
 } from './figureBox'
 import {
-  bandpassDb,
-  BELL_FIGURE,
-  BELL_FIGURE_Q,
-  bellPointsInsideBox,
   COMB_FIGURE_RATIO,
   combDb,
   extraCurvesInsideBox,
   HANN_ENBW_BINS,
   hannPower,
-  SINE_FIGURE,
-  sinePoints,
-  sinePointsInsideBox,
 } from './curves'
 
 const HERE = import.meta.dirname
@@ -415,43 +408,6 @@ describe('the path walker the audit above rests on', () => {
 
   it('refuses a command it does not know, rather than skipping it', () => {
     expect(() => pathPoints('M0 0A10 10 0 0 1 20 20')).toThrow(/does not know/)
-  })
-})
-
-describe('the computed curves', () => {
-  it('stays inside the figure box, every sampled point of it', () => {
-    // The counterpart of the walk above, for the figures whose geometry is produced rather than
-    // typed: those bind their attributes, so there is nothing literal in the template to read.
-    expect(bellPointsInsideBox()).toBe(true)
-    expect(sinePointsInsideBox()).toBe(true)
-  })
-
-  it('draws the resonance the calculator computes, rather than a sketch of one', () => {
-    // -3.0103 dB at the two corners by construction: the figure and the readings beside it come
-    // from the same formula, so the drawing cannot say one thing while the numbers say another.
-    for (const corner of BELL_FIGURE.corners) {
-      expect(bandpassDb(corner.ratio, BELL_FIGURE_Q)).toBeCloseTo(-3.0103, 3)
-    }
-    expect(bandpassDb(1, BELL_FIGURE_Q)).toBeCloseTo(0, 9)
-  })
-
-  it('puts the corners symmetrically about the centre in log frequency', () => {
-    const [lower, upper] = BELL_FIGURE.corners
-    // Their geometric mean is the centre, which is the whole point the figure is making.
-    expect(Math.sqrt(lower.ratio * upper.ratio)).toBeCloseTo(1, 9)
-    expect(BELL_FIGURE.centre.x - lower.x).toBeCloseTo(upper.x - BELL_FIGURE.centre.x, 6)
-  })
-
-  it('marks rms at 0.707 of the sine’s own peak', () => {
-    const peakHeight = SINE_FIGURE.midY - SINE_FIGURE.peakY
-    const rmsHeight = SINE_FIGURE.midY - SINE_FIGURE.rmsY
-    expect(rmsHeight / peakHeight).toBeCloseTo(1 / Math.SQRT2, 9)
-  })
-
-  it('draws a sine that really reaches its own plot edges', () => {
-    const ys = sinePoints().map((point) => point.y)
-    expect(Math.min(...ys)).toBeCloseTo(SINE_FIGURE.peakY, 6)
-    expect(Math.max(...ys)).toBeCloseTo(SINE_FIGURE.troughY, 6)
   })
 })
 

@@ -209,6 +209,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     blurb: 'The equivalent of several resistances in series or in parallel.',
     icon: 'component',
     spec: seriesParallelCalculator,
+    figure: 'resistors-together',
     keywords: ['parallel', 'series', 'equivalent', 'speaker load', 'combine'],
   }),
   Object.freeze({
@@ -240,6 +241,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'fc = 1 / 2πRC',
     icon: 'stopwatch',
     spec: timeConstantCalculator,
+    figure: 'time-constant',
     keywords: ['rc', 'rl', 'tau', 'cutoff', 'coupling capacitor', 'high pass', 'low pass'],
   }),
   Object.freeze({

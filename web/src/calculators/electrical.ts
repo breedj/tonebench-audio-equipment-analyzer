@@ -120,6 +120,23 @@ export const ohmsLawCalculator: CalculatorSpec = {
 /** How many resistors the series/parallel card offers. */
 export const RESISTOR_SLOTS = 6
 
+/**
+ * A tone per resistor slot, so the figure can draw each one in its own box's colour.
+ *
+ * <p>Six slots and six tones, so no two resistors in one set share a colour — which is the whole
+ * use of them: the figure draws however many are filled in, and a reader matches a drawn element
+ * to the box it came from by its hue. Chosen clear of the other electrical calculators' habits
+ * where it was free to be, and starting violet and amber because that is what the design draws.</p>
+ */
+export const RESISTOR_TONES = Object.freeze([
+  'violet',
+  'amber',
+  'teal',
+  'pink',
+  'cyan',
+  'indigo',
+] as const)
+
 export const seriesParallelCalculator: CalculatorSpec = {
   explain: {
     formulas: [
@@ -131,6 +148,8 @@ export const seriesParallelCalculator: CalculatorSpec = {
   fields: [
     ...Array.from({ length: RESISTOR_SLOTS }, (_, index): CalcField => ({
       id: `r${index + 1}Ohms`,
+      symbol: `R${index + 1}`,
+      tone: RESISTOR_TONES[index % RESISTOR_TONES.length],
       label: `R${index + 1}`,
       unit: 'Ω',
       default: index < 2 ? 8 : Number.NaN,

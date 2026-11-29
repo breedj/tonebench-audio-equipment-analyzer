@@ -1134,6 +1134,20 @@ const { showPage } = useManual()
       interference, not the DUT.
     </p>
     <p>
+      <strong>The difference is always a whole number of bins</strong> — both frequencies are
+      multiples of the bin size, so there is no tolerance to argue about and the hover reads "1 bin
+      away" or "2 bins away" exactly. Two bins is as far as it can go, because that is how wide the
+      search is. A harmonic that is only noise is not marked: the analyzer puts such a peak back on
+      its expected bin rather than letting the search pick the loudest of several noise bins, so a
+      mark means a line that was really there.
+    </p>
+    <p>
+      <strong>One mark on its own gets no note, and that is deliberate.</strong> A single displaced
+      order is usually the search finding a neighbouring spur, and a sentence every time would be
+      furniture. From two marked orders in one reading the note appears, because two is a pattern
+      and a pattern is what a comb of interference looks like.
+    </p>
+    <p>
       The case this was added for is worth knowing, because it is easy to meet and hard to see.
       A USB DAC that damages one sample per USB frame puts a comb of lines at exactly 1 kHz
       intervals into everything it plays. Test at a round 1 kHz and those lines land within a bin

@@ -100,6 +100,18 @@ const { showPage } = useManual()
             resistor on a bench.
           </td>
         </tr>
+        <tr>
+          <td>In</td>
+          <td>
+            What is plugged into the simulated analyzer's <em>input</em>: <strong>None</strong> (the
+            default), a <strong>1 kHz</strong> tone or <strong>Pink</strong> noise, both at
+            −20 dBV. The stand-in for a CD player, so a
+            <a class="manual-link" href="#" @click.prevent="showPage('passthrough')">pass-through</a>
+            has something to pass through. It <em>replaces</em> what the simulator's own generator
+            puts on the input rather than adding to it — the simulator wires its generator to its
+            own input, so adding would be an insert patched straight back into itself.
+          </td>
+        </tr>
       </tbody>
     </table>
     <p>
@@ -114,8 +126,9 @@ const { showPage } = useManual()
       appears on the FFT screen and the three distortion sweeps: a chirp carries no stack at all, and
       a stepped sine is read one bin at a time, which the stack never lands in.
       <strong>Crosstalk</strong> appears wherever two channels are read against each other — the FFT
-      screen and every ratio measurement — and <strong>Zout</strong> with <strong>Load</strong> on
-      the output-impedance screen, the one measurement whose subject they are.
+      screen and every ratio measurement — <strong>Zout</strong> with <strong>Load</strong> on
+      the output-impedance screen, the one measurement whose subject they are, and <strong>In</strong>
+      on the FFT screen, which is where a pass-through is composed.
       <strong>Noise</strong>, <strong>Hum</strong> and <strong>DUT</strong> are always there: the
       first two are added to both channels after everything else, so they set the floor of every
       measurement there is, and the DUT list is never narrowed because picking a model that does not

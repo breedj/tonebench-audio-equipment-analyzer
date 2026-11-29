@@ -37,6 +37,7 @@ import {
   FILTER_KIND_GROUPS,
   ALL_FILTER_GROUPS,
   FILTER_POSITIONS,
+  positionBreadcrumb,
   positionsInGroups,
   SCRATCH_POSITION,
   kindFigurePath,
@@ -560,117 +561,163 @@ const ceilingNote = computed(
     @close="emit('close')"
   >
     <template #under-header>
-      <div class="flex items-center gap-3 px-4 py-2">
-        <!-- One workspace in the designer, so there is nothing to choose between. Hidden rather
-             than disabled, unlike the controls a reader comes back from: a strip of four positions
-             none of which this patch is would be a question with no answer. -->
-        <FilterPositionBar
-          v-if="!props.designer"
-          v-model="position"
-          :filled="filledPositions"
-          :groups="props.groups ?? ALL_FILTER_GROUPS"
-        />
+      <div class="flex flex-col gap-1.5 px-4 py-2">
+        <div class="flex items-center gap-3">
+          <!-- One workspace in the designer, so there is nothing to choose between. Hidden rather
+               than disabled, unlike the controls a reader comes back from: a strip of six positions
+               none of which this patch is would be a question with no answer. -->
+          <FilterPositionBar
+            v-if="!props.designer"
+            v-model="position"
+            :filled="filledPositions"
+            :groups="props.groups ?? ALL_FILTER_GROUPS"
+          />
 
-        <!-- What this position does to the signal, and nothing else. What the library has to
-             say is a notification over the patch instead: this row can hold one truncated line,
-             and the refusals worth reading are the long ones. -->
-        <span class="truncate text-[12px] text-neutral-500">{{
-          props.designer
-            ? 'Composing only. Save a patch to the library, then load it where you want it applied.'
-            : positionSpec?.note
-        }}</span>
+          <!-- Saved patches. A palette: picking one loads it here, and what a measurement stores is
+               still the patch itself with the name beside it as provenance. -->
+          <div class="ml-auto flex shrink-0 items-center gap-1.5">
+            <template v-if="naming">
+              <input
+                v-model="draftName"
+                type="text"
+                class="tb-input h-7 w-40 text-[12px]"
+                :maxlength="MAX_CHAIN_NAME"
+                placeholder="Name this patch"
+                aria-label="Name for the saved patch"
+                @keyup.enter="confirmName"
+                @keyup.esc="naming = false"
+              />
+              <button
+                type="button"
+                class="tb-segment h-7 shrink-0"
+                :disabled="libraryBusy || draftName.trim() === ''"
+                :title="
+                  findSaved(draftName)
+                    ? 'Replace the saved patch of that name'
+                    : 'Save this patch under that name'
+                "
+                @click="confirmName"
+              >
+                {{ findSaved(draftName) ? 'Replace' : 'Save' }}
+              </button>
+              <button type="button" class="tb-segment h-7 shrink-0" @click="naming = false">
+                Cancel
+              </button>
+            </template>
 
-        <!-- Saved patches. A palette: picking one loads it here, and what a measurement stores is
-             still the patch itself with the name beside it as provenance. -->
-        <div class="ml-auto flex shrink-0 items-center gap-1.5">
-          <template v-if="naming">
-            <input
-              v-model="draftName"
-              type="text"
-              class="tb-input h-7 w-40 text-[12px]"
-              :maxlength="MAX_CHAIN_NAME"
-              placeholder="Name this patch"
-              aria-label="Name for the saved patch"
-              @keyup.enter="confirmName"
-              @keyup.esc="naming = false"
+            <template v-else>
+              <!-- `:value="''"` rather than a v-model: this is an action, so it goes back to its
+                   placeholder the moment it is used. A name left selected would read as "this
+                   position is that entry", which is what the label beside it says and which stops
+                   being true as soon as a slider moves. -->
+              <select
+                :value="''"
+                class="tb-input h-7 w-40 text-[12px]"
+                :disabled="libraryBusy || savedChains.length === 0"
+                aria-label="Load a saved filter patch"
+                :title="
+                  savedChains.length === 0
+                    ? 'Nothing has been saved to the library yet'
+                    : 'Load a saved patch into this position'
+                "
+                @change="pickSaved"
+              >
+                <option value="">
+                  {{ savedChains.length === 0 ? 'No saved patches' : 'Load saved' + HELLIP }}
+                </option>
+                <option v-for="saved in savedChains" :key="saved.name" :value="saved.name">
+                  {{ saved.name }}
+                </option>
+              </select>
+
+              <!-- Which entry this position holds, and nothing when it holds none. Truncated rather
+                   than wrapped, this row's height being what it is. -->
+              <span
+                v-if="loadedName"
+                class="max-w-[140px] truncate text-[12px] font-semibold"
+                :title="`This patch is the saved chain ${loadedName}. Editing it stops it being that one.`"
+                >{{ loadedName }}</span
+              >
+
+              <button
+                type="button"
+                class="tb-segment h-7 shrink-0"
+                :disabled="libraryBusy || nothingToSave"
+                :title="
+                  nothingToSave
+                    ? 'There is nothing in this patch to save'
+                    : 'Save this patch to the library under a name'
+                "
+                @click="beginNaming"
+              >
+                Save as{{ HELLIP }}
+              </button>
+
+              <button
+                v-if="loadedName"
+                type="button"
+                class="tb-segment h-7 shrink-0"
+                :disabled="libraryBusy"
+                :title="`Delete the saved chain ${loadedName}. This patch is left exactly as it is.`"
+                @click="deleteSaved"
+              >
+                Delete
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <!-- What the selected position is and what it does to the signal, on a line of its own.
+             Its own row rather than beside the strip, which is what buys the strip the width to lay
+             its chevrons out instead of drawing them over the blocks either side -- and the
+             breadcrumb is load-bearing now: the strip's buttons are a badge and no words, so this
+             is the one place the channel is written out. -->
+        <div class="flex items-center gap-2 text-[12.5px] text-neutral-500">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            class="shrink-0"
+            :style="{ color: 'var(--kind-blue-chip-fg)' }"
+            aria-hidden="true"
+          >
+            <path
+              d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 11v5M12 8h.01"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             />
-            <button
-              type="button"
-              class="tb-segment h-7 shrink-0"
-              :disabled="libraryBusy || draftName.trim() === ''"
-              :title="
-                findSaved(draftName)
-                  ? 'Replace the saved patch of that name'
-                  : 'Save this patch under that name'
-              "
-              @click="confirmName"
-            >
-              {{ findSaved(draftName) ? 'Replace' : 'Save' }}
-            </button>
-            <button type="button" class="tb-segment h-7 shrink-0" @click="naming = false">
-              Cancel
-            </button>
-          </template>
+          </svg>
 
-          <template v-else>
-            <!-- `:value="''"` rather than a v-model: this is an action, so it goes back to its
-                 placeholder the moment it is used. A name left selected would read as "this
-                 position is that entry", which is what the label beside it says and which stops
-                 being true as soon as a slider moves. -->
-            <select
-              :value="''"
-              class="tb-input h-7 w-40 text-[12px]"
-              :disabled="libraryBusy || savedChains.length === 0"
-              aria-label="Load a saved filter patch"
-              :title="
-                savedChains.length === 0
-                  ? 'Nothing has been saved to the library yet'
-                  : 'Load a saved patch into this position'
-              "
-              @change="pickSaved"
+          <!-- Truncated rather than wrapped: this strip's height is what the dialog's chrome is
+               measured at, and the refusals worth reading in full are notifications over the patch
+               instead. -->
+          <span class="truncate">
+            <template v-if="props.designer"
+              >Composing only. Save a patch to the library, then load it where you want it
+              applied.</template
             >
-              <option value="">
-                {{ savedChains.length === 0 ? 'No saved patches' : 'Load saved' + HELLIP }}
-              </option>
-              <option v-for="saved in savedChains" :key="saved.name" :value="saved.name">
-                {{ saved.name }}
-              </option>
-            </select>
+            <template v-else>
+              <strong class="font-semibold text-neutral-700 dark:text-neutral-200">{{
+                positionBreadcrumb(position)
+              }}</strong>
+              &mdash; {{ positionSpec?.note }}
+            </template>
+          </span>
 
-            <!-- Which entry this position holds, and nothing when it holds none. Truncated rather
-                 than wrapped, this row's height being what it is. -->
+          <!-- The key to the strip's dot, which nothing else on screen explains. -->
+          <span
+            v-if="!props.designer"
+            class="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[12px] text-neutral-500"
+          >
             <span
-              v-if="loadedName"
-              class="max-w-[140px] truncate text-[12px] font-semibold"
-              :title="`This patch is the saved chain ${loadedName}. Editing it stops it being that one.`"
-              >{{ loadedName }}</span
-            >
-
-            <button
-              type="button"
-              class="tb-segment h-7 shrink-0"
-              :disabled="libraryBusy || nothingToSave"
-              :title="
-                nothingToSave
-                  ? 'There is nothing in this patch to save'
-                  : 'Save this patch to the library under a name'
-              "
-              @click="beginNaming"
-            >
-              Save as{{ HELLIP }}
-            </button>
-
-            <button
-              v-if="loadedName"
-              type="button"
-              class="tb-segment h-7 shrink-0"
-              :disabled="libraryBusy"
-              :title="`Delete the saved chain ${loadedName}. This patch is left exactly as it is.`"
-              @click="deleteSaved"
-            >
-              Delete
-            </button>
-          </template>
+              class="h-1.5 w-1.5 rounded-full"
+              :style="{ background: 'var(--kind-violet-chip-fg)' }"
+            ></span>
+            has a patch
+          </span>
         </div>
       </div>
     </template>
@@ -681,12 +728,14 @@ const ceilingNote = computed(
 
          The figure is the viewport less the chrome rather than a fraction of it, and the parts are
          measured rather than guessed: the user agent caps a dialog at `calc(100% - 38px)`, and the
-         header, the position strip and the footer come to 178 px — 216 in all, so 220 leaves a
-         little. A fraction instead (78vh, which this had first) fits a tall window and overflows a
-         short one by whatever the cap took off, and `max-h-full` does NOT catch that: the body's
-         own height depends on this element, so the percentage has nothing definite to resolve
-         against. Measured at a 760 px window, where the body is 542 and this comes to 540. -->
-    <div class="relative flex h-[calc(100vh-220px)] max-h-full min-h-0 flex-col gap-3 p-3">
+         header (61), the position strip (81) and the footer (63) come to 205 — 243 in all, so 248
+         leaves a little. A fraction instead (78vh, which this had first) fits a tall window and
+         overflows a short one by whatever the cap took off, and `max-h-full` does NOT catch that:
+         the body's own height depends on this element, so the percentage has nothing definite to
+         resolve against. Re-measured 2026-11-29, the strip having gained its breadcrumb line: at
+         220 the body was clamped by `max-h-full` instead of fitting, which is the state this
+         figure exists to avoid — so a change to the strip's height is a change to this number. -->
+    <div class="relative flex h-[calc(100vh-248px)] max-h-full min-h-0 flex-col gap-3 p-3">
       <!-- Over the body rather than in it, so it costs the canvas no height; `pointer-events-none`
            on the lane so it never swallows a click meant for the patch underneath, and
            `pointer-events-auto` back on the message itself so dismissing it works. -->

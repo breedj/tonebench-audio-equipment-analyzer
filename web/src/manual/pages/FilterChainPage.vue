@@ -92,15 +92,24 @@ const { showPage } = useManual()
 
     <p>
       Start on the <strong>position</strong>, because it decides what the patch is for: a
-      <em>Generator</em> patch changes what the DUT is driven with, and an <em>Analysis</em> patch
-      changes what every number on the screen is. The strip at the top of the dialog is those four,
-      as two groups with the channel beside each — Generator L and R, then an arrow, then
-      Analysis L and R, which is the order the signal goes in. Each keeps its own patch, and
-      switching does not carry blocks across.
+      <em>Generator</em> patch changes what the DUT is driven with, a <em>Pass-through</em> patch
+      changes what reaches the amplifier, and an <em>Analysis</em> patch changes what every number
+      on the screen is. The <strong>Signal path</strong> strip at the top of the dialog is all six,
+      as three stages with an <strong>L</strong> and an <strong>R</strong> button in each and a
+      chevron between the stages, which is the order the signal goes in. Each keeps its own patch,
+      and switching does not carry blocks across.
     </p>
 
     <p>
-      <strong>A violet dot on a tab means that position holds a patch.</strong> It is worth a
+      The buttons are the channel badge alone — blue for left and orange for right, the trace
+      colours — so the line underneath the strip is where the position is written out in full,
+      <em>Generator · Left</em> and the rest, with what it does to the signal beside it. The stage
+      that holds the selection is tinted in its own colour and so is its name.
+    </p>
+
+    <p>
+      <strong>A violet dot beside a channel badge means that position holds a patch</strong>, and
+      the key for it sits at the right-hand end of the line under the strip. It is worth a
       glance before every run: a chain left on the channel you are not looking at is applied just
       the same, and switching to each one in turn is the only other way to find out.
     </p>

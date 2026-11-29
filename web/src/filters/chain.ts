@@ -435,27 +435,83 @@ export const FILTER_POSITIONS: readonly FilterPositionSpec[] = [
 ] as const
 
 /**
- * The two groups, in signal order: the stimulus is composed, played, and what comes back is
- * analysed. The strip draws an arrow between them to say so.
+ * The hue a stage is drawn in, wherever the strip names it: its figure, its label while it holds
+ * the selection, and the tint behind its own pair of channels.
+ *
+ * <p><b>Its own union rather than {@link FilterKindTone}</b>, which has no green: widening that one
+ * to reach this would let a filter <i>kind</i> be green, which nothing wants. Three tones because
+ * there are three stages, and they are the published design's own — taken as this app's kind tones
+ * rather than as its literals, which is the only way to carry both themes.</p>
+ */
+export type FilterPositionTone = 'blue' | 'teal' | 'green'
+
+/**
+ * The three stages, in signal order: the stimulus is composed, what comes in may be passed through,
+ * and what comes back is analysed. The strip draws a chevron between them to say so.
+ *
+ * <p><b>The figure is the half the label cannot carry.</b> With the strip down to one row the L and
+ * R buttons lost their words (the published design's trade, and what buys the whole thing a single
+ * 36 px row), so the stage name has to be found at a glance rather than read — a sine wave, a line
+ * with an arrow at each end, a bank of bars. One path each, held here rather than in the component
+ * so a stage cannot be added without one.</p>
  */
 export const FILTER_POSITION_GROUPS: readonly {
   group: FilterPositionGroup
   label: string
   /** What this end of the analyzer is, in one line — the strip shows the selected group's. */
   note: string
+  tone: FilterPositionTone
+  /** The stage's own glyph: one `d`, drawn stroked in a 24-unit box. */
+  figure: string
 }[] = [
-  { group: 'generator', label: 'Generator', note: 'Applied to the stimulus before the DAC' },
+  {
+    group: 'generator',
+    label: 'Generator',
+    note: 'Applied to the stimulus before the DAC',
+    tone: 'blue',
+    figure: 'M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0',
+  },
   {
     group: 'passthrough',
     label: 'Pass-through',
     note: 'Applied on the way through, from the input to the output — the one position that is in the signal path',
+    tone: 'teal',
+    figure: 'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4',
   },
   {
     group: 'analysis',
     label: 'Analysis',
     note: 'Applied to the capture before the FFT — every reading is of the filtered trace',
+    tone: 'green',
+    figure: 'M4 20V10M9 20V4M14 20V8M19 20v-6',
   },
 ] as const
+
+/** A stage's ink — its figure, and its label while it holds the selection. */
+export function positionToneColor(tone: FilterPositionTone): string {
+  return `var(--kind-${tone}-chip-fg)`
+}
+
+/** A stage's tint — the well behind the pair of channels that holds the selection. */
+export function positionToneTint(tone: FilterPositionTone): string {
+  return `var(--kind-${tone}-chip-bg)`
+}
+
+/**
+ * A position written out in full — <code>Generator · Left</code>.
+ *
+ * <p>Not a third name for a position but the same two axes spelled rather than abbreviated, and it
+ * is load-bearing now: the strip's buttons carry a badge and no words, so the line under it is the
+ * one place the channel is written at all. <see>FilterPositionSpec.label</see> stays the short form
+ * the rail and the breadcrumbs print, and `positionBar.test.ts` pins the two against each other.</p>
+ */
+export function positionBreadcrumb(position: FilterPosition): string {
+  const spec = FILTER_POSITIONS.find((p) => p.position === position)
+  if (!spec) return ''
+  const group = FILTER_POSITION_GROUPS.find((g) => g.group === spec.group)
+  const channel = spec.channel === 'left' ? 'Left' : 'Right'
+  return `${group?.label ?? ''} · ${channel}`
+}
 
 /** The positions of one group, in channel order. */
 export function positionsInGroup(group: FilterPositionGroup): readonly FilterPositionSpec[] {

@@ -1,18 +1,30 @@
 <script setup lang="ts">
 /**
- * The strip at the top of the filter editor: which of the four positions is being composed.
+ * The strip at the top of the filter editor: which of the six positions is being composed.
  *
- * <p><b>Two groups rather than four flat segments</b>, to the published design. The four positions
- * are a 2 × 2 and the flat row could only say which was selected; what a reader has to get right
- * before composing anything is that the two on the left change <em>what the DUT is driven with</em>
- * and the two on the right change <em>what every reading is</em>. Grouping says it, the arrow
- * between them says which order the signal goes in, and the line at the end says what the selected
- * group does.</p>
+ * <p><b>One strip rather than a stage apiece</b> — the published design's "B · One strip", asked
+ * for 2026-11-29 after the three-stage row came out cramped: at six positions each carrying a
+ * badge and the word <em>Left</em> or <em>Right</em>, the arrows between the stages had nowhere to
+ * go and sat against the blocks either side of them. The arrows are <b>real items in the row</b>
+ * now rather than something drawn between two separate controls, which is the whole of the fix:
+ * they are laid out, so they cannot collide with what they point at.</p>
+ *
+ * <p><b>What that costs is the two words, and the line under the strip is what pays it back.</b>
+ * A button is its channel badge and nothing else, so the breadcrumb beneath — <code>Generator ·
+ * Left</code> — is the one place the channel is written out at all. That is also why the badge of
+ * an unselected position is dimmed to 0.55 rather than the design's 0.45: the letter is no longer
+ * a decoration beside a word, it <em>is</em> the name.</p>
+ *
+ * <p><b>The stage figure is the other half of it.</b> With the row this dense a stage has to be
+ * found at a glance rather than read, so each carries its own glyph and its own hue — a sine wave
+ * in blue for the generator, a line with an arrow at each end in teal for the insert, a bank of
+ * bars in green for the analysis. Both come off <see>FILTER_POSITION_GROUPS</see>, so a stage
+ * cannot be added without them.</p>
  *
  * <p><b>The dot is the half that cannot be got any other way.</b> It marks a position that holds
  * blocks, so a patch on the channel you are not looking at is visible without switching to it —
  * and switching is the only thing that would otherwise reveal it, which is a gesture nobody makes
- * on a position they believe is empty.</p>
+ * on a position they believe is empty. The key beside the breadcrumb says what it means.</p>
  *
  * <p>Its own component rather than markup in the dialog because the arithmetic beneath it is
  * worth a test, and nothing in a `.vue` is testable here.</p>
@@ -23,7 +35,10 @@ import {
   CHANNEL_INK,
   channelLetter,
   FILTER_POSITION_GROUPS,
+  FILTER_POSITIONS,
   positionsInGroup,
+  positionToneColor,
+  positionToneTint,
   type FilterPosition,
   type FilterPositionGroup,
 } from '../filters/chain'
@@ -37,9 +52,9 @@ const props = withDefaults(
     /**
      * Which ends of the analyzer this screen has.
      *
-     * <p>Both on the FFT screen; the generator alone on the oscilloscope, whose capture is taken
-     * before the pipeline and so has nothing an analysis patch could filter. With one group the
-     * arrow between them is not drawn either, there being no second end for it to point at.</p>
+     * <p>All three on the FFT screen; the generator alone on the oscilloscope, whose capture is
+     * taken before the pipeline and so has nothing an analysis patch could filter. With one group
+     * no chevron is drawn either, there being no second stage for it to point at.</p>
      */
     groups?: readonly FilterPositionGroup[]
   }>(),
@@ -50,68 +65,112 @@ const shownGroups = computed(() =>
   FILTER_POSITION_GROUPS.filter((group) => props.groups.includes(group.group)),
 )
 
-/** The selected group's own line, which is what the strip has room to say. */
-defineExpose({})
+/**
+ * Which stage holds the selection — what tints a stage's well and inks its name.
+ *
+ * <p>The selected button already says which position; this says which <em>stage</em>, which is the
+ * thing a reader is choosing by and the reason the six are drawn as three pairs at all.</p>
+ */
+const selectedGroup = computed(
+  () => FILTER_POSITIONS.find((spec) => spec.position === position.value)?.group,
+)
 </script>
 
 <template>
-  <div class="flex items-center gap-3">
-    <template v-for="(group, index) in shownGroups" :key="group.group">
-      <!-- The arrow, between the two groups and nowhere else: it says the signal goes out and
-           comes back, which is the one thing the four names do not. -->
-      <svg
-        v-if="index > 0"
-        width="34"
-        height="12"
-        viewBox="0 0 34 12"
-        class="shrink-0 text-neutral-300 dark:text-neutral-600"
-        aria-hidden="true"
-      >
-        <path
-          d="M1 6h29M25 2l5 4-5 4"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
+  <div class="flex items-center gap-2.5">
+    <span
+      class="shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-neutral-500"
+    >
+      Signal path
+    </span>
 
-      <div class="flex items-center gap-2">
-        <span
-          class="shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-neutral-500"
+    <!-- One radiogroup over all six, not one per stage: it is one choice of six, and the chevrons
+         between the stages are part of the same control rather than something laid over it. -->
+    <div
+      role="radiogroup"
+      aria-label="Filter position"
+      class="tb-segment-track flex items-center"
+    >
+      <template v-for="(group, index) in shownGroups" :key="group.group">
+        <!-- The chevron, between stages and nowhere else: it says the signal goes out, may come
+             back through, and is then analysed, which is the one thing the six names do not. -->
+        <svg
+          v-if="index > 0"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          class="shrink-0 text-neutral-300 dark:text-neutral-600"
+          aria-hidden="true"
         >
-          {{ group.label }}
-        </span>
+          <path
+            d="M9 6l6 6-6 6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          />
+        </svg>
 
         <div
-          role="radiogroup"
-          :aria-label="`${group.label} filter position`"
-          class="flex items-center gap-0.5 rounded-lg border border-neutral-200 p-[3px] dark:border-neutral-700"
-          :style="{ background: 'var(--surface-control)' }"
+          class="flex items-center gap-1.5 rounded-lg py-[1px] pl-2.5 pr-2"
+          :style="
+            selectedGroup === group.group ? { background: positionToneTint(group.tone) } : undefined
+          "
         >
+          <span
+            class="inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap text-[12.5px] font-semibold"
+            :style="
+              selectedGroup === group.group
+                ? { color: positionToneColor(group.tone) }
+                : undefined
+            "
+            :class="selectedGroup === group.group ? undefined : 'text-neutral-500'"
+            :title="group.note"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              class="shrink-0"
+              :style="{ color: positionToneColor(group.tone) }"
+              aria-hidden="true"
+            >
+              <path
+                :d="group.figure"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            {{ group.label }}
+          </span>
+
           <button
             v-for="spec in positionsInGroup(group.group)"
             :key="spec.position"
             type="button"
             role="radio"
             :aria-checked="position === spec.position"
-            :title="spec.note"
-            class="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] transition-colors"
-            :class="
-              position === spec.position
-                ? 'font-semibold text-neutral-900 shadow-sm dark:text-neutral-100'
-                : 'font-medium text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
-            "
+            :aria-label="`${group.label} ${spec.channel} channel`"
+            :title="`${group.label} · ${spec.channel === 'left' ? 'Left' : 'Right'} — ${spec.note}`"
+            class="flex h-[30px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-md transition-colors"
             :style="
-              position === spec.position ? { background: 'var(--surface-panel)' } : undefined
+              position === spec.position
+                ? {
+                    background: 'var(--segment-selected-bg)',
+                    boxShadow: 'var(--segment-selected-shadow)',
+                  }
+                : undefined
             "
             @click="position = spec.position"
           >
-            <!-- The channel as a badge in its own trace colour, dimmed when not selected: it is
-                 the one part of the label a reader matches against the chart. -->
+            <!-- The channel as a badge in its own trace colour, dimmed when not selected. With the
+                 words gone this letter is the whole of the name, which is why it is dimmed rather
+                 than faded right down. -->
             <span
-              class="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] text-[10.5px] font-bold text-white"
+              class="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-[11px] font-bold text-white"
               :style="{
                 background: CHANNEL_INK[spec.channel],
                 opacity: position === spec.position ? 1 : 0.55,
@@ -120,18 +179,21 @@ defineExpose({})
             >
               {{ channelLetter(spec.channel) }}
             </span>
-            <span>{{ channelLetter(spec.channel) === 'L' ? 'Left' : 'Right' }}</span>
             <!-- Holds blocks. Drawn for every filled position, selected or not: a patch you are
-                 not looking at is exactly the one worth knowing about. -->
+                 not looking at is exactly the one worth knowing about. Its place is kept when it
+                 is not drawn, so a dot appearing cannot shift the row it is in. -->
             <span
-              v-if="props.filled.has(spec.position)"
-              class="h-1.5 w-1.5 shrink-0 rounded-full"
-              style="background: var(--kind-violet-chip-fg)"
-              :title="`${spec.label} holds a patch`"
+              class="h-[5px] w-[5px] shrink-0 rounded-full"
+              :style="{
+                background: props.filled.has(spec.position)
+                  ? 'var(--kind-violet-chip-fg)'
+                  : 'transparent',
+              }"
+              aria-hidden="true"
             ></span>
           </button>
         </div>
-      </div>
-    </template>
+      </template>
+    </div>
   </div>
 </template>

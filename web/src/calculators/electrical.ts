@@ -34,18 +34,38 @@ export const ohmsLawRelation: Relation<string> = {
   ],
   solvers: [
     {
+      // Two lines, each marked on its own: given V and R this step is reached a pass later and
+      // adds only P, so marking its resistance line too would claim a figure the reader typed.
       needs: ['voltageV', 'currentA'],
+      formulas: { resistanceOhms: 'R = V / I', powerW: 'P = V · I' },
       solve: (k) => ({
         resistanceOhms: k.voltageV! / k.currentA!,
         powerW: k.voltageV! * k.currentA!,
       }),
     },
-    { needs: ['voltageV', 'resistanceOhms'], solve: (k) => ({ currentA: k.voltageV! / k.resistanceOhms! }) },
-    { needs: ['currentA', 'resistanceOhms'], solve: (k) => ({ voltageV: k.currentA! * k.resistanceOhms! }) },
-    { needs: ['powerW', 'voltageV'], solve: (k) => ({ currentA: k.powerW! / k.voltageV! }) },
-    { needs: ['powerW', 'currentA'], solve: (k) => ({ voltageV: k.powerW! / k.currentA! }) },
+    {
+      needs: ['voltageV', 'resistanceOhms'],
+      formulas: { currentA: 'I = V / R' },
+      solve: (k) => ({ currentA: k.voltageV! / k.resistanceOhms! }),
+    },
+    {
+      needs: ['currentA', 'resistanceOhms'],
+      formulas: { voltageV: 'V = I · R' },
+      solve: (k) => ({ voltageV: k.currentA! * k.resistanceOhms! }),
+    },
+    {
+      needs: ['powerW', 'voltageV'],
+      formulas: { currentA: 'I = P / V' },
+      solve: (k) => ({ currentA: k.powerW! / k.voltageV! }),
+    },
+    {
+      needs: ['powerW', 'currentA'],
+      formulas: { voltageV: 'V = P / I' },
+      solve: (k) => ({ voltageV: k.powerW! / k.currentA! }),
+    },
     {
       needs: ['powerW', 'resistanceOhms'],
+      formulas: { voltageV: 'V = √(P · R)' },
       solve: (k) => ({ voltageV: Math.sqrt(k.powerW! * k.resistanceOhms!) }),
     },
   ],
@@ -414,15 +434,20 @@ export const timeConstantRelation: Relation<string> = {
   ],
   solvers: [
     {
+      // Written in farads, as the relation is: the 1e-6 below is the box's own unit rather than part
+      // of the arithmetic, and the caption beside it says µF.
       needs: ['resistanceOhms', 'capacitanceUf'],
+      formulas: { cornerHz: 'fc = 1 / (2π · R · C)' },
       solve: (k) => ({ cornerHz: 1 / (2 * Math.PI * k.resistanceOhms! * k.capacitanceUf! * 1e-6) }),
     },
     {
       needs: ['resistanceOhms', 'cornerHz'],
+      formulas: { capacitanceUf: 'C = 1 / (2π · R · fc)' },
       solve: (k) => ({ capacitanceUf: 1e6 / (2 * Math.PI * k.resistanceOhms! * k.cornerHz!) }),
     },
     {
       needs: ['capacitanceUf', 'cornerHz'],
+      formulas: { resistanceOhms: 'R = 1 / (2π · C · fc)' },
       solve: (k) => ({ resistanceOhms: 1 / (2 * Math.PI * k.capacitanceUf! * 1e-6 * k.cornerHz!) }),
     },
   ],
@@ -502,9 +527,21 @@ export const qBandwidthRelation: Relation<string> = {
     { key: 'bandwidthHz', label: 'Bandwidth', unit: 'Hz', positive: true },
   ],
   solvers: [
-    { needs: ['centreHz', 'q'], solve: (k) => ({ bandwidthHz: k.centreHz! / k.q! }) },
-    { needs: ['centreHz', 'bandwidthHz'], solve: (k) => ({ q: k.centreHz! / k.bandwidthHz! }) },
-    { needs: ['q', 'bandwidthHz'], solve: (k) => ({ centreHz: k.q! * k.bandwidthHz! }) },
+    {
+      needs: ['centreHz', 'q'],
+      formulas: { bandwidthHz: 'BW = f₀ / Q' },
+      solve: (k) => ({ bandwidthHz: k.centreHz! / k.q! }),
+    },
+    {
+      needs: ['centreHz', 'bandwidthHz'],
+      formulas: { q: 'Q = f₀ / BW' },
+      solve: (k) => ({ q: k.centreHz! / k.bandwidthHz! }),
+    },
+    {
+      needs: ['q', 'bandwidthHz'],
+      formulas: { centreHz: 'f₀ = Q · BW' },
+      solve: (k) => ({ centreHz: k.q! * k.bandwidthHz! }),
+    },
   ],
 }
 

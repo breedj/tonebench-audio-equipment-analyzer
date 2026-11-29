@@ -814,6 +814,28 @@
     @apply hover:bg-neutral-100 hover:text-neutral-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200;
   }
 
+  /* A card's own caption, over a list or a strip: a state read once per glance, so tiny and
+     letterspaced rather than set at the label size. */
+  .calc-section-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-500 dark:text-neutral-400;
+  }
+
+  /* One line of the formula card. A line that just ran takes its own quantity's tint inline and
+     gives up its border, which is the solved field card's treatment one card along. */
+  .calc-formula-row {
+    @apply flex items-center gap-2 rounded-lg border px-2 py-1.5;
+  }
+  .calc-formula-row-idle {
+    @apply border-neutral-100 dark:border-neutral-800;
+    background-color: var(--surface-panel);
+  }
+  .calc-formula-text {
+    @apply min-w-0 flex-1 font-mono text-[13px] text-neutral-900 dark:text-neutral-100;
+  }
+  .calc-formula-used {
+    @apply shrink-0 text-[10.5px] font-semibold;
+  }
+
   /* The formulas, quoted. */
   .calc-code {
     @apply rounded-lg px-3 py-2.5 font-mono text-[12.5px] leading-[1.7];

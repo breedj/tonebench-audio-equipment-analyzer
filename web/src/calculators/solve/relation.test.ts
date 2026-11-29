@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { quantitySubsets, solveRelation, type Relation } from './relation'
+import {
+  formulaWasUsed,
+  quantitySubsets,
+  relationFormulas,
+  solveRelation,
+  type Relation,
+} from './relation'
 import { CALCULATORS } from '../catalogue'
 
 /**
@@ -47,6 +53,89 @@ describe('every relation in the catalogue', () => {
       const tuple = REFERENCE_TUPLES[relation.id] ?? {}
       for (const quantity of relation.quantities) {
         expect(tuple[quantity.key], `${relation.id}.${quantity.key}`).toBeTypeOf('number')
+      }
+    }
+  })
+
+  /**
+   * The formula card lists these and marks the ones that fired, so a step with nothing to show
+   * drops silently out of the card while still doing the arithmetic. Required by the type, so this
+   * is about content: an empty string, or a line that is not an equation, is what a hurried
+   * addition leaves.
+   */
+  it('names the arithmetic each of its steps is', () => {
+    for (const relation of RELATIONS) {
+      for (const [index, solver] of relation.solvers.entries()) {
+        const where = relation.id + ' solver ' + index
+        const lines = Object.entries(solver.formulas)
+        expect(lines.length, where + ' has no formula').toBeGreaterThan(0)
+        for (const [key, formula] of lines) {
+          expect(formula?.trim(), where + ' has an empty formula').not.toBe('')
+          expect(formula, where + ' is an equation').toContain('=')
+          expect(formula, where + ': no backticks').not.toContain('`')
+          // A line keyed by a quantity the relation has not got is a row the card can never mark.
+          expect(
+            relation.quantities.map((quantity) => quantity.key),
+            where + ' names ' + key,
+          ).toContain(key)
+        }
+      }
+    }
+  })
+
+  /**
+   * One line per quantity a step produces, which is what lets both of a two-quantity step's lines
+   * be marked together. A step that solves two and names one would leave the card silent about
+   * half of what it did.
+   */
+  it('names one formula for every quantity each step produces, and none it does not', () => {
+    for (const relation of RELATIONS) {
+      const tuple = REFERENCE_TUPLES[relation.id]
+      if (!tuple) continue
+      for (const [index, solver] of relation.solvers.entries()) {
+        const known: Record<string, number> = {}
+        for (const key of solver.needs) known[key] = tuple[key]
+        const produced = Object.keys(solver.solve(known) ?? {})
+        expect([...produced].sort(), relation.id + ' solver ' + index).toEqual(
+          Object.keys(solver.formulas).sort(),
+        )
+      }
+    }
+  })
+
+  it('flattens its steps into one row per formula, each knowing its own step and quantity', () => {
+    for (const relation of RELATIONS) {
+      const rows = relationFormulas(relation)
+      expect(rows.length, relation.id).toBe(
+        relation.solvers.reduce((total, solver) => total + Object.keys(solver.formulas).length, 0),
+      )
+      for (const row of rows) {
+        const solver = relation.solvers[row.solver]
+        expect(solver, relation.id + ': ' + row.formula).toBeDefined()
+        expect(solver.formulas[row.key], row.formula).toBe(row.formula)
+      }
+    }
+  })
+
+  /**
+   * Every step must be reachable, or the card lists a line it can never mark. A step no pair of
+   * knowns reaches is a rearrangement the engine would have chained to anyway.
+   */
+  it('can reach every step it declares, from some way of filling the boxes in', () => {
+    for (const relation of RELATIONS) {
+      const tuple = REFERENCE_TUPLES[relation.id]
+      if (!tuple) continue
+      const keys = relation.quantities.map((q) => q.key)
+      const reached = new Set<number>()
+      for (const subset of quantitySubsets(keys, relation.arity)) {
+        const known: Record<string, number> = {}
+        for (const key of subset) known[key] = tuple[key]
+        for (const index of Object.values(solveRelation(relation, known).solvedBy)) {
+          if (index !== undefined) reached.add(index)
+        }
+      }
+      for (const index of relation.solvers.keys()) {
+        expect(reached.has(index), relation.id + ' solver ' + index + ' is unreachable').toBe(true)
       }
     }
   })
@@ -119,6 +208,48 @@ describe('solving a relation', () => {
     expect(solution.refusal).toBeNull()
     expect(solution.values.currentA).toBeCloseTo(2, 9)
     expect(solution.derived).toContain('currentA')
+  })
+
+  /**
+   * What the formula card marks, and the case the keying exists for. Given V and R the chain is
+   * I = V / R and then P = V · I — the second of those is the V-and-I step, reached a pass
+   * later, and the resistance line it <em>could</em> have answered must stay unmarked, because R is
+   * what the reader typed.
+   */
+  it('marks the line that answered each quantity, and no other line of the same step', () => {
+    const solution = solveRelation(ohmsLaw, { voltageV: 10, resistanceOhms: 5 })
+    const marked = relationFormulas(ohmsLaw)
+      .filter((row) => formulaWasUsed(row, solution))
+      .map((row) => row.formula)
+    expect(marked).toEqual(['P = V · I', 'I = V / R'])
+    expect(marked).not.toContain('R = V / I')
+  })
+
+  it('marks both lines of a step that really did answer both', () => {
+    const solution = solveRelation(ohmsLaw, { voltageV: 10, currentA: 2 })
+    const marked = relationFormulas(ohmsLaw)
+      .filter((row) => formulaWasUsed(row, solution))
+      .map((row) => row.formula)
+    expect(marked).toEqual(['R = V / I', 'P = V · I'])
+  })
+
+  it('marks one line where two steps could have answered the same quantity', () => {
+    // V is reachable from I and R and from P and R; only the one that ran is marked.
+    const solution = solveRelation(ohmsLaw, { powerW: 20, resistanceOhms: 5 })
+    const marked = relationFormulas(ohmsLaw)
+      .filter((row) => formulaWasUsed(row, solution))
+      .map((row) => row.formula)
+    expect(marked).toContain('V = √(P · R)')
+    expect(marked).not.toContain('V = I · R')
+    expect(marked.filter((formula) => formula.startsWith('V =')), 'one line per quantity').toHaveLength(1)
+  })
+
+  it('marks nothing where nothing was derived', () => {
+    for (const known of [OHMS, { voltageV: 10 }, { voltageV: 10, resistanceOhms: 0 }]) {
+      const solution = solveRelation(ohmsLaw, known)
+      expect(solution.solvedBy).toEqual({})
+      expect(relationFormulas(ohmsLaw).filter((row) => formulaWasUsed(row, solution))).toEqual([])
+    }
   })
 
   it('chains, so a pair that no single solver covers is still answered', () => {

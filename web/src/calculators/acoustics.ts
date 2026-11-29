@@ -85,9 +85,21 @@ export const wavelengthRelation: Relation<string> = {
     { key: 'speedMs', label: 'Speed of sound', unit: 'm/s', positive: true },
   ],
   solvers: [
-    { needs: ['freqHz', 'speedMs'], solve: (k) => ({ wavelengthM: k.speedMs! / k.freqHz! }) },
-    { needs: ['wavelengthM', 'speedMs'], solve: (k) => ({ freqHz: k.speedMs! / k.wavelengthM! }) },
-    { needs: ['freqHz', 'wavelengthM'], solve: (k) => ({ speedMs: k.freqHz! * k.wavelengthM! }) },
+    {
+      needs: ['freqHz', 'speedMs'],
+      formulas: { wavelengthM: 'λ = c / f' },
+      solve: (k) => ({ wavelengthM: k.speedMs! / k.freqHz! }),
+    },
+    {
+      needs: ['wavelengthM', 'speedMs'],
+      formulas: { freqHz: 'f = c / λ' },
+      solve: (k) => ({ freqHz: k.speedMs! / k.wavelengthM! }),
+    },
+    {
+      needs: ['freqHz', 'wavelengthM'],
+      formulas: { speedMs: 'c = f · λ' },
+      solve: (k) => ({ speedMs: k.freqHz! * k.wavelengthM! }),
+    },
   ],
 }
 
@@ -239,9 +251,21 @@ export const delayDistanceRelation: Relation<string> = {
     { key: 'speedMs', label: 'Speed of sound', unit: 'm/s', positive: true },
   ],
   solvers: [
-    { needs: ['distanceM', 'speedMs'], solve: (k) => ({ delayMs: (k.distanceM! / k.speedMs!) * 1000 }) },
-    { needs: ['delayMs', 'speedMs'], solve: (k) => ({ distanceM: (k.delayMs! / 1000) * k.speedMs! }) },
-    { needs: ['delayMs', 'distanceM'], solve: (k) => ({ speedMs: k.distanceM! / (k.delayMs! / 1000) }) },
+    {
+      needs: ['distanceM', 'speedMs'],
+      formulas: { delayMs: 't = d / c' },
+      solve: (k) => ({ delayMs: (k.distanceM! / k.speedMs!) * 1000 }),
+    },
+    {
+      needs: ['delayMs', 'speedMs'],
+      formulas: { distanceM: 'd = t · c' },
+      solve: (k) => ({ distanceM: (k.delayMs! / 1000) * k.speedMs! }),
+    },
+    {
+      needs: ['delayMs', 'distanceM'],
+      formulas: { speedMs: 'c = d / t' },
+      solve: (k) => ({ speedMs: k.distanceM! / (k.delayMs! / 1000) }),
+    },
   ],
 }
 

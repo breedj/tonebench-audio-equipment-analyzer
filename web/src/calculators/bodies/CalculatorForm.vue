@@ -23,6 +23,7 @@ import { displacedNote, knownsFrom, knownValues } from '../solve/known'
 import { solveRelation } from '../solve/relation'
 import { formatCalcResult, resultLabel, roundToPrecision, type CalcField } from '../spec'
 import CalcFieldCard from './CalcFieldCard.vue'
+import CalcFormulaCard from './CalcFormulaCard.vue'
 import CalcResultTable, { type CalcReading } from './CalcResultTable.vue'
 
 const props = defineProps<{
@@ -126,6 +127,11 @@ const readings = computed<CalcReading[]>(() =>
         :outputs="outputs"
       />
     </section>
+
+    <!-- Between the figure and the boxes, which is the designs' own reading order and the right
+         one: it is an account of what the boxes below now hold. Nothing for a calculator with no
+         relation, where the card renders nothing at all. -->
+    <CalcFormulaCard :spec="props.entry.spec" :solution="solution" />
 
     <div class="grid shrink-0 gap-2.5 sm:grid-cols-2">
       <CalcFieldCard

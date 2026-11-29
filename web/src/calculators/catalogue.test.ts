@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CALCULATORS, calculatorById, matchesQuery } from './catalogue'
@@ -383,6 +383,82 @@ describe('the form that renders them', () => {
       return lists.length > 1 && new Set(lists).size > 1
     })
     expect(multi.length, 'nothing exercises the shared-slot case').toBeGreaterThan(0)
+  })
+})
+
+/**
+ * The formula card, read as text.
+ *
+ * <p>It lives in a `.vue` against a real DOM, which `environment: 'node'` cannot mount, so these
+ * are source reads — the same arrangement as the field-card audits above and for the same
+ * reason. Each is a fault that is silent on screen: a card nobody renders, a mark taken from the
+ * wrong test, a hue written as a hex and so stuck in one theme.</p>
+ */
+describe('the formula card', () => {
+  const card = readFileSync(resolve(__dirname, 'bodies/CalcFormulaCard.vue'), 'utf8')
+  const form = readFileSync(resolve(__dirname, 'bodies/CalculatorForm.vue'), 'utf8')
+
+  it('is rendered by the form, and handed both the spec and what the solver did', () => {
+    expect(form).toContain('CalcFormulaCard')
+    expect(form).toMatch(/<CalcFormulaCard[^>]*:spec=/)
+    expect(form).toMatch(/<CalcFormulaCard[^>]*:solution=/)
+  })
+
+  /**
+   * The whole honesty of the card. `formulaWasUsed` tests the step *and* the quantity, where a
+   * reader of `solvedBy` alone, or of a step list, would mark a line that did not run — Ohm's
+   * law given V and R marks `P = V · I` and must leave `R = V / I` alone.
+   */
+  it('marks a line through the one test that is true of the line that ran', () => {
+    expect(card).toContain('formulaWasUsed')
+    expect(card).toContain('relationFormulas')
+  })
+
+  it('takes its colours from the kind pair, so a mark has both themes', () => {
+    expect(card).toMatch(/var\(--kind-\$\{tone\}-chip-(?:bg|fg)\)/)
+    expect(card, 'no literal hex').not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+    expect(card, 'no dark: background').not.toContain('dark:bg-')
+  })
+
+  it('renders nothing for a calculator with no relation to account for', () => {
+    expect(card).toMatch(/v-if="rows\.length > 0"/)
+  })
+
+  it('has a calculator with a two-line step, which is the case the keying exists for', () => {
+    const several = CALCULATORS.filter((entry) =>
+      (entry.spec.relation?.solvers ?? []).some((solver) => Object.keys(solver.formulas).length > 1),
+    )
+    expect(several.length, 'a step that answers two quantities at once').toBeGreaterThan(0)
+  })
+})
+
+/**
+ * Every `calc-*` class these components reach for must exist, because one that does not is
+ * <em>silently nothing</em>: the manual's own figures carry a `class="label"` that matches no rule
+ * anywhere, which is the fault this audit is written against.
+ */
+describe('the classes they draw with', () => {
+  const css = readFileSync(resolve(__dirname, '../style.css'), 'utf8')
+
+  /** Every component of the feature, found rather than listed, so a sixth cannot be missed. */
+  const sources = readdirSync(__dirname, { recursive: true, encoding: 'utf8' }).filter((name) =>
+    name.endsWith('.vue'),
+  )
+
+  it('reaches every component of the feature', () => {
+    expect(sources.length).toBeGreaterThan(5)
+  })
+
+  it('defines every calc- class the calculator components use', () => {
+    for (const source of sources) {
+      const text = readFileSync(resolve(__dirname, source), 'utf8')
+      // Not preceded by a hyphen or a letter, so `data-calc-row` — an attribute selector
+      // rather than a class — is not read as one.
+      for (const match of text.matchAll(/(?<![-\w])calc-[a-z0-9-]+/g)) {
+        const name = match[0]
+        expect(css, source + ' uses ' + name).toContain('.' + name + ' {')
+      }
+    }
   })
 })
 

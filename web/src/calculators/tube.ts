@@ -37,14 +37,17 @@ export const transformerRelation: Relation<string> = {
   solvers: [
     {
       needs: ['turnsRatio', 'secondaryOhms'],
+      formulas: { primaryOhms: 'Za = n² · Zs' },
       solve: (k) => ({ primaryOhms: k.turnsRatio! * k.turnsRatio! * k.secondaryOhms! }),
     },
     {
       needs: ['turnsRatio', 'primaryOhms'],
+      formulas: { secondaryOhms: 'Zs = Za / n²' },
       solve: (k) => ({ secondaryOhms: k.primaryOhms! / (k.turnsRatio! * k.turnsRatio!) }),
     },
     {
       needs: ['primaryOhms', 'secondaryOhms'],
+      formulas: { turnsRatio: 'n = √(Za / Zs)' },
       solve: (k) => ({ turnsRatio: Math.sqrt(k.primaryOhms! / k.secondaryOhms!) }),
     },
   ],

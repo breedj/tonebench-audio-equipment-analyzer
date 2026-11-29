@@ -276,6 +276,10 @@ export const amplitudeFormsCalculator: CalculatorSpec = {
  * with a switch because a relation's solvers can only read its own quantities: the 20-or-10 is a
  * choice about what the other three <em>mean</em>, not a fourth quantity.</p>
  */
+const DB_RATIO_FORMULA = (factor: number) => 'dB = ' + factor + '·log₁₀(out / in)'
+const OUT_FROM_DB_FORMULA = (factor: number) => 'out = in × 10^(dB / ' + factor + ')'
+const IN_FROM_DB_FORMULA = (factor: number) => 'in = out / 10^(dB / ' + factor + ')'
+
 function dbRatioRelation(id: string, factor: number, unit: string): Relation<string> {
   const scale = (db: number) => Math.pow(10, db / factor)
   return {
@@ -288,11 +292,22 @@ function dbRatioRelation(id: string, factor: number, unit: string): Relation<str
     ],
     solvers: [
       {
+        // Built with the factor rather than written twice, so the voltage card's 20 and the power
+        // card's 10 cannot come apart from the arithmetic they describe.
         needs: ['inValue', 'outValue'],
+        formulas: { db: DB_RATIO_FORMULA(factor) },
         solve: (k) => ({ db: factor * Math.log10(k.outValue! / k.inValue!) }),
       },
-      { needs: ['inValue', 'db'], solve: (k) => ({ outValue: k.inValue! * scale(k.db!) }) },
-      { needs: ['outValue', 'db'], solve: (k) => ({ inValue: k.outValue! / scale(k.db!) }) },
+      {
+        needs: ['inValue', 'db'],
+        formulas: { outValue: OUT_FROM_DB_FORMULA(factor) },
+        solve: (k) => ({ outValue: k.inValue! * scale(k.db!) }),
+      },
+      {
+        needs: ['outValue', 'db'],
+        formulas: { inValue: IN_FROM_DB_FORMULA(factor) },
+        solve: (k) => ({ inValue: k.outValue! / scale(k.db!) }),
+      },
     ],
   }
 }

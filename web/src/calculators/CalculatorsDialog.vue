@@ -162,14 +162,17 @@ function set(entryId: string, fieldId: string, value: number) {
 
     <!-- Navigation rather than an action, so it goes beside the title and not on the footer strip:
          the footer's convention here is a secondary button then a primary one, and a calculator has
-         no Apply, so a strip holding only Back would be an orphan. -->
+         no Apply, so a strip holding only Back would be an orphan.
+
+         FILLED rather than outlined (asked for 2026-11-29): on `--surface-panel` with a neutral
+         border it was an outline on the same tone as the header it sits in, which is the one
+         control in this dialog a reader has to find in order to get back. `.btn-primary` is this
+         app's own spelling of a black button and carries both themes -- near-black on white in the
+         light one, inverted in the dark, where a black button on a near-black header would be
+         invisible. The two utilities after it narrow it to the header row's height: Tailwind orders
+         utilities after components, so they beat what the class @applies. -->
     <template v-if="current" #header-right>
-      <button
-        type="button"
-        class="mr-1 flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 text-[13px] hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-        :style="{ backgroundColor: 'var(--surface-panel)' }"
-        @click="openId = null"
-      >
+      <button type="button" class="btn-primary mr-1 h-8 px-2.5" @click="openId = null">
         <svg
           width="14"
           height="14"

@@ -21,12 +21,32 @@ public static class GeneratorEndpoints
 
     public static void MapGeneratorEndpoints(this WebApplication app)
     {
-        app.MapPost("/api/generator", async (GeneratorRequest request, DeviceSessionService session, CancellationToken ct) =>
+        app.MapPost("/api/generator", async (
+            GeneratorRequest request,
+            DeviceSessionService session,
+            IEnumerable<IMeasurementRun> runs,
+            CancellationToken ct) =>
         {
             if (!TryMapChannel(request.Left, "Left", out var left, out var error)
                 || !TryMapChannel(request.Right, "Right", out var right, out error))
             {
                 return Results.BadRequest(error);
+            }
+
+            // **Only a pass-through is refused while a runner is going, and nothing else here is.**
+            // An ordinary generator write during a sweep is legitimate and always has been -- it is
+            // how the editor pushes a chain edit, and every runner configures its own stimulus per
+            // point anyway, so whatever this writes is replaced within the point. A pass-through is
+            // different in kind: it attaches a live source to the DAC and takes the input ranger
+            // over, and the runner's very next ConfigureGeneratorAsync would detach both again --
+            // so the music would stop with nothing on screen saying why, and the sweep would carry
+            // on measuring through a bench the user believes is an insert. Refused rather than
+            // silently losing one of the two.
+            if ((left.Kind == GeneratorKind.Passthrough && left.Enabled)
+                || (right.Kind == GeneratorKind.Passthrough && right.Enabled))
+            {
+                if (MeasurementRunGuard.AnotherRunIsActive(session, runs))
+                    return Results.Conflict(MeasurementRunGuard.Message);
             }
 
             // Only meaningful if this call needs to bring the underlying USB stream up on its own (no
@@ -38,7 +58,11 @@ public static class GeneratorEndpoints
                 : null;
 
             if (!TryMapFilter(request.Left.Filter, "Left channel", out var leftFilter, out error)
-                || !TryMapFilter(request.Right.Filter, "Right channel", out var rightFilter, out error))
+                || !TryMapFilter(request.Right.Filter, "Right channel", out var rightFilter, out error)
+                || !TryMapFilter(
+                    request.PassthroughFilter?.Left, "Pass-through left", out var passLeft, out error)
+                || !TryMapFilter(
+                    request.PassthroughFilter?.Right, "Pass-through right", out var passRight, out error))
             {
                 return Results.BadRequest(error);
             }
@@ -51,9 +75,20 @@ public static class GeneratorEndpoints
                 ? null
                 : new ChannelFilterSpec(leftFilter, rightFilter);
 
+            // Its own pair, because it is its own position: the chain between the ADC and the DAC is
+            // not the chain on the stimulus, and a measurement stores them apart. It rides on this
+            // request rather than on a route of its own so that a pass-through's kind, its gain and
+            // its chain arrive together -- all three decide what comes out of the DAC, and applying
+            // one of them a round trip after the others would play the wrong thing in between.
+            var passthroughFilter = passLeft is null && passRight is null
+                ? null
+                : new ChannelFilterSpec(passLeft, passRight);
+
             try
             {
-                await session.ConfigureGeneratorAsync(config, ct, streamConfigHint, filter);
+                await session.ConfigureGeneratorAsync(
+                    config, ct, streamConfigHint, filter, passthroughFilter,
+                    request.PassthroughLowLatency);
             }
             catch (InvalidOperationException ex)
             {
@@ -489,6 +524,8 @@ public static class GeneratorEndpoints
             return false;
         if (!TryToArbitrary(request.Arbitrary, kind, channelName, out var arbitrary, out error))
             return false;
+        if (!TryToPassthrough(request.Passthrough, kind, channelName, out var passthrough, out error))
+            return false;
 
         IReadOnlyList<GeneratorTone> tones = request.Tones is { } requested
             ? requested.Select(t => new GeneratorTone(t.FreqHz, t.AmpDbv, t.PhaseRad)).ToArray()
@@ -517,7 +554,45 @@ public static class GeneratorEndpoints
             Burst = burst,
             Dc = dc,
             Arbitrary = arbitrary,
+            Passthrough = passthrough,
         };
+
+        return true;
+    }
+
+    /// <summary>
+    /// The pass-through block. Only the gain is checked, and only for the kind that reads it: that
+    /// the device can play a pass-through at all, and that the two rates allow one, are questions
+    /// this endpoint cannot answer -- the session does, where the device and the rates are known.
+    ///
+    /// <para>Bounded by <see cref="MaxGainBlockDb"/>, the same figure a gain block carries, and for
+    /// the same reason: it is the wire's bound rather than the panel's, so a hand-written
+    /// <c>params_json</c> stays legal while a figure that is not a level is refused. A non-finite
+    /// one would reach the DAC as silence or as full scale depending on its sign, which reads as a
+    /// broken analyzer rather than a bad setting.</para>
+    /// </summary>
+    private static bool TryToPassthrough(
+        PassthroughRequest? request, GeneratorKind kind, string channelName,
+        out PassthroughSettings settings, out string error)
+    {
+        var defaults = new PassthroughSettings();
+        settings = defaults;
+        error = "";
+
+        if (request is null)
+            return true;
+
+        settings = defaults with { GainDb = request.GainDb ?? defaults.GainDb };
+
+        if (kind != GeneratorKind.Passthrough)
+            return true;
+
+        if (!double.IsFinite(settings.GainDb) || Math.Abs(settings.GainDb) > MaxGainBlockDb)
+        {
+            error = $"{channelName} channel: Passthrough GainDb must be between "
+                + $"{-MaxGainBlockDb:0.#} and {MaxGainBlockDb:0.#} dB (got {settings.GainDb}).";
+            return false;
+        }
 
         return true;
     }
@@ -781,6 +856,12 @@ public sealed record ToneBurstRequest(double? FreqHz, double? LevelDbv, int? Cyc
 public sealed record DcLevelRequest(double? Volts);
 
 /// <summary>
+/// Pass-through parameters — see <see cref="PassthroughSettings"/>. One field, and deliberately not
+/// a level: what comes out is what went in, so the only thing left to say is how much louder.
+/// </summary>
+public sealed record PassthroughRequest(double? GainDb);
+
+/// <summary>
 /// Arbitrary-waveform parameters — see <see cref="ArbitrarySettings"/>. <c>Path</c> is a file on
 /// the machine the analyzer runs on, not an upload: the browser cannot read one, and a stimulus
 /// that had to be posted would be megabytes on every reconfigure.
@@ -806,7 +887,20 @@ public sealed record GeneratorChannelRequest(
     /// This channel's filter chain, applied to the stimulus before it reaches the DAC. Absent or
     /// empty is unfiltered, which is what every caller but the generator panel sends.
     /// </summary>
-    FilterChainRequest? Filter = null);
+    FilterChainRequest? Filter = null,
+    /// <summary>Pass-through parameters, read by <see cref="GeneratorKind.Passthrough"/> alone.</summary>
+    PassthroughRequest? Passthrough = null);
+
+/// <summary>
+/// The filter chain between the input and the output, per channel — the pass-through position.
+///
+/// <para>A pair in one object rather than a field on each channel, unlike
+/// <see cref="GeneratorChannelRequest.Filter"/>: the two generator chains belong to two stimuli that
+/// are configured independently, while these two are one insert with two channels and are read
+/// together. It also keeps the position's own shape visible in the request, which is what the
+/// client's three position groups mean.</para>
+/// </summary>
+public sealed record PassthroughFilterRequest(FilterChainRequest? Left, FilterChainRequest? Right);
 
 /// <summary>A graphic equaliser's bands. Mirrors <see cref="GraphicEqSettings"/>.</summary>
 public sealed record GraphicEqRequest(
@@ -893,4 +987,12 @@ public sealed record GeneratorRequest(
     GeneratorChannelRequest Left, GeneratorChannelRequest Right,
     double? SampleRateHz = null, int? ChannelCount = null, int? BlockFrameCount = null,
     /// <summary>Snap tone frequencies to the nearest coherent FFT bin. Defaults to on — see <see cref="GeneratorConfig.SnapToBin"/>.</summary>
-    bool? SnapToBin = null);
+    bool? SnapToBin = null,
+    /// <summary>The chain between the ADC and the DAC — see <see cref="PassthroughFilterRequest"/>.</summary>
+    PassthroughFilterRequest? PassthroughFilter = null,
+    /// <summary>
+    /// Shortens the DAC queue while a pass-through plays — see
+    /// <see cref="DeviceSessionService.LowLatencyTxQueueSeconds"/>. Absent leaves the choice as it
+    /// was, so a runner's own generator writes carry no opinion about it.
+    /// </summary>
+    bool? PassthroughLowLatency = null);

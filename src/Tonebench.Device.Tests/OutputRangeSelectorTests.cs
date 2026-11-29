@@ -235,4 +235,114 @@ public class OutputRangeSelectorTests
         Assert.True(OutputRangeSelector.Clips(config, -12.0));
         Assert.False(OutputRangeSelector.Clips(config, 18.0));
     }
+
+    // ------------------------------------------------------- the live-source half
+
+    /// <summary>
+    /// The ladder on its own, which is what a pass-through's range is chosen with: the generator
+    /// configuration cannot say what a live source will peak at, so the session works the figure out
+    /// and asks for a rung directly.
+    /// </summary>
+    [Theory]
+    // Full scales are 0.3546 / 1.1220 / 3.5481 / 11.2202 V peak; 2 dB of headroom is x1.2589.
+    [InlineData(0.0, -12.0)]
+    [InlineData(0.1, -12.0)]
+    [InlineData(0.28, -12.0)]
+    [InlineData(0.30, -2.0)]
+    [InlineData(1.0, 8.0)]
+    [InlineData(3.0, 18.0)]
+    // Past the top rung: the largest range rather than a refusal, which is Select's own rule --
+    // better a range that clips than one that clips harder.
+    [InlineData(40.0, 18.0)]
+    public void SelectForPeak_PicksTheLowestRungThatClearsThePeakPlusHeadroom(
+        double peakVolts, double expectedRangeDbv)
+    {
+        Assert.Equal(expectedRangeDbv, OutputRangeSelector.SelectForPeak(peakVolts, Ranges));
+    }
+
+    /// <summary>
+    /// One ladder, both entry points -- so a pass-through's rung and a tone's cannot disagree about
+    /// which rung a peak belongs on. Driven through a tone whose peak is known exactly.
+    /// </summary>
+    [Theory]
+    [InlineData(-30.0)]
+    [InlineData(-14.0)]
+    [InlineData(-13.0)]
+    [InlineData(0.0)]
+    [InlineData(12.0)]
+    public void SelectForPeak_AgreesWithSelect_ForAPeakSelectWouldHaveDerived(double ampDbv)
+    {
+        double peakVolts = Math.Sqrt(2.0) * Math.Pow(10.0, ampDbv / 20.0);
+
+        Assert.Equal(
+            OutputRangeSelector.Select(SingleTone(ampDbv), Ranges),
+            OutputRangeSelector.SelectForPeak(peakVolts, Ranges));
+    }
+
+    [Fact]
+    public void SelectForPeak_WithNoRanges_IsRefused() =>
+        Assert.Throws<ArgumentException>(() => OutputRangeSelector.SelectForPeak(1.0, []));
+
+    [Fact]
+    public void SelectForPeak_WithAPeakThatIsNotANumber_IsRefused() =>
+        Assert.Throws<ArgumentException>(() => OutputRangeSelector.SelectForPeak(double.NaN, Ranges));
+
+    private static GeneratorConfig Passthrough(double gainDb = 0.0) => new(
+        new ChannelGeneratorConfig(true, [])
+        {
+            Kind = GeneratorKind.Passthrough,
+            Passthrough = new PassthroughSettings { GainDb = gainDb },
+        },
+        ChannelGeneratorConfig.Off);
+
+    /// <summary>
+    /// A pass-through's peak is handed in, because it is the only kind whose peak is in neither the
+    /// channel nor its settings -- it is the input range's full scale times the chain's peak gain.
+    /// </summary>
+    [Fact]
+    public void RequiredPeakVolts_ForAPassthrough_IsTheFigureItWasGiven()
+    {
+        var channel = Passthrough().Left;
+
+        Assert.Equal(2.5, OutputRangeSelector.RequiredPeakVolts(channel, 48000.0, livePeakVolts: 2.5));
+    }
+
+    /// <summary>
+    /// Zero means no source attached, and the answer it gives -- nothing, hence the smallest range --
+    /// is correct rather than a fallback: a pass-through with nothing feeding it plays silence.
+    /// </summary>
+    [Fact]
+    public void RequiredPeakVolts_ForAPassthroughWithNoSource_IsNothing()
+    {
+        Assert.Equal(0.0, OutputRangeSelector.RequiredPeakVolts(Passthrough().Left, 48000.0));
+        Assert.Equal(-12.0, OutputRangeSelector.Select(Passthrough(), Ranges, 48000.0));
+    }
+
+    [Fact]
+    public void Select_ForAPassthrough_UsesTheLivePeak()
+    {
+        Assert.Equal(8.0, OutputRangeSelector.Select(Passthrough(), Ranges, 48000.0, livePeakVolts: 1.0));
+        Assert.Equal(-2.0, OutputRangeSelector.Select(Passthrough(), Ranges, 48000.0, livePeakVolts: 0.30));
+    }
+
+    /// <summary>
+    /// A disabled pass-through contributes nothing whatever peak it was given, which is what keeps
+    /// Stop from parking the DAC on a wide range.
+    /// </summary>
+    [Fact]
+    public void RequiredPeakVolts_ForADisabledPassthrough_IsNothing()
+    {
+        var channel = Passthrough().Left with { Enabled = false };
+
+        Assert.Equal(0.0, OutputRangeSelector.RequiredPeakVolts(channel, 48000.0, livePeakVolts: 5.0));
+    }
+
+    [Fact]
+    public void Clips_ForAPassthrough_ReadsTheLivePeak()
+    {
+        // 0.3546 V peak is the -12 dBV range's full scale.
+        Assert.True(OutputRangeSelector.Clips(Passthrough(), -12.0, 48000.0, livePeakVolts: 1.0));
+        Assert.False(OutputRangeSelector.Clips(Passthrough(), -12.0, 48000.0, livePeakVolts: 0.3));
+        Assert.False(OutputRangeSelector.Clips(Passthrough(), 18.0, 48000.0, livePeakVolts: 1.0));
+    }
 }

@@ -62,6 +62,22 @@ public interface IAnalyzerDevice
     bool HasInputAutoRanging => true;
 
     /// <summary>
+    /// Whether this device reads <see cref="StimulusSource"/> — i.e. whether its DAC can play audio
+    /// handed in from outside rather than a stimulus it synthesizes from the frame index.
+    ///
+    /// <para><b>The default is false, which is the opposite of <see cref="HasInputAutoRanging"/>'s,
+    /// and for the opposite reason.</b> A missing ranger is a thing the app can work around (the
+    /// session rangers it itself); a missing stimulus source is not: the generator config would ask
+    /// for a pass-through, the device's kind switch would make nothing of it, and the DUT would be
+    /// driven with silence while every reading on screen looked healthy. So this one has to be opted
+    /// into, and the thirteen test doubles inherit "no" rather than a claim they cannot honour.</para>
+    ///
+    /// <para>Checked by <c>DeviceSessionService</c> before a pass-through is accepted, so the refusal
+    /// names the device instead of the measurement coming back quiet.</para>
+    /// </summary>
+    bool SupportsPassthrough => false;
+
+    /// <summary>
     /// The lowest frequency this analyzer can actually excite, in Hz. 0 means no floor, which is the
     /// default and is the QA403's answer — it is DC-coupled, so the 2 Hz chirp starts used for
     /// transformer work all reach the DUT.
@@ -158,8 +174,12 @@ public interface IAnalyzerDevice
     /// <para>Anything that empties a buffer in response to such a change has to discard this many
     /// frames as well, or it re-fills with pre-change audio and the discontinuity ends up inside the
     /// very record the flush existed to protect. Measured on a QA403 at 48/96/192 kHz: 3200/6272/12416
-    /// frames, i.e. the DAC's committed-but-unplayed TX queue and nothing else (~65 ms at every rate,
-    /// by design — see <c>Qa40xUsbDevice.TargetInFlightSeconds</c>).</para>
+    /// frames, i.e. the DAC's committed-but-unplayed TX queue and nothing else — flat in *time* at
+    /// every rate, by design, which is the whole point of <c>Qa40xUsbDevice.TargetInFlightSeconds</c>
+    /// being a budget rather than a transfer count. Those figures are the 65 ms budget of the day they
+    /// were taken; it is 128 ms now, so the same arithmetic gives 138.7/133.3/130.7/129.3 ms at
+    /// 48/96/192/384 kHz (the queue plus <c>StimulusLatencySlackFrames</c>, which is a fixed chunk and
+    /// so shrinks in time as the rate rises).</para>
     ///
     /// <para>One block for the simulator: it synthesizes each block from the configuration as it
     /// stood when the block started, so the block in progress when a change returns is still the
@@ -264,6 +284,30 @@ public interface IAnalyzerDevice
     /// device that cannot be recorded is an empty output file, not a failed acquisition.</para>
     /// </summary>
     IStimulusTap? StimulusTap
+    {
+        get => null;
+        set { }
+    }
+
+    /// <summary>
+    /// Where this device's DAC samples come from instead of being synthesized, or null -- the
+    /// default -- for the ordinary case where every sample is a pure function of the frame index.
+    /// Set by the session while a pass-through is configured; see <see cref="IStimulusSource"/> for
+    /// the contract, which is <see cref="StimulusTap"/>'s mirror.
+    ///
+    /// <para>Read <b>once per chunk</b>, above the per-channel kind switch rather than inside it: a
+    /// source fills a frame pair at a time, so the transfer loop pays one virtual call and a copy
+    /// per chunk instead of two per sample.</para>
+    ///
+    /// <para>A default member with an inert setter like the tap's, so none of the test doubles needs
+    /// an edit -- but unlike the tap, <b>a setter that silently does nothing is not harmless here</b>:
+    /// a recording of a device that cannot be recorded is an empty file, where a pass-through on a
+    /// device that ignores this plays whatever the kind switch makes of a stimulus it does not know,
+    /// which is silence at best. So the session refuses the kind outright unless
+    /// <see cref="SupportsPassthrough"/> says the device implements it, and this default exists for
+    /// the doubles rather than as a fallback.</para>
+    /// </summary>
+    IStimulusSource? StimulusSource
     {
         get => null;
         set { }

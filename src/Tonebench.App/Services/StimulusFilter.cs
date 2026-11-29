@@ -141,6 +141,18 @@ public static class StimulusFilter
         if (PlaysNothing(channel))
             return channel.FilteredTable is null ? channel : channel with { FilteredTable = null };
 
+        // A live source is never pre-filtered, and the chain this method was handed is not the one
+        // that applies to it. A pass-through's samples arrive one block at a time from the analyzer's
+        // own input, so there is no period to filter circularly -- StimulusPeriod answers null for the
+        // kind -- and PassthroughSource filters them on the way through, from the pass-through
+        // position's own chain, which is a different chain from the generator position's.
+        //
+        // Returning the channel rather than throwing matters: without this the generic table path
+        // would reach NoPeriodRefusal, so merely staging a generator chain while a pass-through plays
+        // would refuse the configure -- and the configure is also what Stop uses to go silent.
+        if (channel.Kind == GeneratorKind.Passthrough)
+            return channel.FilteredTable is null ? channel : channel with { FilteredTable = null };
+
         RequireRealisable(chain, sampleRateHz);
 
         // A patch whose wires form a loop has no response these sections can realise, so it is
@@ -301,6 +313,11 @@ public static class StimulusFilter
     {
         GeneratorKind.WhiteNoise or GeneratorKind.PinkNoise => ContinuousNoiseRefusal,
         GeneratorKind.Arbitrary => NoWaveformRefusal,
+        // Unreachable -- ApplyChannel returns a pass-through before it ever asks for a period -- and
+        // spelled out anyway, because the generic sentence would tell a reader to go looking for a
+        // repeat that this kind structurally does not have.
+        GeneratorKind.Passthrough => "A pass-through plays live audio, which has no repeat. Put the "
+            + "filter in the pass-through position instead, where it is applied on the way through.",
         _ => $"This {kind} stimulus has no repeat, so there is no period to filter on the generator.",
     };
 

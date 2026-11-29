@@ -87,6 +87,14 @@ public sealed record SimulatedSignalProfile
     /// <summary>What hangs on the simulated amplifier's output. <see cref="SimulatedLoad.Open"/> by default.</summary>
     public SimulatedLoad Load { get; init; } = SimulatedLoad.Open;
 
+    /// <summary>
+    /// What is wired to the simulated analyzer's <i>input</i> instead of its own generator — see
+    /// <see cref="SimulatedExternalSource"/>, which is where the reasoning lives.
+    /// <see cref="SimulatedExternalSourceModel.None"/> by default, so every measurement that existed
+    /// before this is untouched.
+    /// </summary>
+    public SimulatedExternalSourceModel ExternalSource { get; init; } = SimulatedExternalSourceModel.None;
+
     public IntermodulationMode Intermodulation { get; init; } = IntermodulationMode.None;
 
     /// <summary>Total two-tone amplitude (both tones combined), dBV referenced to 1 Vrms. Only used when <see cref="Intermodulation"/> is not <see cref="IntermodulationMode.None"/>.</summary>

@@ -166,6 +166,13 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     /// </summary>
     private volatile IStimulusTap? _stimulusTap;
 
+    /// <summary>
+    /// Where the TX chunks are filled from while a pass-through is configured, or null. Volatile and
+    /// read once per chunk for <see cref="_stimulusTap"/>'s reasons exactly: the session attaches and
+    /// detaches it on a running stream, and a latched null would play silence all run.
+    /// </summary>
+    private volatile IStimulusSource? _stimulusSource;
+
     private long _droppedRxChunks;
 
     /// <summary>Block drops from an ended stream, kept until the next one starts and zeroes them. Live drops come off <see cref="_activeAssembler"/> — see <see cref="DroppedBlocks"/>.</summary>
@@ -316,14 +323,37 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     }
 
     /// <inheritdoc />
+    public IStimulusSource? StimulusSource
+    {
+        get => _stimulusSource;
+        set => _stimulusSource = value;
+    }
+
+    /// <inheritdoc />
+    public bool SupportsPassthrough => true;
+
+    /// <inheritdoc />
     public long DroppedRxChunks => Interlocked.Read(ref _droppedRxChunks) + (_activePump?.DroppedChunks ?? 0);
 
     /// <inheritdoc />
     public long DroppedBlocks => Interlocked.Read(ref _droppedBlocks) + (_activeAssembler?.DroppedBlocks ?? 0);
 
     /// <summary>Transfers kept in flight per direction at a given sample rate — see <see cref="TargetInFlightSeconds"/>.</summary>
-    internal static int QueueDepthFor(double sampleRateHz) => Math.Clamp(
-        (int)Math.Ceiling(TargetInFlightSeconds * sampleRateHz / TransferChunkFrames), MinQueueDepth, MaxQueueDepth);
+    internal static int QueueDepthFor(double sampleRateHz, double? budgetSeconds = null) => Math.Clamp(
+        (int)Math.Ceiling(
+            (budgetSeconds is { } asked && asked > 0.0 ? asked : TargetInFlightSeconds)
+                * sampleRateHz / TransferChunkFrames),
+        MinQueueDepth,
+        MaxQueueDepth);
+
+    /// <summary>
+    /// The budget the running stream was opened with, or <see cref="TargetInFlightSeconds"/> while
+    /// none is. Latched at the open rather than read per call, so
+    /// <see cref="StimulusLatencyFrames"/> answers for the queue that actually exists -- the
+    /// simulator reads its running stream's block size for the same reason, and a mismatch here is a
+    /// stimulus flush that under- or over-discards on every sweep point.
+    /// </summary>
+    private double _activeTxQueueSeconds = TargetInFlightSeconds;
 
     /// <summary>
     /// One extra chunk on top of the TX queue, covering the device's own output FIFO and the analog
@@ -341,7 +371,8 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
 
     /// <inheritdoc />
     public int StimulusLatencyFrames(double sampleRateHz) =>
-        (QueueDepthFor(sampleRateHz) * TransferChunkFrames) + StimulusLatencySlackFrames;
+        (QueueDepthFor(sampleRateHz, Volatile.Read(ref _activeTxQueueSeconds)) * TransferChunkFrames)
+        + StimulusLatencySlackFrames;
 
     public async Task<DeviceInfo> ConnectAsync(CancellationToken ct)
     {
@@ -671,6 +702,9 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         // Start streaming before sending any data (Acquisition.cs:126-129).
         await transport.WriteRegisterAsync(Qa40xRegisters.StreamingEnable, Qa40xRegisters.StreamingStart, ct).ConfigureAwait(false);
 
+        // Latched before the pump is built, since the pump derives its depth from the same figure.
+        Volatile.Write(ref _activeTxQueueSeconds, config.TxQueueSeconds ?? TargetInFlightSeconds);
+
         var pump = new TransferPump(
             transport, calibration, autoRanger, logger,
             // The generator config is a Func (it changes with no register write, so the pump has no
@@ -693,10 +727,16 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             // A Func for the same reason the autorange flag is one: the recorder is armed and
             // disarmed while a stream is up, and a latched null would record nothing all run.
             () => _stimulusTap,
+            // And a Func for the same reason again: a pass-through is attached and detached while
+            // the stream is up, since the stream runs whenever the generator does.
+            () => _stimulusSource,
             // Whatever is left of an attenuator release booked while there was no stream to attach
             // it to — see _attenuatorSettledAtTicks. Read here rather than at Start() so it is the
             // remaining time, not the whole window.
-            AttenuatorSettleFramesAt(config.SampleRateHz));
+            AttenuatorSettleFramesAt(config.SampleRateHz),
+            // Null for everything but a pass-through asking for a shorter DAC queue -- see
+            // AcquisitionConfig.TxQueueSeconds.
+            config.TxQueueSeconds);
 
         // Calibration and block assembly run on their own thread, not on thread-pool continuations —
         // see BlockAssembler. Measured on real hardware before this existed: a 100 s sweep dropped 75
@@ -1476,11 +1516,12 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         Qa40xTransport transport, Qa40xCalibration calibration, Qa40xAutoRanger autoRanger,
         ILogger logger, Func<GeneratorConfig> getGeneratorConfig, double initialOutputRangeDbv,
         double initialInputRangeDbv, Func<bool> isAutoRangeEnabled, double sampleRateHz, Func<bool> isStopRequested,
-        Action<double> onInputRangeStepped, Func<IStimulusTap?> getStimulusTap, int initialSettleFrames)
+        Action<double> onInputRangeStepped, Func<IStimulusTap?> getStimulusTap,
+        Func<IStimulusSource?> getStimulusSource, int initialSettleFrames, double? txQueueSeconds)
     {
         private readonly Queue<(Task<int> Task, byte[] Buffer)> _pendingReads = new();
         private readonly Queue<(Task<int> Task, byte[] Buffer)> _pendingWrites = new();
-        private readonly int _queueDepth = QueueDepthFor(sampleRateHz);
+        private readonly int _queueDepth = QueueDepthFor(sampleRateHz, txQueueSeconds);
         private readonly Qa40xGeneratorWaveform _waveform = new(new Random(), sampleRateHz);
 
         /// <summary>Wall-clock duration of one <see cref="TransferChunkFrames"/> chunk at this stream's sample rate — what <see cref="StepRangeIfNeeded"/> feeds <see cref="Qa40xAutoRanger.Evaluate"/> as its under-range hysteresis tick.</summary>
@@ -1537,7 +1578,7 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         /// see <see cref="TransferPumpDiagnostics"/> for the slack metric it is built around.
         /// </summary>
         private readonly TransferPumpDiagnostics _diagnostics =
-            new(sampleRateHz, QueueDepthFor(sampleRateHz), TransferChunkFrames);
+            new(sampleRateHz, QueueDepthFor(sampleRateHz, txQueueSeconds), TransferChunkFrames);
 
         /// <summary>Running total of milliseconds spent inside <see cref="QuiesceAndWriteRegister"/>, so the loop can tell a deliberate drain from a stall it did not ask for.</summary>
         private double _quiesceMs;
@@ -2036,14 +2077,46 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             var tap = getStimulusTap();
             float[]? tapVolts = tap is null ? null : ArrayPool<float>.Shared.Rent(TransferChunkFrames * 2);
 
+            // A pass-through's samples are not a function of the frame index, so they are handed in
+            // from outside -- see IStimulusSource. Filled once per chunk, above the loop, rather than
+            // asked for per sample: one virtual call and a copy, which is what makes putting this in
+            // the transfer loop at all affordable. Per channel, so left can pass through while right
+            // plays a reference tone. Logical order, left first, so the L/R swap below applies to it
+            // exactly as it does to a synthesized sample.
+            var source = getStimulusSource();
+            bool leftLive = LiveStimulus.IsLive(generatorConfig.Left);
+            bool rightLive = LiveStimulus.IsLive(generatorConfig.Right);
+            float[]? liveVolts = source is not null && (leftLive || rightLive)
+                ? ArrayPool<float>.Shared.Rent(TransferChunkFrames * 2)
+                : null;
+            if (liveVolts is not null)
+            {
+                source!.Fill(
+                    liveVolts.AsSpan(0, TransferChunkFrames * 2),
+                    channelCount: 2,
+                    sampleRateHz,
+                    startFrameIndex);
+            }
+            else
+            {
+                // No source attached: fall through to the kind switch, which answers silence for
+                // the kind. Clearing the flags here rather than testing both in the loop.
+                leftLive = false;
+                rightLive = false;
+            }
+
             for (int frame = 0; frame < TransferChunkFrames; frame++)
             {
                 long frameIndex = startFrameIndex + frame;
                 // The channel index names the *generator* channel, not the wire slot: the L/R swap
                 // here is the DAC's, and a stateful kind has to keep its stream tied to the channel
                 // whose settings it is playing.
-                double slot0Volts = waveform.ComputeSample(generatorConfig.Right, frameIndex, channelIndex: 1);
-                double slot1Volts = waveform.ComputeSample(generatorConfig.Left, frameIndex, channelIndex: 0);
+                double slot0Volts = rightLive
+                    ? liveVolts![(frame * 2) + 1]
+                    : waveform.ComputeSample(generatorConfig.Right, frameIndex, channelIndex: 1);
+                double slot1Volts = leftLive
+                    ? liveVolts![frame * 2]
+                    : waveform.ComputeSample(generatorConfig.Left, frameIndex, channelIndex: 0);
                 int slot0Raw = calibration.VoltsToRaw(slot0Volts, outputRangeDbv, channel: 0);
                 int slot1Raw = calibration.VoltsToRaw(slot1Volts, outputRangeDbv, channel: 1);
 
@@ -2061,6 +2134,9 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                 tapVolts[frame * 2] = (float)calibration.DacRawToVolts(slot1Raw, outputRangeDbv, channel: 1);
                 tapVolts[(frame * 2) + 1] = (float)calibration.DacRawToVolts(slot0Raw, outputRangeDbv, channel: 0);
             }
+
+            if (liveVolts is not null)
+                ArrayPool<float>.Shared.Return(liveVolts);
 
             if (tap is not null && tapVolts is not null)
             {

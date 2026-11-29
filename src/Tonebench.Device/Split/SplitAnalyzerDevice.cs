@@ -200,6 +200,27 @@ public sealed class SplitAnalyzerDevice : IAnalyzerDevice, IDisposable
     }
 
     /// <summary>
+    /// The output half's, like the tap: a stimulus source feeds a DAC, and on a split that DAC is
+    /// the output device's.
+    ///
+    /// <para>Note what a pass-through <i>means</i> here, which is more than a delegation: the audio
+    /// comes off the input half and goes out of the output half, so a split bench is the arrangement
+    /// this feature is most useful in -- one card capturing, another playing -- and also the one
+    /// where the two ends have <b>separate clocks</b>. The App layer's source is a ring, so it
+    /// absorbs a drift of a few parts per million as a slowly moving fill level and then underruns
+    /// or overruns; there is no resampler in this path. See <c>docs/live-stimulus-source-plan.md</c>,
+    /// where the streaming resampler is the one real piece of DSP the deferred phase needs.</para>
+    /// </summary>
+    public IStimulusSource? StimulusSource
+    {
+        get => _output.StimulusSource;
+        set => _output.StimulusSource = value;
+    }
+
+    /// <inheritdoc />
+    public bool SupportsPassthrough => _output.SupportsPassthrough;
+
+    /// <summary>
     /// The generator's rate, or null when it follows the analysis rate — see
     /// <see cref="SplitDeviceSettings.GeneratorSampleRateHz"/>.
     /// </summary>

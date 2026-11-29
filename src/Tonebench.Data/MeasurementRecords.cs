@@ -224,7 +224,22 @@ public sealed record FftSpectrumParameters(
     /// measurement that was filtered. Null means unfiltered, which is what every row saved before
     /// this existed means and what every row a runner writes means.</para>
     /// </summary>
-    ChannelFilterSpec? AnalysisFilter = null)
+    ChannelFilterSpec? AnalysisFilter = null,
+    /// <summary>
+    /// The chains between the input and the output at save time, per channel — the pass-through
+    /// position, which is the one of the three that is in the <i>signal path</i> rather than before
+    /// the DAC or before the FFT.
+    ///
+    /// <para>Stored apart from <see cref="GeneratorFilter"/> rather than folded into it, because
+    /// they are two different things in the same request: that one is applied to a stimulus this
+    /// app synthesized, offline, over one period, and this one runs on live audio block by block.
+    /// A measurement that carried one figure for both could not say which.</para>
+    ///
+    /// <para>Null means no pass-through was configured, which is what every row saved before this
+    /// existed means and what every row a runner writes means — a measurement never plays one, the
+    /// kind being refused while a run owns the session.</para>
+    /// </summary>
+    ChannelFilterSpec? PassthroughFilter = null)
 {
     /// <summary>
     /// Set only on a result imported from a circuit simulation -- see migration 014. Null means a

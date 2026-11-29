@@ -132,6 +132,9 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
     /// </summary>
     private volatile IStimulusTap? _stimulusTap;
 
+    /// <summary>Where a pass-through's samples come from, or null -- read per block for the tap's reason. See <see cref="IStimulusSource"/>.</summary>
+    private volatile IStimulusSource? _stimulusSource;
+
     /// <summary>
     /// A transfer-loop thread of this device's own, or null to share the library's one.
     ///
@@ -198,6 +201,16 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         get => _stimulusTap;
         set => _stimulusTap = value;
     }
+
+    /// <inheritdoc />
+    public IStimulusSource? StimulusSource
+    {
+        get => _stimulusSource;
+        set => _stimulusSource = value;
+    }
+
+    /// <inheritdoc />
+    public bool SupportsPassthrough => true;
 
     /// <inheritdoc />
     /// <remarks>Declared per card, because a front-end changes where the corner is.</remarks>
@@ -1091,12 +1104,35 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         var tap = _stimulusTap;
         float[]? tapVolts = tap is null ? null : ArrayPool<float>.Shared.Rent(frames * 2);
 
+        // Filled once per transfer, above the loop, for the reason the QA403's pump does it there:
+        // one virtual call and a copy rather than two per sample. No L/R swap -- the source hands out
+        // logical order and this device's slots are already in it.
+        var source = _stimulusSource;
+        bool leftLive = LiveStimulus.IsLive(generator.Left);
+        bool rightLive = LiveStimulus.IsLive(generator.Right);
+        float[]? liveVolts = source is not null && (leftLive || rightLive)
+            ? ArrayPool<float>.Shared.Rent(frames * 2)
+            : null;
+        if (liveVolts is not null)
+        {
+            source!.Fill(liveVolts.AsSpan(0, frames * 2), channelCount: 2, sampleRateHz, frameIndex);
+        }
+        else
+        {
+            leftLive = false;
+            rightLive = false;
+        }
+
         for (int f = 0; f < frames; f++)
         {
             long index = frameIndex + f;
             int dst = (f * OutputChannelCount) + _settings.OutputChannelOffset;
-            buffer[dst] = _calibration.VoltsToSample(waveform.ComputeSample(generator.Left, index, 0));
-            buffer[dst + 1] = _calibration.VoltsToSample(waveform.ComputeSample(generator.Right, index, 1));
+            buffer[dst] = _calibration.VoltsToSample(leftLive
+                ? liveVolts![f * 2]
+                : waveform.ComputeSample(generator.Left, index, 0));
+            buffer[dst + 1] = _calibration.VoltsToSample(rightLive
+                ? liveVolts![(f * 2) + 1]
+                : waveform.ComputeSample(generator.Right, index, 1));
 
             if (tapVolts is null)
                 continue;
@@ -1106,6 +1142,9 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
             tapVolts[f * 2] = (float)(buffer[dst] * _calibration.OutputFullScaleV);
             tapVolts[(f * 2) + 1] = (float)(buffer[dst + 1] * _calibration.OutputFullScaleV);
         }
+
+        if (liveVolts is not null)
+            ArrayPool<float>.Shared.Return(liveVolts);
 
         if (tap is not null && tapVolts is not null)
         {

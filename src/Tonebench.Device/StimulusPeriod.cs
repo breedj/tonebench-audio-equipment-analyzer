@@ -17,6 +17,13 @@ namespace Tonebench.Device;
 /// does not need either feature anyway — it has a clean crossing for the edge trigger, and the
 /// filter handles it in closed form, which is exact rather than merely good.</para>
 ///
+/// <para><b>A pass-through has no period and never will</b>, which is the one kind here whose
+/// absence is structural rather than a property of its settings: its samples are live audio from the
+/// analyzer's own input, so there is no repeat to find and nothing to pre-filter circularly. It is
+/// filtered on the way through instead, once, on the real signal — see
+/// <c>StimulusFilter.ApplyChannel</c>, which hands a pass-through channel back untouched for exactly
+/// that reason, and <c>PassthroughSource</c>, which does the filtering.</para>
+///
 /// <para><b>Noise is two cases and only one of them repeats.</b> A periodic sequence carries
 /// <see cref="WhiteNoiseSettings.PeriodFrames"/> and is set by the runners that build their own
 /// configuration — the impedance measurement's pink noise. Noise staged from a panel carries a

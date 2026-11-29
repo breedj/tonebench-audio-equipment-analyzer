@@ -87,6 +87,11 @@ internal sealed class SignalSynthesizer(Random random, double sampleRateHz)
 
             GeneratorKind.Arbitrary => ArbitraryWave.Sample(channel.Arbitrary, frameIndex),
 
+            // Silence, and named rather than left to the default arm: the caller fills a
+            // pass-through from IAnalyzerDevice.StimulusSource before it asks, there being nothing
+            // about live audio for this method to compute.
+            GeneratorKind.Passthrough => 0.0,
+
             _ => 0.0,
         };
     }

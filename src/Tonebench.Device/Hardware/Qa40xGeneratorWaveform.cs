@@ -103,6 +103,13 @@ internal sealed class Qa40xGeneratorWaveform(Random random, double sampleRateHz)
             // once, in the App layer, where it can be reported to somebody who can act on it.
             GeneratorKind.Arbitrary => ArbitraryWave.Sample(channel.Arbitrary, frameIndex),
 
+            // Silence on purpose, and spelled out rather than left to the default arm: a
+            // pass-through's samples are not a function of the frame index, so there is nothing for
+            // this method to compute -- the caller fills them from
+            // IAnalyzerDevice.StimulusSource before it ever asks, and silence is the right answer
+            // for a device that has no source attached (see IStimulusSource on underruns).
+            GeneratorKind.Passthrough => 0.0,
+
             _ => 0.0,
         };
     }

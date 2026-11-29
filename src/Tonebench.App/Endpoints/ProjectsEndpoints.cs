@@ -351,4 +351,12 @@ public sealed record MeasurementTypeAppliedResponse(
     string? ImdAnalysisMode = null,
     double? ImdToneLowHz = null,
     double? ImdToneHighHz = null,
-    double? ImdMaxProductFreqHz = null);
+    double? ImdMaxProductFreqHz = null,
+    /// <summary>
+    /// The pass-through position's chains — see
+    /// <see cref="Tonebench.Data.FftSpectrumParameters.PassthroughFilter"/>. Projected for the
+    /// reason the other two chains are: the editor's state lives in the client, and a field stored
+    /// and not projected reads back as no filter at all, which is a pass-through quietly playing
+    /// unfiltered.
+    /// </summary>
+    ChannelFilterSpec? PassthroughFilter = null);

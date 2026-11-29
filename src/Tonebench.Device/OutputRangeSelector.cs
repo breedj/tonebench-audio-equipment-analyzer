@@ -54,23 +54,43 @@ public static class OutputRangeSelector
     public static double Select(
         GeneratorConfig config,
         IReadOnlyList<double> supportedRangesDbv,
-        double sampleRateHz = 0.0)
+        double sampleRateHz = 0.0,
+        double livePeakVolts = 0.0)
     {
         ArgumentNullException.ThrowIfNull(config);
-        if (supportedRangesDbv is null || supportedRangesDbv.Count == 0)
-            throw new ArgumentException("At least one output range is required.", nameof(supportedRangesDbv));
 
         // One register serves both channels, so the range has to satisfy the louder of the two.
-        double requiredPeakV = Math.Max(
-            RequiredPeakVolts(config.Left, sampleRateHz),
-            RequiredPeakVolts(config.Right, sampleRateHz));
+        return SelectForPeak(
+            Math.Max(
+                RequiredPeakVolts(config.Left, sampleRateHz, livePeakVolts),
+                RequiredPeakVolts(config.Right, sampleRateHz, livePeakVolts)),
+            supportedRangesDbv);
+    }
+
+    /// <summary>
+    /// The ladder walk on its own: the lowest range in <paramref name="supportedRangesDbv"/> whose
+    /// full scale clears <paramref name="requiredPeakVolts"/> plus <see cref="HeadroomDb"/>, or the
+    /// largest supported range when nothing fits.
+    ///
+    /// <para>Public because <see cref="GeneratorKind.Passthrough"/> is the one stimulus whose peak is
+    /// <b>not</b> a function of the generator configuration — it is the input range's full scale times
+    /// the pass-through gain times the filter chain's peak gain, none of which this class can see — so
+    /// the session computes that figure and asks for a range directly. One ladder either way, so the
+    /// two paths cannot come to disagree about which rung a peak belongs on.</para>
+    /// </summary>
+    public static double SelectForPeak(double requiredPeakVolts, IReadOnlyList<double> supportedRangesDbv)
+    {
+        if (supportedRangesDbv is null || supportedRangesDbv.Count == 0)
+            throw new ArgumentException("At least one output range is required.", nameof(supportedRangesDbv));
+        if (double.IsNaN(requiredPeakVolts))
+            throw new ArgumentException("A required peak must be a number.", nameof(requiredPeakVolts));
 
         // The relative slack is float-rounding tolerance, nothing more. An amplitude exactly
         // HeadroomDb below a range's full scale is the common case, not a corner one — the ranges are
         // 10 dB apart and users pick round numbers — and comparing Pow(10, a/20) against
         // Pow(10, b/20) * Pow(10, HeadroomDb/20) for mathematically equal a and b lands either side
         // of equality depending on the values, which would silently cost a whole 10 dB range step.
-        double neededPeakV = requiredPeakV * Math.Pow(10.0, HeadroomDb / 20.0) * (1.0 - 1e-9);
+        double neededPeakV = requiredPeakVolts * Math.Pow(10.0, HeadroomDb / 20.0) * (1.0 - 1e-9);
 
         foreach (double rangeDbv in supportedRangesDbv)
         {
@@ -94,13 +114,17 @@ public static class OutputRangeSelector
     /// the common case (the ranges are 10 dB apart and users pick round numbers), and the
     /// calibration factor that can push it over is what <see cref="HeadroomDb"/> covers.</para>
     /// </summary>
-    public static bool Clips(GeneratorConfig config, double rangeDbv, double sampleRateHz = 0.0)
+    public static bool Clips(
+        GeneratorConfig config,
+        double rangeDbv,
+        double sampleRateHz = 0.0,
+        double livePeakVolts = 0.0)
     {
         ArgumentNullException.ThrowIfNull(config);
 
         double requiredPeakV = Math.Max(
-            RequiredPeakVolts(config.Left, sampleRateHz),
-            RequiredPeakVolts(config.Right, sampleRateHz));
+            RequiredPeakVolts(config.Left, sampleRateHz, livePeakVolts),
+            RequiredPeakVolts(config.Right, sampleRateHz, livePeakVolts));
         return requiredPeakV > PeakVolts(rangeDbv) * (1.0 + 1e-9);
     }
 
@@ -116,7 +140,22 @@ public static class OutputRangeSelector
     /// that cannot know the rate — a test, a panel's estimate — still gets the allowance rather than
     /// a wrong answer.
     /// </param>
-    public static double RequiredPeakVolts(ChannelGeneratorConfig channel, double sampleRateHz = 0.0)
+    /// <param name="livePeakVolts">
+    /// What a <see cref="GeneratorKind.Passthrough"/> channel can peak at, in volts at the output
+    /// terminals — the input range's full scale times the pass-through gain times the filter chain's
+    /// peak gain, which only the session can work out. The worst case across whichever channels are
+    /// passing through, since one range register serves both; handing the louder channel's figure to
+    /// the quieter one over-estimates, which picks a wider range and cannot clip.
+    ///
+    /// <para>Zero, the default, means <b>no live source is attached</b>, and the answer it gives —
+    /// nothing, hence the smallest range — is then correct rather than a fallback: a pass-through
+    /// with nothing feeding it plays silence, which is what <see cref="IStimulusSource"/> requires of
+    /// an underrun.</para>
+    /// </param>
+    public static double RequiredPeakVolts(
+        ChannelGeneratorConfig channel,
+        double sampleRateHz = 0.0,
+        double livePeakVolts = 0.0)
     {
         ArgumentNullException.ThrowIfNull(channel);
 
@@ -184,6 +223,10 @@ public static class OutputRangeSelector
             // excerpt runs 10-15 dB and a sine 3.01, so a guess either way parks the DAC a range
             // too low and clips the file, or wastes one and buries it in DAC noise.
             GeneratorKind.Arbitrary => ArbitraryWave.PeakVolts(channel.Arbitrary),
+
+            // Handed in, because it is the only kind whose peak is not in this record at all -- see
+            // the parameter's own doc for what it is and why zero is an answer rather than a guess.
+            GeneratorKind.Passthrough => livePeakVolts,
 
             _ => 0.0,
         };

@@ -126,6 +126,24 @@ public enum GeneratorKind
     /// the same terms as the chirp.</para>
     /// </summary>
     Arbitrary,
+
+    /// <summary>
+    /// What the analyzer's own input just captured, filtered and played back out: the analyzer as a
+    /// DSP insert between a source and an amplifier. See <see cref="PassthroughSettings"/>.
+    ///
+    /// <para><b>The one kind that is not a function of the frame index</b>, which is the whole of
+    /// what makes it different from the twelve above. Every one of them can be synthesized from the
+    /// configuration and a counter, so the three synthesizers each build a chunk from nothing; this
+    /// one's samples have to be handed in from outside, through
+    /// <see cref="IAnalyzerDevice.StimulusSource"/>. A device that does not implement that
+    /// (<see cref="IAnalyzerDevice.SupportsPassthrough"/>) is refused the kind rather than playing
+    /// silence.</para>
+    ///
+    /// <para>Not periodic, so <see cref="StimulusPeriod"/> has nothing to give the scope's stimulus
+    /// trigger and no filtered table is ever built for it: the filtering happens on the way through,
+    /// once, on live audio.</para>
+    /// </summary>
+    Passthrough,
 }
 
 /// <summary>
@@ -337,6 +355,30 @@ public sealed record DcLevelSettings
 }
 
 /// <summary>
+/// Parameters for <see cref="GeneratorKind.Passthrough"/>.
+///
+/// <para>One field, and deliberately not a level: a pass-through has no level of its own — what
+/// comes out is what went in, and the only thing left to say about it is how much louder or quieter.
+/// A <c>LevelDbv</c> here would be a claim about a signal this app did not produce.</para>
+///
+/// <para>Zero is unity, which also makes it safe against the source-generated serializer's own trap
+/// (an unset <c>init</c> property reads back as the type's <c>default</c> rather than as its
+/// initializer — see <c>PeriodicWave.ResolveDutyPercent</c>): here the two agree, so a document
+/// written before this field existed reads as unity rather than as silence.</para>
+/// </summary>
+public sealed record PassthroughSettings
+{
+    /// <summary>
+    /// Gain applied to the captured signal, in dB, ahead of the filter chain. Signed; zero is unity.
+    ///
+    /// <para>Ahead rather than after, so the figure means the same thing whatever the chain does and
+    /// the chain's own response is what the chain says it is. The output range is then derived from
+    /// the input's full scale times <i>both</i> — see <c>OutputRangeSelector</c>.</para>
+    /// </summary>
+    public double GainDb { get; init; }
+}
+
+/// <summary>
 /// Parameters for <see cref="GeneratorKind.Arbitrary"/> — see <see cref="ArbitraryWave"/>.
 ///
 /// <para><b>The path is what is stored and the samples are not.</b> A measurement's
@@ -415,6 +457,9 @@ public sealed record ChannelGeneratorConfig(bool Enabled, IReadOnlyList<Generato
 
     /// <summary>Parameters for <see cref="GeneratorKind.Arbitrary"/>.</summary>
     public ArbitrarySettings? Arbitrary { get; init; }
+
+    /// <summary>Parameters for <see cref="GeneratorKind.Passthrough"/>.</summary>
+    public PassthroughSettings? Passthrough { get; init; }
 
     /// <summary>
     /// One period of this channel's stimulus, already filtered — set only when a filter chain is

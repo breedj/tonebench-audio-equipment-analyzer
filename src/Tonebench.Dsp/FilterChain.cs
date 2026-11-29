@@ -471,6 +471,91 @@ public sealed record FilterChainSpec(
             : Math.Pow(10.0, point.MagnitudeDb / 20.0);
         return (gain, point.PhaseDeg * Math.PI / 180.0);
     }
+
+    /// <summary>Points per decade on <see cref="PeakGainDb"/>'s grid.</summary>
+    private const int PeakGainPointsPerDecade = 48;
+
+    /// <summary>Where that grid starts. Below it no analyzer here excites anything and no DUT cares.</summary>
+    private const double PeakGainMinHz = 1.0;
+
+    /// <summary>
+    /// The most this patch can amplify anything, in dB, anywhere in the band this rate can carry —
+    /// never negative, so a patch that only attenuates answers 0.
+    ///
+    /// <para><b>What it is for.</b> A pass-through's output range cannot be derived from the
+    /// generator configuration the way every synthesized stimulus' is, because the samples are the
+    /// input's. The peak the DAC has to clear is the input range's full scale times the pass-through
+    /// gain times <i>this</i> — so a chain with a resonance has to be allowed for before the first
+    /// sample, not discovered by clipping. Clamped at zero because the range must never be chosen
+    /// narrower than the signal already is: a chain that attenuates is free to, and the signal it is
+    /// handed may well have no headroom to give back.</para>
+    ///
+    /// <para><b>A grid alone is not enough, and that is the one thing to keep.</b> A high-Q
+    /// resonance is a few hertz wide and sits exactly on its own corner frequency, so a log grid —
+    /// at any density anybody would pay for — steps over it and reports a peak gain of nothing where
+    /// the filter has 20 dB. Every block's own frequency is therefore evaluated as well: its corner,
+    /// each equaliser band's centre, and each point of a drawn response. 48 points per decade is
+    /// then enough for the shapes in between, which are all gentle by construction.</para>
+    ///
+    /// <para>An exact answer is not available in general: a convolution block's response is whatever
+    /// its kernel is, and a patch sums branches, so the maximum of a sum of transfer functions has no
+    /// closed form. This is a sampled maximum, and it is the honest one — which is also why
+    /// <c>OutputRangeSelector.HeadroomDb</c> still sits on top of it.</para>
+    /// </summary>
+    public double PeakGainDb(double sampleRateHz)
+    {
+        if (IsEmpty || !(sampleRateHz > 0.0))
+            return 0.0;
+
+        double maxHz = Biquad.MaxFrequencyHz(sampleRateHz);
+        if (!(maxHz > PeakGainMinHz))
+            return 0.0;
+
+        double peakDb = 0.0;
+
+        int points = (int)Math.Ceiling(Math.Log10(maxHz / PeakGainMinHz) * PeakGainPointsPerDecade);
+        for (int i = 0; i <= points; i++)
+        {
+            double freqHz = PeakGainMinHz * Math.Pow(maxHz / PeakGainMinHz, (double)i / points);
+            peakDb = Math.Max(peakDb, ResponseAt(freqHz, sampleRateHz).MagnitudeDb);
+        }
+
+        foreach (double freqHz in CriticalFrequencies())
+        {
+            if (freqHz > 0.0 && freqHz <= maxHz)
+                peakDb = Math.Max(peakDb, ResponseAt(freqHz, sampleRateHz).MagnitudeDb);
+        }
+
+        return peakDb;
+    }
+
+    /// <summary>
+    /// The frequencies a grid must not be allowed to miss: every block's own corner, every
+    /// equaliser band's centre and every point of a drawn response. A bypassed block is skipped,
+    /// since it contributes nothing to the response being measured.
+    /// </summary>
+    private IEnumerable<double> CriticalFrequencies()
+    {
+        foreach (var block in Blocks)
+        {
+            if (block.Bypassed)
+                continue;
+
+            yield return block.FrequencyHz;
+
+            if (block.Equaliser is { } eq)
+            {
+                for (int band = 0; band < eq.GainsDb.Count; band++)
+                    yield return eq.CentreHz(band);
+            }
+
+            if (block.Response is { } response)
+            {
+                foreach (var point in response.Points)
+                    yield return point.FreqHz;
+            }
+        }
+    }
 }
 
 /// <summary>

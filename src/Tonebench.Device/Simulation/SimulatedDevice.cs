@@ -45,6 +45,9 @@ public sealed class SimulatedDevice : IAnalyzerDevice
     /// developed and tested against -- see <see cref="IStimulusTap"/>.
     /// </summary>
     private volatile IStimulusTap? _stimulusTap;
+
+    /// <summary>Where a pass-through's samples come from, or null -- read per block, as the tap is. See <see cref="IStimulusSource"/>.</summary>
+    private volatile IStimulusSource? _stimulusSource;
     private bool _connected;
 
     public SimulatedDevice(int? randomSeed = null) =>
@@ -142,6 +145,21 @@ public sealed class SimulatedDevice : IAnalyzerDevice
         set => _stimulusTap = value;
     }
 
+    /// <inheritdoc />
+    public IStimulusSource? StimulusSource
+    {
+        get => _stimulusSource;
+        set => _stimulusSource = value;
+    }
+
+    /// <summary>
+    /// True, and that is what makes the whole pass-through path testable without hardware: the App
+    /// layer's source reads this device's own captured blocks, so the loop closes here exactly as it
+    /// does on a QA403 -- the simulated DUT, hum and noise go round it, and the external-source knob
+    /// stands in for whatever is plugged into the input.
+    /// </summary>
+    public bool SupportsPassthrough => true;
+
     /// <summary>
     /// The simulator has no autoranging, so this stays false however it is set — the UI reads it to
     /// decide whether to offer the auto/manual checkbox at all.
@@ -213,6 +231,10 @@ public sealed class SimulatedDevice : IAnalyzerDevice
         SimulatedCrosstalk? crosstalk = _profile.CrosstalkEnabled ? new SimulatedCrosstalk(config.SampleRateHz) : null;
         // Likewise per stream: a divider whose state must carry across blocks, rebuilt only when a knob moves.
         var outputStage = new SimulatedOutputStage(_profile.OutputStage, _profile.Load, config.SampleRateHz);
+        // And the stand-in for whatever is plugged into the input -- stateful for the pink kind, so
+        // per stream like the three above, and rebuilt below when the knob moves.
+        var externalSource = new SimulatedExternalSource(_profile.ExternalSource, config.SampleRateHz);
+        var externalSourceModel = _profile.ExternalSource;
 
         var period = TimeSpan.FromSeconds(config.BlockFrameCount / config.SampleRateHz);
         using var timer = new PeriodicTimer(period);
@@ -245,6 +267,12 @@ public sealed class SimulatedDevice : IAnalyzerDevice
             // that no longer exist.
             if (dut?.Model != profile.Dut)
                 dut = SimulatedDut.For(profile.Dut, config.SampleRateHz);
+
+            if (externalSourceModel != profile.ExternalSource)
+            {
+                externalSourceModel = profile.ExternalSource;
+                externalSource = new SimulatedExternalSource(externalSourceModel, config.SampleRateHz);
+            }
 
             if (profile.CrosstalkEnabled != (crosstalk is not null))
                 crosstalk = profile.CrosstalkEnabled ? new SimulatedCrosstalk(config.SampleRateHz) : null;
@@ -284,6 +312,29 @@ public sealed class SimulatedDevice : IAnalyzerDevice
             if (tapVolts is not null)
                 Array.Clear(tapVolts, 0, config.BlockFrameCount * 2);
 
+            // Filled once per block, above the loop, for the reason the two real devices do it
+            // there: one virtual call and a copy. Always two channels, like the tap, whatever the
+            // stream's channel count.
+            var source = _stimulusSource;
+            bool leftLive = LiveStimulus.IsLive(profile.GeneratorLeft);
+            bool rightLive = LiveStimulus.IsLive(profile.GeneratorRight);
+            float[]? liveVolts = source is not null && (leftLive || rightLive)
+                ? ArrayPool<float>.Shared.Rent(config.BlockFrameCount * 2)
+                : null;
+            if (liveVolts is not null)
+            {
+                source!.Fill(
+                    liveVolts.AsSpan(0, config.BlockFrameCount * 2),
+                    channelCount: 2,
+                    config.SampleRateHz,
+                    frameIndex);
+            }
+            else
+            {
+                leftLive = false;
+                rightLive = false;
+            }
+
             Span<double> generatedByChannel = stackalloc double[Math.Max(2, config.ChannelCount)];
 
             for (int frame = 0; frame < config.BlockFrameCount; frame++)
@@ -307,14 +358,29 @@ public sealed class SimulatedDevice : IAnalyzerDevice
                     // noise are not products of the DAC, so they deliberately sit outside the
                     // output clip; nor are they products of the DUT's filters, so they sit after
                     // those too — a DUT's own noise floor is not band-limited by its own response.
+                    // A pass-through channel plays what was handed in; everything else is
+                    // synthesized. The hard clip is applied either way -- that is the DAC's own full
+                    // scale, and a live signal louder than the output range truncates exactly as a
+                    // synthesized one does.
+                    bool live = ch == 0 ? leftLive : ch == 1 && rightLive;
                     double generated = SignalSynthesizer.HardClip(
-                        synthesizer.ComputeChannelSample(profile, absoluteFrame, ch), outputClipPeakV);
+                        live
+                            ? liveVolts![(frame * 2) + ch]
+                            : synthesizer.ComputeChannelSample(profile, absoluteFrame, ch),
+                        outputClipPeakV);
 
                     // The stimulus is what left the DAC: after the output clip (so a level above the
                     // output range is recorded truncated, as hardware records it) and before the DUT,
                     // the output stage and the crosstalk, none of which are the generator's.
                     if (tapVolts is not null && ch < 2)
                         tapVolts[(frame * 2) + ch] = (float)generated;
+
+                    // **Substituted, not added**, and after the tap has recorded the stimulus: what
+                    // follows is what arrives at the analyzer's *input*, and with something plugged
+                    // in there that is the source rather than this device's own DAC. See
+                    // SimulatedExternalSource, where the feedback loop this removes is written down.
+                    if (externalSource.IsOn && ch < 2)
+                        generated = externalSource.Sample(absoluteFrame, ch);
 
                     // One channel only — left for a DUT, right for an impedance fixture, the way a
                     // bench is wired for each (see SimulatedDutModelExtensions.MeasuredChannel).
@@ -350,6 +416,9 @@ public sealed class SimulatedDevice : IAnalyzerDevice
                     buffer[(frame * config.ChannelCount) + ch] = (float)sample;
                 }
             }
+
+            if (liveVolts is not null)
+                ArrayPool<float>.Shared.Return(liveVolts);
 
             if (tap is not null && tapVolts is not null)
             {

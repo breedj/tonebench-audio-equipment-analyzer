@@ -444,6 +444,38 @@ public sealed class DeviceSessionService(
     private ChannelFilterSpec? _requestedGeneratorFilter;
 
     /// <summary>
+    /// The pass-through position's chains from the same request — see
+    /// <see cref="_requestedGeneratorFilter"/>, which this sits beside for the same reasons, and
+    /// which it is deliberately not merged with: they are two positions, stored apart, and one is
+    /// pre-applied to a synthesized period while the other runs on live audio.
+    /// </summary>
+    private ChannelFilterSpec? _requestedPassthroughFilter;
+
+    /// <summary>
+    /// The live source feeding the DAC while a pass-through is configured, or null. Created per
+    /// sample rate (the ring is sized in frames) and attached to the device for exactly as long as
+    /// the generator asks for one -- see <see cref="ApplyPassthrough"/>.
+    /// </summary>
+    private PassthroughSource? _passthrough;
+
+    /// <summary>The rate <see cref="_passthrough"/> was built for, so a rate change rebuilds it rather than playing at the wrong speed.</summary>
+    private double _passthroughRateHz;
+
+    /// <summary>
+    /// Whether the device's own ranger was on when a pass-through took it over, so it can be handed
+    /// back. Null when nothing has been taken over.
+    ///
+    /// <para><b>Autoranging is held while a pass-through plays, and that is not a preference.</b> A
+    /// mid-stream range write on a QA403 is <c>Drain()</c> then <c>Prime()</c>, which is a 128 ms
+    /// DAC gap by arithmetic -- a hole in the music per step -- and a step across the 24 dB rung adds
+    /// about a second of attenuator relay settling on top. The input range is also what the output
+    /// range was derived from, so a step would leave the two inconsistent until the next generator
+    /// write. Held rather than refused: the range is still whatever it was, so the measurement side
+    /// goes on working at a fixed gain, which is what a sound card does all the time.</para>
+    /// </summary>
+    private bool? _rangerHeldForPassthrough;
+
+    /// <summary>
     /// The last generator config that actually played something — i.e. with a channel enabled. Null
     /// until the first one.
     ///
@@ -567,7 +599,42 @@ public sealed class DeviceSessionService(
     /// measurement the user is looking at.</para>
     /// </summary>
     public bool OutputRangeClipping =>
-        _info is not null && OutputRangeSelector.Clips(_generatorConfig, _outputRangeDbv, GeneratorSampleRateHz);
+        _info is not null
+        && OutputRangeSelector.Clips(
+            _generatorConfig, _outputRangeDbv, GeneratorSampleRateHz, _passthroughPeakVolts);
+
+    /// <summary>
+    /// The worst-case peak a pass-through can put on the DAC, in volts, or 0 when none is
+    /// configured. Computed by <see cref="ApplyPassthrough"/> and kept because the two range
+    /// questions -- which rung to pick, and whether the rung in force clips -- are asked at different
+    /// times and must be given the same figure.
+    /// </summary>
+    private double _passthroughPeakVolts;
+
+    /// <summary>Whether a pass-through is attached, which is what the status bar gates its own row on.</summary>
+    public bool PassthroughActive => _passthrough is not null;
+
+    /// <summary>Whether a pass-through asked for the shortened DAC queue — see <see cref="LowLatencyTxQueueSeconds"/>.</summary>
+    public bool PassthroughLowLatency => _passthroughLowLatency;
+
+    /// <summary>
+    /// How much audio the DAC is holding ahead of real time on the running stream, in milliseconds,
+    /// or 0 with no stream — the pass-through's own latency floor, which is the figure its panel
+    /// quotes and the one the low-latency option moves.
+    /// </summary>
+    public double StimulusLatencyMs =>
+        _streamConfig is { } running && running.SampleRateHz > 0.0
+            ? _device.StimulusLatencyFrames(running.SampleRateHz) * 1000.0 / running.SampleRateHz
+            : 0.0;
+
+    /// <summary>Frames the DAC asked for and the pass-through could not supply. See <see cref="PassthroughSource"/>; 0 on a healthy stream.</summary>
+    public long PassthroughUnderrunFrames => _passthrough?.UnderrunFrames ?? 0;
+
+    /// <summary>Frames the pass-through had to throw away because its ring was full. Non-zero means two clocks drifting apart.</summary>
+    public long PassthroughOverrunFrames => _passthrough?.OverrunFrames ?? 0;
+
+    /// <summary>Samples a pass-through would clip the DAC with. The output range is derived to avoid this; a non-zero count means it could not be.</summary>
+    public long PassthroughClippedSamples => _passthrough?.ClippedSamples ?? 0;
 
     /// <summary>
     /// Whether the generator has clipped at any point since this acquisition started, as against
@@ -668,6 +735,17 @@ public sealed class DeviceSessionService(
     /// </summary>
     public ChannelFilterSpec? GeneratorFilter => _requestedGeneratorFilter;
 
+    /// <summary>
+    /// The filter chains a pass-through is being played through, or null — what a save records for
+    /// the position between the ADC and the DAC.
+    ///
+    /// <para>Kept whether or not a pass-through is currently attached, like
+    /// <see cref="GeneratorFilter"/> and for the same reason: a measurement is saved from whatever
+    /// the last request staged, and a chain that vanished the moment the generator was silenced
+    /// would be lost by Stop.</para>
+    /// </summary>
+    public ChannelFilterSpec? PassthroughFilter => _requestedPassthroughFilter;
+
     /// <summary>The acquisition config currently driving the device stream, or null when nothing has started one.</summary>
     public AcquisitionConfig? StreamConfig => _streamConfig;
 
@@ -705,6 +783,12 @@ public sealed class DeviceSessionService(
 
     /// <summary>Whether the simulator couples its channels — see <see cref="SimulatedCrosstalk"/>; null when the device isn't the simulator.</summary>
     public bool? SimulatedCrosstalkEnabled => SimulatedHalf?.SignalProfile.CrosstalkEnabled;
+
+    /// <summary>
+    /// What the simulator has wired to its input instead of its own generator, or null when the
+    /// device is not the simulator — the null convention every other <c>Simulated*</c> knob follows.
+    /// </summary>
+    public string? SimulatedExternalSource => SimulatedHalf?.SignalProfile.ExternalSource.ToString();
 
     /// <summary>The simulated amplifier's output stage — see <see cref="SimulatedOutputStage"/>; null when the device isn't the simulator.</summary>
     public SimulatedOutputStageModel? SimulatedOutputStage => SimulatedHalf?.SignalProfile.OutputStage;
@@ -754,7 +838,8 @@ public sealed class DeviceSessionService(
     /// </summary>
     public bool TrySetSimulatedProfile(
         bool? noiseEnabled, bool? humEnabled, bool? harmonicsEnabled = null, SimulatedDutModel? dut = null, bool? crosstalkEnabled = null,
-        SimulatedOutputStageModel? outputStage = null, SimulatedLoad? load = null)
+        SimulatedOutputStageModel? outputStage = null, SimulatedLoad? load = null,
+        SimulatedExternalSourceModel? externalSource = null)
     {
         // Every simulated half, not just the one the knobs are read from. On a two-simulator split
         // the DUT and the noise belong to the capturing half while the generator's harmonic stack
@@ -778,6 +863,7 @@ public sealed class DeviceSessionService(
                 CrosstalkEnabled = crosstalkEnabled ?? profile.CrosstalkEnabled,
                 OutputStage = outputStage ?? profile.OutputStage,
                 Load = load ?? profile.Load,
+                ExternalSource = externalSource ?? profile.ExternalSource,
             };
         }
 
@@ -971,6 +1057,22 @@ public sealed class DeviceSessionService(
         // would have been refused by a message whose own next sentence says tones are fine. A tone
         // is snapped to an *analysis* bin by SnapTones, so it is coherent in the record whatever
         // rate synthesized it; see PlaysAPeriodicStimulus for which kinds are immune and why.
+        // A pass-through needs the two rates *equal*, not merely an integer ratio, and so it is
+        // refused ahead of the rule below rather than by it. The ring hands one captured frame to
+        // one played frame; at four times the rate that is the audio transposed two octaves up and
+        // running out four times as fast, which is not a drift and no amount of record alignment
+        // fixes it. A resampler is what would -- see docs/live-stimulus-source-plan.md.
+        if ((LiveStimulus.IsLive(config.Left) || LiveStimulus.IsLive(config.Right))
+            && Math.Abs(sampleRateHz - analysisRateHz) > 1e-6)
+        {
+            throw new InvalidOperationException(
+                $"A pass-through plays what the input captured, one frame for one frame, so the "
+                    + $"generator and the capture have to run at the same rate. This bench captures at "
+                    + $"{analysisRateHz / 1000.0:0.###} kHz and plays at {sampleRateHz / 1000.0:0.###} kHz, "
+                    + "which would transpose the audio and run it out at the wrong speed. Set the "
+                    + "generator to follow the capture rate.");
+        }
+
         if ((PlaysAPeriodicStimulus(config.Left) || PlaysAPeriodicStimulus(config.Right))
             && !IsPeriodicRatePair(sampleRateHz, analysisRateHz))
         {
@@ -1083,6 +1185,12 @@ public sealed class DeviceSessionService(
             // length, which is built FOR one rate -- a pairing at two would play it at the wrong
             // speed as well as out of step.
             GeneratorKind.ToneBurst or GeneratorKind.Arbitrary => true,
+
+            // Not periodic -- live audio has no repeat at all -- and false here for a second reason
+            // as well: the rate pairing a pass-through needs is stricter than this rule's, so it is
+            // refused above by its own check, and answering true would reach a reader with the
+            // integer-ratio message about a stimulus that has no period to line up.
+            GeneratorKind.Passthrough => false,
             GeneratorKind.WhiteNoise or GeneratorKind.PinkNoise => (channel.Noise?.PeriodFrames ?? 0) > 0,
             GeneratorKind.EchoChirp => (channel.Chirp?.RepeatFrames ?? 0) > 0,
             _ => true,
@@ -1353,6 +1461,7 @@ public sealed class DeviceSessionService(
                 SimulatedDut?.ToString(), _kind.ToString(),
                 _deviceLost, AutoRangeEnabled, AutoRangeStepDownDelayMs, _generatorConfig.SnapToBin, _device.DroppedRxChunks, _device.DroppedBlocks,
                 SimulatedCrosstalkEnabled: SimulatedCrosstalkEnabled,
+                SimulatedExternalSource: SimulatedExternalSource,
                 SimulatedOutputStage: SimulatedOutputStage?.ToString(), SimulatedLoad: SimulatedLoad?.ToString(),
                 ExternalGainLeftDb: ExternalGainLeftDb, ExternalGainRightDb: ExternalGainRightDb,
                 RangingMode: _rangingMode.ToString(), OutputRangeClipping: OutputRangeClipping,
@@ -1361,7 +1470,13 @@ public sealed class DeviceSessionService(
                 SplitInputKind: _kind == DeviceKind.Split ? _split.InputKind.ToString() : null,
                 SplitOutputKind: _kind == DeviceKind.Split ? _split.OutputKind.ToString() : null,
                 PreparingStimulus: preparing?.What,
-                PreparingStimulusFraction: preparing?.Fraction);
+                PreparingStimulusFraction: preparing?.Fraction,
+                PassthroughActive: PassthroughActive,
+                PassthroughUnderrunFrames: PassthroughUnderrunFrames,
+                PassthroughOverrunFrames: PassthroughOverrunFrames,
+                PassthroughClippedSamples: PassthroughClippedSamples,
+                PassthroughLowLatency: PassthroughLowLatency,
+                PassthroughLatencyMs: StimulusLatencyMs);
 
         return new DeviceStatusResponse(
             true, info.ProductName, info.SerialNumber, info.FirmwareVersion, info.IsSimulated,
@@ -1369,6 +1484,7 @@ public sealed class DeviceSessionService(
             SimulatedDut?.ToString(), _kind.ToString(),
             _deviceLost, AutoRangeEnabled, AutoRangeStepDownDelayMs, _generatorConfig.SnapToBin, _device.DroppedRxChunks, _device.DroppedBlocks,
             SimulatedCrosstalkEnabled: SimulatedCrosstalkEnabled,
+            SimulatedExternalSource: SimulatedExternalSource,
             SimulatedOutputStage: SimulatedOutputStage?.ToString(), SimulatedLoad: SimulatedLoad?.ToString(),
             ExternalGainLeftDb: ExternalGainLeftDb, ExternalGainRightDb: ExternalGainRightDb,
             RangingMode: _rangingMode.ToString(), OutputRangeClipping: OutputRangeClipping,
@@ -1383,7 +1499,13 @@ public sealed class DeviceSessionService(
             SplitInputKind: _kind == DeviceKind.Split ? _split.InputKind.ToString() : null,
             SplitOutputKind: _kind == DeviceKind.Split ? _split.OutputKind.ToString() : null,
             PreparingStimulus: preparing?.What,
-            PreparingStimulusFraction: preparing?.Fraction);
+            PreparingStimulusFraction: preparing?.Fraction,
+            PassthroughActive: PassthroughActive,
+            PassthroughUnderrunFrames: PassthroughUnderrunFrames,
+            PassthroughOverrunFrames: PassthroughOverrunFrames,
+            PassthroughClippedSamples: PassthroughClippedSamples,
+            PassthroughLowLatency: PassthroughLowLatency,
+            PassthroughLatencyMs: StimulusLatencyMs);
     }
 
     /// <summary>
@@ -1471,6 +1593,9 @@ public sealed class DeviceSessionService(
         var burst = config.Burst ?? new ToneBurstSettings();
         var dc = config.Dc ?? new DcLevelSettings();
         var arbitrary = config.Arbitrary ?? new ArbitrarySettings();
+        // No resolve step beside it, unlike the wave's duty: 0 dB is unity and 0 is also the
+        // type's default, so an absent property and an unset one mean the same thing here.
+        var passthrough = config.Passthrough ?? new PassthroughSettings();
 
         return new GeneratorChannelResponse(
             config.Enabled,
@@ -1482,7 +1607,8 @@ public sealed class DeviceSessionService(
             new PeriodicWaveResponse(wave.FrequencyHz, wave.LevelDbv, wave.DutyPercent),
             new ToneBurstResponse(burst.FrequencyHz, burst.LevelDbv, burst.CyclesOn, burst.CyclesOff),
             new DcLevelResponse(dc.Volts),
-            ToArbitraryResponse(arbitrary));
+            ToArbitraryResponse(arbitrary),
+            new PassthroughResponse(passthrough.GainDb));
     }
 
     /// <summary>
@@ -2092,12 +2218,15 @@ public sealed class DeviceSessionService(
         GeneratorConfig config,
         CancellationToken ct,
         AcquisitionConfig? streamConfigHint = null,
-        ChannelFilterSpec? filter = null)
+        ChannelFilterSpec? filter = null,
+        ChannelFilterSpec? passthroughFilter = null,
+        bool? passthroughLowLatency = null)
     {
         await _sessionLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await ConfigureGeneratorCoreAsync(config, ct, streamConfigHint, filter);
+            await ConfigureGeneratorCoreAsync(
+                config, ct, streamConfigHint, filter, passthroughFilter, passthroughLowLatency);
         }
         catch (Qa40xDeviceLostException ex)
         {
@@ -2148,13 +2277,146 @@ public sealed class DeviceSessionService(
         }
     }
 
+    /// <summary>
+    /// Attaches, re-tunes or detaches the live source that feeds the DAC during a pass-through, and
+    /// answers the worst-case peak it can put on that DAC in volts — 0 when nothing is passing
+    /// through, which is what makes the range derivation's own default honest.
+    ///
+    /// <para><b>The peak is three factors and none of them is in the generator config.</b> The input
+    /// range's full scale is the loudest the ADC can have captured; the pass-through's own
+    /// <see cref="PassthroughSettings.GainDb"/> is applied ahead of the chain; and the chain's
+    /// <see cref="FilterChainSpec.PeakGainDb"/> is the most it can amplify anything anywhere in the
+    /// band. Multiplied, that is a bound rather than a measurement — a real signal is below its
+    /// input range's full scale and rarely sits on a resonance — so the range it picks is wide and
+    /// cannot clip, which is the right way round: this is a signal path, and a clipped insert is
+    /// audible where a range one rung wide only costs DAC noise floor.</para>
+    ///
+    /// <para>Per channel, taking the worse of the two, because one output-range register serves both
+    /// — the same reason <see cref="OutputRangeSelector.Select"/> takes a max.</para>
+    /// </summary>
+    private double ApplyPassthrough(
+        GeneratorConfig config,
+        ChannelFilterSpec? passthroughFilter,
+        double generatorRateHz)
+    {
+        bool leftLive = LiveStimulus.IsLive(config.Left);
+        bool rightLive = LiveStimulus.IsLive(config.Right);
+
+        if (!leftLive && !rightLive)
+        {
+            if (_passthrough is not null)
+            {
+                // Detached before it is dropped, so no transfer in flight is still reading it.
+                _device.StimulusSource = null;
+                _passthrough = null;
+                _passthroughRateHz = 0.0;
+                ReleaseRangerAfterPassthrough();
+                logger.LogInformation("Pass-through detached");
+            }
+
+            return 0.0;
+        }
+
+        if (!_device.SupportsPassthrough)
+        {
+            throw new InvalidOperationException(
+                "This analyzer cannot play a pass-through: its DAC is fed from a stimulus it "
+                    + "synthesizes itself, with no way to hand live samples in. Choose another "
+                    + "stimulus, or switch to an analyzer that supports it.");
+        }
+
+        if (!(generatorRateHz > 0.0))
+            throw new InvalidOperationException("A pass-through needs a known sample rate.");
+
+        // Rebuilt rather than re-tuned on a rate change: the ring is sized in frames for one rate,
+        // and what is in it was captured at the old one.
+        if (_passthrough is null || Math.Abs(_passthroughRateHz - generatorRateHz) > 1e-6)
+        {
+            var source = new PassthroughSource(
+                generatorRateHz,
+                _device.StimulusLatencyFrames(generatorRateHz));
+
+            _passthrough = source;
+            _passthroughRateHz = generatorRateHz;
+            _device.StimulusSource = source;
+
+            logger.LogInformation(
+                "Pass-through attached at {RateHz:0} Hz: {LatencyMs:0.#} ms of DAC queue primed as "
+                    + "silence, plus {SlackMs:0} ms of slack in the ring",
+                generatorRateHz,
+                _device.StimulusLatencyFrames(generatorRateHz) * 1000.0 / generatorRateHz,
+                PassthroughSource.SlackSeconds * 1000.0);
+        }
+
+        double leftGainDb = leftLive ? config.Left.Passthrough?.GainDb ?? 0.0 : 0.0;
+        double rightGainDb = rightLive ? config.Right.Passthrough?.GainDb ?? 0.0 : 0.0;
+        _passthrough.SetProcessing(passthroughFilter, leftGainDb, rightGainDb);
+
+        // Held for the length of the pass-through -- see _rangerHeldForPassthrough for why a range
+        // step in a signal path is a hole in the music rather than a brief inaccuracy.
+        if (_rangerHeldForPassthrough is null && _device.HasInputAutoRanging)
+        {
+            _rangerHeldForPassthrough = _device.AutoRangeEnabled;
+            _device.AutoRangeEnabled = false;
+            logger.LogInformation(
+                "Input autoranging held at {RangeDbv:0.#} dBV while a pass-through plays: a range step "
+                    + "drains and re-primes the DAC queue, which is an audible gap",
+                _device.InputRangeDbv);
+        }
+
+        // A bound, not a measurement -- see this method's own remarks.
+        double inputPeakV = Math.Sqrt(2.0) * Math.Pow(10.0, _device.InputRangeDbv / 20.0);
+        double peakV = 0.0;
+        if (leftLive)
+        {
+            peakV = Math.Max(peakV, inputPeakV * Math.Pow(
+                10.0,
+                (leftGainDb + (passthroughFilter?.Left?.PeakGainDb(generatorRateHz) ?? 0.0)) / 20.0));
+        }
+
+        if (rightLive)
+        {
+            peakV = Math.Max(peakV, inputPeakV * Math.Pow(
+                10.0,
+                (rightGainDb + (passthroughFilter?.Right?.PeakGainDb(generatorRateHz) ?? 0.0)) / 20.0));
+        }
+
+        return peakV;
+    }
+
+    /// <summary>
+    /// Hands the device's own ranger back to whatever it was before a pass-through took it over, and
+    /// does nothing at all when none did. Idempotent, because it is called from both the detach path
+    /// and the stream teardown.
+    /// </summary>
+    private void ReleaseRangerAfterPassthrough()
+    {
+        if (_rangerHeldForPassthrough is not { } wasEnabled)
+            return;
+
+        _rangerHeldForPassthrough = null;
+
+        // Through the ranging mode rather than the remembered flag where the two disagree: the user
+        // may have switched Auto/Manual while the pass-through played, and that choice is the newer
+        // of the two. The remembered value is what is restored when nothing has changed.
+        if (_device.HasInputAutoRanging)
+            _device.AutoRangeEnabled = _rangingMode == RangingMode.Auto && wasEnabled;
+    }
+
     private async Task ConfigureGeneratorCoreAsync(
         GeneratorConfig config,
         CancellationToken ct,
         AcquisitionConfig? streamConfigHint = null,
-        ChannelFilterSpec? filter = null)
+        ChannelFilterSpec? filter = null,
+        ChannelFilterSpec? passthroughFilter = null,
+        bool? passthroughLowLatency = null)
     {
         _lastSampleRateHz = streamConfigHint?.SampleRateHz ?? _streamConfig?.SampleRateHz ?? _lastSampleRateHz;
+
+        // Kept across a request that does not mention it, like the ranging mode: it describes what
+        // the person at the bench asked for, and a runner's own generator writes carry no opinion.
+        if (passthroughLowLatency is { } lowLatency)
+            _passthroughLowLatency = lowLatency;
 
         // One window around the whole configure, so whatever inside it turns out to be slow can
         // say so and nothing has to remember to clear the label. Almost every configure reports
@@ -2181,6 +2443,11 @@ public sealed class DeviceSessionService(
         // store the same thing as one saved after -- ResolveArbitrary's own rule, one layer up.
         filter = ImpulseKernelLoader.ForStorage(filter, projectFile?.Path);
         _requestedGeneratorFilter = filter;
+
+        // The same treatment for the same reason: an impulse-response block's path is stored
+        // project-relative wherever it can be, so a project folder stays portable.
+        passthroughFilter = ImpulseKernelLoader.ForStorage(passthroughFilter, projectFile?.Path);
+        _requestedPassthroughFilter = passthroughFilter;
 
         if (config.Left.Enabled || config.Right.Enabled)
             _lastVoicedGeneratorConfig = config;
@@ -2241,6 +2508,15 @@ public sealed class DeviceSessionService(
             return;
         }
 
+        // Attaches or detaches the live source, and answers the peak the DAC will have to clear for
+        // it -- which the range derivation below cannot work out for itself, the samples not being in
+        // the generator config at all. Before the range and before the device is told the new kind:
+        // the first chunk built with a pass-through has to find a source already there, or it plays
+        // one chunk of silence.
+        double livePeakVolts = ApplyPassthrough(
+            config, ResolveKernels(passthroughFilter, generatorRateHz), generatorRateHz);
+        _passthroughPeakVolts = livePeakVolts;
+
         // The output range is derived from what the generator is about to play — see
         // OutputRangeSelector. Ordering matters: program a *larger* range before the new config
         // reaches the DAC (otherwise the louder signal spends a chunk clipping against the old
@@ -2253,7 +2529,7 @@ public sealed class DeviceSessionService(
         // rather than quietly corrected: correcting it would make "Manual" mean "manual until the
         // app disagrees".
         double nextOutputRangeDbv = _rangingMode == RangingMode.Auto
-            ? OutputRangeSelector.Select(config, Capabilities.OutputRangesDbv, generatorRateHz)
+            ? OutputRangeSelector.Select(config, Capabilities.OutputRangesDbv, generatorRateHz, livePeakVolts)
             : _outputRangeDbv;
         bool widening = nextOutputRangeDbv > _outputRangeDbv;
 
@@ -2266,6 +2542,12 @@ public sealed class DeviceSessionService(
 
         if (!widening && nextOutputRangeDbv != _outputRangeDbv)
             await SetOutputRangeCoreAsync(nextOutputRangeDbv, ct);
+
+        // After both range branches, so the figure the source counts clips against is the range that
+        // is really programmed. The device clamps either way -- this is what lets a clipping
+        // pass-through be *reported* rather than only heard.
+        if (_passthrough is { } attached)
+            attached.ClipPeakVolts = Math.Sqrt(2.0) * Math.Pow(10.0, _outputRangeDbv / 20.0);
 
         if (_isAcquiring)
         {
@@ -2480,6 +2762,13 @@ public sealed class DeviceSessionService(
             case GeneratorKind.DcLevel when channel.Dc is { } dc:
                 return $"DC at {dc.Volts:0.#####} V";
 
+            // The one stimulus with no level of its own -- what comes out is what went in -- so the
+            // gain is the whole of what this line can usefully say, and 0 dB is worth saying: a log
+            // reading just "pass-through" could not tell unity from 12 dB of boost. The latency and
+            // the underrun count are the session's rather than the stimulus', and go on the status.
+            case GeneratorKind.Passthrough:
+                return $"pass-through at {channel.Passthrough?.GainDb ?? 0.0:0.##} dB";
+
             case GeneratorKind.Arbitrary when channel.Arbitrary is { } arbitrary:
                 // The file by name, and what it came to: a log file sent in is the only durable
                 // record of what a measurement was taken with, and "arbitrary" alone says nothing.
@@ -2543,8 +2832,37 @@ public sealed class DeviceSessionService(
     /// which is safe because every flush books its discard against frames that have yet to arrive.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// How much audio a pass-through asks the DAC to hold ahead of real time when the user has
+    /// asked for low latency: 20 ms, which is a sixth of the default budget and still six times a
+    /// transfer chunk at 192 kHz.
+    ///
+    /// <para>Not lower, because the floor is a measurement rather than a preference: the pump
+    /// stalls this project has recorded reach 125 ms, and anything the queue does not cover is an
+    /// audible gap. 20 ms covers an ordinary late transfer and nothing more, which is why the
+    /// control says so.</para>
+    /// </summary>
+    public const double LowLatencyTxQueueSeconds = 0.020;
+
+    /// <summary>
+    /// Whether a pass-through asked for the shortened DAC queue, from the last generator request.
+    /// Read by <see cref="EnsureStreamRunningAsync"/> and nothing else.
+    /// </summary>
+    private bool _passthroughLowLatency;
+
     private async Task<bool> EnsureStreamRunningAsync(AcquisitionConfig config, CancellationToken ct)
     {
+        // **The one seam, because the budget belongs to the pass-through rather than to the
+        // caller.** Both callers build an AcquisitionConfig from a request -- an acquisition start
+        // and a generator write's stream hint -- and neither knows whether an insert is playing, so
+        // leaving the field to them would make the latency depend on which of the two opened the
+        // stream. Applied here, a Run during a pass-through keeps the queue it was listening
+        // through. AcquisitionConfig is a record struct, so the rewritten value also differs from
+        // the running stream's and the comparison below reopens it, which it must: the queue depth
+        // is fixed when the pump is built.
+        if (_passthroughLowLatency && LiveStimulus.IsLive(_generatorConfig))
+            config = config with { TxQueueSeconds = LowLatencyTxQueueSeconds };
+
         lock (_streamLock)
         {
             if (_streamTask is { IsCompleted: false } && _streamConfig is { } current && current.Equals(config))
@@ -2552,6 +2870,13 @@ public sealed class DeviceSessionService(
         }
 
         await StopStreamIfRunningAsync();
+
+        // The ring holds audio captured before that stop, so a stream reopened under a pass-through
+        // that is staying attached must not play it. Reset rather than detached: this method is on
+        // the ordinary configure path, so dropping the source here would detach it a moment after
+        // ApplyPassthrough attached it. See PassthroughSource.Reset, and note the old stream has
+        // been joined by now, so nothing is inside Fill.
+        _passthrough?.Reset(_device.StimulusLatencyFrames(config.SampleRateHz));
 
         // **Latched where the stream is opened, by whichever call opened it.** A generator write
         // brings the stream up too (the branch above this method's other caller), and on the FFT
@@ -2654,6 +2979,14 @@ public sealed class DeviceSessionService(
                 while (Block(stream.MoveNextAsync()))
                 {
                     var block = stream.Current;
+
+                    // **Outside the acquiring gate, deliberately.** A pass-through is a signal path,
+                    // not a measurement: the audio has to keep flowing with the FFT stopped, and on
+                    // a QA403 the stream runs whenever the generator is on. It copies what it needs
+                    // and keeps nothing, like the recorder and the scope engine, so the gate's else
+                    // branch still disposes the block.
+                    _passthrough?.Write(block);
+
                     if (_isAcquiring)
                     {
                         // Autoranging steps the input range inside the device, and the quiesce that does

@@ -2019,7 +2019,8 @@ public sealed class MeasurementSaveService(
             parameters.ImdAnalysisMode,
             parameters.ImdToneLowHz,
             parameters.ImdToneHighHz,
-            parameters.ImdMaxProductFreqHz);
+            parameters.ImdMaxProductFreqHz,
+            parameters.PassthroughFilter);
 
     /// <summary>
     /// The live pipeline/device state as an <see cref="FftSpectrumParameters"/> snapshot, optionally
@@ -2142,6 +2143,10 @@ public sealed class MeasurementSaveService(
             // through spectrum-config the moment a block changes, so what the capture was measured
             // through is read from the options rather than from anything the client staged.
             AnalysisFilter = options.InputFilter,
+            // Live session state, like the analysis chain and for the same reason: the editor pushes
+            // it through /api/generator the moment a block changes, so what the insert was really
+            // playing through is read from the session rather than from anything the client staged.
+            PassthroughFilter = session.PassthroughFilter,
         };
     }
 

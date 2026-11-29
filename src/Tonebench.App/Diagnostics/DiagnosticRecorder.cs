@@ -359,6 +359,12 @@ public sealed class DiagnosticRecorder
                 $"chirp {Fmt(chirp.StartFrequencyHz)}..{Fmt(chirp.EndFrequencyHz)}Hz @{Fmt(chirp.AmplitudeDbv)}dBV",
             GeneratorKind.Square or GeneratorKind.Triangle when channel.Wave is { } wave =>
                 $"{channel.Kind.ToString().ToLowerInvariant()} {Fmt(wave.FrequencyHz)}Hz @{Fmt(wave.LevelDbv)}dBV",
+
+            // No level to quote -- what comes out is what went in -- so the gain is the whole of
+            // what this stimulus has to say about itself, and 0 dB is worth saying out loud: a
+            // sidecar that read just "passthrough" could not tell unity from 12 dB of boost.
+            GeneratorKind.Passthrough =>
+                $"passthrough @{Fmt(channel.Passthrough?.GainDb ?? 0.0)}dB",
             _ => channel.Kind.ToString(),
         };
     }

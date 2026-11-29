@@ -260,7 +260,22 @@ public static class DeviceEndpoints
                 load = parsedLoad;
             }
 
-            if (!session.TrySetSimulatedProfile(request.NoiseEnabled, request.HumEnabled, request.HarmonicsEnabled, dut, request.CrosstalkEnabled, outputStage, load))
+            SimulatedExternalSourceModel? externalSource = null;
+            if (request.ExternalSource is not null)
+            {
+                if (!EnumParsing.TryParse(
+                    request.ExternalSource,
+                    SimulatedExternalSourceModel.None,
+                    out SimulatedExternalSourceModel parsedSource,
+                    out var sourceError))
+                {
+                    return Results.BadRequest(sourceError);
+                }
+
+                externalSource = parsedSource;
+            }
+
+            if (!session.TrySetSimulatedProfile(request.NoiseEnabled, request.HumEnabled, request.HarmonicsEnabled, dut, request.CrosstalkEnabled, outputStage, load, externalSource))
                 return Results.BadRequest("The connected device is not the simulator, so it has no signal-profile switches.");
 
             return Results.Ok(session.GetStatus());
@@ -382,6 +397,13 @@ public sealed record DeviceStatusResponse(
     long DroppedStreamFramesTotal = 0,
     /// <summary>Whether the simulator couples its channels (<see cref="Tonebench.Device.Simulation.SimulatedCrosstalk"/>), or null when the device isn't the simulator.</summary>
     bool? SimulatedCrosstalkEnabled = null,
+    /// <summary>
+    /// What the simulator has wired to its input instead of its own generator ("None", "Tone",
+    /// "PinkNoise"), or null when the device isn't the simulator — see
+    /// <see cref="Tonebench.Device.Simulation.SimulatedExternalSource"/>. Shown only while a
+    /// pass-through is selected, which is the one measurement it changes.
+    /// </summary>
+    string? SimulatedExternalSource = null,
     /// <summary>The simulated amplifier's output stage (<see cref="Tonebench.Device.Simulation.SimulatedOutputStageModel"/> name), or null when the device isn't the simulator.</summary>
     string? SimulatedOutputStage = null,
     /// <summary>What hangs on the simulated amplifier's output (<see cref="Tonebench.Device.Simulation.SimulatedLoad"/> name), or null when the device isn't the simulator.</summary>
@@ -474,7 +496,43 @@ public sealed record DeviceStatusResponse(
     /// so a reader can tell "no bar to draw" from "a bar at nothing", which on a step that takes
     /// tens of seconds is the difference between working and wedged.
     /// </summary>
-    double? PreparingStimulusFraction = null);
+    double? PreparingStimulusFraction = null,
+    /// <summary>
+    /// Whether a pass-through is attached, i.e. whether the DAC is playing what the input captured.
+    /// False on every analyzer that is not, which is the ordinary case.
+    ///
+    /// <para>Its own field rather than left to be inferred from the generator kinds, because those
+    /// say what was <i>asked</i> for and this says whether a source is really feeding the DAC — the
+    /// two differ for the moment between a configure and the stream coming up, and after a stream
+    /// stops, which is exactly when a reader wonders why it has gone quiet.</para>
+    /// </summary>
+    bool PassthroughActive = false,
+    /// <summary>
+    /// Frames the DAC asked a pass-through for and did not get, which were played as silence. Zero
+    /// on a healthy stream of any length; a rising count is the consumer thread being starved.
+    /// </summary>
+    long PassthroughUnderrunFrames = 0,
+    /// <summary>
+    /// Frames a pass-through had to throw away because its ring was full. On a one-clock analyzer
+    /// this means a stall longer than the ring; on a split bench it means the two clocks drifting
+    /// apart, which nothing in this path corrects.
+    /// </summary>
+    long PassthroughOverrunFrames = 0,
+    /// <summary>
+    /// Samples a pass-through would clip the DAC with. The output range is derived from a bound that
+    /// should make this impossible, so a non-zero count means the range was pinned by hand or the
+    /// bound was not enough.
+    /// </summary>
+    long PassthroughClippedSamples = 0,
+    /// <summary>Whether the shortened DAC queue was asked for — see <see cref="PassthroughLatencyMs"/>.</summary>
+    bool PassthroughLowLatency = false,
+    /// <summary>
+    /// How much audio the DAC is holding ahead of real time on the running stream, in milliseconds,
+    /// or 0 with no stream. It is the floor on a pass-through's own delay and the figure the
+    /// low-latency option moves, so the panel quotes it rather than computing it from a queue depth
+    /// the client cannot see.
+    /// </summary>
+    double PassthroughLatencyMs = 0.0);
 
 /// <summary>
 /// Wire shape of <see cref="Tonebench.Device.DeviceTelemetry"/>: the figures QuantAsylum's own software
@@ -506,7 +564,11 @@ public sealed record GeneratorChannelResponse(
     PeriodicWaveResponse Wave,
     ToneBurstResponse Burst,
     DcLevelResponse Dc,
-    ArbitraryResponse Arbitrary);
+    ArbitraryResponse Arbitrary,
+    PassthroughResponse Passthrough);
+
+/// <summary>The pass-through block. One field, like its settings record: what comes out is what went in.</summary>
+public sealed record PassthroughResponse(double GainDb);
 
 public sealed record MultitoneResponse(int TonesPerOctave, double TotalRmsDbv, double RolloffDbPerOctave);
 
@@ -660,7 +722,9 @@ public sealed record AutoRangeStepDownDelayRequest(double DelayMs);
 /// </param>
 public sealed record SimulatedProfileRequest(
     bool? NoiseEnabled, bool? HumEnabled, bool? HarmonicsEnabled = null, string? Dut = null, bool? CrosstalkEnabled = null,
-    string? OutputStage = null, string? Load = null);
+    string? OutputStage = null, string? Load = null,
+    /// <summary>What is wired to the input instead of the generator -- "None", "Tone" or "PinkNoise".</summary>
+    string? ExternalSource = null);
 
 /// <param name="Kind">"Hardware" or "Simulated" — see <see cref="Tonebench.App.Services.DeviceKind"/>.</param>
 public sealed record DeviceKindRequest(string? Kind);

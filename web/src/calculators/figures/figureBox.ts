@@ -85,7 +85,11 @@ export const FIGURE_BOXES = Object.freeze({
   'damping-factor': { width: FIGURE_WIDTH, height: 214 },
   'l-pad': { width: FIGURE_WIDTH, height: 220 },
   // Tube amplifier
-  'opt-load': LEGACY_BOX,
+  'opt-load': { width: FIGURE_WIDTH, height: 226 },
+  'plate-dissipation': { width: FIGURE_WIDTH, height: 160 },
+  'cathode-bias': { width: FIGURE_WIDTH, height: 246 },
+  'psu-ripple': { width: FIGURE_WIDTH, height: 196 },
+  'filament-dropper': { width: FIGURE_WIDTH, height: 232 },
   // Analyzer & workshop
   'fft-bin': LEGACY_BOX,
   'colour-bands': LEGACY_BOX,

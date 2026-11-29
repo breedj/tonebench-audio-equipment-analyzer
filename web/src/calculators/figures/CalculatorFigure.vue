@@ -17,16 +17,20 @@ import ArrayWiringFigure from './ArrayWiringFigure.vue'
 import ColourBandsFigure from './ColourBandsFigure.vue'
 import AmplifierPowerFigure from './AmplifierPowerFigure.vue'
 import CombFigure from './CombFigure.vue'
+import CathodeBiasFigure from './CathodeBiasFigure.vue'
 import DelayDistanceFigure from './DelayDistanceFigure.vue'
 import CrestFigure from './CrestFigure.vue'
 import DampingFactorFigure from './DampingFactorFigure.vue'
 import DividerFigure from './DividerFigure.vue'
 import FftBinFigure from './FftBinFigure.vue'
+import FilamentDropperFigure from './FilamentDropperFigure.vue'
 import type { FigureName, FigureProps } from './figureBox'
 import InverseSquareFigure from './InverseSquareFigure.vue'
 import LPadFigure from './LPadFigure.vue'
 import OhmsLawFigure from './OhmsLawFigure.vue'
 import OptLoadFigure from './OptLoadFigure.vue'
+import PlateDissipationFigure from './PlateDissipationFigure.vue'
+import PsuRippleFigure from './PsuRippleFigure.vue'
 import QBellFigure from './QBellFigure.vue'
 import RatioScalesFigure from './RatioScalesFigure.vue'
 import ReactanceFigure from './ReactanceFigure.vue'
@@ -144,6 +148,26 @@ const props = defineProps<FigureProps & { figure: FigureName }>()
   />
   <OptLoadFigure
     v-else-if="props.figure === 'opt-load'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <PlateDissipationFigure
+    v-else-if="props.figure === 'plate-dissipation'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <CathodeBiasFigure
+    v-else-if="props.figure === 'cathode-bias'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <PsuRippleFigure
+    v-else-if="props.figure === 'psu-ripple'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <FilamentDropperFigure
+    v-else-if="props.figure === 'filament-dropper'"
     :values="props.values"
     :outputs="props.outputs"
   />

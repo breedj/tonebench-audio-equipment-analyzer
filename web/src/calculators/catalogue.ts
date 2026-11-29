@@ -400,6 +400,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'Pa = Va · Ia',
     icon: 'target',
     spec: plateDissipationCalculator,
+    figure: 'plate-dissipation',
     keywords: ['anode', 'valve', 'operating point', 'red plate', 'idle', 'bias'],
   }),
   Object.freeze({
@@ -410,6 +411,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'Rk = Vk / Ik',
     icon: 'resistor',
     spec: cathodeBiasCalculator,
+    figure: 'cathode-bias',
     keywords: ['rk', 'self bias', 'bypass', 'cathode', 'valve'],
   }),
   Object.freeze({
@@ -420,6 +422,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'Vpp = I / (f · C)',
     icon: 'waveform',
     spec: psuRippleCalculator,
+    figure: 'psu-ripple',
     keywords: ['hum', 'reservoir', 'rectifier', 'smoothing', 'psu', '100 hz'],
   }),
   Object.freeze({
@@ -430,6 +433,7 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     formula: 'R = (Vs − Vh) / Ih',
     icon: 'component',
     spec: filamentCalculator,
+    figure: 'filament-dropper',
     keywords: ['heater', 'filament', '6.3 v', '12.6 v', 'dropper'],
   }),
 

@@ -500,8 +500,10 @@ describe('otherPeaksSections', () => {
     // `storedMetersFrames` hands back `otherPeaks: []` because the rows are not persisted the way
     // the harmonics are. An empty table would claim the measurement had no interference in it,
     // which is a different and false statement -- the same rule the noise rows follow.
-    expect(subjectOf([]).data.kind === 'spectrum' && subjectOf([]).data.meters[0].otherPeaks).toEqual([])
-    expect(otherPeaksSections(subjectOf([]))).toEqual([])
+    const stored = subjectOf([])
+    if (stored.data.kind !== 'spectrum') throw new Error('not a spectrum subject')
+    expect(stored.data.meters[0].otherPeaks).toEqual([])
+    expect(otherPeaksSections(stored)).toEqual([])
   })
 
   it('lists the live subject\u2019s peaks, strongest first, with the level alongside the dBc', () => {
@@ -525,8 +527,9 @@ describe('otherPeaksSections', () => {
     if (table.kind !== 'table') throw new Error('expected a table')
     expect(table.title).toBe('Other peaks — L')
     expect(table.headers).toEqual(['#', 'Frequency', 'Level', 'dBc'])
-    expect(table.cells[0]).toEqual(['1', '1999.9 Hz', '-73.23 dBV', '-50.9 dB'])
-    expect(table.cells.map((c) => c[1])).toEqual(['1999.9 Hz', '2999.4 Hz', '3999.9 Hz'])
+    const cells = table.cells ?? []
+    expect(cells[0]).toEqual(['1', '1999.9 Hz', '-73.23 dBV', '-50.9 dB'])
+    expect(cells.map((c) => c[1])).toEqual(['1999.9 Hz', '2999.4 Hz', '3999.9 Hz'])
   })
 
   it('is built by chapterSections only when it was chosen', () => {

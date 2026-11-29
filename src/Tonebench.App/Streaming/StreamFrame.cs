@@ -361,7 +361,24 @@ public static class StreamFrame
 
         foreach (var h in harmonics)
         {
-            BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), h.Order * fundamentalFreqHz);
+            // **The frequency the peak was found at, not the one it was looked for at.** This wrote
+            // `h.Order * fundamentalFreqHz`, which is the harmonic's *nominal* frequency and is
+            // therefore the same number the client can compute for itself -- so `Harmonic.Bin`, the
+            // one thing in the record that says where the energy actually was, was computed by
+            // HarmonicAnalyzer and then thrown away here.
+            //
+            // It matters because a peak found a bin or two off its own harmonic is usually not that
+            // harmonic: `MeasureTone` searches +/-DefaultPeakSearchSpanBins and takes the largest
+            // line it finds, so an interferer sitting near a multiple of the tone is reported as
+            // distortion. That is the 2026-11-28 DAC-Q5 report, where a 1 kHz comb from a USB frame
+            // clock was read as a flat set of harmonics of a 999.02 Hz tone.
+            //
+            // A *stored* result has carried the measured figure all along --
+            // MeasurementSaveService writes `h{n}_hz` as `harmonic.Bin * binSizeHz` -- so this also
+            // ends an asymmetry where the live table and a report of the same capture could print
+            // different frequencies for the same row. On a clean measurement the two are identical,
+            // the search having found the bin it expected.
+            BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), (float)(h.Bin * binSizeHz));
             offset += 4;
             BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), (float)h.Dbc);
             offset += 4;

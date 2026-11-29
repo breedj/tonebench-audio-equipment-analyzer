@@ -134,8 +134,12 @@ public class StreamFrameTests
             new Harmonic(Order: 3, Bin: 3000, AmplitudeVrms: 0.001, AmplitudeDbv: -60.0, Dbc: -60.0),
         ];
 
+        // The fixture is self-consistent on purpose: bin x binSize == order x fundamental for
+        // every row, which is what a clean measurement looks like. It was not before -- bin 1000
+        // at 1.46 Hz is 1460 Hz, not the 1000 Hz the fundamental claimed -- and that did not show
+        // because the encoder ignored the bin. See the displaced case below.
         byte[] frame = StreamFrame.EncodeMeters(
-            StreamChannel.Left, seq: 7, fundamentalFreqHz: 1000f, binSizeHz: 1.46f,
+            StreamChannel.Left, seq: 7, fundamentalFreqHz: 1460f, binSizeHz: 1.46f,
             thdPercent: 1.001f, thdNPercent: 1.05f, snrDb: 95.5f, fundamentalDbv: -3.01f, noiseFloorDbv: -140f,
             peakDbv: -2.9f, totalRmsDbv: -3.05f,
             harmonics, otherPeaks: []);
@@ -143,12 +147,12 @@ public class StreamFrameTests
         var header = StreamFrame.DecodeHeader(frame);
         Assert.Equal(StreamMsgType.Meters, header.MsgType);
         Assert.Equal(StreamFlags.None, header.Flags);
-        Assert.Equal(1000f, header.X0);
+        Assert.Equal(1460f, header.X0);
         Assert.Equal(1.46f, header.Dx, precision: 4);
         Assert.Equal((uint)harmonics.Length, header.NPoints);
 
         var meters = StreamFrame.DecodeMeters(frame);
-        Assert.Equal(1000f, meters.FundamentalFreqHz);
+        Assert.Equal(1460f, meters.FundamentalFreqHz);
         Assert.Equal(1.46f, meters.BinSizeHz, precision: 4);
         Assert.Equal(1.001f, meters.ThdPercent, precision: 4);
         Assert.Equal(1.05f, meters.ThdNPercent, precision: 4);
@@ -159,14 +163,63 @@ public class StreamFrameTests
         Assert.Equal(-3.05f, meters.TotalRmsDbv, precision: 4);
 
         Assert.Equal(3, meters.Harmonics.Length);
-        Assert.Equal(1000f, meters.Harmonics[0].FreqHz);
+        Assert.Equal(1460f, meters.Harmonics[0].FreqHz, precision: 2);
         Assert.Equal(0f, meters.Harmonics[0].Dbc);
-        Assert.Equal(2000f, meters.Harmonics[1].FreqHz);
+        Assert.Equal(2920f, meters.Harmonics[1].FreqHz, precision: 2);
         Assert.Equal(-40f, meters.Harmonics[1].Dbc);
-        Assert.Equal(3000f, meters.Harmonics[2].FreqHz);
+        Assert.Equal(4380f, meters.Harmonics[2].FreqHz, precision: 2);
         Assert.Equal(-60f, meters.Harmonics[2].Dbc);
 
         Assert.Empty(meters.OtherPeaks);
+    }
+
+    /// <summary>
+    /// <b>A harmonic's frequency on the wire is the bin the peak was found at, not the one it was
+    /// looked for at.</b> This wrote <c>order * fundamentalFreqHz</c>, which the client can compute
+    /// for itself, so <c>Harmonic.Bin</c> -- the only thing in the record that says where the energy
+    /// actually was -- never left the server.
+    ///
+    /// <para>It matters because <c>MeasureTone</c> searches a couple of bins either side and takes
+    /// the largest line it finds, so an interferer near a multiple of the tone is reported as that
+    /// harmonic. The 2026-11-28 DAC-Q5 report is the case: a 1 kHz comb from a USB frame clock read
+    /// as a flat set of harmonics of a 999.02 Hz tone. A <i>stored</i> result has carried the
+    /// measured figure all along (<c>MeasurementSaveService</c> writes <c>h{n}_hz</c> as
+    /// <c>Bin * binSizeHz</c>), so this also ends an asymmetry where the live table and a report of
+    /// the same capture could print different frequencies for one row.</para>
+    /// </summary>
+    [Fact]
+    public void Meters_frame_reports_where_each_harmonic_was_actually_found()
+    {
+        // A 999.0234 Hz tone on bin 341 at 192 kHz / 65536 points, with H2's peak search having
+        // landed on bin 683 -- one bin above H2's own 682 -- which is what an interferer at 2 kHz
+        // does to this measurement.
+        const float BinSizeHz = 192000f / 65536f;
+        const float FundamentalHz = 341 * BinSizeHz;
+
+        Harmonic[] harmonics =
+        [
+            new Harmonic(Order: 1, Bin: 341, AmplitudeVrms: 0.5, AmplitudeDbv: -6.0, Dbc: 0.0),
+            new Harmonic(Order: 2, Bin: 683, AmplitudeVrms: 0.005, AmplitudeDbv: -46.0, Dbc: -40.0),
+            new Harmonic(Order: 3, Bin: 1023, AmplitudeVrms: 0.0005, AmplitudeDbv: -66.0, Dbc: -60.0),
+        ];
+
+        byte[] frame = StreamFrame.EncodeMeters(
+            StreamChannel.Left, seq: 1, fundamentalFreqHz: FundamentalHz, binSizeHz: BinSizeHz,
+            thdPercent: 1f, thdNPercent: 1f, snrDb: 90f, fundamentalDbv: -6f, noiseFloorDbv: -140f,
+            peakDbv: -6f, totalRmsDbv: -6f,
+            harmonics, otherPeaks: []);
+
+        var meters = StreamFrame.DecodeMeters(frame);
+
+        // H2 is reported where it was found, a bin above where it was expected -- which is the
+        // whole signal that it may not be H2 at all.
+        Assert.Equal(683 * BinSizeHz, meters.Harmonics[1].FreqHz, precision: 2);
+        Assert.NotEqual(2 * FundamentalHz, meters.Harmonics[1].FreqHz, precision: 2);
+
+        // The two that were found where they belong read exactly as the nominal frequency, so a
+        // clean measurement is unchanged by this.
+        Assert.Equal(FundamentalHz, meters.Harmonics[0].FreqHz, precision: 2);
+        Assert.Equal(3 * FundamentalHz, meters.Harmonics[2].FreqHz, precision: 2);
         Assert.Equal(0u, meters.AveragesTaken); // default param — existing call sites keep compiling unchanged
     }
 

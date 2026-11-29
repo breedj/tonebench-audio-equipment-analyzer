@@ -135,8 +135,26 @@ describe('delay and distance', () => {
   it('counts the delay out in samples, which is how a buffer is set', () => {
     const outputs = delayDistanceCalculator.evaluate({ delayMs: 10, distanceM: 3.432, speedMs: 343.2 })
     expect(outputs.samplesAt48k).toBeCloseTo(480, 6)
+    expect(outputs.samplesAt96k).toBeCloseTo(960, 6)
     expect(outputs.samplesAt192k).toBeCloseTo(1920, 6)
     expect(outputs.feet).toBeCloseTo(11.26, 2)
+  })
+
+  /**
+   * One delay at the three rates this analyzer runs at, so the middle one cannot drift from its
+   * neighbours: a sample count doubles with the rate, whatever the delay is.
+   */
+  it('counts twice as many samples at twice the rate', () => {
+    const outputs = delayDistanceCalculator.evaluate({ delayMs: 8.741, distanceM: 3, speedMs: 343.2 })
+    const at48 = outputs.samplesAt48k as number
+    expect(outputs.samplesAt96k as number).toBeCloseTo(2 * at48, 9)
+    expect(outputs.samplesAt192k as number).toBeCloseTo(4 * at48, 9)
+    expect(at48).toBeCloseTo(419.57, 2)
+  })
+
+  it('has no sample count at all with no delay to count', () => {
+    const outputs = delayDistanceCalculator.evaluate({ delayMs: Number.NaN, distanceM: 3, speedMs: 343.2 })
+    expect(outputs.samplesAt96k).toBeNull()
   })
 })
 

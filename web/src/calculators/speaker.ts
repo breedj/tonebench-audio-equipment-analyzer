@@ -346,12 +346,27 @@ export const lPadCalculator: CalculatorSpec = {
     { id: 'shuntOhms', tone: 'green', label: 'Shunt resistor Rp', format: 'ohms' },
     { id: 'seriesW', tone: 'violet', label: 'Series resistor dissipates', format: 'si', unit: 'W' },
     { id: 'shuntW', tone: 'green', label: 'Shunt resistor dissipates', format: 'si', unit: 'W' },
+    {
+      id: 'driverW',
+      tone: 'orange',
+      label: 'Driver receives',
+      format: 'si',
+      unit: 'W',
+      help: 'The attenuation in power terms: the input power times 10^(−A/10). The three powers add up to what went in.',
+    },
     { id: 'presentedOhms', tone: 'teal', label: 'Impedance the amplifier sees', format: 'ohms' },
   ],
   evaluate(values) {
     const { loadOhms, attenuationDb, inputW } = values
     if (!(loadOhms > 0) || !(attenuationDb >= 0)) {
-      return { seriesOhms: null, shuntOhms: null, seriesW: null, shuntW: null, presentedOhms: null }
+      return {
+        seriesOhms: null,
+        shuntOhms: null,
+        seriesW: null,
+        shuntW: null,
+        driverW: null,
+        presentedOhms: null,
+      }
     }
 
     // The voltage the driver is to keep, as a fraction of what arrives.
@@ -363,6 +378,7 @@ export const lPadCalculator: CalculatorSpec = {
         shuntOhms: null,
         seriesW: 0,
         shuntW: 0,
+        driverW: inputW,
         presentedOhms: loadOhms,
       }
     }
@@ -375,12 +391,17 @@ export const lPadCalculator: CalculatorSpec = {
     const shuntParallelLoad = (shuntOhms * loadOhms) / (shuntOhms + loadOhms)
     const seriesW = totalCurrentSquared * seriesOhms
     const shuntW = totalCurrentSquared * shuntParallelLoad * (shuntParallelLoad / shuntOhms)
+    // Read the same way as the shunt's, off the voltage across the parallel pair, rather than as
+    // what is left of the input: the three powers then agree because the arithmetic is right, and a
+    // test can say so. Computed by subtraction it would agree by construction and say nothing.
+    const driverW = totalCurrentSquared * shuntParallelLoad * (shuntParallelLoad / loadOhms)
 
     return {
       seriesOhms,
       shuntOhms,
       seriesW,
       shuntW,
+      driverW,
       presentedOhms: seriesOhms + shuntParallelLoad,
     }
   },

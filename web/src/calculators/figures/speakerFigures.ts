@@ -439,8 +439,9 @@ export interface LPadFigure {
 export function lPadFigure(props: FigureProps): LPadFigure {
   const seriesW = figureNumber(props, 'seriesW') ?? 0
   const shuntW = figureNumber(props, 'shuntW') ?? 0
-  const inputW = figureNumber(props, 'inputW') ?? 0
-  const driverW = Math.max(0, inputW - seriesW - shuntW)
+  // The calculator's own reading, never `inputW - seriesW - shuntW`: the picture and the table
+  // beside it are then one computation of one quantity rather than two that can drift.
+  const driverW = figureNumber(props, 'driverW') ?? 0
   const attenuationDb = figureNumber(props, 'attenuationDb')
 
   const ohms = (id: string): string => {

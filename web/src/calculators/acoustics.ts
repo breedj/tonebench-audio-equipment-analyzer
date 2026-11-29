@@ -279,6 +279,7 @@ export const delayDistanceCalculator: CalculatorSpec = {
   ],
   results: [
     { id: 'samplesAt48k', tone: 'blue', label: 'Samples at 48 kHz', format: 'fixed1' },
+    { id: 'samplesAt96k', tone: 'blue', label: 'Samples at 96 kHz', format: 'fixed1' },
     { id: 'samplesAt192k', tone: 'blue', label: 'Samples at 192 kHz', format: 'fixed1' },
     { id: 'feet', tone: 'slate', label: 'In feet', format: 'fixed2', unit: 'ft' },
   ],
@@ -287,6 +288,7 @@ export const delayDistanceCalculator: CalculatorSpec = {
     const distanceM = values.distanceM
     return {
       samplesAt48k: Number.isFinite(delayMs) ? (delayMs / 1000) * 48000 : null,
+      samplesAt96k: Number.isFinite(delayMs) ? (delayMs / 1000) * 96000 : null,
       samplesAt192k: Number.isFinite(delayMs) ? (delayMs / 1000) * 192000 : null,
       feet: Number.isFinite(distanceM) ? distanceM / 0.3048 : null,
     }

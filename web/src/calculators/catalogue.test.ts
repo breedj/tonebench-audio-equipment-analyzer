@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { CALCULATORS, calculatorById, matchesQuery } from './catalogue'
 import { CALCULATOR_SECTIONS, calculatorSection } from './sections'
 import { FIGURE_NAMES } from './figures/figureBox'
-import { defaultValues } from './spec'
+import { defaultValues, resultLabel, type CalculatorSpec } from './spec'
 import { groupIntoSections } from '../panels/pickerSections'
 import { PANEL_GLYPHS } from '../panels/panelIcons'
 
@@ -17,6 +17,33 @@ import { PANEL_GLYPHS } from '../panels/panelIcons'
  * a calculator that opens refusing itself. Written as thirty-six hand-rolled forms none of it would
  * be reachable, because `environment: 'node'` cannot see inside a `.vue`.</p>
  */
+/**
+ * Every name a spec's answers can show.
+ *
+ * <p>A result label may be a function of the values, so "the labels" is not one list. The sweep is
+ * one choice field at a time from the defaults — enough to reach the mode a label actually
+ * follows, and bounded, where every combination of every choice would be thousands of readings for
+ * a question none of them ask.</p>
+ */
+function settingsSweep(spec: CalculatorSpec): Record<string, number>[] {
+  const base = defaultValues(spec)
+  const settings: Record<string, number>[] = [base]
+  for (const field of spec.fields) {
+    for (const option of field.options ?? []) settings.push({ ...base, [field.id]: option.value })
+  }
+  return settings
+}
+
+/** Every name one answer can show. */
+function labelsOf(spec: CalculatorSpec, result: CalculatorSpec['results'][number]): string[] {
+  return settingsSweep(spec).map((values) => resultLabel(result, values))
+}
+
+/** Every name any of a spec's answers can show. */
+function resultLabels(spec: CalculatorSpec): string[] {
+  return spec.results.flatMap((result) => labelsOf(spec, result))
+}
+
 describe('every calculator in the catalogue', () => {
   it('is reached by the audit at all', () => {
     expect(CALCULATORS.length).toBeGreaterThan(0)
@@ -94,6 +121,24 @@ describe('every calculator in the catalogue', () => {
     }
   })
 
+  /**
+   * A label may be a function of the values, and a function that answers an empty string — or
+   * the same string whatever is asked — is a row the reader cannot read or a function that is
+   * not earning itself. Neither shows as an error anywhere.
+   */
+  it('names every answer, in every mode a choice can put it in', () => {
+    for (const entry of CALCULATORS) {
+      for (const label of resultLabels(entry.spec)) {
+        expect(label.trim(), `${entry.id} has an unnamed answer`).not.toBe('')
+      }
+      for (const result of entry.spec.results) {
+        if (typeof result.label === 'string') continue
+        const names = new Set(labelsOf(entry.spec, result))
+        expect(names.size, `${entry.id}.${result.id} computes a label that never changes`).toBeGreaterThan(1)
+      }
+    }
+  })
+
   it('opens at defaults that are inside its own bounds', () => {
     for (const entry of CALCULATORS) {
       for (const field of entry.spec.fields) {
@@ -156,7 +201,8 @@ describe('every calculator in the catalogue', () => {
         entry.label,
         entry.blurb,
         ...entry.spec.fields.flatMap((field) => [field.label, field.help ?? '', field.unit ?? '']),
-        ...entry.spec.results.flatMap((result) => [result.label, result.help ?? '', result.unit ?? '']),
+        ...resultLabels(entry.spec),
+        ...entry.spec.results.flatMap((result) => [result.help ?? '', result.unit ?? '']),
         entry.spec.note?.(defaultValues(entry.spec)) ?? '',
         ...entry.spec.explain.formulas,
         entry.spec.explain.text,

@@ -21,7 +21,7 @@ import type { CalculatorEntry } from '../catalogue'
 import CalculatorFigure from '../figures/CalculatorFigure.vue'
 import { displacedNote, knownsFrom, knownValues } from '../solve/known'
 import { solveRelation } from '../solve/relation'
-import { formatCalcResult, roundToPrecision, type CalcField } from '../spec'
+import { formatCalcResult, resultLabel, roundToPrecision, type CalcField } from '../spec'
 import CalcFieldCard from './CalcFieldCard.vue'
 import CalcResultTable, { type CalcReading } from './CalcResultTable.vue'
 
@@ -106,7 +106,7 @@ const readings = computed<CalcReading[]>(() =>
     const split = splitUnit(formatCalcResult(outputs.value[result.id] ?? null, result))
     return {
       id: result.id,
-      label: result.label,
+      label: resultLabel(result, effective.value),
       help: result.help,
       value: split.value,
       unit: split.unit,

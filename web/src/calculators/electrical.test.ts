@@ -13,7 +13,7 @@ import {
   voltageDividerCalculator,
 } from './electrical'
 import { solveRelation } from './solve/relation'
-import { defaultValues } from './spec'
+import { defaultValues, resultLabel } from './spec'
 
 describe("Ohm's law", () => {
   it('works a loudspeaker tap out from volts and ohms', () => {
@@ -85,6 +85,30 @@ describe('resistors together', () => {
     const values: Record<string, number> = { modeIndex: 1 }
     for (let i = 0; i < RESISTOR_SLOTS; i += 1) values[`r${i + 1}Ohms`] = Number.NaN
     expect(seriesParallelCalculator.refusal!(values)).toContain('at least one')
+  })
+
+  /**
+   * The contrast the card is read for: the same set wired the other way. Which <em>is</em> the other
+   * way follows the mode, so the two modes answer each other's primary figure — a swap, never
+   * one wiring named twice.
+   */
+  it('answers the other wiring, whichever one is selected', () => {
+    const parallel = combine([8, 8], 1)
+    const series = combine([8, 8], 0)
+    expect(parallel.equivalentOhms).toBeCloseTo(4, 9)
+    expect(parallel.alternativeOhms).toBeCloseTo(16, 9)
+    expect(series.equivalentOhms).toBeCloseTo(16, 9)
+    expect(series.alternativeOhms).toBeCloseTo(4, 9)
+  })
+
+  it('names the wiring it is not, so the row cannot contradict the figure', () => {
+    const row = seriesParallelCalculator.results.find((result) => result.id === 'alternativeOhms')!
+    expect(resultLabel(row, { modeIndex: 1 })).toBe('If in series instead')
+    expect(resultLabel(row, { modeIndex: 0 })).toBe('If in parallel instead')
+  })
+
+  it('has no alternative to offer for an empty card', () => {
+    expect(combine([], 1).alternativeOhms).toBeNull()
   })
 })
 

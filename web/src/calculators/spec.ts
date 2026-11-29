@@ -105,7 +105,19 @@ export interface CalcField {
 /** One figure the calculator answers. */
 export interface CalcResult {
   id: string
-  label: string
+  /**
+   * The row's name. A function where the name depends on what was asked.
+   *
+   * <p>One row needs it and the reason generalises: the resistors card answers "what would these be
+   * wired the other way", and <em>which</em> way that is follows the mode. A static label there is
+   * right in one mode and a lie in the other — it would name series while showing the parallel
+   * figure, or name series while duplicating the primary answer. The precedent is the sweep rail,
+   * whose section title is the swept quantity's.</p>
+   *
+   * <p>Resolve it through `resultLabel`, never by calling it at a call site: that is the one place
+   * that knows a plain string is also legal.</p>
+   */
+  label: string | ((values: CalcValues) => string)
   unit?: string
   format?: CalcFormat
   /**
@@ -207,6 +219,16 @@ export function formatCalcResult(value: number | string | null, result: CalcResu
   if (value === null) return NOT_APPLICABLE
   if (typeof value === 'string') return value
   return formatCalcValue(value, result.format ?? 'si', result.unit ?? '')
+}
+
+/**
+ * What a row is called, for the one reader that draws it.
+ *
+ * <p>`CalcValues` rather than the outputs, deliberately: a label follows what was <em>asked</em>,
+ * and a label that followed an answer would change as the answer did.</p>
+ */
+export function resultLabel(result: CalcResult, values: CalcValues): string {
+  return typeof result.label === 'string' ? result.label : result.label(values)
 }
 
 /**

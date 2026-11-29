@@ -155,11 +155,33 @@ describe('the L-pad', () => {
   })
 
   it('accounts for every watt that went in', () => {
-    // Series plus shunt plus driver is the input power: nothing is lost and nothing invented.
+    // Series plus shunt plus driver is the input power: nothing is lost and nothing invented. All
+    // three are read off the circuit rather than one being what is left of the others, so this says
+    // the arithmetic agrees with itself rather than that a subtraction was done.
     const outputs = pad(8, 3, 50)
-    const keep = Math.pow(10, -3 / 20)
-    const driverW = 50 * keep * keep
-    expect((outputs.seriesW as number) + (outputs.shuntW as number) + driverW).toBeCloseTo(50, 6)
+    const total = (outputs.seriesW as number) + (outputs.shuntW as number) + (outputs.driverW as number)
+    expect(total).toBeCloseTo(50, 6)
+  })
+
+  /**
+   * The attenuation is a voltage ratio, so in power terms it is that squared — which is the one
+   * closed form this reading has, and the reason a reader can check it: 3 dB off 50 W is 25.06 W.
+   */
+  it('gives the driver the input power attenuated in power terms', () => {
+    for (const [attenuationDb, inputW] of [
+      [3, 50],
+      [6, 50],
+      [12, 20],
+      [0.5, 1],
+    ]) {
+      const expected = inputW * Math.pow(10, -attenuationDb / 10)
+      expect(pad(8, attenuationDb, inputW).driverW as number, `${attenuationDb} dB`).toBeCloseTo(expected, 9)
+    }
+    expect(pad(8, 3, 50).driverW as number).toBeCloseTo(25.0594, 4)
+  })
+
+  it('hands the driver the whole feed when there is no pad', () => {
+    expect(pad(8, 0, 50).driverW).toBe(50)
   })
 
   it('puts real power in the series resistor, which is the part people under-rate', () => {

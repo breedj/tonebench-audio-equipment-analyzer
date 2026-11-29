@@ -12,7 +12,7 @@
  * not all four. The audit refusing a design is the audit working.</p>
  */
 import type { Relation } from './solve/relation'
-import type { CalcField, CalculatorSpec } from './spec'
+import type { CalcField, CalculatorSpec, CalcValues } from './spec'
 
 /**
  * V, I, R and P, as six one-step solvers that chain.
@@ -137,6 +137,17 @@ export const RESISTOR_TONES = Object.freeze([
   'indigo',
 ] as const)
 
+/**
+ * Which wiring is selected.
+ *
+ * <p>One predicate rather than two readings of `modeIndex`: the label names a wiring and the
+ * arithmetic computes one, and two spellings of that test is how a card comes to say series while
+ * computing parallel.</p>
+ */
+function isParallel(values: CalcValues): boolean {
+  return Math.round(values.modeIndex) === 1
+}
+
 export const seriesParallelCalculator: CalculatorSpec = {
   explain: {
     formulas: [
@@ -170,19 +181,32 @@ export const seriesParallelCalculator: CalculatorSpec = {
   results: [
     { id: 'equivalentOhms', tone: 'slate', label: 'Equivalent resistance', format: 'ohms', primary: true },
     { id: 'counted', tone: 'slate', label: 'Resistors counted', format: 'int' },
+    {
+      // The contrast is the content, which is why the label follows the mode rather than naming one
+      // wiring: in parallel the other way is series, and in series it is parallel. Named statically
+      // it would duplicate the primary answer under a heading that contradicts it.
+      id: 'alternativeOhms',
+      tone: 'slate',
+      label: (values) => (isParallel(values) ? 'If in series instead' : 'If in parallel instead'),
+      format: 'ohms',
+      help: 'What the same set would come to wired the other way, which is the whole of what the two wirings differ by.',
+    },
   ],
   evaluate(values) {
     const resistors = Array.from({ length: RESISTOR_SLOTS }, (_, index) => values[`r${index + 1}Ohms`])
       .filter((ohms) => Number.isFinite(ohms) && ohms > 0)
 
-    if (resistors.length === 0) return { equivalentOhms: null, counted: 0 }
+    if (resistors.length === 0) return { equivalentOhms: null, counted: 0, alternativeOhms: null }
 
-    const parallel = Math.round(values.modeIndex) === 1
-    const equivalentOhms = parallel
-      ? 1 / resistors.reduce((total, ohms) => total + 1 / ohms, 0)
-      : resistors.reduce((total, ohms) => total + ohms, 0)
+    const series = resistors.reduce((total, ohms) => total + ohms, 0)
+    const parallel = 1 / resistors.reduce((total, ohms) => total + 1 / ohms, 0)
+    const wantsParallel = isParallel(values)
 
-    return { equivalentOhms, counted: resistors.length }
+    return {
+      equivalentOhms: wantsParallel ? parallel : series,
+      counted: resistors.length,
+      alternativeOhms: wantsParallel ? series : parallel,
+    }
   },
   refusal(values) {
     const any = Array.from({ length: RESISTOR_SLOTS }, (_, index) => values[`r${index + 1}Ohms`]).some(

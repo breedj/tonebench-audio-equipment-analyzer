@@ -233,18 +233,30 @@ describe('the damping divider', () => {
 })
 
 describe('the L-pad', () => {
-  it('gives the driver whatever the two resistors did not burn', () => {
-    const figure = lPadFigure(props({ inputW: 50 }, { seriesW: 14.6, shuntW: 10.34 }))
+  it('splits the feed three ways, across the whole bar', () => {
+    const figure = lPadFigure(props({ inputW: 50 }, { seriesW: 14.6, shuntW: 10.34, driverW: 25.06 }))
     expect(figure.driverPower).toContain('25.0')
     expect(figure.split).toHaveLength(3)
     const last = figure.split[2]
     expect(last.x + last.width).toBeCloseTo(SPLIT_RIGHT_X, 6)
   })
 
-  it('never hands the driver a negative share', () => {
-    // Which the arithmetic could, if the two resistors were handed figures that overrun the input.
-    const figure = lPadFigure(props({ inputW: 1 }, { seriesW: 10, shuntW: 10 }))
-    expect(figure.driverPower).toContain('0')
-    for (const share of figure.split) expect(share.width).toBeGreaterThan(0)
+  /**
+   * It read `inputW - seriesW - shuntW` while the calculator had no such answer, which is two
+   * computations of one quantity: the picture would have gone on agreeing with the table only for
+   * as long as neither changed.
+   */
+  it('draws the driver’s share the calculator reported, not what is left of the feed', () => {
+    const figure = lPadFigure(props({ inputW: 50 }, { seriesW: 14.6, shuntW: 10.34, driverW: 3 }))
+    expect(figure.driverPower).toContain('3.0')
+  })
+
+  it('keeps a tiny share visible, and draws no bar at all for nothing', () => {
+    // Twenty decibels of trim leaves the driver a hundredth of the feed, which `MIN_SHARE_PX` is
+    // what keeps on screen; with no power anywhere there is no split, and a bar of nothing is not a
+    // picture of one.
+    const lopsided = lPadFigure(props({ inputW: 50 }, { seriesW: 45, shuntW: 4.5, driverW: 0.5 }))
+    for (const share of lopsided.split) expect(share.width).toBeGreaterThan(0)
+    expect(lPadFigure(props({ inputW: 0 }, { seriesW: 0, shuntW: 0, driverW: 0 })).split).toHaveLength(0)
   })
 })

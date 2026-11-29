@@ -154,7 +154,7 @@ const { showPage } = useManual()
         <tr>
           <td>IMD method, Max order</td>
           <td>
-            Shown whenever exactly two tones are staged, and whenever <strong>Analysis</strong> is
+            Shown whenever exactly two tones are staged, and whenever <strong>IMD analysis</strong> is
             Manual. <strong>SMPTE / DIN</strong> counts the
             sidebands f2 ± n·f1 relative to the HF carrier; <strong>CCIF / ITU-R</strong> counts the
             difference products |m·f1 − n·f2| relative to the RMS sum of both tones. Max order is the
@@ -180,7 +180,7 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
-          <td>Analysis, f1, f2</td>
+          <td>IMD analysis, f1, f2</td>
           <td>
             Where the two frequencies measured come from. <strong>Auto</strong>, the default, derives
             them from the stimulus: exactly two sine tones make a reading and anything else — one
@@ -520,7 +520,7 @@ const { showPage } = useManual()
     </p>
     <p>
       Picking it from the <strong>Transient</strong> group sets everything up — the tone list, the
-      method, the order, and <strong>Analysis</strong> to Manual at 3.15 and 15 kHz. Four things
+      method, the order, and <strong>IMD analysis</strong> to Manual at 3.15 and 15 kHz. Four things
       about it are worth knowing.
     </p>
     <ul>
@@ -554,7 +554,7 @@ const { showPage } = useManual()
     </ul>
     <p>
       If you already sum a square and a sine in a box of your own you do not need the preset at all.
-      Set <strong>Analysis</strong> to Manual with f1 3150 and f2 15000, and the product table fills
+      Set <strong>IMD analysis</strong> to Manual with f1 3150 and f2 15000, and the product table fills
       in against whatever reaches the input.
     </p>
 
@@ -876,7 +876,7 @@ const { showPage } = useManual()
       watts), distortion as a percentage or in dB, THD+N, SNR, peak and RMS, the measured
       fundamental frequency and its nearest musical note, and gain relative to the generator.
       <strong>IMD %</strong> and <strong>IMD dB</strong> read while an intermodulation analysis is
-      configured: two sine tones under <strong>Analysis</strong> Auto, or any stimulus at all under
+      configured: two sine tones under <strong>IMD analysis</strong> Auto, or any stimulus at all under
       Manual. No reading is not a reading, so otherwise the chips are simply absent.
       <strong>TD+N %</strong> and <strong>TD+N dB</strong> likewise appear only while a Multitone
       comb plays: total distortion plus noise, everything found between the comb's tones over the

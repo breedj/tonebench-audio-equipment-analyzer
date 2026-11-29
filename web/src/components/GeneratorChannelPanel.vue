@@ -747,16 +747,25 @@ defineExpose({ currentConfig, syncFromStatus })
         + Tone
       </button>
 
-      <!-- Analysis first: it is the control that decides whether the rest of this row exists, and
-           it is always rendered for that reason — see `analysisConfigured`. The method and the
+      <!-- IMD analysis first: it is the control that decides whether the rest of this row exists,
+           and it is always rendered for that reason — see `analysisConfigured`. The method and the
            order follow when there is an analysis for them to decide, the pinned pair when it is
-           pinned. -->
+           pinned.
+
+           **Named "IMD analysis" and not "Analysis"**, which it was until 2026-11-29. The word is
+           overloaded in this app — it is also a filter position (`chain.ts`, whose own comment
+           says a label like "Analysis" cannot say which end of the patch it means) and the
+           impulse screen's decay window — and here it was the one control in the group that did
+           not say IMD. That is tolerable while its neighbours are on screen, because `IMD method`
+           and `Max order` sit beside it; with a single tone staged those two are gated away by
+           `analysisConfigured` and it is left standing alone as a dropdown called "Analysis" with
+           nothing nearby saying what it analyses. Reported in exactly that state. -->
       <div class="mt-3 flex flex-wrap items-end gap-3 text-sm">
         <label
           class="flex flex-col gap-1"
           title="Auto derives the pair from the staged stimulus: exactly two sine tones make a reading, anything else clears it. Manual measures at the pair set here whatever the generator plays — what DIM needs, since its stimulus is six tones, and what an external summing box needs, since its stimulus is not in this app at all."
         >
-          Analysis
+          IMD analysis
           <select
             v-model="imd.mode"
             class="w-full rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"

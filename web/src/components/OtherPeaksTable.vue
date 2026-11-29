@@ -5,6 +5,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import PeakSortHeader from './PeakSortHeader.vue'
 import { useChartDisplay } from '../composables/useChartDisplay'
 import { nextPeakSort, sortPeakRows, type PeakSortColumn } from '../measurements/peakSort'
+import { PEAK_TABLE_CLASS, PEAK_TABLE_COLUMN_CLASS } from '../measurements/peakTable'
 
 const props = defineProps<{ meters: Record<number, MetersFrame>; channel: 0 | 1; channelLabel: 'L' | 'R' }>()
 
@@ -48,7 +49,11 @@ function onSort(column: PeakSortColumn) {
 <template>
   <!-- Collapsed by default: the strongest spurs are the exception on a bench, and the table is
        long enough that open it pushes everything under it off screen. Harmonics stays open. -->
-  <CollapsibleSection :title="`${channelLabel}: Other peaks`" size="xs" :default-open="false">
+  <!-- Open by default, like the Harmonics table above it. It started collapsed on the grounds that
+       it is the secondary of the two, but the whole use of it is to be read *against* that table --
+       is this line a harmonic or is it not -- and a reader who has deliberately ticked Other peaks
+       in the display panel has already said they want it. Asked for 2026-11-29. -->
+  <CollapsibleSection :title="`${channelLabel}: Other peaks`" size="xs">
     <template #header-right>
       <label class="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
         Show top
@@ -67,17 +72,21 @@ function onSort(column: PeakSortColumn) {
     </p>
 
     <div v-if="sortedRows.length" class="overflow-x-auto">
-      <table class="w-full text-left text-sm">
+      <table :class="PEAK_TABLE_CLASS">
         <thead>
           <tr class="text-xs text-neutral-500 dark:text-neutral-400">
-            <th class="py-1 pr-4 font-medium" title="The peak's place in the strongest-first ranking the top-X selected on.">#</th>
-            <th class="py-1 pr-4 font-medium">
+            <th
+              class="py-1 pr-4 font-medium"
+              :class="PEAK_TABLE_COLUMN_CLASS"
+              title="The peak's place in the strongest-first ranking the top-X selected on."
+            >#</th>
+            <th class="py-1 pr-4 font-medium" :class="PEAK_TABLE_COLUMN_CLASS">
               <PeakSortHeader label="Frequency" column="frequency" :sort="otherPeaksSort" @sort="onSort" />
             </th>
-            <th class="py-1 pr-4 font-medium">
+            <th class="py-1 pr-4 font-medium" :class="PEAK_TABLE_COLUMN_CLASS">
               <PeakSortHeader label="Level" column="level" :sort="otherPeaksSort" @sort="onSort" />
             </th>
-            <th class="py-1 font-medium">
+            <th class="py-1 font-medium" :class="PEAK_TABLE_COLUMN_CLASS">
               <PeakSortHeader label="dBc" column="dbc" :sort="otherPeaksSort" @sort="onSort" />
             </th>
           </tr>

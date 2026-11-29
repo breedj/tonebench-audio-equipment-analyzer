@@ -10,6 +10,7 @@ import {
   harmonicOffsetTitle,
 } from '../measurements/harmonicComb'
 import { nextPeakSort, sortPeakRows, type PeakSortColumn } from '../measurements/peakSort'
+import { PEAK_TABLE_CLASS, PEAK_TABLE_COLUMN_CLASS } from '../measurements/peakTable'
 
 const props = defineProps<{ meters: Record<number, MetersFrame>; channel: 0 | 1; channelLabel: 'L' | 'R' }>()
 
@@ -75,17 +76,17 @@ function onSort(column: PeakSortColumn) {
 <template>
   <CollapsibleSection :title="`${channelLabel}: Harmonics`" size="xs">
     <div v-if="sortedRows.length" class="overflow-x-auto">
-      <table class="w-full text-left text-sm">
+      <table :class="PEAK_TABLE_CLASS">
         <thead>
           <tr class="text-xs text-neutral-500 dark:text-neutral-400">
-            <th class="py-1 pr-4 font-medium">Order</th>
-            <th class="py-1 pr-4 font-medium">
+            <th class="py-1 pr-4 font-medium" :class="PEAK_TABLE_COLUMN_CLASS">Order</th>
+            <th class="py-1 pr-4 font-medium" :class="PEAK_TABLE_COLUMN_CLASS">
               <PeakSortHeader label="Frequency" column="frequency" :sort="harmonicsSort" @sort="onSort" />
             </th>
-            <th class="py-1 pr-4 font-medium">
+            <th class="py-1 pr-4 font-medium" :class="PEAK_TABLE_COLUMN_CLASS">
               <PeakSortHeader label="Level" column="level" :sort="harmonicsSort" @sort="onSort" />
             </th>
-            <th class="py-1 font-medium">
+            <th class="py-1 font-medium" :class="PEAK_TABLE_COLUMN_CLASS">
               <PeakSortHeader label="dBc" column="dbc" :sort="harmonicsSort" @sort="onSort" />
             </th>
           </tr>

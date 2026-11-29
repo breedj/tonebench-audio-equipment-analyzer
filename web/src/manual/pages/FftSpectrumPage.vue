@@ -1108,8 +1108,9 @@ const { showPage } = useManual()
       intermodulation products, spurs — largest first, as many as you ask for. Both tables need a
       single fundamental to refer to, so neither appears for Multitone or White noise. A square or
       triangle keeps them both: those shapes have one unmistakable fundamental, and the harmonics
-      table against their known series is most of what the measurement is for. Other peaks
-      starts collapsed; its ▸ opens it. Both are drawn per channel, and only for the channels the
+      table against their known series is most of what the measurement is for. Both tables open
+      with the panel and share one column layout, so a line in Other peaks can be read straight
+      across against the harmonic above it. Both are drawn per channel, and only for the channels the
       display panel's <strong>Channels</strong> row has ticked: with one channel the single column
       sits in the middle of the page rather than beside an empty card for the one you are not
       measuring.

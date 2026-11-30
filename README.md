@@ -11,6 +11,7 @@ Developed with the help of Claude.ai
 <img width="1000" height="479" alt="afbeelding" src="https://github.com/user-attachments/assets/ceee6a12-c966-4720-9cb1-100311c3a0ff" />
 <img width="1875" height="915" alt="afbeelding" src="https://github.com/user-attachments/assets/0d3ddd23-2196-4ee0-a625-07298496f061" />
 <img width="1871" height="914" alt="afbeelding" src="https://github.com/user-attachments/assets/192babf6-8425-4829-9555-fb9f54640235" />
+<img width="1052" height="893" alt="afbeelding" src="https://github.com/user-attachments/assets/3a5690ea-9831-4cb2-8ac1-b07fad7df626" />
 
 
 

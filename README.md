@@ -36,6 +36,48 @@ A built-in simulator and a set of synthetic DUTs (tube amp, loudspeaker, phono s
 filters, clipping stages, impedance fixtures) let every screen be used and verified without
 hardware.
 
+## Filters in the signal path
+
+<!-- screenshot: the filter patch editor -->
+
+A DSP patch editor, opened from the **Filter patch** panel on the FFT screen's rail: biquads
+(low-pass, high-pass, peaking, notch), a graphic equaliser, a response drawn as breakpoints, a
+measured impulse response convolved from a `.wav`, a level with polarity and a delay. The blocks
+are **wired on a canvas** rather than stacked in a list, so a split and a rejoin are just a patch:
+a junction sums, which is why there is no Sum block and why two parallel paths of unity come to
++6 dB. The response of the whole patch, and of the block you have selected on its own, is drawn
+as you drag a slider, in magnitude, phase or group delay.
+
+A patch sits in one of six places, in three pairs, and they are not the same kind of thing:
+
+| Position | What it changes |
+|---|---|
+| **Generator L / R** | The stimulus, between the generator and the DAC — what the DUT is driven with. |
+| **Pass-through L / R** | What the input just captured, on its way back out of the DAC — the analyzer used as an insert. |
+| **Analysis L / R** | The capture, between the ADC and the FFT — what every reading on the screen is. |
+
+**No measurement is ever filtered.** Every sweep, response, impedance and impulse run composes its
+own stimulus and switches the analysis chain off, so a patch changes the live screen and nothing a
+runner measures. What you compose is saved with the measurement; named patches go to a bench-wide
+library that any position can load. The **Filter designer** button in the header opens the same
+editor on a workspace of its own, which is applied to nothing at all — somewhere to compose a patch
+for the library without touching the measurement on screen.
+
+The browser designs and evaluates the same arithmetic the analyzer applies — a round trip per slider
+step is not available — so the two are pinned to each other by a committed fixture, a preview that is
+not the filter being worse than none. Measured on a QA403 in loopback, a Butterworth of every order
+from one to six reads within **0.0002 dB** of its closed form at its own corner.
+
+### The analyzer as an insert
+
+The pass-through position plays the input back out through a chain of your own: a source into the
+input, the output into an amplifier, and whatever you wire in between. Three things it tells you
+rather than hides. The delay is the DAC queue — 128 ms on a QA403, with a low-latency option that
+says what the margin buys. Input autoranging is **held** for the length of it, a range step being a
+tenth of a second of silence. And the output range is derived from the input's full scale, the
+pass-through gain and the chain's own peak gain together, so a resonance is allowed for before the
+first sample instead of being discovered by clipping.
+
 ## Running
 
 `dotnet run --project src/Tonebench.App` talks to a real QA403 by default. Pass `--simulate` to use a
@@ -94,6 +136,26 @@ same contents: a **Simple guide** (15 pages, plain language and no formulas — 
 to press, what the numbers mean) and the **Full manual** (55 pages: every screen, control and
 convention, the wiring diagrams, the simulator's DUT models and the measured figures behind them).
 Each measurement screen also has a **?** button that opens straight at its own page.
+
+## Calculators
+
+<!-- screenshot: a calculator card -->
+
+Thirty-seven of them behind the calculator button in the header, in six groups — **Levels & ratios**,
+**Electrical**, **Acoustics**, **Loudspeakers**, **Valves** and **Measurement**. Most solve any way
+round: give a relation enough of its quantities and it fills in the rest, marking which figures it
+worked out and from what, so one card answers both "what voltage is 1 W into 8 Ω" and "what load does
+2.83 V into 1 W imply". The converters do a whole set at once — one level written as volts,
+millivolts, dBV, dBu, dBm and dBFS together, each consistent with the others.
+
+Each card carries a figure and a **How it works** panel with its formulas and what they assume, and
+the answers that depend on this app's own conventions say so rather than leaving you to find out:
+the usable band is 0.94 of Nyquist because that is what was measured on a QA403, the Kaiser windows
+are named by their α rather than their β, and a resonance's corners are a geometric mean about the
+centre — most of an octave from the arithmetic one at low Q.
+
+They touch nothing: no calculator reads the analyzer, writes a setting or opens the project, so one
+can be used mid-measurement without a thought.
 
 ## Installing
 

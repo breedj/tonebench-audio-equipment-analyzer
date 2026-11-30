@@ -126,3 +126,108 @@ export function harmonicCombVerdict(
       + 'these rows may not be distortion.',
   }
 }
+
+/**
+ * The same question one level up: whether the peak the analysis called **the fundamental** is the
+ * tone the generator is playing.
+ *
+ * <p><b>Why this is separate from the harmonic test above.</b> That one compares a harmonic against
+ * <c>order × fundamentalBin</c>, so both sides sit on the same grid, their difference is a whole
+ * number of bins, and ±1 is meaningful. This compares against a frequency that came from the
+ * *generator* — which on a split bench is quantised by the output device's clock while the bins
+ * come from the input device's — so the two are not on one grid and a whole-bin test would be the
+ * wrong shape. Hence a relative tolerance.</p>
+ *
+ * <p><b>What it is for.</b> <c>ComputeMeters</c> locates the fundamental with
+ * <c>FindGlobalPeakBin</c> — the loudest bin above <c>FundamentalMinSearchHz</c> (200 Hz) — and
+ * that is the right default for an instrument that must also measure things it did not produce: a
+ * generator-off noise floor, an external source, a DUT that oscillates. It also means the app's own
+ * convention is <i>"the tone that arrives is the one worth believing"</i>
+ * (<c>SimulationImportService</c>), and that convention has earned its place: the simulator's
+ * stale-block bug was found because sweep points reported the <i>previous</i> point's frequency.
+ * Pinning the generator's frequency instead would have hidden it.</p>
+ *
+ * <p>So the search stays and this flags the disagreement. It fires when something louder than the
+ * tone sits in the band: the fundamental nulled by an external notch or distortion magnifier (deep
+ * enough and the second harmonic becomes the loudest bin, after which the app measures harmonics of
+ * <i>that</i>), a strong interferer, or mains hum above the 200 Hz search floor against a very
+ * quiet signal.</p>
+ *
+ * <p><b>It does not fire for Barry's case</b>, and that is correct: a 1 kHz USB-frame comb against a
+ * 999.02 Hz tone is 0.09 % away, so the analysis picked the right peak and the fault was in the
+ * harmonic rows, which <see cref="harmonicCombVerdict"/> covers. The two tests are for different
+ * failures and neither subsumes the other.</p>
+ */
+
+/**
+ * How far the measured fundamental may legitimately sit from the frequency asked for, in Hz.
+ *
+ * <p><b>One per cent, or two bins, whichever is larger.</b> Three things move the tone away from
+ * the figure that was typed and none of them is a fault:</p>
+ *
+ * <ul>
+ *   <li><b>Bin rounding</b> — up to half a bin, since the measured frequency is always an exact
+ *       multiple of the bin size. Half a bin is 0.15 % of 1 kHz at 2.93 Hz bins but <b>2.3 %</b> at
+ *       a 4096-point record's 46.9 Hz bins, which is what the two-bin floor is for: a relative
+ *       tolerance alone would false-positive on a coarse FFT.</li>
+ *   <li><b>Snap to bin</b> — moves 1000 Hz to 999.02 Hz, i.e. under a bin, and is absorbed by the
+ *       same allowance. (The staged frequency is the unsnapped one, which is why this compares
+ *       loosely rather than exactly.)</li>
+ *   <li><b>Clock drift on a split bench</b> — the played frequency is the output card's, the bins
+ *       are the input card's. That error is itself relative, which is the argument for a relative
+ *       tolerance: at 100 ppm it is 2 Hz at 20 kHz, against a 200 Hz allowance.</li>
+ * </ul>
+ *
+ * <p>One per cent is some two orders above the worst of those and still catches everything this is
+ * for, because the failures it exists for are not near misses — a fundamental lost to a notch puts
+ * the peak an octave away, and hum at 240 Hz against a 1 kHz tone is 76 % away.</p>
+ */
+export function fundamentalToleranceHz(expectedHz: number, binSizeHz: number): number {
+  const relative = Math.abs(expectedHz) * FUNDAMENTAL_TOLERANCE_FRACTION
+  const floor = (binSizeHz > 0 ? binSizeHz : 0) * FUNDAMENTAL_TOLERANCE_MIN_BINS
+  return Math.max(relative, floor)
+}
+
+/** See {@link fundamentalToleranceHz}. */
+export const FUNDAMENTAL_TOLERANCE_FRACTION = 0.01
+
+/** See {@link fundamentalToleranceHz}. */
+export const FUNDAMENTAL_TOLERANCE_MIN_BINS = 2
+
+/**
+ * Whether the analysis locked onto something other than the tone being played.
+ *
+ * <p>False whenever there is nothing to compare — no expected frequency (every stimulus that does
+ * not play exactly one tone), or figures that are not finite. A flag needs two numbers.</p>
+ */
+export function fundamentalIsDisplaced(
+  measuredHz: number,
+  expectedHz: number | undefined,
+  binSizeHz: number,
+): boolean {
+  if (expectedHz === undefined || !Number.isFinite(expectedHz) || expectedHz <= 0) return false
+  if (!Number.isFinite(measuredHz) || measuredHz <= 0) return false
+  return Math.abs(measuredHz - expectedHz) > fundamentalToleranceHz(expectedHz, binSizeHz)
+}
+
+/**
+ * What the marked reading says, or null when it is where it should be.
+ *
+ * <p>Doubles as the report's note, paper having no tooltips — so it is a whole sentence and names
+ * the consequence rather than only the discrepancy. Every figure on the screen is referred to this
+ * peak, which is the part a reader has to know.</p>
+ */
+export function fundamentalDisplacementTitle(
+  measuredHz: number,
+  expectedHz: number | undefined,
+  binSizeHz: number,
+): string | null {
+  if (!fundamentalIsDisplaced(measuredHz, expectedHz, binSizeHz)) return null
+  return (
+    `The generator is playing ${(expectedHz as number).toFixed(2)} Hz, but the loudest thing in the `
+    + `band is at ${measuredHz.toFixed(2)} Hz, and that is what every figure here is measured `
+    + 'against — including the harmonics, which are counted at multiples of it. Something louder '
+    + 'than the tone is in the band: hum, an interferer, or a fundamental removed ahead of the '
+    + 'analyzer. Check Other peaks.'
+  )
+}

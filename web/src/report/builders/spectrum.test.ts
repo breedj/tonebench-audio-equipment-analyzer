@@ -181,6 +181,46 @@ describe('a two-tone result\'s metric rows', () => {
   })
 })
 
+describe('a Freq Hz reading taken against the wrong peak', () => {
+  // The stored fixture measured its fundamental at 1000.49 Hz. A stimulus that says the generator
+  // was playing something far from that is the notch/interferer case: the analysis locked onto
+  // whatever was loudest and every figure in the section is referred to it.
+  const expecting = (fundamentalHz: number): StimulusSummary => ({ kind: 'Tones', toneCount: 1, fundamentalHz })
+
+  it('marks the figure and writes the reason out, paper having no tooltip', () => {
+    const rows = metricsSections(subjectOf(['Freq Hz', 'THD %'], expecting(5000)))[0].rows ?? []
+    const freq = rows.find((r) => r.label === 'Freq Hz')
+    expect(freq?.value).toBe('1000.490 Hz *')
+    // The marked figure alone, not every figure below it -- the harmonic flag's own precedent.
+    expect(rows.find((r) => r.label === 'THD %')?.value).not.toContain('*')
+    const note = rows.find((r) => r.label === '*')
+    expect(note?.value).toContain('5000.00 Hz')
+    expect(note?.value).toContain('1000.49 Hz')
+  })
+
+  it('says nothing at all when the analysis found the tone that was playing', () => {
+    // 1000 asked for, 1000.49 measured: snap-to-bin, well inside the tolerance.
+    const rows = metricsSections(subjectOf(['Freq Hz', 'THD %'], expecting(1000)))[0].rows ?? []
+    expect(rows.find((r) => r.label === 'Freq Hz')?.value).toBe('1000.490 Hz')
+    expect(rows.some((r) => r.label === '*')).toBe(false)
+  })
+
+  it('says nothing when the stimulus has no one tone to expect', () => {
+    // A two-tone pair carries no fundamentalHz, so there is nothing to compare and no marker --
+    // even though its loudest tone is nowhere near either of the figures above.
+    const rows = metricsSections(subjectOf(['Freq Hz'], { kind: 'Tones', toneCount: 2 }))[0].rows ?? []
+    expect(rows.find((r) => r.label === 'Freq Hz')?.value).toBe('1000.490 Hz')
+    expect(rows.some((r) => r.label === '*')).toBe(false)
+  })
+
+  it('is not reached at all when the Freq Hz reading was not selected', () => {
+    // The note belongs to a row: no row, no note. Otherwise a reader would meet an explanation of
+    // a figure that is not on the page.
+    const rows = metricsSections(subjectOf(['THD %'], expecting(5000)))[0].rows ?? []
+    expect(rows.some((r) => r.label === '*')).toBe(false)
+  })
+})
+
 describe('storedStimulus', () => {
   const genJson = (left: unknown) => JSON.stringify({ left, right: { enabled: false, tones: [] } })
 
@@ -195,10 +235,29 @@ describe('storedStimulus', () => {
   })
 
   it('treats a tone list with no kind as Tones, and gives up on no generator at all', () => {
-    expect(storedStimulus(detail.genJson)).toEqual({ kind: 'Tones', toneCount: 1 })
+    expect(storedStimulus(detail.genJson)).toEqual({ kind: 'Tones', toneCount: 1, fundamentalHz: 1000.49 })
     expect(storedStimulus(null)).toBeNull()
     expect(storedStimulus('{')).toBeNull()
     expect(storedStimulus(genJson({ enabled: false, tones: [] }))).toBeNull()
+  })
+
+  it('carries the expected fundamental for one plain sine, so a reopened result can be checked', () => {
+    // The frequency the Freq Hz reading is judged against -- see StimulusSummary.fundamentalHz. A
+    // stored list is the *effective*, bin-snapped one MeasurementSaveService wrote, which is a
+    // better figure than the live screen's staged one.
+    const one = genJson({ enabled: true, kind: 'Tones', tones: [{ freqHz: 999.02, ampDbv: -6 }] })
+    expect(storedStimulus(one)?.fundamentalHz).toBe(999.02)
+  })
+
+  it('carries none where there is no one tone to expect', () => {
+    // Two candidates, a comb, and a kind that plays no sine at all. A flag needs two numbers, so
+    // each of these leaves the field absent and nothing is compared.
+    const two = genJson({ enabled: true, kind: 'Tones', tones: [{ freqHz: 60, ampDbv: -2 }, { freqHz: 7000, ampDbv: -14 }] })
+    const comb = genJson({ enabled: true, kind: 'Multitone', tones: [{ freqHz: 5, ampDbv: -50 }, { freqHz: 10, ampDbv: -50 }] })
+    const chirp = genJson({ enabled: true, kind: 'EchoChirp', tones: [{ freqHz: 1000, ampDbv: -6 }] })
+    expect(storedStimulus(two)?.fundamentalHz).toBeUndefined()
+    expect(storedStimulus(comb)?.fundamentalHz).toBeUndefined()
+    expect(storedStimulus(chirp)?.fundamentalHz).toBeUndefined()
   })
 })
 

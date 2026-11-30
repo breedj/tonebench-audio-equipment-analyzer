@@ -317,7 +317,17 @@ export function storedStimulus(genJson: string | null): StimulusSummary | null {
     if (!channel?.kind && tones.length === 0) return null
     // A gen_json that records tones but no kind is a plain tone list — `kind` is init-only with
     // Tones as its default, so that is what such a capture played.
-    return { kind: channel?.kind ?? 'Tones', toneCount: tones.length }
+    const kind = channel?.kind ?? 'Tones'
+    // The expected fundamental, on the same terms as the live path (StimulusSummary.fundamentalHz):
+    // one plain sine on its own and nothing else. Better than the live path's figure, in fact —
+    // this list is the *effective*, bin-snapped one MeasurementSaveService wrote, where the staged
+    // one is whatever was typed. And this is the reading most in need of it: a result opened months
+    // later has nobody left who remembers what was on the bench.
+    const fundamentalHz =
+      kind === 'Tones' && tones.length === 1 && Number.isFinite(tones[0]?.freqHz) && tones[0].freqHz > 0
+        ? tones[0].freqHz
+        : undefined
+    return { kind, toneCount: tones.length, ...(fundamentalHz === undefined ? {} : { fundamentalHz }) }
   } catch {
     return null
   }

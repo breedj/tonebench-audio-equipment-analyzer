@@ -49,12 +49,20 @@ export function metricsSections(subject: ReportSubject): ReportSection[] {
     if (genRow && sections.length === 0) rows.push(genRow)
     let caveat: string | null = null
     let band: string | null = null
+    let warning: string | null = null
     for (const label of selectedMetrics) {
       const tile = byLabel.get(label)
-      // The weighting qualifier travels with the label, as it does on the tile.
-      if (tile) rows.push({ label: tile.qualifier ? `${tile.label} (${tile.qualifier})` : tile.label, value: tile.value.replace(/\n/g, ', ') })
+      // The weighting qualifier travels with the label, as it does on the tile; a warning marks the
+      // figure with the same `*` the harmonics table uses, and is spelled out below.
+      if (tile) {
+        rows.push({
+          label: tile.qualifier ? `${tile.label} (${tile.qualifier})` : tile.label,
+          value: `${tile.value.replace(/\n/g, ', ')}${tile.warning ? ' *' : ''}`,
+        })
+      }
       if (tile?.caveat) caveat = tile.caveat
       if (tile?.band) band = tile.band
+      if (tile?.warning) warning = tile.warning
     }
     // The band those figures were integrated over, once per channel for the same reason the caveat
     // is once per channel: on screen it is a footnote under each tile, and thirteen copies of the
@@ -63,6 +71,9 @@ export function metricsSections(subject: ReportSubject): ReportSection[] {
     // Paper has no tooltip, so the reason those rows read "n/a" is spelled out once per channel
     // rather than repeated on each of the thirteen that carry it.
     if (caveat) rows.push({ label: NOT_APPLICABLE, value: `${caveat.charAt(0).toUpperCase()}${caveat.slice(1)}.` })
+    // Likewise the marked figure: on screen the `*` carries its sentence on a tooltip, and on paper
+    // it has to be written out. Last, because it is about a figure above it.
+    if (warning) rows.push({ label: '*', value: warning })
     if (rows.length > 0) sections.push({ kind: 'keyValues', title: `Metrics — ${CHANNEL_LABELS[channel]}`, rows })
   }
 

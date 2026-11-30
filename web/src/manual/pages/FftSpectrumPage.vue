@@ -1158,6 +1158,44 @@ const { showPage } = useManual()
       interference clocked to something else stays where it was while the harmonics move with the
       tone.
     </p>
+    <h3>When the fundamental itself is not the tone you are playing</h3>
+    <p>
+      The same question one level up, and it is marked the same way. The analyzer does not take the
+      fundamental from the generator: it looks for <em>the loudest thing in the spectrum above
+      200 Hz</em> and calls that the fundamental. That is the right default, because the analyzer
+      also has to measure signals it did not produce — a noise floor with the generator off, a CD
+      player, someone else's DAC, a DUT that is oscillating — and because a measured frequency that
+      is free to disagree with the one you asked for is a useful fault detector in its own right.
+    </p>
+    <p>
+      But it can pick the wrong peak. When the <strong>Freq Hz</strong> reading is more than about a
+      per cent from the frequency the generator is set to, it turns amber and gains a
+      <strong>*</strong>, and hovering it names both frequencies. Three things cause it: mains hum
+      above 200 Hz against a very quiet signal, a strong interferer, or a fundamental that has been
+      removed ahead of the analyzer by an external notch filter or a distortion magnifier.
+    </p>
+    <p>
+      <strong>It matters more than it looks</strong>, because everything else on the screen is
+      referred to that peak — the harmonics are counted at multiples of it, so a wrong fundamental
+      does not merely make one reading wrong, it makes the whole table a measurement of something
+      else. That is the difference between this mark and the harmonic one: a displaced harmonic is a
+      row to distrust, a displaced fundamental is a screen to distrust.
+    </p>
+    <p>
+      <strong>Snap to bin does not trigger it</strong>, nor does a split bench's clock offset. A
+      "1 kHz" tone really is played and measured at 999.02 Hz at many settings, which is a tenth of a
+      per cent — nowhere near the allowance. The mark is for peaks that are a long way off, not near
+      misses; the allowance is one per cent of the frequency, or two bins where that is wider, which
+      is what keeps a coarse FFT from marking a tone that is merely rounded to the nearest bin.
+    </p>
+    <p>
+      <strong>It only appears for a single plain sine.</strong> Every other stimulus leaves it off,
+      because there is nothing unambiguous to compare against: a two-tone pair has two candidates, a
+      multitone comb has none, and a chirp, noise or DC has no fundamental at all. It is checked
+      against the generator settings on screen rather than against what the generator is doing at
+      this instant, so the mark survives <strong>Stop</strong> — which is when you are reading the
+      capture, and so when you most need it.
+    </p>
     <p>
       <strong>Click a column heading</strong> — Frequency, Level or dBc — to sort either table by
       it. The first click puts the loudest first on the two level columns and the lowest frequency

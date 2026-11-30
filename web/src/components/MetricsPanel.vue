@@ -41,8 +41,12 @@ const { selectedMetrics, removeMetric } = useMetricSelection()
 
 // The *staged* stimulus, not DeviceStatus's generatorTones above: those are silenced by Stop (see
 // useGeneratorStimulus.ts), and a SINGLE capture of a two-tone pair would then go back to printing
-// its meaningless noise figures the moment the generator went quiet. This only decides whether the
-// noise figures have a single fundamental to reference — every number still comes from the frames.
+// its meaningless noise figures the moment the generator went quiet. Every number still comes from
+// the frames; this decides two things about how they are read — whether the noise figures have a
+// single fundamental to reference, and (through StimulusSummary.fundamentalHz) what frequency the
+// Freq Hz reading is checked against. Stop silences the generator for that second one too, which is
+// why it has to be the staged form: a warning that vanished when you stopped to read the capture
+// would be worse than no warning.
 const { kind, tones, multitone: multitoneSettings } = useGeneratorStimulus()
 const stimulus = computed(() => stimulusSummary(kind.value, tones, multitoneSettings))
 
@@ -74,6 +78,7 @@ const accent = computed(() => (props.channelLabel === 'L' ? 'left' : 'right') as
     :qualifier="tile.qualifier"
     :band="tile.band"
     :caveat="tile.caveat"
+    :warning="tile.warning"
     :remove-label="tile.label"
     @remove="removeMetric(tile.label)"
   />

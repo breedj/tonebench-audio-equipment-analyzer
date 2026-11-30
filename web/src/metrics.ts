@@ -11,6 +11,7 @@ import {
   waveIdealThdPercent,
   wavePeriodFrames,
 } from './periodicWave'
+import { fundamentalDisplacementTitle } from './measurements/harmonicComb'
 import { bandwidthLabel, noiseFigureQualifier } from './weighting'
 
 export interface MetricTile {
@@ -42,6 +43,20 @@ export interface MetricTile {
    * per channel in a report. Absent on every tile that has a real value.
    */
   caveat?: string
+  /**
+   * Something is wrong with this reading although it has a number. Today that is the Freq Hz tile
+   * when the analysis locked onto a peak other than the tone the generator is playing — see
+   * `fundamentalDisplacementTitle`.
+   *
+   * <p><b>Not `caveat`</b>, which means "this tile reads n/a <i>instead of</i> a number" and is
+   * rendered that way. The distinction is the point: a caveated tile has no figure to give, where a
+   * warned one has a figure that is real but is a figure about something else. Keeping them apart is
+   * also what lets a tile carry a value and a warning at once, which the n/a styling could not.</p>
+   *
+   * <p>Shown as a marker on the figure with the sentence on the tooltip, and printed once per
+   * channel in a report. Absent on every tile that is simply right.</p>
+   */
+  warning?: string
 }
 
 /** What a noise figure reads when the stimulus has no single fundamental to reference. */
@@ -146,6 +161,30 @@ export interface StimulusSummary {
    * one reads. Absent for every other kind, which has no width to set.
    */
   dutyPercent?: number
+  /**
+   * The frequency the generator is playing, in Hz, when the stimulus plays exactly one plain sine —
+   * so the Freq Hz reading can say when the analysis locked onto something else. See
+   * `fundamentalIsDisplaced`.
+   *
+   * <p><b>Absent is the common answer and the safe one</b>: a flag needs two numbers, so every kind
+   * that does not have one unambiguous tone leaves this out and nothing is compared. That is
+   * multitone (a comb has no fundamental), a two-tone pair (two candidates), a chirp or noise (none
+   * at all), DC, an arbitrary waveform, and the generator being off.</p>
+   *
+   * <p><b>A hard-switched shape and a tone burst deliberately leave it out too</b>, although each
+   * plays exactly one fundamental. Their frequency is quantised to a whole even sample period
+   * (10 kHz plays as 9.6 kHz at 192 kHz), so the honest expected value needs the sample rate, and a
+   * square's harmonics are meant to be enormous — H3 sits 9.5 dB down — which is the one family
+   * where "the loudest bin is not the fundamental" would need thinking about rather than flagging.
+   * Scope limit, not an oversight: the single-sine case is both the overwhelmingly common one and
+   * the one the notch and interferer failures live in.</p>
+   *
+   * <p>This is the <i>staged</i> frequency, unsnapped, which is why `fundamentalToleranceHz` compares
+   * loosely. Staged rather than live because Stop silences the generator and a warning that
+   * disappeared when you stopped to read the capture would be worse than none — the same reason
+   * `noiseFigureCaveat` reads this record and not DeviceStatus's tones.</p>
+   */
+  fundamentalHz?: number
 }
 
 /**
@@ -241,7 +280,15 @@ export function stimulusSummary(
   if (kind === 'Arbitrary') return { kind, toneCount: 0 }
   // And DC plays no tone at all, which is the whole of why its figures mean nothing.
   if (kind === 'DcLevel') return { kind, toneCount: 0 }
-  return { kind, toneCount: kind === 'Multitone' ? multitoneToneCount(multitone.tonesPerOctave) : tones.length }
+  const toneCount = kind === 'Multitone' ? multitoneToneCount(multitone.tonesPerOctave) : tones.length
+  // The one case that has an unambiguous expected frequency: a plain sine, on its own. See
+  // StimulusSummary.fundamentalHz for why every other kind -- including the wave shapes, which do
+  // play one fundamental -- deliberately leaves it out.
+  const fundamentalHz =
+    kind === 'Tones' && toneCount === 1 && Number.isFinite(tones[0]?.freqHz) && tones[0].freqHz > 0
+      ? tones[0].freqHz
+      : undefined
+  return { kind, toneCount, ...(fundamentalHz === undefined ? {} : { fundamentalHz }) }
 }
 
 /**
@@ -435,8 +482,15 @@ export function channelTiles(
 
   const gainDb = generatorTones.length > 0 ? m.fundamentalDbv - generatorTones[0].ampDbv : null
 
+  // Whether the peak the analysis called the fundamental is the tone being played. The Freq Hz
+  // tile alone carries it, although every figure below is referred to that peak: the harmonic
+  // displacement flag sets the precedent of marking the reading that *is* the fault and saying the
+  // consequence once, rather than marking twenty downstream tiles.
+  const fundamentalWarning =
+    fundamentalDisplacementTitle(m.fundamentalFreqHz, stimulus?.fundamentalHz, m.binSizeHz) ?? undefined
+
   const tiles: MetricTile[] = [
-    { label: 'Freq Hz', value: `${m.fundamentalFreqHz.toFixed(3)} Hz` },
+    { label: 'Freq Hz', value: `${m.fundamentalFreqHz.toFixed(3)} Hz`, ...(fundamentalWarning ? { warning: fundamentalWarning } : {}) },
     { label: 'Note', value: noteName(m.fundamentalFreqHz) },
     { label: 'Gain dB', value: gainDb === null ? '—' : `${gainDb.toFixed(2)} dB` },
 

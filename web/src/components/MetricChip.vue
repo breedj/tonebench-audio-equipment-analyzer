@@ -34,6 +34,15 @@ const props = defineProps<{
   band?: string
   /** Why this reads n/a rather than a number. See MetricTile.caveat. */
   caveat?: string
+  /**
+   * Something is wrong with the figure although it has one — today, the analysis locking onto a peak
+   * other than the tone being played. See MetricTile.warning.
+   *
+   * <p>Marked the way the harmonics table marks a displaced row: the figure in amber with a `*`
+   * after it, and the sentence on the chip's own tooltip. One idiom for "this number is real but it
+   * is about something else", in both places that can say it.</p>
+   */
+  warning?: string
   /** What the × removes, for its accessible name. */
   removeLabel: string
 }>()
@@ -53,6 +62,8 @@ const split = computed(() => splitTileLines(props.value, 1))
 const tooltip = computed(() => {
   const parts = [`${props.label}: ${props.caveat ? NOT_APPLICABLE : props.value}`]
   if (props.caveat) parts.push(`Not applicable — ${props.caveat}.`)
+  // Before the weighting and the band, which qualify a figure that is right; this says it is not.
+  if (props.warning) parts.push(props.warning)
   if (props.qualifier) parts.push(`Weighted: ${props.qualifier}`)
   if (props.band) parts.push(props.band)
   return parts.join('\n')
@@ -74,7 +85,12 @@ const tooltip = computed(() => {
     <span v-if="caveat" class="font-mono text-[13px] font-semibold italic text-neutral-400 dark:text-neutral-500">{{
       NOT_APPLICABLE
     }}</span>
-    <span v-else class="font-mono text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{{ split.head }}</span>
+    <span
+      v-else
+      class="font-mono text-[13px] font-semibold"
+      :class="warning ? 'text-amber-600 dark:text-amber-500' : 'text-neutral-900 dark:text-neutral-100'"
+      >{{ split.head }}<span v-if="warning">&nbsp;*</span></span
+    >
     <!-- The lines a one-line chip cannot show. A count rather than a bare ellipsis, for the reason
          splitTileLines gives: six tones and sixty are the same ellipsis and only one of them is
          worth opening — and here the way to open it is the tooltip, which carries all of them. -->

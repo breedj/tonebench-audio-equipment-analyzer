@@ -108,6 +108,33 @@ public class FilterAgreementFixtureTests
 
     private sealed record Fixture(string Note, IReadOnlyList<FixtureCase> Cases);
 
+    /// <summary>
+    /// How far a stored figure may sit from this assembly's, in dB or in degrees, before the
+    /// fixture is called stale.
+    ///
+    /// <para><b>A tolerance rather than an exact text compare, and the reason is that the file is
+    /// committed from one machine and checked on three.</b> .NET guarantees bit-identical results
+    /// for the IEEE-754 basic operations and <c>Math.Sqrt</c>; it does <i>not</i> for the
+    /// transcendentals, which come from the platform's own libm — and the filter design is built
+    /// on <c>Tan</c>, <c>Sin</c>, <c>Cos</c>, <c>Atan2</c>, <c>Pow</c> and <c>Log10</c>. Measured
+    /// 2026-11-30 by writing the fixture on Windows and again on Linux (WSL, same commit, same
+    /// Release build): <b>489 of 5398 numbers differed, every one of them in the last one to three
+    /// digits</b>, the worst by <b>6.3e-13</b> absolute. The CI run that found it was v0.11.0's,
+    /// this being the filter work's first run on anything but a Windows bench.</para>
+    ///
+    /// <para><b>Absolute rather than relative</b>, because these are decibels and degrees — already
+    /// logarithmic and angular — and because a relative test is meaningless exactly where the
+    /// measurement says it would bite: the worst relative difference seen was 1.0e-5, on a
+    /// magnitude of −8.5e-09 dB, which is a passband reading of zero arrived at by cancellation.
+    /// Its absolute difference was 8.6e-14.</para>
+    ///
+    /// <para><b>1e-10 is 160× above that noise and 10× inside the guarantee</b>, which is what the
+    /// figure is chosen from rather than taste: <c>agreement.test.ts</c> asserts the browser's own
+    /// answers against this file to 1e-9 dB, so a drift the client could not see is one this test
+    /// has no business failing on, while anything it <i>could</i> see fails here first.</para>
+    /// </summary>
+    private const double FixtureToleranceDb = 1e-10;
+
     [Fact]
     public void TheClientsFilterCurveIsPinnedToThisAssemblysArithmetic()
     {
@@ -119,7 +146,12 @@ public class FilterAgreementFixtureTests
             ? File.ReadAllText(path).ReplaceLineEndings("\n")
             : null;
 
+        // The fast path, and the ordinary one: written and checked on the same machine, the text is
+        // identical and there is nothing to parse.
         if (existing == json)
+            return;
+
+        if (existing is not null && MatchesWithinTolerance(existing, json))
             return;
 
         File.WriteAllText(path, json);
@@ -127,9 +159,101 @@ public class FilterAgreementFixtureTests
             existing is null
                 ? $"The filter agreement fixture did not exist and has been written to {path}. " +
                   "Commit it, and run the client tests so the browser's own answers are checked against it."
-                : $"The filter agreement fixture at {path} no longer matches this assembly's arithmetic, " +
-                  "and has been rewritten. If that change was intended, commit the new fixture and run the " +
-                  "client tests; if it was not, the diff is what changed.");
+                : $"The filter agreement fixture at {path} no longer matches this assembly's arithmetic " +
+                  $"to within {FixtureToleranceDb} dB, and has been rewritten. If that change was intended, " +
+                  "commit the new fixture and run the client tests; if it was not, the diff is what changed.");
+    }
+
+    /// <summary>
+    /// Whether two fixture documents are the same measurement: identical in shape and in every
+    /// string, with their numbers within <see cref="FixtureToleranceDb"/>.
+    ///
+    /// <para>Anything structural — a case added, a kind renamed, a point list of a different
+    /// length — is a mismatch whatever the numbers say, so a change to <i>what</i> is pinned still
+    /// rewrites the file and fails.</para>
+    /// </summary>
+    private static bool MatchesWithinTolerance(string a, string b)
+    {
+        using var left = JsonDocument.Parse(a);
+        using var right = JsonDocument.Parse(b);
+        return Same(left.RootElement, right.RootElement);
+    }
+
+    private static bool Same(JsonElement a, JsonElement b)
+    {
+        if (a.ValueKind != b.ValueKind)
+            return false;
+
+        switch (a.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var bProperties = b.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+                int seen = 0;
+                foreach (var property in a.EnumerateObject())
+                {
+                    if (!bProperties.TryGetValue(property.Name, out var other)) return false;
+                    if (!Same(property.Value, other)) return false;
+                    seen++;
+                }
+                return seen == bProperties.Count;
+
+            case JsonValueKind.Array:
+                if (a.GetArrayLength() != b.GetArrayLength()) return false;
+                using (var ours = a.EnumerateArray())
+                using (var theirs = b.EnumerateArray())
+                {
+                    while (ours.MoveNext() && theirs.MoveNext())
+                        if (!Same(ours.Current, theirs.Current))
+                            return false;
+                }
+                return true;
+
+            case JsonValueKind.Number:
+                double x = a.GetDouble();
+                double y = b.GetDouble();
+                // NaN and the infinities never reach the file -- System.Text.Json refuses to write
+                // them -- so a plain subtraction is the whole test.
+                return Math.Abs(x - y) <= FixtureToleranceDb;
+
+            case JsonValueKind.String:
+                return a.GetString() == b.GetString();
+
+            default:
+                return true; // true, false and null carry nothing beyond their kind.
+        }
+    }
+
+    [Fact]
+    public void TheFixtureComparisonAcceptsPlatformNoiseAndNothingLargerThanTheClientCouldSee()
+    {
+        // The guard on the guard: a comparison that returned true for everything would disable the
+        // whole fixture silently, which is the one failure this file cannot afford. The figures are
+        // the measured ones -- 6.3e-13 is the worst Windows-against-Linux difference seen over the
+        // real fixture's 5398 numbers, and 1e-9 is what agreement.test.ts asserts.
+        const string shape = """{"note":"n","cases":[{"points":[{"magnitudeDb":%,"phaseDeg":12.5}]}]}""";
+        string at(double v) => shape.Replace("%", v.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.True(MatchesWithinTolerance(at(-9.154394564806744), at(-9.154394564806736)));
+        Assert.True(MatchesWithinTolerance(at(-81.32178951034109), at(-81.32178951034172)));
+        Assert.False(MatchesWithinTolerance(at(-9.1543945648), at(-9.1543945649)));
+        Assert.False(MatchesWithinTolerance(at(-9.154394564), at(-9.154394565)));
+    }
+
+    [Fact]
+    public void TheFixtureComparisonRefusesAChangeOfShape()
+    {
+        // A tolerance on the numbers must not become a tolerance on what is pinned: a case, a
+        // point or a kind going missing has to rewrite the file and fail, whatever the rest says.
+        const string one = """{"note":"n","cases":[{"kind":"lowpass","points":[{"magnitudeDb":-3.0}]}]}""";
+        Assert.False(MatchesWithinTolerance(
+            one, """{"note":"n","cases":[{"kind":"highpass","points":[{"magnitudeDb":-3.0}]}]}"""));
+        Assert.False(MatchesWithinTolerance(
+            one, """{"note":"n","cases":[{"kind":"lowpass","points":[]}]}"""));
+        Assert.False(MatchesWithinTolerance(
+            one, """{"note":"n","cases":[{"kind":"lowpass","points":[{"magnitudeDb":-3.0}]},{}]}"""));
+        Assert.False(MatchesWithinTolerance(
+            one, """{"note":"n","cases":[{"points":[{"magnitudeDb":-3.0}]}]}"""));
+        Assert.True(MatchesWithinTolerance(one, one));
     }
 
     /// <summary>

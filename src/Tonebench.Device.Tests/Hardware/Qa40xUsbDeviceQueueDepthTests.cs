@@ -85,12 +85,41 @@ public class Qa40xUsbDeviceQueueDepthTests
         Assert.InRange(buffered192k / buffered48k, 0.5, 2.0);
     }
 
-    [Fact]
-    public void QueueDepthFor_StaysWithinTheClampAtAbsurdSampleRates()
+    /// <summary>
+    /// The upper bound is a <em>time</em>, so it must hold the same 128 ms at every rate — including
+    /// rates this device does not offer yet. Asking for far more than the ceiling (10 s) isolates the
+    /// bound from the target: what comes back is whatever the ceiling allows. Against a bound that is a
+    /// transfer count (the old <c>MaxQueueDepth = 96</c>), 768 kHz and 1.536 MHz would buffer 64 ms and
+    /// 32 ms and this fails — which is exactly the silent shrink adding 384 kHz exposed.
+    /// </summary>
+    [Theory]
+    [InlineData(48_000)]
+    [InlineData(96_000)]
+    [InlineData(192_000)]
+    [InlineData(384_000)]
+    [InlineData(768_000)]
+    [InlineData(1_536_000)]
+    public void QueueDepthFor_CeilingIsATimeBudgetNotATransferCount(double sampleRateHz)
     {
-        // Clamped at both ends so a pathological rate can't ask for a 1-deep pipeline (instant
-        // underrun) or thousands of simultaneously submitted transfers.
-        Assert.InRange(Qa40xUsbDevice.QueueDepthFor(1_000), 4, 96);
-        Assert.InRange(Qa40xUsbDevice.QueueDepthFor(10_000_000), 4, 96);
+        const double MaxInFlightSeconds = 0.128; // Qa40xUsbDevice.MaxInFlightSeconds — duplicated so the figure is pinned.
+
+        int depth = Qa40xUsbDevice.QueueDepthFor(sampleRateHz, budgetSeconds: 10.0);
+
+        double bufferedSeconds = depth * TransferChunkFrames / sampleRateHz;
+
+        Assert.True(
+            Math.Abs(bufferedSeconds - MaxInFlightSeconds) < 0.001,
+            $"{sampleRateHz / 1000.0:0.###} kHz: an over-large request buffered {bufferedSeconds * 1000:F1} ms (depth {depth}), "
+                + $"not the {MaxInFlightSeconds * 1000:F0} ms ceiling. If this is short at a high rate the bound has become a "
+                + "transfer count again.");
+    }
+
+    [Fact]
+    public void QueueDepthFor_NeverGoesBelowTheFloorAtLowRates()
+    {
+        // The floor stays a count: a 1-deep pipeline is an instant underrun. It must also still be
+        // reachable when the time ceiling alone would round to fewer transfers than the floor.
+        Assert.Equal(4, Qa40xUsbDevice.QueueDepthFor(1_000));
+        Assert.Equal(4, Qa40xUsbDevice.QueueDepthFor(48_000, budgetSeconds: 0.020));
     }
 }

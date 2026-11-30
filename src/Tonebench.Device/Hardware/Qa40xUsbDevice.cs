@@ -79,26 +79,43 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     private const int MinQueueDepth = 4;
 
     /// <summary>
-    /// Ceiling on <see cref="QueueDepthFor"/>, and a constant that must be re-derived whenever the
-    /// top supported sample rate changes — which is the whole reason it is documented rather than
-    /// just written down.
+    /// Ceiling on the buffered time <see cref="QueueDepthFor"/> may ask for, in seconds — converted
+    /// to a transfer count <b>per sample rate</b>, never stored as one. It was a count
+    /// (<c>MaxQueueDepth = 96</c>) until 2026-11-30, and a count is the wrong unit for a bound on a
+    /// quantity of time: it is right at exactly one rate and silently shrinks the buffered time at
+    /// every faster one, which is the fault the target budget above exists to prevent.
     ///
-    /// <para>96 is exactly <see cref="TargetInFlightSeconds"/> at <b>384 kHz</b>, so the clamp no
-    /// longer binds at any rate this device offers and that constant alone sets the buffered time.
-    /// It was 48, i.e. 128 ms at 192 kHz, which was the top rate when it was chosen. Enabling
-    /// 384 kHz exposed what that costs: <c>QueueDepthFor(384000)</c> wants 96 transfers, the clamp
-    /// allowed 48, and the result was a silent halving to <b>64 ms</b> — below four of the five pump
-    /// stalls ever measured here (46.5, 81.0, 92.7, 94.4, 125.3 ms), at exactly the rate with the
-    /// least margin to begin with. <c>StimulusLatencyFrames</c> derives from the same clamped value,
-    /// so every stimulus-driven flush would have under-discarded by 24 576 frames too.</para>
+    /// <para><b>Why 128 ms and not less.</b> The figure has to exceed the longest pump stall seen on
+    /// this app, because a stall longer than the queue drains the DAC by arithmetic. Measured on the
+    /// real QA403 once the generator waveform was captured: stalls of <b>46.5, 81.0, 92.7, 94.4 and
+    /// 125.3 ms</b>, each one spent in <c>read wait</c>, each one producing a held-constant span of
+    /// 0.3–3.6 ms in the output that lifted one 341 ms FFT record's broadband floor by ~70 dB. At the
+    /// old 64 ms four of those five (81.0, 92.7, 94.4, 125.3) outran the queue; any budget below
+    /// 125.3 ms still loses the worst one, and 96 ms would clear 94.4 ms by only 1.6 ms. 128 ms is
+    /// 125.3 ms plus 2.7 ms (2 %) — <b>a thin margin by design</b>, which is why it was not rounded
+    /// down. After the change, 15 minutes with a browser attached (26 176 records) showed zero
+    /// dropouts with a worst stall of 79.1 ms, and a 120 s capture at 384 kHz reported a
+    /// <c>TX slack floor</c> of 106.2 of 128.0 ms, a worst pump iteration of 32.4 ms, and 0 short
+    /// transfers, 0 dropped RX chunks and 0 dropped blocks. A budget larger than 128 ms was not
+    /// measured to be needed: it buys nothing against the stalls seen and raises
+    /// <c>StimulusLatencyFrames</c>, which every stimulus-driven flush discards.</para>
     ///
-    /// <para>The remaining job of the clamp is only to stop a pathological rate asking for thousands
-    /// of simultaneously submitted transfers. Note what 96 means in flight: 96 × 4096 bytes per
-    /// direction, ~393 kB, twice what this app has ever had outstanding. A libusb objection to that
-    /// would surface as a short transfer or a failed submit, both of which the pump already counts
-    /// (<see cref="TransferPumpDiagnostics"/>'s <c>ShortWrites</c>/<c>ShortReads</c>).</para>
+    /// <para><b>Why it is a time.</b> At 48/96/192/384 kHz this is 12/24/48/96 transfers. The old
+    /// count of 96 equalled 128 ms only at 384 kHz; before 384 kHz was enabled it was 48 (128 ms at
+    /// 192 kHz, the top rate then) and <c>QueueDepthFor(384000)</c> wanted 96 but was clamped to
+    /// 48 — a silent halving to <b>64 ms</b> at the rate with the least margin, with
+    /// <c>StimulusLatencyFrames</c> under-discarding by 24 576 frames in step. Expressed in seconds,
+    /// a faster rate added later gets its own larger count and the same 128 ms. Ceiling-rounding is
+    /// the same expression as the target's, so at the default budget the two agree exactly.</para>
+    ///
+    /// <para>One consequence to know about: the bound no longer stops an absurd sample rate
+    /// asking for thousands of transfers. That job belongs to the capabilities check — the device
+    /// refuses a rate its model does not list — and a rate fast enough to need more than 96
+    /// transfers in flight (96 × 4096 B ≈ 393 kB per direction, twice what this app has ever had
+    /// outstanding) would surface as a short transfer or failed submit, both of which the pump
+    /// already counts (<see cref="TransferPumpDiagnostics"/>'s <c>ShortWrites</c>/<c>ShortReads</c>).</para>
     /// </summary>
-    private const int MaxQueueDepth = 96;
+    private const double MaxInFlightSeconds = 0.128;
 
     /// <summary>
     /// Chunks buffered between the transfer pump and the calibrating consumer. Generous on purpose —
@@ -340,11 +357,13 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
 
     /// <summary>Transfers kept in flight per direction at a given sample rate — see <see cref="TargetInFlightSeconds"/>.</summary>
     internal static int QueueDepthFor(double sampleRateHz, double? budgetSeconds = null) => Math.Clamp(
-        (int)Math.Ceiling(
-            (budgetSeconds is { } asked && asked > 0.0 ? asked : TargetInFlightSeconds)
-                * sampleRateHz / TransferChunkFrames),
+        TransfersFor(budgetSeconds is { } asked && asked > 0.0 ? asked : TargetInFlightSeconds, sampleRateHz),
         MinQueueDepth,
-        MaxQueueDepth);
+        Math.Max(MinQueueDepth, TransfersFor(MaxInFlightSeconds, sampleRateHz)));
+
+    /// <summary>Transfers needed to hold <paramref name="seconds"/> at a rate, rounded up.</summary>
+    private static int TransfersFor(double seconds, double sampleRateHz) =>
+        (int)Math.Ceiling(seconds * sampleRateHz / TransferChunkFrames);
 
     /// <summary>
     /// The budget the running stream was opened with, or <see cref="TargetInFlightSeconds"/> while

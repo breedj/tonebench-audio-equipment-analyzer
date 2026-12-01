@@ -169,4 +169,62 @@ public class ScopePollTests
         Assert.Equal(2, whole.RootElement.GetProperty("record").GetProperty("channels").GetArrayLength());
         Assert.Equal(2, whole.RootElement.GetProperty("overview").GetProperty("channels").GetArrayLength());
     }
+
+    /// <summary>
+    /// Every slice of a record carries what the display path took off its channel, and it is the
+    /// record's figure whatever window was asked for — a client reads it off whichever slice it
+    /// holds to place the trigger level against the trace.
+    /// </summary>
+    [Fact]
+    public void EverySliceOfARecord_CarriesTheMeanRemovedFromItsChannel()
+    {
+        var raw = Record();
+        for (int i = 0; i < Frames; i++)
+        {
+            raw.Channels[0][i] -= 0.00457;
+            raw.Channels[1][i] -= 0.00656;
+        }
+
+        var record = ScopeSignalPath.Apply(raw);
+
+        var window = OscilloscopeEndpoints.BuildRecordResponse(record, lastRequest: null, Window(0.0, 0.002));
+        var overview = OscilloscopeEndpoints.BuildRecordResponse(
+            record, lastRequest: null, OscilloscopeEndpoints.RecordQuery.Overview(400));
+
+        foreach (var response in new[] { window, overview })
+        {
+            Assert.Equal(-0.00457, response.Channels.Single(c => c.Channel == 0).RemovedMeanV, 9);
+            Assert.Equal(-0.00656, response.Channels.Single(c => c.Channel == 1).RemovedMeanV, 9);
+        }
+
+        // Under the name the client reads.
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(window, SerializerOptions));
+        Assert.Equal(
+            -0.00457,
+            json.RootElement.GetProperty("channels")[0].GetProperty("removedMeanV").GetDouble(),
+            9);
+    }
+
+    /// <summary>
+    /// A record that has not been through the display path says zero, and so does one whose mean
+    /// is not a number: a NaN here would truncate the whole response part way through writing.
+    /// </summary>
+    [Fact]
+    public void ARemovedMeanThatIsAbsentOrNotANumber_IsZeroOnTheWire()
+    {
+        var raw = Record();
+        Assert.Equal(0.0, OscilloscopeEndpoints.RemovedMeanOf(raw, 0));
+
+        var broken = raw with { RemovedMeanV = [double.NaN, double.PositiveInfinity] };
+        Assert.Equal(0.0, OscilloscopeEndpoints.RemovedMeanOf(broken, 0));
+        Assert.Equal(0.0, OscilloscopeEndpoints.RemovedMeanOf(broken, 1));
+        // A channel the record does not hold.
+        Assert.Equal(0.0, OscilloscopeEndpoints.RemovedMeanOf(ScopeSignalPath.Apply(raw), 5));
+
+        var response = OscilloscopeEndpoints.BuildRecordResponse(
+            broken, lastRequest: null, OscilloscopeEndpoints.RecordQuery.Overview(200));
+        var text = JsonSerializer.Serialize(response, SerializerOptions);
+        using var json = JsonDocument.Parse(text);
+        Assert.Equal(0.0, json.RootElement.GetProperty("channels")[0].GetProperty("removedMeanV").GetDouble());
+    }
 }

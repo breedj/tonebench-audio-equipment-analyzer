@@ -55,6 +55,7 @@ import {
   windowLevelsProblem,
   type ScopePulseCondition,
 } from '../scope/triggerSpec'
+import { levelFromTrace } from '../scope/triggerOffset'
 import {
   formatScopeTime,
   recordSecondsFor,
@@ -143,6 +144,12 @@ const props = defineProps<{
   measuredMaxV?: number | null
   measuredMinV?: number | null
   /**
+   * What to add to a level read off the drawn trace to get the level the trigger compares — see
+   * scope/triggerOffset.ts. The two extremes above are the drawn trace's, so the 50 % button
+   * needs it; absent is none.
+   */
+  triggerLevelOffsetV?: number | null
+  /**
    * What the generator panel in the same rail is staging, as a kind.
    *
    * <p>Only the stimulus trigger reads it, and it has to: a stimulus has a repeat to lock to only
@@ -164,6 +171,16 @@ const emit = defineEmits<{
    * App.vue has both, and is already where Autoset does the same arithmetic.</p>
    */
   autoTimebase: []
+  /**
+   * LF reject, whenever it changes and once at mount.
+   *
+   * <p>The one piece of trigger coupling anything outside this panel needs: with it on the scanner
+   * reads a copy with no standing offset in it, which is what decides whether a trigger level is
+   * drawn against the trace's removed mean (scope/triggerOffset.ts). An emit and not a
+   * <code>defineModel</code>, so the setting itself stays in <code>form</code> where both watchers
+   * carry it — see the note on <code>lfReject</code> there.</p>
+   */
+  lfRejectChange: [on: boolean]
 }>()
 
 const { markDirty } = useProjects()
@@ -274,6 +291,14 @@ const form = reactive({
   hfReject: false,
   hfRejectHz: SCOPE_REJECT.defaultHfHz,
 })
+
+// Told upward rather than read downward; see the emit. Immediate, so the parent is right before
+// the first record arrives, and it follows a stored measurement being restored into `form`.
+watch(
+  () => form.lfReject,
+  (on) => emit('lfRejectChange', on),
+  { immediate: true },
+)
 
 /** The rates this analyzer can capture at, newest-first as the device reports them. */
 const sampleRates = computed(() => props.ranges?.sampleRatesHz ?? [48000, 96000, 192000])
@@ -538,7 +563,13 @@ function setFiftyPercent() {
   // window it was read from: the midpoint of two measured extremes carries every digit the
   // arithmetic produced, and "-0.0000049938025" in the box is a reading of the noise floor rather
   // than a level anybody set.
-  triggerLevelV.value = roundVoltsForWindow((max + min) / 2, Math.abs(max - min))
+  //
+  // The midpoint is of the *drawn* trace, which has had its mean removed; the trigger compares the
+  // input as delivered, so the level that sits on that midpoint is it plus what was removed.
+  triggerLevelV.value = roundVoltsForWindow(
+    levelFromTrace((max + min) / 2, props.triggerLevelOffsetV ?? 0),
+    Math.abs(max - min),
+  )
 }
 
 /**

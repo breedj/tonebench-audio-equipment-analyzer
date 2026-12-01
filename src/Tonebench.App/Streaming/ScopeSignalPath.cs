@@ -67,6 +67,7 @@ public static class ScopeSignalPath
             return ApplyToEnvelope(record, lowerOutlines);
 
         var channels = new double[record.ChannelCount][];
+        var removed = new double[record.ChannelCount];
         for (int ch = 0; ch < record.ChannelCount; ch++)
         {
             var source = record.Channels[ch];
@@ -80,9 +81,13 @@ public static class ScopeSignalPath
                 target[i] = source[i] - mean;
 
             channels[ch] = target;
+            removed[ch] = mean;
         }
 
-        return record with { Channels = channels };
+        // Said rather than only done: the trigger compares the samples this was taken off, so
+        // anything that places a trigger level against the picture needs the figure. See
+        // ScopeRecord.RemovedMeanV.
+        return record with { Channels = channels, RemovedMeanV = removed };
     }
 
     /// <summary>
@@ -106,6 +111,7 @@ public static class ScopeSignalPath
     {
         var upper = new double[record.ChannelCount][];
         var lower = new double[record.ChannelCount][];
+        var removed = new double[record.ChannelCount];
         for (int ch = 0; ch < record.ChannelCount; ch++)
         {
             var high = record.Channels[ch];
@@ -127,8 +133,9 @@ public static class ScopeSignalPath
 
             upper[ch] = newHigh;
             lower[ch] = newLow;
+            removed[ch] = offset;
         }
 
-        return record with { Channels = upper, Lower = lower };
+        return record with { Channels = upper, Lower = lower, RemovedMeanV = removed };
     }
 }

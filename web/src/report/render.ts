@@ -594,6 +594,7 @@ export async function renderView(
           triggerSource: data.triggerSource,
           triggerKind: data.triggerKind,
           triggerLevelLowV: data.triggerLevelLowV,
+          triggerLevelOffsetV: data.triggerLevelOffsetV,
           recordSeconds: data.recordSeconds,
           preTriggerFraction: data.preTriggerFraction,
           running: false,

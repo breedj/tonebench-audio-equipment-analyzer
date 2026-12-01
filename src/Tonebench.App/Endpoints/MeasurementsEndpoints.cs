@@ -222,7 +222,11 @@ public static class MeasurementsEndpoints
                     slice.Samples,
                     slice.Columns?.Select(c => (float)c.Min).ToArray(),
                     slice.Columns?.Select(c => (float)c.Max).ToArray(),
-                    slice.Measurements));
+                    slice.Measurements,
+                    // Carried for a stored capture as for a live one, so the two responses stay
+                    // one shape with one meaning; nothing places a trigger level against a
+                    // reference today.
+                    RemovedMeanV: OscilloscopeEndpoints.RemovedMeanOf(record, ch)));
             }
 
             return Results.Ok(new ScopeRecordResponse(

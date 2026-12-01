@@ -1909,6 +1909,16 @@ export interface ScopeChannelSlice {
   leadSamples?: number[] | null
   /** The same, immediately after. */
   trailSamples?: number[] | null
+  /**
+   * The volts the display path took off this channel — the whole record's mean, so the same figure
+   * whatever window was asked for.
+   *
+   * <p>The trigger compares the samples as the analyzer delivered them and these are not those, so
+   * this is what places a trigger level against the trace. Read through
+   * <code>scope/triggerOffset.ts</code>, never directly: whether it applies depends on the trigger
+   * source and on LF reject. Absent on a response from before 2026-12-01.</p>
+   */
+  removedMeanV?: number
 }
 
 /**

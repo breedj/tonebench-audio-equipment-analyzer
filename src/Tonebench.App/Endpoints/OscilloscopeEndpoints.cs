@@ -343,6 +343,20 @@ public static class OscilloscopeEndpoints
     /// needed the same answer twice in one response; it is also the first form of this that a test
     /// can call.</para>
     /// </summary>
+    /// <summary>
+    /// What the display path took off this channel, or 0 for a record that has not been through
+    /// it. Never NaN on the wire: a record of non-finite samples has a non-finite mean, and
+    /// <c>System.Text.Json</c> stops part way through a response rather than write one.
+    /// </summary>
+    internal static double RemovedMeanOf(ScopeRecord record, int channel)
+    {
+        if (record.RemovedMeanV is not { } removed || channel < 0 || channel >= removed.Length)
+            return 0.0;
+
+        double mean = removed[channel];
+        return double.IsFinite(mean) ? mean : 0.0;
+    }
+
     internal static ScopeRecordResponse BuildRecordResponse(
         ScopeRecord record, OscilloscopeRequest? lastRequest, in RecordQuery q)
     {
@@ -399,7 +413,8 @@ public static class OscilloscopeEndpoints
                         left.ResidualRmsV,
                         left.ResidualPercent),
                 slice.LeadSamples,
-                slice.TrailSamples));
+                slice.TrailSamples,
+                RemovedMeanOf(record, ch)));
         }
 
         // A math trace is not a channel -- it combines them -- so there is one list of them
@@ -651,6 +666,13 @@ public static class OscilloscopeEndpoints
 /// <see cref="ScopeFrameSlice.LeadSamples"/> for why it is a field of its own.
 /// </param>
 /// <param name="TrailSamples">The same, immediately after.</param>
+/// <param name="RemovedMeanV">
+/// The volts the display path subtracted from this channel — the <b>whole record's</b> mean, so it
+/// is the same figure whatever window was asked for. What a client adds to a level read off this
+/// picture to get the level the trigger compares, and subtracts from a trigger level to draw it
+/// against this trace: the scanner reads the samples as delivered, and these are not those. See
+/// <see cref="ScopeRecord.RemovedMeanV"/>.
+/// </param>
 public sealed record ScopeChannelSlice(
     int Channel,
     double X0,
@@ -663,7 +685,8 @@ public sealed record ScopeChannelSlice(
     ScopeSliceMeasurements? Gated = null,
     ScopeResidualSlice? Residual = null,
     float[]? LeadSamples = null,
-    float[]? TrailSamples = null);
+    float[]? TrailSamples = null,
+    double RemovedMeanV = 0.0);
 
 /// <summary>
 /// The residual as the client draws it: the same <c>X0</c>, <c>Dx</c> and raw-or-columns shape as

@@ -122,6 +122,18 @@ public readonly record struct ScopeCaptureSpec(
 /// trigger level must not fold one of those in. Nothing about a record says which settings caught
 /// it except this.</para>
 /// </param>
+/// <param name="RemovedMeanV">
+/// What <see cref="ScopeSignalPath.Apply"/> took off each channel, in volts — null on a record
+/// that has not been through the display path, which is every record the engine hands out.
+///
+/// <para>It exists because the trigger and the picture are in two different frames. The scanner
+/// compares the samples <i>as the analyzer delivered them</i>, standing offset and all; the chart
+/// draws the record with that offset removed. So a level of 0 V fires where the drawn trace reads
+/// minus this figure, and a line drawn at 0 V is in the wrong place by exactly it — measured on a
+/// QA403, 4.57 mV on the left input and 6.56 mV on the right, against a 10 mV signal. Carrying
+/// the figure is what lets the line be drawn where the trigger really sits and lets a level read
+/// off the picture be converted back.</para>
+/// </param>
 public sealed record ScopeRecord(
     double[][] Channels,
     double SampleRateHz,
@@ -133,7 +145,8 @@ public sealed record ScopeRecord(
     bool Rolled = false,
     double[][]? Lower = null,
     int AveragesTaken = 1,
-    long SettingsGeneration = 0)
+    long SettingsGeneration = 0,
+    double[]? RemovedMeanV = null)
 {
     public int ChannelCount => Channels.Length;
 

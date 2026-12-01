@@ -35,6 +35,7 @@
 import type { ScopeRecordResponse } from '../api/client'
 import { recordExtremes, type SliceExtremes } from './measurements'
 import { fitVoltWindow, roundVoltsForWindow } from './voltAxis'
+import { levelFromTrace } from './triggerOffset'
 import { fiftyPercentLevel } from './triggerSpec'
 import { snapTimePerDivision, timePerDivisionFor } from './timeAxis'
 
@@ -141,6 +142,12 @@ export interface ScopeAutosetInput {
   minV: number
   /** The measured frequency of the triggered channel, or null. */
   frequencyHz: number | null | undefined
+  /**
+   * What to add to a level read off the drawn trace to get the level the trigger compares — see
+   * scope/triggerOffset.ts. The extremes above are the <em>drawn</em> trace's, which is what the
+   * vertical fit wants and is not the frame the trigger works in. Absent reads as none.
+   */
+  triggerLevelOffsetV?: number
 }
 
 /**
@@ -165,8 +172,10 @@ export function scopeAutoset(input: ScopeAutosetInput): ScopeAutoset | null {
     voltsPerDivision: fit.voltsPerDivision,
     offsetV: fit.offsetV,
     timePerDivisionS,
+    // The middle of the drawn trace, moved into the trigger's own frame: on an input with a
+    // standing offset the two are different levels, and it is the second the scanner compares.
     triggerLevelV: roundVoltsForWindow(
-      fiftyPercentLevel(input.maxV, input.minV) as number,
+      levelFromTrace(fiftyPercentLevel(input.maxV, input.minV) as number, input.triggerLevelOffsetV ?? 0),
       Math.abs(input.maxV - input.minV),
     ),
     periodS,

@@ -47,6 +47,7 @@ import {
   scopeChannelDrawn,
   type ScopeAxisWindow,
 } from '../scope/display'
+import { levelFromTrace, levelOnTrace } from '../scope/triggerOffset'
 import { triggerChannel, triggerIndicator, windowIndicator } from '../scope/triggerSpec'
 import {
   hexRgb,
@@ -168,6 +169,17 @@ const props = withDefaults(defineProps<{
    */
   triggerKind?: ScopeTriggerKind
   triggerLevelLowV?: number
+  /**
+   * What to add to a level read off this chart to get the level the trigger compares, in volts —
+   * the mean the display path removed from the trigger's channel, from
+   * <code>triggerLevelOffsetV()</code> in scope/triggerOffset.ts.
+   *
+   * <p>The line is drawn at <code>level − this</code>, which is where the trigger really sits
+   * against the trace, and a dragged level has it added back. Optional, and absent is none: a
+   * caller with no record to read it from draws the line at the level's own number, as every
+   * chart did before 2026-12-01.</p>
+   */
+  triggerLevelOffsetV?: number
   /** The record the settings ask for, so an empty chart can draw the axis the next capture lands on. */
   recordSeconds: number
   preTriggerFraction: number
@@ -863,9 +875,29 @@ const liveYWindow = computed(() => {
   return yWindow.value
 })
 
+/**
+ * The offset between the trigger's frame and this chart's, as a number that is always one.
+ *
+ * <p>An optional numeric prop is <code>undefined</code> when absent, and arithmetic on that is a
+ * NaN that <code>valToPos</code> turns into a line drawn nowhere — so it is resolved once, here.</p>
+ */
+const levelOffsetV = computed(() => {
+  const offset = props.triggerLevelOffsetV
+  return typeof offset === 'number' && Number.isFinite(offset) ? offset : 0
+})
+
+/**
+ * The trigger level as a height on this chart's own axis.
+ *
+ * <p>Not the level itself: the trigger compares the samples as delivered and the trace is drawn
+ * with its mean removed, so the two differ by that mean. Everything that <em>draws</em> the level
+ * reads this; the readout beside the grip and the model itself stay the level as set.</p>
+ */
+const tracedLevelV = computed(() => levelOnTrace(triggerLevelV.value, levelOffsetV.value))
+
 /** Where the trigger line goes, and whether the level is really there. */
 const indicator = computed(() =>
-  triggerIndicator(triggerLevelV.value, liveYWindow.value.topV, liveYWindow.value.bottomV, props.triggerHysteresisV),
+  triggerIndicator(tracedLevelV.value, liveYWindow.value.topV, liveYWindow.value.bottomV, props.triggerHysteresisV),
 )
 
 /**
@@ -884,8 +916,8 @@ const indicator = computed(() =>
 const windowBand = computed(() =>
   props.triggerKind === 'Window' || props.triggerKind === 'Runt'
     ? windowIndicator(
-        triggerLevelV.value,
-        props.triggerLevelLowV ?? 0,
+        tracedLevelV.value,
+        levelOnTrace(props.triggerLevelLowV ?? 0, levelOffsetV.value),
         liveYWindow.value.topV,
         liveYWindow.value.bottomV,
       )
@@ -2087,7 +2119,13 @@ function onHandlePointerMove(event: PointerEvent) {
   //
   // Rounded against the window on screen -- see roundVoltsForWindow for why that is a decimal
   // place rather than a step, and for what the box read before it.
-  triggerLevelV.value = roundVoltsForWindow(volts, Math.abs(liveYWindow.value.topV - liveYWindow.value.bottomV))
+  //
+  // And moved back into the trigger's own frame first: what the pointer is on is a height on the
+  // drawn trace, and the level that fires there is that height plus what the display path took off.
+  triggerLevelV.value = roundVoltsForWindow(
+    levelFromTrace(volts, levelOffsetV.value),
+    Math.abs(liveYWindow.value.topV - liveYWindow.value.bottomV),
+  )
 }
 
 function onHandlePointerUp(event: PointerEvent) {
@@ -2563,6 +2601,9 @@ watch(
   () =>
     [
       triggerLevelV.value,
+      // The line is drawn against the record's own removed mean, so a record with a different one
+      // moves it without the level changing -- a short record's mean is partly signal.
+      levelOffsetV.value,
       props.triggerHysteresisV,
       props.showTriggerLevel,
       triggerColor.value,

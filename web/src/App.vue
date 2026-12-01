@@ -116,6 +116,7 @@ import {
   scopeStatsSignature,
 } from './scope/measurementRows'
 import { useScopeMeasurements } from './composables/useScopeMeasurements'
+import { triggerLevelOffsetV } from './scope/triggerOffset'
 import { DEFAULT_SCOPE_TRIGGER } from './scope/triggerSpec'
 import {
   clampWindow,
@@ -2365,6 +2366,14 @@ const scopeTriggerLevelV = ref(DEFAULT_SCOPE_TRIGGER.levelV)
 const scopeTriggerHysteresisV = ref(DEFAULT_SCOPE_TRIGGER.hysteresisV)
 const scopeTriggerSource = ref<import('./api/client').ScopeTriggerSource>(DEFAULT_SCOPE_TRIGGER.source)
 /**
+ * Whether the trigger's LF reject is on, as the settings panel last said.
+ *
+ * <p>The panel owns the setting; this is the one fact about it the chart's side of the screen
+ * needs, because it decides whether a trigger level is drawn against the trace's removed mean —
+ * see scope/triggerOffset.ts.</p>
+ */
+const scopeTriggerLfReject = ref(false)
+/**
  * The staged trigger kind, and the window trigger's other bound.
  *
  * <p>Here rather than inside the panel because the <em>chart</em> draws them: a window trigger's
@@ -2961,6 +2970,18 @@ const scopeTriggerFacts = computed(() =>
 )
 const scopeExtremes = computed(() => scopeTriggerFacts.value.extremes)
 
+/**
+ * What to add to a level read off the drawn trace to get the level the trigger compares.
+ *
+ * <p>One figure for the chart's line, a dragged level, the 50 % button, Autoset and a report, so
+ * none of them can place the same level in two places. Read off the drawn record, which is the
+ * trace the line is drawn against; it is the whole record's mean, so the overview of the same
+ * capture says the same thing and is the fallback.</p>
+ */
+const scopeTriggerLevelOffsetV = computed(() =>
+  triggerLevelOffsetV(scopeRecord.value ?? scopeOverview.value, scopeTriggerSource.value, scopeTriggerLfReject.value),
+)
+
 async function runOscilloscope(request: import('./api/client').OscilloscopeStartRequest) {
   // The generator is merged in here rather than built by ScopeConfigPanel: the panel composing the
   // stimulus is its sibling in the rail, and a retune must *not* carry one (the endpoint refuses
@@ -3209,6 +3230,7 @@ function autosetOscilloscope() {
     // Through the one computed, so Autoset and the Time/div tile's Autoscale cannot come to
     // disagree about which channel's frequency they are reading.
     frequencyHz: period === null ? null : 1 / period,
+    triggerLevelOffsetV: scopeTriggerLevelOffsetV.value,
   })
   if (!result) return
 
@@ -4589,6 +4611,7 @@ function buildLiveSubject(): ReportSubject | null {
       triggerSource: scopeTriggerSource.value,
       triggerKind: scopeTriggerKind.value,
       triggerLevelLowV: scopeTriggerLevelLowV.value,
+      triggerLevelOffsetV: scopeTriggerLevelOffsetV.value,
       recordSeconds: scopeRecordSeconds.value,
       preTriggerFraction: scopePreTriggerFraction.value,
     }
@@ -7180,6 +7203,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :ranges="ranges"
                   :measured-max-v="scopeExtremes?.maxV ?? null"
                   :measured-min-v="scopeExtremes?.minV ?? null"
+                  :trigger-level-offset-v="scopeTriggerLevelOffsetV"
                   :stimulus-kind="scopeStimulus.kind.value"
                   v-model:trigger-level-v="scopeTriggerLevelV"
                   v-model:trigger-hysteresis-v="scopeTriggerHysteresisV"
@@ -7196,6 +7220,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   @run="runOscilloscope"
                   @retune="onScopeRetune"
                   @auto-timebase="autoscopeTimebase"
+                  @lf-reject-change="scopeTriggerLfReject = $event"
                 />
 
                 <!-- The staged pair as well as the window: the panel's badges are what the next
@@ -7289,6 +7314,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :trigger-source="scopeTriggerSource"
                   :trigger-kind="scopeTriggerKind"
                   :trigger-level-low-v="scopeTriggerLevelLowV"
+                  :trigger-level-offset-v="scopeTriggerLevelOffsetV"
                   :record-seconds="scopeRecordSeconds"
                   :pre-trigger-fraction="scopeDisplayPreTriggerFraction"
                   :running="scopeRunning"

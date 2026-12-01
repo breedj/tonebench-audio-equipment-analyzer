@@ -482,6 +482,18 @@ const { showPage } = useManual()
             needs nothing to have been captured, and <strong>50 %</strong> puts it half way between
             the extremes of the record on screen — the trigger source's own extremes, not both
             channels', since a level between two traces is a level on neither.
+            <br /><br />
+            The figure is in the analyzer's own volts, and <strong>the dashed line may sit a few
+            millivolts away from it on the axis</strong>. That is deliberate. The trigger compares
+            the input as the analyzer delivers it, which includes the input's own standing offset —
+            about −4.6&nbsp;mV on a QA403's left input and −6.6&nbsp;mV on its right — while the
+            trace is drawn with that offset removed (see <em>The signal path</em>). So the line is
+            drawn where the trigger really fires against the trace, and a level you drag, or set
+            with <strong>50 %</strong> or Autoset, is converted back before it goes in the box:
+            50 % on a small symmetric tone reads about −4.6&nbsp;mV there rather than 0. With
+            <strong>LF reject</strong> on, the trigger no longer sees the offset and the line sits
+            on the figure. On a signal of a volt none of this is visible; on one of ten millivolts
+            it is half the waveform.
           </td>
         </tr>
         <tr>

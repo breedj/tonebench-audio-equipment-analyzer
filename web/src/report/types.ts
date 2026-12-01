@@ -172,6 +172,8 @@ export type ReportSubjectData =
       /** The kind, and the window trigger's other bound, so a page draws the band the screen drew. */
       triggerKind?: ScopeTriggerKind
       triggerLevelLowV?: number
+      /** Where that level sits against the drawn trace — scope/triggerOffset.ts. Absent is none. */
+      triggerLevelOffsetV?: number
       /** What the settings ask for, which is the axis an empty chart draws. */
       recordSeconds: number
       preTriggerFraction: number

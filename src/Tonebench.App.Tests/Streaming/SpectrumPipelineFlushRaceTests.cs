@@ -113,4 +113,89 @@ public class SpectrumPipelineFlushRaceTests
             await pipeline.StopAsync();
         }
     }
+
+    /// <summary>
+    /// <see cref="SpectrumPipeline.Flush"/> against a resize on another thread: whichever lands
+    /// first, the discard the flush booked is still owed afterwards.
+    ///
+    /// <para>The resize carries a pending discard across to the buffers it swaps in, which covers a
+    /// flush that came before it. A flush that came <i>during</i> it was lost: the flush picked the
+    /// outgoing set up, the resize read the discard off that set — not yet booked — and swapped,
+    /// and the flush then booked its discard on buffers nothing would append to again. The record
+    /// that follows then refills with pre-change audio, which is the fault the discard exists for:
+    /// a fundamental several dB low on the first record after the change. One thread changing the
+    /// size and then flushing — which is what a sweep does — never meets it; two requests at once
+    /// do, and an adaptive sweep beside a client pushing its own spectrum settings is two.</para>
+    ///
+    /// <para>A stress test, because the window is a handful of instructions wide. It is still a
+    /// fair one: both orders are legal, both must end with the discard owed, and against the old
+    /// code it lost the discard within the first 2 500 of its 20 000 rounds on each of three runs
+    /// (rounds 980, 2312 and 1102).</para>
+    /// </summary>
+    [Fact]
+    public void AFlushRacingAResize_NeverLosesTheDiscardItBooked()
+    {
+        const int Discard = 4321;
+        const int Rounds = 20_000;
+
+        var pipeline = new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance)
+        {
+            Options = new SpectrumPipelineOptions { FftSize = 256 },
+        };
+
+        // Buffers exist from here on, without a worker: nothing below needs a tick.
+        pipeline.Enqueue(SilentBlock());
+
+        // One long-lived second thread rather than a task per round: the two have to start
+        // together, round after round, and a barrier at each end is what makes them.
+        using var go = new Barrier(2);
+        using var done = new Barrier(2);
+        int nextSize = 0;
+        bool finished = false;
+        int lost = 0;
+
+        var resizer = new Thread(() =>
+        {
+            while (true)
+            {
+                go.SignalAndWait();
+                if (Volatile.Read(ref finished))
+                    return;
+
+                pipeline.Options = pipeline.Options with { FftSize = Volatile.Read(ref nextSize) };
+                done.SignalAndWait();
+            }
+        })
+        {
+            IsBackground = true,
+        };
+        resizer.Start();
+
+        for (int round = 0; round < Rounds && lost == 0; round++)
+        {
+            // Start each round owing nothing, at one size; the two threads then move to the other.
+            Volatile.Write(ref nextSize, (round & 1) == 0 ? 512 : 256);
+            pipeline.Flush(discardFrames: 0);
+
+            go.SignalAndWait();
+            pipeline.Flush(Discard);
+            done.SignalAndWait();
+
+            if (pipeline.PendingDiscardFrames != Discard)
+                lost = round + 1;
+        }
+
+        Volatile.Write(ref finished, true);
+        go.SignalAndWait();
+        resizer.Join();
+
+        Assert.True(lost == 0, $"round {lost}: a flush that raced a resize left {pipeline.PendingDiscardFrames} frames owed instead of {Discard}");
+    }
+
+    private static PcmBlock SilentBlock()
+    {
+        float[] buffer = System.Buffers.ArrayPool<float>.Shared.Rent(64);
+        Array.Clear(buffer, 0, 64);
+        return new PcmBlock(buffer, 64, SampleRateHz, channelCount: 1, sequenceNumber: 0, timestampTicks: 0);
+    }
 }

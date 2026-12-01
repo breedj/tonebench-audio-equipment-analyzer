@@ -13,9 +13,11 @@ namespace Tonebench.Device.Tests.Hardware;
 /// the transfer loop, which is the fault the assembler thread was created to end (75 dropped RX
 /// chunks in a 100 s sweep).</para>
 ///
-/// <para>Read as <b>text</b>, like this project's other audits of the same shape: the pump and the
-/// assembler are private nested classes with no transport to fake, and the property that matters is
-/// one the compiler cannot see — which <i>kind</i> of wait is used on which channel.</para>
+/// <para>Read as <b>text</b>, like this project's other audits of the same shape: the pump is a
+/// private nested class with no transport to fake, and the property that matters is one the
+/// compiler cannot see — which <i>kind</i> of wait is used on which channel. (The assembler can be
+/// driven without a device, and <c>Qa40xBlockAssemblerTests</c> does; what it cannot show is
+/// which thread it was woken on.)</para>
 /// </summary>
 public class Qa40xRxHandOffTests
 {

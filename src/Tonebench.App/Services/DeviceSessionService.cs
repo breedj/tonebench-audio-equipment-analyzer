@@ -570,8 +570,23 @@ public sealed class DeviceSessionService(
     /// — see <see cref="IAnalyzerDevice.DroppedBlocks"/>. Reported alongside
     /// <see cref="DroppedRxChunks"/> rather than folded into it, because the two name different
     /// halves of the pipeline and only reporting one of them is what hid this for weeks.
+    ///
+    /// <para>Plus the blocks this service took from the device and then could not pass on, because
+    /// one of the things it hands a block to threw — see <see cref="PumpLoop"/>. From the record's
+    /// side that is the same event as a block the device dropped: samples that were captured and
+    /// are missing from the window being analysed, so it is counted where that is already reported
+    /// rather than given a third figure nothing displays.</para>
     /// </summary>
-    public long DroppedBlocks => _device.DroppedBlocks;
+    public long DroppedBlocks => _device.DroppedBlocks + Interlocked.Read(ref _unforwardedBlocks);
+
+    /// <summary>
+    /// Blocks taken from the device this stream and not passed on — see <see cref="DroppedBlocks"/>.
+    /// Zeroed when a stream starts, like the device's own two counters and for their reason.
+    /// </summary>
+    private long _unforwardedBlocks;
+
+    /// <summary>How many of a stream's consumer faults are logged in full before the rest are only counted.</summary>
+    private const int ConsumerFaultsLogged = 3;
 
     public double OutputRangeDbv => _outputRangeDbv;
 
@@ -672,7 +687,7 @@ public sealed class DeviceSessionService(
         AutoRangeEnabled: AutoRangeEnabled ?? false,
         Generator: _generatorConfig,
         DroppedRxChunks: _device.DroppedRxChunks,
-        DroppedBlocks: _device.DroppedBlocks);
+        DroppedBlocks: DroppedBlocks);
 
     /// <summary>
     /// Arms the device's stimulus tap and opens a recording for the acquisition that is starting, or
@@ -1459,7 +1474,7 @@ public sealed class DeviceSessionService(
             return new DeviceStatusResponse(
                 false, "", "", "", false, 0, 0, false, left, right, SimulatedNoiseEnabled, SimulatedHumEnabled, SimulatedHarmonicsEnabled,
                 SimulatedDut?.ToString(), _kind.ToString(),
-                _deviceLost, AutoRangeEnabled, AutoRangeStepDownDelayMs, _generatorConfig.SnapToBin, _device.DroppedRxChunks, _device.DroppedBlocks,
+                _deviceLost, AutoRangeEnabled, AutoRangeStepDownDelayMs, _generatorConfig.SnapToBin, _device.DroppedRxChunks, DroppedBlocks,
                 SimulatedCrosstalkEnabled: SimulatedCrosstalkEnabled,
                 SimulatedExternalSource: SimulatedExternalSource,
                 SimulatedOutputStage: SimulatedOutputStage?.ToString(), SimulatedLoad: SimulatedLoad?.ToString(),
@@ -1482,7 +1497,7 @@ public sealed class DeviceSessionService(
             true, info.ProductName, info.SerialNumber, info.FirmwareVersion, info.IsSimulated,
             _device.InputRangeDbv, _outputRangeDbv, Acquiring, left, right, SimulatedNoiseEnabled, SimulatedHumEnabled, SimulatedHarmonicsEnabled,
             SimulatedDut?.ToString(), _kind.ToString(),
-            _deviceLost, AutoRangeEnabled, AutoRangeStepDownDelayMs, _generatorConfig.SnapToBin, _device.DroppedRxChunks, _device.DroppedBlocks,
+            _deviceLost, AutoRangeEnabled, AutoRangeStepDownDelayMs, _generatorConfig.SnapToBin, _device.DroppedRxChunks, DroppedBlocks,
             SimulatedCrosstalkEnabled: SimulatedCrosstalkEnabled,
             SimulatedExternalSource: SimulatedExternalSource,
             SimulatedOutputStage: SimulatedOutputStage?.ToString(), SimulatedLoad: SimulatedLoad?.ToString(),
@@ -2969,7 +2984,11 @@ public sealed class DeviceSessionService(
             }
         }
 
-        double[]? scopeGains = null;
+        // Per stream, like the device's own two counters: what it reports is always "in the stream
+        // you are looking at".
+        Interlocked.Exchange(ref _unforwardedBlocks, 0);
+
+        var state = new DrainState { RangeAtLastBreakDbv = _device.InputRangeDbv };
 
         try
         {
@@ -2980,105 +2999,47 @@ public sealed class DeviceSessionService(
                 {
                     var block = stream.Current;
 
-                    // **Outside the acquiring gate, deliberately.** A pass-through is a signal path,
-                    // not a measurement: the audio has to keep flowing with the FFT stopped, and on
-                    // a QA403 the stream runs whenever the generator is on. It copies what it needs
-                    // and keeps nothing, like the recorder and the scope engine, so the gate's else
-                    // branch still disposes the block.
-                    _passthrough?.Write(block);
-
-                    if (_isAcquiring)
+                    // **One block's consumers failing costs that block, never the stream.** Until
+                    // 2026-12-01 nothing stood between this loop and anything the pass-through, the
+                    // recorder, the scope engine or the pipeline threw: the exception left the
+                    // loop, was logged once as "Device stream faulted", and that was the end of the
+                    // stream -- with the generator's output going with it on a QA403, the block's
+                    // rented buffer never returned, and _isAcquiring still set, so the screen went
+                    // on saying Running over a chart that would never move again.
+                    //
+                    // The stream is not what failed, so it stays up: the device has to be drained
+                    // continuously whatever becomes of the samples. The block is disposed here --
+                    // idempotent, so it does not matter how far it got -- counted where a missing
+                    // block is already reported, and the next one flushes the window, because a
+                    // record with this block missing from the middle of it is spliced.
+                    try
                     {
-                        // Autoranging steps the input range inside the device, and the quiesce that does
-                        // it discards ~a queue depth of already-captured RX on top of the relay settle
-                        // frames — a hole of order 110 ms that DroppedRxChunks does not count and the
-                        // block sequence numbers do not show. Flushing here is the same reasoning as
-                        // SetInputRangeCoreAsync's flush for a manual range change; the difference is
-                        // that the news arrives on the block rather than from the caller.
-                        //
-                        // No stimulus-latency discard of its own: nothing changed on the way *out*, so
-                        // there is no in-flight DAC audio to outrun. But it must not *cancel* one
-                        // either, which a bare Flush() did — this news is late by a block, and a sweep
-                        // runner that programmed the range and then its next tone has already booked a
-                        // discard by the time it lands. See SpectrumPipeline.FlushAfterRangeStep and
-                        // PcmBlock.StartsAfterDiscontinuity.
-                        if (block.StartsAfterDiscontinuity)
-                        {
-                            // Information, not Debug, and logged here rather than at the step itself:
-                            // this is the one event that makes an otherwise inexplicable one-record
-                            // noise-floor jump attributable, and the pump thread is the wrong place to
-                            // do file I/O. Repeated lines roughly a second apart mean the ranger is
-                            // hunting at a threshold rather than tracking a real level change.
-                            //
-                            // **The flag says the stream broke, not why**, and only an autoranging
-                            // device may be told it was the ranger. A sound card has one fixed gain and
-                            // no ranger at all (HasInputAutoRanging false, SetInputRangeAsync only
-                            // validates), so on that device this line named the single cause it could
-                            // not be -- and a bench session spent on "why is it autoranging" before the
-                            // real cause, a glitching ASIO duplex stream, was even looked at.
-                            // SoundCardDevice.Pump names the actual cause on its own line.
-                            if (_device.HasInputAutoRanging)
-                            {
-                                logger.LogInformation(
-                                    "Input range stepped to {RangeDbv} dBV by autoranging — flushing the "
-                                        + "analysis window, since the step discarded the RX transfers in flight",
-                                    _device.InputRangeDbv);
-                            }
-                            else
-                            {
-                                logger.LogInformation(
-                                    "Discontinuity reported on the sample stream — flushing the analysis window, "
-                                        + "since the record spanning it would read as a smeared tone on a lifted floor");
-                            }
-
-                            spectrumPipeline.FlushAfterRangeStep();
-                        }
-
-                        // The ranger for a device that has none of its own, fed the same way the
-                        // hardware one is: block by block, off the peak the block carries. Before the
-                        // enqueue, for the same reason the recorder is — the pipeline disposes it.
-                        Block(MaybeStepInputRangeAsync(block, ct));
-
-                        // Before the enqueue, which takes ownership and disposes the block: the
-                        // recorder copies what it needs and keeps nothing.
-                        streamRecorder?.WriteInput(block);
-
-                        // And the oscilloscope, for the same reason and on the same terms — it copies
-                        // into its own ring and keeps nothing of the block. There is no observer list
-                        // here on purpose: one `await foreach`, three consumers, and a fourth would go
-                        // in exactly this place.
-                        //
-                        // The external gain is applied here rather than inside the engine, because the
-                        // scope must draw the DUT's volts like everything else downstream of the
-                        // pipeline's door. That makes this a fourth door for that rule and the right
-                        // side of it: ranging is decided upstream by SessionInputRanger on analyzer
-                        // volts, so nothing has to be put back.
-                        //
-                        // The drop counters go in as one sum because only their *movement* is read —
-                        // a record they move across is spliced. They are per-acquisition, so the
-                        // absolute value would read exactly like a fresh fault after a stale run.
-                        if (scopeEngine is not null)
-                        {
-                            // One array for the life of the stream, refilled per block rather than
-                            // allocated per block: this runs once per 4096 frames for as long as the
-                            // device is up, and the gain is a setting the user can move under it.
-                            if (scopeGains is null || scopeGains.Length != block.ChannelCount)
-                                scopeGains = new double[block.ChannelCount];
-                            for (int ch = 0; ch < scopeGains.Length; ch++)
-                                scopeGains[ch] = externalGain?.LinearScale(ch) ?? 1.0;
-
-                            scopeEngine.Write(
-                                block.Samples,
-                                scopeGains,
-                                block.StartsAfterDiscontinuity,
-                                _device.DroppedRxChunks + _device.DroppedBlocks);
-                        }
-
-                        spectrumPipeline.Enqueue(block); // takes ownership — disposes the block itself
+                        ForwardBlock(block, state, ct);
                     }
-                    else
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
                         block.Dispose();
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        block.Dispose();
+                        Interlocked.Increment(ref _unforwardedBlocks);
+                        state.BreakOwed = true;
+
+                        // The first few in full and the rest as a total: a consumer that throws on
+                        // every block does so tens to hundreds of times a second (750 on a card at
+                        // 768 kHz), and a log that is nothing but one stack trace is a second fault
+                        // on top of the first.
+                        if (++state.ConsumerFaults <= ConsumerFaultsLogged)
+                        {
+                            logger.LogError(
+                                ex,
+                                "A captured block could not be handed on for analysis (fault {Count} of this stream). "
+                                    + "The stream stays up and the block is counted as dropped; the record it belonged "
+                                    + "to is discarded rather than analysed with a hole in it",
+                                state.ConsumerFaults);
+                        }
                     }
                 }
             }
@@ -3089,6 +3050,14 @@ public sealed class DeviceSessionService(
                 // that leaving libusb transfers in flight for libusb_close wedges the process in
                 // native code no CancellationToken can interrupt.
                 Block(stream.DisposeAsync());
+
+                if (state.ConsumerFaults > 0)
+                {
+                    logger.LogWarning(
+                        "{Count} captured blocks were not analysed this stream because something they were handed "
+                            + "to threw; they are included in the dropped-block count. The first {Logged} are logged above",
+                        state.ConsumerFaults, Math.Min(state.ConsumerFaults, ConsumerFaultsLogged));
+                }
             }
         }
         catch (OperationCanceledException)
@@ -3098,6 +3067,202 @@ public sealed class DeviceSessionService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Device stream faulted");
+
+            // **And the session is told, which it was not.** The stream is gone and nothing will
+            // restart it, so leaving _isAcquiring set is a screen that says Running for ever and a
+            // runner that waits out its whole timeout for a record that cannot come. Deferred to
+            // the pool for the reason OnDeviceLost defers its own: the teardown awaits this very
+            // thread's task, which cannot finish while this method is still on the stack.
+            _ = Task.Run(() => TearDownAfterStreamFaultAsync(ct));
+        }
+    }
+
+    /// <summary>What <see cref="PumpLoop"/> carries from one block to the next. One instance per stream, touched only by its thread.</summary>
+    private sealed class DrainState
+    {
+        /// <summary>One array for the life of the stream, refilled per block — see the scope engine's call site.</summary>
+        public double[]? ScopeGains;
+
+        /// <summary>The device's input range as it stood at the last break in the stream, which is what says whether the next one was a range step.</summary>
+        public double RangeAtLastBreakDbv;
+
+        /// <summary>The previous block was lost on this side of the device, so the window is spliced and the next block must flush it.</summary>
+        public bool BreakOwed;
+
+        public int ConsumerFaults;
+    }
+
+    /// <summary>
+    /// Hands one block to everything that reads the stream, in the one order that works: the
+    /// consumers that copy what they need first, the pipeline last, because it takes ownership.
+    /// Whatever this throws is <see cref="PumpLoop"/>'s to answer, including for the block.
+    /// </summary>
+    private void ForwardBlock(PcmBlock block, DrainState state, CancellationToken ct)
+    {
+        // **Outside the acquiring gate, deliberately.** A pass-through is a signal path,
+        // not a measurement: the audio has to keep flowing with the FFT stopped, and on
+        // a QA403 the stream runs whenever the generator is on. It copies what it needs
+        // and keeps nothing, like the recorder and the scope engine, so the gate's else
+        // branch still disposes the block.
+        _passthrough?.Write(block);
+
+        // **Why the stream broke, read off the device rather than assumed.** The flag says only
+        // that it did. An autorange step is one cause and the commonest, but a short USB read and
+        // an attenuator release owed from before the stream opened raise the same flag with the
+        // range exactly where it was -- and telling a log reader the ranger stepped when it did
+        // not is how a bench session gets spent on the wrong fault. Compared against the range at
+        // the previous break, not at the previous block: the device's own figure moves at the
+        // register write, tens of milliseconds before the flagged block arrives, so the blocks in
+        // between would otherwise use the change up. Outside the acquiring gate so the figure is
+        // not left stale by a break that arrived while nothing was measuring.
+        bool rangeStepped = false;
+        if (block.StartsAfterDiscontinuity)
+        {
+            double rangeDbv = _device.InputRangeDbv;
+            rangeStepped = _device.HasInputAutoRanging && Math.Abs(rangeDbv - state.RangeAtLastBreakDbv) > 1e-9;
+            state.RangeAtLastBreakDbv = rangeDbv;
+        }
+
+        if (_isAcquiring)
+        {
+            // Autoranging steps the input range inside the device, and the quiesce that does
+            // it discards ~a queue depth of already-captured RX on top of the relay settle
+            // frames — a hole of order 110 ms that DroppedRxChunks does not count and the
+            // block sequence numbers do not show. Flushing here is the same reasoning as
+            // SetInputRangeCoreAsync's flush for a manual range change; the difference is
+            // that the news arrives on the block rather than from the caller.
+            //
+            // No stimulus-latency discard of its own: nothing changed on the way *out*, so
+            // there is no in-flight DAC audio to outrun. But it must not *cancel* one
+            // either, which a bare Flush() did — this news is late by a block, and a sweep
+            // runner that programmed the range and then its next tone has already booked a
+            // discard by the time it lands. See SpectrumPipeline.FlushAfterRangeStep and
+            // PcmBlock.StartsAfterDiscontinuity.
+            if (block.StartsAfterDiscontinuity)
+            {
+                // Information, not Debug, and logged here rather than at the step itself:
+                // this is the one event that makes an otherwise inexplicable one-record
+                // noise-floor jump attributable, and the pump thread is the wrong place to
+                // do file I/O. Repeated lines roughly a second apart mean the ranger is
+                // hunting at a threshold rather than tracking a real level change.
+                //
+                // **The flag says the stream broke, not why**, and only an autoranging
+                // device may be told it was the ranger. A sound card has one fixed gain and
+                // no ranger at all (HasInputAutoRanging false, SetInputRangeAsync only
+                // validates), so on that device this line named the single cause it could
+                // not be -- and a bench session spent on "why is it autoranging" before the
+                // real cause, a glitching ASIO duplex stream, was even looked at.
+                // SoundCardDevice.Pump names the actual cause on its own line. And on a
+                // device that does range, only when the range really moved -- see above.
+                if (rangeStepped)
+                {
+                    logger.LogInformation(
+                        "Input range stepped to {RangeDbv} dBV by autoranging — flushing the "
+                            + "analysis window, since the step discarded the RX transfers in flight",
+                        _device.InputRangeDbv);
+                }
+                else
+                {
+                    logger.LogInformation(
+                        "Discontinuity reported on the sample stream — flushing the analysis window, "
+                            + "since the record spanning it would read as a smeared tone on a lifted floor");
+                }
+
+                spectrumPipeline.FlushAfterRangeStep();
+            }
+            else if (state.BreakOwed)
+            {
+                // The block before this one never reached the window -- see the catch in
+                // PumpLoop -- so the window has a hole in it that no flag on this block
+                // describes. Same answer as a break the device reports, for the same reason.
+                spectrumPipeline.FlushAfterRangeStep();
+            }
+
+            bool streamBroke = block.StartsAfterDiscontinuity || state.BreakOwed;
+            state.BreakOwed = false;
+
+            // The ranger for a device that has none of its own, fed the same way the
+            // hardware one is: block by block, off the peak the block carries. Before the
+            // enqueue, for the same reason the recorder is — the pipeline disposes it.
+            Block(MaybeStepInputRangeAsync(block, ct));
+
+            // Before the enqueue, which takes ownership and disposes the block: the
+            // recorder copies what it needs and keeps nothing.
+            streamRecorder?.WriteInput(block);
+
+            // And the oscilloscope, for the same reason and on the same terms — it copies
+            // into its own ring and keeps nothing of the block. There is no observer list
+            // here on purpose: one `await foreach`, three consumers, and a fourth would go
+            // in exactly this place.
+            //
+            // The external gain is applied here rather than inside the engine, because the
+            // scope must draw the DUT's volts like everything else downstream of the
+            // pipeline's door. That makes this a fourth door for that rule and the right
+            // side of it: ranging is decided upstream by SessionInputRanger on analyzer
+            // volts, so nothing has to be put back.
+            //
+            // The drop counters go in as one sum because only their *movement* is read —
+            // a record they move across is spliced. They are per-acquisition, so the
+            // absolute value would read exactly like a fresh fault after a stale run.
+            if (scopeEngine is not null)
+            {
+                // One array for the life of the stream, refilled per block rather than
+                // allocated per block: this runs once per 4096 frames for as long as the
+                // device is up, and the gain is a setting the user can move under it.
+                if (state.ScopeGains is null || state.ScopeGains.Length != block.ChannelCount)
+                    state.ScopeGains = new double[block.ChannelCount];
+                double[] scopeGains = state.ScopeGains;
+                for (int ch = 0; ch < scopeGains.Length; ch++)
+                    scopeGains[ch] = externalGain?.LinearScale(ch) ?? 1.0;
+
+                scopeEngine.Write(
+                    block.Samples,
+                    scopeGains,
+                    streamBroke,
+                    _device.DroppedRxChunks + DroppedBlocks);
+            }
+
+            spectrumPipeline.Enqueue(block); // takes ownership — disposes the block itself
+        }
+        else
+        {
+            block.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Brings the session's state into line with a stream that ended on an exception: not
+    /// acquiring, pipeline stopped, recording closed, stream bookkeeping cleared so the next start
+    /// opens a fresh one instead of finding a completed task.
+    ///
+    /// <para>Only for the stream that faulted. A stop or a reopen that got in first has already
+    /// replaced the token, and that caller owns the state now — the same judgement
+    /// <see cref="TearDownAfterLossAsync"/> makes with its connection generation.</para>
+    /// </summary>
+    private async Task TearDownAfterStreamFaultAsync(CancellationToken faultedStream)
+    {
+        await _sessionLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_streamLock)
+            {
+                if (_streamCts is not { } current || current.Token != faultedStream)
+                    return;
+            }
+
+            _isAcquiring = false;
+            _sessionRanger = null;
+            await spectrumPipeline.StopAsync().ConfigureAwait(false);
+            await EndStreamRecordingAsync().ConfigureAwait(false);
+            await StopStreamIfRunningAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Teardown after a stream fault did not complete cleanly");
+        }
+        finally
+        {
+            _sessionLock.Release();
         }
     }
 

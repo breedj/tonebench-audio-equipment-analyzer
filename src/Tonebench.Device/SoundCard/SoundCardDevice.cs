@@ -108,8 +108,10 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
     private volatile bool _connected;
     private volatile int _stimulusLatencyFrames;
     /// <inheritdoc />
-    public int StreamStartSettleFrames(double sampleRateHz) =>
-        (int)Math.Round(Math.Max(0.0, _settings.StreamStartSettleMs) / 1000.0 * sampleRateHz);
+    public int StreamStartSettleFrames(double sampleRateHz) => SettleFramesFor(_settings, sampleRateHz);
+
+    private static int SettleFramesFor(SoundCardSettings settings, double sampleRateHz) =>
+        (int)Math.Round(Math.Max(0.0, settings.StreamStartSettleMs) / 1000.0 * sampleRateHz);
 
     /// <summary>The rate the last stream was opened at, so a reopen at the same rate costs nothing. 0 until one has been.</summary>
     private double _lastOpenedSampleRateHz;
@@ -462,27 +464,41 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         Interlocked.Exchange(ref _droppedBlocks, 0);
         _stopRequested = false;
 
+        // **One pair for the life of the stream.** The stream is opened for the channel counts these
+        // settings ask for and its buffers are rented to match, so the loop must go on reading the
+        // same pair it was opened with: Apply can swap both fields while it runs, and a loop that
+        // re-read them per sample would index a buffer sized for the old channel offset with the
+        // new one. The calibration is latched with it because the two are replaced together, and a
+        // record scaled half by one full scale and half by another is not a measurement of anything.
+        StreamSetup setup;
+        lock (_stateGate)
+        {
+            setup = new StreamSetup(_settings, _calibration);
+        }
+
+        SoundCardSettings settings = setup.Settings;
+
         var enumerator = new SoundCardEnumerator(_portAudio);
 
         SoundCardDeviceDescriptor? input = null;
-        if (_settings.HasInput)
+        if (settings.HasInput)
         {
-            input = enumerator.Find(_settings.InputHostApi, _settings.InputDeviceName)
+            input = enumerator.Find(settings.InputHostApi, settings.InputDeviceName)
                 ?? throw new SoundCardNotFoundException("The input device is no longer there.");
         }
 
         SoundCardDeviceDescriptor? output = null;
-        if (_settings.HasOutput)
+        if (settings.HasOutput)
         {
-            output = enumerator.Find(_settings.OutputHostApi, _settings.OutputDeviceName)
+            output = enumerator.Find(settings.OutputHostApi, settings.OutputDeviceName)
                 ?? throw new SoundCardNotFoundException("The output device is no longer there.");
         }
 
         var request = new SoundCardStreamRequest(
-            input?.Index ?? 0, InputChannelCount, output?.Index ?? 0, OutputChannelCount,
+            input?.Index ?? 0, setup.InputChannelCount, output?.Index ?? 0, setup.OutputChannelCount,
             config.SampleRateHz, Exclusive: true)
         {
-            Direction = _settings.Direction,
+            Direction = settings.Direction,
             // **The rings are asked for in time, and this field is what makes TargetBufferedSeconds
             // real rather than documentation.** Left null, PortAudio sizes both from the driver's
             // own defaultLow*Latency, which an ASIO driver reports as a frame count: on a MOTU M4
@@ -494,7 +510,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         // Drop-oldest, so a slow consumer never stalls acquisition -- the same contract the QA403's
         // block channel has, and the reason DroppedBlocks exists to report it.
         var blocks = Channel.CreateBounded<PcmBlock>(
-            new BoundedChannelOptions(BlockChannelCapacity)
+            new BoundedChannelOptions(BlockQueueCapacityFor(config.SampleRateHz))
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
                 SingleReader = true,
@@ -524,7 +540,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         // Only after a re-clock. A same-rate reopen has nothing to settle — measured, and it is
         // also why STOP then RUN at one rate was always clean — so an unconditional settle would
         // charge every run three seconds for nothing.
-        int settleFrames = reclocked ? StreamStartSettleFrames(config.SampleRateHz) : 0;
+        int settleFrames = reclocked ? SettleFramesFor(settings, config.SampleRateHz) : 0;
 
         IPortAudioStream stream = OpenAndStart(request, config.SampleRateHz);
         // The stream's own lifecycle, at Debug: a reopened stream and a reused one behave
@@ -554,7 +570,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         {
             try
             {
-                Pump(stream, blocks.Writer, config, settleFrames, request.Direction, ct);
+                Pump(stream, blocks.Writer, config, settleFrames, request.Direction, setup, ct);
             }
             catch (Exception ex)
             {
@@ -615,8 +631,14 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
     /// </summary>
     private void Pump(
         IPortAudioStream stream, ChannelWriter<PcmBlock> writer, AcquisitionConfig config,
-        int settleFrames, SoundCardStreamDirection direction, CancellationToken ct)
+        int settleFrames, SoundCardStreamDirection direction, StreamSetup setup, CancellationToken ct)
     {
+        // The pair this stream was opened with -- see StreamAsync, which latches it. Nothing below
+        // reads _settings or _calibration, and that is the point.
+        SoundCardCalibration calibration = setup.Calibration;
+        int inputChannelCount = setup.InputChannelCount;
+        int inputChannelOffset = setup.Settings.InputChannelOffset;
+
         // **Which half of the loop runs, and what paces it.** On a duplex stream the blocking read
         // is the clock and the write rides on it, which is the shape every comment below was
         // written for. A one-direction stream has only one blocking call, so that call is the
@@ -630,8 +652,8 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         int frames = TransferFrames;
         var waveform = new Qa40xGeneratorWaveform(new Random(), config.SampleRateHz);
 
-        float[] inBuffer = ArrayPool<float>.Shared.Rent(frames * InputChannelCount);
-        float[] outBuffer = ArrayPool<float>.Shared.Rent(frames * OutputChannelCount);
+        float[] inBuffer = ArrayPool<float>.Shared.Rent(frames * inputChannelCount);
+        float[] outBuffer = ArrayPool<float>.Shared.Rent(frames * setup.OutputChannelCount);
 
         // Synthesize's per-channel scratch, in volts. Allocated once for the stream rather than
         // rented: two small arrays that live exactly as long as this loop does.
@@ -775,7 +797,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
             {
                 while (!primingFinished && primed < primeTransfers)
                 {
-                    Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts);
+                    Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts, setup);
                     frameIndex += frames;
 
                     try
@@ -914,7 +936,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
 
                     if (carriesOutput)
                     {
-                        Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts);
+                        Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts, setup);
                         frameIndex += frames;
 
                         timing.WorkDone();
@@ -956,9 +978,9 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
                     float[] blockBuffer = ArrayPool<float>.Shared.Rent(frames * 2);
                     for (int f = 0; f < frames; f++)
                     {
-                        int src = (f * InputChannelCount) + _settings.InputChannelOffset;
-                        blockBuffer[f * 2] = (float)_calibration.SampleToVolts(inBuffer[src], 0);
-                        blockBuffer[(f * 2) + 1] = (float)_calibration.SampleToVolts(inBuffer[src + 1], 1);
+                        int src = (f * inputChannelCount) + inputChannelOffset;
+                        blockBuffer[f * 2] = (float)calibration.SampleToVolts(inBuffer[src], 0);
+                        blockBuffer[(f * 2) + 1] = (float)calibration.SampleToVolts(inBuffer[src + 1], 1);
                     }
 
                     var block = new PcmBlock(
@@ -976,7 +998,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
                 if (!carriesOutput)
                     continue;
 
-                Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts);
+                Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts, setup);
                 frameIndex += frames;
 
                 // Everything from the read returning to here is "our work": the calibration loop,
@@ -1094,17 +1116,22 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
     /// </summary>
     /// <param name="leftVolts">Scratch for one transfer of the left generator channel, in volts; at least <paramref name="frames"/> long. Owned by the loop, so nothing is rented per transfer.</param>
     /// <param name="rightVolts">The same for the right channel.</param>
+    /// <param name="setup">The settings and calibration the stream was opened with; never the live fields.</param>
     private void Synthesize(
         float[] buffer, int frames, Qa40xGeneratorWaveform waveform, long frameIndex, double sampleRateHz,
-        double[] leftVolts, double[] rightVolts)
+        double[] leftVolts, double[] rightVolts, StreamSetup setup)
     {
+        SoundCardCalibration calibration = setup.Calibration;
+        int outputChannelCount = setup.OutputChannelCount;
+        int outputChannelOffset = setup.Settings.OutputChannelOffset;
+
         GeneratorConfig generator;
         lock (_stateGate)
         {
             generator = _generator;
         }
 
-        Array.Clear(buffer, 0, frames * OutputChannelCount);
+        Array.Clear(buffer, 0, frames * outputChannelCount);
 
         // Null unless the stream recorder is armed. Rented per block for the reason the QA403's
         // pump rents per chunk: this is a diagnostic that is normally off, and it must not cost a
@@ -1152,17 +1179,17 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
 
         for (int f = 0; f < frames; f++)
         {
-            int dst = (f * OutputChannelCount) + _settings.OutputChannelOffset;
-            buffer[dst] = _calibration.VoltsToSample(leftLive ? liveVolts![f * 2] : left[f]);
-            buffer[dst + 1] = _calibration.VoltsToSample(rightLive ? liveVolts![(f * 2) + 1] : right[f]);
+            int dst = (f * outputChannelCount) + outputChannelOffset;
+            buffer[dst] = calibration.VoltsToSample(leftLive ? liveVolts![f * 2] : left[f]);
+            buffer[dst + 1] = calibration.VoltsToSample(rightLive ? liveVolts![(f * 2) + 1] : right[f]);
 
             if (tapVolts is null)
                 continue;
 
             // From the samples, not from the volts, so the clamp in VoltsToSample -- the card's own
             // clipping -- is in the recording. OutputFullScaleV is its exact inverse.
-            tapVolts[f * 2] = (float)(buffer[dst] * _calibration.OutputFullScaleV);
-            tapVolts[(f * 2) + 1] = (float)(buffer[dst + 1] * _calibration.OutputFullScaleV);
+            tapVolts[f * 2] = (float)(buffer[dst] * calibration.OutputFullScaleV);
+            tapVolts[(f * 2) + 1] = (float)(buffer[dst + 1] * calibration.OutputFullScaleV);
         }
 
         if (liveVolts is not null)
@@ -1175,7 +1202,14 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         }
     }
 
-    /// <summary>Updates the card and its calibration. The session reconnects afterwards, because the two ranges are derived from the calibration.</summary>
+    /// <summary>
+    /// Updates the card and its calibration. The session reconnects afterwards, because the two
+    /// ranges are derived from the calibration.
+    ///
+    /// <para>A stream that is already running keeps the pair it was opened with -- see
+    /// <see cref="StreamSetup"/> -- so this takes effect at the next stream, never part way through
+    /// a record.</para>
+    /// </summary>
     public void Apply(SoundCardSettings settings, SoundCardCalibration calibration)
     {
         lock (_stateGate)
@@ -1183,6 +1217,17 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
             _settings = settings;
             _calibration = calibration;
         }
+    }
+
+    /// <summary>
+    /// The settings and calibration one stream runs on, taken together under the state gate when
+    /// the stream is opened and read by nothing but that stream's loop.
+    /// </summary>
+    private sealed record StreamSetup(SoundCardSettings Settings, SoundCardCalibration Calibration)
+    {
+        public int InputChannelCount => Settings.InputChannelOffset + 2;
+
+        public int OutputChannelCount => Settings.OutputChannelOffset + 2;
     }
 
     private int InputChannelCount => _settings.InputChannelOffset + 2;
@@ -1195,7 +1240,31 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         return Math.Max(TransferFrames * 2, frames);
     }
 
-    private const int BlockChannelCapacity = 64;
+    /// <summary>
+    /// How long the consumer may stay away before a captured block is lost, <b>in seconds</b>.
+    ///
+    /// <para>A time, for the reason every other queue on this path is one. It was 64 blocks, which
+    /// is 1.37 s at 48 kHz, 341 ms at 192 kHz, 171 ms at 384 kHz and <b>85 ms at 768 kHz</b> -- and
+    /// block delivery to the consumer has been measured at up to 65 ms on a MOTU M4 with every core
+    /// busy, so the top rate had 20 ms between an ordinary busy machine and a hole in the record.
+    /// One second is what the QA403's block assembler keeps (see <c>BlockAssembler</c>), so the two
+    /// analyzers now forgive the same stall.</para>
+    ///
+    /// <para>What it costs is pooled memory, and only while the consumer is actually behind: a full
+    /// queue at 768 kHz is 750 blocks of 2048 floats, about 6 MB. An empty one costs nothing.</para>
+    /// </summary>
+    private const double BlockQueueSeconds = 1.0;
+
+    /// <summary>
+    /// The least the block queue ever holds. It is what the queue was at every rate before it became
+    /// a time, so no rate has less room than it had: at 44.1 and 48 kHz one second is fewer than 64
+    /// blocks, and those two keep their 1.4 s.
+    /// </summary>
+    private const int MinBlockQueueBlocks = 64;
+
+    /// <summary>How many blocks the capture queue holds at a rate: <see cref="BlockQueueSeconds"/> of them, and never fewer than <see cref="MinBlockQueueBlocks"/>.</summary>
+    internal static int BlockQueueCapacityFor(double sampleRateHz) =>
+        Math.Max(MinBlockQueueBlocks, (int)Math.Ceiling(BlockQueueSeconds * sampleRateHz / TransferFrames));
 
     /// <summary>
     /// How many transfers in a row may time out before the card is treated as gone. One is a

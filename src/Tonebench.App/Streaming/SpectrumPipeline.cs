@@ -57,6 +57,13 @@ public sealed class SpectrumPipeline(
     // phase offset, which is why the oscilloscope's two traces could still sit at a fixed, plausible-
     // looking phase difference even once both channels were snapshotted back-to-back: back-to-back
     // shrank the race window to microseconds but did not close it.
+    //
+    // **It also guards which set that is.** _ringBuffers is replaced by a resize, and every one of
+    // the three passes above used to pick the array up *before* taking this lock -- so a flush
+    // could reset the outgoing buffers after the resize had already read their pending discard off
+    // them, and the discard it had just booked was gone with the buffers it was booked on. The
+    // field is therefore read, and replaced, only inside this lock: a flush and a resize are then
+    // one after the other in some order, and both orders keep the discard. See EnsureRingBuffers.
     private readonly object _sampleSetLock = new();
 
     // Which spec the "could not read an impulse response" warning has already been written for, by
@@ -333,13 +340,16 @@ public sealed class SpectrumPipeline(
         // filter settles, one after the other, on the same signal.
         discardFrames += InputFilterSettleFrames();
 
-        var ringBuffers = _ringBuffers;
-
         // Reset the buffers as one set, for the same reason Enqueue appends as one and ProcessTick
         // snapshots as one (see _sampleSetLock): a snapshot that caught this loop half-done would
         // pair a freshly-emptied channel against one still holding the previous epoch's audio.
         lock (_sampleSetLock)
         {
+            // Inside the lock, not above it: a resize swaps this array under the same lock, so the
+            // set reset here is the one a block will next be appended to and not one a concurrent
+            // resize has already finished copying the discard out of.
+            var ringBuffers = _ringBuffers;
+
             for (int ch = 0; ch < MaxChannels; ch++)
                 ringBuffers[ch]?.Reset(discardFrames, keepPendingDiscard);
 
@@ -887,7 +897,6 @@ public sealed class SpectrumPipeline(
         {
             EnsureRingBuffers(_options.FftSize);
 
-            var ringBuffers = _ringBuffers;
             int channelCount = Math.Min(block.ChannelCount, MaxChannels);
 
             // Before the set lock, because designing a cascade is not something to do while the
@@ -900,6 +909,10 @@ public sealed class SpectrumPipeline(
             // needs _ringBufferLock and must not nest inside this one.
             lock (_sampleSetLock)
             {
+                // Read inside the lock -- see _sampleSetLock -- so a block is never appended to a
+                // set a resize has just replaced.
+                var ringBuffers = _ringBuffers;
+
                 for (int ch = 0; ch < channelCount; ch++)
                 {
                     // The external input gain is undone here and nowhere else: everything past
@@ -1099,28 +1112,39 @@ public sealed class SpectrumPipeline(
             if (_ringBufferFftSize == fftSize)
                 return;
 
-            var previous = _ringBuffers;
+            // Allocated out here, where nothing is waiting on it: at a million points this is two
+            // 8 MB arrays, and the lock below is the one the acquisition drain loop blocks on.
             var next = new SampleRingBuffer?[MaxChannels];
             for (int ch = 0; ch < MaxChannels; ch++)
-            {
                 next[ch] = new SampleRingBuffer(fftSize);
 
-                // A fresh buffer starts with no discard booked, so a caller that changed FFT size
-                // and stimulus together would lose the stimulus-latency discard the flush had just
-                // set and refill this buffer with pre-change audio -- the very step the discard
-                // exists to keep out of the first record. Carrying it across makes the resize safe
-                // whichever order the two land in, which matters because the resize happens here on
-                // the acquisition thread while the flush happens on the caller's.
-                int pendingDiscard = previous[ch]?.DiscardRemaining ?? 0;
-                if (pendingDiscard > 0)
-                    next[ch]!.Reset(pendingDiscard);
+            // **The discard is carried across and the set replaced as one step, under the lock a
+            // flush resets the set under.** A fresh buffer starts with no discard booked, so a
+            // caller that changed FFT size and stimulus together would lose the stimulus-latency
+            // discard the flush had just set and refill this buffer with pre-change audio -- the
+            // very step the discard exists to keep out of the first record. Carrying it across
+            // covers a flush that came first. It did not cover one that came *during*: the flush
+            // picked the outgoing array up, this read DiscardRemaining off it and swapped, and the
+            // flush then booked its discard on buffers nothing would ever append to again. With
+            // both inside _sampleSetLock the flush is wholly before this (and is carried) or wholly
+            // after (and lands on the new set). Nested inside _ringBufferLock and never the other
+            // way round, which is the order Enqueue already relies on.
+            lock (_sampleSetLock)
+            {
+                var previous = _ringBuffers;
+                for (int ch = 0; ch < MaxChannels; ch++)
+                {
+                    int pendingDiscard = previous[ch]?.DiscardRemaining ?? 0;
+                    if (pendingDiscard > 0)
+                        next[ch]!.Reset(pendingDiscard);
 
-                // SamplesWritten restarts at 0 on the replacement buffer -- see Flush.
-                Volatile.Write(ref _lastAverageWritten[ch], 0);
+                    // SamplesWritten restarts at 0 on the replacement buffer -- see Flush.
+                    Volatile.Write(ref _lastAverageWritten[ch], 0);
+                }
+
+                _ringBuffers = next;
+                _ringBufferFftSize = fftSize;
             }
-
-            _ringBuffers = next;
-            _ringBufferFftSize = fftSize;
         }
     }
 
@@ -1156,7 +1180,6 @@ public sealed class SpectrumPipeline(
     private void ProcessTick()
     {
         var options = _options;
-        var ringBuffers = _ringBuffers;
         int n = options.FftSize;
 
         // Snapshot every eligible channel's ring-buffer tail in one pass, before any channel's FFT
@@ -1183,6 +1206,9 @@ public sealed class SpectrumPipeline(
         var pending = new (double[] TimeBuf, long WrittenAtSnapshot)?[_channelCount];
         lock (_sampleSetLock)
         {
+            // The set as it stands now, for the reason given on _sampleSetLock.
+            var ringBuffers = _ringBuffers;
+
             for (int ch = 0; ch < _channelCount; ch++)
             {
                 bool enabled = ch == 0 ? options.ProcessLeft : options.ProcessRight;

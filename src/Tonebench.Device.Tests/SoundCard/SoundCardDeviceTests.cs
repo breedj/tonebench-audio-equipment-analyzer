@@ -892,6 +892,103 @@ public class SoundCardDeviceTests
             $"{reported} frames reported against a {ringFrames}-frame ring — that is the capacity, not the queue");
     }
 
+    /// <summary>
+    /// The capture queue is a time. It was 64 blocks at every rate, which is 1.37 s at 48 kHz and
+    /// <b>85 ms at 768 kHz</b> — against a consumer measured to stay away for up to 65 ms on a busy
+    /// machine. Asserted as the time each rate gets, because that is the property: an assertion on
+    /// the count would pass against any constant large enough for the rates listed today.
+    /// </summary>
+    [Fact]
+    public void BlockQueue_HoldsAtLeastASecondAtEveryRateTheCardCanBeOpenedAt()
+    {
+        foreach (double rate in SoundCardEnumerator.CandidateRatesHz)
+        {
+            int blocks = SoundCardDevice.BlockQueueCapacityFor(rate);
+            double seconds = blocks * TransferFrames / rate;
+
+            Assert.True(
+                seconds >= 1.0,
+                $"{rate / 1000.0:0.###} kHz holds {blocks} blocks, which is {seconds * 1000.0:0} ms: the queue is a count again.");
+
+            // And not absurdly more: the bound is a second, with the old 64 blocks as a floor so
+            // the two lowest rates keep the room they always had.
+            Assert.True(seconds < 1.5, $"{rate / 1000.0:0.###} kHz holds {seconds:0.00} s.");
+        }
+
+        // The regression, spelled out: what the top rate had, and what it has now.
+        Assert.Equal(85.3, 64 * TransferFrames / 768_000.0 * 1000.0, 1);
+        Assert.Equal(750, SoundCardDevice.BlockQueueCapacityFor(768_000.0));
+
+        // The floor: no rate has less room than it had before this was a time.
+        Assert.Equal(64, SoundCardDevice.BlockQueueCapacityFor(44_100.0));
+        Assert.Equal(64, SoundCardDevice.BlockQueueCapacityFor(48_000.0));
+    }
+
+    /// <summary>
+    /// A stream runs on the settings and calibration it was opened with, whatever
+    /// <see cref="SoundCardDevice.Apply"/> does meanwhile.
+    ///
+    /// <para>The loop used to read both fields per sample. The stream is opened for the channel
+    /// count the settings ask for and its buffers are rented to match, so a channel offset that
+    /// grew under it indexed a two-channel buffer as a four-channel one: an
+    /// <see cref="IndexOutOfRangeException"/> half way through the next transfer, "The sound card's
+    /// transfer loop stopped", and a device reported lost that was working. And the calibration
+    /// swapped at an arbitrary sample, so one block came out scaled by two full scales.</para>
+    /// </summary>
+    [Fact]
+    public async Task StreamAsync_KeepsTheSettingsAndCalibrationItWasOpenedWith()
+    {
+        var before = new SoundCardCalibration
+        {
+            OutputFullScalePeakV = 1.0, InputFullScalePeakVLeft = 2.0, InputFullScalePeakVRight = 2.0,
+        };
+        var after = before with { InputFullScalePeakVLeft = 8.0, InputFullScalePeakVRight = 8.0 };
+
+        var (device, pa) = Build(calibration: before, inputChannels: 4, outputChannels: 4);
+        pa.NextStream.InputSample = (_, _) => 0.5f;
+
+        bool lost = false;
+        device.DeviceLost += (_, _) => lost = true;
+        await device.ConnectAsync(CancellationToken.None);
+
+        var seen = new List<float>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await foreach (PcmBlock block in device.StreamAsync(new AcquisitionConfig(48_000.0, 2), cts.Token))
+        {
+            using (block)
+            {
+                seen.Add(block.Samples[0]);
+                seen.Add(block.Samples[^1]);
+            }
+
+            if (seen.Count == 2)
+            {
+                // After the first block, with the stream up: a wider channel offset on both sides
+                // and a calibration four times the size.
+                device.Apply(
+                    new SoundCardSettings
+                    {
+                        InputHostApi = "ASIO",
+                        InputDeviceName = "Test Card",
+                        OutputHostApi = "ASIO",
+                        OutputDeviceName = "Test Card",
+                        InputChannelOffset = 2,
+                        OutputChannelOffset = 2,
+                    },
+                    after);
+            }
+
+            if (seen.Count >= 12)
+                break;
+        }
+
+        Assert.False(lost, "swapping the settings under a running stream took the stream down");
+        Assert.Equal(12, seen.Count);
+
+        // 0.5 of a 2.0 V full scale, on every block before and after the swap.
+        Assert.All(seen, volts => Assert.Equal(1.0f, volts, 6));
+    }
+
     private static async Task<List<(float[] Samples, long Sequence, int Channels, bool Discontinuity)>> TakeAsync(
         SoundCardDevice device, int count, double sampleRateHz = 48_000.0)
     {

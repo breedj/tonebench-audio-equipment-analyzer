@@ -849,7 +849,7 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             // the live term must stop contributing so the fold-in below cannot double-count it.
             _activeAssembler = null;
 
-            // Strictly before the pump's join, and that order is load-bearing: StopAndJoinAsync ends
+            // Strictly before the pump's join, and that order is load-bearing: StopAndJoin ends
             // by draining whatever RxChunks are still sitting in the channel and returning their
             // buffers to the pool. An assembler still reading that same channel would be returning
             // the same buffers concurrently, and a double return to ArrayPool hands one array to two
@@ -859,7 +859,10 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             // Stops the pump thread and waits for it. The pump owns every EP2 transfer and the
             // StreamingStop write, and does both in its own finally — so by the time this returns the
             // data plane is quiet and the device has been told to stop.
-            bool deviceLost = await pump.StopAndJoinAsync().ConfigureAwait(false);
+            //
+            // Joined on this thread, like the assembler one line up, and not through the pool: see
+            // TransferPump.StopAndJoin for why a teardown must not wait on a pool thread.
+            bool deviceLost = pump.StopAndJoin();
 
             // After the join, so nothing is still being recorded: whatever the loop noticed on its
             // last iterations gets logged rather than dropped, and the summary is final.
@@ -1283,7 +1286,12 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     /// range that was actually in effect when these samples were captured — carried per chunk rather
     /// than read from a field, so a range step mid-stream can't calibrate a chunk at the wrong range.
     /// </summary>
-    private readonly record struct RxChunk(byte[] Buffer, int Length, double InputRangeDbv, int SettleFrames);
+    /// <param name="EndsShort">
+    /// The transfer came back with fewer bytes than were asked for, so the frames that should have
+    /// followed these are missing: the stream is not continuous across this chunk's trailing edge.
+    /// </param>
+    internal readonly record struct RxChunk(
+        byte[] Buffer, int Length, double InputRangeDbv, int SettleFrames, bool EndsShort = false);
 
     /// <summary>
     /// Turns raw <see cref="RxChunk"/>s into calibrated <see cref="PcmBlock"/>s, on its own thread.
@@ -1304,7 +1312,7 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     /// <see cref="DroppedBlocks"/> counts that case separately from the pump's own drops. The two
     /// numbers name which half fell behind, which one combined number never could.</para>
     /// </summary>
-    private sealed class BlockAssembler
+    internal sealed class BlockAssembler
     {
         private readonly ChannelReader<RxChunk> _source;
         private readonly Qa40xCalibration _calibration;
@@ -1519,6 +1527,29 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                                 blockBuffer = null;
                                 framesInBlock = 0;
                             }
+                        }
+
+                        // **A short read is a hole after these frames, and the block they are in
+                        // must not be joined to what follows.** The pump has always counted and
+                        // logged one, and that was all: the assembler appended exactly the frames it
+                        // was handed, the sequence numbers stayed contiguous, and the record spanning
+                        // the gap was analysed as though it were continuous -- a tone smeared into a
+                        // skirt on a lifted floor, with nothing on the block to say why. The frames
+                        // this chunk did carry are good and contiguous with what came before them,
+                        // but whatever is half-assembled now ends at the hole, so it is dropped for
+                        // the same reason a range step drops it, and the flag rides out on the next
+                        // block. A block that completed on this chunk's last frame is whole and has
+                        // already gone; only its successor is across the gap.
+                        if (chunk.EndsShort)
+                        {
+                            if (blockBuffer is not null)
+                            {
+                                ArrayPool<float>.Shared.Return(blockBuffer);
+                                blockBuffer = null;
+                                framesInBlock = 0;
+                            }
+
+                            startsAfterDiscontinuity = true;
                         }
 
                         ArrayPool<byte>.Shared.Return(chunk.Buffer);
@@ -1877,8 +1908,21 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             _thread.Start();
         }
 
-        /// <summary>Signals the pump to stop, waits for it to finish its own teardown, and drains any buffers left in the channel. Returns whether the device was lost mid-stream.</summary>
-        public async Task<bool> StopAndJoinAsync()
+        /// <summary>
+        /// Signals the pump to stop, waits for it to finish its own teardown, and drains any buffers
+        /// left in the channel. Returns whether the device was lost mid-stream.
+        ///
+        /// <para><b>Synchronous, and that is the point.</b> It was <c>await Task.Run(() =&gt;
+        /// thread.Join(...))</c>, which made the one step of a shutdown that must not be abandoned
+        /// wait for the thread pool to hand it a thread -- inside the 2 s / 3 s / 3.5 s nested budget,
+        /// and at the moment the pool is most likely to be busy, since the usual reason for a stop
+        /// under load is a measurement that has just finished its FFT work. The caller is the
+        /// stream's own <c>finally</c>, which in the app runs on the session's dedicated drain thread
+        /// (it blocks on the enumerator's disposal there anyway) and which has just joined the
+        /// block assembler the same way. So nothing is given up by blocking, and the join no longer
+        /// depends on anything but the pump thread itself.</para>
+        /// </summary>
+        public bool StopAndJoin()
         {
             _stop = true;
 
@@ -1894,11 +1938,8 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                 // either, so it would be abandoned mid-way and disposal would then call libusb_close
                 // with transfers still in flight — the precise thing that hangs. Better to give up
                 // here, loudly, while the ordering is still intact.
-                await Task.Run(() =>
-                {
-                    if (!thread.Join(TimeSpan.FromSeconds(2)))
-                        logger.LogWarning("QA40x transfer pump did not exit within 2 s — disposal may block in libusb_close");
-                }).ConfigureAwait(false);
+                if (!thread.Join(TimeSpan.FromSeconds(2)))
+                    logger.LogWarning("QA40x transfer pump did not exit within 2 s — disposal may block in libusb_close");
             }
 
             while (_rx.Channel.Reader.TryRead(out var leftover))
@@ -1945,9 +1986,10 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                     // the two that wasn't. A short bulk read is reported as a length, not an error
                     // (a timeout is deliberately not fatal — see Qa40xTransport.PendingTransfer.Wait), and
                     // the assembler appends exactly the frames it is handed. So the missing ones are
-                    // a silent hole in the sample stream: DroppedRxChunks does not count them, the
-                    // block sequence numbers stay contiguous across them, and the only trace is a
-                    // spliced FFT record.
+                    // a hole in the sample stream that DroppedRxChunks does not count and the block
+                    // sequence numbers do not show. It is recorded here and flagged on the chunk
+                    // below (RxChunk.EndsShort), which is what stops the record spanning it from
+                    // being analysed as continuous.
                     if (transferLength != ChunkByteSize)
                         _diagnostics.RecordShortRead(_frameIndex, ChunkByteSize, transferLength);
 
@@ -2003,7 +2045,13 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
 
                     // DropOldest never blocks, so a stalled consumer can never stall the DAC. TryWrite
                     // only reports false on a completed channel, in which case nothing will read this.
-                    if (!_rx.Channel.Writer.TryWrite(new RxChunk(readBuffer, transferLength, rangeForThisChunk, settleFrames)))
+                    //
+                    // A short read rides out on the chunk it shortened, so the assembler -- the only
+                    // stage that knows where the block boundaries fall -- can break the stream there.
+                    var chunk = new RxChunk(
+                        readBuffer, transferLength, rangeForThisChunk, settleFrames,
+                        EndsShort: transferLength != ChunkByteSize);
+                    if (!_rx.Channel.Writer.TryWrite(chunk))
                         ArrayPool<byte>.Shared.Return(readBuffer);
                 }
             }

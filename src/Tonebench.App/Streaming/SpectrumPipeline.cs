@@ -1152,14 +1152,33 @@ public sealed class SpectrumPipeline(
     {
         try
         {
-            // Re-read the period every iteration so a live TargetFrameRateHz change takes effect
-            // without restarting the pipeline.
-            while (!ct.IsCancellationRequested)
+            // **One timer for the life of the worker, and that is what makes the rate the rate.**
+            // This used to build a new PeriodicTimer on every pass and wait for its first tick, so
+            // each cycle was a whole period measured from *after* the previous tick's work -- and
+            // rounded up to the system timer's own resolution, which on Windows is 15.6 ms. At the
+            // default 20 Hz that is 62.5 ms rather than 50: the display ran at **16 updates a
+            // second, not 20**, at every FFT size small enough for the hop floor not to bind
+            // (measured 15.97 at 4096 and 15.87 at 32768 points, and 8.0 against 10.0 at 65536).
+            // A timer that keeps running ticks on its own grid, so the rounding averages out and
+            // the work is inside the period instead of added to it.
+            //
+            // What it costs is the extra ticks: 0.3 ms each at 4096 points, 2.2 ms at 32768, 7 ms at
+            // 65536, both channels -- under 1.5 % of a core at any size, and nothing where the hop
+            // floor decides (see DisplayHopFloor). A tick that overruns the period is not queued
+            // behind: PeriodicTimer coalesces, so the next one starts at once and the grid resumes.
+            //
+            // The period is still re-read every pass, so a live TargetFrameRateHz change takes
+            // effect without restarting the pipeline.
+            int rateHz = Math.Max(1, _options.TargetFrameRateHz);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / rateHz));
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
-                var period = TimeSpan.FromSeconds(1.0 / Math.Max(1, _options.TargetFrameRateHz));
-                using var timer = new PeriodicTimer(period);
-                if (!await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-                    break;
+                int wantedHz = Math.Max(1, _options.TargetFrameRateHz);
+                if (wantedHz != rateHz)
+                {
+                    rateHz = wantedHz;
+                    timer.Period = TimeSpan.FromSeconds(1.0 / rateHz);
+                }
 
                 try
                 {
@@ -1300,7 +1319,10 @@ public sealed class SpectrumPipeline(
     /// Measured on a QA403 at 192 kHz with both channels, before and after: 4096 points 15.9
     /// updates/s either way, 65,536 12.8 -> 9.9, 262,144 8.0 -> 2.75, 1,048,576 1.92 -> 0.75, with
     /// CPU falling from 169 % of one core to 59 % (85 % over real USB) and no dropped chunks or
-    /// blocks.</para>
+    /// blocks. <b>Those rates predate the worker keeping one timer</b> (see <see cref="RunAsync"/>):
+    /// the 15.9 was the old loop's 62.5 ms cycle rather than anything about a 4096-point record,
+    /// and since 2026-12-01 the same measurement reads 20 at 4096 and 32768 points and 10 at
+    /// 65,536, where this floor is what decides.</para>
     ///
     /// <para><b>It slows only the free-running redraw, never the response to anything the user
     /// does.</b> Every stimulus change flushes, and <see cref="Flush"/> zeroes
@@ -1502,6 +1524,16 @@ public sealed class SpectrumPipeline(
             // still the previous point's), which showed up as a sweep point silently going missing.
             if (singleShotComplete)
                 Volatile.Write(ref _singleShotHeld[channelIndex], true);
+
+            // **Everything below is for a client, so with none connected there is nothing to
+            // do.** The record is analysed, retained and held by now, which is the whole of what a
+            // runner or a save reads; what is left is encoding frames and, with the residual view
+            // on, a sine fit whose only use is one of those frames. The spectrum frame already
+            // worked this way -- it is built per client viewport -- and the rest were encoded and
+            // handed to a hub with nobody on it. A client that connects later is sent the retained
+            // snapshot if nothing is running (see SendRetainedSnapshotTo), and otherwise the next tick.
+            if (hub.ClientCount == 0)
+                return;
 
             // Ahead of the spectrum frame it describes: the client stamps each spectrum frame with
             // the ENBW of the most recent noise frame, which is what converts it to dBV/sqrt(Hz).

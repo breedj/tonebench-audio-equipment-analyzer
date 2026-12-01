@@ -212,7 +212,7 @@ const { showPage } = useManual()
     </p>
 
     <figure class="manual-figure">
-      <svg viewBox="0 0 520 176" role="img" aria-label="A timeline in three rows. The top row is the continuous stream, divided into blocks of 4096 frames. The middle row shows three triggered records taken out of it, each shorter than the spacing between them, with shaded pre-trigger history before each trigger and unrecorded stream in the gaps between them. The bottom row shows that only one of the three records reaches the chart.">
+      <svg viewBox="0 0 520 176" role="img" aria-label="A timeline in three rows. The top row is the continuous stream, divided into blocks of about 21 milliseconds. The middle row shows three triggered records taken out of it, each shorter than the spacing between them, with shaded pre-trigger history before each trigger and unrecorded stream in the gaps between them. The bottom row shows that only one of the three records reaches the chart.">
         <!-- The block grid, drawn again across the records row so a record is visibly not aligned
              to it. Two segments rather than one full-height line: the band between them carries
              the labels, and a guide through them strikes the words out. -->
@@ -230,7 +230,7 @@ const { showPage } = useManual()
         <line x1="50" y1="52" x2="138" y2="52" class="tap" />
         <line x1="50" y1="48" x2="50" y2="56" class="tap" />
         <line x1="138" y1="48" x2="138" y2="56" class="tap" />
-        <text x="144" y="56" class="muted">one block &mdash; 4096 frames, 21.3 ms at 192 kS/s</text>
+        <text x="144" y="56" class="muted">one block &mdash; 21.3 ms on a QA403, 4096 frames at 192 kS/s</text>
         <!-- The records -->
         <text x="50" y="78" class="muted">A record is a triggered window out of it &mdash; 3840 frames for 20 ms</text>
         <text x="90" y="94" text-anchor="middle" class="muted">trigger</text>
@@ -266,24 +266,32 @@ const { showPage } = useManual()
       Three things decide how often the picture changes, and the first is the one nobody expects.
       Samples arrive a <strong>block</strong> at a time, and the capture advances once per block, so
       <strong>at most one record is finished per block</strong>. The block is not a setting on this
-      screen and nothing here changes it: it is a fixed number of frames belonging to the device,
-      <strong>4096</strong> on a QA403 and <strong>1024</strong> on a sound card. What moves it in
-      time is the sample rate alone.
+      screen: it belongs to the device. On a <strong>QA403</strong> the oscilloscope asks for
+      blocks of a fixed <em>time</em>, about 21 ms, so the number of frames follows the sample rate
+      and the ceiling is the same at every rate up to 192 kS/s. A <strong>sound card</strong>
+      delivers a fixed 1024 frames whatever the rate, so its block gets shorter as the rate rises.
     </p>
     <table>
       <thead>
         <tr>
           <th>Sample rate</th>
-          <th>QA403 &mdash; 4096 frames</th>
+          <th>QA403</th>
           <th>Sound card &mdash; 1024 frames</th>
         </tr>
       </thead>
       <tbody>
-        <tr><td>48 kS/s</td><td>85.3 ms &mdash; 12 records a second</td><td>21.3 ms &mdash; 47 a second</td></tr>
-        <tr><td>96 kS/s</td><td>42.7 ms &mdash; 23 a second</td><td>10.7 ms &mdash; 94 a second</td></tr>
-        <tr><td>192 kS/s</td><td>21.3 ms &mdash; 47 a second</td><td>5.3 ms &mdash; 188 a second</td></tr>
+        <tr><td>48 kS/s</td><td>1024 frames, 21.3 ms &mdash; 47 records a second</td><td>21.3 ms &mdash; 47 a second</td></tr>
+        <tr><td>96 kS/s</td><td>2048 frames, 21.3 ms &mdash; 47 a second</td><td>10.7 ms &mdash; 94 a second</td></tr>
+        <tr><td>192 kS/s</td><td>4096 frames, 21.3 ms &mdash; 47 a second</td><td>5.3 ms &mdash; 188 a second</td></tr>
+        <tr><td>384 kS/s</td><td>4096 frames, 10.7 ms &mdash; 94 a second</td><td>&mdash;</td></tr>
       </tbody>
     </table>
+    <p>
+      One exception on a QA403: if something is already playing at that sample rate when you press
+      Run &mdash; a pass-through, or a generator left on from another screen &mdash; the oscilloscope
+      joins that stream as it is, 4096-frame blocks and all, rather than interrupt the output to
+      reopen it. At 48 kS/s that is 12 records a second until the output is stopped.
+    </p>
     <p>
       Those are ceilings rather than rates, and the right-hand column is one nothing downstream
       keeps up with: the run looks for a finished record every 10 ms, so it cannot collect more
@@ -293,10 +301,10 @@ const { showPage } = useManual()
       milliseconds.
     </p>
     <p>
-      So a <em>lower</em> sample rate gives a slower update, not a faster one. Whether you reach
+      So on a QA403 the sample rate does not change how often the picture updates. Whether you reach
       that ceiling at all depends on the record, and at a long one you never come close. A record
       shorter than a block usually finishes inside the block its trigger landed in; a 20 ms record
-      at 192 kS/s is nearly a whole block long and takes one or two of them; and a
+      on a QA403 is nearly a whole block long and takes one or two of them; and a
       <strong>500 ms</strong> record is about twenty-three blocks long, so what governs is the time
       it takes to fill rather than the block at all &mdash; roughly 400 ms between records, two or
       three a second, and the chart then collects every one of them.

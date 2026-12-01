@@ -1218,4 +1218,129 @@ public class OscilloscopeRunnerTests
             await bench.Session.ShutdownAsync();
         }
     }
+
+    // -----------------------------------------------------------------------
+    // The device block is a time
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// The block the scope asks a device for is a length of time, so it holds fewer frames at a
+    /// lower rate.
+    ///
+    /// <para>The engine commits at most one record per block. At a fixed 4096 frames a QA403
+    /// captured 11.8 records a second at 48 kHz and 23.4 at 96 kHz against 46.9 at 192 kHz —
+    /// measured, and exactly the block rate at each.</para>
+    /// </summary>
+    [Theory]
+    [InlineData(44_100.0, 1024)]
+    [InlineData(48_000.0, 1024)]
+    [InlineData(88_200.0, 2048)]
+    [InlineData(96_000.0, 2048)]
+    [InlineData(176_400.0, 4096)]
+    [InlineData(192_000.0, 4096)]
+    [InlineData(384_000.0, 4096)]
+    [InlineData(768_000.0, 4096)]
+    public void TheScopeStreamsInBlocksOfATime_NotOfACount(double sampleRateHz, int expectedFrames)
+    {
+        int frames = OscilloscopeRequest.BlockFramesFor(sampleRateHz);
+
+        Assert.Equal(expectedFrames, frames);
+
+        // The three bounds, as properties rather than as the table above restated.
+        Assert.True(frames >= DeviceSessionService.MinBlockFrameCount, "the session refuses a shorter block");
+        Assert.True(frames <= AcquisitionConfig.DefaultBlockFrameCount, "never coarser than every other measurement");
+        Assert.Equal(0, frames % 64);
+
+        // At least the time, wherever the cap is not what decided it...
+        if (frames < AcquisitionConfig.DefaultBlockFrameCount)
+            Assert.True(frames / sampleRateHz >= OscilloscopeRequest.MinBlockSeconds);
+
+        // ...and never more blocks a second than 192 kHz already delivers, up to that rate: every
+        // queue downstream that is sized in blocks was sized against that figure.
+        if (sampleRateHz <= 192_000.0)
+            Assert.True(sampleRateHz / frames <= 192_000.0 / 4096 + 1e-9);
+
+        // 192 kHz is left exactly where it was.
+        Assert.Equal(AcquisitionConfig.DefaultBlockFrameCount, OscilloscopeRequest.BlockFramesFor(192_000.0));
+    }
+
+    /// <summary>
+    /// A stream already up at the rate is taken as it is: asking for another block length would
+    /// reopen it, and a reopen stops the DAC under whatever was playing.
+    /// </summary>
+    [Fact]
+    public void AStreamAlreadyUpAtTheRate_KeepsItsOwnBlockLength()
+    {
+        var running = new AcquisitionConfig(48_000.0, 2, 4096, TxQueueSeconds: 0.03);
+
+        var asked = OscilloscopeRequest.StreamConfigFor(48_000.0, running);
+
+        Assert.Equal(4096, asked.BlockFrameCount);
+        // The queue depth is not the scope's to carry over: the session decides it on every open.
+        Assert.Null(asked.TxQueueSeconds);
+
+        // Another rate is another stream whatever happens, so it gets the scope's own block...
+        Assert.Equal(1024, OscilloscopeRequest.StreamConfigFor(48_000.0, running with { SampleRateHz = 96_000.0 }).BlockFrameCount);
+        // ...and so does a bench with nothing running.
+        Assert.Equal(1024, OscilloscopeRequest.StreamConfigFor(48_000.0, null).BlockFrameCount);
+        Assert.Equal(2048, OscilloscopeRequest.StreamConfigFor(96_000.0, null).BlockFrameCount);
+    }
+
+    /// <summary>
+    /// The runner really asks for it: a run at 48 kHz streams 1024-frame blocks, records still
+    /// arrive whole, and nothing is left streaming afterwards for the next measurement to find at
+    /// a block length it did not ask for.
+    /// </summary>
+    [Fact]
+    public async Task ARunAt48k_StreamsInTheScopesOwnBlocks_AndLeavesNoStreamBehind()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            await bench.Runner.StartAsync(Request(mode: ScopeRunMode.Normal), CancellationToken.None);
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.RecordsTaken >= 3), "no records at the shorter block");
+
+            Assert.Equal(1024, bench.Session.StreamConfig?.BlockFrameCount);
+            var record = bench.Runner.Record;
+            Assert.NotNull(record);
+            Assert.Equal((int)Math.Round(0.02 * SampleRateHz), record!.FrameCount);
+            Assert.False(record.Spliced);
+
+            await bench.Runner.CancelAsync();
+            Assert.True(await WaitForAsync(() => bench.Session.StreamConfig is null), "the scope left its stream running");
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
+    /// <summary>
+    /// And with a generator already playing at the rate, the run joins that stream rather than
+    /// reopening it at a different block length.
+    /// </summary>
+    [Fact]
+    public async Task ARunOverAStreamAlreadyPlaying_JoinsItRatherThanReopeningIt()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            var tone = new GeneratorConfig(
+                new ChannelGeneratorConfig(true, [new GeneratorTone(1_000.0, -6.0)]),
+                new ChannelGeneratorConfig(true, [new GeneratorTone(1_000.0, -6.0)]));
+            await bench.Session.ConfigureGeneratorAsync(tone, CancellationToken.None, new AcquisitionConfig(SampleRateHz, 2));
+            Assert.Equal(4096, bench.Session.StreamConfig?.BlockFrameCount);
+
+            await bench.Runner.StartAsync(Request(mode: ScopeRunMode.Normal), CancellationToken.None);
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.RecordsTaken >= 2));
+
+            Assert.Equal(4096, bench.Session.StreamConfig?.BlockFrameCount);
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
 }

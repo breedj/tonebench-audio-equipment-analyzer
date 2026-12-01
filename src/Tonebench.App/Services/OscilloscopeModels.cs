@@ -138,6 +138,73 @@ public sealed record OscilloscopeRequest(
     public const int OscilloscopeFftSize = 16384;
 
     /// <summary>
+    /// The shortest device block the scope asks for, as a time.
+    ///
+    /// <para>4096 frames at 192 kHz is 21.3 ms, which is the block every measurement here has
+    /// always streamed in and the one this figure is chosen to leave exactly where it was.</para>
+    /// </summary>
+    public const double MinBlockSeconds = 0.020;
+
+    /// <summary>
+    /// How many frames a device block holds while the scope runs: <b>a time, not a count</b>.
+    ///
+    /// <para>The trigger engine is handed one block at a time and commits at most one record per
+    /// block, so the block length is the ceiling on how often the screen can change. A fixed
+    /// 4096 frames is 21 ms at 192 kHz and <b>85 ms at 48 kHz</b>, which is the whole of why a
+    /// QA403 at 48 kHz captured 11.8 records a second and at 96 kHz 23.4, against 46.9 at 192 —
+    /// measured on the bench on 2026-12-01, after the browser's own limit had gone and this was
+    /// what was left. It is the project's standing rule about queues, met again: a count shrinks
+    /// or grows in time as the rate moves, and the thing that was meant was a time.</para>
+    ///
+    /// <para>The smallest power-of-two block of at least <see cref="MinBlockSeconds"/>, so
+    /// 1024 frames at 44.1 and 48 kHz, 2048 at 88.2 and 96, 4096 from 176.4 up. Three bounds:</para>
+    /// <list type="bullet">
+    ///   <item><b>Never below <see cref="DeviceSessionService.MinBlockFrameCount"/></b>, which the
+    ///   session refuses, and a doubling of it is always a multiple of the 64 frames a QA40x
+    ///   block must be a multiple of.</item>
+    ///   <item><b>Never above <see cref="AcquisitionConfig.DefaultBlockFrameCount"/></b>: at
+    ///   384 kHz that is 10.7 ms, which is what it streams in today, and nothing here is a reason
+    ///   to change a rate that already commits faster than the screen draws.</item>
+    ///   <item><b>Never more blocks a second than 192 kHz already delivers</b>, which follows from
+    ///   the first two and is what every queue sized "in blocks" downstream was sized against —
+    ///   the recorder's, the assembler's one second of them.</item>
+    /// </list>
+    ///
+    /// <para><b>The scope's alone.</b> Every other runner keeps the default: their records are
+    /// tens of blocks long, so the block length changes nothing they measure, and a block size
+    /// that differed between two measurements at one rate would reopen the stream between
+    /// them.</para>
+    /// </summary>
+    public static int BlockFramesFor(double sampleRateHz)
+    {
+        int frames = DeviceSessionService.MinBlockFrameCount;
+        while (frames < AcquisitionConfig.DefaultBlockFrameCount && frames < MinBlockSeconds * sampleRateHz)
+            frames *= 2;
+
+        return frames;
+    }
+
+    /// <summary>
+    /// The stream the scope asks for at this rate — its own block length, <b>unless a stream is
+    /// already up at that rate, in which case that stream's</b>.
+    ///
+    /// <para>A stream is reopened when the configuration asked for differs from the one running,
+    /// and a reopen stops the DAC: with a pass-through playing, or a generator left on from
+    /// another screen, pressing Run would put a gap in the output for the sake of a faster screen.
+    /// So what is running is taken as it is. Only the block length is adopted; the queue depth is
+    /// the session's own to decide, as it was.</para>
+    /// </summary>
+    public static AcquisitionConfig StreamConfigFor(double sampleRateHz, AcquisitionConfig? running)
+    {
+        const int Channels = 2;
+
+        if (running is { } current && current.SampleRateHz == sampleRateHz && current.ChannelCount == Channels)
+            return new AcquisitionConfig(sampleRateHz, Channels, current.BlockFrameCount);
+
+        return new AcquisitionConfig(sampleRateHz, Channels, BlockFramesFor(sampleRateHz));
+    }
+
+    /// <summary>
     /// How many frames the staged stimulus repeats in, or null where it does not repeat in a way
     /// this can know.
     ///

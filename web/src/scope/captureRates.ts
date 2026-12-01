@@ -4,7 +4,7 @@
  * <p>Three counters in series, each lower than the last, and the whole point of the module is the
  * difference between them. <b>Committed</b> is what the trigger engine put down, bounded by the
  * device's block rather than by the trigger -- one record per block, about 47 a second on a QA403
- * at 192 kS/s. <b>Collected</b> is what the run's 10 ms poll took off the engine's single slot.
+ * at any rate up to 192 kS/s, its block being a time (OscilloscopeRequest.BlockFramesFor). <b>Collected</b> is what the run's 10 ms poll took off the engine's single slot.
  * <b>Drawn</b> is what this browser fetched: the next record as soon as the last has been dealt
  * with, held to about thirty a second -- see recordPump.ts. It was one per 120 ms status poll.</p>
  *

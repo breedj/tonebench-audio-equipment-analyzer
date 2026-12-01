@@ -765,13 +765,18 @@ public sealed class OscilloscopeRunner(
                 ProcessRight = request.ProcessRight,
             };
 
+            // One configuration for both calls, read once: the generator write opens the stream
+            // and the acquisition start must then find it the one it asks for, or it reopens what
+            // the line above has just brought up. The block length is a time here rather than the
+            // default count -- see OscilloscopeRequest.BlockFramesFor.
+            var streamConfig = OscilloscopeRequest.StreamConfigFor(request.SampleRateHz, session.StreamConfig);
+
             if (request.Generator is { } generator)
-                await session.ConfigureGeneratorAsync(
-                    generator, ct, new AcquisitionConfig(request.SampleRateHz, 2), request.GeneratorFilter);
+                await session.ConfigureGeneratorAsync(generator, ct, streamConfig, request.GeneratorFilter);
 
             if (!session.Acquiring)
             {
-                await session.StartAcquisitionAsync(new AcquisitionConfig(request.SampleRateHz, 2), ct);
+                await session.StartAcquisitionAsync(streamConfig, ct);
                 startedAcquisition = true;
             }
 

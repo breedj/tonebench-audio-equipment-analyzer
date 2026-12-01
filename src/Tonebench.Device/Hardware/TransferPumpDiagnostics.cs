@@ -525,7 +525,7 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
     /// <summary>
     /// A bulk TX transfer that moved fewer bytes than it was handed. LibUsbDotNet reports a partial
     /// transfer as a length, not an error (a timeout is explicitly not fatal — see
-    /// <see cref="Qa40xTransport.WriteDataAsync"/>), so discarding that value hides frames that never
+    /// <see cref="Qa40xTransport.PendingTransfer.Wait"/>), so discarding that value hides frames that never
     /// reached the DAC behind a completely healthy-looking loop.
     /// </summary>
     public void RecordShortWrite(long framesSubmitted, int expectedBytes, int actualBytes)

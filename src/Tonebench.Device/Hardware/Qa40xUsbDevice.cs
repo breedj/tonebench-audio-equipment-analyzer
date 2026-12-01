@@ -1396,6 +1396,12 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             {
                 // Blocking waits, on a dedicated thread, for the same reason TransferPump blocks on
                 // its transfers: it is not a pool thread, so parking it costs nothing that matters.
+                //
+                // **Blocking, and it has to stay blocking.** The channel this reads completes its
+                // waiter inline on the pump thread (AllowSynchronousContinuations, see
+                // TransferPump.CreateRxChannel), which is only safe because a blocked waiter's
+                // wake-up is an event being set. Turn this into an `await` and the whole of this
+                // method's remainder -- calibration and block assembly -- runs on the transfer pump.
                 while (_source.WaitToReadAsync(_stop.Token).AsTask().GetAwaiter().GetResult())
                 {
                     while (_source.TryRead(out var chunk))
@@ -1556,7 +1562,14 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     /// a read and a write, hand the raw bytes off, loop. Calibration happens on the consumer side of
     /// the channel, where being late costs display latency instead of DAC samples. Running on a real
     /// thread rather than the pool means the loop cannot be starved by DSP work at all, and blocking on
-    /// each transfer's <see cref="Task"/> is fine there precisely because it is not a pool thread.</para>
+    /// each transfer is fine there precisely because it is not a pool thread.</para>
+    ///
+    /// <para><b>A dedicated thread was not by itself enough, and for a year nothing said so.</b> The
+    /// loop blocked on a task that came out of three <c>async</c> wrappers around LibUsbDotNet's
+    /// completion source, which the library completes with
+    /// <c>RunContinuationsAsynchronously</c> — so the thread that was created to be independent of
+    /// the pool was woken, on every transfer, by a work item queued to it. It waits on the library's
+    /// own task now (<see cref="Qa40xTransport.PendingTransfer"/>).</para>
     ///
     /// <para>The 1 write per 1 completed read ratio is kept exactly as qa40x-baremetal has it —
     /// "Everytime we get some RX data, we'll send another block of TX data. This is how we maintain
@@ -1570,11 +1583,11 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         Action<double> onInputRangeStepped, Func<IStimulusTap?> getStimulusTap,
         Func<IStimulusSource?> getStimulusSource, int initialSettleFrames, double? txQueueSeconds)
     {
-        private readonly Queue<(Task<int> Task, byte[] Buffer)> _pendingReads = new();
-        private readonly Queue<(Task<int> Task, byte[] Buffer)> _pendingWrites = new();
+        private readonly Queue<(Qa40xTransport.PendingTransfer Transfer, byte[] Buffer)> _pendingReads = new();
+        private readonly Queue<(Qa40xTransport.PendingTransfer Transfer, byte[] Buffer)> _pendingWrites = new();
 
         /// <summary>The read most recently queued — the tail of <see cref="_pendingReads"/>, which a <see cref="Queue{T}"/> cannot be asked for. See <see cref="SubmitRead"/>.</summary>
-        private Task<int>? _newestRead;
+        private Qa40xTransport.PendingTransfer? _newestRead;
         private readonly int _queueDepth = QueueDepthFor(sampleRateHz, txQueueSeconds);
         private readonly Qa40xGeneratorWaveform _waveform = new(new Random(), sampleRateHz);
 
@@ -1610,6 +1623,29 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                     FullMode = BoundedChannelFullMode.DropOldest,
                     SingleReader = true,
                     SingleWriter = true,
+
+                    // The assembler's wake-up, made on this thread instead of through the pool.
+                    //
+                    // By default a channel completes a waiting reader by *queueing* its continuation
+                    // to the thread pool, whoever the reader is. The reader here is the block
+                    // assembler -- a dedicated thread, created so that calibration would not depend
+                    // on the pool -- parked in WaitToReadAsync, and at 192 kHz it has caught up and
+                    // is waiting again on nearly every chunk. So nearly every chunk reached it by way
+                    // of a pool work item: measured with every core busy, a chunk sat in this channel
+                    // 1.4-1.5 ms on average and 43-70 ms at worst, against 0.25-0.45 ms and 17-20 ms
+                    // with this set.
+                    //
+                    // **What runs on the pump thread because of it is one event being set, and that
+                    // is a property of the reader, not of this option.** The assembler *blocks* on
+                    // the wait (BlockAssembler.Run), so its "continuation" is the runtime's own
+                    // completion action for a blocked waiter -- it sets an event and returns. The
+                    // pump's submit span did not move when this was measured. An `await` on this
+                    // reader would be a different matter entirely: its continuation, which is the
+                    // rest of the awaiting method, would run here, between one transfer completing
+                    // and the next being submitted. **So this channel must never gain an
+                    // asynchronous reader**; the other channel, from the assembler to StreamAsync,
+                    // has one, and that is exactly why it does not carry this option.
+                    AllowSynchronousContinuations = true,
                 },
                 itemDropped: dropped =>
                 {
@@ -1895,13 +1931,19 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                     // Complete the oldest read, then immediately put a read and a write back on the
                     // wire. Nothing between those two points may do meaningful work — that latency is
                     // the DAC's underrun margin.
-                    var (readTask, readBuffer) = _pendingReads.Dequeue();
-                    int transferLength = readTask.GetAwaiter().GetResult();
+                    //
+                    // The wait itself is on LibUsbDotNet's own completion, with nothing in between:
+                    // the library's event thread wakes this one directly. It used to come through
+                    // three async wrappers and therefore through a thread-pool work item, which is
+                    // where every stall this loop has ever been measured in was spent — see
+                    // Qa40xTransport.PendingTransfer.
+                    var (read, readBuffer) = _pendingReads.Dequeue();
+                    int transferLength = read.Wait();
                     long tAfterRead = Stopwatch.GetTimestamp();
 
                     // Checked for the same reason the write below is, and it was the *only* one of
                     // the two that wasn't. A short bulk read is reported as a length, not an error
-                    // (a timeout is deliberately not fatal — see Qa40xTransport.ReadDataAsync), and
+                    // (a timeout is deliberately not fatal — see Qa40xTransport.PendingTransfer.Wait), and
                     // the assembler appends exactly the frames it is handed. So the missing ones are
                     // a silent hole in the sample stream: DroppedRxChunks does not count them, the
                     // block sequence numbers stay contiguous across them, and the only trace is a
@@ -1911,13 +1953,13 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
 
                     SubmitRead();
 
-                    var (writeTask, writeBuffer) = _pendingWrites.Dequeue();
-                    int writtenBytes = writeTask.GetAwaiter().GetResult();
+                    var (write, writeBuffer) = _pendingWrites.Dequeue();
+                    int writtenBytes = write.Wait();
                     long tAfterWrite = Stopwatch.GetTimestamp();
 
                     // Checked, not discarded. A partial bulk write is reported as a length rather
-                    // than an error (Qa40xTransport.WriteDataAsync says so explicitly, and a timeout
-                    // is deliberately not fatal), so the frames it failed to move are simply absent
+                    // than an error (Qa40xTransport.PendingTransfer.Wait says so explicitly, and a
+                    // timeout is deliberately not fatal), so the frames it failed to move are simply absent
                     // from the DAC's stream — a gap on a scope, and nothing at all in a log.
                     if (writtenBytes != ChunkByteSize)
                         _diagnostics.RecordShortWrite(_frameIndex, ChunkByteSize, writtenBytes);
@@ -2107,7 +2149,19 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         private void SubmitRead()
         {
             byte[] readBuffer = ArrayPool<byte>.Shared.Rent(ChunkByteSize);
-            var read = transport.ReadDataAsync(readBuffer, ChunkByteSize, _ct);
+            Qa40xTransport.PendingTransfer read;
+            try
+            {
+                read = transport.BeginDataRead(readBuffer, ChunkByteSize);
+            }
+            catch
+            {
+                // A submit that fails throws here now, rather than out of a task collected later,
+                // so the buffer never reached the queue that would have returned it.
+                ArrayPool<byte>.Shared.Return(readBuffer);
+                throw;
+            }
+
             _pendingReads.Enqueue((read, readBuffer));
             _newestRead = read;
         }
@@ -2116,25 +2170,40 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         {
             byte[] txChunk = ArrayPool<byte>.Shared.Rent(ChunkByteSize);
             BuildTxChunk(_frameIndex, txChunk);
+
+            // The chunk is sent from this very buffer, with no copy in the library any more, so it
+            // stays out of the pool until the transfer has completed -- which is where every path
+            // that dequeues it returns it. See Qa40xTransport.BeginDataWrite.
+            Qa40xTransport.PendingTransfer write;
+            try
+            {
+                write = transport.BeginDataWrite(txChunk, ChunkByteSize);
+            }
+            catch
+            {
+                ArrayPool<byte>.Shared.Return(txChunk);
+                throw;
+            }
+
             _frameIndex += TransferChunkFrames;
-            _pendingWrites.Enqueue((transport.WriteDataAsync(txChunk, ChunkByteSize, _ct), txChunk));
+            _pendingWrites.Enqueue((write, txChunk));
         }
 
-        /// <summary>Awaits and discards every still-outstanding transfer, swallowing errors — best-effort. Every rented buffer is returned regardless of outcome.</summary>
+        /// <summary>Waits for and discards every still-outstanding transfer, swallowing errors — best-effort. Every rented buffer is returned regardless of outcome, and only once its transfer has finished with it.</summary>
         private void Drain()
         {
             while (_pendingReads.Count > 0)
             {
-                var (task, buffer) = _pendingReads.Dequeue();
-                try { task.GetAwaiter().GetResult(); }
+                var (transfer, buffer) = _pendingReads.Dequeue();
+                try { transfer.Wait(); }
                 catch { /* best-effort drain */ }
                 finally { ArrayPool<byte>.Shared.Return(buffer); }
             }
 
             while (_pendingWrites.Count > 0)
             {
-                var (task, buffer) = _pendingWrites.Dequeue();
-                try { task.GetAwaiter().GetResult(); }
+                var (transfer, buffer) = _pendingWrites.Dequeue();
+                try { transfer.Wait(); }
                 catch { /* best-effort drain */ }
                 finally { ArrayPool<byte>.Shared.Return(buffer); }
             }

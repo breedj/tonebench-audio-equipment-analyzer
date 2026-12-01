@@ -70,8 +70,36 @@ internal sealed class Qa40xTransport : IDisposable
     private IUsbDevice? _device;
     private UsbEndpointWriter? _regWriter;
     private UsbEndpointReader? _regReader;
-    private UsbEndpointWriter? _dataWriter;
-    private UsbEndpointReader? _dataReader;
+    private DataWriter? _dataWriter;
+    private DataReader? _dataReader;
+
+    /// <summary>
+    /// The streaming endpoint pair, as subclasses of the library's own reader and writer whose one
+    /// addition is to hand out the task the library completes a transfer with —
+    /// <see cref="BeginDataRead"/> and <see cref="PendingTransfer"/> say why that task and not the
+    /// one <c>ReadAsync</c>/<c>WriteAsync</c> return.
+    ///
+    /// <para>Built with <c>new</c> rather than <c>IUsbDevice.OpenEndpointReader</c>, which is all
+    /// that method does itself (LibUsbDotNet 3.0.224, <c>UsbDevice.OpenEndpointReader</c>: a
+    /// disposed check, then <c>new UsbEndpointReader(this, size, alt, id, type)</c>) — there is no
+    /// registry of open endpoints to be missing from. The alternate-interface argument is 0, the
+    /// only setting interface 0 has; the library uses it for the <c>EndpointInfo</c> descriptor
+    /// lookup and for nothing on the transfer path.</para>
+    /// </summary>
+    private sealed class DataReader(IUsbDevice device)
+        : UsbEndpointReader(device, DefReadBufferSize, 0, ReadEndpointID.Ep02, EndpointType.Bulk)
+    {
+        public Task<(Error Error, int Length)> Submit(Memory<byte> buffer, int timeoutMs) =>
+            TransferAsync(buffer, timeoutMs);
+    }
+
+    /// <inheritdoc cref="DataReader"/>
+    private sealed class DataWriter(IUsbDevice device)
+        : UsbEndpointWriter(device, 0, WriteEndpointID.Ep02, EndpointType.Bulk)
+    {
+        public Task<(Error Error, int Length)> Submit(Memory<byte> buffer, int timeoutMs) =>
+            TransferAsync(buffer, timeoutMs);
+    }
 
     /// <summary>
     /// Which model answered, available only once <see cref="Open"/> has succeeded.
@@ -170,9 +198,18 @@ internal sealed class Qa40xTransport : IDisposable
         Model = model;
         _regWriter = device.OpenEndpointWriter(WriteEndpointID.Ep01);
         _regReader = device.OpenEndpointReader(ReadEndpointID.Ep01);
-        _dataWriter = device.OpenEndpointWriter(WriteEndpointID.Ep02);
-        _dataReader = device.OpenEndpointReader(ReadEndpointID.Ep02);
+        _dataWriter = new DataWriter(device);
+        _dataReader = new DataReader(device);
     }
+
+    // LibUsbDotNet's event-handling thread is deliberately left at the priority the library gives
+    // it. Raising it was tried (2026-12-01): it is the one thread every completion passes through,
+    // it is unnamed and at Normal priority, and the only handle on it is a private field of
+    // UsbContext. Measured on a QA403 at 192 kHz with every core kept busy by pool work, seven
+    // 60 s runs each way: raised, two runs had 123 and 141 iterations more than 20 ms late and the
+    // other five had 1794-2003; not raised, all seven had 1397-2009. A gain that appears in two
+    // runs of seven for no known reason is not one to reach into a library's private state for.
+    // See docs/rules/performance-and-diagnostics.md.
 
     /// <summary>
     /// Writes a register (Usb.cs:247-261,276-284): 5-byte frame <c>[reg][value:4 big-endian]</c>.
@@ -234,33 +271,127 @@ internal sealed class Qa40xTransport : IDisposable
     }
 
     /// <summary>
-    /// Submits one bulk write on the data endpoint (Usb.cs:304-320 shape, ported to Task-based async)
-    /// and returns the number of bytes actually transferred. Callers that care about the DAC actually
-    /// receiving what they sent must check it against <paramref name="length"/>: a short or zero-length
-    /// write reports no error here (only <see cref="Error.NoDevice"/>/Io/Pipe are treated as fatal,
-    /// and a timeout is not), so silently discarding this value hides a completely dead TX path.
+    /// One bulk transfer in flight on the data endpoint: something to ask whether the device has
+    /// finished with it, and something to block on until it has.
+    ///
+    /// <para><b>Why this exists instead of a <see cref="Task{TResult}"/> from an <c>async</c>
+    /// method, which is what the pump held until 2026-12-01.</b> LibUsbDotNet completes a transfer
+    /// on its own event-handling thread by setting a <see cref="TaskCompletionSource{TResult}"/>
+    /// created with <see cref="TaskCreationOptions.RunContinuationsAsynchronously"/>
+    /// (<c>AsyncTransfer.TransferAsync</c>, 3.0.224). With that option the first <c>await</c>
+    /// continuation is always <i>queued to the thread pool</i> — and the pump was waiting three
+    /// <c>await</c>s deep: the library's own <c>ReadAsync</c>, then this class's
+    /// <c>TransferAsync</c> wrapper, then <c>ReadDataAsync</c>. So the dedicated, AboveNormal
+    /// transfer thread — created precisely so that it would not depend on the pool — was woken by
+    /// a Normal-priority pool work item on every single transfer, and every measured pump stall
+    /// was time spent in exactly that wait ("read wait"). It is what the 128 ms queue and the
+    /// raised pool floor were both sized against.</para>
+    ///
+    /// <para>A thread that <i>blocks</i> on that same task is not a continuation in that sense: its
+    /// wake-up is an internal completion action that the runtime invokes inline whatever the option
+    /// says, so the event thread sets the waiter's event directly and the pool is not involved.
+    /// That is all <see cref="Wait"/> does — block on the library's task itself. Measured, 3000
+    /// wake-ups per case with the pool kept busy: through the wrappers, mean 3.1 ms and worst
+    /// 86.5 ms at the app's pool floor (mean 21 ms at the runtime's default floor); blocked
+    /// directly, mean 0.8 ms and worst 28 ms. See <c>docs/rules/performance-and-diagnostics.md</c>
+    /// for what it measured on the device.</para>
+    ///
+    /// <para><b>What it bought on the device, and what it did not.</b> Half the transport's idle
+    /// cost together with the inline hand-off to the assembler — 8.5 % of a core to 4.2 % at
+    /// 192 kHz — and 60 % less allocation, the wrappers having been three state machines and tasks
+    /// per transfer. It did <b>not</b> shorten a stall: with every core kept busy the worst pump
+    /// iteration is 50–70 ms before and after, and 7–8 % of iterations still run more than 20 ms
+    /// late. That delay is upstream of this wait, in the library's event thread or below it, so the
+    /// 128 ms queue is still what absorbs it and must not be shortened on the strength of this.</para>
+    ///
+    /// <para>The other thing it removes is a copy: <c>UsbEndpointWriter.WriteAsync</c> takes a
+    /// <see cref="ReadOnlyMemory{T}"/>, and the library's only path for one rents a second buffer
+    /// and copies the whole chunk into it. The non-copying overload is the one this goes
+    /// through.</para>
     /// </summary>
-    public async Task<int> WriteDataAsync(byte[] buffer, int length, CancellationToken ct)
+    internal readonly struct PendingTransfer
     {
-        var writer = _dataWriter ?? throw new InvalidOperationException("Transport not open.");
-        var (error, transferLength) = await TransferAsync(
-            () => writer.WriteAsync(buffer, 0, length, DataTimeoutMs), "data write").ConfigureAwait(false);
-        ThrowIfDeviceLost(error, "data write");
-        return transferLength;
+        private readonly Task<(Error Error, int Length)> _completion;
+        private readonly string _phase;
+
+        internal PendingTransfer(Task<(Error Error, int Length)> completion, string phase)
+        {
+            _completion = completion;
+            _phase = phase;
+        }
+
+        /// <summary>
+        /// Whether the transfer has completed, without waiting. True the moment the library's event
+        /// thread has seen the completion — there is no pool hop between that and this any more,
+        /// which is what lets the pump use it to tell whether its queue has run dry
+        /// (<see cref="TransferPumpDiagnostics.OverrunIterations"/>).
+        /// </summary>
+        public bool IsCompleted => _completion.IsCompleted;
+
+        /// <summary>
+        /// Blocks the calling thread until the transfer completes and returns the number of bytes
+        /// moved. <b>For a dedicated thread only</b>: this is a synchronous wait, which is the point
+        /// of it and exactly what a pool thread must not do.
+        ///
+        /// <para>A short count is not an error here, and neither is a timeout — only
+        /// <see cref="Error.NoDevice"/>/Io/Pipe are fatal, as <see cref="ThrowIfDeviceLost"/> says —
+        /// so a caller that cares whether the DAC received what it was sent, or the capture what it
+        /// asked for, has to compare the result with the length it submitted. Discarding it hides a
+        /// completely dead direction behind a healthy-looking loop.</para>
+        /// </summary>
+        public int Wait()
+        {
+            var (error, length) = _completion.GetAwaiter().GetResult();
+            ThrowIfDeviceLost(error, _phase);
+            return length;
+        }
     }
 
     /// <summary>
-    /// Submits one bulk read on the data endpoint (Usb.cs:341-346,352-364 shape, ported to Task-based async).
-    /// Takes an explicit <paramref name="count"/> rather than always reading <c>buffer.Length</c> so callers can
-    /// pass an <see cref="System.Buffers.ArrayPool{T}"/>-rented buffer, which is commonly larger than requested.
+    /// Submits one bulk read on the data endpoint (Usb.cs:341-346,352-364 shape) and returns at once
+    /// with a handle on it. Takes an explicit <paramref name="count"/> rather than always reading
+    /// <c>buffer.Length</c> so callers can pass an <see cref="System.Buffers.ArrayPool{T}"/>-rented
+    /// buffer, which is commonly larger than requested.
+    ///
+    /// <para><b>The buffer belongs to the transfer until it completes.</b> The library pins it and
+    /// hands the pointer to libusb, so it must not be returned to a pool, reused or read before
+    /// <see cref="PendingTransfer.Wait"/> has returned (or thrown).</para>
+    ///
+    /// <para>A submit that fails because the device has gone throws
+    /// <see cref="Qa40xDeviceLostException"/> from here, not from <see cref="PendingTransfer.Wait"/>
+    /// — the second of the library's two failure channels, see <see cref="TransferAsync"/>.</para>
     /// </summary>
-    public async Task<int> ReadDataAsync(byte[] buffer, int count, CancellationToken ct)
+    public PendingTransfer BeginDataRead(byte[] buffer, int count)
     {
         var reader = _dataReader ?? throw new InvalidOperationException("Transport not open.");
-        var (error, transferLength) = await TransferAsync(
-            () => reader.ReadAsync(buffer, 0, count, DataTimeoutMs), "data read").ConfigureAwait(false);
-        ThrowIfDeviceLost(error, "data read");
-        return transferLength;
+        try
+        {
+            return new PendingTransfer(reader.Submit(buffer.AsMemory(0, count), DataTimeoutMs), "data read");
+        }
+        catch (UsbException ex) when (IsDisconnect(ex))
+        {
+            throw new Qa40xDeviceLostException($"QA40x data read failed with {ex.ErrorCode} — device appears disconnected.");
+        }
+    }
+
+    /// <summary>
+    /// Submits one bulk write on the data endpoint (Usb.cs:304-320 shape) and returns at once with a
+    /// handle on it. Everything <see cref="BeginDataRead"/> says applies, and the buffer rule
+    /// matters more here than there: the bytes are sent from the caller's own buffer, with no copy
+    /// in between, so returning it to the pool before the transfer completes would put another
+    /// renter's data on the DAC.
+    /// </summary>
+    public PendingTransfer BeginDataWrite(byte[] buffer, int length)
+    {
+        var writer = _dataWriter ?? throw new InvalidOperationException("Transport not open.");
+        try
+        {
+            return new PendingTransfer(writer.Submit(buffer.AsMemory(0, length), DataTimeoutMs), "data write");
+        }
+        catch (UsbException ex) when (IsDisconnect(ex))
+        {
+            throw new Qa40xDeviceLostException($"QA40x data write failed with {ex.ErrorCode} — device appears disconnected.");
+        }
     }
 
     /// <summary>
@@ -317,15 +448,20 @@ internal sealed class Qa40xTransport : IDisposable
             var (error, length) = await transfer().ConfigureAwait(false);
             return (error, length);
         }
-        catch (UsbException ex) when (ex.ErrorCode is Error.NoDevice or Error.Io or Error.Pipe or Error.NotFound)
+        catch (UsbException ex) when (IsDisconnect(ex))
         {
-            // Same three codes as ThrowIfDeviceLost, plus NotFound: a handle whose device has been
-            // removed. Anything else (Timeout, Busy, Overflow...) is a transfer problem on a device
-            // that is still there, and must keep its own exception rather than being reported as an
-            // unplug.
             throw new Qa40xDeviceLostException($"QA40x {phase} failed with {ex.ErrorCode} — device appears disconnected.");
         }
     }
+
+    /// <summary>
+    /// Whether a failed <i>submit</i> means the device has gone. The same three codes as
+    /// <see cref="ThrowIfDeviceLost"/>, plus NotFound: a handle whose device has been removed.
+    /// Anything else (Timeout, Busy, Overflow...) is a transfer problem on a device that is still
+    /// there, and must keep its own exception rather than being reported as an unplug.
+    /// </summary>
+    private static bool IsDisconnect(UsbException ex) =>
+        ex.ErrorCode is Error.NoDevice or Error.Io or Error.Pipe or Error.NotFound;
 
     /// <summary><see cref="Error.NoDevice"/> is documented by LibUsbDotNet itself as "it may have been disconnected" — the one unambiguous disconnect signal. Io/Pipe are also treated as disconnect since a freshly-unplugged bulk endpoint on Windows/Linux commonly surfaces as one of those instead of NoDevice.</summary>
     private static void ThrowIfDeviceLost(Error error, string phase)

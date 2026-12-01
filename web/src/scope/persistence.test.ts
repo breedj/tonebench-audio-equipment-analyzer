@@ -447,6 +447,48 @@ describe('what the charts throw the picture away for', () => {
     expect(waveform).toContain('drawnChannels.some((channel) => channel.index === layer.index)')
   })
 
+  it('paints a record once, and a second time only for the haze', () => {
+    // refresh() draws the record: setData then setScale is one commit, and a commit paints. The
+    // nextTick after it exists for the accumulation alone, which can only be done once that commit
+    // has put the scales in place -- and it used to end in an unconditional redraw, so every
+    // record was painted twice whatever the setting. Pinned as text because it is two lines in a
+    // watcher: the guard, and the commit-only form of redraw.
+    const watcher = waveform.slice(waveform.indexOf('watch(() => props.record, () => {'))
+    // From the queued callback to the next watcher's own comment, which is the first thing after it.
+    const tick = watcher.slice(watcher.indexOf('void nextTick(() => {'), watcher.indexOf('own slice arriving, which is a fetch of its own'))
+    expect(tick.length).toBeGreaterThan(40)
+
+    expect(tick).toContain('if (!persistenceDraws(props.persistence)) return')
+    // Still accumulated here, in the queued callback and never in the draw hook.
+    expect(tick.indexOf('accumulateIntensity()')).toBeGreaterThan(tick.indexOf('persistenceDraws'))
+    expect(tick).toContain('plot.value?.redraw(false)')
+    expect(tick).not.toContain('redraw()')
+  })
+
+  it('renders the haze when it changes, and only copies it when the chart repaints', () => {
+    // Mapping the counts to pixels and uploading them is the whole cost of the layer, and a paint
+    // happens for a dozen reasons that leave the counts alone -- a cursor drag is one per pointer
+    // move. The render is behind a key; the copy is not.
+    const plugin = waveform.slice(waveform.indexOf('function intensityPlugin()'), waveform.indexOf('const { zoomed, isZoomedNow'))
+
+    expect(plugin).toContain('if (layer.renderedFor !== key) {')
+    const guarded = plugin.slice(plugin.indexOf('if (layer.renderedFor !== key) {'), plugin.indexOf('layer.renderedFor = key'))
+    expect(guarded).toContain('intensityPixels(')
+    expect(guarded).toContain('putImageData(')
+
+    // Everything the pixels depend on is in the key: the counts (through the tick both writers
+    // bump), the two display settings, and the trace's own colour.
+    const key = plugin.slice(plugin.indexOf('const key = `'), plugin.indexOf('if (!layer.canvas)'))
+    for (const part of ['intensityTick.value', 'props.intensityMode', 'props.intensityPalette', 'layer.color']) {
+      expect(key).toContain(part)
+    }
+
+    // And each layer keeps its own picture: one shared scratch held whichever trace was rendered
+    // last, so it could not be kept between paints at all.
+    expect(plugin).toContain('ctx.drawImage(canvas, u.bbox.left')
+    expect(waveform).not.toContain('intensityCanvas')
+  })
+
 it('hides the live trace under the haze in both of the places that draw it', () => {
     // uPlot's own `show` reaches the line and the sample markers and nothing else, so the band --
     // which at any ordinary timebase is most of what is on screen -- is drawn by a plugin that

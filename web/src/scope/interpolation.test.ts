@@ -280,3 +280,106 @@ describe('the reconstruction', () => {
     }
   })
 })
+
+/**
+ * The kernel's weights come from a table, and the trace it draws is the same trace to the last bit.
+ *
+ * The loop used to call Math.sin twice per tap — 64 times per output point, well over a million
+ * times per channel per record — for weights that only ever take `upsample − 1` distinct sets of
+ * values. What is pinned here is that nothing drawn moved: the reference below is the loop exactly
+ * as it was, and the comparison is `Object.is` on every point rather than "close".
+ */
+describe('the kernel table', () => {
+  /** The reconstruction as it was before the table: every weight computed where it is used. */
+  function direct(
+    samples: readonly (number | null)[],
+    upsample: number,
+    taps: number,
+    lead: readonly number[] = [],
+    trail: readonly number[] = [],
+  ): (number | null)[] {
+    const sinc = (x: number) => (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x))
+    const padded = [...lead, ...samples, ...trail]
+    const out: (number | null)[] = []
+    for (let k = 0; k < (samples.length - 1) * upsample + 1; k++) {
+      const t = k / upsample + lead.length
+      const centre = Math.floor(t)
+      if (t === centre) {
+        out.push(padded[centre] ?? null)
+        continue
+      }
+      let sum = 0
+      let weight = 0
+      let sawGap = false
+      for (let j = centre - taps + 1; j <= centre + taps; j++) {
+        if (j < 0 || j >= padded.length) continue
+        const value = padded[j]
+        if (value === null || value === undefined) {
+          sawGap = true
+          continue
+        }
+        const d = t - j
+        const w = sinc(d) * sinc(d / taps)
+        sum += value * w
+        weight += w
+      }
+      out.push(sawGap || weight === 0 ? null : sum / weight)
+    }
+    return out
+  }
+
+  /** A signal with nothing convenient about it: three incommensurate tones and an offset. */
+  const messy = (n: number) =>
+    Array.from({ length: n }, (_, i) => 0.31 + Math.sin(i * 0.731) + 0.4 * Math.cos(i * 2.113) - 0.2 * Math.sin(i * 0.0917))
+
+  const expectIdentical = (actual: (number | null)[], expected: (number | null)[]) => {
+    expect(actual.length).toBe(expected.length)
+    for (let i = 0; i < expected.length; i++) {
+      if (!Object.is(actual[i], expected[i])) {
+        throw new Error(`point ${i}: ${actual[i]} is not the ${expected[i]} the direct sum gives`)
+      }
+    }
+  }
+
+  it('draws exactly what the direct sum drew, at the settings the chart uses', () => {
+    const samples = messy(300)
+    expectIdentical(sincResample(samples), direct(samples, SINC_UPSAMPLE, SINC_TAPS))
+  })
+
+  it('and with real samples either side, which is how a zoom window is reconstructed', () => {
+    const whole = messy(400)
+    const lead = whole.slice(84, 100)
+    const slice = whole.slice(100, 300)
+    const trail = whole.slice(300, 316)
+
+    expectIdentical(
+      sincResample(slice, SINC_UPSAMPLE, SINC_TAPS, { lead, trail }),
+      direct(slice, SINC_UPSAMPLE, SINC_TAPS, lead, trail),
+    )
+  })
+
+  it('and across a gap, and at both ends where the kernel runs out of samples', () => {
+    const samples: (number | null)[] = messy(120)
+    samples[40] = null
+    samples[41] = null
+
+    expectIdentical(sincResample(samples), direct(samples, SINC_UPSAMPLE, SINC_TAPS))
+  })
+
+  it('at every power of two, and at a short kernel', () => {
+    const samples = messy(90)
+    for (const upsample of [2, 4, 8, 16]) {
+      for (const taps of [4, 16]) expectIdentical(sincResample(samples, upsample, taps), direct(samples, upsample, taps))
+    }
+  })
+
+  /**
+   * Where k / upsample is not exact the table's distances would round differently from the ones
+   * the loop computes, so no table is used and the weights are computed as before. Still identical,
+   * by being the same code.
+   */
+  it('is not used for a factor that is not a power of two, so those are unchanged too', () => {
+    const samples = messy(90)
+    for (const upsample of [3, 5, 6, 10]) expectIdentical(sincResample(samples, upsample), direct(samples, upsample, SINC_TAPS))
+  })
+})

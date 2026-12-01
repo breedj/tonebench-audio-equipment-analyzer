@@ -1546,6 +1546,9 @@ interface IntensityLayer {
   color: string
   buffer: ScopeIntensityBuffer
   pixels?: Uint8ClampedArray<ArrayBuffer>
+  /** This layer's picture as last rendered, and what it was rendered from — see intensityPlugin. */
+  canvas?: HTMLCanvasElement
+  renderedFor?: string
 }
 
 /**
@@ -1558,7 +1561,6 @@ interface IntensityLayer {
  */
 const intensityLayers = shallowRef<IntensityLayer[]>([])
 let intensityFor = ''
-let intensityCanvas: HTMLCanvasElement | null = null
 
 /** Bumped when the picture changes, so a redraw repaints it. */
 const intensityTick = ref(0)
@@ -1748,9 +1750,6 @@ function intensityPlugin(): uPlot.Plugin {
           )
           if (!layers.length) return
 
-          if (!intensityCanvas) intensityCanvas = document.createElement('canvas')
-          const scratch = intensityCanvas
-
           const ctx = u.ctx
           ctx.save()
           ctx.imageSmoothingEnabled = false
@@ -1758,22 +1757,41 @@ function intensityPlugin(): uPlot.Plugin {
             const buffer = layer.buffer
             if (buffer.peak <= 0) continue
 
-            layer.pixels = intensityPixels(
-              buffer,
-              props.intensityMode,
-              props.intensityPalette,
-              hexRgb(layer.color),
-              layer.pixels,
-            )
+            // **Rendered when the picture changes, and only blitted when the chart repaints.** A
+            // paint happens for a dozen reasons that leave the counts exactly as they were -- a
+            // cursor dragged, the pointer crossing the plot, a theme change, a resize -- and each
+            // one used to map every cell of the buffer to RGBA again, allocate an ImageData the
+            // size of the plot and upload it. That is the whole cost of this layer, paid per
+            // pointer move. The counts change in two places only, accumulateIntensity and
+            // resetIntensity, and both bump intensityTick; the two display settings and the
+            // trace's own colour are the rest of what the pixels depend on.
+            //
+            // A canvas per layer rather than one shared scratch: with two traces the shared one
+            // held whichever was rendered last, so it could not be kept between paints at all.
+            const key = `${intensityTick.value}:${props.intensityMode}:${props.intensityPalette}:${layer.color}:${buffer.width}x${buffer.height}`
+            if (!layer.canvas) layer.canvas = document.createElement('canvas')
+            const canvas = layer.canvas
 
-            if (scratch.width !== buffer.width || scratch.height !== buffer.height) {
-              scratch.width = buffer.width
-              scratch.height = buffer.height
+            if (layer.renderedFor !== key) {
+              layer.pixels = intensityPixels(
+                buffer,
+                props.intensityMode,
+                props.intensityPalette,
+                hexRgb(layer.color),
+                layer.pixels,
+              )
+
+              if (canvas.width !== buffer.width || canvas.height !== buffer.height) {
+                canvas.width = buffer.width
+                canvas.height = buffer.height
+              }
+              const layerCtx = canvas.getContext('2d')
+              if (!layerCtx) break
+              layerCtx.putImageData(new ImageData(layer.pixels, buffer.width, buffer.height), 0, 0)
+              layer.renderedFor = key
             }
-            const scratchCtx = scratch.getContext('2d')
-            if (!scratchCtx) break
-            scratchCtx.putImageData(new ImageData(layer.pixels, buffer.width, buffer.height), 0, 0)
-            ctx.drawImage(scratch, u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height)
+
+            ctx.drawImage(canvas, u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height)
           }
           ctx.restore()
         },
@@ -2627,9 +2645,17 @@ watch(() => props.record, () => {
   // Queued, so the samples are measured against the scales they are about to be drawn against:
   // uPlot commits a scale on a microtask, and reading valToPos before that commit would place
   // every hit in the window being left.
+  //
+  // **Only under persistence, and as a paint rather than a rebuild.** refresh() has already drawn
+  // this record: setData followed by setScale is one commit, and a commit always paints. The
+  // second one exists for the haze alone -- it can only be accumulated after that commit, so it
+  // has to be painted after it -- and it used to run for every record whatever the setting: the
+  // whole chart drawn twice per capture, min/max bands and all, with nothing different the second
+  // time. `redraw(false)` is uPlot's commit-only form; the paths refresh() built are still good.
   void nextTick(() => {
+    if (!persistenceDraws(props.persistence)) return
     accumulateIntensity()
-    plot.value?.redraw()
+    plot.value?.redraw(false)
   })
 })
 

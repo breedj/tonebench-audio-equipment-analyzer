@@ -86,8 +86,9 @@ export const SINC_UPSAMPLE = 8
  * How many samples either side each output point is summed over.
  *
  * <p>Sixteen, which is where the Lanczos window has taken the kernel to nothing. The cost is
- * 32 multiply-adds per output point — on a raw slice of at most 3200 samples that is 1.6 million
- * per channel per redraw, which is a millisecond.</p>
+ * 32 multiply-adds per output point — on a raw slice of at most 3200 samples that is 0.7 million
+ * per channel per record. It was also 1.4 million <code>Math.sin</code> calls, two per tap, which
+ * is where the time actually went; see <code>kernelWeights</code>.</p>
  */
 export const SINC_TAPS = 16
 
@@ -95,6 +96,50 @@ function sinc(x: number): number {
   if (x === 0) return 1
   const pix = Math.PI * x
   return Math.sin(pix) / pix
+}
+
+/** The Lanczos-windowed kernel's weight at <paramref name="d"/> samples from the output point. */
+function kernelWeight(d: number, taps: number): number {
+  return sinc(d) * sinc(d / taps)
+}
+
+const weightTables = new Map<string, Float64Array[]>()
+
+/**
+ * The kernel's weights for every phase an output point can have between two samples.
+ *
+ * <p><b>There are only <code>upsample − 1</code> of them.</b> Output point k sits
+ * <code>p / upsample</code> of the way from one sample to the next, where
+ * <code>p = k mod upsample</code>, and the distance from it to each of the <code>2·taps</code>
+ * samples the kernel reaches is a whole number plus that fraction — the same numbers for every
+ * output point of the same phase. So the weights are a small table, 7 × 32 at the settings this
+ * app uses, and the loop that had two <code>Math.sin</code> per tap has a lookup instead.</p>
+ *
+ * <p><b>Exactly the same weights, bit for bit</b>, and that is why this is only built for a power
+ * of two: <code>k / upsample</code> is then exact, so the distance the loop used to compute and the
+ * one computed here are the same double. For any other factor the two round differently in the
+ * last place, and the caller goes on computing them the old way rather than drawing a trace that
+ * differs from the tested one by an amount nobody could explain.</p>
+ *
+ * <p>Row <code>p − 1</code> holds phase p; entry i is the weight of sample
+ * <code>centre − taps + 1 + i</code>.</p>
+ */
+function kernelWeights(upsample: number, taps: number): Float64Array[] | null {
+  if (!Number.isInteger(upsample) || upsample < 2 || (upsample & (upsample - 1)) !== 0) return null
+  if (!Number.isInteger(taps) || taps < 1) return null
+
+  const key = `${upsample}:${taps}`
+  let table = weightTables.get(key)
+  if (table) return table
+
+  table = []
+  for (let p = 1; p < upsample; p++) {
+    const row = new Float64Array(2 * taps)
+    for (let i = 0; i < row.length; i++) row[i] = kernelWeight(taps - 1 - i + p / upsample, taps)
+    table.push(row)
+  }
+  weightTables.set(key, table)
+  return table
 }
 
 /**
@@ -167,6 +212,8 @@ export function sincResample(
   const total = padded.length
   const offset = lead.length
 
+  const table = kernelWeights(upsample, taps)
+
   const out = new Array<number | null>(((n - 1) * upsample) + 1)
   for (let k = 0; k < out.length; k++) {
     const t = (k / upsample) + offset
@@ -182,15 +229,18 @@ export function sincResample(
     let sum = 0
     let weight = 0
     let sawGap = false
-    for (let j = centre - taps + 1; j <= centre + taps; j++) {
+    const first = centre - taps + 1
+    // The table where there is one; otherwise the weights as they were always computed. Same
+    // samples, same order, same weights -- see kernelWeights for why "same" is exact.
+    const row = table ? table[(k % upsample) - 1] : null
+    for (let j = first; j <= centre + taps; j++) {
       if (j < 0 || j >= total) continue
       const value = padded[j]
       if (value === null || value === undefined) {
         sawGap = true
         continue
       }
-      const d = t - j
-      const w = sinc(d) * sinc(d / taps)
+      const w = row ? row[j - first] : kernelWeight(t - j, taps)
       sum += value * w
       weight += w
     }

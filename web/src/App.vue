@@ -3281,13 +3281,16 @@ let scopeWindowAsked: string | null = null
  * already showing whenever a record arrives in it. The *token* inside the composable is what stops
  * a late answer winning; this is only about not asking.</p>
  */
-function requestScopeSlice(window: { fromS: number; toS: number } | null, columns: number) {
+function requestScopeSlice(
+  window: { fromS: number; toS: number } | null,
+  columns: number,
+  alreadyDebounced = false,
+) {
   const key = window ? `${window.fromS}:${window.toS}:${columns}` : `whole:${columns}`
   if (key === scopeWindowAsked) return
   scopeWindowAsked = key
 
-  if (scopeWindowHandle !== null) clearTimeout(scopeWindowHandle)
-  scopeWindowHandle = setTimeout(() => {
+  const ask = () => {
     scopeWindowHandle = null
     void setOscilloscopeWindow(window, columns).catch(() => undefined)
     // The reference traces follow the same window, the same column budget and the same display
@@ -3295,7 +3298,18 @@ function requestScopeSlice(window: { fromS: number; toS: number } | null, column
     // through a different filter is a comparison of two different things. Asked for here rather
     // than watched, so the live slice and the references are requested from one place.
     void setScopeOverlayWindow(window, columns).catch(() => undefined)
-  }, 120)
+  }
+
+  if (scopeWindowHandle !== null) clearTimeout(scopeWindowHandle)
+
+  // **One debounce, not two.** The chart already holds a window for 150 ms before it reports one
+  // (VIEWPORT_DEBOUNCE_MS, which is the documented one: it collapses the pair of reports a rebuild
+  // makes), and this then waited another 120 -- so a zoom gesture was 270 ms old before the slice
+  // it needed was even asked for. This delay predates the chart's and is only still wanted by the
+  // one caller that has no chart behind it, the X-Y and Eye views' watcher on the rail's boxes,
+  // where each keystroke would otherwise be a fetch.
+  if (alreadyDebounced) ask()
+  else scopeWindowHandle = setTimeout(ask, 120)
 }
 
 /**
@@ -3330,7 +3344,7 @@ function onScopeViewport(view: import('./components/OscilloscopeScreenChart.vue'
   // No record yet, or a window that reaches both ends of one: the overview is the answer, and it is
   // what the zoom strip will draw over.
   const whole = !bounds || (view.fromS <= bounds.fromS && view.toS >= bounds.toS)
-  requestScopeSlice(whole ? null : { fromS: view.fromS, toS: view.toS }, view.columns)
+  requestScopeSlice(whole ? null : { fromS: view.fromS, toS: view.toS }, view.columns, true)
 }
 
 

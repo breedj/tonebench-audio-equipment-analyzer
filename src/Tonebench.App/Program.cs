@@ -586,7 +586,7 @@ static void StartShutdownWatchdog(IHostApplicationLifetime lifetime)
 /// <summary>
 /// The GETs a screen polls on a timer, which the request log drops to Verbose while they succeed.
 ///
-/// <para>Three of them, and the second was found by reading a log file rather than by reasoning:
+/// <para>Six of them now, and the second was found by reading a log file rather than by reasoning:
 /// 1949 of the 2182 lines in one day's log — <b>89 %</b> — were
 /// <c>GET /api/soundcard/levels</c>, the sound-card dialog's level bars at 120 ms. That is a log
 /// in which nothing else can be found, and it is the log a tester is asked to send. The status
@@ -610,7 +610,13 @@ static bool IsSuccessfulPoll(HttpContext httpContext, Exception? exception)
         || path == "/api/soundcard/levels"
         || path == "/api/load"
         // Polled twice a second for the length of an import, which on a 220 MB file is minutes.
-        || path == "/api/simulations/progress";
+        || path == "/api/simulations/progress"
+        // The oscilloscope's own two, and the busiest pair in the app: a run asks for its status
+        // eight times a second and fetches a record for every one that moved, so a minute of
+        // looking at a waveform was a thousand lines. A Run, a Stop and every retune are POSTs and
+        // are still logged, which is what says what the scope was asked to do.
+        || path == "/api/oscilloscope/status"
+        || path == "/api/oscilloscope/record";
 }
 
 /// <summary>The stored detailed-logging switch, or off when nothing is stored or the document is unreadable.</summary>

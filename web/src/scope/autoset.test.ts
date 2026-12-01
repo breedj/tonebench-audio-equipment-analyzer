@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { AUTOSET_PERIODS, scopeAutoset, timebaseForCycles } from './autoset'
+import type { ScopeRecordResponse } from '../api/client'
+import { timebaseAction } from './autoscale'
+import { AUTOSET_PERIODS, scopeAutoset, timebaseForCycles, triggerChannelFacts } from './autoset'
 import { SCOPE_TIME_PER_DIVISION_LADDER, recordSecondsFor, snapTimePerDivision } from './timeAxis'
 
 /** A 1 kHz sine of ±0.7 V. */
@@ -138,5 +140,71 @@ describe('timebaseForCycles', () => {
     for (const hz of [20, 60, 1000, 20_000]) {
       expect(SCOPE_TIME_PER_DIVISION_LADDER).toContain(timebaseForCycles(1 / hz))
     }
+  })
+})
+
+/**
+ * The trigger's automatics read the whole record, not the zoom window.
+ *
+ * Three controls share this — 50 %, Autoset and the Time/div tile's Autoscale — and all three used
+ * to ask the slice on screen. Zoomed in, that is a question about the window: the level landed half
+ * way up the stretch being looked at, Autoset found no frequency, and Autoscale read "no period" as
+ * "too fast" and went a rung coarser on every capture.
+ */
+describe('triggerChannelFacts', () => {
+  type Slice = ScopeRecordResponse['channels'][number]
+
+  const slice = (channel: number, min: number, max: number, frequencyHz: number | null): Slice =>
+    ({
+      channel,
+      x0: 0,
+      dx: 1e-5,
+      raw: false,
+      min: [min],
+      max: [max],
+      samples: null,
+      measurements: { frequencyHz },
+    }) as unknown as Slice
+
+  const record = (...channels: Slice[]) => ({ channels }) as unknown as ScopeRecordResponse
+
+  /** The whole record: a 1 kHz tone of ±0.7 V on the left, something else on the right. */
+  const whole = record(slice(0, -0.7, 0.7, 1000), slice(1, -0.1, 0.1, 50))
+  /** Zoomed in on one rising edge of it: a quarter of the swing, and less than a period. */
+  const zoomed = record(slice(0, 0.2, 0.55, null), slice(1, -0.02, 0.03, null))
+
+  it('reads the extremes and the period off the whole record while the chart is zoomed', () => {
+    const facts = triggerChannelFacts(whole, zoomed, 0)
+
+    // The waveform's own, so 50 % is its middle and not the middle of the edge on screen...
+    expect(facts.extremes).toEqual({ maxV: 0.7, minV: -0.7, ppV: 1.4 })
+    // ...and there is a period, where the window had none.
+    expect(facts.periodS).toBeCloseTo(1e-3, 12)
+  })
+
+  it('is the reason a zoomed Autoscale no longer walks the timebase up', () => {
+    // What the old read handed timebaseAction: no period, which it answers with a search.
+    expect(timebaseAction(0.02, triggerChannelFacts(null, zoomed, 0).periodS, { forced: false }, false)).toBe('widen')
+    // And what it is handed now, for the same capture: a period it can judge.
+    expect(timebaseAction(0.005, triggerChannelFacts(whole, zoomed, 0).periodS, { forced: false }, false)).not.toBe(
+      'widen',
+    )
+  })
+
+  it("is the trigger channel's own, as the 50 % rule already was", () => {
+    const right = triggerChannelFacts(whole, zoomed, 1)
+
+    expect(right.extremes).toEqual({ maxV: 0.1, minV: -0.1, ppV: 0.2 })
+    expect(right.periodS).toBeCloseTo(0.02, 12)
+  })
+
+  it('falls back to the drawn slice before the first overview has arrived', () => {
+    expect(triggerChannelFacts(null, whole, 0).extremes?.maxV).toBe(0.7)
+  })
+
+  it('has nothing to say with nothing captured, rather than a zero', () => {
+    expect(triggerChannelFacts(null, null, 0)).toEqual({ extremes: null, periodS: null })
+    // A channel that was not captured is absent from the record, and reads the same way.
+    expect(triggerChannelFacts(record(slice(0, -1, 1, 100)), null, 1)).toEqual({ extremes: null, periodS: null })
   })
 })

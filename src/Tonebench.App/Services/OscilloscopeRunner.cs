@@ -93,6 +93,28 @@ public sealed class OscilloscopeRunner(
     private readonly RecordAligner _aligner = new();
 
     /// <summary>
+    /// The lowest <see cref="ScopeRecord.SettingsGeneration"/> the accumulator takes. Raised by a
+    /// retune that starts the accumulation again, so a record the engine caught under the settings
+    /// just replaced — it keeps using them until the next block — is shown but not folded into the
+    /// new average. Under <see cref="_stateLock"/>.
+    /// </summary>
+    private long _foldFromGeneration;
+
+    /// <summary>
+    /// Everything that decides which point on the waveform a record's position i is, as last sent
+    /// to the engine — what <see cref="Retune"/> compares to know the accumulation must start again.
+    /// </summary>
+    private TriggerPlacement _triggerPlacement;
+
+    /// <remarks>
+    /// The stimulus period is deliberately not in it: a retune carries no generator, so its spec
+    /// always says 0 where the arm's said the real figure, and comparing the two would restart the
+    /// accumulation on the first retune of every run. A stimulus trigger cannot be retuned onto in
+    /// any case -- the request is refused without a generator to take the period from.
+    /// </remarks>
+    private readonly record struct TriggerPlacement(TriggerSpec Trigger, int TriggerChannel, ScopeTriggerReject Reject);
+
+    /// <summary>
     /// Armed or capturing. A pure function of the phase field and nothing else — the mechanical
     /// coverage test builds an uninitialized runner and sets that field by reflection, so anything
     /// here that touched another field (or took a lock) would throw rather than answer.
@@ -314,7 +336,8 @@ public sealed class OscilloscopeRunner(
 
             // The engine validates and builds the scanner on this thread and applies both on the
             // stream's, so a trigger it cannot honour is this request's error -- see Retune there.
-            engine.Retune(BuildSpec(request, recordFrames, preTriggerFrames, session.ProjectFilePath));
+            var spec = BuildSpec(request, recordFrames, preTriggerFrames, session.ProjectFilePath);
+            long generation = engine.Retune(spec);
 
             // Which channels the pipeline analyses is the ranger's business rather than the
             // capture's: the buffer is fed whole blocks either way. It still has to follow, or
@@ -329,11 +352,21 @@ public sealed class OscilloscopeRunner(
             // than mixing two measurements into one trace. The record length is in the list for
             // the same reason the accumulator checks the shape itself: position i of a 20 ms
             // record is not position i of a 50 ms one.
+            //
+            // **And so is the trigger, all of it.** Position i of a record is measured from the
+            // trigger, so a level, a slope, a source or a coupling that moves is a different point
+            // on the waveform at every position -- and it was not in this list. An Average smeared
+            // the two together until the old records aged out of its ring; an Envelope never
+            // forgets, so a trigger line dragged across the waveform left the band permanently as
+            // wide as the drag. The browser already throws its persistence away on exactly this
+            // change (scopeCaptureSignature), and for exactly this reason.
+            var triggerKey = new TriggerPlacement(spec.Trigger, spec.TriggerChannel, spec.Reject);
             bool accumulationMoved =
                 (_accumulator?.Mode ?? RecordAccumulation.Normal) != request.Accumulation
                 || (_accumulator is { } current && request.Accumulation != RecordAccumulation.Normal && current.Count != Math.Clamp(request.AverageCount, RecordAccumulator.MinCount, RecordAccumulator.MaxCount))
                 || _recordFrames != recordFrames
-                || _preTriggerFrames != preTriggerFrames;
+                || _preTriggerFrames != preTriggerFrames
+                || triggerKey != _triggerPlacement;
 
             if (accumulationMoved)
             {
@@ -341,7 +374,14 @@ public sealed class OscilloscopeRunner(
                     ? null
                     : new RecordAccumulator(request.Accumulation, request.AverageCount);
                 _aligner.Reset();
+
+                // The engine goes on committing under the old settings until the next block, so a
+                // record or two caught by them is still on its way here. Those are shown and not
+                // folded -- see the loop, and ScopeRecord.SettingsGeneration.
+                _foldFromGeneration = generation;
             }
+
+            _triggerPlacement = triggerKey;
 
             _recordFrames = recordFrames;
             _preTriggerFrames = preTriggerFrames;
@@ -542,17 +582,19 @@ public sealed class OscilloscopeRunner(
             // book it for itself.
             long settleFrames = request.Generator is not null ? session.StimulusSettleFrames : 0;
 
+            var armSpec = BuildSpec(request, recordFrames, preTriggerFrames, session.ProjectFilePath, settleFrames);
+
             lock (_stateLock)
             {
                 _accumulator = request.Accumulation == RecordAccumulation.Normal
                     ? null
                     : new RecordAccumulator(request.Accumulation, request.AverageCount);
                 _aligner.Reset();
+                _foldFromGeneration = 0;
+                _triggerPlacement = new TriggerPlacement(armSpec.Trigger, armSpec.TriggerChannel, armSpec.Reject);
             }
 
-            engine.Arm(
-                BuildSpec(request, recordFrames, preTriggerFrames, session.ProjectFilePath, settleFrames),
-                session.DroppedRxChunks + session.DroppedBlocks);
+            engine.Arm(armSpec, session.DroppedRxChunks + session.DroppedBlocks);
 
             while (!ct.IsCancellationRequested)
             {
@@ -577,7 +619,21 @@ public sealed class OscilloscopeRunner(
                         // two non-adjacent pieces of the stream are not the same point on the
                         // waveform as everything already in the accumulator, which is the one
                         // assumption the whole accumulation rests on.
-                        if (_accumulator is { } accumulator && !record.Spliced)
+                        //
+                        // **A forced record is left out for the same reason, and it was not.** Auto
+                        // forces one when nothing crossed the level, placed wherever the timeout
+                        // happened to end: its "trigger position" is arithmetic, not an event, so
+                        // position i of it is no particular point on the waveform at all. Folded
+                        // in, an Auto run on a level the signal does not reach averaged unrelated
+                        // phases toward a flat line and widened an envelope to the whole signal --
+                        // and went on calling the result Averaged. It is published as it is, flagged
+                        // Forced, which is what puts "Untriggered" on the chart.
+                        //
+                        // And one caught by settings a retune has since replaced: see Retune.
+                        if (_accumulator is { } accumulator
+                            && !record.Spliced
+                            && !record.Forced
+                            && record.SettingsGeneration >= _foldFromGeneration)
                         {
                             var (channels, lower) = accumulator.Fold(_aligner.Align(record.Channels, record.TriggerPosition - record.FirstIndex));
                             record = record with

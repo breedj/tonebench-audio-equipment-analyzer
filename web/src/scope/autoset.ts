@@ -32,9 +32,53 @@
  * rails, the trigger level to the settings rail, and the arithmetic belongs to none of them.</p>
  */
 
+import type { ScopeRecordResponse } from '../api/client'
+import { recordExtremes, type SliceExtremes } from './measurements'
 import { fitVoltWindow, roundVoltsForWindow } from './voltAxis'
 import { fiftyPercentLevel } from './triggerSpec'
 import { snapTimePerDivision, timePerDivisionFor } from './timeAxis'
+
+/** What the trigger's automatics know about the channel the trigger watches. */
+export interface TriggerChannelFacts {
+  /** Its extremes over the whole record, or null with nothing captured on it. */
+  extremes: SliceExtremes | null
+  /** Its measured period in seconds, or null where the record has none. */
+  periodS: number | null
+}
+
+/**
+ * The trigger channel's extremes and period, read off the <b>whole record</b>.
+ *
+ * <p>The 50 % button, Autoset and the Time/div tile's Autoscale all ask the same thing — how big
+ * is this signal and how fast does it repeat — and they used to read the answer off the slice the
+ * chart was drawing. That slice is the <em>zoom window</em>, and a question about the signal asked
+ * of a window is answered about the window: zoomed in on a rising edge, 50 % put the level half way
+ * up the stretch on screen rather than half way up the waveform; zoomed to under one period there
+ * was no frequency at all, so Autoset left the timebase alone, and with Autoscale on the timebase
+ * read "no period" as "too fast to see" and went one rung coarser on <em>every capture</em> until
+ * it ran out of ladder.</p>
+ *
+ * <p>The whole record is the overview the zoom bar is drawn from, which the client already holds
+ * and which is the same object as the drawn slice whenever nothing is zoomed. The drawn slice is
+ * the fallback for the moment before the first overview has arrived.</p>
+ *
+ * <p>The <b>vertical</b> automatics deliberately do not come through here: Autofit and the V/div
+ * tile's Autoscale frame what is on the chart, which is the zoom window by definition.</p>
+ */
+export function triggerChannelFacts(
+  overview: ScopeRecordResponse | null | undefined,
+  drawn: ScopeRecordResponse | null | undefined,
+  channel: number,
+): TriggerChannelFacts {
+  const record = overview ?? drawn
+  const slices = (record?.channels ?? []).filter((slice) => slice.channel === channel)
+
+  const hz = slices[0]?.measurements?.frequencyHz
+  return {
+    extremes: recordExtremes(slices),
+    periodS: hz !== null && hz !== undefined && Number.isFinite(hz) && hz > 0 ? 1 / hz : null,
+  }
+}
 
 /**
  * How many periods of the measured signal a press asks the record to hold — Autoset's, and the

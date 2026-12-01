@@ -63,6 +63,9 @@ public static class ScopeSignalPath
         if (record.FrameCount <= 0)
             return record;
 
+        if (record.Lower is { } lowerOutlines)
+            return ApplyToEnvelope(record, lowerOutlines);
+
         var channels = new double[record.ChannelCount][];
         for (int ch = 0; ch < record.ChannelCount; ch++)
         {
@@ -80,5 +83,52 @@ public static class ScopeSignalPath
         }
 
         return record with { Channels = channels };
+    }
+
+    /// <summary>
+    /// The same for an envelope, which is two outlines of one band: <b>one offset per channel,
+    /// taken off both</b>.
+    ///
+    /// <para>It used to fall through the loop above, which rewrites <c>Channels</c> and nothing
+    /// else — so the upper outline lost its own mean and the lower one lost nothing. The two were
+    /// then drawn and measured as a pair, one shifted and one not: a band whose top edge had been
+    /// pulled down by the upper outline's mean while its bottom edge still carried the front
+    /// end's standing offset, and on a signal of a few millivolts a band that could turn inside
+    /// out.</para>
+    ///
+    /// <para>The offset is the mean of the band's <b>midline</b>. For the reason the waveform
+    /// path gives, what is being removed is a constant belonging to the input, and the midline is
+    /// the one line through a band that sits where the waveform it was built from sits: for a
+    /// symmetric signal it is that signal's mean exactly. Either outline's own mean would be off
+    /// by half the band's height in one direction or the other.</para>
+    /// </summary>
+    private static ScopeRecord ApplyToEnvelope(ScopeRecord record, double[][] lowerOutlines)
+    {
+        var upper = new double[record.ChannelCount][];
+        var lower = new double[record.ChannelCount][];
+        for (int ch = 0; ch < record.ChannelCount; ch++)
+        {
+            var high = record.Channels[ch];
+            var low = lowerOutlines[ch];
+            int count = Math.Min(high.Length, low.Length);
+
+            double sum = 0.0;
+            for (int i = 0; i < count; i++)
+                sum += 0.5 * (high[i] + low[i]);
+            double offset = count > 0 ? sum / count : 0.0;
+
+            var newHigh = new double[high.Length];
+            for (int i = 0; i < high.Length; i++)
+                newHigh[i] = high[i] - offset;
+
+            var newLow = new double[low.Length];
+            for (int i = 0; i < low.Length; i++)
+                newLow[i] = low[i] - offset;
+
+            upper[ch] = newHigh;
+            lower[ch] = newLow;
+        }
+
+        return record with { Channels = upper, Lower = lower };
     }
 }

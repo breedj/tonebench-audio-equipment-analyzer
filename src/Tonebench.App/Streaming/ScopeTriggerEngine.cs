@@ -55,7 +55,15 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
     /// A retune waiting to be taken up, built on the caller's thread and applied on the stream's.
     /// See <see cref="Retune"/>.
     /// </summary>
-    private (ScopeCaptureSpec Spec, IScanTrigger Scanner)? _pending;
+    private (ScopeCaptureSpec Spec, IScanTrigger Scanner, long Generation)? _pending;
+
+    /// <summary>
+    /// Counts arms and retunes as they are <i>asked for</i> (under <see cref="_handoff"/>), and
+    /// <see cref="_generation"/> is the one in service on the stream's thread. Every committed
+    /// record is stamped with the latter — see <see cref="ScopeRecord.SettingsGeneration"/>.
+    /// </summary>
+    private long _generationIssued;
+    private long _generation;
     private ScopeEngineState _state = ScopeEngineState.Idle;
     private ScopeRecord? _record;
 
@@ -165,9 +173,11 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         _droppedAtArm = droppedTotal;
         _droppedSeen = droppedTotal;
 
+        long generation;
         lock (_handoff)
         {
             _record = null;
+            generation = ++_generationIssued;
 
             // Zeroed HERE and deliberately not in Take, which an arm and every Retune both end in.
             // Reset there, the count would restart on each turn of a knob -- and a trigger level is
@@ -182,7 +192,7 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
             _commits = 0;
         }
 
-        Take(spec, scanner);
+        Take(spec, scanner, generation);
 
         // The stimulus settle, booked here and deliberately NOT in Take -- so it applies to an arm
         // and not to a retune. An arm follows a generator configuration, where the audio in flight
@@ -231,13 +241,22 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
     /// <para>A retune that lands just before <see cref="Arm"/> survives it rather than being
     /// dropped; see the note there for why that window is reachable at all.</para>
     /// </summary>
-    public void Retune(ScopeCaptureSpec spec)
+    /// <returns>
+    /// The <see cref="ScopeRecord.SettingsGeneration"/> records triggered under these settings will
+    /// carry. Anything committed with a lower one was caught by the settings this call replaces,
+    /// which the engine goes on using until the next block arrives.
+    /// </returns>
+    public long Retune(ScopeCaptureSpec spec)
     {
         Validate(spec);
         var scanner = BuildScanner(spec);
 
         lock (_handoff)
-            _pending = (spec, scanner);
+        {
+            long generation = ++_generationIssued;
+            _pending = (spec, scanner, generation);
+            return generation;
+        }
     }
 
     /// <summary>Stops capturing. A record already committed stays takeable.</summary>
@@ -317,11 +336,12 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
     private int RequiredCapacity(int recordFrames) => checked((recordFrames * 2) + _largestBlockFrames);
 
     /// <summary>Puts a validated spec and its scanner into service: armed, and scanning from here on.</summary>
-    private void Take(ScopeCaptureSpec spec, IScanTrigger scanner)
+    private void Take(ScopeCaptureSpec spec, IScanTrigger scanner, long generation)
     {
         TakeReject(spec);
 
         _spec = spec;
+        _generation = generation;
         _buffer.EnsureCapacity(RequiredCapacity(spec.RecordFrames));
 
         _scanner = scanner;
@@ -366,7 +386,7 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
     /// <summary>Takes up a queued retune. Called at the top of <see cref="Write"/> and nowhere else.</summary>
     private void ApplyPending()
     {
-        (ScopeCaptureSpec Spec, IScanTrigger Scanner) pending;
+        (ScopeCaptureSpec Spec, IScanTrigger Scanner, long Generation) pending;
         lock (_handoff)
         {
             if (_pending is not { } next)
@@ -377,7 +397,7 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         }
 
         _droppedAtArm = _droppedSeen;
-        Take(pending.Spec, pending.Scanner);
+        Take(pending.Spec, pending.Scanner, pending.Generation);
     }
 
     /// <summary>
@@ -750,7 +770,8 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
             _triggerPosition,
             _buffer.Epoch,
             Spliced: _droppedSeen != _droppedAtArm,
-            Forced: _forced);
+            Forced: _forced,
+            SettingsGeneration: _generation);
 
         lock (_handoff)
         {

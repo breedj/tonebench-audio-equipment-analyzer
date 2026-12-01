@@ -129,6 +129,68 @@ public class ScopeSignalPathTests
         Assert.Same(empty, ScopeSignalPath.Apply(empty));
     }
 
+    // -----------------------------------------------------------------------
+    // An envelope
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// An envelope is two outlines of one band, and both move by the <b>same</b> offset.
+    ///
+    /// <para>They did not: the path rewrote the upper outline and left the lower one alone, so the
+    /// top edge lost its own mean (+5.5 mV here: the offset plus the band's half-height) while the
+    /// bottom edge kept the front end's standing −4.5 mV. On a band 20 mV tall that draws it
+    /// 14.5 mV tall instead — and with an offset of the other sign it can turn inside out, the
+    /// lower outline above the upper, which is the next test.</para>
+    /// </summary>
+    [Fact]
+    public void AnEnvelope_LosesOneOffsetFromBothOutlines_SoTheBandKeepsItsHeight()
+    {
+        const double Offset = -0.0045;
+        const double HalfHeight = 0.010;
+        var upper = Record(i => Sine(i, 1_000.0, 0.5) + Offset + HalfHeight);
+        var lower = Record(i => Sine(i, 1_000.0, 0.5) + Offset - HalfHeight);
+        var envelope = upper with { Lower = lower.Channels };
+
+        var coupled = ScopeSignalPath.Apply(envelope);
+
+        Assert.True(coupled.IsEnvelope);
+        for (int i = 0; i < envelope.FrameCount; i += 37)
+        {
+            // The band is exactly as tall as it was...
+            Assert.Equal(2.0 * HalfHeight, coupled.Channels[0][i] - coupled.Lower![0][i], 12);
+
+            // ...and sits where the waveform it was built from sits once its offset is gone.
+            Assert.Equal(Sine(i, 1_000.0, 0.5) + HalfHeight, coupled.Channels[0][i], 9);
+            Assert.Equal(Sine(i, 1_000.0, 0.5) - HalfHeight, coupled.Lower![0][i], 9);
+        }
+    }
+
+    /// <summary>
+    /// The narrow band the old path inverted: 1 mV tall, riding on an offset of the other sign,
+    /// +4.5 mV. Subtracting the upper outline's mean from the upper outline alone put it 4 mV
+    /// below a lower outline nothing had moved. (With the offset negative, as in the test above,
+    /// the same fault makes the band too tall instead; which of the two a bench sees depends only
+    /// on the sign of that input's standing offset.)
+    /// </summary>
+    [Fact]
+    public void ANarrowEnvelope_IsNeverTurnedInsideOut()
+    {
+        var upper = Record(i => Sine(i, 1_000.0, 0.002) + 0.0045 + 0.0005);
+        var lower = Record(i => Sine(i, 1_000.0, 0.002) + 0.0045 - 0.0005);
+
+        var coupled = ScopeSignalPath.Apply(upper with { Lower = lower.Channels });
+
+        for (int ch = 0; ch < coupled.ChannelCount; ch++)
+        {
+            for (int i = 0; i < coupled.FrameCount; i++)
+                Assert.True(coupled.Channels[ch][i] >= coupled.Lower![ch][i], $"channel {ch}, frame {i}: the band is inverted");
+        }
+
+        // And the stored outlines are untouched: the display path never writes to a record.
+        Assert.Equal(0.0045 + 0.0005, upper.Channels[0][0], 12);
+        Assert.Equal(0.0045 - 0.0005, lower.Channels[0][0], 12);
+    }
+
     /// <summary>
     /// And a record whose mean is already zero comes back unchanged to the last digit, which is the
     /// whole of what removing the DC setting costs an honest capture: nothing.

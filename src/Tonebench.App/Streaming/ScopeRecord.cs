@@ -112,6 +112,16 @@ public readonly record struct ScopeCaptureSpec(
 /// How many records went into this one — 1 for an ordinary capture, and what a screen counts up
 /// while an average or an envelope fills.
 /// </param>
+/// <param name="SettingsGeneration">
+/// Which arm or retune the engine was running when this record was triggered — see
+/// <c>ScopeTriggerEngine.Retune</c>, which hands the caller the number its settings will carry.
+///
+/// <para>It exists for one reader. A retune is applied on the stream's thread at the next block,
+/// so for up to a block after the request returns the engine is still committing records under
+/// the settings just replaced — and a runner that has started its average again for the new
+/// trigger level must not fold one of those in. Nothing about a record says which settings caught
+/// it except this.</para>
+/// </param>
 public sealed record ScopeRecord(
     double[][] Channels,
     double SampleRateHz,
@@ -122,7 +132,8 @@ public sealed record ScopeRecord(
     bool Forced,
     bool Rolled = false,
     double[][]? Lower = null,
-    int AveragesTaken = 1)
+    int AveragesTaken = 1,
+    long SettingsGeneration = 0)
 {
     public int ChannelCount => Channels.Length;
 

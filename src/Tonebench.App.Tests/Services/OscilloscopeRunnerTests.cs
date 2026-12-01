@@ -77,6 +77,104 @@ public class OscilloscopeRunnerTests
         return condition();
     }
 
+    /// <summary>
+    /// Auto forces a record when nothing crossed the level, and that record is <b>shown, flagged,
+    /// and not accumulated</b>.
+    ///
+    /// <para>Its trigger position is arithmetic rather than an event — the record is simply placed
+    /// where the timeout ended — so position i of it is no particular point on the waveform. The
+    /// runner left out spliced records for exactly that reason and folded these in: an Auto run on
+    /// a level the signal never reaches averaged unrelated phases toward a flat line, widened an
+    /// envelope to the whole signal, and reported a rising "averages taken" beside it.</para>
+    /// </summary>
+    [Theory]
+    [InlineData(RecordAccumulation.Average)]
+    [InlineData(RecordAccumulation.Envelope)]
+    public async Task AForcedRecord_IsPublishedAsItIs_AndNeverFoldedIntoTheAccumulation(RecordAccumulation accumulation)
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            // 100 V: nothing the simulator plays reaches it, so every record is the timeout's.
+            var request = Request(ScopeRunMode.Auto, levelV: 100.0) with
+            {
+                Accumulation = accumulation,
+                AverageCount = 8,
+                AutoTimeoutSeconds = 0.05,
+            };
+            await bench.Runner.StartAsync(request, CancellationToken.None);
+
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.RecordsTaken >= 4), "Auto never forced a record");
+
+            var status = bench.Runner.Status;
+            Assert.True(status.Forced);
+
+            // One, not four: nothing has been combined. Against the old loop this counted up.
+            Assert.Equal(1, status.AveragesTaken);
+
+            // And the record on offer is a waveform, not a band built out of unrelated captures.
+            var record = bench.Runner.Record;
+            Assert.NotNull(record);
+            Assert.True(record!.Forced);
+            Assert.False(record.IsEnvelope, "forced records were folded into an envelope");
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
+    /// <summary>
+    /// Moving the trigger starts the accumulation again, as changing the record length always has.
+    ///
+    /// <para>Position i of a record is measured from the trigger, so a different level is a
+    /// different point on the waveform at every position. An average smeared the two together
+    /// until the old records aged out of its ring; an envelope never forgets, so a trigger line
+    /// dragged across the waveform left the band as wide as the drag for the rest of the run.</para>
+    /// </summary>
+    [Fact]
+    public async Task MovingTheTriggerLevel_StartsTheAverageAgain()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            var request = Request(ScopeRunMode.Normal) with
+            {
+                Accumulation = RecordAccumulation.Average,
+                AverageCount = 64,
+            };
+            await bench.Runner.StartAsync(request, CancellationToken.None);
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.AveragesTaken >= 6), "the average never filled");
+
+            // A retune that moves nothing the records are placed by leaves the count alone: three
+            // or four more records land in this time, and the figure only ever goes up.
+            int filled = bench.Runner.Status.AveragesTaken;
+            bench.Runner.Retune(request with { AutoTimeoutSeconds = 0.3 });
+            await Task.Delay(300);
+            Assert.True(
+                bench.Runner.Status.AveragesTaken >= filled,
+                "a retune that moved nothing the records are placed by restarted the average");
+
+            // One that moves the level starts it again. The status reports the count of the record
+            // on offer, so the restart shows with the first record caught at the new level -- and
+            // without it the figure never falls at all, which is what this waits to see.
+            int before = bench.Runner.Status.AveragesTaken;
+            bench.Runner.Retune(request with { TriggerLevelV = 0.1 });
+            Assert.True(
+                await WaitForAsync(() => bench.Runner.Status.AveragesTaken < before, timeoutMs: 3_000),
+                $"the average went on from {before} across a moved trigger level");
+
+            // And it fills again from there, at the new level.
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.AveragesTaken >= 4), "the average did not refill");
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
     [Fact]
     public async Task ASingleRun_CatchesOneRecordAndFinishes()
     {

@@ -99,7 +99,7 @@ import {
   type ScopeMaskTally,
   type ScopeMaskVerdict,
 } from './scope/mask'
-import { scopeAutoset, timebaseForCycles } from './scope/autoset'
+import { scopeAutoset, timebaseForCycles, triggerChannelFacts } from './scope/autoset'
 import { timebaseAction } from './scope/autoscale'
 import { stepLadder } from './panels/stepperGrid'
 import { scopeTriggerBadge } from './scope/triggerState'
@@ -128,7 +128,6 @@ import {
   type ScopeTimeWindow,
 } from './scope/timeAxis'
 import { fitVoltWindow } from './scope/voltAxis'
-import { recordExtremes } from './scope/measurements'
 import SaveAsDialog from './components/SaveAsDialog.vue'
 import OverlayList from './components/OverlayList.vue'
 import MetricPickerDialog from './components/MetricPickerDialog.vue'
@@ -2953,10 +2952,12 @@ watch(
  * wants is that channel's, and <code>TriggerAutoLevel.FiftyPercent</code> says the same thing one
  * layer down.</p>
  */
-const scopeExtremes = computed(() => {
-  const channel = scopeTriggerSource.value === 'ChannelB' ? 1 : 0
-  return recordExtremes((scopeRecord.value?.channels ?? []).filter((slice) => slice.channel === channel))
-})
+const scopeTriggerFacts = computed(() =>
+  // Off the whole record, never the zoom window -- see triggerChannelFacts for what reading the
+  // drawn slice cost each of the three controls that share this.
+  triggerChannelFacts(scopeOverview.value, scopeRecord.value, scopeTriggerSource.value === 'ChannelB' ? 1 : 0),
+)
+const scopeExtremes = computed(() => scopeTriggerFacts.value.extremes)
 
 async function runOscilloscope(request: import('./api/client').OscilloscopeStartRequest) {
   // The generator is merged in here rather than built by ScopeConfigPanel: the panel composing the
@@ -3083,12 +3084,7 @@ const scopeTriggerState = computed(() =>
  * <p>The figure both horizontal automatics are built on — Autoset, and the Time/div tile's own
  * Autoscale — so it is read once here rather than dug out of the record in two places.</p>
  */
-const scopeMeasuredPeriodS = computed(() => {
-  const channel = scopeTriggerSource.value === 'ChannelB' ? 1 : 0
-  const hz = scopeRecord.value?.channels.find((slice) => slice.channel === channel)?.measurements
-    ?.frequencyHz
-  return hz !== null && hz !== undefined && Number.isFinite(hz) && hz > 0 ? 1 / hz : null
-})
+const scopeMeasuredPeriodS = computed(() => scopeTriggerFacts.value.periodS)
 
 /**
  * Five cycles of what is on screen (asked for 2026-11-21) — Autoset's horizontal half on its own,

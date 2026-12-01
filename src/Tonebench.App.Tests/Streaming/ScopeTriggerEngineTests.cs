@@ -654,6 +654,40 @@ public class ScopeTriggerEngineTests
         Assert.Equal(1024, engine.Spec.RecordFrames);
     }
 
+    /// <summary>
+    /// Every record says which arm or retune caught it, and <c>Retune</c> hands back the number its
+    /// own settings will carry.
+    ///
+    /// <para>A retune is taken up at the top of the next block, so the engine goes on committing
+    /// under the settings just replaced for up to a block after the call returned. The runner
+    /// starts an average again when the trigger moves, and without this stamp it has no way to
+    /// tell a record caught at the old level from one caught at the new — so the first thing folded
+    /// into the fresh average was routinely the last record of the old one.</para>
+    /// </summary>
+    [Fact]
+    public void ARecordCarriesTheGenerationOfTheSettingsThatCaughtIt()
+    {
+        var (_, engine) = NewEngine();
+        engine.Arm(Spec(recordFrames: 1024, preTriggerFrames: 512, mode: ScopeRunMode.Normal), droppedTotal: 0);
+
+        var before = Feed(engine, blocks: 3);
+        Assert.NotEmpty(before);
+        long armed = before[^1].SettingsGeneration;
+        Assert.All(before, r => Assert.Equal(armed, r.SettingsGeneration));
+
+        long retuned = engine.Retune(Spec(recordFrames: 1024, preTriggerFrames: 512, mode: ScopeRunMode.Normal));
+        Assert.True(retuned > armed, "a retune was handed a generation no newer than the arm it follows");
+
+        // Nothing has been written since, so the engine has not taken the retune up yet: this is
+        // the window the stamp exists for.
+        var after = Feed(engine, blocks: 3, firstIndex: 3L * BlockFrames);
+        Assert.NotEmpty(after);
+        Assert.All(after, r => Assert.Equal(retuned, r.SettingsGeneration));
+
+        // And a second one is newer again, so "at least this generation" is a usable test.
+        Assert.True(engine.Retune(Spec(mode: ScopeRunMode.Normal)) > retuned);
+    }
+
     /// <summary>A retune that arrived as the run was ending must not re-arm a disarmed engine.</summary>
     [Fact]
     public void DisarmDropsARetuneThatHasNotBeenTakenUp()

@@ -633,6 +633,11 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
         float[] inBuffer = ArrayPool<float>.Shared.Rent(frames * InputChannelCount);
         float[] outBuffer = ArrayPool<float>.Shared.Rent(frames * OutputChannelCount);
 
+        // Synthesize's per-channel scratch, in volts. Allocated once for the stream rather than
+        // rented: two small arrays that live exactly as long as this loop does.
+        double[] leftVolts = new double[frames];
+        double[] rightVolts = new double[frames];
+
         long frameIndex = 0;
         long sequence = 0;
         bool discontinuity = false;
@@ -770,7 +775,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
             {
                 while (!primingFinished && primed < primeTransfers)
                 {
-                    Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz);
+                    Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts);
                     frameIndex += frames;
 
                     try
@@ -909,7 +914,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
 
                     if (carriesOutput)
                     {
-                        Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz);
+                        Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts);
                         frameIndex += frames;
 
                         timing.WorkDone();
@@ -971,7 +976,7 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
                 if (!carriesOutput)
                     continue;
 
-                Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz);
+                Synthesize(outBuffer, frames, waveform, frameIndex, config.SampleRateHz, leftVolts, rightVolts);
                 frameIndex += frames;
 
                 // Everything from the read returning to here is "our work": the calibration loop,
@@ -1087,8 +1092,11 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
     /// every seam. The config is read once per transfer, as the simulator reads its profile once
     /// per block and for the same reason. No L/R swap — that is a QA403 DAC quirk.</para>
     /// </summary>
+    /// <param name="leftVolts">Scratch for one transfer of the left generator channel, in volts; at least <paramref name="frames"/> long. Owned by the loop, so nothing is rented per transfer.</param>
+    /// <param name="rightVolts">The same for the right channel.</param>
     private void Synthesize(
-        float[] buffer, int frames, Qa40xGeneratorWaveform waveform, long frameIndex, double sampleRateHz)
+        float[] buffer, int frames, Qa40xGeneratorWaveform waveform, long frameIndex, double sampleRateHz,
+        double[] leftVolts, double[] rightVolts)
     {
         GeneratorConfig generator;
         lock (_stateGate)
@@ -1123,16 +1131,30 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
             rightLive = false;
         }
 
+        // A whole transfer per channel rather than a sample at a time, for the reason the QA403's
+        // pump does it: Qa40xGeneratorWaveform.Fill takes a tone's constants once per call, and this
+        // loop is the one the card's DAC is fed from. Same values, bit for bit.
+        Span<double> left = leftVolts.AsSpan(0, frames);
+        Span<double> right = rightVolts.AsSpan(0, frames);
+        if (!leftLive && !rightLive && Qa40xGeneratorWaveform.PlayTheSameTones(generator.Left, generator.Right))
+        {
+            // One list of tones on both channels is one waveform -- synthesized once.
+            waveform.Fill(generator.Left, frameIndex, left, channelIndex: 0);
+            left.CopyTo(right);
+        }
+        else
+        {
+            if (!leftLive)
+                waveform.Fill(generator.Left, frameIndex, left, channelIndex: 0);
+            if (!rightLive)
+                waveform.Fill(generator.Right, frameIndex, right, channelIndex: 1);
+        }
+
         for (int f = 0; f < frames; f++)
         {
-            long index = frameIndex + f;
             int dst = (f * OutputChannelCount) + _settings.OutputChannelOffset;
-            buffer[dst] = _calibration.VoltsToSample(leftLive
-                ? liveVolts![f * 2]
-                : waveform.ComputeSample(generator.Left, index, 0));
-            buffer[dst + 1] = _calibration.VoltsToSample(rightLive
-                ? liveVolts![(f * 2) + 1]
-                : waveform.ComputeSample(generator.Right, index, 1));
+            buffer[dst] = _calibration.VoltsToSample(leftLive ? liveVolts![f * 2] : left[f]);
+            buffer[dst + 1] = _calibration.VoltsToSample(rightLive ? liveVolts![(f * 2) + 1] : right[f]);
 
             if (tapVolts is null)
                 continue;

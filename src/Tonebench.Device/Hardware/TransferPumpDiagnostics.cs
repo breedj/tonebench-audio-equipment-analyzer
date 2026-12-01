@@ -19,6 +19,14 @@ internal enum PumpStallCause
 
     /// <summary>A bulk RX transfer returned fewer bytes than it asked for. Those frames are a hole in the sample stream, not a DAC problem.</summary>
     ShortRead,
+
+    /// <summary>
+    /// The loop itself is slower than the device: it opened an iteration with every read it had
+    /// queued already filled, and then took longer than a chunk lasts to come back for the next one.
+    /// Not a stall — every iteration is like this — and the one cause here that is about throughput
+    /// rather than lateness. See <see cref="TransferPumpDiagnostics.OverrunIterations"/>.
+    /// </summary>
+    CannotKeepUp,
 }
 
 /// <summary>
@@ -69,7 +77,19 @@ internal readonly record struct PumpStall(
     long ThreadPoolPending,
 
     /// <summary>Bytes this event lost, if it lost any — TX bytes never sent for <see cref="PumpStallCause.ShortWrite"/>, RX bytes never delivered for <see cref="PumpStallCause.ShortRead"/>, zero otherwise. The cause says which.</summary>
-    int MissingBytes);
+    int MissingBytes,
+
+    /// <summary>
+    /// For <see cref="PumpStallCause.CannotKeepUp"/> only: milliseconds of audio the device had no
+    /// transfer to carry, in each direction, over the <see cref="SpanIterations"/> this event
+    /// reports. The other columns of such an event are <i>means</i> over that span rather than one
+    /// iteration's figures, because no single iteration of a loop that is merely too slow is the
+    /// interesting one.
+    /// </summary>
+    double LostMs = 0.0,
+
+    /// <summary>How many iterations a <see cref="PumpStallCause.CannotKeepUp"/> event summarises. Zero for every other cause.</summary>
+    int SpanIterations = 0);
 
 /// <summary>
 /// Measures whether the QA403's DAC is actually being kept fed, and attributes every shortfall.
@@ -178,6 +198,96 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
 
     public double WorstIterationMs => _worstIterationMs;
 
+    /// <summary>
+    /// How much the analyzer's own FIFO is assumed to hold once the host has nothing queued, in
+    /// chunks. One, which is what <c>Qa40xUsbDevice.StimulusLatencySlackFrames</c> allows for the
+    /// same buffer and was sized against a measurement there (the latency ran 128–256 frames past
+    /// the host queue at 48, 96 and 192 kHz). It is the only slack an overrun has, so it is the only
+    /// tolerance in <see cref="OverrunIterations"/>.
+    /// </summary>
+    private const double DeviceFifoChunks = 1.0;
+
+    /// <summary>
+    /// How much lossy time passes between two <see cref="PumpStallCause.CannotKeepUp"/> lines once
+    /// the first has been logged. A loop that stays too slow would otherwise write a line per
+    /// transfer, several hundred a second.
+    /// </summary>
+    private const double OverrunReportIntervalMs = 5000.0;
+
+    /// <summary>
+    /// When the <i>first</i> such line is due: after half a second of it, or as soon as 5 ms has
+    /// gone, whichever comes first. Prompt, because when it started is the thing a sweep needs to be
+    /// able to attribute; not instant, because a loop 1 % too slow loses 30 µs on its first lossy
+    /// iteration and a line saying "about 0.0 ms" is not a report.
+    /// </summary>
+    private const double FirstOverrunReportMs = 500.0;
+
+    private const double FirstOverrunReportLostMs = 5.0;
+
+    /// <summary>Audio the device is holding because the host had no read queued, as a time — see <see cref="OverrunIterations"/>.</summary>
+    private double _deviceBacklogMs;
+
+    private long _overrunIterations;
+    private double _overrunLostMs;
+    private bool _overrunReported;
+
+    // Sums since the last CannotKeepUp event, turned into means when the next one is recorded.
+    private int _overrunSpanIterations;
+    private double _overrunSpanLostMs;
+    private double _overrunSpanMs;
+    private double _overrunSpanReadWaitMs;
+    private double _overrunSpanWriteWaitMs;
+    private double _overrunSpanSubmitMs;
+
+    /// <summary>
+    /// Iterations in which audio was lost <i>at the analyzer</i> because this loop was slower than
+    /// the analyzer is — the one loss that no queue on the host overflows for, and that every other
+    /// counter here therefore read zero through.
+    ///
+    /// <para><b>What it was missing.</b> Measured 2026-12-01 on a QA403 at 192 kHz with a 144-tone
+    /// multitone, whose synthesis took 2.70 ms per chunk against the 2.67 ms a chunk lasts: over 33 s
+    /// 1388 of 1408 blocks arrived and the DAC ended 335 ms behind, while the run reported 0 dropped
+    /// RX chunks, 0 dropped blocks, 0 short reads, 0 short writes and <i>"nothing was lost on this
+    /// run"</i>. The drop counters count queues overflowing on the host, and none did: the loop was
+    /// simply slow, so the <i>device</i> ran out of somewhere to put its input and of output to
+    /// play. And the summary's verdict judges single iterations against the whole queue depth, which
+    /// a loop that is 1 % too slow on every iteration never trips. See
+    /// <c>docs/usb-streaming-review.md</c>, finding 2.</para>
+    ///
+    /// <para><b>How it is seen, and why not from the clock.</b> The obvious measure — frames moved
+    /// against elapsed time — is the slack metric, and it cannot be read as a level: host and device
+    /// clocks differ by ~165 ppm here, which is a ramp of 10 ms a minute with nothing wrong. So this
+    /// uses two things the loop can observe directly and that carry no drift. First, whether the
+    /// newest read it had queued was <i>already complete</i> when an iteration began: reads are
+    /// filled in order, so that means the analyzer had no request left to deliver into. Second, how
+    /// long that iteration then took against the chunk it removed: with nothing queued, whatever the
+    /// device produced beyond one chunk had nowhere to go but its own FIFO. That excess is
+    /// accumulated — and drained again by iterations shorter than a chunk, which is the loop
+    /// catching up — and anything past <see cref="DeviceFifoChunks"/> is counted as lost.</para>
+    ///
+    /// <para><b>What does not trip it</b>, which matters as much: an ordinary late completion, since
+    /// the queue is not empty when that iteration starts; a stall longer than the whole queue, since
+    /// the iterations after it are the loop catching up at many times real time, each far shorter
+    /// than a chunk (that case is <see cref="WorstIterationEmptiedTheQueue"/>'s); and a quiesce,
+    /// which empties the queue by design and re-primes it. A delayed observation of a completion
+    /// can only make a read look outstanding, so the error is toward under-counting.</para>
+    ///
+    /// <para><b>Both directions at once.</b> The loop submits one chunk of TX per chunk of RX it
+    /// collects, so an iteration that took away less input than the device produced also handed over
+    /// less output than the DAC consumed, by the same amount. There is no separate TX observation
+    /// because none is needed, and because "the newest write is complete" would be true all the time
+    /// on a device that buffers its output deeply — an unknown for a model nobody here has
+    /// attached.</para>
+    ///
+    /// <para>Written by the pump thread, read by whoever reports status, hence the interlocked
+    /// access: <c>Qa40xUsbDevice.DroppedRxChunks</c> adds this in, which is what puts an overrun in
+    /// the status bar and in every sweep runner's per-point drop check.</para>
+    /// </summary>
+    public long OverrunIterations => Interlocked.Read(ref _overrunIterations);
+
+    /// <summary>Milliseconds of audio lost to <see cref="OverrunIterations"/>, in each direction. An estimate from iteration lengths, so quoted as "about".</summary>
+    public double OverrunLostMs => _overrunLostMs;
+
     public long SuppressedStalls => _suppressed;
 
     public TimeSpan GcPauseDuringStream => GC.GetTotalPauseDuration() - _gcPauseAtStart;
@@ -207,6 +317,10 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
     {
         // Bytes a transfer was handed and did not move are certainly gone, whatever the queue held.
         PumpStallCause.ShortWrite or PumpStallCause.ShortRead => PumpStallOutcome.Lost,
+
+        // Only ever recorded once the excess has passed what the device's own FIFO can hold, so
+        // there is no absorbed form of it -- see OverrunIterations.
+        PumpStallCause.CannotKeepUp => PumpStallOutcome.Lost,
 
         PumpStallCause.RegisterWrite => PumpStallOutcome.ByDesign,
 
@@ -239,6 +353,7 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
         PumpStallCause.ShortWrite => "generator output gap",
         PumpStallCause.ShortRead => "captured samples lost",
         PumpStallCause.RegisterWrite => "transfer queue drained by a range change",
+        PumpStallCause.CannotKeepUp => "transfer loop cannot keep up",
         _ => Outcome(stall) is PumpStallOutcome.Lost ? "generator output gap" : "transfer ran late",
     };
 
@@ -255,6 +370,20 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
             "a mid-stream register write drains the queue deliberately, and the record spanning it is discarded",
         _ when stall.Cause is PumpStallCause.LoopLate =>
             $"longer than the whole queue, so the generator output held still for about {DryMs(stall):0.0} ms",
+
+        // The figures are in the sentence because this is the one event whose columns are means
+        // and whose cause is usually a setting: the reader has to be told that the loop needs more
+        // than a chunk's time per chunk, and which part of the loop is taking it. "Building the
+        // generator output" is the submit span, which is where a stimulus too expensive to
+        // synthesize in real time shows up -- a multitone with hundreds of tones being the case
+        // this was written for.
+        _ when stall.Cause is PumpStallCause.CannotKeepUp =>
+            $"over the last {stall.SpanIterations} transfers the loop needed {stall.IterationMs:0.00} ms for every "
+                + $"{_chunkMs:0.00} ms of audio, {stall.SubmitMs:0.00} ms of that building the generator output, and "
+                + "nothing was left queued to cover the difference — so about "
+                + $"{stall.LostMs:0.0} ms of captured input never arrived and the generator output was "
+                + "interrupted for as long. Records over this stretch are spliced. If it is the generator "
+                + "that is slow, a stimulus with fewer tones or a lower sample rate will play",
         _ => "audio that was handed to the device did not arrive",
     };
 
@@ -273,7 +402,8 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
         double writeWaitMs,
         double submitMs,
         double registerMs,
-        bool quiesced)
+        bool quiesced,
+        bool readQueueWasEmpty = false)
     {
         _iteration++;
 
@@ -282,6 +412,20 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
             _minSlackMs = slackMs;
         if (iterationMs > _worstIterationMs)
             _worstIterationMs = iterationMs;
+
+        // An iteration that began with nothing queued is judged on throughput, not on lateness,
+        // and by nothing else: "the queue covered it" is the one thing that cannot be said of it,
+        // so it must not fall through to the late-iteration test below and be recorded as absorbed.
+        // A quiesce is excluded because it re-primes the queue before the iteration ends.
+        if (readQueueWasEmpty && !quiesced)
+        {
+            NoteIterationWithNothingQueued(iterationMs, readWaitMs, writeWaitMs, submitMs, slackMs);
+            return;
+        }
+
+        // The queue held something again (or was just rebuilt), so the device is no longer backed
+        // up behind this loop.
+        _deviceBacklogMs = 0.0;
 
         // The loop is paced by one chunk of RX, so anything beyond that is slack this iteration
         // burned. Sub-threshold overshoot is completion jitter and self-corrects on the next
@@ -305,6 +449,77 @@ internal sealed class TransferPumpDiagnostics(double sampleRateHz, int queueDept
             ThreadPool.ThreadCount,
             ThreadPool.PendingWorkItemCount,
             MissingBytes: 0));
+    }
+
+    /// <summary>
+    /// One iteration that began with every queued read already filled — see
+    /// <see cref="OverrunIterations"/> for what that means and why it is judged this way.
+    ///
+    /// <para>The device's backlog is a level, not a counter: an iteration longer than a chunk adds
+    /// the difference, one shorter than a chunk takes it away again, and it cannot go below empty.
+    /// So a loop working through a backlog after a stall, at many times real time, never
+    /// accumulates anything, while one that is a steady 1 % slow does so on every iteration and
+    /// starts losing audio once the device's own FIFO is full.</para>
+    /// </summary>
+    private void NoteIterationWithNothingQueued(
+        double iterationMs, double readWaitMs, double writeWaitMs, double submitMs, double slackMs)
+    {
+        _deviceBacklogMs = Math.Max(0.0, _deviceBacklogMs + iterationMs - _chunkMs);
+
+        double fifoMs = DeviceFifoChunks * _chunkMs;
+        if (_deviceBacklogMs <= fifoMs)
+            return;
+
+        double lostMs = _deviceBacklogMs - fifoMs;
+        _deviceBacklogMs = fifoMs;
+
+        Interlocked.Increment(ref _overrunIterations);
+        _overrunLostMs += lostMs;
+
+        _overrunSpanIterations++;
+        _overrunSpanLostMs += lostMs;
+        _overrunSpanMs += iterationMs;
+        _overrunSpanReadWaitMs += readWaitMs;
+        _overrunSpanWriteWaitMs += writeWaitMs;
+        _overrunSpanSubmitMs += submitMs;
+
+        // The first one as soon as there is a figure worth printing, then one per interval of lossy
+        // time -- measured in the iterations' own lengths rather than off the wall clock, so it
+        // needs no second timestamp per iteration and behaves the same in a test that never starts
+        // the clock.
+        bool due = _overrunReported
+            ? _overrunSpanMs >= OverrunReportIntervalMs
+            : _overrunSpanMs >= FirstOverrunReportMs || _overrunSpanLostMs >= FirstOverrunReportLostMs;
+        if (!due)
+            return;
+
+        _overrunReported = true;
+        int span = _overrunSpanIterations;
+        Record(new PumpStall(
+            _iteration,
+            PumpStallCause.CannotKeepUp,
+            _overrunSpanMs / span,
+            _overrunSpanReadWaitMs / span,
+            _overrunSpanWriteWaitMs / span,
+            _overrunSpanSubmitMs / span,
+            RegisterMs: 0,
+            slackMs,
+            (GC.GetTotalPauseDuration() - _gcPauseAtStart).TotalMilliseconds,
+            GC.CollectionCount(0) - _gen0AtStart,
+            GC.CollectionCount(1) - _gen1AtStart,
+            GC.CollectionCount(2) - _gen2AtStart,
+            ThreadPool.ThreadCount,
+            ThreadPool.PendingWorkItemCount,
+            MissingBytes: 0,
+            LostMs: _overrunSpanLostMs,
+            SpanIterations: span));
+
+        _overrunSpanIterations = 0;
+        _overrunSpanLostMs = 0.0;
+        _overrunSpanMs = 0.0;
+        _overrunSpanReadWaitMs = 0.0;
+        _overrunSpanWriteWaitMs = 0.0;
+        _overrunSpanSubmitMs = 0.0;
     }
 
     /// <summary>

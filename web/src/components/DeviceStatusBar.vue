@@ -1156,11 +1156,16 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
       Only shown once it happens, because it should never happen. A dropped chunk splices the
       sample stream, which lifts the measured noise floor and smears tones — so this is a warning
       that the numbers on screen are wrong, not a throughput statistic.
+
+      Two causes since 2026-12-01, and the tooltip has to name both because they have different
+      remedies: the count now also includes transfers during which the QA40x's own transfer loop was
+      slower than the analyzer, which is what a generator stimulus too expensive to synthesize in
+      real time does. "Re-run with the machine idle" is no help for that one; fewer tones is.
     -->
     <span
       v-if="status && status.droppedRxChunks > 0"
       class="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300"
-      title="USB transfers lost because this PC could not collect them fast enough — almost always other load competing for CPU, not a fault in the analyzer. Each one splices the sample stream, so the noise floor, THD+N and SNR read since are unreliable. Re-run with the machine otherwise idle."
+      title="USB transfers lost because this PC could not keep up with the analyzer — usually other load competing for CPU, and otherwise a generator stimulus too heavy to build in real time, such as a multitone with many hundreds of tones. Not a fault in the analyzer. Each one splices the sample stream, so the noise floor, THD+N and SNR read since are unreliable. Re-run with the machine otherwise idle, or with fewer tones; the log says which it was."
     >
       {{ status.droppedRxChunks }} dropped
     </span>

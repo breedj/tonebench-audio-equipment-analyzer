@@ -143,6 +143,12 @@ public interface IAnalyzerDevice
     /// are ever asked: whether the measurement on screen can be trusted. A running total cannot say —
     /// a stale count from an earlier run is indistinguishable from one that just happened, and the
     /// only way to tell was to note the number, run again, and subtract.</para>
+    ///
+    /// <para>It counts holes in the captured stream wherever they were made, not only the ones a
+    /// host-side queue overflowed for: a sound card adds the transfers its driver reported an input
+    /// overflow on, and a QA40x adds the transfers during which its own transfer loop was slower
+    /// than the analyzer, so the analyzer had nowhere to deliver its input
+    /// (<c>TransferPumpDiagnostics.OverrunIterations</c>). The device's log says which.</para>
     /// </summary>
     long DroppedRxChunks { get; }
 

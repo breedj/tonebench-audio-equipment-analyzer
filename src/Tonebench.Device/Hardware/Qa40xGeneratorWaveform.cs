@@ -114,6 +114,165 @@ internal sealed class Qa40xGeneratorWaveform(Random random, double sampleRateHz)
         };
     }
 
+    /// <summary>
+    /// This channel's output for <paramref name="destination"/>.Length consecutive frames starting at
+    /// <paramref name="startFrameIndex"/> — <b>the same values <see cref="ComputeSample"/> returns
+    /// for each of them, to the last bit</b>, and what a transfer loop calls instead of it.
+    ///
+    /// <para><b>Why a second entry point.</b> <see cref="ComputeSample"/> is asked for one sample and
+    /// so can hoist nothing: for a sum of tones it recomputed every tone's amplitude — a
+    /// <c>Math.Pow</c> and a <c>Math.Sqrt</c> — and its angular frequency on every sample, for
+    /// numbers that are constants of the configuration. Both devices call this from the loop that
+    /// keeps the DAC fed, so that cost was time between one transfer completing and the next being
+    /// submitted. Measured on one 512-frame chunk with both channels playing, at 192 kHz, where a
+    /// chunk lasts 2667 µs: the default 60-tone multitone took <b>1327 µs</b>, 144 tones
+    /// <b>3261 µs</b> and 288 tones <b>6709 µs</b> — so at 12 tones per octave the pump could not
+    /// build a chunk in the time the DAC took to play one, fell behind real time, and lost audio in
+    /// both directions (1388 of 1408 blocks arrived over 33 s on a QA403; 61 input overflows and 42
+    /// output underflows in 30 s on a MOTU M4). With the constants taken once per call those three
+    /// are <b>494, 1231 and 2467 µs</b>: 2.7 times less, and half that again where both channels
+    /// play the same tones (<see cref="PlayTheSameTones"/>). See
+    /// <c>docs/usb-streaming-review.md</c>, finding 1 — whose own figure for this, five times, came
+    /// from a prototype that synthesized one channel and used it for both, and is corrected
+    /// there.</para>
+    ///
+    /// <para><b>What this does not do is remove the limit.</b> What is left is one
+    /// <c>Math.Cos</c> per tone per sample, about 4 ns each, so two channels of 288 different tones
+    /// still take 92 % of a chunk at 192 kHz and a larger comb still cannot be played there. A loop
+    /// that falls behind now says so — <c>TransferPumpDiagnostics.OverrunIterations</c> — which it
+    /// did not before.</para>
+    ///
+    /// <para><b>Bit-identical, and that is a constraint rather than a happy accident.</b> The
+    /// per-sample cosine is kept — it is most of what is left — and every product and sum is formed
+    /// in the order <see cref="SumTones"/> forms it, so a THD or IMD stimulus is the exact sequence it
+    /// was before and <c>StimulusPeriod</c>, the filtered tables and the simulator, which all still go
+    /// through <see cref="ComputeSample"/>, agree with what is played.
+    /// <c>Fill_MatchesComputeSampleBitForBit</c> pins it. A phasor recurrence would be another 3–4×
+    /// faster for a large comb and is deliberately not used here: it is not bit-identical, and that
+    /// trade has not been decided.</para>
+    ///
+    /// <para>Only the two tone kinds have anything to hoist. Every other kind is filled by asking
+    /// <see cref="ComputeSample"/> per frame, in frame order — which is also what keeps a stateful
+    /// kind (the continuous pink shaper) stepping exactly as it did.</para>
+    ///
+    /// <para>Not reentrant: the per-tone constants live in buffers this instance owns, so one
+    /// instance serves one loop, as it always has for the pink shapers' sake.</para>
+    /// </summary>
+    public void Fill(ChannelGeneratorConfig channel, long startFrameIndex, Span<double> destination, int channelIndex = 0)
+    {
+        if (!channel.Enabled)
+        {
+            destination.Clear();
+            return;
+        }
+
+        // The same order of tests as ComputeSample: a filtered stimulus plays its table whatever the
+        // kind underneath says.
+        if (TakesTheTonePath(channel))
+        {
+            FillTones(channel.Tones, startFrameIndex, destination);
+            return;
+        }
+
+        for (int i = 0; i < destination.Length; i++)
+            destination[i] = ComputeSample(channel, startFrameIndex + i, channelIndex);
+    }
+
+    /// <summary>
+    /// Whether two channels would be filled with the very same samples by the tone path of
+    /// <see cref="Fill"/> — both enabled, both a sum of tones with no filtered table, and the same
+    /// tones in the same order. A caller that finds so fills one and copies it.
+    ///
+    /// <para>What is left after the hoisting is one cosine per tone per sample, and that cannot be
+    /// made cheaper without changing a bit of the result; but computing it twice for two channels
+    /// that are playing the same thing can simply not be done. Measured: the default 60-tone
+    /// multitone on both channels, 494 µs per chunk synthesized twice against about half that
+    /// synthesized once.</para>
+    ///
+    /// <para><b>Only the tone kinds, and that is not an omission.</b> White noise on two channels
+    /// is two independent draws and has a test saying so; the continuous pink kind is one shaper per
+    /// channel, each of which has to be stepped; and the rest are cheap enough not to matter. A sum
+    /// of tones is a pure function of the frame index and the list, so two equal lists are one
+    /// waveform by construction. Compared by content rather than by reference, so it does not
+    /// depend on whether whoever built the configuration happened to hand both channels one
+    /// list.</para>
+    /// </summary>
+    public static bool PlayTheSameTones(ChannelGeneratorConfig a, ChannelGeneratorConfig b)
+    {
+        if (!TakesTheTonePath(a) || !TakesTheTonePath(b))
+            return false;
+
+        var first = a.Tones;
+        var second = b.Tones;
+        if (ReferenceEquals(first, second))
+            return true;
+        if (first.Count != second.Count)
+            return false;
+
+        for (int i = 0; i < first.Count; i++)
+        {
+            if (first[i] != second[i])
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The one definition of which channels <see cref="FillTones"/> serves — read by <see cref="Fill"/> and by <see cref="PlayTheSameTones"/>, so the two cannot disagree.</summary>
+    private static bool TakesTheTonePath(ChannelGeneratorConfig channel) =>
+        channel.Enabled
+        && channel.FilteredTable is null
+        && channel.Kind is GeneratorKind.Tones or GeneratorKind.Multitone;
+
+    private double[] _toneAmplitudes = [];
+    private double[] _toneOmegas = [];
+    private double[] _tonePhases = [];
+
+    /// <summary>
+    /// <see cref="SumTones"/> over a run of frames, with each tone's amplitude and angular frequency
+    /// computed once for the run instead of once per sample.
+    ///
+    /// <para>Recomputed on every call rather than cached against the tone list: that costs one
+    /// <c>Pow</c> per tone per chunk against 512 cosines per tone per chunk, and it means there is no
+    /// cache to go stale when a configuration is replaced.</para>
+    /// </summary>
+    private void FillTones(IReadOnlyList<GeneratorTone> tones, long startFrameIndex, Span<double> destination)
+    {
+        int toneCount = tones.Count;
+        if (_toneAmplitudes.Length < toneCount)
+        {
+            // Grows on the first chunk of a larger comb and never shrinks; the common stimuli are
+            // one or two tones, so this is normally a single allocation for the life of the stream.
+            _toneAmplitudes = new double[toneCount];
+            _toneOmegas = new double[toneCount];
+            _tonePhases = new double[toneCount];
+        }
+
+        double[] amplitudes = _toneAmplitudes;
+        double[] omegas = _toneOmegas;
+        double[] phases = _tonePhases;
+        for (int i = 0; i < toneCount; i++)
+        {
+            var tone = tones[i];
+            amplitudes[i] = PeakVolts(tone.AmplitudeDbv);
+
+            // Grouped exactly as SumTones' own "2.0 * Math.PI * tone.FrequencyHz * t" evaluates,
+            // i.e. ((2π)·f)·t — regrouping it is a different rounding and a different sample.
+            omegas[i] = 2.0 * Math.PI * tone.FrequencyHz;
+            phases[i] = tone.PhaseRad;
+        }
+
+        for (int frame = 0; frame < destination.Length; frame++)
+        {
+            double t = (startFrameIndex + frame) / sampleRateHz;
+            double sum = 0.0;
+            for (int i = 0; i < toneCount; i++)
+                sum += amplitudes[i] * Math.Cos((omegas[i] * t) + phases[i]);
+
+            destination[frame] = sum;
+        }
+    }
+
     /// <summary>Bare sum of cosines at each tone's own peak volts — no added harmonics (see type remarks).</summary>
     private static double SumTones(IReadOnlyList<GeneratorTone> tones, double t)
     {

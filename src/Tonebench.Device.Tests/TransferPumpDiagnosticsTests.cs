@@ -410,6 +410,191 @@ public class TransferPumpDiagnosticsTests
         Assert.True(over.WorstIterationEmptiedTheQueue);
     }
 
+    // ---- A loop that is too slow, as opposed to one that ran late (2026-12-01) -----------------
+    //
+    // Measured on a QA403 at 192 kHz with a 144-tone multitone: building each chunk took 2.70 ms
+    // against the 2.67 ms a chunk lasts, 1388 of 1408 blocks arrived over 33 s, the DAC ended
+    // 335 ms behind -- and the run reported zero on every counter and "nothing was lost on this
+    // run". No iteration is late by the 4 ms that records an event, none is longer than the queue,
+    // and no host-side queue overflows: the *device* runs out, of room and of output. What says so
+    // is that every read the loop had queued is already filled each time it comes back.
+
+    /// <summary>One iteration with nothing special about it but its length and whether the queue was empty when it began.</summary>
+    private static void Iterate(
+        TransferPumpDiagnostics diagnostics, double iterationMs, bool readQueueWasEmpty, bool quiesced = false, double submitMs = 0.0) =>
+        diagnostics.EndIteration(
+            framesSubmitted: 0,
+            iterationMs,
+            readWaitMs: 0.0,
+            writeWaitMs: 0.0,
+            submitMs,
+            registerMs: 0.0,
+            quiesced,
+            readQueueWasEmpty);
+
+    [Fact]
+    public void ALoopOnePercentTooSlow_IsLosingAudio_AndSaysSo()
+    {
+        // The measured case. One percent per iteration is 35 µs: three orders of magnitude under
+        // the late-iteration threshold, which is why nothing saw it.
+        var diagnostics = Create();
+        const double iterationMs = 2.702;
+
+        for (int i = 0; i < 12_000; i++)   // ~32 s
+            Iterate(diagnostics, iterationMs, readQueueWasEmpty: true, submitMs: 2.60);
+
+        Assert.True(diagnostics.OverrunIterations > 11_000, $"only {diagnostics.OverrunIterations} of 12000 counted");
+
+        // 12 000 × 35 µs, less the one chunk the analyzer's own FIFO is allowed to hold.
+        double expectedLostMs = (12_000 * (iterationMs - ChunkMs)) - ChunkMs;
+        Assert.Equal(expectedLostMs, diagnostics.OverrunLostMs, 1);
+        Assert.InRange(diagnostics.OverrunLostMs, 300.0, 500.0);   // the run measured 335-427 ms
+
+        var summary = RenderSummary(diagnostics);
+        Assert.Equal(LogLevel.Warning, summary.Level);
+        Assert.Contains("audio was lost on this run", summary.Message);
+        Assert.DoesNotContain("nothing was lost", summary.Message);
+        Assert.Contains("transfers the loop was too slow for", summary.Message);
+    }
+
+    [Fact]
+    public void TheLineForIt_IsAWarning_NamesTheCause_AndQuotesWhatTheLoopNeeded()
+    {
+        var logger = new CapturingLogger();
+        var device = new Qa40xUsbDevice(logger);
+        var log = typeof(Qa40xUsbDevice).GetMethod("LogPumpStalls", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("LogPumpStalls has been renamed; this test renders nothing.");
+
+        // Twice too slow: 5.3 ms a chunk, nearly all of it spent building the output.
+        var diagnostics = Create();
+        for (int i = 0; i < 100; i++)
+            Iterate(diagnostics, 5.30, readQueueWasEmpty: true, submitMs: 5.20);
+
+        log.Invoke(device, [diagnostics]);
+
+        // One line for a hundred lossy iterations, not a hundred: the first is prompt and the rest
+        // are rationed, or a loop that stays slow writes several hundred lines a second.
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("QA40x transfer loop cannot keep up [CannotKeepUp]", entry.Message);
+        Assert.DoesNotContain("starv", entry.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("needed 5.30 ms for every 2.67 ms of audio", entry.Message);
+        Assert.Contains("5.20 ms of that building the generator output", entry.Message);
+        Assert.Contains("never arrived", entry.Message);
+        Assert.DoesNotContain("nothing was lost", entry.Message);
+    }
+
+    [Fact]
+    public void ALoopThatStaysSlow_IsReportedEveryFewSeconds_NotOncePerTransfer()
+    {
+        var diagnostics = Create();
+        for (int i = 0; i < 6_000; i++)   // ~32 s at 5.3 ms each
+            Iterate(diagnostics, 5.30, readQueueWasEmpty: true);
+
+        Assert.True(diagnostics.TryDrain(out var stalls));
+        Assert.InRange(stalls.Length, 4, 10);
+        Assert.All(stalls.ToArray(), stall => Assert.Equal(PumpStallCause.CannotKeepUp, stall.Cause));
+        Assert.Equal(0, diagnostics.SuppressedStalls);
+
+        // Between them the lines account for (nearly) all of it: only the tail since the last one
+        // is unreported, and the summary carries the total regardless.
+        double reportedMs = 0.0;
+        foreach (var stall in stalls)
+            reportedMs += stall.LostMs;
+        Assert.InRange(reportedMs, diagnostics.OverrunLostMs * 0.8, diagnostics.OverrunLostMs);
+    }
+
+    [Fact]
+    public void CatchingUpAfterAStall_IsNotALoopThatCannotKeepUp()
+    {
+        // The case that must not trip it. A stall as long as the queue leaves every read filled, so
+        // the iterations that follow all begin with the queue empty -- but they are the loop working
+        // through the backlog at many times real time, each a fraction of a chunk long. Empty queue
+        // alone is not the evidence; empty queue *and* slower than the device is.
+        var diagnostics = Create();
+        Iterate(diagnostics, 120.0, readQueueWasEmpty: false);          // the stall itself
+        for (int i = 0; i < QueueDepth + 4; i++)
+            Iterate(diagnostics, 0.06, readQueueWasEmpty: true);        // the backlog, at ~40x real time
+        for (int i = 0; i < 1_000; i++)
+            Iterate(diagnostics, ChunkMs, readQueueWasEmpty: false);    // paced by the device again
+
+        Assert.Equal(0, diagnostics.OverrunIterations);
+        Assert.Equal(0.0, diagnostics.OverrunLostMs);
+        Assert.Contains("nothing was lost on this run", RenderSummary(diagnostics).Message);
+    }
+
+    [Fact]
+    public void AnOrdinaryPacedStream_NeverCountsAnOverrun_HoweverLongItsIterations()
+    {
+        // Every healthy iteration is one chunk long, because the read it waits for paces it -- so
+        // "at least a chunk long" describes all of them. What separates them from the measured
+        // fault is the queue, which is why that and not the length is the precondition.
+        var diagnostics = Create();
+        for (int i = 0; i < 50_000; i++)
+            Iterate(diagnostics, ChunkMs + ((i % 7) * 0.4), readQueueWasEmpty: false);
+
+        Assert.Equal(0, diagnostics.OverrunIterations);
+    }
+
+    [Fact]
+    public void TheAnalyzersOwnFifo_IsAllowedForOnce_NotOncePerIteration()
+    {
+        // A level, not a per-iteration tolerance: three quarters of a chunk of excess is inside the
+        // one chunk the device may hold, and so is the first of two such iterations -- but not the
+        // second, by which time the device is holding a chunk and a half.
+        var diagnostics = Create();
+
+        Iterate(diagnostics, ChunkMs * 1.75, readQueueWasEmpty: true);
+        Assert.Equal(0, diagnostics.OverrunIterations);
+
+        Iterate(diagnostics, ChunkMs * 1.75, readQueueWasEmpty: true);
+        Assert.Equal(1, diagnostics.OverrunIterations);
+        Assert.Equal(ChunkMs * 0.5, diagnostics.OverrunLostMs, 6);
+    }
+
+    [Fact]
+    public void ShortIterationsDrainTheBacklogAgain_SoALoopHoveringAtTheLimitLosesNothing()
+    {
+        // Alternately a little over and a little under a chunk, queue empty throughout: on average
+        // exactly as fast as the device. The excess never accumulates, so nothing is lost -- which
+        // a per-iteration threshold would get wrong in one direction or the other.
+        var diagnostics = Create();
+        for (int i = 0; i < 10_000; i++)
+            Iterate(diagnostics, i % 2 == 0 ? ChunkMs * 1.2 : ChunkMs * 0.8, readQueueWasEmpty: true);
+
+        Assert.Equal(0, diagnostics.OverrunIterations);
+    }
+
+    [Fact]
+    public void ARangeChange_StartsTheCountAgain_BecauseItRebuildsTheQueue()
+    {
+        // A quiesce drains every transfer and re-primes, so whatever the device was holding has been
+        // collected and the queue is full again when the iteration ends. Its own length -- about
+        // 110 ms, forty chunks -- must not be read as forty chunks of backlog.
+        var diagnostics = Create();
+        Iterate(diagnostics, ChunkMs * 1.75, readQueueWasEmpty: true);
+        Iterate(diagnostics, 110.0, readQueueWasEmpty: true, quiesced: true);
+        Iterate(diagnostics, ChunkMs * 1.75, readQueueWasEmpty: true);
+
+        Assert.Equal(0, diagnostics.OverrunIterations);
+    }
+
+    [Fact]
+    public void AnIterationThatBeganWithNothingQueued_IsNeverReportedAsAbsorbedByTheQueue()
+    {
+        // 20 ms late would ordinarily be "transfer ran late ... the queue covered it". With the
+        // queue empty there was nothing to cover it, and the line must not say there was.
+        var diagnostics = Create();
+        Iterate(diagnostics, 20.0, readQueueWasEmpty: true);
+
+        Assert.True(diagnostics.TryDrain(out var stalls));
+        var stall = Assert.Single(stalls.ToArray());
+        Assert.Equal(PumpStallCause.CannotKeepUp, stall.Cause);
+        Assert.Equal(PumpStallOutcome.Lost, diagnostics.Outcome(stall));
+        Assert.DoesNotContain("covered it", diagnostics.Verdict(stall));
+        Assert.Equal(0.0, diagnostics.DryMs(stall));
+    }
+
     private sealed record LogEntry(LogLevel Level, string Message);
 
     private sealed class CapturingLogger : ILogger<Qa40xUsbDevice>

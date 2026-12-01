@@ -259,7 +259,10 @@ const { showPage } = useManual()
           <td>
             Samples went missing, so that measurement is not trustworthy — particularly any noise figure.
             Close whatever else is busy on the machine, try another USB port or a powered hub, and measure
-            again. The count resets at the start of every run, so a fresh zero means a clean run.
+            again. If the generator is playing a multitone with a very large number of tones, use fewer
+            or a lower sample rate: past a few hundred tones the computer cannot build the signal as
+            fast as the analyzer plays it. The count resets at the start of every run, so a fresh zero
+            means a clean run.
           </td>
         </tr>
         <tr>

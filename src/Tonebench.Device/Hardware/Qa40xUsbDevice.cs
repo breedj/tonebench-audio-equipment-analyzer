@@ -350,7 +350,14 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     public bool SupportsPassthrough => true;
 
     /// <inheritdoc />
-    public long DroppedRxChunks => Interlocked.Read(ref _droppedRxChunks) + (_activePump?.DroppedChunks ?? 0);
+    /// <remarks>
+    /// Two different losses, one count, because they answer the one question this number is asked —
+    /// can the record on screen be trusted. Chunks the assembler was too slow to take were always
+    /// here; transfers during which the <i>pump</i> was too slow for the analyzer were not, so a run
+    /// that lost 1.4 % of its input that way read 0. See
+    /// <see cref="TransferPumpDiagnostics.OverrunIterations"/>. The log tells the two apart.
+    /// </remarks>
+    public long DroppedRxChunks => Interlocked.Read(ref _droppedRxChunks) + (_activePump?.LostChunks ?? 0);
 
     /// <inheritdoc />
     public long DroppedBlocks => Interlocked.Read(ref _droppedBlocks) + (_activeAssembler?.DroppedBlocks ?? 0);
@@ -863,6 +870,14 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             // while still running would double-count against the live term in DroppedRxChunks.
             long dropped = pump.DroppedChunks;
             long droppedBlocks = assembler.DroppedBlocks;
+
+            // The pump's own overruns go into the same reported count but not into the warning
+            // below, whose explanation -- the host's consumers fell behind -- is not what happened
+            // to them. LogPumpSummary has just said what did.
+            long overrun = pump.Diagnostics.OverrunIterations;
+            if (overrun > 0)
+                Interlocked.Add(ref _droppedRxChunks, overrun);
+
             if (dropped > 0 || droppedBlocks > 0)
             {
                 Interlocked.Add(ref _droppedRxChunks, dropped);
@@ -1066,9 +1081,16 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     /// </summary>
     private void LogPumpSummary(TransferPumpDiagnostics diagnostics, double sampleRateHz)
     {
+        // The third piece of evidence, added 2026-12-01, and the only one that sees a loop which is
+        // merely too slow: no transfer comes back short and no single iteration is long, yet audio is
+        // being lost on every one of them. Without it a run that lost 1.4 % of its input and left the
+        // DAC 335 ms behind printed "nothing was lost on this run" beside a low-water mark of -335 ms.
+        long overrunIterations = diagnostics.OverrunIterations;
+
         bool lostSomething = diagnostics.ShortWrites > 0
             || diagnostics.ShortReads > 0
-            || diagnostics.WorstIterationEmptiedTheQueue;
+            || diagnostics.WorstIterationEmptiedTheQueue
+            || overrunIterations > 0;
 
         var level = lostSomething
             ? Microsoft.Extensions.Logging.LogLevel.Warning
@@ -1081,12 +1103,15 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                 + "(includes host-vs-device clock drift, so it is headroom rather than loss), "
                 + "{ShortWrites} short writes ({ShortWriteBytes} bytes), "
                 + "{ShortReads} short reads ({ShortReadBytes} bytes), "
+                + "{OverrunIterations} transfers the loop was too slow for (about {OverrunLostMs:0.0} ms of audio "
+                + "lost in each direction), "
                 + "{GcPauseMs:0.0} ms GC pause over gen0 {Gen0}/gen1 {Gen1}/gen2 {Gen2} — {Verdict}"
                 + "{Suppressed}",
             sampleRateHz, diagnostics.Iterations, diagnostics.WorstIterationMs,
             diagnostics.MinSlackMs, diagnostics.PrimedSlackMs,
             diagnostics.ShortWrites, diagnostics.ShortWriteBytes,
             diagnostics.ShortReads, diagnostics.ShortReadBytes,
+            overrunIterations, diagnostics.OverrunLostMs,
             diagnostics.GcPauseDuringStream.TotalMilliseconds,
             diagnostics.Gen0Collections, diagnostics.Gen1Collections, diagnostics.Gen2Collections,
             lostSomething
@@ -1403,6 +1428,13 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                             startsAfterDiscontinuity = true;
                         }
 
+                        // Once per chunk rather than once per sample: the range rides on the chunk, so
+                        // both channels' factors are constants for the whole of this loop — see
+                        // Qa40xCalibration.AdcScaleFor, which also says why the result is bit-identical
+                        // to the per-sample call it replaces.
+                        var leftScale = _calibration.AdcScaleFor(chunk.InputRangeDbv, 0);
+                        var rightScale = _calibration.AdcScaleFor(chunk.InputRangeDbv, 1);
+
                         int chunkFrameCount = chunk.Length / BytesPerFrame;
                         for (int i = 0; i < chunkFrameCount; i++)
                         {
@@ -1456,9 +1488,9 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                             int rightRaw = _adcChannelsSwapped ? slot0Raw : slot1Raw;
 
                             int baseIndex = framesInBlock * _config.ChannelCount;
-                            blockBuffer[baseIndex] = (float)_calibration.RawToVolts(leftRaw, chunk.InputRangeDbv, 0);
+                            blockBuffer[baseIndex] = (float)leftScale.ToVolts(leftRaw);
                             if (_config.ChannelCount > 1)
-                                blockBuffer[baseIndex + 1] = (float)_calibration.RawToVolts(rightRaw, chunk.InputRangeDbv, 1);
+                                blockBuffer[baseIndex + 1] = (float)rightScale.ToVolts(rightRaw);
                             framesInBlock++;
 
                             if (framesInBlock == _config.BlockFrameCount)
@@ -1540,8 +1572,19 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     {
         private readonly Queue<(Task<int> Task, byte[] Buffer)> _pendingReads = new();
         private readonly Queue<(Task<int> Task, byte[] Buffer)> _pendingWrites = new();
+
+        /// <summary>The read most recently queued — the tail of <see cref="_pendingReads"/>, which a <see cref="Queue{T}"/> cannot be asked for. See <see cref="SubmitRead"/>.</summary>
+        private Task<int>? _newestRead;
         private readonly int _queueDepth = QueueDepthFor(sampleRateHz, txQueueSeconds);
         private readonly Qa40xGeneratorWaveform _waveform = new(new Random(), sampleRateHz);
+
+        /// <summary>
+        /// One chunk of each generator channel in volts, logical order — <see cref="BuildTxChunk"/>'s
+        /// scratch. Fields rather than rented per chunk: they are 4 kB each, used on every chunk of
+        /// every stream, and only ever touched by the pump thread.
+        /// </summary>
+        private readonly double[] _leftVolts = new double[TransferChunkFrames];
+        private readonly double[] _rightVolts = new double[TransferChunkFrames];
 
         /// <summary>Wall-clock duration of one <see cref="TransferChunkFrames"/> chunk at this stream's sample rate — what <see cref="StepRangeIfNeeded"/> feeds <see cref="Qa40xAutoRanger.Evaluate"/> as its under-range hysteresis tick.</summary>
         private readonly double _blockDurationMs = TransferChunkFrames * 1000.0 / sampleRateHz;
@@ -1666,6 +1709,14 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
 
         /// <summary>RX chunks discarded because the consumer fell behind — see the itemDropped callback.</summary>
         public long DroppedChunks => Interlocked.Read(ref _rx.Drops.Count);
+
+        /// <summary>
+        /// Everything this pump knows to have put a hole in the captured stream:
+        /// <see cref="DroppedChunks"/>, which the consumer was too slow to take, plus the transfers
+        /// during which this loop was itself too slow for the device. What the device reports as
+        /// <see cref="Qa40xUsbDevice.DroppedRxChunks"/> while the stream runs.
+        /// </summary>
+        public long LostChunks => DroppedChunks + _diagnostics.OverrunIterations;
 
         /// <summary>Queues an input-range change and completes when the pump thread has actually programmed it.</summary>
         public Task RequestInputRangeAsync(double dbv, CancellationToken ct) =>
@@ -1834,6 +1885,13 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                     // so a stall can be blamed on the thing that actually took the time.
                     long tIterationStart = Stopwatch.GetTimestamp();
 
+                    // Looked at before anything is collected or submitted: reads are filled in the
+                    // order they were queued, so if the newest one is already complete the analyzer
+                    // has no request left to deliver its input into. One field read; what it means,
+                    // and why the clock cannot answer the same question, is on
+                    // TransferPumpDiagnostics.OverrunIterations.
+                    bool readQueueWasEmpty = _newestRead is { IsCompleted: true };
+
                     // Complete the oldest read, then immediately put a read and a write back on the
                     // wire. Nothing between those two points may do meaningful work — that latency is
                     // the DAC's underrun margin.
@@ -1851,8 +1909,7 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                     if (transferLength != ChunkByteSize)
                         _diagnostics.RecordShortRead(_frameIndex, ChunkByteSize, transferLength);
 
-                    byte[] nextReadBuffer = ArrayPool<byte>.Shared.Rent(ChunkByteSize);
-                    _pendingReads.Enqueue((transport.ReadDataAsync(nextReadBuffer, ChunkByteSize, _ct), nextReadBuffer));
+                    SubmitRead();
 
                     var (writeTask, writeBuffer) = _pendingWrites.Dequeue();
                     int writtenBytes = writeTask.GetAwaiter().GetResult();
@@ -1899,7 +1956,8 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                         Elapsed(tAfterRead, tAfterWrite),
                         Elapsed(tAfterWrite, tAfterSubmit),
                         _quiesceMs - quiesceMsBefore,
-                        quiesced: _quiesceMs != quiesceMsBefore);
+                        quiesced: _quiesceMs != quiesceMsBefore,
+                        readQueueWasEmpty);
 
                     // DropOldest never blocks, so a stalled consumer can never stall the DAC. TryWrite
                     // only reports false on a completed channel, in which case nothing will read this.
@@ -2036,13 +2094,22 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         private void Prime()
         {
             for (int i = 0; i < _queueDepth; i++)
-            {
-                byte[] readBuffer = ArrayPool<byte>.Shared.Rent(ChunkByteSize);
-                _pendingReads.Enqueue((transport.ReadDataAsync(readBuffer, ChunkByteSize, _ct), readBuffer));
-            }
+                SubmitRead();
 
             for (int i = 0; i < _queueDepth; i++)
                 SubmitWrite();
+        }
+
+        /// <summary>
+        /// Queues one more read, and remembers it as the newest — the only one whose completion
+        /// says anything about the queue as a whole, since the device fills them in order.
+        /// </summary>
+        private void SubmitRead()
+        {
+            byte[] readBuffer = ArrayPool<byte>.Shared.Rent(ChunkByteSize);
+            var read = transport.ReadDataAsync(readBuffer, ChunkByteSize, _ct);
+            _pendingReads.Enqueue((read, readBuffer));
+            _newestRead = read;
         }
 
         private void SubmitWrite()
@@ -2124,20 +2191,55 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                 rightLive = false;
             }
 
+            // A channel at a time, a whole chunk each, rather than a sample at a time: that is what
+            // lets the waveform compute a tone's amplitude and angular frequency once instead of 512
+            // times -- see Qa40xGeneratorWaveform.Fill for what that measured, and for why the result
+            // is the same sequence to the last bit. The channel index names the *generator* channel,
+            // not the wire slot: the L/R swap below is the DAC's, and a stateful kind has to keep its
+            // stream tied to the channel whose settings it is playing.
+            Span<double> leftVolts = _leftVolts;
+            Span<double> rightVolts = _rightVolts;
+            if (!leftLive && !rightLive
+                && Qa40xGeneratorWaveform.PlayTheSameTones(generatorConfig.Left, generatorConfig.Right))
+            {
+                // Two channels playing one list of tones are one waveform: synthesized once and
+                // copied, which is the only saving left that does not change a sample.
+                waveform.Fill(generatorConfig.Left, startFrameIndex, leftVolts, channelIndex: 0);
+                leftVolts.CopyTo(rightVolts);
+            }
+            else
+            {
+                if (rightLive)
+                {
+                    for (int frame = 0; frame < TransferChunkFrames; frame++)
+                        rightVolts[frame] = liveVolts![(frame * 2) + 1];
+                }
+                else
+                {
+                    waveform.Fill(generatorConfig.Right, startFrameIndex, rightVolts, channelIndex: 1);
+                }
+
+                if (leftLive)
+                {
+                    for (int frame = 0; frame < TransferChunkFrames; frame++)
+                        leftVolts[frame] = liveVolts![frame * 2];
+                }
+                else
+                {
+                    waveform.Fill(generatorConfig.Left, startFrameIndex, leftVolts, channelIndex: 0);
+                }
+            }
+
+            // And the range once per chunk: it cannot change inside one, being written only from
+            // QuiesceAndWriteRegister, which runs between chunks on this same thread. See
+            // Qa40xCalibration.DacScaleFor.
+            var slot0Scale = calibration.DacScaleFor(outputRangeDbv, channel: 0);
+            var slot1Scale = calibration.DacScaleFor(outputRangeDbv, channel: 1);
+
             for (int frame = 0; frame < TransferChunkFrames; frame++)
             {
-                long frameIndex = startFrameIndex + frame;
-                // The channel index names the *generator* channel, not the wire slot: the L/R swap
-                // here is the DAC's, and a stateful kind has to keep its stream tied to the channel
-                // whose settings it is playing.
-                double slot0Volts = rightLive
-                    ? liveVolts![(frame * 2) + 1]
-                    : waveform.ComputeSample(generatorConfig.Right, frameIndex, channelIndex: 1);
-                double slot1Volts = leftLive
-                    ? liveVolts![frame * 2]
-                    : waveform.ComputeSample(generatorConfig.Left, frameIndex, channelIndex: 0);
-                int slot0Raw = calibration.VoltsToRaw(slot0Volts, outputRangeDbv, channel: 0);
-                int slot1Raw = calibration.VoltsToRaw(slot1Volts, outputRangeDbv, channel: 1);
+                int slot0Raw = slot0Scale.ToRaw(rightVolts[frame]);
+                int slot1Raw = slot1Scale.ToRaw(leftVolts[frame]);
 
                 int byteOffset = frame * BytesPerFrame;
                 BinaryPrimitives.WriteInt32LittleEndian(chunk.AsSpan(byteOffset), slot0Raw);
@@ -2150,8 +2252,8 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
                 // DAC's clipping (VoltsToRaw clamps) rather than the level that was asked for; and
                 // written in logical order, left first, undoing the wire's L/R swap -- a recording
                 // whose channels are crossed is worse than none.
-                tapVolts[frame * 2] = (float)calibration.DacRawToVolts(slot1Raw, outputRangeDbv, channel: 1);
-                tapVolts[(frame * 2) + 1] = (float)calibration.DacRawToVolts(slot0Raw, outputRangeDbv, channel: 0);
+                tapVolts[frame * 2] = (float)slot1Scale.ToVolts(slot1Raw);
+                tapVolts[(frame * 2) + 1] = (float)slot0Scale.ToVolts(slot0Raw);
             }
 
             if (liveVolts is not null)

@@ -88,6 +88,107 @@ public class Qa40xCalibrationTests
         Assert.Equal(int.MaxValue, raw);
     }
 
+    /// <summary>A page with a different, non-trivial correction on every record, so no two ranges or channels can be confused for each other.</summary>
+    private static Qa40xCalibration DistinctPage()
+    {
+        byte[] page = NewPage();
+        int[] leftOffsets = [24, 36, 48, 60, 72, 84, 96, 108, 120, 132, 144, 156];
+        for (int i = 0; i < leftOffsets.Length; i++)
+        {
+            WriteRecord(page, leftOffsets[i], correctionDb: -0.83f + (0.137f * i));
+            WriteRecord(page, leftOffsets[i] + 6, correctionDb: 0.61f - (0.091f * i));
+        }
+
+        return Qa40xCalibration.FromPage(page);
+    }
+
+    [Fact]
+    public void AdcScale_IsTheSameArithmeticAsThePerSampleFormula_ToTheLastBit()
+    {
+        // The per-chunk scale exists to take a dictionary lookup and two Pow off every captured
+        // sample, and it is only allowed to because it changes none of them: every stored
+        // measurement was calibrated by the expression written out below, in this order, and
+        // (a·b)·c is not a·(b·c) in floating point. Exact equality, deliberately.
+        var cal = DistinctPage();
+        var random = new Random(12345);
+        double[] ranges = [0, 6, 12, 18, 24, 30, 36, 42];
+
+        foreach (double rangeDbv in ranges)
+        {
+            for (int channel = 0; channel < 2; channel++)
+            {
+                double calLinear = cal.GetAdcLinear(rangeDbv, channel);
+                double dbfsCorrection = Math.Pow(10.0, (rangeDbv - 6.0) / 20.0);
+                var scale = cal.AdcScaleFor(rangeDbv, channel);
+
+                for (int i = 0; i < 2_000; i++)
+                {
+                    int raw = i switch
+                    {
+                        0 => int.MaxValue,
+                        1 => int.MinValue,
+                        2 => 0,
+                        _ => random.Next(int.MinValue, int.MaxValue),
+                    };
+
+                    double expected = (raw / (double)int.MaxValue) * calLinear * dbfsCorrection;
+                    Assert.Equal(expected, scale.ToVolts(raw));
+                    Assert.Equal(expected, cal.RawToVolts(raw, rangeDbv, channel));
+
+                    // And as the assembler stores it.
+                    Assert.Equal((float)expected, (float)scale.ToVolts(raw));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void DacScale_IsTheSameArithmeticAsThePerSampleFormula_ToTheLastBit()
+    {
+        // The counts that reach the DAC, and the volts the stream recorder reads back from them.
+        var cal = DistinctPage();
+        var random = new Random(54321);
+        double[] ranges = [-12, -2, 8, 18];
+
+        foreach (double rangeDbv in ranges)
+        {
+            for (int channel = 0; channel < 2; channel++)
+            {
+                double calLinear = cal.GetDacLinear(rangeDbv, channel);
+                double peakVolts = Math.Sqrt(2.0) * Math.Pow(10.0, rangeDbv / 20.0);
+                var scale = cal.DacScaleFor(rangeDbv, channel);
+
+                for (int i = 0; i < 2_000; i++)
+                {
+                    // Up to twice full scale, so the clamp is exercised as well as the rounding.
+                    double volts = ((random.NextDouble() * 4.0) - 2.0) * peakVolts;
+
+                    double fraction = volts / peakVolts * calLinear;
+                    int expectedRaw = (int)Math.Clamp(Math.Round(fraction * int.MaxValue), int.MinValue, int.MaxValue);
+                    Assert.Equal(expectedRaw, scale.ToRaw(volts));
+                    Assert.Equal(expectedRaw, cal.VoltsToRaw(volts, rangeDbv, channel));
+
+                    double expectedVolts = expectedRaw / (double)int.MaxValue * peakVolts / calLinear;
+                    Assert.Equal(expectedVolts, scale.ToVolts(expectedRaw));
+                    Assert.Equal(expectedVolts, cal.DacRawToVolts(expectedRaw, rangeDbv, channel));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void AScaleForARangeTheDeviceDoesNotHave_IsRefused_NotDefaulted()
+    {
+        // Asked once per chunk now rather than once per sample, so this is where an unsupported
+        // range has to fail: a scale silently built from a zero record would calibrate a whole
+        // stream by a correction that was never measured.
+        var cal = Qa40xCalibration.FromPage(NewPage());
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => cal.AdcScaleFor(3.0, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => cal.DacScaleFor(0.0, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => cal.AdcScaleFor(6.0, 2));
+    }
+
     private static byte[] NewPage() => new byte[Qa40xRegisters.CalibrationPageBytes];
 
     /// <summary>Writes one 6-byte record: int16 level (unused, 0) + float32 dB correction, both little-endian (PyQa40x control.py:88-89).</summary>

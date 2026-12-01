@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { scopeTriggerBadge, type ScopeTriggerInput } from './triggerState'
+import { POLL_WAIT_MS } from './recordPump'
+import { TRIGGERED_HOLD_MS, scopeTriggerBadge, type ScopeTriggerInput } from './triggerState'
 
 const RUNNING: ScopeTriggerInput = { mode: 'Normal', running: true, engineState: 'Waiting' }
 
@@ -37,6 +38,45 @@ describe('the six states', () => {
   it('reads a state this build does not know as stopped', () => {
     expect(stateOf({ engineState: 'Something' })).toBe('Stop')
     expect(stateOf({ engineState: null })).toBe('Stop')
+  })
+})
+
+/**
+ * Trig'd used to be read off the engine's state alone — Filling, the stretch between a trigger and
+ * the end of its record — which worked while the status was sampled on a timer. The status now
+ * arrives with each record, when the engine has already re-armed, so on a scope triggering forty
+ * times a second every status would say Waiting and the badge would read Ready without a break.
+ */
+describe('a trigger that has just fired', () => {
+  const waiting = { engineState: 'Waiting', preTriggerReady: true, mode: 'Normal' as const, running: true }
+
+  it("still reads Trig'd for a moment after the engine has re-armed", () => {
+    expect(scopeTriggerBadge({ ...waiting, msSinceTrigger: 0 }).state).toBe("Trig'd")
+    expect(scopeTriggerBadge({ ...waiting, msSinceTrigger: TRIGGERED_HOLD_MS - 1 }).state).toBe("Trig'd")
+  })
+
+  it('and goes back to Ready once it has been quiet for the hold', () => {
+    expect(scopeTriggerBadge({ ...waiting, msSinceTrigger: TRIGGERED_HOLD_MS }).state).toBe('Ready')
+    expect(scopeTriggerBadge({ ...waiting, msSinceTrigger: 5000 }).state).toBe('Ready')
+  })
+
+  it('is Ready or Armed as before with no trigger yet in this run', () => {
+    expect(scopeTriggerBadge({ ...waiting, msSinceTrigger: null }).state).toBe('Ready')
+    expect(scopeTriggerBadge({ ...waiting }).state).toBe('Ready')
+    expect(scopeTriggerBadge({ ...waiting, preTriggerReady: false, msSinceTrigger: null }).state).toBe('Armed')
+  })
+
+  /** The hold spans two of the idle answers a waiting scope gets, so a steady signal reads steady. */
+  it('outlasts the gap between two idle answers', () => {
+    expect(TRIGGERED_HOLD_MS).toBeGreaterThan(2 * POLL_WAIT_MS)
+  })
+
+  it('does not override Auto drawing on its timeout, which is the newer fact', () => {
+    expect(scopeTriggerBadge({ ...waiting, mode: 'Auto', forced: true, msSinceTrigger: 10 }).state).toBe('Auto')
+  })
+
+  it('does not outlive the run', () => {
+    expect(scopeTriggerBadge({ ...waiting, running: false, msSinceTrigger: 10 }).state).toBe('Stop')
   })
 })
 

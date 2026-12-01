@@ -4,6 +4,7 @@ import {
   type OscilloscopeStartRequest,
   type OscilloscopeStatus,
   type ResponsePhaseName,
+  type ScopeFetchParams,
   type ScopeRecordResponse,
 } from '../api/client'
 import {
@@ -12,6 +13,7 @@ import {
   type ScopeCaptureRates,
   type ScopeRateSample,
 } from '../scope/captureRates'
+import { createRecordPump, type PumpAnswer, type RecordPump } from '../scope/recordPump'
 import type { CursorGate } from '../scope/cursors'
 import type { ScopeTimeWindow } from '../scope/timeAxis'
 
@@ -20,23 +22,18 @@ import type { ScopeTimeWindow } from '../scope/timeAxis'
  * measurements — the arrangement every other runner's composable uses, and what the server's own
  * <code>SwitchOwner</code> parking is the other half of.
  *
- * <p><b>Driven by polling, and by a fetch per record.</b> The status endpoint carries the phase and
- * the record counter; the record itself is fetched separately, because it is by far the largest
- * thing here and because the <em>window</em> decides what comes back — a tight window is answered
- * with the waveform rather than with a summary of it, which is what makes a rise time believable.
- * The binary frames the wire format defines are what this becomes when the broadcast hub learns to
- * send them; the shape of this composable does not change when it does, since both answer the same
- * question ("the slice for this window") and the client holds only the view either way.</p>
- */
-
-/**
- * How often the status is polled while a run is going.
+ * <p><b>A running scope is one request at a time, held until there is news</b> — see
+ * scope/recordPump.ts, which is the loop and the reason for it. It was a 120 ms status poll and a
+ * fetch per record whose counter had moved, which capped the screen at eight updates a second and
+ * let a slow fetch be overtaken and discarded. The record is still fetched as "the slice for this
+ * window" rather than streamed, because the <em>window</em> decides what comes back: a tight one
+ * is answered with the waveform rather than with a summary of it, which is what makes a rise time
+ * believable.</p>
  *
- * <p>Faster than the other runners' 250 ms, because here the poll is also what notices a new record:
- * an Auto run at a 20 ms record can commit one several times a second, and a scope whose trace
- * updates four times a second reads as a scope that is struggling.</p>
+ * <p><b>A stopped scope asks once</b>, through the plain record route: there is no run to pace, and
+ * a cursor dragged on a held record wants an answer now. That is the only path the token below
+ * still guards.</p>
  */
-const POLL_INTERVAL_MS = 120
 
 const status = shallowRef<OscilloscopeStatus | null>(null)
 
@@ -169,7 +166,15 @@ function resetCaptureRates() {
   captureRateReadings.value = null
 }
 
-let pollHandle: ReturnType<typeof setInterval> | null = null
+/** The loop keeping a running scope current, or null while nothing is running. */
+let pump: RecordPump | null = null
+
+/**
+ * Bumped whenever anything a fetch is keyed on changes — the window, the gate, a math channel, a
+ * view. It is how an answer is known to be for the picture the screen still wants: one built for
+ * an earlier generation is of a window the chart has left.
+ */
+let paramsGeneration = 0
 
 function stopPolling() {
   // Cleared here rather than left to age out, so the badge vanishes on STOP instead of freezing a
@@ -177,10 +182,113 @@ function stopPolling() {
   // live one, which is the fault the drop counters already cost a bench session over.
   resetCaptureRates()
 
-  if (pollHandle !== null) {
-    clearInterval(pollHandle)
-    pollHandle = null
+  pump?.stop()
+  pump = null
+}
+
+/** What every fetch asks for, as it stands now. */
+function fetchParams(): ScopeFetchParams {
+  return {
+    window: window.value,
+    maxColumns: maxColumns.value,
+    gate: gate.value,
+    residual: wantResidual.value,
+    maths: wantMaths.value,
+    xy: wantXy.value,
+    eye: wantEye.value,
+    marginSamples: wantMargin.value,
   }
+}
+
+function noteRates(next: OscilloscopeStatus) {
+  // performance.now() rather than Date.now() -- monotonic -- and stamped when the status arrived.
+  rateSamples = pushRateSample(rateSamples, {
+    atMs: performance.now(),
+    committed: next.recordsCommitted ?? 0,
+    collected: next.recordsTaken,
+    drawn: recordsDrawn,
+  })
+  captureRateReadings.value = deriveCaptureRates(rateSamples)
+}
+
+/**
+ * One answer from the running scope, put on screen.
+ *
+ * <p><b>The status first, then the record, in one synchronous step.</b> Three things on this screen
+ * act when the record changes and decide whether it is a <em>new</em> one by reading the status's
+ * counter — the statistics, the mask tally and the timebase's autoscale — so a record assigned
+ * before the status that came with it would be judged against the previous capture's count.</p>
+ */
+function applyAnswer(answer: PumpAnswer) {
+  const next = answer.response.status
+  status.value = next
+
+  if (answer.record) {
+    record.value = answer.record
+    if (answer.isNewRecord) recordsDrawn++
+    fetchedFor = next.recordsTaken
+
+    // The whole record for the strip: the same answer when nothing is zoomed, and otherwise the
+    // overview that came with it -- built from the same record on the analyzer, which the second
+    // request it replaces could not promise.
+    if (window.value === null) {
+      overview.value = answer.record
+      overviewFetchedFor = next.recordsTaken
+    } else if (answer.overview) {
+      overview.value = answer.overview
+      overviewFetchedFor = next.recordsTaken
+    }
+
+    error.value = null
+  } else if (!next.hasRecord) {
+    record.value = null
+    overview.value = null
+  }
+
+  noteRates(next)
+}
+
+function startPolling() {
+  if (pump !== null) return
+
+  const mine = createRecordPump<ScopeFetchParams>({
+    poll: (params, request, signal) => api.pollOscilloscope(params, request, signal),
+    params: () => ({
+      value: fetchParams(),
+      generation: paramsGeneration,
+      zoomed: window.value !== null,
+      hasOverview: overview.value !== null,
+    }),
+    apply: applyAnswer,
+    isRunning: (next) => isRunning(next),
+    now: () => performance.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  })
+  pump = mine
+
+  void mine.run().finally(() => {
+    // Only if it is still the one in charge: a Stop followed at once by a Run has already put a
+    // new loop here, and that one's rates are not this one's to clear.
+    if (pump !== mine) return
+    pump = null
+    if (!isRunning(status.value)) resetCaptureRates()
+  })
+}
+
+/**
+ * Something a fetch is keyed on has changed: get the picture for it.
+ *
+ * <p>Running, that is the loop's business — it is told to let go of whatever it is waiting on, and
+ * its next request is for the new parameters. A second fetch beside it would be the race the loop
+ * exists to end. Stopped, there is no loop, and the record on hand is asked for once.</p>
+ */
+async function refetch(): Promise<void> {
+  paramsGeneration++
+  if (pump !== null) {
+    pump.kick()
+    return
+  }
+  await fetchRecord(true)
 }
 
 /** True while the runner is armed, filling or rolling — the phases that are not an end state. */
@@ -191,11 +299,13 @@ function isRunning(next: OscilloscopeStatus | null): boolean {
 async function fetchRecord(force = false): Promise<void> {
   const taken = status.value?.recordsTaken ?? -1
 
-  // Decided BEFORE the early return, and the whole reason this is not just `!force`. Eight callers
-  // pass force -- setWindow, setGate, setMath, setXy, setEye, cancel, switchOwner -- and
-  // every one of them assigns record.value again with no new capture behind it. Counting those
-  // would make dragging the trigger level inflate the drawn rate, so the diagnostic would report
-  // the opposite of the truth precisely while somebody was watching it.
+  // Decided BEFORE the early return, and the whole reason this is not just `!force`. Every caller
+  // that passes force -- the setters through refetch(), cancel, switchOwner -- assigns
+  // record.value again with no new capture behind it. Counting those would inflate the drawn
+  // rate, so the diagnostic would report the opposite of the truth.
+  //
+  // This is the stopped scope's path. While a run is going the loop in scope/recordPump.ts does
+  // the fetching, one request at a time, and nothing reaches here.
   const isNewRecord = taken !== fetchedFor
   if (!force && !isNewRecord) return
 
@@ -238,38 +348,28 @@ async function fetchRecord(force = false): Promise<void> {
   }
 }
 
+/**
+ * Reads the run as it stands: once, for a screen arriving at this measurement.
+ *
+ * <p>And if it finds a run going, the loop is started — which is what picks a capture back up after
+ * a page reload. It did not: the interval was only ever started by <code>start</code>, so a scope
+ * left running across a reload came back showing its last record and never another.</p>
+ */
 async function refresh(): Promise<void> {
   const next = await api.getOscilloscopeStatus()
   status.value = next
+
+  if (isRunning(next)) {
+    startPolling()
+    return
+  }
+
+  stopPolling()
   if (next.hasRecord) await fetchRecord()
   else {
     record.value = null
     overview.value = null
   }
-
-  // After the fetch above, so this sample's drawn count includes the record this very poll
-  // collected. performance.now() rather than Date.now() -- monotonic -- and stamped when the
-  // status arrived rather than when setInterval fired: the interval can overlap an async callback,
-  // and timing off the tick would make a slow poll read high.
-  rateSamples = pushRateSample(rateSamples, {
-    atMs: performance.now(),
-    committed: next.recordsCommitted ?? 0,
-    collected: next.recordsTaken,
-    drawn: recordsDrawn,
-  })
-  captureRateReadings.value = deriveCaptureRates(rateSamples)
-
-  if (!isRunning(next)) stopPolling()
-}
-
-function startPolling() {
-  if (pollHandle !== null) return
-  pollHandle = setInterval(() => {
-    void refresh().catch(() => {
-      // A dropped poll is not worth surfacing: the next one either succeeds or the run has ended
-      // and the button state comes back from the following refresh.
-    })
-  }, POLL_INTERVAL_MS)
 }
 
 /** Forgets the slice on screen so the next poll fetches a fresh one whatever the counter says. */
@@ -277,6 +377,8 @@ function invalidateRecord() {
   fetchToken++
   fetchedFor = -1
   overviewFetchedFor = -1
+  // And whatever the loop believes it holds: a new generation makes its next request "this, now".
+  paramsGeneration++
 
   // Here rather than in start/clear/switchOwner one by one: all three already funnel through this,
   // it already means "forget what is on screen", and the server restarts all three counters at the
@@ -294,7 +396,8 @@ export function useOscilloscope() {
       error.value = e instanceof Error ? e.message : String(e)
       throw e
     }
-    // Poll at once so the phase changes on the click rather than a tenth of a second later.
+    // At once, so the phase changes on the click: this reads the status and, finding the run
+    // going, starts the loop.
     await refresh()
     startPolling()
   }
@@ -313,8 +416,10 @@ export function useOscilloscope() {
   }
 
   async function cancel(): Promise<void> {
-    status.value = await api.cancelOscilloscope()
+    // The loop first, so nothing of the run is still in flight when the stopped record is asked
+    // for below -- an answer from the loop landing after it would put the status back to running.
     stopPolling()
+    status.value = await api.cancelOscilloscope()
     // A cancelled run keeps whatever it caught, which is the half of a stopped capture worth
     // reading -- so the slice is re-fetched rather than dropped.
     await fetchRecord(true)
@@ -350,14 +455,14 @@ export function useOscilloscope() {
     const before = gate.value
     if (before?.fromS === next?.fromS && before?.toS === next?.toS) return
     gate.value = next
-    await fetchRecord(true)
+    await refetch()
   }
 
   /** Turns the residual trace on or off, and re-fetches so it arrives with the record it is of. */
   async function setResidual(on: boolean): Promise<void> {
     if (wantResidual.value === on) return
     wantResidual.value = on
-    await fetchRecord(true)
+    await refetch()
   }
 
   /**
@@ -375,7 +480,7 @@ export function useOscilloscope() {
     const next = [specs[0] || null, specs[1] || null]
     if (next[0] === wantMaths.value[0] && next[1] === wantMaths.value[1]) return
     wantMaths.value = next
-    await fetchRecord(true)
+    await refetch()
   }
 
   /**
@@ -388,7 +493,7 @@ export function useOscilloscope() {
   async function setXy(on: boolean): Promise<void> {
     if (wantXy.value === on) return
     wantXy.value = on
-    await fetchRecord(true)
+    await refetch()
   }
 
   /**
@@ -400,7 +505,7 @@ export function useOscilloscope() {
   async function setEye(on: boolean): Promise<void> {
     if (wantEye.value === on) return
     wantEye.value = on
-    await fetchRecord(true)
+    await refetch()
   }
 
   /**
@@ -415,14 +520,14 @@ export function useOscilloscope() {
     const next = Math.max(0, Math.round(samples))
     if (wantMargin.value === next) return
     wantMargin.value = next
-    await fetchRecord(true)
+    await refetch()
   }
 
   /** Asks for a different slice of the same record — a zoom, a reset, or a resized chart. */
   async function setWindow(next: ScopeTimeWindow | null, columns?: number): Promise<void> {
     window.value = next
     if (columns !== undefined && columns > 0) maxColumns.value = Math.round(columns)
-    await fetchRecord(true)
+    await refetch()
   }
 
   const running = computed(() => isRunning(status.value))
@@ -484,6 +589,8 @@ export function useOscilloscope() {
     engineState: computed(() => status.value?.engineState ?? null),
     /** And whether its pre-trigger is filled, which is Armed against Ready. */
     preTriggerReady: computed(() => status.value?.preTriggerReady ?? false),
+    /** How long ago a trigger last caught a record, which is what keeps the badge on Trig'd. */
+    msSinceTrigger: computed(() => status.value?.msSinceTrigger ?? null),
     /**
      * Committed, collected and drawn per second, or null while a run is stopped or the window is
      * too short to divide by. See `scope/captureRates.ts`.

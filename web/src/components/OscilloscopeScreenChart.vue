@@ -2838,7 +2838,8 @@ const rateBadge = computed(() => {
       'the device delivers; the run looks for a finished one every 10 ms and the engine holds only ' +
       'one, so anything faster is replaced uncollected' +
       (lost > 0 ? ` — ${lost} were, in this window` : '') +
-      '; and this browser asks for one about eight times a second.\n\n' +
+      '; and this browser asks for the next one as soon as it has drawn the last, at most about ' +
+      'thirty times a second.\n\n' +
       'The persistence haze accumulates per record drawn, so the last figure is what decides how ' +
       'fast an intensity-graded picture builds — not the first.',
   }

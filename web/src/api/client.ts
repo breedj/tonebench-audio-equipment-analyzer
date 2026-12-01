@@ -1652,6 +1652,15 @@ export interface OscilloscopeStatus {
   engineState: string
   /** Whether a trigger found now would have its pre-trigger history — Armed against Ready. */
   preTriggerReady: boolean
+  /**
+   * Milliseconds since the run last took a record a trigger caught, or null — not running, or none
+   * yet in this run. A forced record does not count.
+   *
+   * <p>The fifth fact the trigger badge is made of. The status now arrives with the record rather
+   * than on a timer, and at that moment the engine has already re-armed, so "Trig'd" read off the
+   * engine's state alone would never be seen on a scope that is triggering perfectly.</p>
+   */
+  msSinceTrigger?: number | null
   triggerOffsetS: number | null
   recordFromS: number | null
   recordToS: number | null
@@ -1900,6 +1909,72 @@ export interface ScopeChannelSlice {
   leadSamples?: number[] | null
   /** The same, immediately after. */
   trailSamples?: number[] | null
+}
+
+/**
+ * What `GET /oscilloscope/poll` answers: the run's status, and the record where this client does not
+ * already hold it. Mirrors `Tonebench.App.Endpoints.ScopePollResponse`.
+ */
+export interface ScopePollResponse {
+  /** Hand this back as `after`. It counts every change and never restarts. */
+  stamp: number
+  /** Which record this is — hand it back as `have`. Null while a Roll run is going. */
+  recordStamp: number | null
+  /** False when the wait ran out with nothing new. */
+  changed: boolean
+  status: OscilloscopeStatus
+  /** The slice asked for, or null: nothing captured, nothing new, or already held. */
+  record: ScopeRecordResponse | null
+  /** The whole record for the zoom strip, only ever beside `record` and of the same capture. */
+  overview: ScopeRecordResponse | null
+}
+
+/** What one oscilloscope fetch asks for — the window, and everything that rides on the same request. */
+export interface ScopeFetchParams {
+  window?: { fromS: number; toS: number } | null
+  maxColumns?: number
+  gate?: { fromS: number; toS: number } | null
+  residual?: boolean
+  /** The two math channels, each `operation:sourceA:sourceB`, or null for off. */
+  maths?: readonly (string | null)[]
+  xy?: boolean
+  eye?: boolean
+  marginSamples?: number
+}
+
+/** The query both oscilloscope fetches share, so the two routes cannot come to ask differently. */
+function scopeFetchQuery(params: ScopeFetchParams): URLSearchParams {
+  const query = new URLSearchParams()
+  if (params.window) {
+    query.set('fromS', String(params.window.fromS))
+    query.set('toS', String(params.window.toS))
+  }
+  // The cursor window rides on the same fetch as the picture it qualifies, rather than on a
+  // second route: two round trips could answer for two different records.
+  if (params.gate) {
+    query.set('gateFromS', String(params.gate.fromS))
+    query.set('gateToS', String(params.gate.toS))
+  }
+  // Asked for rather than always sent: it costs a least-squares sine fit per channel per fetch.
+  if (params.residual) query.set('residual', 'true')
+  // The same, and off is absent rather than the string "Off", so a scope with no math on puts
+  // nothing on the query at all -- which is the commonest state and was the whole query before
+  // there were two channels.
+  ;(params.maths ?? []).forEach((spec, index) => {
+    if (spec) query.set(`math${index + 1}`, spec)
+  })
+  // And the same again: the X-Y figure is the one slice that cannot be summarised, so it is the
+  // one that costs real bytes. Only the view that draws it asks for it.
+  if (params.xy) query.set('xy', 'true')
+  // And again, and the most expensive of the four: an eye is folds of samples rather than one
+  // trace. See ScopeFrameBuilder.MaxEyeFolds for what bounds it.
+  if (params.eye) query.set('eye', 'true')
+  if (params.maxColumns !== undefined) query.set('maxColumns', String(params.maxColumns))
+  // Context for the reconstruction kernel, asked for only by the one drawing mode that
+  // reconstructs — see ScopeChannelSlice.leadSamples. Absent otherwise, so every other mode's
+  // fetch is byte-identical to what it was before this existed.
+  if (params.marginSamples) query.set('marginSamples', String(params.marginSamples))
+  return query
 }
 
 export interface ScopeRecordResponse {
@@ -5698,39 +5773,38 @@ export const api = {
     eye?: boolean,
     marginSamples?: number,
   ) => {
-    const query = new URLSearchParams()
-    if (window) {
-      query.set('fromS', String(window.fromS))
-      query.set('toS', String(window.toS))
-    }
-    // The cursor window rides on the same fetch as the picture it qualifies, rather than on a
-    // second route: two round trips could answer for two different records.
-    if (gate) {
-      query.set('gateFromS', String(gate.fromS))
-      query.set('gateToS', String(gate.toS))
-    }
-    // Asked for rather than always sent: it costs a least-squares sine fit per channel per fetch.
-    if (residual) query.set('residual', 'true')
-    // The same, and off is absent rather than the string "Off", so a scope with no math on puts
-    // nothing on the query at all -- which is the commonest state and was the whole query before
-    // there were two channels.
-    ;(maths ?? []).forEach((spec, index) => {
-      if (spec) query.set(`math${index + 1}`, spec)
-    })
-    // And the same again: the X-Y figure is the one slice that cannot be summarised, so it is the
-    // one that costs real bytes. Only the view that draws it asks for it.
-    if (xy) query.set('xy', 'true')
-    // And again, and the most expensive of the four: an eye is folds of samples rather than one
-    // trace. See ScopeFrameBuilder.MaxEyeFolds for what bounds it.
-    if (eye) query.set('eye', 'true')
-    if (maxColumns !== undefined) query.set('maxColumns', String(maxColumns))
-    // Context for the reconstruction kernel, asked for only by the one drawing mode that
-    // reconstructs — see ScopeChannelSlice.leadSamples. Absent otherwise, so every other mode's
-    // fetch is byte-identical to what it was before this existed.
-    if (marginSamples) query.set('marginSamples', String(marginSamples))
-
+    const query = scopeFetchQuery({ window, maxColumns, gate, residual, maths, xy, eye, marginSamples })
     const suffix = query.size > 0 ? `?${query}` : ''
     return request<ScopeRecordResponse | null>(`/oscilloscope/record${suffix}`)
+  },
+
+  /**
+   * The same slice, asked for by a client that says what it holds and will wait for something newer.
+   *
+   * <p>What a <em>running</em> scope uses in place of the status poll and the record fetch — see
+   * scope/recordPump.ts for the loop and for what the pair cost. `after` and `afterTaken` are the
+   * stamp and the record counter last seen; `have` is the record on screen, so an answer that is
+   * only news about the status does not carry the picture again; `overview` asks for the whole
+   * record beside a window, for the zoom strip.</p>
+   *
+   * <p>Takes a signal because a parked request has to be let go of the moment a control moves: the
+   * client then wants an answer for the new window, not the next record through the old one.
+   * Resolves undefined for the empty answer the analyzer gives a request it saw abandoned.</p>
+   */
+  pollOscilloscope: (
+    params: ScopeFetchParams,
+    wait: { after: number | null; afterTaken: number | null; have: number | null; overview: boolean; waitMs: number },
+    signal?: AbortSignal,
+  ) => {
+    const query = scopeFetchQuery(params)
+    if (wait.after !== null) {
+      query.set('after', String(wait.after))
+      query.set('waitMs', String(wait.waitMs))
+      if (wait.afterTaken !== null) query.set('afterTaken', String(wait.afterTaken))
+    }
+    if (wait.have !== null) query.set('have', String(wait.have))
+    if (wait.overview) query.set('overview', 'true')
+    return request<ScopePollResponse | undefined>(`/oscilloscope/poll?${query}`, { signal })
   },
 
   /**

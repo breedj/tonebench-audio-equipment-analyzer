@@ -51,7 +51,7 @@ const DETAIL: Record<ScopeTriggerState, string> = {
   Armed:
     'Collecting the samples that go before the trigger. Nothing can trigger it yet — a crossing now would have no pre-trigger history behind it.',
   Ready: 'The pre-trigger is filled and the analyzer is waiting for a trigger.',
-  "Trig'd": 'A trigger fired; the samples that go after it are still arriving.',
+  "Trig'd": 'Triggering: a trigger has just fired, or the samples that go after one are still arriving.',
   Stop: 'Not acquiring. Whatever was last captured is on screen.',
   Auto: 'Auto mode is drawing without a trigger, because none arrived inside the timeout. Check the level, the slope and the source.',
   Scan: 'Roll: there is no trigger at all, and the newest window slides across the screen.',
@@ -71,7 +71,28 @@ export interface ScopeTriggerInput {
   forced?: boolean
   /** False once the run has stopped, whatever the engine still says. */
   running: boolean
+  /**
+   * Milliseconds since the run last took a triggered record, or null with none yet — see
+   * <code>TRIGGERED_HOLD_MS</code> for why the engine's state alone stopped being enough.
+   */
+  msSinceTrigger?: number | null
 }
+
+/**
+ * How long after a trigger the badge goes on saying Trig'd.
+ *
+ * <p><b>It used to be read off the engine's state alone</b> — Filling, the stretch between a
+ * trigger and the end of its record — and that worked while the status was sampled on a timer:
+ * some samples landed in a fill. The status now arrives <em>with</em> each record, and at that
+ * moment the engine has already re-armed and is Waiting again, so a scope triggering forty times a
+ * second would have read Ready without a break. That is the opposite of what the word is for.</p>
+ *
+ * <p>So a trigger also counts for a moment after it. A quarter of a second is two of the idle
+ * answers a waiting scope gets (one every 120 ms), which is long enough that a steadily triggering
+ * signal reads as steadily Trig'd — as it does on a bench instrument — and short enough that a
+ * signal which stops is seen to have stopped before anybody has finished looking.</p>
+ */
+export const TRIGGERED_HOLD_MS = 250
 
 /**
  * The word for what the analyzer is doing.
@@ -97,7 +118,16 @@ function stateOf(input: ScopeTriggerInput): ScopeTriggerState {
       return "Trig'd"
     case 'Waiting':
       // Forced *and* still scanning is a scope drawing on the timeout rather than on the signal.
+      // Ahead of the hold below: the record on screen is the newer fact, and it says untriggered.
       if (input.mode === 'Auto' && input.forced === true) return 'Auto'
+      if (
+        input.msSinceTrigger !== null &&
+        input.msSinceTrigger !== undefined &&
+        input.msSinceTrigger >= 0 &&
+        input.msSinceTrigger < TRIGGERED_HOLD_MS
+      ) {
+        return "Trig'd"
+      }
       return input.preTriggerReady === true ? 'Ready' : 'Armed'
     case 'Held':
     case 'Idle':

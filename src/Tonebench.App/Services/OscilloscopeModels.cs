@@ -498,6 +498,14 @@ public sealed record OscilloscopeRequest(
 /// <param name="TriggerOffsetS">Seconds from the start of the record to the trigger, or null with no record.</param>
 /// <param name="RecordFromS">The record's first sample, relative to the trigger. Negative for any pre-trigger at all.</param>
 /// <param name="RecordToS">Its last sample, same reference.</param>
+/// <param name="MsSinceTrigger">
+/// Milliseconds since the run last took a record a trigger caught, or null — not running, or none
+/// yet. <b>The fifth fact the trigger badge is made of</b>, and it had to be added when the status
+/// started arriving with the record instead of on a timer: a status read at the moment a record is
+/// published finds the engine already re-armed and <c>Waiting</c>, so "Trig'd", which was read off
+/// <c>Filling</c>, would never be seen again on a scope that is triggering perfectly. A forced
+/// record does not count; it is what Auto draws when there was no trigger.
+/// </param>
 public sealed record OscilloscopeStatus(
     FrequencyResponsePhase Phase,
     string? Error,
@@ -517,7 +525,8 @@ public sealed record OscilloscopeStatus(
     int AverageCount = 1,
     int RecordsCommitted = 0,
     string EngineState = nameof(ScopeEngineState.Idle),
-    bool PreTriggerReady = false);
+    bool PreTriggerReady = false,
+    double? MsSinceTrigger = null);
 
 /// <summary>The acknowledgement a start returns, so the client knows what it actually got.</summary>
 /// <param name="SampleRateHz">The rate the run is streaming at.</param>

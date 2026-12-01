@@ -5,7 +5,8 @@
  * difference between them. <b>Committed</b> is what the trigger engine put down, bounded by the
  * device's block rather than by the trigger -- one record per block, about 47 a second on a QA403
  * at 192 kS/s. <b>Collected</b> is what the run's 10 ms poll took off the engine's single slot.
- * <b>Drawn</b> is what this browser fetched, at one per 120 ms status poll.</p>
+ * <b>Drawn</b> is what this browser fetched: the next record as soon as the last has been dealt
+ * with, held to about thirty a second -- see recordPump.ts. It was one per 120 ms status poll.</p>
  *
  * <p>The persistence haze accumulates per <i>drawn</i> record, so that last figure is the one that
  * decides how fast an intensity-graded picture builds -- which is the question this exists to
@@ -19,9 +20,10 @@
 /**
  * How far back a rate is measured over.
  *
- * <p>A single 120 ms poll sees 3-6 records, so one record of jitter is ±8/s on a figure whose whole
- * subject is a difference of about 17/s. Two seconds is ~17 samples, which is enough to read
- * steadily without being so long that the number lags a change in the settings.</p>
+ * <p>One answer's worth of counters is far too short to divide by -- one record of jitter over
+ * 40 ms is ±25/s on a figure whose whole subject is a difference of about 20/s. Two seconds is
+ * fifty to sixty samples at the rate the answers now arrive, which reads steadily without being
+ * so long that the number lags a change in the settings.</p>
  */
 export const RATE_WINDOW_MS = 2000
 

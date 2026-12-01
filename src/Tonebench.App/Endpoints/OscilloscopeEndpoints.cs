@@ -11,9 +11,11 @@ namespace Tonebench.App.Endpoints;
 ///
 /// <para>The record is fetched rather than streamed in full for the reason
 /// <see cref="ScopeFrameBuilder"/> gives: a one-second stereo capture is 1.5 MB, and the broadcast
-/// hub's per-client channel is 64 frames deep. What goes over the socket is an overview and,
-/// on demand, the zoom window; what comes back through here is the slice the client asked for,
-/// which is how a tight zoom reaches real samples.</para>
+/// hub's per-client channel is 64 frames deep. <b>Nothing of this measurement goes over the
+/// socket</b> — the binary scope-record frames the wire format defines are encoded by nothing but
+/// their own tests — and what comes back through here is the slice the client asked for, which is
+/// how a tight zoom reaches real samples. A running scope asks through <c>/poll</c>, which is
+/// held until there is a newer record; a stopped one asks <c>/record</c> once.</para>
 /// </summary>
 public static class OscilloscopeEndpoints
 {
@@ -164,193 +166,333 @@ public static class OscilloscopeEndpoints
             if (runner.Record is not { } raw)
                 return Results.NoContent();
 
-            // The display path, applied once to the whole record: everything below works from the
-            // result, so the picture, the readings, the math channel and the X-Y figure cannot
-            // disagree about which trace they are of.
-            var record = ScopeSignalPath.Apply(raw);
+            if (!TryReadQuery(fromS, toS, gateFromS, gateToS, residual, math1, math2, xy, eye, maxColumns, marginSamples, out var query, out var queryError))
+                return Results.BadRequest(queryError);
 
-            // Asked for by name rather than always computed, like the residual: a math trace costs
-            // a pass over the window per fetch, and Off is both the default and the commonest
-            // state. An unknown name is a bad request rather than a silent Off -- a trace quietly
-            // absent is exactly how a display setting comes to look broken.
-            //
-            // Two channels, each one parameter: `operation:sourceA:sourceB`. One token rather than
-            // three parameters apiece so that off is still *absent* -- a scope with no math on puts
-            // nothing at all on the query, as it did when there was one channel and no sources.
-            if (!TryParseMath(math1, 1, out var spec1, out var mathError1))
-                return Results.BadRequest(mathError1);
-            if (!TryParseMath(math2, 2, out var spec2, out var mathError2))
-                return Results.BadRequest(mathError2);
+            return Results.Ok(BuildRecordResponse(runner.DisplayOf(raw), runner.LastRequest, query));
+        });
 
-            int columns = Math.Clamp(maxColumns ?? ScopeFrameBuilder.DefaultMaxColumns, 1, 4096);
+        // The same slice, asked for by a client that says what it already holds and is willing to
+        // wait for something newer. See ScopePollResponse for what comes back and why this is one
+        // request rather than the status poll and the record fetch it replaces.
+        //
+        // Not behind MeasurementRunGuard, like /status and /record: it changes nothing.
+        group.MapGet("/poll", async (
+            OscilloscopeRunner runner,
+            CancellationToken ct,
+            long? after,
+            int? afterTaken,
+            long? have,
+            int? waitMs,
+            bool? overview,
+            double? fromS,
+            double? toS,
+            double? gateFromS,
+            double? gateToS,
+            bool? residual,
+            string? math1,
+            string? math2,
+            bool? xy,
+            bool? eye,
+            int? maxColumns,
+            int? marginSamples) =>
+        {
+            if (!TryReadQuery(fromS, toS, gateFromS, gateToS, residual, math1, math2, xy, eye, maxColumns, marginSamples, out var query, out var queryError))
+                return Results.BadRequest(queryError);
 
-            // Context for the client's sin(x)/x kernel, asked for only by the one drawing mode that
-            // reconstructs -- see ScopeFrameSlice.LeadSamples. Bounded well above the kernel's own
-            // reach so a client cannot ask for a slice's worth of margin by typing a large number.
-            int margin = Math.Clamp(marginSamples ?? 0, 0, 256);
-
-            var channels = new List<ScopeChannelSlice>(record.ChannelCount);
-            ScopeFrameSlice? geometry = null;
-            // Which channel that geometry belongs to, for the eye diagram: it is drawn for one
-            // input, and the readings under it are that input's.
-            int? drawnChannel = null;
-            for (int ch = 0; ch < record.ChannelCount; ch++)
+            // No `after` is a client with nothing to compare against -- its first request, or one
+            // whose window or gate has just changed -- and it is answered at once.
+            bool changed = true;
+            if (after is { } afterStamp)
             {
-                if (!WasCaptured(runner.LastRequest, ch))
-                    continue;
-
-                var slice = fromS is { } from && toS is { } to
-                    ? ScopeFrameBuilder.Window(record, ch, from, to, columns, margin)
-                    : ScopeFrameBuilder.Overview(record, ch, columns);
-                geometry ??= slice;
-                drawnChannel ??= ch;
-
-                // The gate rides on the same fetch as the picture it qualifies, which is the
-                // point of it being a parameter here rather than a second route: two round trips
-                // could answer for two different records, and a panel heading saying "between the
-                // cursors" over the previous capture's figures is a plausible wrong answer.
-                var gated = gateFromS is { } gateFrom && gateToS is { } gateTo
-                    ? ScopeFrameBuilder.Measure(record, ch, gateFrom, gateTo)
-                    : null;
-
-                // On the same geometry as the slice above, which is why it is built from it
-                // rather than from the record: the two traces share one x array.
-                var left = residual == true ? ScopeFrameBuilder.Residual(record, ch, slice, columns) : null;
-
-                channels.Add(new ScopeChannelSlice(
-                    ch,
-                    slice.X0,
-                    slice.Dx,
-                    slice.IsRaw,
-                    slice.Samples,
-                    slice.Columns?.Select(c => (float)c.Min).ToArray(),
-                    slice.Columns?.Select(c => (float)c.Max).ToArray(),
-                    slice.Measurements,
-                    gated,
-                    left is null
-                        ? null
-                        : new ScopeResidualSlice(
-                            left.Samples,
-                            left.Columns?.Select(c => (float)c.Min).ToArray(),
-                            left.Columns?.Select(c => (float)c.Max).ToArray(),
-                            left.FitFrequencyHz,
-                            left.FitAmplitudeVpk,
-                            left.FitOffsetV,
-                            left.ResidualRmsV,
-                            left.ResidualPercent),
-                    slice.LeadSamples,
-                    slice.TrailSamples));
-            }
-
-            // A math trace is not a channel -- it combines them -- so there is one list of them
-            // rather than one per channel. Each is built off the first drawn slice's geometry,
-            // which is every slice's (the server cuts them all from one window), so every derived
-            // trace shares the x array the waveforms are drawn against.
-            var mathSlices = new List<ScopeMathSlice>(2);
-            foreach (var spec in new[] { spec1, spec2 })
-            {
-                if (spec is not { } m || geometry is not { } reference)
-                    continue;
-
-                // Per operand and per source: an operation that does not read B is not refused for
-                // a B pointing at an input this run is not capturing.
-                bool haveA = !WaveformMath.NeedsA(m.Operation) || WasCaptured(runner.LastRequest, m.SourceA);
-                bool haveB = !WaveformMath.NeedsB(m.Operation) || WasCaptured(runner.LastRequest, m.SourceB);
-                if (!haveA || !haveB)
-                    continue;
-
-                var built = ScopeFrameBuilder.MathTrace(
-                    record, reference, m.Slot, m.Operation, m.SourceA, m.SourceB, columns);
-                if (built is null)
-                    continue;
-
-                mathSlices.Add(new ScopeMathSlice(
-                    built.Slot,
-                    built.Operation.ToString(),
-                    built.SourceA,
-                    built.SourceB,
-                    built.Unit.ToString(),
-                    built.Samples,
-                    built.Columns?.Select(c => (float)c.Min).ToArray(),
-                    built.Columns?.Select(c => (float)c.Max).ToArray(),
-                    built.Measurements,
-                    gateFromS is { } mathGateFrom && gateToS is { } mathGateTo
-                        ? ScopeFrameBuilder.MathGate(record, m.Operation, m.SourceA, m.SourceB, mathGateFrom, mathGateTo)
-                        : null,
-                    built.ClampedSamples));
-            }
-
-            // The X-Y figure, when the chart is in that view. Asked for by name like the two
-            // above, and for a reason of its own: it is the one slice that cannot be summarised,
-            // so it is the one that costs real bytes -- see ScopeFrameBuilder.MaxXyPoints.
-            ScopeXySlice? xySlice = null;
-            if (xy == true && geometry is { } xyReference)
-            {
-                bool both = WasCaptured(runner.LastRequest, 0) && WasCaptured(runner.LastRequest, 1);
-                var figure = both ? ScopeFrameBuilder.XyFigure(record, xyReference) : null;
-                if (figure is not null)
+                try
                 {
-                    xySlice = new ScopeXySlice(
-                        figure.X,
-                        figure.Y,
-                        figure.FrameCount,
-                        figure.WindowFrameCount,
-                        figure.FrameCount / record.SampleRateHz,
-                        figure.Correlation,
-                        figure.PhaseDeg,
-                        figure.AmplitudeRatio);
+                    changed = await runner.WaitForChangeAsync(
+                        afterStamp,
+                        afterTaken ?? -1,
+                        TimeSpan.FromMilliseconds(Math.Clamp(waitMs ?? 0, 0, MaxPollWaitMs)),
+                        ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    // The client let go of a parked request, which it does every time a control
+                    // moves: it wants an answer for the new window rather than the old one. Nothing
+                    // is listening for this response, and it is not a fault to log as one.
+                    return Results.NoContent();
                 }
             }
 
-            // The eye diagram, when the chart is in that view. Asked for by name like the three
-            // above, and the most expensive of them: it is folds of samples rather than one
-            // trace, so see ScopeFrameBuilder.MaxEyeFolds for what bounds it.
-            //
-            // <para>On the FIRST drawn channel rather than on both. Two eyes over each other is
-            // not two readings -- the whole picture is a band, and two bands at different levels
-            // are a wash -- and the readings are per channel, so a pair of them would have to be
-            // reported separately and read separately. The rail says which channel it is.</para>
-            ScopeEyeSlice? eyeSlice = null;
-            if (eye == true && geometry is { } eyeReference && drawnChannel is { } eyeChannel)
-            {
-                var figure = ScopeFrameBuilder.EyeFigure(record, eyeChannel, eyeReference);
-                if (figure is not null)
-                {
-                    eyeSlice = new ScopeEyeSlice(
-                        eyeChannel,
-                        figure.Folds,
-                        figure.FoldFrameCount,
-                        figure.FoldSeconds,
-                        figure.PeriodHz,
-                        figure.Folds.Length,
-                        figure.WindowFoldCount,
-                        figure.MaxSpreadV,
-                        figure.SpreadAtS,
-                        figure.MeanSpreadV,
-                        figure.JitterS);
-                }
-            }
+            // Without the record first. In Roll, reading it builds a window, and the two answers
+            // that carry none -- nothing changed, or the client already holds this record -- must
+            // not pay for one.
+            var snapshot = runner.Read(withRecord: false);
+            bool send = changed
+                && snapshot.Status.HasRecord
+                && (snapshot.RecordStamp is null || snapshot.RecordStamp != have);
 
-            return Results.Ok(new ScopeRecordResponse(
-                record.SampleRateHz,
-                record.FrameCount,
-                record.TriggerOffsetS,
-                record.Span.FromS,
-                record.Span.ToS,
-                record.Spliced,
-                record.Forced,
-                channels,
-                mathSlices,
-                xySlice,
-                eyeSlice,
-                record.Rolled,
-                record.IsEnvelope,
-                record.AveragesTaken));
+            if (send)
+                snapshot = runner.Read(withRecord: true);
+
+            if (!send || snapshot.Record is not { } raw)
+                return Results.Ok(new ScopePollResponse(snapshot.Stamp, snapshot.RecordStamp, changed, snapshot.Status, null, null));
+
+            var display = runner.DisplayOf(raw);
+            var record = BuildRecordResponse(display, runner.LastRequest, query);
+
+            // The whole record for the zoom strip, in the same answer as the window and therefore
+            // of the same record -- it was a second request, made after the first had returned,
+            // and in Roll that was always a different window. Only where there is a window to be
+            // the overview of; unzoomed, the record above already is the whole of it.
+            var whole = overview == true && query.FromS is not null && query.ToS is not null
+                ? BuildRecordResponse(display, runner.LastRequest, RecordQuery.Overview(query.Columns))
+                : null;
+
+            return Results.Ok(new ScopePollResponse(snapshot.Stamp, snapshot.RecordStamp, changed, snapshot.Status, record, whole));
         });
     }
 
+    /// <summary>
+    /// The longest a <c>/poll</c> is held. A second: long enough that an idle scope costs one
+    /// request a second if a client asks for that, short enough that a connection nobody is
+    /// reading cannot be parked indefinitely.
+    /// </summary>
+    private const int MaxPollWaitMs = 1000;
+
+    /// <summary>What one fetch asks for, parsed and bounded.</summary>
+    internal readonly record struct RecordQuery(
+        double? FromS,
+        double? ToS,
+        double? GateFromS,
+        double? GateToS,
+        bool Residual,
+        MathSpec? Math1,
+        MathSpec? Math2,
+        bool Xy,
+        bool Eye,
+        int Columns,
+        int Margin)
+    {
+        /// <summary>
+        /// The whole record and nothing else: no gate, no residual, no math. It is what the zoom
+        /// strip draws, and the strip draws the waveform -- the residual alone is a least-squares
+        /// sine fit per channel that nothing there would read.
+        /// </summary>
+        public static RecordQuery Overview(int columns) =>
+            new(null, null, null, null, false, null, null, false, false, columns, 0);
+    }
+
+    private static bool TryReadQuery(
+        double? fromS, double? toS, double? gateFromS, double? gateToS, bool? residual,
+        string? math1, string? math2, bool? xy, bool? eye, int? maxColumns, int? marginSamples,
+        out RecordQuery query, out string? error)
+    {
+        query = default;
+
+        // Asked for by name rather than always computed, like the residual: a math trace costs
+        // a pass over the window per fetch, and Off is both the default and the commonest
+        // state. An unknown name is a bad request rather than a silent Off -- a trace quietly
+        // absent is exactly how a display setting comes to look broken.
+        //
+        // Two channels, each one parameter: `operation:sourceA:sourceB`. One token rather than
+        // three parameters apiece so that off is still *absent* -- a scope with no math on puts
+        // nothing at all on the query, as it did when there was one channel and no sources.
+        if (!TryParseMath(math1, 1, out var spec1, out error))
+            return false;
+        if (!TryParseMath(math2, 2, out var spec2, out error))
+            return false;
+
+        int columns = Math.Clamp(maxColumns ?? ScopeFrameBuilder.DefaultMaxColumns, 1, 4096);
+
+        // Context for the client's sin(x)/x kernel, asked for only by the one drawing mode that
+        // reconstructs -- see ScopeFrameSlice.LeadSamples. Bounded well above the kernel's own
+        // reach so a client cannot ask for a slice's worth of margin by typing a large number.
+        int margin = Math.Clamp(marginSamples ?? 0, 0, 256);
+
+        query = new RecordQuery(
+            fromS, toS, gateFromS, gateToS, residual == true, spec1, spec2, xy == true, eye == true, columns, margin);
+        return true;
+    }
+
+    /// <summary>
+    /// One answer to "the slice for this window": every captured channel cut to it, with whatever
+    /// the query asked to ride along.
+    ///
+    /// <para><paramref name="record"/> is the <b>display-path</b> record
+    /// (<see cref="OscilloscopeRunner.DisplayOf"/>), applied once to the whole record: everything
+    /// here works from it, so the picture, the readings, the math channel and the X-Y figure cannot
+    /// disagree about which trace they are of.</para>
+    ///
+    /// <para>A function rather than the body of a route since 2026-12-01, when a second route
+    /// needed the same answer twice in one response; it is also the first form of this that a test
+    /// can call.</para>
+    /// </summary>
+    internal static ScopeRecordResponse BuildRecordResponse(
+        ScopeRecord record, OscilloscopeRequest? lastRequest, in RecordQuery q)
+    {
+        int columns = q.Columns;
+        int margin = q.Margin;
+
+        var channels = new List<ScopeChannelSlice>(record.ChannelCount);
+        ScopeFrameSlice? geometry = null;
+        // Which channel that geometry belongs to, for the eye diagram: it is drawn for one
+        // input, and the readings under it are that input's.
+        int? drawnChannel = null;
+        for (int ch = 0; ch < record.ChannelCount; ch++)
+        {
+            if (!WasCaptured(lastRequest, ch))
+                continue;
+
+            var slice = q.FromS is { } from && q.ToS is { } to
+                ? ScopeFrameBuilder.Window(record, ch, from, to, columns, margin)
+                : ScopeFrameBuilder.Overview(record, ch, columns);
+            geometry ??= slice;
+            drawnChannel ??= ch;
+
+            // The gate rides on the same fetch as the picture it qualifies, which is the
+            // point of it being a parameter here rather than a second route: two round trips
+            // could answer for two different records, and a panel heading saying "between the
+            // cursors" over the previous capture's figures is a plausible wrong answer.
+            var gated = q.GateFromS is { } gateFrom && q.GateToS is { } gateTo
+                ? ScopeFrameBuilder.Measure(record, ch, gateFrom, gateTo)
+                : null;
+
+            // On the same geometry as the slice above, which is why it is built from it
+            // rather than from the record: the two traces share one x array.
+            var left = q.Residual ? ScopeFrameBuilder.Residual(record, ch, slice, columns) : null;
+
+            channels.Add(new ScopeChannelSlice(
+                ch,
+                slice.X0,
+                slice.Dx,
+                slice.IsRaw,
+                slice.Samples,
+                slice.Columns?.Select(c => (float)c.Min).ToArray(),
+                slice.Columns?.Select(c => (float)c.Max).ToArray(),
+                slice.Measurements,
+                gated,
+                left is null
+                    ? null
+                    : new ScopeResidualSlice(
+                        left.Samples,
+                        left.Columns?.Select(c => (float)c.Min).ToArray(),
+                        left.Columns?.Select(c => (float)c.Max).ToArray(),
+                        left.FitFrequencyHz,
+                        left.FitAmplitudeVpk,
+                        left.FitOffsetV,
+                        left.ResidualRmsV,
+                        left.ResidualPercent),
+                slice.LeadSamples,
+                slice.TrailSamples));
+        }
+
+        // A math trace is not a channel -- it combines them -- so there is one list of them
+        // rather than one per channel. Each is built off the first drawn slice's geometry,
+        // which is every slice's (the server cuts them all from one window), so every derived
+        // trace shares the x array the waveforms are drawn against.
+        var mathSlices = new List<ScopeMathSlice>(2);
+        foreach (var spec in new[] { q.Math1, q.Math2 })
+        {
+            if (spec is not { } m || geometry is not { } reference)
+                continue;
+
+            // Per operand and per source: an operation that does not read B is not refused for
+            // a B pointing at an input this run is not capturing.
+            bool haveA = !WaveformMath.NeedsA(m.Operation) || WasCaptured(lastRequest, m.SourceA);
+            bool haveB = !WaveformMath.NeedsB(m.Operation) || WasCaptured(lastRequest, m.SourceB);
+            if (!haveA || !haveB)
+                continue;
+
+            var built = ScopeFrameBuilder.MathTrace(
+                record, reference, m.Slot, m.Operation, m.SourceA, m.SourceB, columns);
+            if (built is null)
+                continue;
+
+            mathSlices.Add(new ScopeMathSlice(
+                built.Slot,
+                built.Operation.ToString(),
+                built.SourceA,
+                built.SourceB,
+                built.Unit.ToString(),
+                built.Samples,
+                built.Columns?.Select(c => (float)c.Min).ToArray(),
+                built.Columns?.Select(c => (float)c.Max).ToArray(),
+                built.Measurements,
+                q.GateFromS is { } mathGateFrom && q.GateToS is { } mathGateTo
+                    ? ScopeFrameBuilder.MathGate(record, m.Operation, m.SourceA, m.SourceB, mathGateFrom, mathGateTo)
+                    : null,
+                built.ClampedSamples));
+        }
+
+        // The X-Y figure, when the chart is in that view. Asked for by name like the two
+        // above, and for a reason of its own: it is the one slice that cannot be summarised,
+        // so it is the one that costs real bytes -- see ScopeFrameBuilder.MaxXyPoints.
+        ScopeXySlice? xySlice = null;
+        if (q.Xy && geometry is { } xyReference)
+        {
+            bool both = WasCaptured(lastRequest, 0) && WasCaptured(lastRequest, 1);
+            var figure = both ? ScopeFrameBuilder.XyFigure(record, xyReference) : null;
+            if (figure is not null)
+            {
+                xySlice = new ScopeXySlice(
+                    figure.X,
+                    figure.Y,
+                    figure.FrameCount,
+                    figure.WindowFrameCount,
+                    figure.FrameCount / record.SampleRateHz,
+                    figure.Correlation,
+                    figure.PhaseDeg,
+                    figure.AmplitudeRatio);
+            }
+        }
+
+        // The eye diagram, when the chart is in that view. Asked for by name like the three
+        // above, and the most expensive of them: it is folds of samples rather than one
+        // trace, so see ScopeFrameBuilder.MaxEyeFolds for what bounds it.
+        //
+        // <para>On the FIRST drawn channel rather than on both. Two eyes over each other is
+        // not two readings -- the whole picture is a band, and two bands at different levels
+        // are a wash -- and the readings are per channel, so a pair of them would have to be
+        // reported separately and read separately. The rail says which channel it is.</para>
+        ScopeEyeSlice? eyeSlice = null;
+        if (q.Eye && geometry is { } eyeReference && drawnChannel is { } eyeChannel)
+        {
+            var figure = ScopeFrameBuilder.EyeFigure(record, eyeChannel, eyeReference);
+            if (figure is not null)
+            {
+                eyeSlice = new ScopeEyeSlice(
+                    eyeChannel,
+                    figure.Folds,
+                    figure.FoldFrameCount,
+                    figure.FoldSeconds,
+                    figure.PeriodHz,
+                    figure.Folds.Length,
+                    figure.WindowFoldCount,
+                    figure.MaxSpreadV,
+                    figure.SpreadAtS,
+                    figure.MeanSpreadV,
+                    figure.JitterS);
+            }
+        }
+
+        return new ScopeRecordResponse(
+            record.SampleRateHz,
+            record.FrameCount,
+            record.TriggerOffsetS,
+            record.Span.FromS,
+            record.Span.ToS,
+            record.Spliced,
+            record.Forced,
+            channels,
+            mathSlices,
+            xySlice,
+            eyeSlice,
+            record.Rolled,
+            record.IsEnvelope,
+            record.AveragesTaken);
+    }
+
     /// <summary>One math channel, as the query names it.</summary>
-    private readonly record struct MathSpec(int Slot, WaveformOperation Operation, int SourceA, int SourceB);
+    internal readonly record struct MathSpec(int Slot, WaveformOperation Operation, int SourceA, int SourceB);
 
     /// <summary>
     /// Reads one math channel's query token — <c>operation:sourceA:sourceB</c>.
@@ -527,6 +669,36 @@ public sealed record ScopeResidualSlice(
     double FitOffsetV,
     double ResidualRmsV,
     double? ResidualPercent);
+
+/// <summary>
+/// What <c>GET /api/oscilloscope/poll</c> answers: the run's status, and the record if the client
+/// does not already hold it.
+///
+/// <para><b>One request where there were two, and held until there is news.</b> The screen used to
+/// ask for the status every 120 ms and, when its record counter had moved, make a second request
+/// for the picture — so it updated at most eight times a second however fast the analyzer was
+/// capturing, a record could be fetched under one counter and counted under the next, and a fetch
+/// slower than the poll interval was overtaken by the next one and thrown away. Here the client
+/// says what it holds (<c>after</c>, <c>have</c>) and how long it will wait; the answer comes the
+/// moment a record is published, and the next request is sent when this one has been drawn.</para>
+/// </summary>
+/// <param name="Stamp">Hand this back as <c>after</c>. It counts every change and never restarts, unlike the status's own counters.</param>
+/// <param name="RecordStamp">
+/// Which record this is; hand it back as <c>have</c> so an answer that only carries news about the
+/// status does not carry the picture again. Null while a Roll run is going, where every window is
+/// a new one and there is nothing to hold.
+/// </param>
+/// <param name="Changed">False when the wait ran out with nothing new: the status is current and there is no record in the answer.</param>
+/// <param name="Status">The run's status, read at the same moment as the record.</param>
+/// <param name="Record">The slice asked for, or null — nothing captured, nothing new, or the client already holds it.</param>
+/// <param name="Overview">The whole record, when the request was for a window and asked for it. Only ever beside <paramref name="Record"/>, and of the same record.</param>
+public sealed record ScopePollResponse(
+    long Stamp,
+    long? RecordStamp,
+    bool Changed,
+    OscilloscopeStatus Status,
+    ScopeRecordResponse? Record,
+    ScopeRecordResponse? Overview);
 
 /// <summary>A record, as the chart fetches it.</summary>
 /// <param name="SampleRateHz">The rate the samples are on.</param>

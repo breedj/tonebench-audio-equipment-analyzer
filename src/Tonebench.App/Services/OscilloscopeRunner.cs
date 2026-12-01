@@ -63,6 +63,174 @@ public sealed class OscilloscopeRunner(
     private OscilloscopeRequest? _lastRequest;
 
     /// <summary>
+    /// Counts every change a waiting client should hear about, and <b>never restarts</b>.
+    ///
+    /// <para>What a client hands back to say "tell me when there is something newer than this".
+    /// <see cref="_recordsTaken"/> cannot be that key: it goes back to zero on a start, a clear and
+    /// an owner switch, so "newer than 12" would be false for the first twelve records of the next
+    /// run. Bumped by <see cref="NoteChangeLocked"/>, under <see cref="_stateLock"/>.</para>
+    /// </summary>
+    private long _changeStamp;
+
+    /// <summary>
+    /// Which record <see cref="_record"/> is, on the same never-restarting count: the value
+    /// <see cref="_changeStamp"/> had when it was last replaced. A client that already holds this
+    /// one is not sent it again when only the status moved.
+    /// </summary>
+    private long _recordStamp;
+
+    /// <summary>
+    /// Completed, and replaced, on every change — what <see cref="WaitForChangeAsync"/> parks on.
+    ///
+    /// <para><see cref="TaskCreationOptions.RunContinuationsAsynchronously"/>, so completing it
+    /// under <see cref="_stateLock"/> runs nothing there: a waiter resumes on the pool, never on
+    /// the thread that published the record.</para>
+    /// </summary>
+    private TaskCompletionSource _changed = NewChangeSignal();
+
+    /// <summary>
+    /// When the run last took a record a trigger actually caught, as a <see cref="Stopwatch"/>
+    /// timestamp — 0 for "not in this run". See <see cref="OscilloscopeStatus.MsSinceTrigger"/>.
+    /// </summary>
+    private long _lastTriggerTicks;
+
+    /// <summary>The display path of <see cref="_displayOf"/>, kept so a second fetch of one record does not redo it.</summary>
+    private ScopeRecord? _display;
+    private ScopeRecord? _displayOf;
+    private readonly object _displayLock = new();
+
+    private static TaskCompletionSource NewChangeSignal() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Says that something a waiting client would want to hear about has changed. Call it under
+    /// <see cref="_stateLock"/>, after the change.
+    /// </summary>
+    /// <param name="recordReplaced">Whether <see cref="_record"/> is now a different record (or none).</param>
+    private void NoteChangeLocked(bool recordReplaced)
+    {
+        _changeStamp++;
+        if (recordReplaced)
+            _recordStamp = _changeStamp;
+
+        // Null on an instance built without its initializers, which is how the phase-coverage test
+        // builds one; nothing can be waiting on a signal that was never created.
+        var done = _changed;
+        _changed = NewChangeSignal();
+        done?.TrySetResult();
+    }
+
+    /// <summary>
+    /// The state a fetch answers from, read together: the stamps, the status and the record are of
+    /// one moment, so a client is never handed record N beside the counters of record N+1.
+    /// </summary>
+    /// <param name="Stamp">What to hand back as "newer than this".</param>
+    /// <param name="RecordStamp">Which record <paramref name="Record"/> is, or null while a Roll run is going — every window is a new one there.</param>
+    public readonly record struct Snapshot(long Stamp, long? RecordStamp, OscilloscopeStatus Status, ScopeRecord? Record);
+
+    /// <param name="withRecord">
+    /// False to leave the record out — which in Roll is the difference between arithmetic and
+    /// building a window, and is what the "nothing changed" answer must ask for.
+    /// </param>
+    public Snapshot Read(bool withRecord)
+    {
+        bool rolling;
+        Snapshot snapshot;
+        lock (_stateLock)
+        {
+            rolling = _mode == ScopeRunMode.Roll && Running;
+            snapshot = new Snapshot(_changeStamp, rolling ? null : _recordStamp, Status, withRecord && !rolling ? _record : null);
+        }
+
+        // Outside the lock, for the reason the Record getter gives: in Roll this is a copy of the
+        // whole window.
+        return withRecord && rolling ? snapshot with { Record = Record } : snapshot;
+    }
+
+    /// <summary>
+    /// Completes when there is something newer than what the caller holds, or after
+    /// <paramref name="wait"/>. True for the first, false for a timeout.
+    ///
+    /// <para><b>This is what the screen's update rate rests on.</b> The browser used to ask for the
+    /// status every 120 ms and fetch a record whenever its counter had moved — two round trips, at
+    /// most eight times a second, for an engine that commits forty-seven. One request that is held
+    /// until a record is published answers in the same millisecond the record exists, and a client
+    /// that sends the next one when the last has been drawn is paced by its own drawing rather
+    /// than by a timer.</para>
+    ///
+    /// <para><b>Roll has no event and must not be given one</b>: its window is built when it is
+    /// asked for and never on a schedule. What moves there is a counter that is pure arithmetic on
+    /// the buffer's clock, so the wait looks at it every few milliseconds instead — which costs a
+    /// comparison, where a signal per roll step would be a timer on the acquisition's behalf.</para>
+    /// </summary>
+    /// <param name="afterStamp">The <see cref="Snapshot.Stamp"/> the caller last saw.</param>
+    /// <param name="afterTaken">And the <see cref="OscilloscopeStatus.RecordsTaken"/> beside it, which is the only thing that moves in Roll.</param>
+    public async Task<bool> WaitForChangeAsync(long afterStamp, int afterTaken, TimeSpan wait, CancellationToken ct)
+    {
+        long deadline = Stopwatch.GetTimestamp() + (long)(wait.TotalSeconds * Stopwatch.Frequency);
+
+        while (true)
+        {
+            Task signal;
+            bool rolling;
+            lock (_stateLock)
+            {
+                if (_changeStamp != afterStamp)
+                    return true;
+
+                signal = _changed.Task;
+                rolling = _mode == ScopeRunMode.Roll && Running;
+            }
+
+            if (rolling && engine.RollWindowsElapsed != afterTaken)
+                return true;
+
+            double remainingMs = (deadline - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency;
+            if (remainingMs <= 0.0)
+                return false;
+
+            // Task.WhenAny rather than WaitAsync(timeout): a timeout is the ordinary outcome here,
+            // several times a second on an idle scope, and it must not be an exception.
+            var pause = Task.Delay(TimeSpan.FromMilliseconds(rolling ? Math.Min(remainingMs, RollWaitStepMs) : remainingMs), ct);
+            await Task.WhenAny(signal, pause).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+        }
+    }
+
+    /// <summary>How often a parked wait looks at the Roll counter. Well under the 50 ms roll step, so a new window is noticed promptly.</summary>
+    private const double RollWaitStepMs = 10.0;
+
+    /// <summary>
+    /// The record as the screen sees it — <see cref="ScopeSignalPath.Apply"/> — computed once per
+    /// record rather than once per fetch.
+    ///
+    /// <para>The display path allocates a copy of the whole record per channel, which at a
+    /// one-second record at 192 kS/s is 1.5 MB each, on the large-object heap, and it used to be
+    /// paid by every request: the window, the overview behind a zoom, and every cursor drag and
+    /// zoom gesture on a record that had not changed. One entry, keyed on the record itself, is
+    /// all the cache this needs — a fetch is always of the record on hand.</para>
+    ///
+    /// <para>Not kept for a Roll window, which is a new object on every read: caching it would
+    /// only hold the previous window's megabytes alive for one fetch longer.</para>
+    /// </summary>
+    public ScopeRecord DisplayOf(ScopeRecord raw)
+    {
+        if (raw.Rolled)
+            return ScopeSignalPath.Apply(raw);
+
+        lock (_displayLock)
+        {
+            if (!ReferenceEquals(_displayOf, raw) || _display is null)
+            {
+                _display = ScopeSignalPath.Apply(raw);
+                _displayOf = raw;
+            }
+
+            return _display;
+        }
+    }
+
+    /// <summary>
     /// The mode the run loop reads, rather than the one the start request carried.
     ///
     /// <para><see cref="Retune"/> can change it under a running loop -- Normal to Single is an
@@ -238,7 +406,12 @@ public sealed class OscilloscopeRunner(
                     // needs the run mode and whether the last record was forced, and both of
                     // those are already on this record.
                     EngineState: engine.State.ToString(),
-                    PreTriggerReady: engine.PreTriggerReady);
+                    PreTriggerReady: engine.PreTriggerReady,
+                    // Only while running: a stopped scope is not "triggered 4 minutes ago", it is
+                    // stopped, and the badge says Stop from the phase alone.
+                    MsSinceTrigger: Running && _lastTriggerTicks != 0
+                        ? Stopwatch.GetElapsedTime(_lastTriggerTicks).TotalMilliseconds
+                        : null);
             }
         }
     }
@@ -278,6 +451,8 @@ public sealed class OscilloscopeRunner(
                 _record = null;
                 _lastRequest = request;
                 _mode = request.Mode;
+                _lastTriggerTicks = 0;
+                NoteChangeLocked(recordReplaced: true);
             }
 
             _cts = new CancellationTokenSource();
@@ -391,6 +566,10 @@ public sealed class OscilloscopeRunner(
             // reads this request to say what produced the waveform.
             _lastRequest = request with { Generator = _lastRequest?.Generator };
 
+            // The status has moved (the accumulation, the frame counts), so a waiting client hears
+            // of it now rather than at its next timeout. The record on hand is the same record.
+            NoteChangeLocked(recordReplaced: false);
+
             logger.LogDebug(
                 "Oscilloscope retuned: {Mode}, {RecordMs:0.###} ms ({RecordFrames} frames, {PreTriggerFrames} pre-trigger), "
                     + "{Slope} edge at {LevelV:0.######} V, hysteresis {HysteresisV:0.######} V, holdoff {HoldoffMs:0.##} ms, "
@@ -442,6 +621,8 @@ public sealed class OscilloscopeRunner(
             // band swept before the user said to forget what was on screen.
             _accumulator = null;
             _aligner.Reset();
+            _lastTriggerTicks = 0;
+            NoteChangeLocked(recordReplaced: true);
         }
     }
 
@@ -482,6 +663,8 @@ public sealed class OscilloscopeRunner(
                 ResetLiveState();
             }
 
+            _lastTriggerTicks = 0;
+            NoteChangeLocked(recordReplaced: true);
             return Status;
         }
     }
@@ -505,7 +688,10 @@ public sealed class OscilloscopeRunner(
                 return;
 
             if (_parking.Forget(owner))
+            {
                 ResetLiveState();
+                NoteChangeLocked(recordReplaced: true);
+            }
         }
     }
 
@@ -647,6 +833,14 @@ public sealed class OscilloscopeRunner(
                         _record = record;
                         _recordsTaken++;
 
+                        // A forced record is not a trigger: it is what Auto draws when there was
+                        // none, and the badge says so from the record's own flag.
+                        if (!record.Forced)
+                            _lastTriggerTicks = Stopwatch.GetTimestamp();
+
+                        // Last, with everything a waiting fetch reads already in place.
+                        NoteChangeLocked(recordReplaced: true);
+
                         // The field, not the request: a retune may have moved the mode since.
                         single = _mode == ScopeRunMode.Single;
 
@@ -754,6 +948,14 @@ public sealed class OscilloscopeRunner(
             {
                 _phase = terminalPhase;
                 _error = terminalError;
+
+                // So a parked fetch is released with the final status the moment the run ends,
+                // rather than a timeout later: Stop is seen sooner than it was.
+                //
+                // A Roll run counts as a new record here. While it ran, every read built a fresh
+                // window and none of them was given a stamp; the one it stopped on is the first
+                // record of that run a client can hold, so it must not read as the one from before.
+                NoteChangeLocked(recordReplaced: _mode == ScopeRunMode.Roll);
             }
 
             LogCaptureRates(startedAtTicks);

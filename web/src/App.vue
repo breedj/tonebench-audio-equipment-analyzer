@@ -2569,6 +2569,7 @@ const {
   recordsTaken: scopeRecordsTaken,
   engineState: scopeEngineState,
   preTriggerReady: scopePreTriggerReady,
+  msSinceTrigger: scopeMsSinceTrigger,
   forced: scopeForced,
   captureRates: scopeCaptureRates,
   recordBounds: scopeRecordBounds,
@@ -3075,6 +3076,7 @@ const scopeTriggerState = computed(() =>
     mode: scopeMode.value,
     forced: scopeForced.value,
     running: scopeRunning.value,
+    msSinceTrigger: scopeMsSinceTrigger.value,
   }),
 )
 

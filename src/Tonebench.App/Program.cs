@@ -616,7 +616,9 @@ static bool IsSuccessfulPoll(HttpContext httpContext, Exception? exception)
         // looking at a waveform was a thousand lines. A Run, a Stop and every retune are POSTs and
         // are still logged, which is what says what the scope was asked to do.
         || path == "/api/oscilloscope/status"
-        || path == "/api/oscilloscope/record";
+        || path == "/api/oscilloscope/record"
+        // And the request that replaces that pair while a run is going: up to thirty a second.
+        || path == "/api/oscilloscope/poll";
 }
 
 /// <summary>The stored detailed-logging switch, or off when nothing is stored or the document is unreadable.</summary>

@@ -175,6 +175,269 @@ public class OscilloscopeRunnerTests
         }
     }
 
+    // -----------------------------------------------------------------------
+    // What a waiting fetch rests on
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// A wait completes the moment a record is published, and times out — as an answer, not as an
+    /// exception — when nothing is.
+    ///
+    /// <para>This is what took the screen from eight updates a second to as many as it can draw:
+    /// the browser used to ask for the status on a 120 ms timer and fetch a record when its counter
+    /// had moved. One request held until there is news answers in the millisecond the record
+    /// exists.</para>
+    /// </summary>
+    [Fact]
+    public async Task AWait_CompletesWhenARecordIsPublished_AndTimesOutWhenNoneIs()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            await bench.Runner.StartAsync(Request(ScopeRunMode.Normal), CancellationToken.None);
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.RecordsTaken >= 2));
+
+            // A stamp that is already old answers at once...
+            var seen = bench.Runner.Read(withRecord: false);
+            Assert.True(await bench.Runner.WaitForChangeAsync(seen.Stamp - 1, seen.Status.RecordsTaken, TimeSpan.FromSeconds(5), CancellationToken.None));
+
+            // ...and the current one waits for the next record, which at 48 kS/s is a block away.
+            seen = bench.Runner.Read(withRecord: false);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            bool changed = await bench.Runner.WaitForChangeAsync(seen.Stamp, seen.Status.RecordsTaken, TimeSpan.FromSeconds(5), CancellationToken.None);
+            Assert.True(changed, "a triggering scope published nothing in five seconds");
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"the wait took {clock.ElapsedMilliseconds} ms to notice a record");
+
+            var after = bench.Runner.Read(withRecord: true);
+            Assert.True(after.Stamp > seen.Stamp);
+            Assert.NotNull(after.Record);
+            Assert.True(after.RecordStamp > seen.RecordStamp, "a new record was handed the stamp of the one before it");
+
+            // And a level nothing reaches: the wait runs out and says so.
+            bench.Runner.Retune(Request(ScopeRunMode.Normal, levelV: 100.0));
+            await Task.Delay(300);
+            seen = bench.Runner.Read(withRecord: false);
+            clock.Restart();
+            Assert.False(await bench.Runner.WaitForChangeAsync(seen.Stamp, seen.Status.RecordsTaken, TimeSpan.FromMilliseconds(150), CancellationToken.None));
+            Assert.InRange(clock.ElapsedMilliseconds, 120, 1500);
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
+    /// <summary>
+    /// Stopping the run releases a parked wait with the final status, rather than leaving the
+    /// screen to find out at its next timeout.
+    /// </summary>
+    [Fact]
+    public async Task StoppingTheRun_ReleasesAWaitAtOnce()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            await bench.Runner.StartAsync(Request(ScopeRunMode.Normal, levelV: 100.0), CancellationToken.None);
+            await Task.Delay(200);
+
+            var seen = bench.Runner.Read(withRecord: false);
+            var wait = bench.Runner.WaitForChangeAsync(seen.Stamp, seen.Status.RecordsTaken, TimeSpan.FromSeconds(30), CancellationToken.None);
+            await Task.Delay(100);
+            Assert.False(wait.IsCompleted, "nothing had changed and the wait returned anyway");
+
+            await bench.Runner.CancelAsync();
+
+            Assert.True(await wait.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(FrequencyResponsePhase.Cancelled, bench.Runner.Read(withRecord: false).Status.Phase);
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
+    /// <summary>
+    /// The stamp a client hands back counts every change and <b>never restarts</b>, which is the
+    /// whole reason it exists beside the record counter: that one goes back to zero on a start and
+    /// a clear, so "anything newer than 12?" would be answered "no" for the first twelve records of
+    /// the next run.
+    /// </summary>
+    [Fact]
+    public async Task TheStamp_GoesOnCounting_WhereTheRecordCounterStartsAgain()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            await bench.Runner.StartAsync(Request(), CancellationToken.None);
+            Assert.True(await WaitForAsync(() => !bench.Runner.Running));
+            var first = bench.Runner.Read(withRecord: false);
+            Assert.Equal(1, first.Status.RecordsTaken);
+
+            bench.Runner.Clear();
+            var cleared = bench.Runner.Read(withRecord: false);
+            Assert.Equal(0, cleared.Status.RecordsTaken);
+            Assert.True(cleared.Stamp > first.Stamp);
+            Assert.True(cleared.RecordStamp > first.RecordStamp, "a cleared record kept the stamp of the one it replaced");
+
+            await bench.Runner.StartAsync(Request(), CancellationToken.None);
+            Assert.True(await WaitForAsync(() => !bench.Runner.Running));
+            var second = bench.Runner.Read(withRecord: false);
+
+            // The same count as the first run, and a stamp that has only gone up.
+            Assert.Equal(1, second.Status.RecordsTaken);
+            Assert.True(second.Stamp > cleared.Stamp);
+            Assert.True(second.RecordStamp > cleared.RecordStamp);
+        }
+        finally
+        {
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
+    /// <summary>
+    /// A change that is only about the status does not make the record a new one. A client that
+    /// holds this record is told the news and not sent the picture again — which, on a scope
+    /// waiting for a trigger while a knob is being turned, is every answer.
+    /// </summary>
+    [Fact]
+    public async Task ARetune_MovesTheStamp_AndLeavesTheRecordsOwnStampAlone()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            await bench.Runner.StartAsync(Request(ScopeRunMode.Normal, levelV: 100.0), CancellationToken.None);
+            await Task.Delay(100);
+            var before = bench.Runner.Read(withRecord: false);
+
+            bench.Runner.Retune(Request(ScopeRunMode.Normal, levelV: 100.0) with { AutoTimeoutSeconds = 0.3 });
+            var after = bench.Runner.Read(withRecord: false);
+
+            Assert.True(after.Stamp > before.Stamp, "a retune changed the status and nothing waiting was told");
+            Assert.Equal(before.RecordStamp, after.RecordStamp);
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
+    /// <summary>
+    /// The display path is applied once per record, however many fetches ask for it.
+    ///
+    /// <para>It copies the whole record per channel — 1.5 MB each at one second and 192 kS/s, on
+    /// the large-object heap — and every request used to pay it: the window, the overview behind a
+    /// zoom, and each cursor drag on a record that had not changed.</para>
+    /// </summary>
+    [Fact]
+    public async Task TheDisplayPath_IsAppliedOncePerRecord()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            await bench.Runner.StartAsync(Request(), CancellationToken.None);
+            Assert.True(await WaitForAsync(() => !bench.Runner.Running));
+
+            var raw = bench.Runner.Record;
+            Assert.NotNull(raw);
+
+            var first = bench.Runner.DisplayOf(raw!);
+            Assert.Same(first, bench.Runner.DisplayOf(raw!));
+            Assert.NotSame(raw, first);
+
+            // A different record is a different answer, and asking for the first again is not
+            // served from the entry the second replaced.
+            var other = raw! with { Epoch = raw.Epoch + 1 };
+            Assert.NotSame(first, bench.Runner.DisplayOf(other));
+            Assert.NotSame(first, bench.Runner.DisplayOf(raw));
+
+            // A Roll window is a new object on every read, so there is nothing to keep.
+            var rolled = raw with { Rolled = true };
+            Assert.NotSame(bench.Runner.DisplayOf(rolled), bench.Runner.DisplayOf(rolled));
+        }
+        finally
+        {
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
+    /// <summary>
+    /// The status says how long ago a trigger last caught a record — the fact the badge's Trig'd is
+    /// read from, now that the status arrives with the record and so nearly always finds the engine
+    /// re-armed. A forced record is not a trigger, and a stopped run has no "ago".
+    /// </summary>
+    [Fact]
+    public async Task TheStatus_SaysHowLongAgoATriggerFired_AndOnlyForARealOne()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            // Auto on a level nothing reaches: records arrive, none of them triggered.
+            await bench.Runner.StartAsync(
+                Request(ScopeRunMode.Auto, levelV: 100.0) with { AutoTimeoutSeconds = 0.05 }, CancellationToken.None);
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.RecordsTaken >= 2));
+            Assert.Null(bench.Runner.Status.MsSinceTrigger);
+
+            // The level brought back onto the signal: now there is a trigger, and it was recent.
+            bench.Runner.Retune(Request(ScopeRunMode.Auto) with { AutoTimeoutSeconds = 0.05 });
+            Assert.True(
+                await WaitForAsync(() => bench.Runner.Status is { Forced: false, MsSinceTrigger: not null }),
+                "a triggered record never set the trigger's age");
+            Assert.InRange(bench.Runner.Status.MsSinceTrigger!.Value, 0.0, 2_000.0);
+
+            await bench.Runner.CancelAsync();
+            Assert.Null(bench.Runner.Status.MsSinceTrigger);
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
+    /// <summary>
+    /// Roll has no record to hold a stamp for and no event to wait on: every read builds a new
+    /// window, and what tells a client there is one is a counter that is arithmetic on the
+    /// buffer's clock. So the snapshot's record stamp is null, the "nothing new" read carries no
+    /// record, and a wait is released by the counter moving.
+    /// </summary>
+    [Fact]
+    public async Task InRoll_TheWaitFollowsTheWindowCounter_AndTheCheapReadBuildsNoWindow()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            await bench.Runner.StartAsync(Request(ScopeRunMode.Roll), CancellationToken.None);
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.HasRecord), "Roll never had a window to offer");
+
+            var seen = bench.Runner.Read(withRecord: false);
+            Assert.Null(seen.RecordStamp);
+            Assert.Null(seen.Record);
+
+            Assert.True(
+                await bench.Runner.WaitForChangeAsync(seen.Stamp, seen.Status.RecordsTaken, TimeSpan.FromSeconds(5), CancellationToken.None),
+                "the roll counter moved and a wait on it was not released");
+
+            var window = bench.Runner.Read(withRecord: true);
+            Assert.NotNull(window.Record);
+            Assert.True(window.Record!.Rolled);
+
+            // Stopped, the window it ended on is a record a client can hold, and not the one from
+            // before the run.
+            await bench.Runner.CancelAsync();
+            var stopped = bench.Runner.Read(withRecord: true);
+            Assert.NotNull(stopped.RecordStamp);
+            Assert.NotNull(stopped.Record);
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
     [Fact]
     public async Task ASingleRun_CatchesOneRecordAndFinishes()
     {

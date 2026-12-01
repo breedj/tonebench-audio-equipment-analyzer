@@ -253,7 +253,7 @@ const { showPage } = useManual()
         <line x1="107" y1="143" x2="111" y2="148" />
         <line x1="115" y1="143" x2="111" y2="148" />
         <rect x="70" y="150" width="82" height="18" />
-        <text x="160" y="163" class="muted">one record on the chart, about eight a second</text>
+        <text x="160" y="163" class="muted">one record on the chart, up to about thirty a second</text>
       </svg>
       <figcaption>
         The trigger is found as the samples go past, so the shaded pre-trigger history was already
@@ -310,8 +310,9 @@ const { showPage } = useManual()
     </p>
     <p>
       Then only one finished record is kept at a time &mdash; a new one replaces whatever had not
-      been collected &mdash; and the chart asks for one about <strong>eight times a second</strong>.
-      So most of what is captured is replaced before anybody sees it. The <strong>record</strong>
+      been collected &mdash; and the chart asks for the next one as soon as it has drawn the last,
+      held to about <strong>thirty a second</strong>. So at a short record some of what is captured
+      is still replaced before anybody sees it. The <strong>record</strong>
       count under the chart is what the run <em>collected</em>; the trace in front of you is the
       last one that was asked for. Nothing keeps the ones in between: the capture buffer holds about twice
       the record length, so there is no history to scroll back into, and a one-off event is caught

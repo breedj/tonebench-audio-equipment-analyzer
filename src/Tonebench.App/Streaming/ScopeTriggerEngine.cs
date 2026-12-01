@@ -64,6 +64,12 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
     /// </summary>
     private long _generationIssued;
     private long _generation;
+
+    /// <summary>
+    /// A record has been asked for by hand — see <see cref="ForceTrigger"/>. Under
+    /// <see cref="_handoff"/>: it is set from a request thread and taken up on the stream's.
+    /// </summary>
+    private bool _forceRequested;
     private ScopeEngineState _state = ScopeEngineState.Idle;
     private ScopeRecord? _record;
 
@@ -178,6 +184,7 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         {
             _record = null;
             generation = ++_generationIssued;
+            _forceRequested = false;
 
             // Zeroed HERE and deliberately not in Take, which an arm and every Retune both end in.
             // Reset there, the count would restart on each turn of a knob -- and a trigger level is
@@ -259,6 +266,39 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         }
     }
 
+    /// <summary>
+    /// Asks for a record now, without waiting for a trigger — a bench scope's Force Trig.
+    ///
+    /// <para><b>What it is for.</b> A Normal or Single run on a level nothing crosses waits for
+    /// ever, by design, and shows nothing while it does: no trace to read the level off, nothing
+    /// for the 50 % button or Autoset to measure. Auto answers that with a timeout, and this is the
+    /// same answer given once, on request — the record is placed to end at the newest sample and
+    /// flagged <see cref="ScopeRecord.Forced"/>, so everything that already knows an untriggered
+    /// record from a triggered one (the chart's badge, the accumulation, the timebase's
+    /// autoscale) treats it as one.</para>
+    ///
+    /// <para><b>Asked for here, taken up on the stream's thread</b>, like a retune and for its
+    /// reason: only that thread may touch the scan state. It stays asked-for until it can be
+    /// honoured — a record needs its own length of contiguous samples behind it, which just after
+    /// an arm or a break in the stream it does not have — and a real trigger that commits in the
+    /// meantime satisfies it, since a record is what was asked for.</para>
+    ///
+    /// <para>Nothing happens unless the engine is waiting for a trigger: in Roll there is none to
+    /// force, a fill in progress <i>is</i> a trigger, and a held Single is finished.</para>
+    /// </summary>
+    /// <returns>Whether the request was taken — false when the engine was not waiting.</returns>
+    public bool ForceTrigger()
+    {
+        lock (_handoff)
+        {
+            if (_state != ScopeEngineState.Waiting)
+                return false;
+
+            _forceRequested = true;
+            return true;
+        }
+    }
+
     /// <summary>Stops capturing. A record already committed stays takeable.</summary>
     public void Disarm()
     {
@@ -267,6 +307,9 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         {
             // Or a retune that arrived as the run was ending would re-arm a disarmed engine.
             _pending = null;
+
+            // And a force nobody is waiting on any more: the next run did not ask for one.
+            _forceRequested = false;
 
             if (_state is ScopeEngineState.Waiting or ScopeEngineState.Filling or ScopeEngineState.Rolling)
                 _state = ScopeEngineState.Idle;
@@ -630,8 +673,26 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         if (_state == ScopeEngineState.Waiting)
             ScanForTrigger(from, to);
 
+        // After the scan, so a real trigger in this block wins: the request was for a record, and
+        // one that a trigger caught is the better answer to it. A commit clears the request (see
+        // FillIfReady), so this is a no-op when the scan above produced one.
+        if (_state == ScopeEngineState.Waiting)
+            ForceIfRequested(to);
+
         if (_state == ScopeEngineState.Filling)
             FillIfReady();
+    }
+
+    private void ForceIfRequested(long now)
+    {
+        lock (_handoff)
+        {
+            if (!_forceRequested)
+                return;
+        }
+
+        // Left asked-for when it cannot be placed yet; see ForceAt.
+        ForceAt(now);
     }
 
     private void ScanForTrigger(long from, long to)
@@ -715,12 +776,23 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         if (now - _armedAt < _spec.AutoTimeoutFrames)
             return;
 
+        ForceAt(now);
+    }
+
+    /// <summary>
+    /// Commits an untriggered record ending at <paramref name="now"/>, if there is one to commit.
+    /// Shared by Auto's timeout and by <see cref="ForceTrigger"/>, which are the same act for two
+    /// different reasons.
+    /// </summary>
+    /// <returns>False when the buffer does not yet hold a whole contiguous record to place.</returns>
+    private bool ForceAt(long now)
+    {
         // Place the record so it ends at the newest sample: everything is already there, so this
         // commits immediately rather than waiting for a post-trigger window that nothing is
         // counting down to.
         long recordStart = now - _spec.RecordFrames;
         if (recordStart < Math.Max(_buffer.ContiguousFrom, _buffer.Oldest))
-            return;
+            return false;
 
         _recordStart = recordStart;
         _recordEnd = recordStart + _spec.RecordFrames;
@@ -732,6 +804,7 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
             _state = ScopeEngineState.Filling;
 
         FillIfReady();
+        return true;
     }
 
     private void FillIfReady()
@@ -780,6 +853,10 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
             // In the lock that already holds the assignment, and on the one line that assigns it on
             // the committed path, so the count cannot drift from the commits it counts.
             _commits++;
+
+            // A record is what a force asks for, so any commit answers it -- the forced one, and
+            // equally a real trigger that got there first.
+            _forceRequested = false;
             _state = _spec.Mode == ScopeRunMode.Single ? ScopeEngineState.Held : ScopeEngineState.Waiting;
         }
 

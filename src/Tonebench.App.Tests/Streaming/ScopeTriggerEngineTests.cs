@@ -688,6 +688,121 @@ public class ScopeTriggerEngineTests
         Assert.True(engine.Retune(Spec(mode: ScopeRunMode.Normal)) > retuned);
     }
 
+    // -----------------------------------------------------------------------
+    // Force trigger
+    // -----------------------------------------------------------------------
+
+    /// <summary>A level the square wave never reaches, so nothing triggers unless it is forced.</summary>
+    private static ScopeCaptureSpec Unreachable(int recordFrames = 1024, ScopeRunMode mode = ScopeRunMode.Normal) =>
+        Spec(recordFrames: recordFrames, preTriggerFrames: recordFrames / 2, mode: mode) with { Trigger = TriggerSpec.Edge(100.0) };
+
+    /// <summary>
+    /// A Normal run on a level nothing crosses shows nothing at all, for as long as it is left — no
+    /// trace to read a level off, nothing for 50 % or Autoset to measure. A forced record is Auto's
+    /// own answer to that, given once and on request: placed to end at the newest sample, and
+    /// flagged so nothing mistakes it for a triggered one.
+    /// </summary>
+    [Fact]
+    public void AForcedTrigger_CommitsOneUntriggeredRecord_AndTheRunGoesOnWaiting()
+    {
+        var (_, engine) = NewEngine();
+        engine.Arm(Unreachable(), droppedTotal: 0);
+
+        Assert.Empty(Feed(engine, blocks: 3));
+        Assert.Equal(ScopeEngineState.Waiting, engine.State);
+
+        Assert.True(engine.ForceTrigger());
+        var forced = Feed(engine, blocks: 1, firstIndex: 3L * BlockFrames);
+
+        var record = Assert.Single(forced);
+        Assert.True(record.Forced);
+        Assert.Equal(1024, record.FrameCount);
+        // Ends at the newest sample, which is the end of the fourth block.
+        Assert.Equal(4L * BlockFrames - 1024, record.FirstIndex);
+
+        // Once: the request is spent, and Normal goes back to waiting for a real trigger.
+        Assert.Empty(Feed(engine, blocks: 3, firstIndex: 4L * BlockFrames));
+        Assert.Equal(ScopeEngineState.Waiting, engine.State);
+    }
+
+    /// <summary>A Single that is forced has its record and is finished, like any other Single.</summary>
+    [Fact]
+    public void AForcedSingle_IsHeld()
+    {
+        var (_, engine) = NewEngine();
+        engine.Arm(Unreachable(mode: ScopeRunMode.Single), droppedTotal: 0);
+        Feed(engine, blocks: 1);
+
+        engine.ForceTrigger();
+        var record = Assert.Single(Feed(engine, blocks: 1, firstIndex: BlockFrames));
+
+        Assert.True(record.Forced);
+        Assert.Equal(ScopeEngineState.Held, engine.State);
+    }
+
+    /// <summary>
+    /// A record needs its own length of contiguous samples behind it, which just after an arm it
+    /// does not have. The request waits for them rather than being dropped — a press that did
+    /// nothing because it came 40 ms too early is a button that does not work.
+    /// </summary>
+    [Fact]
+    public void AForceAskedForBeforeARecordsWorthHasArrived_IsHonouredWhenItHas()
+    {
+        var (_, engine) = NewEngine();
+        // Longer than one block, so the first block cannot hold it.
+        engine.Arm(Unreachable(recordFrames: 6000), droppedTotal: 0);
+        Assert.True(engine.ForceTrigger());
+
+        Assert.Empty(Feed(engine, blocks: 1));
+
+        var record = Assert.Single(Feed(engine, blocks: 1, firstIndex: BlockFrames));
+        Assert.True(record.Forced);
+        Assert.Equal(2L * BlockFrames - 6000, record.FirstIndex);
+    }
+
+    /// <summary>
+    /// A real trigger that arrives while a force is outstanding answers it: a record is what was
+    /// asked for, and one a trigger caught is the better record. The forced one is then not taken
+    /// as well.
+    /// </summary>
+    [Fact]
+    public void ARealTrigger_AnswersAnOutstandingForce()
+    {
+        var (_, engine) = NewEngine();
+        // The square wave crosses this one every period.
+        engine.Arm(Spec(recordFrames: 1024, preTriggerFrames: 512, mode: ScopeRunMode.Normal), droppedTotal: 0);
+        Assert.True(engine.ForceTrigger());
+
+        var records = Feed(engine, blocks: 4);
+
+        Assert.NotEmpty(records);
+        Assert.All(records, r => Assert.False(r.Forced, "a force was taken although a trigger had already supplied the record"));
+    }
+
+    /// <summary>
+    /// Nothing to force where the engine is not waiting for a trigger: Roll has none, an idle
+    /// engine is not running, and a held Single is finished. The request is refused rather than
+    /// left to fire on some later run.
+    /// </summary>
+    [Fact]
+    public void AForce_IsRefusedWhereNothingIsWaitingForATrigger_AndDoesNotOutliveTheRun()
+    {
+        var (_, engine) = NewEngine();
+        Assert.False(engine.ForceTrigger());
+
+        engine.Arm(Unreachable(mode: ScopeRunMode.Roll) with { RollStepFrames = 512 }, droppedTotal: 0);
+        Assert.False(engine.ForceTrigger());
+        engine.Disarm();
+
+        // Asked for, then the run ends before it could be honoured: the next run starts clean.
+        engine.Arm(Unreachable(recordFrames: 6000), droppedTotal: 0);
+        Assert.True(engine.ForceTrigger());
+        engine.Disarm();
+
+        engine.Arm(Unreachable(), droppedTotal: 0);
+        Assert.Empty(Feed(engine, blocks: 4));
+    }
+
     /// <summary>A retune that arrived as the run was ending must not re-arm a disarmed engine.</summary>
     [Fact]
     public void DisarmDropsARetuneThatHasNotBeenTakenUp()

@@ -582,6 +582,23 @@ public sealed class OscilloscopeRunner(
         }
     }
 
+    /// <summary>
+    /// Asks the engine for a record now — see <see cref="ScopeTriggerEngine.ForceTrigger"/> for what
+    /// that means and when nothing happens.
+    ///
+    /// <para>Refused only where there is no run to ask: a stopped scope has nothing to force, and
+    /// saying so beats a button that silently did nothing. A run that is not <i>waiting</i> — Roll,
+    /// or a record already filling — is not an error; the answer simply says the request was not
+    /// taken.</para>
+    /// </summary>
+    public bool ForceTrigger()
+    {
+        if (!Running)
+            throw new InvalidOperationException("The oscilloscope is not running, so there is no trigger to force.");
+
+        return engine.ForceTrigger();
+    }
+
     public async Task CancelAsync()
     {
         var cts = _cts;

@@ -415,6 +415,21 @@ export function useOscilloscope() {
     error.value = null
   }
 
+  /**
+   * Asks for a record now, without waiting for a trigger.
+   *
+   * <p>Nothing to fetch here: the record arrives through the running loop like any other, a block
+   * later, and says of itself that it was forced.</p>
+   */
+  async function forceTrigger(): Promise<void> {
+    try {
+      status.value = await api.forceOscilloscopeTrigger()
+      error.value = null
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
   async function cancel(): Promise<void> {
     // The loop first, so nothing of the run is still in flight when the stopped record is asked
     // for below -- an answer from the loop landing after it would put the status back to running.
@@ -610,6 +625,7 @@ export function useOscilloscope() {
     setResidual,
     start,
     retune,
+    forceTrigger,
     cancel,
     clear,
     switchOwner,

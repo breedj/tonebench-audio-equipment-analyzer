@@ -2577,6 +2577,7 @@ const {
   sampleRateHz: scopeSampleRateHz,
   start: startOscilloscope,
   retune: retuneOscilloscope,
+  forceTrigger: forceOscilloscopeTrigger,
   cancel: cancelOscilloscopeRun,
   clear: clearOscilloscopeRun,
   switchOwner: switchOscilloscopeOwner,
@@ -3087,6 +3088,16 @@ const scopeTriggerState = computed(() =>
  * Autoscale — so it is read once here rather than dug out of the record in two places.</p>
  */
 const scopeMeasuredPeriodS = computed(() => scopeTriggerFacts.value.periodS)
+
+/**
+ * Whether there is a trigger to force: a run going, in a mode that has one.
+ *
+ * <p>Not narrowed to "and waiting", although that is the only state the analyzer acts in. A scope
+ * that is triggering flips between waiting and filling forty times a second, and a button that
+ * enabled and disabled itself at that rate would be unreadable; pressed while a record is filling
+ * it simply does nothing, and the record that was filling is the one that appears.</p>
+ */
+const scopeCanForceTrigger = computed(() => scopeRunning.value && scopeMode.value !== 'Roll')
 
 /**
  * Five cycles of what is on screen (asked for 2026-11-21) — Autoset's horizontal half on its own,
@@ -7106,19 +7117,42 @@ onBeforeUnmount(() => stopLoadPolling?.())
                      the same change: it appeared after the first press and stayed for the rest of
                      the session, taking two rows off the rail to describe a press whose whole
                      result is already on screen in the controls it wrote. -->
-                <button
-                  type="button"
-                  class="btn-panel-accent"
-                  :disabled="!scopeExtremes"
-                  :title="
-                    scopeExtremes
-                      ? 'Fits the vertical to the signal, sets the timebase to about three of its cycles and the trigger to the middle of it, and shows the whole record.'
-                      : 'Capture something first — Autoset reads the record on screen.'
-                  "
-                  @click="autosetOscilloscope"
-                >
-                  Autoset
-                </button>
+                <!-- FORCE beside it (2026-12-01), a bench scope's Force Trig. One row for the two
+                     because they are the pair a reader reaches for together: a Normal run on a
+                     level nothing crosses shows nothing, so Autoset has nothing to read -- Force
+                     puts a record on screen, and Autoset can then set the level from it. Enabled
+                     only while a triggered run is going: a stopped scope has nothing to force and
+                     Roll has no trigger at all. -->
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    class="btn-panel-accent"
+                    :disabled="!scopeExtremes"
+                    :title="
+                      scopeExtremes
+                        ? 'Fits the vertical to the signal, sets the timebase to about three of its cycles and the trigger to the middle of it, and shows the whole record.'
+                        : 'Capture something first — Autoset reads the record on screen.'
+                    "
+                    @click="autosetOscilloscope"
+                  >
+                    Autoset
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-panel-accent"
+                    :disabled="!scopeCanForceTrigger"
+                    :title="
+                      scopeCanForceTrigger
+                        ? 'Captures a record now, without waiting for a trigger. For a run whose level nothing is crossing: the record is drawn flagged Untriggered, and the run then goes on waiting.'
+                        : scopeMode === 'Roll' && scopeRunning
+                          ? 'Roll has no trigger to force — it draws the newest window continuously.'
+                          : 'Press Run or Single first — there is no trigger to force on a stopped scope.'
+                    "
+                    @click="forceOscilloscopeTrigger"
+                  >
+                    Force trigger
+                  </button>
+                </div>
 
                 <GeneratorPanel
                   ref="scopeGeneratorPanel"

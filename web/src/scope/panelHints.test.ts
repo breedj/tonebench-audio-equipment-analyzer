@@ -252,3 +252,35 @@ describe('the horizontal and vertical automatics', () => {
     expect(rail.match(/panel-id="time-window"/g)).toHaveLength(1)
   })
 })
+
+/**
+ * Force trigger sits beside Autoset in the run row. What is pinned is when it may be pressed: a
+ * triggered run that is going, and nowhere else.
+ */
+describe('the Force trigger button', () => {
+  const app = readFileSync(resolve(import.meta.dirname, '..', 'App.vue'), 'utf8')
+
+  it('is live only while a run with a trigger is going', () => {
+    // Roll has no trigger and a stopped scope has no run; on either the analyzer would refuse or
+    // ignore the press, and a button that looks live and does nothing is the thing to avoid.
+    expect(app).toContain("const scopeCanForceTrigger = computed(() => scopeRunning.value && scopeMode.value !== 'Roll')")
+    expect(app).toContain(':disabled="!scopeCanForceTrigger"')
+    expect(app).toContain('@click="forceOscilloscopeTrigger"')
+  })
+
+  it('says why when it cannot be pressed, for each of the two reasons', () => {
+    expect(app).toContain('Roll has no trigger to force')
+    expect(app).toContain('there is no trigger to force on a stopped scope')
+  })
+
+  it('shares a row with Autoset rather than taking one of its own', () => {
+    const autoset = app.indexOf('@click="autosetOscilloscope"')
+    const force = app.indexOf('@click="forceOscilloscopeTrigger"')
+    const row = app.lastIndexOf('<div class="grid grid-cols-2 gap-2">', autoset)
+
+    expect(row).toBeGreaterThan(-1)
+    expect(force).toBeGreaterThan(autoset)
+    // Nothing closes the row between the two buttons.
+    expect(app.slice(row, force)).not.toContain('</div>')
+  })
+})

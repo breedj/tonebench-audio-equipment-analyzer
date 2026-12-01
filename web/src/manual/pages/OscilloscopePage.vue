@@ -2097,6 +2097,31 @@ const { showPage } = useManual()
       of that new record. With no frequency measured — noise, DC, silence — the timebase is left
       alone and the vertical and the trigger level are still set.
     </p>
+    <p>
+      What it measures is the <strong>whole record</strong>, whatever stretch of it the chart is
+      zoomed to — and so do the trigger's <strong>50 %</strong> button and the Time/div tile's
+      Autoscale. Zoomed in on one edge, the middle of the signal is still the middle of the signal
+      and not of the edge on screen. Only the vertical fits, Autofit and V/div Autoscale, go by
+      what is drawn, because framing what is drawn is their whole job.
+    </p>
+
+    <h2 id="scope-force-trigger">Force trigger</h2>
+    <p>
+      <strong>Force trigger</strong>, beside Autoset, captures a record <em>now</em> without waiting
+      for a trigger. It is for the case where <strong>Normal</strong> or <strong>Single</strong> has
+      been armed on a level nothing crosses: the status reads Ready, the chart stays empty, and
+      there is no trace to read a better level off. One press puts a record on screen — flagged
+      <strong>Untriggered</strong>, because nothing lined it up — and the run then goes on waiting
+      exactly as it was. From there <strong>50 %</strong> or Autoset can set the level from the
+      signal that is really there.
+    </p>
+    <p>
+      It is Auto's timeout given once, on request, and the record it produces is treated as one of
+      Auto's: left out of an Average or an Envelope, and ignored by the Autoscale toggles. The
+      button is live only while a triggered run is going. A stopped scope has nothing to force, and
+      Roll has no trigger at all. Pressed while a record is already being captured it does nothing,
+      and the record that was on its way is the one you get.
+    </p>
 
     <h2 id="scope-autoscale">Autoscale</h2>
     <p>

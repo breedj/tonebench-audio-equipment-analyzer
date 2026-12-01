@@ -101,6 +101,23 @@ public static class OscilloscopeEndpoints
             }
         });
 
+        // A record now, without waiting for a trigger. Beside /retune and outside the guard for
+        // the same reason: it is something done *to* the run this runner is holding. The answer is
+        // the status, as every other verb here gives; whether the request was taken shows in it a
+        // block later, when a record flagged Forced arrives.
+        group.MapPost("/force", (OscilloscopeRunner runner) =>
+        {
+            try
+            {
+                runner.ForceTrigger();
+                return Results.Ok(runner.Status);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+        });
+
         group.MapPost("/cancel", async (OscilloscopeRunner runner) =>
         {
             await runner.CancelAsync();

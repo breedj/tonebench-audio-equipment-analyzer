@@ -5745,6 +5745,15 @@ export const api = {
 
   cancelOscilloscope: () => request<OscilloscopeStatus>('/oscilloscope/cancel', { method: 'POST' }),
 
+  /**
+   * A record now, without waiting for a trigger — a bench scope's Force Trig.
+   *
+   * <p>For a Normal or Single run on a level nothing is crossing. The record arrives a block later,
+   * flagged forced, and is drawn with the chart's "Untriggered" badge; the run then goes on as it
+   * was. 409 when nothing is running.</p>
+   */
+  forceOscilloscopeTrigger: () => request<OscilloscopeStatus>('/oscilloscope/force', { method: 'POST' }),
+
   clearOscilloscope: () => request<OscilloscopeStatus>('/oscilloscope/clear', { method: 'POST' }),
 
   getOscilloscopeStatus: () => request<OscilloscopeStatus>('/oscilloscope/status'),

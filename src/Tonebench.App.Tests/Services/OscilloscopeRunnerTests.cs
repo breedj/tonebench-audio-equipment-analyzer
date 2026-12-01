@@ -175,6 +175,44 @@ public class OscilloscopeRunnerTests
         }
     }
 
+    /// <summary>
+    /// Force trigger through the runner: a Normal run that is waiting on a level nothing reaches
+    /// gets one record, flagged, and goes on waiting; a stopped scope refuses rather than silently
+    /// doing nothing.
+    /// </summary>
+    [Fact]
+    public async Task ForcingATrigger_GivesAWaitingRunOneFlaggedRecord_AndAStoppedOneARefusal()
+    {
+        var bench = await NewBenchAsync();
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => bench.Runner.ForceTrigger());
+
+            await bench.Runner.StartAsync(Request(ScopeRunMode.Normal, levelV: 100.0), CancellationToken.None);
+            await Task.Delay(400);
+            Assert.Equal(0, bench.Runner.Status.RecordsTaken);
+
+            Assert.True(bench.Runner.ForceTrigger());
+            Assert.True(await WaitForAsync(() => bench.Runner.Status.RecordsTaken == 1), "the forced record never arrived");
+
+            var status = bench.Runner.Status;
+            Assert.True(status.Forced);
+            Assert.True(status.HasRecord);
+            // Not a trigger, so the badge's own fact stays unset.
+            Assert.Null(status.MsSinceTrigger);
+
+            // Still running, still one: the request was for a record, not for a mode.
+            await Task.Delay(400);
+            Assert.True(bench.Runner.Running);
+            Assert.Equal(1, bench.Runner.Status.RecordsTaken);
+        }
+        finally
+        {
+            await bench.Runner.CancelAsync();
+            await bench.Session.ShutdownAsync();
+        }
+    }
+
     // -----------------------------------------------------------------------
     // What a waiting fetch rests on
     // -----------------------------------------------------------------------

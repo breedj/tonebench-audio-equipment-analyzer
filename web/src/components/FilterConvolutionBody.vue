@@ -50,6 +50,18 @@ const CHANNELS = [
 const maxTaps = computed(() => resolveMaxTaps(props.convolution.maxTaps || DEFAULT_MAX_TAPS))
 const fileName = computed(() => kernelFileName(props.convolution.path))
 
+/**
+ * Where the Keep slider is while it is being dragged, or null when it is not.
+ *
+ * <p><b>The slider commits on release, not per step</b>, and this is what lets the number beside it
+ * follow the drag anyway. A tap limit is an instruction for reading the file, so each committed
+ * value is a request to <code>/filters/impulse</code> for a kernel resampled from disk — and until
+ * 2026-12-02 the slider emitted on <code>@input</code>, so a drag across it was one such request
+ * per step, every one of them answered and cached, of which only the last was ever wanted.</p>
+ */
+const draftMaxTaps = ref<number | null>(null)
+const shownMaxTaps = computed(() => draftMaxTaps.value ?? maxTaps.value)
+
 /** The kernel in hand, a message where the fetch failed, or undefined while it has not run. */
 const loaded = computed(() => {
   kernelVersion.value
@@ -63,8 +75,9 @@ const failure = computed(() => (typeof loaded.value === 'string' ? loaded.value 
  * Fetches the kernel unless it is already in hand.
  *
  * <p>Run on mount and on every change to the four settings or the preview rate — which is the
- * whole set of things that decide what the taps are. Nothing here is a slider, so each of those is
- * a commit rather than a drag and this never fires while something is moving.</p>
+ * whole set of things that decide what the taps are. Each of those is a commit rather than a drag:
+ * the one slider here, Keep, emits on release — see {@link draftMaxTaps} — so this never fires
+ * while something is moving.</p>
  */
 async function load() {
   const spec = props.convolution
@@ -147,7 +160,14 @@ function onChannel(event: Event) {
   })
 }
 
+/** While dragging: the number follows, nothing is sent. */
+function dragMaxTaps(event: Event) {
+  draftMaxTaps.value = Number((event.target as HTMLInputElement).value)
+}
+
+/** On release — or a keyboard step, which fires `change` too — the value is committed once. */
 function setMaxTaps(event: Event) {
+  draftMaxTaps.value = null
   emit('update', { ...props.convolution, maxTaps: Number((event.target as HTMLInputElement).value) })
 }
 
@@ -227,7 +247,7 @@ function shortRate(rateHz: number): string {
 
     <span class="tb-field-row mt-2">
       <span>Keep</span>
-      <span class="tb-field-value">{{ maxTaps }} taps</span>
+      <span class="tb-field-value">{{ shownMaxTaps }} taps</span>
     </span>
     <input
       type="range"
@@ -235,10 +255,11 @@ function shortRate(rateHz: number): string {
       :min="MIN_MAX_TAPS"
       :max="MAX_MAX_TAPS"
       step="16"
-      :value="maxTaps"
+      :value="shownMaxTaps"
       :aria-label="`${props.label} tap limit`"
       title="How much of the response to keep. Longer follows it further down its tail and costs more per sample"
-      @input="setMaxTaps"
+      @input="dragMaxTaps"
+      @change="setMaxTaps"
     />
 
     <!-- What reading the file came to. Every line of it is a thing the settings above cannot say,

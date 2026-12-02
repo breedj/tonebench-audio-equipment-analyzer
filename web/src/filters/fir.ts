@@ -149,13 +149,47 @@ export function symmetricTransferAt(
   return { re: real * Math.cos(phase), im: real * Math.sin(phase) }
 }
 
-/** The kernel this block comes to, or null where it is not a response filter. */
+/**
+ * Kernels already designed, per spec object and rate.
+ *
+ * <p><b>Keyed on the spec's identity, which is safe because the store never mutates one</b>: every
+ * edit to a drawn response emits a new `ResponseSpec` (`FilterResponseBody`'s `{ ...props.response,
+ * points }`), and a block whose response did not change keeps the very object it had. So a new
+ * object is the only way a response can change, and a stale kernel is unreachable — the entry for
+ * the old object simply stops being asked for, and the `WeakMap` lets it go with it.</p>
+ *
+ * <p><b>What it buys.</b> A design is up to 4095 taps, each a cosine sum over a 4096-bin grid, and
+ * the dialog builds four responders per redraw — the patch's and the selected block's, each as a
+ * curve and as a transfer — on every slider step of <i>any</i> block. Until 2026-12-02 every one of
+ * them redesigned every response block in the patch, so a drag on a low-pass's corner beside a long
+ * response block redesigned that block's kernel four times a step for nothing.</p>
+ */
+const kernelCache = new WeakMap<ResponseSpec, Map<number, Float64Array>>()
+
+/**
+ * The kernel this block comes to, or null where it is not a response filter.
+ *
+ * <p>The array is shared between every caller asking for the same spec at the same rate, so it must
+ * be read and never written — which is all `symmetricTransferAt` does.</p>
+ */
 export function kernelFor(
   spec: ResponseSpec | undefined,
   sampleRateHz: number,
 ): Float64Array | null {
   if (!spec || spec.points.length === 0) return null
-  return designLinearPhase(spec.points, spec.taps, sampleRateHz)
+
+  let byRate = kernelCache.get(spec)
+  if (!byRate) {
+    byRate = new Map()
+    kernelCache.set(spec, byRate)
+  }
+
+  let kernel = byRate.get(sampleRateHz)
+  if (!kernel) {
+    kernel = designLinearPhase(spec.points, spec.taps, sampleRateHz)
+    byRate.set(sampleRateHz, kernel)
+  }
+  return kernel
 }
 
 /** How long this kernel is in milliseconds, and how much of that is its own delay. */

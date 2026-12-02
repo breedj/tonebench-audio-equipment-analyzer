@@ -51,7 +51,7 @@ import {
   type FilterPositionGroup,
 } from '../filters/chain'
 import { kernelVersion } from '../filters/convolution'
-import { blockResponder, blockTransfer, patchResponder, validatePatch } from '../filters/graph'
+import { blockTransfer, patchResponder, responderOf, validatePatch } from '../filters/graph'
 import { toChainRequest, useFilterChains } from '../filters/useFilterChains'
 
 /**
@@ -391,42 +391,49 @@ watch(position, () => {
   armInsert(null)
 })
 
-const chainCurve = computed(
-  // kernelVersion is read so a loaded impulse response's taps arriving redraws this: the kernel
-  // cache is a plain Map on purpose (see convolution.ts), so that counter is the dependency.
+/**
+ * The patch's responder, built once per edit and read by both the curve and the transfer below.
+ *
+ * <p>It used to be built twice — once for each — and building one designs every block in the
+ * patch, so every slider step paid the whole patch's design twice for the sake of two views of one
+ * object. kernelVersion is read so a loaded impulse response's taps arriving redraws this: the
+ * kernel cache is a plain Map on purpose (see convolution.ts), so that counter is the
+ * dependency.</p>
+ */
+const chainResponder = computed(
   () => (
     kernelVersion.value,
-    patchResponder(blocks.value, patchWires.value, props.sampleRateHz, allOff.value).responseAt
+    patchResponder(blocks.value, patchWires.value, props.sampleRateHz, allOff.value)
   ),
 )
+
+const chainCurve = computed(() => chainResponder.value.responseAt)
 
 /**
  * The selected block alone — and it is drawn even when it is bypassed or the whole patch is, which
  * is the point of having it: a bypassed block's own curve is what a reader looks at before deciding
  * to switch it back on.
- */
-const soloCurve = computed(() =>
-  // kernelVersion for the reason chainCurve reads it.
-  selected.value ? (kernelVersion.value, blockResponder(selected.value, props.sampleRateHz)) : null,
-)
-
-/**
- * The same two as complex transfers, which the group-delay view reads and the other two do not.
  *
- * <p>Separate computeds rather than a field on the response, so a magnitude redraw pays for one
- * evaluation per column and not two — see the chart's own `chainTransfer` note. They read
- * `kernelVersion` for the reason the curves above do.</p>
+ * <p>Built from one transfer, for `chainResponder`'s reason: the curve and the transfer are two
+ * readings of one design.</p>
  */
-const chainTransfer = computed(
-  () => (
-    kernelVersion.value,
-    patchResponder(blocks.value, patchWires.value, props.sampleRateHz, allOff.value).transferAt
-  ),
-)
-
 const soloTransfer = computed(() =>
+  // kernelVersion for the reason chainResponder reads it.
   selected.value ? (kernelVersion.value, blockTransfer({ ...selected.value, bypassed: false }, props.sampleRateHz)) : null,
 )
+
+const soloCurve = computed(() => {
+  const transfer = soloTransfer.value
+  return transfer ? responderOf(transfer) : null
+})
+
+/**
+ * The patch's complex transfer, which the group-delay view reads and the other two do not.
+ *
+ * <p>A separate computed rather than a field on the response, so a magnitude redraw pays for one
+ * evaluation per column and not two — see the chart's own `chainTransfer` note.</p>
+ */
+const chainTransfer = computed(() => chainResponder.value.transferAt)
 
 /**
  * The corner the chart draws a draggable handle for: the selected block's, where it has one.

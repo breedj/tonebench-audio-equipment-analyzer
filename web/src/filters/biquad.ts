@@ -341,6 +341,16 @@ export function responseAt(
   sampleRateHz: number,
 ): FilterResponsePoint {
   const { re, im } = transferAt(sections, freqHz, sampleRateHz)
+  return responsePointOf(re, im)
+}
+
+/**
+ * A complex transfer in dB and degrees, floored at {@link MAGNITUDE_FLOOR_DB} so a notch is a
+ * number rather than −∞ — the one conversion every curve in the editor goes through, so a cascade,
+ * a patch and a single block cannot come to floor or wrap differently. It was written out three
+ * times until 2026-12-02.
+ */
+export function responsePointOf(re: number, im: number): FilterResponsePoint {
   const magnitude = Math.hypot(re, im)
   return {
     magnitudeDb: magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,

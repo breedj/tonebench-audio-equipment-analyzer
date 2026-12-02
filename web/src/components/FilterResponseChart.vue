@@ -534,9 +534,9 @@ const readout = computed(() => {
 /**
  * Where the handle sits: the selected block's corner, on its own curve.
  *
- * <p>On the <b>solo</b> curve rather than the chain's, because what it moves is that block
- * """ + EM + """ a handle sitting on the chain would be at a height the block is not responsible
- * for, which on a patch of several blocks is a different number entirely.</p>
+ * <p>On the <b>solo</b> curve rather than the chain's, because what it moves is that block — a
+ * handle sitting on the chain would be at a height the block is not responsible for, which on a
+ * patch of several blocks is a different number entirely.</p>
  */
 const cornerHandle = computed(() => {
   const freqHz = props.soloFrequencyHz
@@ -550,8 +550,31 @@ const cornerHandle = computed(() => {
 
 const draggingCorner = ref(false)
 
+/**
+ * The corner the pointer has reached and not yet been emitted, and the frame that will emit it.
+ *
+ * <p><b>One emit per rendering frame, not per pointer move.</b> Every emit is a store write, which
+ * rebuilds the patch's responder and redraws three curves at a few hundred columns each — and a
+ * pointer reports several moves per frame on a fast mouse, every one of them a full pipeline that
+ * the screen never showed. Until 2026-12-02 each move emitted. A move whose snapped figure is the
+ * one already sent emits nothing at all, the three-significant-figure ladder being coarse enough
+ * that most moves land on the same rung.</p>
+ */
+let pendingCornerHz: number | null = null
+let lastCornerHz: number | null = null
+let cornerFrame = 0
+
+function emitPendingCorner(): void {
+  cornerFrame = 0
+  if (pendingCornerHz === null) return
+  if (pendingCornerHz !== lastCornerHz) emit('update:soloFrequencyHz', pendingCornerHz)
+  lastCornerHz = pendingCornerHz
+  pendingCornerHz = null
+}
+
 function onCornerDown(event: PointerEvent): void {
   draggingCorner.value = true
+  lastCornerHz = props.soloFrequencyHz
   ;(event.target as Element).setPointerCapture?.(event.pointerId)
   event.stopPropagation()
 }
@@ -569,12 +592,16 @@ function onCornerMove(event: PointerEvent): void {
   // the filter can actually be built at.
   const ceilingHz = props.maxFrequencyHz ?? HI_HZ
   const wanted = Math.min(Math.max(freqAt(x), LO_HZ), ceilingHz)
-  emit('update:soloFrequencyHz', snapSignificant(wanted))
+  pendingCornerHz = snapSignificant(wanted)
+  if (cornerFrame === 0) cornerFrame = requestAnimationFrame(emitPendingCorner)
   event.stopPropagation()
 }
 
 function onCornerUp(event: PointerEvent): void {
   draggingCorner.value = false
+  // Where the drag ended is what was asked for, so it is sent now rather than a frame later.
+  if (cornerFrame !== 0) cancelAnimationFrame(cornerFrame)
+  emitPendingCorner()
   ;(event.target as Element).releasePointerCapture?.(event.pointerId)
 }
 

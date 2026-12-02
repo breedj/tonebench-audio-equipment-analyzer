@@ -52,6 +52,19 @@ describe('dragging a corner along the curve', () => {
     expect(CHART).toContain('valueAt(freqHz, props.solo, props.soloTransfer ?? null)')
   })
 
+  it('emits once per rendering frame, and where the drag ended on release', () => {
+    // Every emit rebuilds the patch's responder and redraws three curves; a pointer reports several
+    // moves per frame, every one a pipeline the screen never showed. Each move emitted until
+    // 2026-12-02.
+    const move = CHART.slice(CHART.indexOf('function onCornerMove('))
+    const moveBody = move.slice(0, move.indexOf('\n}\n'))
+    expect(moveBody).toContain('requestAnimationFrame(emitPendingCorner)')
+    expect(moveBody).not.toContain("emit('update:soloFrequencyHz'")
+
+    const up = CHART.slice(CHART.indexOf('function onCornerUp('))
+    expect(up.slice(0, up.indexOf('\n}\n'))).toContain('emitPendingCorner()')
+  })
+
   it('is not drawn on the group-delay view, where its own x means nothing to drag by', () => {
     expect(CHART).toMatch(/if \(freqHz === null \|\| !props\.solo \|\| delayView\.value\) return null/)
   })

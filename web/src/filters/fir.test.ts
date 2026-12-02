@@ -4,6 +4,7 @@ import {
   designLinearPhase,
   gainDbAt,
   kernelDelayMs,
+  kernelFor,
   MAX_TAPS,
   MIN_TAPS,
   resolveTaps,
@@ -163,5 +164,36 @@ describe('kernelDelayMs', () => {
     expect(kernelDelayMs(255, 192000)).toBeCloseTo((127 / 192000) * 1000, 9)
     // And it follows the ROUNDED tap count, not the one asked for.
     expect(kernelDelayMs(254, 48000)).toBe(kernelDelayMs(255, 48000))
+  })
+})
+
+describe('kernelFor', () => {
+  const RATE_HZ = 48000
+  const spec = {
+    points: [
+      { freqHz: 100, gainDb: 0 },
+      { freqHz: 1000, gainDb: -6 },
+    ],
+    taps: 255,
+  }
+
+  it('designs a spec once per rate and hands the same kernel back after that', () => {
+    // The dialog builds four responders per redraw, on every slider step of any block -- each of
+    // which used to redesign every response block in the patch.
+    const first = kernelFor(spec, RATE_HZ)
+    expect(first).not.toBeNull()
+    expect(kernelFor(spec, RATE_HZ)).toBe(first)
+
+    // A different rate is a different kernel.
+    expect(kernelFor(spec, 96000)).not.toBe(first)
+  })
+
+  it('designs again for a new spec object, which is the only way a response changes', () => {
+    // The store never mutates a spec: an edit emits a new one, so identity is a safe key.
+    const first = kernelFor(spec, RATE_HZ)
+    const edited = { ...spec, points: [...spec.points, { freqHz: 5000, gainDb: -12 }] }
+    const second = kernelFor(edited, RATE_HZ)
+    expect(second).not.toBe(first)
+    expect(Array.from(second!)).toEqual(Array.from(designLinearPhase(edited.points, edited.taps, RATE_HZ)))
   })
 })

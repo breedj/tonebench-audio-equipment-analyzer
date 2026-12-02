@@ -21,7 +21,7 @@
  * than visibly broken — a cycle that is not caught does not throw, it hangs.</p>
  */
 import {
-  phaseDegOf,
+  responsePointOf,
   sectionsFor,
   transferAt,
   type FilterBlock,
@@ -339,9 +339,6 @@ export function patchResponseAt(
   return patchResponder(nodes, wires, sampleRateHz, bypassed).responseAt(freqHz)
 }
 
-/** What `responseAt` floors a magnitude at, so a notch is a number rather than −∞. */
-const MAGNITUDE_FLOOR_DB = -240
-
 /**
  * A patch's response as a function of frequency, with everything that does not depend on the
  * frequency worked out once.
@@ -420,15 +417,20 @@ export function patchResponder(
 
   return {
     transferAt: transferAtFreq,
-    responseAt(freqHz: number): FilterResponsePoint {
-      const { re: r, im: i } = transferAtFreq(freqHz)
-      const magnitude = Math.hypot(r, i)
-      return {
-        magnitudeDb:
-          magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,
-        phaseDeg: phaseDegOf(r, i),
-      }
-    },
+    responseAt: responderOf(transferAtFreq),
+  }
+}
+
+/**
+ * A transfer function read in dB and degrees — the one conversion every curve here goes through, so
+ * the patch's curve and a single block's cannot come to floor or wrap differently.
+ */
+export function responderOf(
+  transfer: (freqHz: number) => { re: number; im: number },
+): (freqHz: number) => FilterResponsePoint {
+  return (freqHz) => {
+    const { re, im } = transfer(freqHz)
+    return responsePointOf(re, im)
   }
 }
 
@@ -437,8 +439,9 @@ export function patchResponder(
  *
  * <p><b>A closure rather than a function of the block</b>, because a FIR block has to be
  * <em>designed</em> before it can be evaluated and the chart asks for it at a few hundred columns:
- * designing per column would be a few hundred designs per redraw. Here it is one, and a slider on
- * another node does not touch it.</p>
+ * designing per column would be a few hundred designs per redraw. Here it is one per closure — and
+ * `kernelFor` keeps the design across closures, so building a new responder for a slider on another
+ * node does not redesign this one either (it did until 2026-12-02, the cache being per closure).</p>
  */
 export function blockTransfer(
   block: FilterBlock & { bypassed?: boolean },
@@ -476,16 +479,7 @@ export function blockTransfer(
 
 /** One block on its own — the teal curve beside the patch's own. */
 export function blockResponder(block: FilterBlock, sampleRateHz: number) {
-  const transfer = blockTransfer({ ...block, bypassed: false }, sampleRateHz)
-  return (freqHz: number): FilterResponsePoint => {
-    const { re, im } = transfer(freqHz)
-    const magnitude = Math.hypot(re, im)
-    return {
-      magnitudeDb:
-        magnitude > 0 ? Math.max(20 * Math.log10(magnitude), MAGNITUDE_FLOOR_DB) : MAGNITUDE_FLOOR_DB,
-      phaseDeg: phaseDegOf(re, im),
-    }
-  }
+  return responderOf(blockTransfer({ ...block, bypassed: false }, sampleRateHz))
 }
 
 /**

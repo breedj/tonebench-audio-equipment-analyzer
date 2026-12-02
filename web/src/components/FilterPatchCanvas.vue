@@ -289,6 +289,61 @@ const extent = computed(() => {
 /** The placed position if there is one, otherwise where the extent puts it. */
 const placed = computed(() => terminals.value[props.position])
 
+/**
+ * The one node-data object every block on this canvas shares, replaced only when what it carries
+ * changes.
+ *
+ * <p>Part of what keeps {@link nodes} still while a slider is dragged — see {@link blockNode}.</p>
+ */
+const nodeData = computed(() => ({ position: props.position, sampleRateHz: props.sampleRateHz }))
+
+/**
+ * Each block's node object, kept while the block is where it was.
+ *
+ * <p><b>Why a cache.</b> `blocks` is a new array on every edit — the store replaces rather than
+ * mutates, which is what every watcher here relies on — so a plain map over it built a fresh node
+ * object, with a fresh `data` object, for <i>every</i> block on every slider step. Vue Flow then saw
+ * every node change and every card re-rendered, which is exactly what `FilterPatchNode`'s remarks
+ * say the store-reading design exists to avoid: the node array was meant to change only when a node
+ * is added, removed or moved. Found reading it, 2026-12-02. A node is now rebuilt only when its
+ * block's place or the shared data changes, so a slider re-renders the card it is on and nothing
+ * else.</p>
+ */
+const nodeCache = new Map<number, { x: number; y: number; data: unknown; node: Node }>()
+
+function blockNode(block: { id: number; x: number; y: number }): Node {
+  const data = nodeData.value
+  const cached = nodeCache.get(block.id)
+  if (cached && cached.x === block.x && cached.y === block.y && cached.data === data) return cached.node
+
+  const node: Node = {
+    id: String(block.id),
+    type: 'block',
+    position: { x: block.x, y: block.y },
+    data,
+    dragHandle: '.patch-grip',
+    /**
+     * NOT selectable, like the terminals -- and that is what makes a drag move one card.
+     *
+     * Vue Flow drags every SELECTED node along with whichever one is grabbed, so a block left
+     * selected came with the terminal: measured, dragging the source 223 px moved the selected
+     * block by the same 223, and the sink followed it because a derived terminal tracks the
+     * blocks' own extent. Reported from a bench 2026-11-25 as "if I drag one of the endpoints
+     * some other blocks also move".
+     *
+     * The editor has its OWN selection -- `selectedId` in the store, which is what rings a card
+     * and what the response chart draws its dashed curve for -- so Vue Flow's is a second,
+     * parallel one that nothing here reads. What it added was this.
+     */
+    selectable: false,
+  }
+  nodeCache.set(block.id, { x: block.x, y: block.y, data, node })
+  return node
+}
+
+// A position switch is a different patch, whose ids may coincide with this one's.
+watch(() => props.position, () => nodeCache.clear())
+
 const nodes = computed<Node[]>(() => [
   {
     id: SOURCE_ID,
@@ -315,28 +370,9 @@ const nodes = computed<Node[]>(() => [
     connectable: true,
   },
   // The node data carries only what the node cannot read for itself, so a slider being dragged
-  // never travels through Vue Flow's diff -- see FilterPatchNode.
-  ...blocks.value.map<Node>((block) => ({
-    id: String(block.id),
-    type: 'block',
-    position: { x: block.x, y: block.y },
-    data: { position: props.position, sampleRateHz: props.sampleRateHz },
-    dragHandle: '.patch-grip',
-    /**
-     * NOT selectable, like the terminals -- and that is what makes a drag move one card.
-     *
-     * Vue Flow drags every SELECTED node along with whichever one is grabbed, so a block left
-     * selected came with the terminal: measured, dragging the source 223 px moved the selected
-     * block by the same 223, and the sink followed it because a derived terminal tracks the
-     * blocks' own extent. Reported from a bench 2026-11-25 as "if I drag one of the endpoints
-     * some other blocks also move".
-     *
-     * The editor has its OWN selection -- `selectedId` in the store, which is what rings a card
-     * and what the response chart draws its dashed curve for -- so Vue Flow's is a second,
-     * parallel one that nothing here reads. What it added was this.
-     */
-    selectable: false,
-  })),
+  // never travels through Vue Flow's diff -- see FilterPatchNode, and blockNode for the cache that
+  // keeps each node object the same object while its block stays put.
+  ...blocks.value.map(blockNode),
 ])
 
 const edges = computed<Edge[]>(() =>

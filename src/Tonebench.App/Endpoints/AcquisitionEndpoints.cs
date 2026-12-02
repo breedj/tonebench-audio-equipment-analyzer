@@ -73,121 +73,7 @@ public static class AcquisitionEndpoints
             return Results.Ok(session.GetStatus());
         });
 
-        group.MapPost("/spectrum-config", async (
-            SpectrumConfigRequest request, SpectrumPipeline pipeline, DeviceSessionService session,
-            MainsFrequencySetting mainsFrequency, CancellationToken ct) =>
-        {
-            var current = pipeline.Options;
-
-            int fftSize = request.FftSize ?? current.FftSize;
-            if (fftSize <= 0 || (fftSize & (fftSize - 1)) != 0)
-                return Results.BadRequest("FftSize must be a power of two.");
-
-            if (!EnumParsing.TryParse<WindowType>(request.Window, current.Window, out var window, out var windowError))
-                return Results.BadRequest(windowError);
-
-            if (!EnumParsing.TryParse<AveragingMode>(request.Averaging, current.Averaging, out var averaging, out var averagingError))
-                return Results.BadRequest(averagingError);
-
-            double measurementLoHz = request.MeasurementLoFreqHz ?? current.MeasurementLoFreqHz;
-            double measurementHiHz = request.MeasurementHiFreqHz ?? current.MeasurementHiFreqHz;
-            if (measurementLoHz < 0.0 || measurementHiHz <= measurementLoHz)
-                return Results.BadRequest("MeasurementHiFreqHz must be greater than MeasurementLoFreqHz, and neither may be negative.");
-
-            // Null leaves the IMD spec alone (patch semantics like every other field); Enabled=false clears it.
-            IntermodulationSpec? intermodulation = current.Intermodulation;
-            if (request.Intermodulation is { } imd)
-            {
-                if (!imd.Enabled)
-                {
-                    intermodulation = null;
-                }
-                else
-                {
-                    if (!EnumParsing.TryParse<IntermodulationMethod>(imd.Method, IntermodulationMethod.Smpte, out var method, out var methodError))
-                        return Results.BadRequest(methodError);
-                    int maxOrder = imd.MaxOrder ?? IntermodulationPresets.DefaultMaxOrder(method);
-                    if (maxOrder < 2 || maxOrder > 12)
-                        return Results.BadRequest("Intermodulation MaxOrder must be between 2 and 12.");
-                    if (!(imd.ToneLowHz > 0.0) || !(imd.ToneHighHz > imd.ToneLowHz))
-                        return Results.BadRequest("Intermodulation tones must satisfy 0 < ToneLowHz < ToneHighHz.");
-                    if (imd.MaxProductFreqHz is { } maxProduct && !(maxProduct > 0.0))
-                        return Results.BadRequest("Intermodulation MaxProductFreqHz must be positive when given.");
-
-                    intermodulation = new IntermodulationSpec(imd.ToneLowHz, imd.ToneHighHz, method, maxOrder, imd.MaxProductFreqHz);
-                }
-            }
-
-            if (!TryMergeWeighting(current.Weighting, request.Weighting, out var weighting, out var weightingError))
-                return Results.BadRequest(weightingError);
-
-            // The analysis chains, validated the same way the generator's are and refused with the
-            // same messages -- one mapping, so a block the generator would refuse cannot be
-            // accepted here. An absent `analysisFilter` leaves the chain alone, like every other
-            // field on this request; an explicitly empty one clears it, which is how the editor
-            // switches a chain off.
-            var analysis = current.InputFilter;
-            if (request.AnalysisFilter is { } requested)
-            {
-                if (!GeneratorEndpoints.TryMapFilter(requested.Left, "Analysis left channel", out var analysisLeft, out string analysisError)
-                    || !GeneratorEndpoints.TryMapFilter(requested.Right, "Analysis right channel", out var analysisRight, out analysisError))
-                {
-                    return Results.BadRequest(analysisError);
-                }
-
-                analysis = analysisLeft is null && analysisRight is null
-                    ? null
-                    : new ChannelFilterSpec(analysisLeft, analysisRight);
-
-                // An impulse response's path goes to its stored form and its file is read once, so
-                // a chain naming a file that cannot be read is refused to the person who just chose
-                // it. The rate here is only one the file has to be readable AT -- the kernel that
-                // is used is built at the rate in force, in the pipeline. See Prepare.
-                try
-                {
-                    analysis = ImpulseKernelLoader.Prepare(
-                        analysis, ValidationRateHz(session), session.ProjectFilePath);
-                }
-                catch (WaveFileException ex)
-                {
-                    return Results.BadRequest(ex.Message);
-                }
-            }
-
-            pipeline.Options = current with
-            {
-                Intermodulation = intermodulation,
-                Weighting = weighting,
-                MeasurementLoFreqHz = measurementLoHz,
-                MeasurementHiFreqHz = measurementHiHz,
-                FftSize = fftSize,
-                Window = window,
-                Averaging = averaging,
-                AverageCount = request.AverageCount ?? current.AverageCount,
-                TargetFrameRateHz = request.TargetFrameRateHz ?? current.TargetFrameRateHz,
-                OtherPeaksCount = request.OtherPeaksCount ?? current.OtherPeaksCount,
-                ProcessLeft = request.ProcessLeft ?? current.ProcessLeft,
-                ProcessRight = request.ProcessRight ?? current.ProcessRight,
-                ScopeResidual = request.ScopeResidual ?? current.ScopeResidual,
-                InputFilter = analysis,
-                MainsExclusion = MergeMainsExclusion(current.MainsExclusion, request.ExcludeMains, mainsFrequency.Hz),
-            };
-
-            // A stopped capture's figures were computed under the options it was analysed with, so
-            // without this a weighting, a bandwidth or the mains notch changed while stopped took
-            // effect and showed nothing -- not the tiles, not even the qualifier naming which of
-            // them applied. No-op while running, where the next tick does it anyway. Unconditional
-            // rather than gated on which fields moved: every field above feeds either the analysis
-            // or the frame, and a list of "the ones that matter" is a list that goes stale.
-            pipeline.ReanalyseRetained();
-
-            // Which frequency is coherent depends on the FFT size, so a size change has to re-snap
-            // the generator or the tone silently drifts back off-bin.
-            if (fftSize != current.FftSize)
-                await session.ReapplyGeneratorAsync(ct);
-
-            return Results.Ok(pipeline.Options);
-        });
+        group.MapPost("/spectrum-config", ApplySpectrumConfigAsync);
 
         group.MapGet("/spectrum-config", (SpectrumPipeline pipeline) => Results.Ok(pipeline.Options));
 
@@ -233,6 +119,144 @@ public static class AcquisitionEndpoints
             return Results.Ok(new SpectrumRetentionOwnerResponse(pipeline.LatestSnapshots().Length > 0));
         });
     }
+
+    /// <summary>
+    /// <c>POST /api/acquisition/spectrum-config</c>: the FFT screen's analysis settings, applied live.
+    ///
+    /// <para><b>Refused while a measurement runner runs</b> (2026-12-02), which it was not. Every
+    /// runner sets the pipeline options for itself when it starts -- the analysis chain and the
+    /// weighting off, its own FFT size -- and this builds its answer from <i>those</i> options and
+    /// writes it back, so a write from a second window landed on the sweep: an analysis chain put back
+    /// in force measured every later point through a filter, which breaks the rule that no
+    /// measurement is ever filtered; an FFT size change re-snapped the generator mid-sweep; and when the
+    /// run ended it restored the options it had saved, so the edit was then silently lost as well.
+    /// One window cannot reach it -- every control that writes this is on the FFT screen, and a
+    /// measurement switch is refused while a run goes -- which is how it went unnoticed. The FFT
+    /// screen's own Run is the session's acquisition, not a runner, and is not refused.</para>
+    /// </summary>
+    internal static async Task<IResult> ApplySpectrumConfigAsync(
+        SpectrumConfigRequest request,
+        SpectrumPipeline pipeline,
+        DeviceSessionService session,
+        MainsFrequencySetting mainsFrequency,
+        IEnumerable<IMeasurementRun> runs,
+        CancellationToken ct)
+    {
+        if (MeasurementRunGuard.AnotherRunIsActive(session, runs))
+            return Results.Conflict(MeasurementRunGuard.Message);
+
+        var current = pipeline.Options;
+
+        int fftSize = request.FftSize ?? current.FftSize;
+        if (fftSize <= 0 || (fftSize & (fftSize - 1)) != 0)
+            return Results.BadRequest("FftSize must be a power of two.");
+
+        if (!EnumParsing.TryParse<WindowType>(request.Window, current.Window, out var window, out var windowError))
+            return Results.BadRequest(windowError);
+
+        if (!EnumParsing.TryParse<AveragingMode>(request.Averaging, current.Averaging, out var averaging, out var averagingError))
+            return Results.BadRequest(averagingError);
+
+        double measurementLoHz = request.MeasurementLoFreqHz ?? current.MeasurementLoFreqHz;
+        double measurementHiHz = request.MeasurementHiFreqHz ?? current.MeasurementHiFreqHz;
+        if (measurementLoHz < 0.0 || measurementHiHz <= measurementLoHz)
+            return Results.BadRequest("MeasurementHiFreqHz must be greater than MeasurementLoFreqHz, and neither may be negative.");
+
+        // Null leaves the IMD spec alone (patch semantics like every other field); Enabled=false clears it.
+        IntermodulationSpec? intermodulation = current.Intermodulation;
+        if (request.Intermodulation is { } imd)
+        {
+            if (!imd.Enabled)
+            {
+                intermodulation = null;
+            }
+            else
+            {
+                if (!EnumParsing.TryParse<IntermodulationMethod>(imd.Method, IntermodulationMethod.Smpte, out var method, out var methodError))
+                    return Results.BadRequest(methodError);
+                int maxOrder = imd.MaxOrder ?? IntermodulationPresets.DefaultMaxOrder(method);
+                if (maxOrder < 2 || maxOrder > 12)
+                    return Results.BadRequest("Intermodulation MaxOrder must be between 2 and 12.");
+                if (!(imd.ToneLowHz > 0.0) || !(imd.ToneHighHz > imd.ToneLowHz))
+                    return Results.BadRequest("Intermodulation tones must satisfy 0 < ToneLowHz < ToneHighHz.");
+                if (imd.MaxProductFreqHz is { } maxProduct && !(maxProduct > 0.0))
+                    return Results.BadRequest("Intermodulation MaxProductFreqHz must be positive when given.");
+
+                intermodulation = new IntermodulationSpec(imd.ToneLowHz, imd.ToneHighHz, method, maxOrder, imd.MaxProductFreqHz);
+            }
+        }
+
+        if (!TryMergeWeighting(current.Weighting, request.Weighting, out var weighting, out var weightingError))
+            return Results.BadRequest(weightingError);
+
+        // The analysis chains, validated the same way the generator's are and refused with the
+        // same messages -- one mapping, so a block the generator would refuse cannot be
+        // accepted here. An absent `analysisFilter` leaves the chain alone, like every other
+        // field on this request; an explicitly empty one clears it, which is how the editor
+        // switches a chain off.
+        var analysis = current.InputFilter;
+        if (request.AnalysisFilter is { } requested)
+        {
+            if (!GeneratorEndpoints.TryMapFilter(requested.Left, "Analysis left channel", out var analysisLeft, out string analysisError)
+                || !GeneratorEndpoints.TryMapFilter(requested.Right, "Analysis right channel", out var analysisRight, out analysisError))
+            {
+                return Results.BadRequest(analysisError);
+            }
+
+            analysis = analysisLeft is null && analysisRight is null
+                ? null
+                : new ChannelFilterSpec(analysisLeft, analysisRight);
+
+            // An impulse response's path goes to its stored form and its file is read once, so
+            // a chain naming a file that cannot be read is refused to the person who just chose
+            // it. The rate here is only one the file has to be readable AT -- the kernel that
+            // is used is built at the rate in force, in the pipeline. See Prepare.
+            try
+            {
+                analysis = ImpulseKernelLoader.Prepare(
+                    analysis, ValidationRateHz(session), session.ProjectFilePath);
+            }
+            catch (WaveFileException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
+        }
+
+        pipeline.Options = current with
+        {
+            Intermodulation = intermodulation,
+            Weighting = weighting,
+            MeasurementLoFreqHz = measurementLoHz,
+            MeasurementHiFreqHz = measurementHiHz,
+            FftSize = fftSize,
+            Window = window,
+            Averaging = averaging,
+            AverageCount = request.AverageCount ?? current.AverageCount,
+            TargetFrameRateHz = request.TargetFrameRateHz ?? current.TargetFrameRateHz,
+            OtherPeaksCount = request.OtherPeaksCount ?? current.OtherPeaksCount,
+            ProcessLeft = request.ProcessLeft ?? current.ProcessLeft,
+            ProcessRight = request.ProcessRight ?? current.ProcessRight,
+            ScopeResidual = request.ScopeResidual ?? current.ScopeResidual,
+            InputFilter = analysis,
+            MainsExclusion = MergeMainsExclusion(current.MainsExclusion, request.ExcludeMains, mainsFrequency.Hz),
+        };
+
+        // A stopped capture's figures were computed under the options it was analysed with, so
+        // without this a weighting, a bandwidth or the mains notch changed while stopped took
+        // effect and showed nothing -- not the tiles, not even the qualifier naming which of
+        // them applied. No-op while running, where the next tick does it anyway. Unconditional
+        // rather than gated on which fields moved: every field above feeds either the analysis
+        // or the frame, and a list of "the ones that matter" is a list that goes stale.
+        pipeline.ReanalyseRetained();
+
+        // Which frequency is coherent depends on the FFT size, so a size change has to re-snap
+        // the generator or the tone silently drifts back off-bin.
+        if (fftSize != current.FftSize)
+            await session.ReapplyGeneratorAsync(ct);
+
+        return Results.Ok(pipeline.Options);
+    }
+
 
     /// <summary>
     /// Patch semantics for the weighting, like every other field of the config request: a null

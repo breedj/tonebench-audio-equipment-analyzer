@@ -302,12 +302,16 @@ const nodeData = computed(() => ({ position: props.position, sampleRateHz: props
  *
  * <p><b>Why a cache.</b> `blocks` is a new array on every edit — the store replaces rather than
  * mutates, which is what every watcher here relies on — so a plain map over it built a fresh node
- * object, with a fresh `data` object, for <i>every</i> block on every slider step. Vue Flow then saw
- * every node change and every card re-rendered, which is exactly what `FilterPatchNode`'s remarks
- * say the store-reading design exists to avoid: the node array was meant to change only when a node
- * is added, removed or moved. Found reading it, 2026-12-02. A node is now rebuilt only when its
- * block's place or the shared data changes, so a slider re-renders the card it is on and nothing
- * else.</p>
+ * object, with a fresh `data` object, for <i>every</i> block on every slider step, and Vue Flow
+ * re-rendered its own wrapper for every node. A node is now rebuilt only when its block's place or
+ * the shared data changes.</p>
+ *
+ * <p><b>Measured, 2026-12-02</b> — four blocks, a 20-step drag on the first one's Frequency
+ * slider, renders counted by wrapping each component's `render`: Vue Flow's node wrappers went from
+ * <b>4 renders a step to 0</b>. What it did <i>not</i> change, and what this comment first claimed
+ * it would: the block cards rendered <b>1 a step</b> before and after, only the dragged one, their
+ * props being unchanged; and our own `FilterPatchNode` rendered <b>4 a step</b> before and after,
+ * each one reading the whole patch from the store.</p>
  */
 const nodeCache = new Map<number, { x: number; y: number; data: unknown; node: Node }>()
 

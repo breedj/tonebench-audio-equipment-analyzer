@@ -7,10 +7,15 @@
  * was designed and tuned against the artboards became the node without an edit.</p>
  *
  * <p><b>It reads the store rather than taking the block in its node data</b>, and that is not a
- * style choice: the canvas rebuilds its node array whenever anything in the patch changes, so a
- * block carried <em>in</em> that array would travel through Vue Flow's own diff on every slider
- * step. Here the array changes only when a node is added, removed or moved, and a figure being
- * dragged is a re-render of this component and nothing else.</p>
+ * style choice: a block carried <em>in</em> the node array would travel through Vue Flow's own
+ * diff on every slider step. The canvas keeps each node object while its block stays put, so Vue
+ * Flow's wrappers do not re-render for a slider at all (measured 4 → 0 a step, 2026-12-02).</p>
+ *
+ * <p><b>What reading the store costs</b>, measured the same day: every one of these re-renders on
+ * every step of every slider, since each reads the whole patch to find its own block — 4 a step
+ * with four blocks. That is cheap, because the card below it re-renders only for the block that
+ * changed (its props being the same object otherwise), so the one figure being dragged is the only
+ * card redrawn.</p>
  *
  * <p><b>Only the grip starts a drag</b> (the node's `dragHandle`), which is this project's own rule
  * from the measurement sidebar and the panel rail: a card full of sliders that could be dragged

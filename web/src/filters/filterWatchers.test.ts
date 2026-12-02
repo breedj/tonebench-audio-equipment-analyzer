@@ -396,3 +396,18 @@ describe('the editor’s Undo and Redo', () => {
     expect(DIALOG).toContain('async function restoreSaved(')
   })
 })
+
+describe('the selected block', () => {
+  const DIALOG = readFileSync(new URL('../components/FilterChainDialog.vue', import.meta.url), 'utf8')
+
+  it('is only cleared by the dialog that is open, since the designer shares the store', () => {
+    // Two instances are mounted at once and share `selectedId`. The closed designer sits on its
+    // empty scratch patch, so without the guard it cleared every selection the rail's dialog made
+    // within a microtask -- selecting a card did nothing at all, 2026-11-25 to 2026-12-02.
+    const at = DIALOG.indexOf('watch([blocks, selectedId]')
+    expect(at).toBeGreaterThan(-1)
+    expect(DIALOG.slice(at, at + 200)).toContain('if (!props.open) return')
+
+    expect(DIALOG).toMatch(/watch\(position, \(\) => \{\s*if \(!props\.open\) return\s*selectedId\.value = null/)
+  })
+})

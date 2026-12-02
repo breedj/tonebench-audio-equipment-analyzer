@@ -483,15 +483,26 @@ const viewOptions: SegmentedOption<ResponseView>[] = [
  */
 const selected = computed(() => blocks.value.find((b) => b.id === selectedId.value) ?? null)
 
+/**
+ * <b>Only while this dialog is open</b>, which is the whole of a fault found 2026-12-02: two
+ * instances of this dialog are mounted at once — the rail's and the global designer's — and they
+ * share the store's `selectedId`. The designer, closed, sits on its empty scratch workspace, so
+ * every selection made in the rail's dialog named a block <i>its</i> patch did not hold, and it
+ * cleared it within a microtask. Selecting a card did nothing: no ring, no teal curve, no corner
+ * handle, from the day the designer was mounted (2026-11-25). Measured by calling the node's own
+ * `select()` — the id was set, and gone before the next tick.
+ */
 watch([blocks, selectedId], () => {
+  if (!props.open) return
   if (selectedId.value !== null && !blocks.value.some((b) => b.id === selectedId.value)) {
     selectedId.value = null
   }
 })
 
 // Switching position is switching to a different patch, so a selection from the old one is not
-// meaningful in the new one.
+// meaningful in the new one. Guarded on `open` for the watcher above's reason.
 watch(position, () => {
+  if (!props.open) return
   selectedId.value = null
   // An armed wire belongs to the patch being left: its ids mean nothing in the new one, which is
   // `selectedId`'s own reason one line up.

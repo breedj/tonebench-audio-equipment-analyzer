@@ -129,7 +129,7 @@ describe('the filter watchers', () => {
    * or the first block of audio reaches the amplifier unfiltered.</p>
    */
   it('pushes the insert through a call whose gate is not "already playing"', () => {
-    expect(watcherNaming('passthroughLeft')).toContain('pushFilteredStimulus(applyPassthroughLive)')
+    expect(watcherNaming('passthroughLeft')).toContain("pushFilteredStimulus('passthrough', applyPassthroughLive)")
 
     const body = bodyOf('applyPassthroughLive')
     expect(body).not.toContain('acquiring')

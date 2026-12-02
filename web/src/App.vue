@@ -48,6 +48,7 @@ import FilterChainDialog from './components/FilterChainDialog.vue'
 import FilterChainPanel from './components/FilterChainPanel.vue'
 import { GENERATOR_FILTER_GROUPS } from './filters/chain'
 import { useFilterChains } from './filters/useFilterChains'
+import { keyedDebounce } from './filters/pushDebounce'
 import SpectrumChart from './components/SpectrumChart.vue'
 import SpectrogramChart from './components/SpectrogramChart.vue'
 import OscilloscopeChart from './components/OscilloscopeChart.vue'
@@ -4074,11 +4075,16 @@ function onSampleRateChange() {
  * to be heard".</p>
  */
 const FILTER_PUSH_DEBOUNCE_MS = 250
-let filterPushTimer: ReturnType<typeof setTimeout> | undefined
 
-function pushFilteredStimulus(push: () => Promise<void>) {
-  clearTimeout(filterPushTimer)
-  filterPushTimer = setTimeout(async () => {
+/**
+ * One timer per destination, not one for all of them. See `keyedDebounce`: a single shared timer
+ * let a generator edit cancel a pass-through push inside the window, and the survivor could be the
+ * generator's, which does nothing while nothing is playing — so the insert's edit never arrived.
+ */
+const filterPushes = keyedDebounce<'generator' | 'passthrough' | 'analysis'>(FILTER_PUSH_DEBOUNCE_MS)
+
+function pushFilteredStimulus(key: 'generator' | 'passthrough', push: () => Promise<void>) {
+  filterPushes.schedule(key, async () => {
     await push()
 
     // And the refusal, to the editor, because the editor is a modal: the app's own error line is
@@ -4086,7 +4092,7 @@ function pushFilteredStimulus(push: () => Promise<void>) {
     // as "nothing happens" — which is how it was reported, 2026-11-27. Null on success, which is
     // what lets the same refusal be raised twice.
     noteApplyError(error.value)
-  }, FILTER_PUSH_DEBOUNCE_MS)
+  })
 }
 
 /**
@@ -4134,9 +4140,9 @@ watch(
     // would play the other screen's staged tone.
     if (filterChainsAreTheOpenMeasurements()) {
       markDirty()
-      pushFilteredStimulus(applyGeneratorLive)
+      pushFilteredStimulus('generator', applyGeneratorLive)
     } else if (scopeChainsAreTheOpenMeasurements()) {
-      pushFilteredStimulus(applyScopeGeneratorLive)
+      pushFilteredStimulus('generator', applyScopeGeneratorLive)
     }
   },
 )
@@ -4172,7 +4178,7 @@ watch(
   () => {
     if (!filterChainsAreTheOpenMeasurements()) return
     markDirty()
-    pushFilteredStimulus(applyPassthroughLive)
+    pushFilteredStimulus('passthrough', applyPassthroughLive)
   },
 )
 
@@ -4230,8 +4236,14 @@ watch(
     // there for one to filter.
     if (!filterChainsAreTheOpenMeasurements()) return
     markDirty()
-    void withErrorReporting(async () => {
-      spectrumConfig.value = await api.setSpectrumConfig({ analysisFilter: analysisFilterRequest() })
+    // Debounced like the other two, which it was not until 2026-12-02: the sliders report on
+    // `@input`, so a drag was one spectrum-config write per step -- and each one re-analyses a
+    // stopped capture on the server, and while running restarts the average (a changed chain is
+    // a flush). Only the value the drag lands on was ever asked for.
+    filterPushes.schedule('analysis', () => {
+      void withErrorReporting(async () => {
+        spectrumConfig.value = await api.setSpectrumConfig({ analysisFilter: analysisFilterRequest() })
+      })
     })
   },
 )

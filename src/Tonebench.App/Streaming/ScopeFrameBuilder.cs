@@ -693,12 +693,14 @@ public static class ScopeFrameBuilder
     /// <summary>
     /// Cuts the whole record, for the overview a chart and the zoom strip both draw.
     ///
-    /// <para>No margin is taken: this already <i>is</i> the whole record, so there is nothing
-    /// outside it to reach into. The client's kernel renormalises there, which is the whole of the
-    /// answer at a record's own ends.</para>
+    /// <para>A margin reaches into the record's own context — the samples the engine kept either
+    /// side of it, see <see cref="ScopeRecord.ContextBefore"/>. Before those existed there was
+    /// nothing outside the whole record and the client's kernel renormalised at both ends, which
+    /// wobbled the first and last sixteen samples of every record drawn whole.</para>
     /// </summary>
-    public static ScopeFrameSlice Overview(ScopeRecord record, int channel, int maxColumns = DefaultMaxColumns) =>
-        Build(record, channel, 0, record.FrameCount, maxColumns, marginSamples: 0);
+    public static ScopeFrameSlice Overview(
+        ScopeRecord record, int channel, int maxColumns = DefaultMaxColumns, int marginSamples = 0) =>
+        Build(record, channel, 0, record.FrameCount, maxColumns, marginSamples);
 
     /// <summary>
     /// Cuts the window <paramref name="fromS"/>..<paramref name="toS"/>, measured against the
@@ -719,7 +721,7 @@ public static class ScopeFrameBuilder
         int marginSamples = 0)
     {
         if (FrameRange(record, fromS, toS) is not { } range)
-            return Overview(record, channel, maxColumns);
+            return Overview(record, channel, maxColumns, marginSamples);
 
         return Build(record, channel, range.First, range.Count, maxColumns, marginSamples);
     }
@@ -829,12 +831,8 @@ public static class ScopeFrameBuilder
                 firstFrame,
                 frameCount,
                 measurements,
-                Margin(record, channel, firstFrame - Math.Min(marginSamples, firstFrame), Math.Min(marginSamples, firstFrame)),
-                Margin(
-                    record,
-                    channel,
-                    firstFrame + frameCount,
-                    Math.Min(marginSamples, record.FrameCount - (firstFrame + frameCount))));
+                Margin(record, channel, firstFrame - marginSamples, firstFrame),
+                Margin(record, channel, firstFrame + frameCount, firstFrame + frameCount + marginSamples));
         }
 
         int columnCount = Math.Min(maxColumns, frameCount);
@@ -849,18 +847,34 @@ public static class ScopeFrameBuilder
     }
 
     /// <summary>
-    /// <paramref name="count"/> samples from <paramref name="first"/>, or null where there are
-    /// none to give — which is the ordinary answer at either end of the record.
+    /// The samples at record frames <paramref name="from"/>..<paramref name="to"/>, where frames
+    /// below 0 and at or past <see cref="ScopeRecord.FrameCount"/> are read from the record's own
+    /// context (<see cref="ScopeRecord.ContextBefore"/>, <see cref="ScopeRecord.ContextAfter"/>).
+    /// Clipped to what exists; null where nothing does.
+    ///
+    /// <para>One index space for the record and its context, so a window in the middle, a window
+    /// touching an end and the whole record all take their margin the same way — which is what
+    /// makes the ends of the whole record reconstruct like its middle.</para>
     /// </summary>
-    private static float[]? Margin(ScopeRecord record, int channel, int first, int count)
+    private static float[]? Margin(ScopeRecord record, int channel, int from, int to)
     {
-        if (count <= 0 || first < 0 || first + count > record.FrameCount)
+        var before = record.ContextBefore is { } b && channel < b.Length ? b[channel] : [];
+        var after = record.ContextAfter is { } a && channel < a.Length ? a[channel] : [];
+
+        from = Math.Max(from, -before.Length);
+        to = Math.Min(to, record.FrameCount + after.Length);
+        if (to <= from)
             return null;
 
-        var source = record.Channels[channel].AsSpan(first, count);
-        var margin = new float[count];
-        for (int i = 0; i < count; i++)
-            margin[i] = (float)source[i];
+        var samples = record.Channels[channel];
+        var margin = new float[to - from];
+        for (int i = from; i < to; i++)
+        {
+            double value = i < 0
+                ? before[before.Length + i]
+                : i < record.FrameCount ? samples[i] : after[i - record.FrameCount];
+            margin[i - from] = (float)value;
+        }
 
         return margin;
     }

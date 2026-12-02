@@ -844,11 +844,16 @@ public sealed class OscilloscopeRunner(
                             && record.SettingsGeneration >= _foldFromGeneration)
                         {
                             var (channels, lower) = accumulator.Fold(_aligner.Align(record.Channels, record.TriggerPosition - record.FirstIndex));
+                            // The context goes: it is one record's samples beside an average of
+                            // many, aligned by a fractional shift the context never had, and the
+                            // step between the two would ring exactly as a missing context does.
                             record = record with
                             {
                                 Channels = channels,
                                 Lower = lower,
                                 AveragesTaken = accumulator.Taken,
+                                ContextBefore = null,
+                                ContextAfter = null,
                             };
                         }
 

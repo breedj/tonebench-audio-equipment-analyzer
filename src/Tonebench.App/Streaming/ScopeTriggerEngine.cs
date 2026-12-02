@@ -561,7 +561,9 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
             _buffer.Epoch,
             Spliced: false,
             Forced: false,
-            Rolled: true);
+            Rolled: true,
+            // Before only: a rolling window ends at "now", so there is nothing after it yet.
+            ContextBefore: CopyContext(start - ScopeRecord.ContextFrames, start));
     }
 
     /// <summary>
@@ -790,8 +792,16 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
         // Place the record so it ends at the newest sample: everything is already there, so this
         // commits immediately rather than waiting for a post-trigger window that nothing is
         // counting down to.
-        long recordStart = now - _spec.RecordFrames;
-        if (recordStart < Math.Max(_buffer.ContiguousFrom, _buffer.Oldest))
+        //
+        // Less the context, where the history allows: ending exactly at the newest sample leaves
+        // nothing after the record for ScopeRecord.ContextAfter, and every Auto record on an
+        // untriggered input would wobble at its right-hand end. Where is arithmetic anyway, so
+        // sixteen samples earlier is as good a place as any.
+        long floor = Math.Max(_buffer.ContiguousFrom, _buffer.Oldest);
+        long recordStart = now - _spec.RecordFrames - ScopeRecord.ContextFrames;
+        if (recordStart < floor)
+            recordStart = now - _spec.RecordFrames;
+        if (recordStart < floor)
             return false;
 
         _recordStart = recordStart;
@@ -844,7 +854,9 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
             _buffer.Epoch,
             Spliced: _droppedSeen != _droppedAtArm,
             Forced: _forced,
-            SettingsGeneration: _generation);
+            SettingsGeneration: _generation,
+            ContextBefore: CopyContext(_recordStart - ScopeRecord.ContextFrames, _recordStart),
+            ContextAfter: CopyContext(_recordEnd, Math.Min(_buffer.Newest, _recordEnd + ScopeRecord.ContextFrames)));
 
         lock (_handoff)
         {
@@ -862,6 +874,39 @@ public sealed class ScopeTriggerEngine(ScopeCaptureBuffer buffer)
 
         if (_spec.Mode != ScopeRunMode.Single)
             ReArmScanner();
+    }
+
+    /// <summary>
+    /// The samples <paramref name="from"/>..<paramref name="to"/> on every channel, clipped to what
+    /// the buffer can serve unbroken — the context either side of a record, see
+    /// <see cref="ScopeRecord.ContextBefore"/>. Null where none of it can be served, which is the
+    /// ordinary answer at the start of a run.
+    ///
+    /// <para>Clipped rather than refused: a record with fewer than sixteen samples of context is
+    /// still better reconstructed than one with none, and the record itself was already accepted on
+    /// its own terms. Never a reason to refuse a record — that would make an ordinary trigger near
+    /// the start of the stream wait for samples a drawing nicety wants.</para>
+    /// </summary>
+    private double[][]? CopyContext(long from, long to)
+    {
+        from = Math.Max(from, Math.Max(_buffer.ContiguousFrom, _buffer.Oldest));
+        to = Math.Min(to, _buffer.Newest);
+        if (to <= from)
+            return null;
+
+        var context = new double[_buffer.ChannelCount][];
+        for (int c = 0; c < context.Length; c++)
+        {
+            var samples = new double[to - from];
+            if (!_buffer.CopyRange(c, from, samples))
+                return null;
+
+            // Quantised like the record it sits beside, so the kernel sees one consistent stream.
+            PcmCodec.QuantizeInPlace(samples);
+            context[c] = samples;
+        }
+
+        return context;
     }
 
     private void ReArm()

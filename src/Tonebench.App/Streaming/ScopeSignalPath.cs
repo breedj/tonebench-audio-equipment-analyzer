@@ -87,7 +87,37 @@ public static class ScopeSignalPath
         // Said rather than only done: the trigger compares the samples this was taken off, so
         // anything that places a trigger level against the picture needs the figure. See
         // ScopeRecord.RemovedMeanV.
-        return record with { Channels = channels, RemovedMeanV = removed };
+        //
+        // The context loses the RECORD's mean too, never its own. Left alone it would sit a few
+        // millivolts away from the trace it continues -- on a QA403 the front end's -4.5 mV -- and
+        // the kernel would draw that step as ringing at both ends: the very wobble the context
+        // exists to remove, made worse.
+        return record with
+        {
+            Channels = channels,
+            RemovedMeanV = removed,
+            ContextBefore = Offset(record.ContextBefore, removed),
+            ContextAfter = Offset(record.ContextAfter, removed),
+        };
+    }
+
+    private static double[][]? Offset(double[][]? context, double[] removed)
+    {
+        if (context is null)
+            return null;
+
+        var shifted = new double[context.Length][];
+        for (int ch = 0; ch < context.Length; ch++)
+        {
+            double mean = ch < removed.Length ? removed[ch] : 0.0;
+            var source = context[ch];
+            var target = new double[source.Length];
+            for (int i = 0; i < source.Length; i++)
+                target[i] = source[i] - mean;
+            shifted[ch] = target;
+        }
+
+        return shifted;
     }
 
     /// <summary>
@@ -136,6 +166,14 @@ public static class ScopeSignalPath
             removed[ch] = offset;
         }
 
-        return record with { Channels = upper, Lower = lower, RemovedMeanV = removed };
+        // An envelope is always drawn as columns, never reconstructed, so it has no use for context.
+        return record with
+        {
+            Channels = upper,
+            Lower = lower,
+            RemovedMeanV = removed,
+            ContextBefore = null,
+            ContextAfter = null,
+        };
     }
 }

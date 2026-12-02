@@ -32,6 +32,38 @@ public class ScopeSignalPathTests
     private static double Sine(int i, double freqHz, double amplitude = 1.0) =>
         amplitude * Math.Sin(2.0 * Math.PI * freqHz * i / Fs);
 
+    /// <summary>
+    /// The context either side of a record loses the <b>record's</b> mean, not its own and not
+    /// none: left alone it sits a front-end offset away from the trace it continues, and the
+    /// sin(x)/x kernel draws that step as ringing at both ends — the wobble the context exists to
+    /// remove. Its own mean would be just as wrong: sixteen samples of a tone have a mean that is
+    /// mostly signal.
+    /// </summary>
+    [Fact]
+    public void TheContextLosesTheRecordsMean_SoItStillJoinsTheTrace()
+    {
+        const int frames = 9_600;
+        const int context = ScopeRecord.ContextFrames;
+        Func<int, double> signal = i => Sine(i, 1_000.0, 0.5) - 0.0045;
+
+        var record = Record(signal, frames: frames) with
+        {
+            ContextBefore = [Enumerable.Range(-context, context).Select(signal).ToArray(),
+                             Enumerable.Range(-context, context).Select(signal).ToArray()],
+            ContextAfter = [Enumerable.Range(frames, context).Select(signal).ToArray(),
+                            Enumerable.Range(frames, context).Select(signal).ToArray()],
+        };
+
+        var coupled = ScopeSignalPath.Apply(record);
+        double removed = coupled.RemovedMeanV![0];
+
+        for (int k = 0; k < context; k++)
+        {
+            Assert.Equal(signal(k - context) - removed, coupled.ContextBefore![0][k], 12);
+            Assert.Equal(signal(frames + k) - removed, coupled.ContextAfter![0][k], 12);
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Doing nothing
     // -----------------------------------------------------------------------

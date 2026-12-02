@@ -91,8 +91,9 @@ public class ScopeFrameBuilderTests
     }
 
     /// <summary>
-    /// At the record's own ends there is nothing outside to send, and that is not an error — it is
-    /// the one case the client's kernel has to answer for itself.
+    /// At the ends of a record that carries no context — a stored one, an averaged one, the start
+    /// of a run — there is nothing outside to send, and that is not an error: it is the one case the
+    /// client's kernel has to answer for itself.
     /// </summary>
     [Fact]
     public void AtTheRecordsOwnEnds_ThereIsNoMarginToGive()
@@ -111,6 +112,53 @@ public class ScopeFrameBuilderTests
 
         Assert.Null(whole.LeadSamples);
         Assert.Null(whole.TrailSamples);
+    }
+
+    /// <summary>
+    /// A record that carries its context gives it at its own ends, so a window that is the whole
+    /// record — the ordinary unzoomed screen — reconstructs at both ends like its middle. This was
+    /// the reported wobble: the first and last sixteen samples of every whole record were drawn by a
+    /// renormalised one-sided kernel.
+    ///
+    /// <para>The ramp runs on into the context (−16..−1 before, frames..frames+15 after), so a
+    /// margin sample's own value still says which frame it is.</para>
+    /// </summary>
+    [Fact]
+    public void AtTheRecordsOwnEnds_TheRecordsContextIsTheMargin()
+    {
+        const int frames = 2_000;
+        const int context = ScopeRecord.ContextFrames;
+        var record = Record(frames, preTrigger: 0) with
+        {
+            ContextBefore = [Enumerable.Range(-context, context).Select(i => (double)i).ToArray(),
+                             Enumerable.Range(-context, context).Select(i => (double)-i).ToArray()],
+            ContextAfter = [Enumerable.Range(frames, context).Select(i => (double)i).ToArray(),
+                            Enumerable.Range(frames, context).Select(i => (double)-i).ToArray()],
+        };
+
+        var whole = ScopeFrameBuilder.Window(
+            record, channel: 0, fromS: -10.0, toS: 10.0, maxColumns: 4_000, marginSamples: context);
+        Assert.True(whole.IsRaw);
+        Assert.Equal(Enumerable.Range(-context, context).Select(i => (float)i), whole.LeadSamples!);
+        Assert.Equal(Enumerable.Range(frames, context).Select(i => (float)i), whole.TrailSamples!);
+
+        // The other channel takes its own context, not the first one's.
+        var right = ScopeFrameBuilder.Window(
+            record, channel: 1, fromS: -10.0, toS: 10.0, maxColumns: 4_000, marginSamples: context);
+        Assert.Equal(-(float)(frames), right.TrailSamples![0]);
+
+        // A window five samples in takes those five from the record and the other eleven from the
+        // context, in one run.
+        var nearStart = ScopeFrameBuilder.Window(
+            record, channel: 0, fromS: 5 / SampleRateHz, toS: 100 / SampleRateHz, maxColumns: 600, marginSamples: context);
+        Assert.Equal(nearStart.FirstFrame - context, (int)nearStart.LeadSamples![0]);
+        Assert.Equal(nearStart.FirstFrame - 1, (int)nearStart.LeadSamples[^1]);
+        Assert.Equal(context, nearStart.LeadSamples.Length);
+
+        // And the unzoomed fetch, which asks for no window at all, gets the same answer.
+        var overview = ScopeFrameBuilder.Overview(record, channel: 0, maxColumns: 4_000, marginSamples: context);
+        Assert.Equal(whole.LeadSamples, overview.LeadSamples);
+        Assert.Equal(whole.TrailSamples, overview.TrailSamples);
     }
 
     /// <summary>
@@ -150,7 +198,7 @@ public class ScopeFrameBuilderTests
         Assert.Equal(64, padded.LeadSamples!.Length);
     }
 
-    /// <summary>The overview is the whole record, so it has no outside and asks for none.</summary>
+    /// <summary>The overview asks for no margin unless it is given one.</summary>
     [Fact]
     public void TheOverview_HasNoMargin()
     {

@@ -134,6 +134,20 @@ public readonly record struct ScopeCaptureSpec(
 /// the figure is what lets the line be drawn where the trigger really sits and lets a level read
 /// off the picture be converted back.</para>
 /// </param>
+/// <param name="ContextBefore">
+/// Up to <see cref="ContextFrames"/> real samples per channel from <i>before</i> the record's first
+/// frame, oldest first — or null. <b>Not part of the record</b>: never measured, drawn, stored or
+/// combined. They exist for one reader, the client's sin(x)/x kernel, which reaches sixteen samples
+/// either side of every point it draws and at the record's own ends otherwise has nothing to reach
+/// into. There it renormalises over a one-sided kernel, which is honest and still biased: measured
+/// on a 7 kHz tone at 192 kS/s (27 samples a cycle), the first and last 16 samples of every record
+/// wobbled by about 4 % of the amplitude — a ripple near Nyquist that read as the DUT's.
+///
+/// <para>Shorter than <see cref="ContextFrames"/>, or null, where the stream does not hold them —
+/// the start of a run, or a break just before the record. That is the old fallback and nothing
+/// worse.</para>
+/// </param>
+/// <param name="ContextAfter">The same, immediately after the record's last frame.</param>
 public sealed record ScopeRecord(
     double[][] Channels,
     double SampleRateHz,
@@ -146,8 +160,19 @@ public sealed record ScopeRecord(
     double[][]? Lower = null,
     int AveragesTaken = 1,
     long SettingsGeneration = 0,
-    double[]? RemovedMeanV = null)
+    double[]? RemovedMeanV = null,
+    double[][]? ContextBefore = null,
+    double[][]? ContextAfter = null)
 {
+    /// <summary>
+    /// How many samples of context a record carries either side: the reach of the client's
+    /// reconstruction kernel, <c>SINC_TAPS</c> in <c>web/src/scope/interpolation.ts</c>. That kernel
+    /// reads at most 15 samples before a point between two samples and 16 after, so this is enough
+    /// with one to spare. <c>interpolation.test.ts</c> reads this line as text and fails if the two
+    /// drift apart.
+    /// </summary>
+    public const int ContextFrames = 16;
+
     public int ChannelCount => Channels.Length;
 
     /// <summary>

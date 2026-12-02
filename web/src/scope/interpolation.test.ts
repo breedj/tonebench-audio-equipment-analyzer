@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   SCOPE_DRAWINGS,
@@ -25,6 +27,41 @@ function drawnPeak(samples: readonly number[], resampled: readonly (number | nul
   for (const v of resampled) if (v !== null) peak = Math.max(peak, Math.abs(v))
   return peak
 }
+
+describe('the context a record carries', () => {
+  // The analyzer keeps ScopeRecord.ContextFrames real samples either side of every record so the
+  // kernel never has to renormalise at a record's own ends -- which wobbled the first and last
+  // sixteen samples of every record drawn whole by a few percent. The figure has to be the kernel's
+  // reach, and the two live in two languages.
+  it('is the kernel’s own reach, on both sides of the wire', () => {
+    const cs = readFileSync(
+      resolve(import.meta.dirname, '../../../src/Tonebench.App/Streaming/ScopeRecord.cs'),
+      'utf8',
+    )
+    const match = /public const int ContextFrames = (\d+);/.exec(cs)
+    expect(match).not.toBeNull()
+    expect(Number(match![1])).toBe(SINC_TAPS)
+  })
+
+  it('is enough: a slice with SINC_TAPS of context either side reconstructs as if the stream went on', () => {
+    // A 7 kHz tone at 192 kS/s -- 27 samples a cycle, the reported case -- with a little noise so
+    // a kernel reaching one sample further than its context would show.
+    const fs = 192_000
+    const whole: number[] = []
+    for (let i = 0; i < 400; i++) whole.push(Math.sin((2 * Math.PI * 7_000 * i) / fs) + 0.01 * Math.sin(i * 2.7))
+
+    const from = 100
+    const to = 200
+    const reference = sincResample(whole).slice(from * SINC_UPSAMPLE, (to - 1) * SINC_UPSAMPLE + 1)
+    const slice = sincResample(whole.slice(from, to), SINC_UPSAMPLE, SINC_TAPS, {
+      lead: whole.slice(from - SINC_TAPS, from),
+      trail: whole.slice(to, to + SINC_TAPS),
+    })
+
+    expect(slice.length).toBe(reference.length)
+    for (let k = 0; k < slice.length; k++) expect(slice[k]).toBeCloseTo(reference[k] as number, 12)
+  })
+})
 
 describe('the modes', () => {
   it('offers each once, lines first', () => {

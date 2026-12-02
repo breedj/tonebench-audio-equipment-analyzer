@@ -375,7 +375,7 @@ public static class OscilloscopeEndpoints
 
             var slice = q.FromS is { } from && q.ToS is { } to
                 ? ScopeFrameBuilder.Window(record, ch, from, to, columns, margin)
-                : ScopeFrameBuilder.Overview(record, ch, columns);
+                : ScopeFrameBuilder.Overview(record, ch, columns, margin);
             geometry ??= slice;
             drawnChannel ??= ch;
 

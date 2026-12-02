@@ -224,6 +224,71 @@ public class ScopeTriggerEngineTests
     }
 
     [Fact]
+    public void ARecordCarriesSixteenSamplesOfContextEitherSide_AndTheyAreTheStreamsOwn()
+    {
+        // The sin(x)/x kernel reaches 16 samples either side of every point it draws; with nothing
+        // past the record's ends it renormalised, and the first and last 16 samples of every record
+        // drawn whole wobbled by a few percent. A square of 16-sample halves makes any misplacement
+        // of the context by up to fifteen samples show as a sign; rising edges at 16, 48, 80..., so
+        // with 20 of pre-trigger the first record starts at 28 and has all its context behind it.
+        const int halfPeriod = 16;
+        var (_, engine) = NewEngine();
+        engine.Arm(Spec(recordFrames: 1024, preTriggerFrames: 20), droppedTotal: 0);
+
+        var record = Assert.Single(Feed(engine, blocks: 3, halfPeriod: halfPeriod));
+
+        static double Expected(long i, int channel) => ((i / halfPeriod) % 2 == 0 ? -1.0 : 1.0) + (channel * 10.0);
+
+        for (int ch = 0; ch < 2; ch++)
+        {
+            var before = record.ContextBefore![ch];
+            var after = record.ContextAfter![ch];
+            Assert.Equal(ScopeRecord.ContextFrames, before.Length);
+            Assert.Equal(ScopeRecord.ContextFrames, after.Length);
+
+            for (int k = 0; k < before.Length; k++)
+                Assert.Equal(Expected(record.FirstIndex - before.Length + k, ch), before[k], 6);
+            for (int k = 0; k < after.Length; k++)
+                Assert.Equal(Expected(record.FirstIndex + record.FrameCount + k, ch), after[k], 6);
+        }
+    }
+
+    [Fact]
+    public void AForcedRecord_IsPlacedSoItStillHasContextAfterIt()
+    {
+        // Auto used to end a forced record on the newest sample, leaving nothing after it -- and an
+        // untriggered input is exactly where somebody looks at the raw waveform.
+        var (_, engine) = NewEngine();
+        var spec = Spec(recordFrames: 2048, preTriggerFrames: 1024, mode: ScopeRunMode.Auto, autoTimeoutFrames: 4096)
+            with { Trigger = TriggerSpec.Edge(5.0) };
+        engine.Arm(spec, droppedTotal: 0);
+
+        var records = Feed(engine, blocks: 6);
+
+        Assert.NotEmpty(records);
+        Assert.All(records, r =>
+        {
+            Assert.True(r.Forced);
+            Assert.Equal(ScopeRecord.ContextFrames, r.ContextAfter![0].Length);
+        });
+    }
+
+    [Fact]
+    public void ARecordAtTheVeryStartOfTheStream_HasNoContextBefore_AndIsStillTaken()
+    {
+        // The context is a drawing nicety and never a reason to refuse a record: a trigger whose
+        // pre-trigger starts on the stream's first sample is taken with nothing before it.
+        var (_, engine) = NewEngine();
+        engine.Arm(Spec(recordFrames: 1024, preTriggerFrames: 512), droppedTotal: 0);
+
+        var record = Assert.Single(Feed(engine, blocks: 2));
+
+        Assert.Equal(0, record.FirstIndex);
+        Assert.Null(record.ContextBefore);
+        Assert.NotNull(record.ContextAfter);
+    }
+
+    [Fact]
     public void TheTriggerSitsBetweenTwoSamples_NotOnOne()
     {
         // A step from -1 to +1 crosses zero half way between the two samples that straddle it, and
@@ -699,7 +764,7 @@ public class ScopeTriggerEngineTests
     /// <summary>
     /// A Normal run on a level nothing crosses shows nothing at all, for as long as it is left — no
     /// trace to read a level off, nothing for 50 % or Autoset to measure. A forced record is Auto's
-    /// own answer to that, given once and on request: placed to end at the newest sample, and
+    /// own answer to that, given once and on request: placed to end just short of the newest sample, and
     /// flagged so nothing mistakes it for a triggered one.
     /// </summary>
     [Fact]
@@ -717,8 +782,9 @@ public class ScopeTriggerEngineTests
         var record = Assert.Single(forced);
         Assert.True(record.Forced);
         Assert.Equal(1024, record.FrameCount);
-        // Ends at the newest sample, which is the end of the fourth block.
-        Assert.Equal(4L * BlockFrames - 1024, record.FirstIndex);
+        // Ends the context short of the newest sample (the end of the fourth block), so there are
+        // real samples after it for the reconstruction to reach into.
+        Assert.Equal(4L * BlockFrames - 1024 - ScopeRecord.ContextFrames, record.FirstIndex);
 
         // Once: the request is spent, and Normal goes back to waiting for a real trigger.
         Assert.Empty(Feed(engine, blocks: 3, firstIndex: 4L * BlockFrames));
@@ -757,7 +823,7 @@ public class ScopeTriggerEngineTests
 
         var record = Assert.Single(Feed(engine, blocks: 1, firstIndex: BlockFrames));
         Assert.True(record.Forced);
-        Assert.Equal(2L * BlockFrames - 6000, record.FirstIndex);
+        Assert.Equal(2L * BlockFrames - 6000 - ScopeRecord.ContextFrames, record.FirstIndex);
     }
 
     /// <summary>

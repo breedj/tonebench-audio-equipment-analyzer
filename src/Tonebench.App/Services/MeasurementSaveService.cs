@@ -1726,7 +1726,7 @@ public sealed class MeasurementSaveService(
         if (HasNoLiveConfiguration(type.Kind))
             return ToAppliedResponse(BuildParameters());
 
-        var parameters = JsonSerializer.Deserialize<FftSpectrumParameters>(type.ParamsJson, SerializerOptions)
+        var parameters = DeserializeFftParameters(type.ParamsJson, out var droppedFilterKinds)
             ?? throw new InvalidOperationException($"Measurement type {measurementTypeId} has no usable parameters.");
 
         // An FFT params_json that is not a whole configuration is not applied at all. Deserializing
@@ -1782,7 +1782,12 @@ public sealed class MeasurementSaveService(
             ScopeResidual = parameters.ScopeResidual ?? false,
         };
 
-        return ToAppliedResponse(parameters);
+        // What was left out of the chains, for the rail's red line -- the client never sees those
+        // blocks, so it cannot work the names out for itself.
+        return ToAppliedResponse(parameters) with
+        {
+            DroppedFilterKinds = droppedFilterKinds.Count > 0 ? droppedFilterKinds : null,
+        };
     }
 
     /// <summary>
@@ -1798,7 +1803,7 @@ public sealed class MeasurementSaveService(
             return null;
         try
         {
-            return JsonSerializer.Deserialize<FftSpectrumParameters>(type.ParamsJson, SerializerOptions);
+            return DeserializeFftParameters(type.ParamsJson, out _);
         }
         catch (JsonException)
         {
@@ -1847,7 +1852,7 @@ public sealed class MeasurementSaveService(
         FftSpectrumParameters? stored;
         try
         {
-            stored = JsonSerializer.Deserialize<FftSpectrumParameters>(type.ParamsJson, SerializerOptions);
+            stored = DeserializeFftParameters(type.ParamsJson, out _);
         }
         catch (JsonException)
         {
@@ -2021,6 +2026,17 @@ public sealed class MeasurementSaveService(
             parameters.ImdToneHighHz,
             parameters.ImdMaxProductFreqHz,
             parameters.PassthroughFilter);
+
+    /// <summary>
+    /// A type's stored FFT parameters, read so that a filter block of a kind this build does not
+    /// know costs that block and not the measurement — see <see cref="StoredFilterChains"/>. Every
+    /// reader of a stored FFT document goes through here.
+    /// </summary>
+    private FftSpectrumParameters? DeserializeFftParameters(string paramsJson, out IReadOnlyList<string> droppedFilterKinds)
+    {
+        string readable = StoredFilterChains.DropUnknownKinds(paramsJson, out droppedFilterKinds);
+        return JsonSerializer.Deserialize<FftSpectrumParameters>(readable, SerializerOptions);
+    }
 
     /// <summary>
     /// The live pipeline/device state as an <see cref="FftSpectrumParameters"/> snapshot, optionally

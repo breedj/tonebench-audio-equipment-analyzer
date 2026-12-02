@@ -3818,6 +3818,12 @@ export interface MeasurementTypeAppliedResponse {
    */
   passthroughFilter?: StoredGeneratorFilter | null
   /**
+   * The filter block kinds this build did not know, which the server left out of the three chains
+   * above (`StoredFilterChains`). Absent in the ordinary case. Only the server can say: the client
+   * never sees those blocks. Answered by `apply`, never stored.
+   */
+  droppedFilterKinds?: string[] | null
+  /**
    * Whether this measurement leaves mains hum out of its noise figures, and the grid frequency it
    * was stored with. Null means a row saved before this existed, i.e. the hum was left in.
    *

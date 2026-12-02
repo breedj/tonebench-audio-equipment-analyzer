@@ -359,4 +359,10 @@ public sealed record MeasurementTypeAppliedResponse(
     /// and not projected reads back as no filter at all, which is a pass-through quietly playing
     /// unfiltered.
     /// </summary>
-    ChannelFilterSpec? PassthroughFilter = null);
+    ChannelFilterSpec? PassthroughFilter = null,
+    /// <summary>
+    /// The filter block kinds this build did not know and left out of the three chains above — see
+    /// <see cref="Tonebench.App.Services.StoredFilterChains"/>. Null in the ordinary case. The
+    /// rail says which went, in red, because the next save stores the chains without them.
+    /// </summary>
+    IReadOnlyList<string>? DroppedFilterKinds = null);

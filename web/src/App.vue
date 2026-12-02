@@ -321,6 +321,7 @@ const {
   applyStoredGenerator: applyStoredGeneratorFilter,
   applyStoredAnalysis: applyStoredAnalysisFilter,
   applyStoredPassthrough: applyStoredPassthroughFilter,
+  noteDroppedKinds: noteDroppedFilterKinds,
   restoringGenerator: restoringFilterChains,
 } = useFilterChains()
 
@@ -710,6 +711,11 @@ watch(
       // analysis chain, which the pipeline holds -- so this is also what puts it back in the path on
       // the next generator write.
       applyStoredPassthroughFilter(params?.passthroughFilter)
+      // After all three, and replacing what they left: each restore replaces the list with its own
+      // pair's, so the last one used to win and a generator block's name never reached the rail.
+      // And the names come from the server, which drops a block of an unknown kind before the
+      // document can be read at all -- see StoredFilterChains -- so the client never sees one.
+      noteDroppedFilterKinds(params?.droppedFilterKinds ?? [])
     }
     if (fftViewNeedsReset) {
       fftViewNeedsReset = false

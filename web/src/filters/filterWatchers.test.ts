@@ -411,3 +411,16 @@ describe('the selected block', () => {
     expect(DIALOG).toMatch(/watch\(position, \(\) => \{\s*if \(!props\.open\) return\s*selectedId\.value = null/)
   })
 })
+
+describe('a stored block of a kind this build does not know, on the FFT screen', () => {
+  it('is named from what the server dropped, once, after all three restores', () => {
+    // The server drops such a block before the document can be read (StoredFilterChains), so only
+    // its answer can name it; and each restore replaces the list with its own pair's, so naming it
+    // between them would be undone by the next.
+    const at = APP.indexOf('applyStoredPassthroughFilter(params?.passthroughFilter)')
+    expect(at).toBeGreaterThan(-1)
+    const after = APP.slice(at, at + 700)
+    expect(after).toContain('noteDroppedFilterKinds(params?.droppedFilterKinds ?? [])')
+    expect(APP.indexOf('applyStoredGeneratorFilter(params?.generatorFilter)')).toBeLessThan(at)
+  })
+})

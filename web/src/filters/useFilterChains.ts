@@ -1028,6 +1028,15 @@ export function useFilterChains() {
     })
   }
 
+  /**
+   * Replaces the list of kinds the open measurement lost, with names only the server knows — it
+   * drops a block of an unknown kind before the document can be read, so the client never sees
+   * the block to name it. App.vue calls this once, after the FFT kind's three restores.
+   */
+  function noteDroppedKinds(names: readonly string[]) {
+    droppedKinds.value = [...new Set(names)]
+  }
+
   /** Puts a measurement's stored generator patches back into the editor. */
   function applyStoredGenerator(stored: StoredGeneratorFilter | null | undefined) {
     applyStored(stored, 'generatorLeft', 'generatorRight')
@@ -1088,6 +1097,7 @@ export function useFilterChains() {
     applyStoredGenerator,
     applyStoredAnalysis,
     applyStoredPassthrough,
+    noteDroppedKinds,
     restoringGenerator,
   }
 }

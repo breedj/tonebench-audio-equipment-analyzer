@@ -360,7 +360,10 @@ public sealed record SimulationAnalysis(
     /// </summary>
     public static SimulationAnalysis? FromParamsJson(string paramsJson, JsonSerializerOptions options)
     {
-        var parameters = JsonSerializer.Deserialize<FftSpectrumParameters>(paramsJson, options);
+        // Through the lenient pass, so a result whose filter chain holds a block from a newer build
+        // still says whether it is a simulation -- see StoredFilterChains.
+        var parameters = JsonSerializer.Deserialize<FftSpectrumParameters>(
+            StoredFilterChains.DropUnknownKinds(paramsJson, out _), options);
         if (parameters?.Simulation is not { } simulation)
             return null;
 

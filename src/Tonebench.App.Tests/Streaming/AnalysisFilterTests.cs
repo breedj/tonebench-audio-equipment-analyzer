@@ -207,6 +207,84 @@ public class AnalysisFilterTests
         }
     }
 
+    /// <summary>One silent block of <paramref name="frames"/> frames into <paramref name="pipeline"/>.</summary>
+    private static void EnqueueSilence(SpectrumPipeline pipeline, int frames = 512)
+    {
+        float[] buffer = ArrayPool<float>.Shared.Rent(frames * 2);
+        Array.Clear(buffer, 0, frames * 2);
+        pipeline.Enqueue(new PcmBlock(buffer, frames * 2, SampleRateHz, channelCount: 2, sequenceNumber: 0, timestampTicks: 0));
+    }
+
+    [Fact]
+    public async Task AChainChangedWhileRunning_FlushesAndBooksTheNewChainsSettling()
+    {
+        // Until 2026-12-02 the processors were rebuilt cold and the stream carried on, so the record
+        // in flight was part old filter and part new, with the new one's start-up transient at the
+        // join -- and an average kept the old filter for AverageCount records. Now the change is a
+        // flush like any other discontinuity, booking the NEW chain's settling: measured here as the
+        // discard left after the first block through it.
+        var gentle = new FilterChainSpec([new FilterBlockSpec(FilterKind.LowPass, 5000.0, Order: 2)]);
+        var notch = new FilterChainSpec([new FilterBlockSpec(FilterKind.Notch, 50.0, Q: 20.0)]);
+
+        var hub = new SpectrumBroadcastHub();
+        var pipeline = new SpectrumPipeline(hub, NullLogger<SpectrumPipeline>.Instance)
+        {
+            Options = new SpectrumPipelineOptions { FftSize = FftSize, InputFilter = new ChannelFilterSpec(gentle, gentle) },
+        };
+
+        pipeline.Start(SampleRateHz, channelCount: 2);
+        try
+        {
+            for (int i = 0; i < 4; i++)
+                EnqueueSilence(pipeline);
+            Assert.Equal(0, pipeline.PendingDiscardFrames);
+
+            pipeline.Options = pipeline.Options with { InputFilter = new ChannelFilterSpec(notch, notch) };
+            EnqueueSilence(pipeline);
+
+            long settling = Math.Min(Biquad.SettlingFrames(notch.Sections(SampleRateHz)), (long)SampleRateHz);
+            Assert.True(settling > 512, $"the notch should outlast one block; got {settling} frames");
+            Assert.Equal((int)settling - 512, pipeline.PendingDiscardFrames);
+        }
+        finally
+        {
+            await pipeline.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task TheSameChainSentAgain_DoesNotFlush()
+    {
+        // The FFT screen re-sends the chain on every spectrum-config write, and a chain that differs
+        // only in where its node sits is the same filter -- neither may restart the average.
+        var notch = new FilterChainSpec([new FilterBlockSpec(FilterKind.Notch, 50.0, Q: 20.0)]);
+        var moved = notch with { Layout = [new FilterNodeLayout(300.0, 80.0)], Name = "Hum" };
+
+        var hub = new SpectrumBroadcastHub();
+        var pipeline = new SpectrumPipeline(hub, NullLogger<SpectrumPipeline>.Instance)
+        {
+            Options = new SpectrumPipelineOptions { FftSize = FftSize, InputFilter = new ChannelFilterSpec(notch, notch) },
+        };
+
+        pipeline.Start(SampleRateHz, channelCount: 2);
+        try
+        {
+            // Past the first build's own discard, which is the notch's settling -- under a second.
+            for (int i = 0; i < 16 && (i == 0 || pipeline.PendingDiscardFrames > 0); i++)
+                EnqueueSilence(pipeline, 4096);
+            Assert.Equal(0, pipeline.PendingDiscardFrames);
+
+            pipeline.Options = pipeline.Options with { InputFilter = new ChannelFilterSpec(moved, moved) };
+            EnqueueSilence(pipeline);
+
+            Assert.Equal(0, pipeline.PendingDiscardFrames);
+        }
+        finally
+        {
+            await pipeline.StopAsync();
+        }
+    }
+
     [Fact]
     public async Task AnUnfilteredPipelineBooksNothingExtraOnAFlush()
     {

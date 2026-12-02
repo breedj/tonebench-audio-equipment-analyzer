@@ -902,7 +902,13 @@ public sealed class SpectrumPipeline(
             // Before the set lock, because designing a cascade is not something to do while the
             // acquisition drain loop is waiting on it. Answers null when nothing is filtered, which
             // is what keeps the unfiltered append below exactly what it was.
-            var processors = EnsureInputProcessors();
+            var processors = EnsureInputProcessors(out bool filterChanged);
+
+            // A chain that changed while running is a discontinuity in what is being measured, the
+            // same as a stimulus or a range change, and gets the same answer -- see
+            // FlushOnFilterChange.
+            if (filterChanged)
+                FlushOnFilterChange();
 
             // One lock around the whole set, so a snapshot never sees this block in some channels'
             // buffers and not others -- see _sampleSetLock. Taken after EnsureRingBuffers, which
@@ -986,12 +992,37 @@ public sealed class SpectrumPipeline(
     }
 
     /// <summary>
+    /// Throws away what was captured through the previous analysis chain, once the new one is
+    /// built — the same flush every other discontinuity in what is measured gets.
+    ///
+    /// <para><b>Missing until 2026-12-02.</b> The processors were rebuilt cold and the stream
+    /// carried on, so the record in flight was part old filter, part new filter with its own start-up
+    /// transient at the join — and with averaging the old filter stayed in the average for
+    /// <c>AverageCount</c> records. A slider dragged on an analysis block during a run was therefore
+    /// read through a blend of every position it passed through.</para>
+    ///
+    /// <para><b>Here, on the acquisition thread, and not at the endpoint that accepted the
+    /// chain</b>: the endpoint runs before the processors exist, so a flush there would reset the
+    /// <i>old</i> filter and book the old filter's settling, and the new one would then start cold
+    /// with nothing discarded for it. Here the new processors are already built, so
+    /// <see cref="InputFilterSettleFrames"/> books <i>their</i> settling. It keeps a discard already
+    /// booked rather than overwriting it, as <see cref="FlushAfterRangeStep"/> does and for its
+    /// reason: a stimulus change that landed just before this must not lose its own discard.</para>
+    /// </summary>
+    private void FlushOnFilterChange() => FlushCore(0, keepPendingDiscard: true);
+
+    /// <summary>
     /// The analysis processors for the patch currently in the options, rebuilt when the patch or
     /// the rate changes. Null when nothing is filtered, which is the path this class had before the
     /// filter existed.
     /// </summary>
-    private FilterGraphProcessor?[]? EnsureInputProcessors()
+    /// <param name="changed">
+    /// Whether this call built new processors or cleared old ones — i.e. whether what is being
+    /// measured through changed. The first build counts: it follows a flush that reset nothing.
+    /// </param>
+    private FilterGraphProcessor?[]? EnsureInputProcessors(out bool changed)
     {
+        changed = false;
         double rateHz = _sampleRateHz;
         var spec = ResolveKernels(_options.InputFilter, rateHz);
 
@@ -1007,6 +1038,7 @@ public sealed class SpectrumPipeline(
                 _inputFilterSettlingFrames = 0;
             }
 
+            changed = true;
             return null;
         }
 
@@ -1030,13 +1062,15 @@ public sealed class SpectrumPipeline(
 
                 _inputFilterSpec = spec;
                 _inputFilterRateHz = rateHz;
+                changed = true;
 
                 // Bounded at a second: a cascade still ringing after that has a residue far below
                 // anything this analyzer can see, and an unbounded figure would make every flush
-                // wait for it. Two orders past the worst design the editor can compose.
-                _inputFilterSettlingFrames = settling == long.MaxValue
-                    ? 0
-                    : Math.Min(settling, (long)rateHz);
+                // wait for it. Two orders past the worst design the editor can compose. An
+                // UNBOUNDED settling -- a pole on the unit circle, which no design here produces --
+                // takes the cap like every other warm-up does; it answered zero until 2026-12-02,
+                // i.e. the one case that never settles was the one that discarded nothing.
+                _inputFilterSettlingFrames = Math.Min(settling, (long)rateHz);
             }
 
             return _inputProcessors;

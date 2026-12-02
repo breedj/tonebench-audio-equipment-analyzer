@@ -3887,9 +3887,17 @@ export interface NamedFilterChain {
   savedUtc?: string | null
 }
 
-/** The bench's whole library, newest saved first. Mirrors `FilterLibraryConfig`. */
+/** The bench's whole library, newest saved first. Mirrors `FilterLibraryResponse`. */
 export interface FilterLibrary {
   entries: NamedFilterChain[]
+  /**
+   * Entries this build could not read — a hand edit, or a block kind from a newer build — by name.
+   * They stay in the document and every save writes them back; they are named so the list can say
+   * they exist rather than look shorter than it is.
+   */
+  unreadable?: string[]
+  /** The document itself would not parse: the list reads empty and every save and delete refuses. */
+  documentUnreadable?: boolean
 }
 
 /**

@@ -127,6 +127,8 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(Services.ClockDriftStatus))]
 [JsonSerializable(typeof(ClockDriftConfig))]
 [JsonSerializable(typeof(FilterLibraryConfig))]
+[JsonSerializable(typeof(NamedFilterChain))]
+[JsonSerializable(typeof(FilterLibraryResponse))]
 // Bound as the body of PUT /api/filters/library/{name}. Without it a published build cannot build
 // its route table at all — RequestBodyRegistrationTests is the audit that says so by name.
 [JsonSerializable(typeof(FilterChainRequest))]

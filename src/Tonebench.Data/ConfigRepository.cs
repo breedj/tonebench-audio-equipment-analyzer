@@ -877,7 +877,11 @@ public sealed record NamedFilterChain(string Name, FilterChainSpec Chain, DateTi
         !string.IsNullOrWhiteSpace(Name)
         && Name.Length <= FilterChainSpec.MaxNameLength
         && Chain is { Blocks: not null }
-        && Chain.Blocks.All(IsBuildable);
+        && Chain.Blocks.All(IsBuildable)
+        // The patch's own refusals as well -- a loop, a duplicate wire, a wire naming a block that is
+        // not there -- which TryMapFilter applies on the way in and this floor did not, so a
+        // hand-edited entry could carry a patch no endpoint would have accepted. 2026-12-02.
+        && Chain.Validate() is null;
 
     private static bool IsBuildable(FilterBlockSpec block) =>
         double.IsFinite(block.FrequencyHz)

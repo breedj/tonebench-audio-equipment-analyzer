@@ -109,6 +109,8 @@ const {
 
 const {
   entries: savedChains,
+  unreadable: unreadableSaved,
+  documentUnreadable: libraryUnreadable,
   busy: libraryBusy,
   error: libraryError,
   load: readLibrary,
@@ -119,6 +121,23 @@ const {
 
 /** The server's own limit, so the box cannot be filled past what a save would refuse. */
 const MAX_CHAIN_NAME = 60
+
+/**
+ * What the Load dropdown says about the library as a whole, including the two states its options
+ * cannot: entries kept but not readable by this build, and a document that would not parse.
+ */
+const libraryTitle = computed(() => {
+  if (libraryUnreadable.value) {
+    return 'The saved filter chains could not be read. They are left as they are: saving and deleting are refused until the library can be read.'
+  }
+  const kept =
+    unreadableSaved.value.length > 0
+      ? ` ${unreadableSaved.value.length} saved patch${unreadableSaved.value.length === 1 ? '' : 'es'} could not be read by this version and ${unreadableSaved.value.length === 1 ? 'is' : 'are'} kept as ${unreadableSaved.value.length === 1 ? 'it is' : 'they are'}.`
+      : ''
+  return savedChains.value.length === 0
+    ? `Nothing has been saved to the library yet.${kept}`
+    : `Load a saved patch into this position.${kept}`
+})
 
 /** For "Save as..." and "Load saved...", where a literal "..." would be three full stops. */
 const HELLIP = '\u2026'
@@ -613,13 +632,9 @@ const ceilingNote = computed(
               <select
                 :value="''"
                 class="tb-input h-7 w-40 text-[12px]"
-                :disabled="libraryBusy || savedChains.length === 0"
+                :disabled="libraryBusy || (savedChains.length === 0 && unreadableSaved.length === 0)"
                 aria-label="Load a saved filter patch"
-                :title="
-                  savedChains.length === 0
-                    ? 'Nothing has been saved to the library yet'
-                    : 'Load a saved patch into this position'
-                "
+                :title="libraryTitle"
                 @change="pickSaved"
               >
                 <option value="">
@@ -627,6 +642,12 @@ const ceilingNote = computed(
                 </option>
                 <option v-for="saved in savedChains" :key="saved.name" :value="saved.name">
                   {{ saved.name }}
+                </option>
+                <!-- Kept in the library and written back by every save, but not loadable by this
+                     build. Inside the dropdown rather than as a line under the header, whose height
+                     the dialog's own calc depends on. -->
+                <option v-for="name in unreadableSaved" :key="`unreadable:${name}`" disabled :value="`unreadable:${name}`">
+                  {{ name }} (cannot be read)
                 </option>
               </select>
 

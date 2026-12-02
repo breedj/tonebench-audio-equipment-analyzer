@@ -113,6 +113,77 @@ public sealed class FilterLibraryTests : IDisposable
     }
 
     /// <summary>
+    /// One entry that will not read costs that entry its place in the list and nothing else.
+    ///
+    /// <para>Until 2026-12-02 the document was validated as a whole, so one bad entry — a hand edit,
+    /// a block kind from a newer build — made the whole library read as empty, and the next save
+    /// wrote that empty library plus one new entry over the document. Now the bad entry is kept
+    /// verbatim, named, and written back by the save.</para>
+    /// </summary>
+    [Fact]
+    public async Task OneEntryThatWillNotRead_IsKeptAndTheRestStillLoad()
+    {
+        var repo = Repository();
+        string good = JsonSerializer.Serialize(Entry("Hum notch", 50.0), SerializerOptions);
+        const string fromANewerBuild =
+            """{"name":"Shelf","chain":{"blocks":[{"kind":"LowShelf","frequencyHz":100}]},"futureField":7}""";
+        await repo.SetAsync(
+            ConfigRepository.FilterLibraryKey, $$"""{"entries":[{{good}},{{fromANewerBuild}}]}""", CancellationToken.None);
+
+        var document = await FiltersEndpoints.ReadDocumentAsync(repo, CancellationToken.None);
+        Assert.False(document.Unparseable);
+        Assert.Equal("Hum notch", Assert.Single(document.Library.Entries).Name);
+        Assert.Equal(["Shelf"], document.UnreadableNames);
+
+        // A save writes the new entry, keeps the good one -- and puts the unreadable one back exactly
+        // as it was, its unknown field included.
+        var updated = document with { Library = document.Library.With(Entry("Tweeter guard", 3000.0)) };
+        await FiltersEndpoints.WriteDocumentAsync(repo, updated, CancellationToken.None);
+
+        var reread = await FiltersEndpoints.ReadDocumentAsync(repo, CancellationToken.None);
+        Assert.Equal(["Tweeter guard", "Hum notch"], reread.Library.Entries.Select(e => e.Name));
+        Assert.Equal(["Shelf"], reread.UnreadableNames);
+
+        string stored = (await repo.GetAsync(ConfigRepository.FilterLibraryKey, CancellationToken.None))!;
+        Assert.Contains("\"futureField\":7", stored, StringComparison.Ordinal);
+        Assert.Contains("LowShelf", stored, StringComparison.Ordinal);
+
+        // And the cap counts it, since it still takes a place in the document.
+        Assert.Equal(3, reread.Count);
+    }
+
+    [Fact]
+    public async Task ADocumentThatWillNotParse_IsReportedRatherThanReadAsEmpty()
+    {
+        // Read as empty so the editor still opens, and flagged so every write refuses: with no way to
+        // separate one entry from another, the only safe save is none.
+        var repo = Repository();
+        await repo.SetAsync(ConfigRepository.FilterLibraryKey, "{ not json", CancellationToken.None);
+
+        var document = await FiltersEndpoints.ReadDocumentAsync(repo, CancellationToken.None);
+        Assert.True(document.Unparseable);
+        Assert.Empty(document.Library.Entries);
+        Assert.True(document.ToResponse().DocumentUnreadable);
+
+        // An empty document is not that: nothing has been saved yet, and saving is what it is for.
+        await repo.SetAsync(ConfigRepository.FilterLibraryKey, "", CancellationToken.None);
+        Assert.False((await FiltersEndpoints.ReadDocumentAsync(repo, CancellationToken.None)).Unparseable);
+    }
+
+    [Fact]
+    public void AnEntryWhosePatchHasALoop_IsNotAUsableEntry()
+    {
+        // TryMapFilter refuses a loop on the way in; the floor did not, so a hand edit could hold a
+        // patch no endpoint would ever have accepted.
+        var looped = new NamedFilterChain(
+            "Loop",
+            new FilterChainSpec(
+                [new FilterBlockSpec(FilterKind.LowPass, 1000.0), new FilterBlockSpec(FilterKind.HighPass, 100.0)],
+                Edges: [new FilterEdge(0, 1), new FilterEdge(1, 0), new FilterEdge(1, FilterChainSpec.Terminal)]));
+        Assert.False(looped.IsValid);
+    }
+
+    /// <summary>
     /// A stored block that omits a field takes its <b>constructor</b> default, so one with no
     /// <c>q</c> reads back as 0.707 as written.
     ///

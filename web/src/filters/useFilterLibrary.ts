@@ -16,10 +16,24 @@
  * disagree with the document. That is also why `save` and `remove` do not re-read.</p>
  */
 import { ref } from 'vue'
-import { api, type FilterChainRequest, type NamedFilterChain } from '../api/client'
+import { api, type FilterChainRequest, type FilterLibrary, type NamedFilterChain } from '../api/client'
 
 /** Newest saved first, which is the order the server keeps them in. */
 const entries = ref<NamedFilterChain[]>([])
+
+/**
+ * The names of entries the server kept but could not read, and whether it could read the document
+ * at all. See `FilterLibrary.unreadable`: these are not lost, and the list has to say they exist.
+ */
+const unreadable = ref<string[]>([])
+const documentUnreadable = ref(false)
+
+/** Takes a whole answer, which every call returns. */
+function take(library: FilterLibrary): void {
+  entries.value = library.entries ?? []
+  unreadable.value = library.unreadable ?? []
+  documentUnreadable.value = library.documentUnreadable === true
+}
 
 /** A call is in flight. One flag for all three, since the control disables as a whole. */
 const busy = ref(false)
@@ -52,9 +66,11 @@ export function useFilterLibrary() {
     busy.value = true
     error.value = null
     try {
-      entries.value = (await api.getFilterLibrary()).entries ?? []
+      take(await api.getFilterLibrary())
     } catch (err) {
       entries.value = []
+      unreadable.value = []
+      documentUnreadable.value = false
       error.value = message(err)
     } finally {
       busy.value = false
@@ -66,7 +82,7 @@ export function useFilterLibrary() {
     busy.value = true
     error.value = null
     try {
-      entries.value = (await api.saveFilterChain(name, chain)).entries ?? []
+      take(await api.saveFilterChain(name, chain))
       return true
     } catch (err) {
       error.value = message(err)
@@ -81,7 +97,7 @@ export function useFilterLibrary() {
     busy.value = true
     error.value = null
     try {
-      entries.value = (await api.deleteFilterChain(name)).entries ?? []
+      take(await api.deleteFilterChain(name))
       return true
     } catch (err) {
       error.value = message(err)
@@ -102,5 +118,5 @@ export function useFilterLibrary() {
     return entries.value.find((e) => e.name.toLowerCase() === wanted) ?? null
   }
 
-  return { entries, busy, error, load, save, remove, find }
+  return { entries, unreadable, documentUnreadable, busy, error, load, save, remove, find }
 }

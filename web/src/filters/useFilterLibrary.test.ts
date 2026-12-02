@@ -49,6 +49,27 @@ describe('useFilterLibrary', () => {
     expect(store.busy.value).toBe(false)
   })
 
+  it('carries the names of entries the server kept but could not read, from every answer', async () => {
+    // One bad entry used to empty the whole library; now it is kept and named, and the dropdown
+    // lists it disabled so the library does not look shorter than it is.
+    vi.spyOn(api, 'getFilterLibrary').mockResolvedValue({ ...library('Hum notch'), unreadable: ['Shelf'] })
+    const store = useFilterLibrary()
+
+    await store.load()
+    expect(store.entries.value.map((e) => e.name)).toEqual(['Hum notch'])
+    expect(store.unreadable.value).toEqual(['Shelf'])
+    expect(store.documentUnreadable.value).toBe(false)
+
+    vi.spyOn(api, 'saveFilterChain').mockResolvedValue({ ...library('Tweeter', 'Hum notch'), unreadable: ['Shelf'] })
+    await store.save('Tweeter', { blocks: [] })
+    expect(store.unreadable.value).toEqual(['Shelf'])
+
+    vi.spyOn(api, 'getFilterLibrary').mockResolvedValue({ entries: [], documentUnreadable: true })
+    await store.load()
+    expect(store.documentUnreadable.value).toBe(true)
+    expect(store.unreadable.value).toEqual([])
+  })
+
   /**
    * An empty library and an unreadable one must not look alike: the first invites saving and the
    * second invites looking at the log.

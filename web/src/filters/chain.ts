@@ -18,7 +18,7 @@ import { EQ_DEFAULT_START_HZ } from './biquad'
 import { DEFAULT_MAX_TAPS, kernelFileName, kernelTransferAt } from './convolution'
 import { MAX_DELAY_SECONDS } from './delay'
 import { DEFAULT_TAPS, resolveTaps } from './fir'
-import { blockTransfer, singlePathOrder, type FilterWire, type PatchNode } from './graph'
+import { blockTransfer, isTerminal, singlePathOrder, type FilterWire, type PatchNode } from './graph'
 
 export type { FilterKind, FilterBlock, BiquadSection }
 export { maxFrequencyHz }
@@ -324,7 +324,6 @@ export function kindSpec(kind: FilterKind): FilterKindSpec {
  */
 export const FILTER_ORDERS: readonly number[] = [1, 2, 3, 4, 6, 8] as const
 
-/** Where a chain can sit. Nothing is applied yet — these name the positions the design shows. */
 /**
  * Where a patch sits, plus the one workspace that sits nowhere.
  *
@@ -335,7 +334,7 @@ export const FILTER_ORDERS: readonly number[] = [1, 2, 3, 4, 6, 8] as const
  * than by a flag somebody has to remember to check.</p>
  *
  * <p>Without it the global designer would be editing whichever FFT measurement is open, since this
- * store's four positions belong to that measurement: "design anywhere" would mean "change the
+ * store's six positions belong to that measurement: "design anywhere" would mean "change the
  * measurement on screen from anywhere", which is the opposite of what it is for.</p>
  */
 export type FilterPosition =
@@ -359,10 +358,11 @@ export interface FilterPositionSpec {
    * Whether a chain here reaches the analyzer, or is still only drawn.
    *
    * <p>A field rather than a sentence in a template, so the dialog, the rail's summary and the
-   * tests all read one answer. The generator side is applied: a chain there is filtered into the
-   * stimulus before it reaches the DAC, stored with the measurement, and left off every
-   * measurement a runner takes. The analysis side is not built yet — a chain there changes nothing
-   * and is not stored, which the editor has to say rather than leave to be discovered.</p>
+   * tests all read one answer. Every position is applied today — the generator's into the stimulus
+   * before the DAC, the pass-through's on the way from the input to the output, the analysis
+   * side's to the capture before the FFT — and each is stored with the measurement and left off
+   * every measurement a runner takes. The field stays so a position that is drawn before it is
+   * built can say so, which the editor has to say rather than leave to be discovered.</p>
    */
   applied: boolean
   /** Which end of the analyzer, and which channel -- the two axes the strip draws. */
@@ -373,12 +373,12 @@ export interface FilterPositionSpec {
 /**
  * Which end of the analyzer a position is on, and which channel.
  *
- * <p>Two axes rather than four flat names, because that is what a position <em>is</em>: the four
- * are a 2 × 2, and the strip at the top of the editor draws them as one (asked for 2026-11-25,
- * from the published design). A flat list of four can say which is selected and cannot say that
- * the two on the left change what the DUT is driven with while the two on the right change what
- * every reading is — which is the whole of what a reader has to get right before composing
- * anything.</p>
+ * <p>Two axes rather than six flat names, because that is what a position <em>is</em>: three
+ * stages by two channels, and the strip at the top of the editor draws them as one (asked for
+ * 2026-11-25, from the published design, as a 2 × 2 before the pass-through made it three). A
+ * flat list can say which is selected and cannot say that the generator end changes what the DUT
+ * is driven with while the analysis end changes what every reading is — which is the whole of
+ * what a reader has to get right before composing anything.</p>
  */
 export type FilterPositionGroup = 'generator' | 'passthrough' | 'analysis'
 export type FilterChannel = 'left' | 'right'
@@ -575,7 +575,7 @@ export function positionIsApplied(position: FilterPosition): boolean {
 }
 
 /**
- * Every workspace the editor can edit: the four positions and the designer's scratch.
+ * Every workspace the editor can edit: the six positions and the designer's scratch.
  *
  * <p>Only for <i>seeding</i> this store's records, which must hold a slot for anything the editor
  * can write to. Everything a reader sees — the strip, the rail's rows, the dots — iterates
@@ -1024,7 +1024,7 @@ export function chainSummary(
 
   const live = blocks.filter((b) => !b.bypassed)
   if (live.length === 0) return 'All blocks bypassed'
-  if (!wires.some((w) => w.to === -1)) return 'Nothing wired to the output'
+  if (!wires.some((w) => isTerminal(w.to))) return 'Nothing wired to the output'
 
   const path = singlePathOrder(blocks, wires)
   if (path === null) return `${blocks.length} blocks, ${wires.length} wires`

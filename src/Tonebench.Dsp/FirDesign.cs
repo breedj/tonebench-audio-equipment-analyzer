@@ -161,7 +161,12 @@ public static class FirDesign
             kernel[i] *= 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / (n - 1)));
     }
 
-    private static int TransformSize(int wanted)
+    /// <summary>
+    /// The smallest power of two at or above <paramref name="wanted"/>, and never below 64 — the
+    /// transform length both the design here and <c>FirStage</c>'s overlap-save use, so the two
+    /// cannot come to round differently.
+    /// </summary>
+    internal static int TransformSize(int wanted)
     {
         int size = 64;
         while (size < wanted)

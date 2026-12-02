@@ -55,19 +55,6 @@ const CLIENT_KIND: Record<string, FilterKind> = {
 }
 
 /**
- * A patch as the endpoints want it, or undefined where there is nothing to send.
- *
- * <p><b>The wires travel by index into the block array</b> — see `FilterEdge`, whose own remarks say
- * why it is an index rather than an id: a block needed no new field, so the stored shape, the
- * server's records and the agreement fixture were all left alone. This function is the one place
- * the editor's ids and those indices meet.</p>
- *
- * <p>A wire naming a block that is not in the list is <b>dropped</b> rather than mapped to a
- * terminal, which is what `?? -1` would have done: a dangling wire would have become a wire to the
- * output, i.e. a filter nobody built. The canvas removes a node's wires with the node, so this is a
- * backstop.</p>
- */
-/**
  * Where the two terminals were dragged to, or null for either one that has not been.
  *
  * <p>Null is a real state and the ordinary one: a terminal nobody has moved is <b>derived</b> from
@@ -83,6 +70,19 @@ export function noTerminals(): TerminalPlacement {
   return { source: null, sink: null }
 }
 
+/**
+ * A patch as the endpoints want it, or undefined where there is nothing to send.
+ *
+ * <p><b>The wires travel by index into the block array</b> — see `FilterEdge`, whose own remarks say
+ * why it is an index rather than an id: a block needed no new field, so the stored shape, the
+ * server's records and the agreement fixture were all left alone. This function is the one place
+ * the editor's ids and those indices meet.</p>
+ *
+ * <p>A wire naming a block that is not in the list is <b>dropped</b> rather than mapped to a
+ * terminal, which is what `?? -1` would have done: a dangling wire would have become a wire to the
+ * output, i.e. a filter nobody built. The canvas removes a node's wires with the node, so this is a
+ * backstop.</p>
+ */
 export function toChainRequest(
   blocks: readonly FilterBlockState[],
   allBypassed: boolean,
@@ -323,10 +323,11 @@ export function fromStoredChain(chain: StoredFilterChain | null | undefined, nex
 /**
  * The patches being edited, one per position.
  *
- * <p><b>A module singleton, and both pairs are restored into it from the open measurement.</b> All
- * four positions are applied and stored — the generator pair filtered into the stimulus before it
- * reaches the DAC, the analysis pair applied to the capture before the FFT — in
- * `FftSpectrumParameters.GeneratorFilter` and `.AnalysisFilter`.</p>
+ * <p><b>A module singleton, and all three pairs are restored into it from the open measurement.</b>
+ * All six positions are applied and stored — the generator pair filtered into the stimulus before
+ * it reaches the DAC, the pass-through pair on the way from the input to the output, the analysis
+ * pair applied to the capture before the FFT — in `FftSpectrumParameters.GeneratorFilter`,
+ * `.PassthroughFilter` and `.AnalysisFilter`.</p>
  *
  * <p>Shared the way `useLoadOhms` is shared: one store edited from one place, so the rail's summary
  * and the dialog cannot disagree about what the patch is.</p>
@@ -567,15 +568,6 @@ export function useFilterChains() {
     return block
   }
 
-  /**
-   * Removes a node and <b>heals the patch across the gap</b>: everything that fed it now feeds
-   * whatever it fed.
-   *
-   * <p>Which is what deleting a block out of the middle of a line has to mean — leaving the two
-   * halves unwired would silently take the rest of the line out of the path. It cannot introduce a
-   * loop: a wire from one of its feeders to one of its outputs closes a cycle only if a path
-   * already ran the other way, which would have been a loop before this.</p>
-   */
   /** Arms, disarms, or re-arms on another wire. Pressing the armed one again clears it. */
   function armInsert(target: FilterWire | null) {
     const current = insertAt.value
@@ -616,6 +608,15 @@ export function useFilterChains() {
     return block
   }
 
+  /**
+   * Removes a node and <b>heals the patch across the gap</b>: everything that fed it now feeds
+   * whatever it fed.
+   *
+   * <p>Which is what deleting a block out of the middle of a line has to mean — leaving the two
+   * halves unwired would silently take the rest of the line out of the path. It cannot introduce a
+   * loop: a wire from one of its feeders to one of its outputs closes a cycle only if a path
+   * already ran the other way, which would have been a loop before this.</p>
+   */
   function remove(position: FilterPosition, id: number) {
     const existing = wires.value[position]
     const feeders = existing.filter((w) => w.to === id).map((w) => w.from)

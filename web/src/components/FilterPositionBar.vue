@@ -153,7 +153,7 @@ const selectedGroup = computed(
             type="button"
             role="radio"
             :aria-checked="position === spec.position"
-            :aria-label="`${group.label} ${spec.channel} channel`"
+            :aria-label="`${group.label} ${spec.channel} channel${props.filled.has(spec.position) ? ', has a patch' : ''}`"
             :title="`${group.label} · ${spec.channel === 'left' ? 'Left' : 'Right'} — ${spec.note}`"
             class="flex h-[30px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-md transition-colors"
             :style="

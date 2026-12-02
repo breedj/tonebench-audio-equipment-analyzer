@@ -244,10 +244,12 @@ public static class GeneratorEndpoints
                 return false;
             }
 
+            // The same wire bound a level block has, through the same constant: two literals for one
+            // limit is how the two come to disagree.
             double gainDb = block.GainDb ?? 0.0;
-            if (!double.IsFinite(gainDb) || Math.Abs(gainDb) > 60.0)
+            if (!double.IsFinite(gainDb) || Math.Abs(gainDb) > MaxGainBlockDb)
             {
-                error = $"{where}: gain must be between -60 and 60 dB.";
+                error = $"{where}: gain must be between -{MaxGainBlockDb:0} and {MaxGainBlockDb:0} dB.";
                 return false;
             }
 

@@ -55,12 +55,7 @@ function select() {
          card: the same arrangement the rail's panel grips use, and for the same reason. -->
     <div class="relative">
       <div
-        class="patch-grip absolute -top-2 left-1/2 z-10 h-4 w-12 -translate-x-1/2 cursor-grab rounded-full border"
-        :class="
-          block.bypassed
-            ? 'border-neutral-300 dark:border-neutral-600'
-            : 'border-neutral-300 dark:border-neutral-600'
-        "
+        class="patch-grip absolute -top-2 left-1/2 z-10 h-4 w-12 -translate-x-1/2 cursor-grab rounded-full border border-neutral-300 dark:border-neutral-600"
         :style="{ background: 'var(--surface-control)' }"
         title="Drag to move this block"
         aria-hidden="true"

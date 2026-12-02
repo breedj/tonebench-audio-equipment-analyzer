@@ -697,8 +697,7 @@ watch(
       applyLoadedAnnotations(parseAnnotations(params?.chartAnnotations, LEGACY_SPECTRUM_FRAME))
       // The generator's filter chains, on the same gate and for the same reason: the editor's
       // store is shared, so writing it for every kind would clear what a reader had composed the
-      // moment they looked at a measurement that stores none. Only the generator pair is touched
-      // -- the analysis chains are not applied yet and so are not stored anywhere.
+      // moment they looked at a measurement that stores none.
       applyStoredGeneratorFilter(params?.generatorFilter)
       // The analysis pair comes back the same way -- and only onto the screen: the server has
       // already put it into the pipeline (MeasurementSaveService.ApplyAsync sets InputFilter from
@@ -7201,14 +7200,6 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   @change="applyScopeGeneratorLive"
                 />
 
-                <!-- The generator end only. This screen's capture is taken in `PumpAsync` before
-                     the analysis pipeline, so an analysis patch composed here would filter
-                     nothing, reach no analyzer and be stored in no measurement -- see
-                     `ALL_FILTER_GROUPS`. What it buys is a band-limited square: the rise time this
-                     analyzer's own DAC imposes is about the edge it can produce, and a square
-                     rolled off at a stated corner is a figure rather than an artefact. -->
-                <FilterChainPanel :groups="GENERATOR_FILTER_GROUPS" />
-
                 <ScopeConfigPanel
                   ref="scopeConfigPanel"
                   :running="scopeRunning"
@@ -7243,6 +7234,18 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :staged-record-seconds="scopeRecordSeconds"
                   :staged-sample-rate-hz="scopeStagedSampleRateHz"
                 />
+
+                <!-- The generator end only. This screen's capture is taken in `PumpAsync` before
+                     the analysis pipeline, so an analysis patch composed here would filter
+                     nothing, reach no analyzer and be stored in no measurement -- see
+                     `ALL_FILTER_GROUPS`. What it buys is a band-limited square: the rise time this
+                     analyzer's own DAC imposes is about the edge it can produce, and a square
+                     rolled off at a stated corner is a figure rather than an artefact.
+
+                     At the foot of the column by default (asked for in docs/TODO.txt): it is set up
+                     once and left, where every panel above it is touched on every run. A reader who
+                     wants it higher can drag it, and that order is kept per kind. -->
+                <FilterChainPanel :groups="GENERATOR_FILTER_GROUPS" />
               </template>
 
               <template #status>

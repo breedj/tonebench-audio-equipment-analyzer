@@ -290,9 +290,10 @@ function commitDelay(event: Event) {
       </button>
     </div>
 
-    <!-- One body per `controls`, which the kind table names: the four with a corner take the
-         sliders below, and the two that do not take a body of their own. A test on the kind here
-         instead would be a branch a seventh kind could fall through. -->
+    <!-- One body per `controls`, which the kind table names: the biquad kinds take the sliders
+         below (the level and the delay among them, with no corner), and the equaliser, the drawn
+         response and the impulse take a body of their own. A test on the kind here instead would be
+         a branch a tenth kind could fall through. -->
     <FilterEqualiserBody
       v-if="spec.controls === 'equaliser' && props.block.equaliser"
       :eq="props.block.equaliser"

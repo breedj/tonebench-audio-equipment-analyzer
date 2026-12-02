@@ -16,7 +16,7 @@ import {
 const BAR = readFileSync(resolve(__dirname, '../components/FilterPositionBar.vue'), 'utf8')
 
 describe('the position strip', () => {
-  it('is the four positions as a 2 × 2, with nothing left over', () => {
+  it('is the six positions as three stages by two channels, with nothing left over', () => {
     const covered = FILTER_POSITION_GROUPS.flatMap((g) => positionsInGroup(g.group))
     expect(covered).toHaveLength(FILTER_POSITIONS.length)
     expect(new Set(covered.map((s) => s.position))).toEqual(
@@ -94,7 +94,10 @@ describe('the position strip', () => {
     // A button is its channel badge now, so the letter is the whole of the visible name -- which
     // only works if the tooltip and the accessible name spell it. The two words must be gone from
     // the strip itself, or the row is as wide as it was and the chevrons are cramped again.
-    expect(BAR).toContain(':aria-label="`${group.label} ${spec.channel} channel`"')
+    expect(BAR).toContain(':aria-label="`${group.label} ${spec.channel} channel')
+    // The dot is aria-hidden, so the name has to say what it says -- a screen reader otherwise
+    // never hears that a position it is not on holds a patch, which is the dot's whole point.
+    expect(BAR).toContain("props.filled.has(spec.position) ? ', has a patch' : ''")
     expect(BAR).toMatch(/:title="`\$\{group\.label\} · \$\{spec\.channel === 'left' \? 'Left' : 'Right'\}/)
     expect(BAR).not.toMatch(/>\s*\{\{[^}]*'Left'[^}]*\}\}/)
   })

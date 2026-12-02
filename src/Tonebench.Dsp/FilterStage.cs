@@ -195,13 +195,7 @@ public sealed class FirStage : IFilterStage
         return spectrum;
     }
 
-    private static int TransformSize(int wanted)
-    {
-        int size = 64;
-        while (size < wanted)
-            size *= 2;
-        return size;
-    }
+    private static int TransformSize(int wanted) => FirDesign.TransformSize(wanted);
 
     /// <summary>
     /// The kernel's response at one frequency: <c>Σ h[n] e^{-jωn}</c>.

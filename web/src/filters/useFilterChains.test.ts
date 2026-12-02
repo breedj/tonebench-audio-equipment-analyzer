@@ -495,7 +495,7 @@ describe('a patch’ library provenance', () => {
  * positions in this store belonging to whichever FFT measurement is open.</p>
  */
 describe('the designer’ scratch workspace', () => {
-  it('is not one of the four positions, and is not applied', () => {
+  it('is not one of the six positions, and is not applied', () => {
     expect(FILTER_POSITIONS.map((spec) => spec.position)).not.toContain(SCRATCH_POSITION)
     expect(positionIsApplied(SCRATCH_POSITION)).toBe(false)
 
@@ -512,7 +512,7 @@ describe('the designer’ scratch workspace', () => {
     expect(store.bypassAll.value[SCRATCH_POSITION]).toBe(false)
   })
 
-  it('composes without touching what the four positions send', () => {
+  it('composes without touching what the six positions send', () => {
     const store = useFilterChains()
     for (const spec of FILTER_POSITIONS) store.reset(spec.position)
     store.reset(SCRATCH_POSITION)

@@ -551,12 +551,15 @@ const dotColor = computed(() => (isDark.value ? '#3a4150' : '#d8d5d0'))
            own button idiom, so a library's would be the one row on screen that does not match. -->
       <Panel position="bottom-right">
         <div class="flex items-center gap-1">
-          <button type="button" class="tb-segment" title="Zoom out" @click="zoomOut()">−</button>
-          <button type="button" class="tb-segment" title="Zoom in" @click="zoomIn()">+</button>
+          <!-- An aria-label as well as the title: a title is not in the accessibility tree, and a
+               bare − or + read aloud names nothing. -->
+          <button type="button" class="tb-segment" title="Zoom out" aria-label="Zoom out" @click="zoomOut()">−</button>
+          <button type="button" class="tb-segment" title="Zoom in" aria-label="Zoom in" @click="zoomIn()">+</button>
           <button
             type="button"
             class="tb-segment"
             title="Frame the whole patch"
+            aria-label="Frame the whole patch"
             @click="fitView(FIT)"
           >
             Fit

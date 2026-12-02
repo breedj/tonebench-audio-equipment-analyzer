@@ -8,7 +8,7 @@
  * real hazard, the stored-gain lesson), and needs the width of a dialog to change one.</p>
  *
  * <p>Each position gets its own line whether or not it holds anything, so the panel does not change
- * height as chains come and go — the furniture rule — and a reader can see that three of the four
+ * height as chains come and go — the furniture rule — and a reader can see that five of the six
  * are empty rather than having to infer it from their absence.</p>
  */
 import { computed, ref } from 'vue'
@@ -100,8 +100,8 @@ const generatorCount = computed(() => liveIn('generator'))
  * <p><b>It bypasses rather than deletes</b>, which is the whole of what makes it worth having: a
  * patch is minutes of work and the question a reader has at the bench is "is this filter in the
  * path right now", which is exactly what the dialog’s per-position Bypass all answers one position
- * at a time. This is that for all four at once, so the comparison — with and without — is one
- * press rather than four and a dialog.</p>
+ * at a time. This is that for every position on the screen at once, so the comparison — with and
+ * without — is one press rather than six and a dialog.</p>
  *
  * <p><b>Lit means bypassed</b>, as it does on a block’s own toggle and on the dialog’s button, so
  * the three cannot come to mean opposite things on one feature. It reads as "switched out".</p>
@@ -128,7 +128,8 @@ const allBypassed = computed(() => rows.value.every((row) => bypassAll.value[row
  */
 const hint = computed(() => {
   const shared =
-    'Biquad filters wired as a patch on a canvas, with a live response curve. A junction sums, so ' +
+    'Filter blocks — biquads, a drawn response, a measured impulse, a level and a delay — wired ' +
+    'as a patch on a canvas, with a live response curve. A junction sums, so ' +
     'a split and a sum need no block of their own — and two parallel branches of unity come to ' +
     '+6 dB. The generator patches are applied to the stimulus before it reaches the DAC.'
   const analysis = props.groups.includes('analysis')

@@ -105,6 +105,15 @@ public class DeviceSessionServiceTests
         // And the ceiling is the only thing holding it back: lift it and 384 kHz is a sweep rate
         // again, which is the split-with-a-capable-DAC bench the rate was opened up for.
         Assert.Equal(captureAndPlay, Ladder(captureAndPlay, null));
+
+        // The other half of that, and the one a reader is likeliest to worry about: a sound card
+        // fast enough to sweep above 192 kHz keeps every rung. SoundCardDevice overrides no
+        // ceiling, so it takes IAnalyzerDevice's own PositiveInfinity default and this filter is a
+        // no-op for it -- which is right, that card's DAC genuinely playing there. The ceiling is a
+        // QA403 fact, not a rule about fast benches.
+        Assert.Equal(
+            [48_000.0, 96_000.0, 192_000.0, 384_000.0, 768_000.0],
+            Ladder([48_000.0, 96_000.0, 192_000.0, 384_000.0, 768_000.0], null));
     }
 
     private static double[] Ladder(

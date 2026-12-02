@@ -19,7 +19,7 @@
  * a library's default palette would be the one thing on screen that does not follow the page. The
  * handles, the wires and the pane are styled in `style.css` under `.filter-patch`.</p>
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import {
   ConnectionMode,
   Panel,
@@ -49,6 +49,7 @@ import {
   patchIdOf,
   patchNodeIdOf,
   patchWireIdOf,
+  patchWireOf,
   NODE_HEIGHT,
   NODE_WIDTH,
   TERMINAL_HEIGHT,
@@ -57,6 +58,7 @@ import {
   type FilterWire,
 } from '../filters/graph'
 import { useFilterChains } from '../filters/useFilterChains'
+import { REMOVE_WIRE } from '../filters/patchContext'
 
 const props = defineProps<{
   position: FilterPosition
@@ -71,7 +73,58 @@ const props = defineProps<{
 const { chains, wires, connect, disconnect, insertAt, move, remove, terminals, placeTerminal } =
   useFilterChains()
 const { isDark } = useAppTheme()
-const { zoomIn, zoomOut, fitView } = useVueFlow()
+const { zoomIn, zoomOut, fitView, getSelectedEdges } = useVueFlow()
+
+/**
+ * Taking a wire out — the one edit the canvas had no gesture for until 2026-12-02.
+ *
+ * <p>Delete was unbound (see the key handler below for why it is not simply bound again), and
+ * nothing else called `disconnect`, so a parallel wire, once drawn, could only be got rid of by
+ * Reset or by deleting a block it touched — while the manual told a reader to click it and press
+ * Delete. Every wire now carries a <b>×</b> beside its <b>+</b>, and a selected wire answers the
+ * Delete key.</p>
+ */
+function removeWire(wire: FilterWire): void {
+  disconnect(props.position, wire)
+  refusal.value = null
+}
+
+provide(REMOVE_WIRE, removeWire)
+
+/**
+ * Delete and Backspace take out the selected wires — <b>only while this canvas is on screen, and
+ * deliberately not through Vue Flow's `delete-key-code`</b>.
+ *
+ * <p>The library listens for that key on the whole document with no further test, and this canvas
+ * is mounted for the life of the screen with its dialog closed. A wire clicked once and left
+ * selected would then be deleted by a Backspace pressed anywhere else in the app, with the dialog
+ * shut and nothing on screen to show it had happened. So the listener asks {@link paneVisible},
+ * which is true exactly while the dialog around this canvas is open — and that dialog is modal, so
+ * a key pressed then is pressed at it.</p>
+ *
+ * <p><b>Not a listener on the canvas's own element</b>, which was the first version and did
+ * nothing: clicking a wire selects it without focusing it, so focus stays on the dialog and a key
+ * never reaches the canvas. Measured, 2026-12-02 — `document.activeElement` was the
+ * <code>&lt;dialog&gt;</code> with the wire selected.</p>
+ *
+ * <p>A key in a text box is left alone, the same test the library applies, so Backspace still
+ * edits a number.</p>
+ */
+function onKeydown(event: KeyboardEvent): void {
+  if (!paneVisible) return
+  if (event.key !== 'Delete' && event.key !== 'Backspace') return
+
+  const target = event.target as HTMLElement | null
+  if (target && (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.nodeName) || target.isContentEditable)) {
+    return
+  }
+
+  const selected = getSelectedEdges.value
+  if (selected.length === 0) return
+
+  event.preventDefault()
+  for (const edge of selected) removeWire(patchWireOf(edge.source, edge.target))
+}
 
 /**
  * How every fit frames the patch — the <b>Fit</b> button's and the automatic ones alike, so the
@@ -128,6 +181,7 @@ let paneObserver: ResizeObserver | null = null
 let paneVisible = false
 
 onMounted(() => {
+  document.addEventListener('keydown', onKeydown)
   if (!root.value || typeof ResizeObserver === 'undefined') return
 
   paneObserver = new ResizeObserver((entries) => {
@@ -142,6 +196,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKeydown)
   paneObserver?.disconnect()
   paneObserver = null
 })
@@ -186,7 +241,7 @@ watch(() => blocks.value.length, fit)
 const hint = computed(() => {
   if (insertAt.value) return 'Now pick a kind from the palette — it goes into the highlighted wire'
   if (blocks.value.length === 0) return 'Drag the background to pan, scroll to zoom'
-  return 'Press a wire’s + to insert a block into it · drag a card by its grip to move it'
+  return 'Press a wire’s + to insert a block into it, its × to remove it · drag a card by its grip to move it'
 })
 
 // The id convention lives in graph.ts, because the wire component reads it back as well -- see

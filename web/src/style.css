@@ -1030,11 +1030,40 @@
   opacity: 0.75;
 }
 
-/* The + that drops a block into the middle of a wire (FilterPatchWire.vue). It is `pointer-events:
-   all` because EdgeLabelRenderer's own layer is `none` -- the labels sit over the whole pane, so
-   only the things that are meant to be pressed take the pointer. */
-.filter-patch .patch-insert {
+/* The + that drops a block into the middle of a wire and the x that takes the wire out
+   (FilterPatchWire.vue), positioned as one group on the wire's midpoint. The buttons are
+   `pointer-events: all` because EdgeLabelRenderer's own layer is `none` -- the labels sit over the
+   whole pane, so only the things that are meant to be pressed take the pointer -- and the group
+   between them is `none` again, so the gap between the two does not swallow a drag on the wire. */
+.filter-patch .patch-wire-tools {
   position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.filter-patch .patch-remove {
+  pointer-events: all;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid var(--patch-handle);
+  background: var(--surface-panel);
+  color: var(--patch-handle);
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity 120ms, color 120ms, border-color 120ms;
+}
+.filter-patch .patch-remove:hover,
+.filter-patch .patch-remove:focus-visible {
+  opacity: 1;
+  color: var(--patch-handle-refused);
+  border-color: var(--patch-handle-refused);
+}
+.filter-patch .patch-insert {
   pointer-events: all;
   width: 22px;
   height: 22px;

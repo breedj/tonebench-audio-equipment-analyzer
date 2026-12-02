@@ -74,8 +74,12 @@ const { showPage } = useManual()
         ],
         ['Move a block', 'Drag the grip at the top of its card. The sliders are not a drag handle.'],
         [
-          'Remove a wire or a block',
-          'Click it and press Delete. A block can also be removed with the ✕ on its own card. Deleting a block out of the middle of a line joins the two halves back up.',
+          'Remove a wire',
+          'Press the × beside the + at the middle of the wire. Or click the wire, which turns violet, and press Delete. With nothing wired to the output the patch passes the signal through unfiltered — it never goes silent.',
+        ],
+        [
+          'Remove a block',
+          'Press the ✕ on its own card. Deleting a block out of the middle of a line joins the two halves back up.',
         ],
         [
           'Set a corner on the curve',

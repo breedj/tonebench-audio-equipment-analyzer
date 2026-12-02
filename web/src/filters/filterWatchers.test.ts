@@ -257,10 +257,35 @@ describe('the patch canvas frames itself', () => {
     expect(selectable.length, 'both terminals and every block should say').toBe(3)
     expect(selectable.every((s) => s === 'selectable: false')).toBe(true)
 
-    // And with nothing selectable the Delete key has nothing to act on, so it is unbound rather
-    // than left pointing at an empty selection. Each card carries its own Remove button.
+    // Vue Flow's own Delete binding stays off: it listens on the whole DOCUMENT, and this canvas is
+    // mounted with its dialog closed, so a wire left selected would be deleted by a Backspace
+    // pressed anywhere in the app. The canvas answers the key on its own root instead.
     expect(CANVAS).toContain(':delete-key-code="null"')
-    expect(CANVAS).not.toContain("'Delete'")
+  })
+
+  it('can take a wire out, by its own button and by Delete on a selected one', () => {
+    // Until 2026-12-02 nothing called `disconnect` at all: a parallel wire, once drawn, could only
+    // be removed by Reset or by deleting a block it touched, while the manual said "press Delete".
+    const WIRE = readFileSync(new URL('../components/FilterPatchWire.vue', import.meta.url), 'utf8')
+    expect(WIRE).toContain('inject(REMOVE_WIRE')
+    expect(WIRE).toContain('aria-label="Remove this wire"')
+    expect(WIRE).toMatch(/@click\.stop="remove"/)
+
+    expect(CANVAS).toContain('provide(REMOVE_WIRE, removeWire)')
+    expect(CANVAS).toMatch(/function removeWire\([^)]*\)[^{]*\{\s*disconnect\(props\.position/)
+
+    // The key only acts while this canvas is on screen -- its dialog open -- and leaves a text box
+    // alone so Backspace still edits a number. Not a listener on the canvas element: clicking a wire
+    // selects it without focusing it, so a key never reached the canvas.
+    expect(CANVAS).toContain("document.addEventListener('keydown', onKeydown)")
+    expect(CANVAS).toContain("document.removeEventListener('keydown', onKeydown)")
+    expect(CANVAS).not.toContain('@keydown="onKeydown"')
+    const handler = CANVAS.slice(CANVAS.indexOf('function onKeydown('))
+    expect(handler.slice(0, 200)).toContain('if (!paneVisible) return')
+    expect(handler.slice(0, 600)).toContain("'Delete'")
+    expect(handler.slice(0, 600)).toContain("'Backspace'")
+    expect(handler.slice(0, 600)).toContain("'INPUT'")
+    expect(handler.slice(0, 800)).toContain('getSelectedEdges')
   })
 
   it('uses one fit everywhere, and never zooms in past the working zoom', () => {
@@ -313,6 +338,16 @@ describe('the global filter designer', () => {
 
 describe('the oscilloscope’s generator patch', () => {
   const PANEL = readFileSync(new URL('../components/FilterChainPanel.vue', import.meta.url), 'utf8')
+
+  it('says when the pass-through is filtered, rather than "Nothing filtered"', () => {
+    // The rail summed the analysis and generator rows only, so a live insert patch -- the one
+    // stage whose output somebody is listening to -- read as nothing being in the path.
+    expect(PANEL).toContain("liveIn('passthrough')")
+    expect(PANEL).toContain('v-else-if="passthroughCount > 0"')
+    // Ahead of the generator line and behind the analysis one.
+    expect(PANEL.indexOf('analysisCount > 0"')).toBeLessThan(PANEL.indexOf('passthroughCount > 0"'))
+    expect(PANEL.indexOf('passthroughCount > 0"')).toBeLessThan(PANEL.indexOf('generatorCount > 0"'))
+  })
 
   it('offers the generator end alone on the oscilloscope', () => {
     // The scope's capture is taken in PumpAsync before the analysis pipeline, so an analysis patch

@@ -74,23 +74,25 @@ const rows = computed(() =>
 )
 
 /**
- * Split, because the two halves do different things and only one of them changes the numbers.
+ * Split by stage, because the three do different things and only one of them changes the numbers.
  *
- * <p>A generator block changes what the DUT is driven with; an analysis block changes what every
- * reading on the screen <i>is</i>. The analysis line wins when both are live, because it is the one
- * a reader would otherwise be wrong about: a THD figure taken through a low-pass is not the DUT's
- * THD, and nothing else on screen says so.</p>
+ * <p>A generator block changes what the DUT is driven with; a pass-through block changes what
+ * reaches the amplifier; an analysis block changes what every reading on the screen <i>is</i>. The
+ * analysis line wins when more than one is live, because it is the one a reader would otherwise be
+ * wrong about: a THD figure taken through a low-pass is not the DUT's THD, and nothing else on
+ * screen says so. The pass-through comes next, being a signal path somebody is listening to.</p>
+ *
+ * <p><b>The pass-through count was missing until 2026-12-02</b>, so a live insert patch read
+ * "Nothing filtered" — the one state this line exists to rule out.</p>
  */
-const analysisCount = computed(() =>
-  rows.value
-    .filter((row) => row.position.startsWith('analysis'))
-    .reduce((total, row) => total + row.live, 0),
-)
-const generatorCount = computed(() =>
-  rows.value
-    .filter((row) => row.position.startsWith('generator'))
-    .reduce((total, row) => total + row.live, 0),
-)
+function liveIn(group: 'generator' | 'passthrough' | 'analysis'): number {
+  return rows.value
+    .filter((row) => row.position.startsWith(group))
+    .reduce((total, row) => total + row.live, 0)
+}
+const analysisCount = computed(() => liveIn('analysis'))
+const passthroughCount = computed(() => liveIn('passthrough'))
+const generatorCount = computed(() => liveIn('generator'))
 
 /**
  * The rail’s one switch for the whole feature, asked for 2026-11-24.
@@ -187,6 +189,13 @@ const hint = computed(() => {
     >
       {{ analysisCount }} block{{ analysisCount === 1 ? '' : 's' }} on the analysis path: every
       level, THD and noise figure is of the filtered trace.
+    </p>
+    <p
+      v-else-if="passthroughCount > 0"
+      class="mt-2 text-[11px] text-amber-700 dark:text-amber-400"
+    >
+      {{ passthroughCount }} block{{ passthroughCount === 1 ? '' : 's' }} in the pass-through. What
+      reaches the amplifier is filtered.
     </p>
     <p
       v-else-if="generatorCount > 0"

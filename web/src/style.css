@@ -1009,6 +1009,17 @@
   }
 }
 
+/* The response chart's corner handle, focused from the keyboard: a dashed ring around the dot rather
+   than the browser's own outline, which on an SVG circle draws a square box round the hit area. */
+.corner-hit:focus {
+  outline: none;
+}
+.corner-hit:focus-visible {
+  stroke: var(--kind-teal-chip-fg);
+  stroke-width: 2;
+  stroke-dasharray: 3 2;
+}
+
 .filter-patch .vue-flow__edge-path,
 .filter-patch .vue-flow__connection-path {
   stroke: var(--patch-wire);

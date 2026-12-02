@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { clampFrequency, FILTER_KINDS, maxFrequencyHz, snapSignificant } from './chain'
+import { clampFrequency, FILTER_KINDS, maxFrequencyHz, snapSignificant, stepFrequency } from './chain'
 
 const component = (name: string) =>
   readFileSync(resolve(__dirname, `../components/${name}.vue`), 'utf8')
@@ -72,5 +72,34 @@ describe('dragging a corner along the curve', () => {
   it('says so on the selected card, and only there', () => {
     expect(CARD).toContain('drag the dot in the graph too')
     expect(CARD).toContain('v-if="props.selected && spec.hasFrequency"')
+  })
+})
+
+describe('stepping a corner from the keyboard', () => {
+  it('moves a twelfth of an octave per step, onto a figure that can be typed back', () => {
+    expect(stepFrequency(1000, 1, 86_400)).toBe(1060)
+    expect(stepFrequency(1000, -1, 86_400)).toBe(944)
+    // Page Up is twelve steps, an octave.
+    expect(stepFrequency(1000, 12, 86_400)).toBe(2000)
+    expect(stepFrequency(1000, -12, 86_400)).toBe(500)
+  })
+
+  it('always moves, even where a twelfth rounds back onto the figure it started from', () => {
+    for (const start of [10, 10.6, 99.9, 1000, 4440, 19_900]) {
+      expect(stepFrequency(start, 1, 86_400)).toBeGreaterThan(start)
+      expect(stepFrequency(start, -1, 86_400)).toBeLessThanOrEqual(start)
+    }
+  })
+
+  it('stops at 10 Hz and at the ceiling rather than going past', () => {
+    expect(stepFrequency(10, -1, 86_400)).toBe(10)
+    expect(stepFrequency(86_400, 1, 86_400)).toBe(86_400)
+    expect(stepFrequency(80_000, 12, 86_400)).toBe(86_400)
+  })
+
+  it('is what the chart’s handle answers the keys with, as a slider', () => {
+    expect(CHART).toContain('role="slider"')
+    expect(CHART).toContain('@keydown="onCornerKey"')
+    expect(CHART).toContain('stepFrequency(')
   })
 })

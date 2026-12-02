@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  allowedTargets,
   autoLayout,
   NODE_GAP_X,
   NODE_WIDTH,
@@ -521,5 +522,34 @@ describe('where an inserted block goes', () => {
     const moved = makeRoomAt(blocks, at.x)
     expect(moved.find((b) => b.id === 2)!.x).toBe(at.x + pitch2)
     expect(moved.find((b) => b.id === 1)!.x).toBe(0)
+  })
+})
+
+describe('allowedTargets', () => {
+  it('offers every other block and the output, in patch order, for an unwired block', () => {
+    const nodes = [node(1, 'lowpass', 1000), node(2, 'notch', 50), node(3, 'highpass', 20)]
+    expect(allowedTargets(nodes, [], 1)).toEqual([2, 3, TERMINAL])
+  })
+
+  it('leaves out a wire that is already there, the block itself, and anything that would close a loop', () => {
+    const nodes = [node(1, 'lowpass', 1000), node(2, 'notch', 50), node(3, 'highpass', 20)]
+    // 1 -> 2 -> 3 -> out, so from 3: back to 1 or 2 would be a loop, and the output is wired.
+    const wires: FilterWire[] = [
+      { from: TERMINAL, to: 1 },
+      { from: 1, to: 2 },
+      { from: 2, to: 3 },
+      { from: 3, to: TERMINAL },
+    ]
+    expect(allowedTargets(nodes, wires, 3)).toEqual([])
+    // From 1: 2 is taken, 3 is a legal skip, the output a legal dry branch.
+    expect(allowedTargets(nodes, wires, 1)).toEqual([3, TERMINAL])
+  })
+
+  it('agrees with wireIsAllowed, which is what the drag asks', () => {
+    const nodes = [node(1, 'lowpass', 1000), node(2, 'notch', 50)]
+    const wires: FilterWire[] = [{ from: 1, to: 2 }]
+    for (const to of [2, TERMINAL]) {
+      expect(allowedTargets(nodes, wires, 1).includes(to)).toBe(wireIsAllowed(nodes, wires, { from: 1, to }) === null)
+    }
   })
 })

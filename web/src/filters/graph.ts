@@ -294,6 +294,30 @@ export function wireIsAllowed(
 }
 
 /**
+ * Every node a wire from `from` could go to, in patch order, with {@link TERMINAL} — the output —
+ * last where it is allowed.
+ *
+ * <p>The keyboard's way of drawing a wire (2026-12-02): the canvas offers a wire only to a pointer
+ * dragged between two handles, so a block card carries a list of where its output may go. Built on
+ * {@link wireIsAllowed}, the same test the drag asks of every handle it passes over, so the list and
+ * the gesture cannot disagree about which wires are legal — a duplicate, a loop and a wire to itself
+ * are all left out.</p>
+ */
+export function allowedTargets(
+  nodes: readonly PatchNode[],
+  wires: readonly FilterWire[],
+  from: number,
+): number[] {
+  const out: number[] = []
+  for (const node of nodes) {
+    if (node.id === from) continue
+    if (wireIsAllowed(nodes, wires, { from, to: node.id }) === null) out.push(node.id)
+  }
+  if (wireIsAllowed(nodes, wires, { from, to: TERMINAL }) === null) out.push(TERMINAL)
+  return out
+}
+
+/**
  * Whether this patch leaves the signal alone.
  *
  * <p><b>Nothing wired to the sink is pass-through, never silence</b> — which is what a deleted wire

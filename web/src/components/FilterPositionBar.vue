@@ -29,7 +29,7 @@
  * <p>Its own component rather than markup in the dialog because the arithmetic beneath it is
  * worth a test, and nothing in a `.vue` is testable here.</p>
  */
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import {
   ALL_FILTER_GROUPS,
   CHANNEL_INK,
@@ -74,6 +74,38 @@ const shownGroups = computed(() =>
 const selectedGroup = computed(
   () => FILTER_POSITIONS.find((spec) => spec.position === position.value)?.group,
 )
+
+/** Every position this strip offers, in the order it draws them — the order the arrow keys walk. */
+const shownPositions = computed(() =>
+  shownGroups.value.flatMap((group) => positionsInGroup(group.group).map((spec) => spec.position)),
+)
+
+const strip = ref<HTMLElement | null>(null)
+
+/**
+ * The arrow keys, as a radiogroup answers them (2026-12-02): one Tab stop for the whole strip —
+ * the selected button, the rest being `tabindex="-1"` — and the arrows moving the selection and the
+ * focus together, wrapping at either end; Home and End go to the first and the last. Before this
+ * each of the six was its own Tab stop and the arrows did nothing.
+ */
+function onStripKey(event: KeyboardEvent): void {
+  const order = shownPositions.value
+  const at = order.indexOf(position.value)
+  if (at < 0) return
+
+  let next: number
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (at + 1) % order.length
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (at - 1 + order.length) % order.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = order.length - 1
+  else return
+
+  event.preventDefault()
+  position.value = order[next]
+  void nextTick(() =>
+    strip.value?.querySelector<HTMLElement>(`[data-position="${order[next]}"]`)?.focus(),
+  )
+}
 </script>
 
 <template>
@@ -87,9 +119,11 @@ const selectedGroup = computed(
     <!-- One radiogroup over all six, not one per stage: it is one choice of six, and the chevrons
          between the stages are part of the same control rather than something laid over it. -->
     <div
+      ref="strip"
       role="radiogroup"
       aria-label="Filter position"
       class="tb-segment-track flex items-center"
+      @keydown="onStripKey"
     >
       <template v-for="(group, index) in shownGroups" :key="group.group">
         <!-- The chevron, between stages and nowhere else: it says the signal goes out, may come
@@ -152,6 +186,8 @@ const selectedGroup = computed(
             :key="spec.position"
             type="button"
             role="radio"
+            :data-position="spec.position"
+            :tabindex="position === spec.position ? 0 : -1"
             :aria-checked="position === spec.position"
             :aria-label="`${group.label} ${spec.channel} channel${props.filled.has(spec.position) ? ', has a patch' : ''}`"
             :title="`${group.label} · ${spec.channel === 'left' ? 'Left' : 'Right'} — ${spec.note}`"

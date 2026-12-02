@@ -16,7 +16,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAppTheme } from '../composables/useAppTheme'
 import { MAGNITUDE_FLOOR_DB, type FilterResponsePoint } from '../filters/biquad'
-import { maxFrequencyHz, RESPONSE_DB_DEFAULT, snapSignificant } from '../filters/chain'
+import { maxFrequencyHz, RESPONSE_DB_DEFAULT, snapSignificant, stepFrequency } from '../filters/chain'
 import {
   DELAY_AXIS_EMPTY,
   delayAxisNeedsFit,
@@ -597,6 +597,34 @@ function onCornerMove(event: PointerEvent): void {
   event.stopPropagation()
 }
 
+/**
+ * The handle from the keyboard: an arrow is a twelfth of an octave, Page Up/Down an octave, Home and
+ * End the two ends — see `stepFrequency`, which snaps and clamps exactly as a drag does.
+ */
+function onCornerKey(event: KeyboardEvent): void {
+  const freqHz = props.soloFrequencyHz
+  if (freqHz === null) return
+  const ceilingHz = props.maxFrequencyHz ?? HI_HZ
+
+  const steps: Record<string, number> = {
+    ArrowRight: 1,
+    ArrowUp: 1,
+    ArrowLeft: -1,
+    ArrowDown: -1,
+    PageUp: 12,
+    PageDown: -12,
+  }
+
+  let next: number | null = null
+  if (event.key in steps) next = stepFrequency(freqHz, steps[event.key], ceilingHz)
+  else if (event.key === 'Home') next = LO_HZ
+  else if (event.key === 'End') next = snapSignificant(ceilingHz)
+  if (next === null) return
+
+  event.preventDefault()
+  if (next !== freqHz) emit('update:soloFrequencyHz', next)
+}
+
 function onCornerUp(event: PointerEvent): void {
   draggingCorner.value = false
   // Where the drag ended is what was asked for, so it is sent now rather than a frame later.
@@ -708,16 +736,26 @@ const viewLabel = computed(() =>
         opacity="0.6"
         pointer-events="none"
       />
+      <!-- A slider to a keyboard and a screen reader as well as a drag target (2026-12-02): it was
+           a bare circle, so the one control on this chart could only be worked with a pointer. -->
       <circle
         :cx="cornerHandle.x"
         :cy="cornerHandle.inWindow ? cornerHandle.y : PAD_TOP + plotH - 6"
         r="11"
         fill="transparent"
-        class="cursor-ew-resize"
+        class="corner-hit cursor-ew-resize"
+        tabindex="0"
+        role="slider"
+        aria-label="Corner frequency of the selected block"
+        :aria-valuenow="props.soloFrequencyHz ?? undefined"
+        :aria-valuemin="LO_HZ"
+        :aria-valuemax="props.maxFrequencyHz ?? HI_HZ"
+        :aria-valuetext="props.soloFrequencyHz !== null ? formatFreq(props.soloFrequencyHz) : undefined"
         @pointerdown="onCornerDown"
         @pointermove="onCornerMove"
         @pointerup="onCornerUp"
         @pointercancel="onCornerUp"
+        @keydown="onCornerKey"
       />
       <circle
         :cx="cornerHandle.x"

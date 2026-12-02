@@ -752,6 +752,31 @@ export function parseNumber(text: string): number | null {
 }
 
 /** Clamps a typed frequency into what this rate can realise, so the slider and the box agree. */
+/**
+ * A corner moved by `steps` twelfths of an octave, for the keyboard — the response chart's handle
+ * answers the arrow keys with one step and Page Up/Down with twelve, i.e. an octave.
+ *
+ * <p>Snapped to three significant figures and clamped to [10 Hz, `ceilingHz`], the same pair a drag
+ * applies, so a key press lands on a figure that can be typed back. <b>A step always moves</b>: at
+ * three figures two neighbouring twelfths can round to the same rung (1.00 kHz up a twelfth is
+ * 1.059, which rounds to 1.06 — but 10.0 Hz up a twelfth rounds to 10.6, and 100 Hz to 106), so a
+ * step that rounds back onto the figure it started from is taken again until it does not.</p>
+ */
+export function stepFrequency(freqHz: number, steps: number, ceilingHz: number): number {
+  const clamp = (f: number) => Math.min(Math.max(f, MIN_FREQUENCY_HZ), ceilingHz)
+  if (steps === 0) return clamp(freqHz)
+
+  // One more twelfth each time round, in the direction asked, until the snapped figure moves. It
+  // stops moving only against a bound, which is where the clamp holds it.
+  const direction = Math.sign(steps)
+  let next = freqHz
+  for (let extra = 0; extra < 12; extra++) {
+    next = clamp(snapSignificant(freqHz * Math.pow(2, (direction * (Math.abs(steps) + extra)) / 12)))
+    if (next !== freqHz) return next
+  }
+  return next
+}
+
 export function clampFrequency(freqHz: number, sampleRateHz: number): number {
   return Math.min(Math.max(freqHz, MIN_FREQUENCY_HZ), maxFrequencyHz(sampleRateHz))
 }

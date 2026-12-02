@@ -740,9 +740,15 @@ export function useFilterChains() {
     }
   }
 
-  /** Where a node sits, after a drag. The same replacement rule, so the canvas and the curve agree. */
-  function move(position: FilterPosition, id: number, x: number, y: number) {
-    recordEdit(position, `Move ${blockLabel(position, id)}`)
+  /**
+   * Where a node sits, after a drag. The same replacement rule, so the canvas and the curve agree.
+   *
+   * <p>`fold` is for a run of small moves that are one gesture — the arrow keys on a card's grip —
+   * so a dozen presses are one Undo, as a slider's drag is. A pointer drag commits once, at the
+   * drop, and needs nothing.</p>
+   */
+  function move(position: FilterPosition, id: number, x: number, y: number, fold = false) {
+    recordEdit(position, `Move ${blockLabel(position, id)}`, fold ? `${position}:${id}:move` : null)
     writeBlock(position, id, { x, y })
   }
 

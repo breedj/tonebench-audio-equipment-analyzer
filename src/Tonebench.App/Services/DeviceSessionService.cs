@@ -291,6 +291,21 @@ public sealed class DeviceSessionService(
     /// has as a split's half — because its <i>generator</i> stops at 192 kHz to protect the output
     /// relay. 384 kHz reaches this list only when the playing half is something else, which is
     /// exactly the bench that asked for it.</para>
+    ///
+    /// <para><b>The ceiling is a third filter and not implied by the other two</b>, which is what
+    /// this claimed and did not do until 2026-12-02. A <i>split</i> filters its own output ladder
+    /// by the playing half's <see cref="IAnalyzerDevice.MaxGeneratorSampleRateHz"/>
+    /// (<c>SplitAnalyzerDevice.Capabilities</c>), but a <b>standalone</b> QA403 with the 384 kHz
+    /// opt-in declares no separate output ladder at all, so
+    /// <see cref="DeviceCapabilities.OutputSampleRatesHz"/> is its capture ladder — 384 kHz
+    /// included, deliberately, since that is the rate's whole point as an input mode. Intersecting
+    /// the two lists therefore left 384 kHz in the sweep ladder, and
+    /// <see cref="SweepResolution.SampleRateFor"/> takes the lowest rate covering five harmonics of
+    /// the end frequency: a 20 kHz end needs 100 kHz, which 0.98 × 96 kHz does not reach, so an
+    /// ordinary 20 Hz – 20 kHz THD sweep auto-selected 384 kHz and then failed on its first
+    /// generator write with <see cref="RequireGeneratorRateUsable"/>'s refusal — reported
+    /// 2026-12-02 as "the end frequency is only 20 kHz, why the red message". All five stepped
+    /// sweeps read this one property, so they were all affected and are all fixed by it.</para>
     /// </summary>
     public IReadOnlyList<double> SweepSampleRatesHz
     {
@@ -299,9 +314,10 @@ public sealed class DeviceSessionService(
             DeviceCapabilities caps = Capabilities;
             IReadOnlyList<double> capture = caps.SampleRatesHz;
             IReadOnlyList<double> play = caps.OutputSampleRatesHz;
+            double ceilingHz = _device.MaxGeneratorSampleRateHz;
 
             var usable = SweepResolution.CandidateSampleRatesHz
-                .Where(rate => Has(capture, rate) && Has(play, rate))
+                .Where(rate => Has(capture, rate) && Has(play, rate) && rate <= ceilingHz + 1e-6)
                 .ToArray();
 
             return usable.Length > 0 ? usable : SweepResolution.SupportedSampleRatesHz;

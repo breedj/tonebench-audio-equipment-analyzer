@@ -79,9 +79,40 @@ public class DeviceSessionServiceTests
         Assert.NotEmpty(Ladder([44_100.0, 88_200.0], null));
     }
 
-    private static double[] Ladder(double[] rates, double[]? outputRates) =>
+    /// <summary>
+    /// A <b>standalone</b> QA403 with the 384 kHz opt-in on: it declares no separate output ladder,
+    /// so its play list is its capture list — 384 kHz included, deliberately, that being the rate's
+    /// whole point as an input mode. What keeps its DAC off it is the generator ceiling, and this
+    /// ladder has to read that itself.
+    ///
+    /// <para>Reported 2026-12-02: an ordinary 20 Hz – 20 kHz THD sweep failed before its first
+    /// point with "This analyzer's generator cannot be used at 384 kHz". Nothing was wrong with the
+    /// sweep — <c>SweepResolution.SampleRateFor</c> takes the lowest rate covering five harmonics
+    /// of the end frequency, 20 kHz needs 100 kHz, 0.98 × 96 kHz is 94.08 kHz, so 384 was the
+    /// lowest rate in the ladder that qualified and the run was refused on its first generator
+    /// write. A split was never affected, filtering its own output ladder by the playing half's
+    /// ceiling; the single-analyzer bench had nothing doing it.</para>
+    /// </summary>
+    [Fact]
+    public void SweepSampleRates_LeaveOutARateTheGeneratorIsCeilinged_EvenWhereTheCaptureLadderIsTheOutputLadder()
+    {
+        double[] captureAndPlay = [48_000.0, 96_000.0, 192_000.0, 384_000.0];
+
+        Assert.Equal(
+            [48_000.0, 96_000.0, 192_000.0],
+            Ladder(captureAndPlay, null, generatorCeilingHz: 192_000.0));
+
+        // And the ceiling is the only thing holding it back: lift it and 384 kHz is a sweep rate
+        // again, which is the split-with-a-capable-DAC bench the rate was opened up for.
+        Assert.Equal(captureAndPlay, Ladder(captureAndPlay, null));
+    }
+
+    private static double[] Ladder(
+        double[] rates,
+        double[]? outputRates,
+        double generatorCeilingHz = double.PositiveInfinity) =>
         [.. new DeviceSessionService(
-            new StubDevice { Rates = rates, OutputRates = outputRates },
+            new StubDevice { Rates = rates, OutputRates = outputRates, GeneratorCeilingHz = generatorCeilingHz },
             new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance),
             NullLogger<DeviceSessionService>.Instance).SweepSampleRatesHz];
 
@@ -1284,6 +1315,15 @@ public class DeviceSessionServiceTests
 
         /// <summary>The rates its <i>generator</i> reports, where they differ — a composite bench.</summary>
         public double[]? OutputRates { get; init; }
+
+        /// <summary>
+        /// Its generator ceiling. Infinity is the interface default, i.e. a device with none; a real
+        /// QA403 answers 192 kHz whatever its capture ladder says, which is the case
+        /// <see cref="DeviceSessionService.SweepSampleRatesHz"/> has to read separately.
+        /// </summary>
+        public double GeneratorCeilingHz { get; init; } = double.PositiveInfinity;
+
+        public double MaxGeneratorSampleRateHz => GeneratorCeilingHz;
 
         public DeviceCapabilities Capabilities
         {

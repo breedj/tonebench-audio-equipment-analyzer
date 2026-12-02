@@ -115,6 +115,37 @@ public class BiquadCascadeTests
     }
 
     [Fact]
+    public void FilterPeriodic_OnAShortPeriodUnderALowCorner_IsStillWhatAForEverSignalWouldHaveProduced()
+    {
+        // The warm-up used to be capped at 64 LAPS, and a lap is the period: a 19.2 kHz square at
+        // 192 kS/s is ten frames, so 64 laps is 3.3 ms of warm-up against a 20 Hz high-pass whose
+        // time constant is 8 ms. The start-up transient was still in the looped table -- a standing
+        // offset the DAC then played for ever. The patch path had already moved to a cap in FRAMES
+        // for the same reason (FilterGraphProcessor.MaxWarmupFrames); a plain cascade had not.
+        const double rate = 192_000.0;
+        const int period = 10;
+        var sections = Biquad.Sections(new FilterBlockSpec(FilterKind.HighPass, 20.0, Order: 2), rate);
+
+        var one = new double[period];
+        for (int i = 0; i < period; i++)
+            one[i] = i < period / 2 ? 1.0 : -1.0;
+        var reference = (double[])one.Clone();
+        BiquadCascade.FilterPeriodic(one, sections);
+
+        // Two seconds of the square through one cascade, whose last period is settled to far below
+        // anything the comparison below can see.
+        const int laps = 2 * (int)rate / period;
+        var many = new double[laps * period];
+        for (int lap = 0; lap < laps; lap++)
+            reference.CopyTo(many, lap * period);
+        new BiquadCascade(sections).Process(many);
+
+        var tail = many.AsSpan((laps - 1) * period);
+        for (int i = 0; i < period; i++)
+            Assert.True(Math.Abs(tail[i] - one[i]) < 1e-6, $"sample {i}: {one[i]:G6} against {tail[i]:G6}");
+    }
+
+    [Fact]
     public void FilterPeriodic_OnAHighQNotch_StillSettles()
     {
         // The case the lap count is derived for rather than guessed at: a Q-20 notch at 50 Hz rings

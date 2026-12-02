@@ -84,13 +84,20 @@ public sealed class BiquadCascade
     ///
     /// <para>The lap count comes from <see cref="Biquad.SettlingFrames"/> rather than being
     /// chosen: a gentle corner settles in a fraction of one lap and a high-Q notch at the bottom of
-    /// the band can want thousands of them. <paramref name="maxLaps"/> bounds the work — a chain
-    /// that has not settled by then leaves a residue at the joint, which is better than a configure
-    /// that never returns, and cannot arise from a chain the editor can compose.</para>
+    /// the band can want thousands of them.</para>
+    ///
+    /// <para><b>The bound is in frames, not laps</b> — <see cref="MaxWarmupFrames"/>, or
+    /// <paramref name="maxLaps"/> laps where that is more. It was 64 laps until 2026-12-02, which
+    /// meant something different at every period: a 19.2 kHz square at 192 kS/s is ten frames, so
+    /// 64 laps was 3.3 ms of warm-up under a 20 Hz high-pass whose time constant is 8 ms, and the
+    /// looped table kept the start-up transient as a standing error of 0.0016 of full scale (−56 dB),
+    /// played for ever. The patch path had already moved to a frame cap for a delay block's sake;
+    /// this is the same rule for a plain cascade. The work is the same arithmetic spread over more,
+    /// shorter laps, so it is no more expensive where a long period needed few laps anyway.</para>
     /// </summary>
     /// <param name="period">One period, filtered in place.</param>
     /// <param name="sections">The cascade. Empty leaves the buffer alone.</param>
-    /// <param name="maxLaps">A bound on the warm-up, in laps of <paramref name="period"/>.</param>
+    /// <param name="maxLaps">A floor under the warm-up's bound, in laps of <paramref name="period"/>.</param>
     public static void FilterPeriodic(
         Span<double> period,
         ReadOnlySpan<BiquadSection> sections,
@@ -102,10 +109,7 @@ public sealed class BiquadCascade
         var cascade = new BiquadCascade(sections);
 
         long settling = Biquad.SettlingFrames(sections);
-        long wanted = settling == long.MaxValue
-            ? maxLaps
-            : (settling + period.Length - 1) / period.Length;
-        int laps = (int)Math.Clamp(wanted, 1, maxLaps);
+        int laps = WarmupLaps(settling, period.Length, maxLaps);
 
         // The warm-up laps are thrown away: all they are for is the state they leave behind.
         for (int lap = 0; lap < laps; lap++)
@@ -119,5 +123,35 @@ public sealed class BiquadCascade
         // with, to within the settling tolerance.
         for (int i = 0; i < period.Length; i++)
             period[i] = cascade.Process(period[i]);
+    }
+
+    /// <summary>
+    /// The most frames a periodic warm-up runs, whatever the period's length — one figure for both
+    /// <see cref="FilterPeriodic"/> and <see cref="FilterGraphProcessor.FilterPeriodic"/>, so a
+    /// cascade and a patch holding the same blocks are warmed up the same way.
+    ///
+    /// <para>Generous rather than tight, because the work is proportional to it and it is paid once
+    /// per stimulus change rather than per sample: a million frames is about 10 ms here, and it
+    /// covers the longest settling a legal patch can ask for — a 100 ms delay at 384 kS/s is 38400
+    /// frames, a FIR's longest kernel 8192, and a very high-Q notch some hundreds of thousands.</para>
+    /// </summary>
+    public const long MaxWarmupFrames = 1_000_000;
+
+    /// <summary>
+    /// How many warm-up laps of a <paramref name="periodFrames"/>-frame period settle a filter that
+    /// takes <paramref name="settlingFrames"/> to settle: enough laps to cover it, at least one, and
+    /// never more than <see cref="MaxWarmupFrames"/> worth (or <paramref name="minCapLaps"/> laps,
+    /// where that is more). An unbounded settling — a pole on the unit circle — answers the cap.
+    /// </summary>
+    internal static int WarmupLaps(long settlingFrames, int periodFrames, int minCapLaps)
+    {
+        long capFrames = Math.Max((long)minCapLaps * periodFrames, MaxWarmupFrames);
+        long capLaps = Math.Max(1L, capFrames / periodFrames);
+
+        long wanted = settlingFrames == long.MaxValue
+            ? capLaps
+            : (settlingFrames + periodFrames - 1) / periodFrames;
+
+        return (int)Math.Clamp(wanted, 1L, Math.Min(capLaps, int.MaxValue));
     }
 }

@@ -27,15 +27,10 @@ public sealed class FilterGraphProcessor
 {
     /// <summary>
     /// The most frames <see cref="FilterPeriodic"/> will warm a patch up over, whatever the
-    /// period's length.
-    ///
-    /// <para>Generous rather than tight, because the work is proportional to it and it is paid once
-    /// per stimulus change rather than per sample: a million frames is about 10 ms here, and it
-    /// covers the longest settling a legal patch can ask for — a 100 ms delay at 384 kS/s is 38400
-    /// frames, a FIR's longest kernel 8192, and a very high-Q notch some hundreds of thousands.
-    /// What it bounds is the pathological case that a lap count used to bound.</para>
+    /// period's length. The cascade's own figure — see <see cref="BiquadCascade.MaxWarmupFrames"/>,
+    /// where it is explained — so a patch and a cascade of the same blocks are warmed alike.
     /// </summary>
-    public const long MaxWarmupFrames = 1_000_000;
+    public const long MaxWarmupFrames = BiquadCascade.MaxWarmupFrames;
 
     /// <summary>The cascade, where this is a cascade of biquads. Null for anything else.</summary>
     private readonly BiquadCascade? _linear;
@@ -315,22 +310,14 @@ public sealed class FilterGraphProcessor
         if (processor is null)
             return;
 
-        long settling = processor.SettlingFrames;
-        long wanted = settling == long.MaxValue
-            ? maxLaps
-            : (settling + period.Length - 1) / period.Length;
-
         // The cap is on the FRAMES warmed rather than on the laps, and that is what a delay block
         // forced. A biquad's settling is an exponential decay to a soft target, so a short warm-up
         // leaves a small error; a DELAY's is a hard length, so a short one leaves literal zeros in
         // the ring and therefore in the table. 64 laps of a 20 kHz square is 640 frames against a
         // 100 ms delay's 19200, which would have come back five sixths silent -- so the bound has
-        // to mean the same thing at every period, which a lap count cannot. The work is
-        // proportional to the frames either way, which is why this is not more expensive: it is
-        // the same arithmetic spread over more, shorter laps.
-        long capFrames = Math.Max((long)maxLaps * period.Length, MaxWarmupFrames);
-        long capLaps = Math.Max(1L, capFrames / period.Length);
-        int laps = (int)Math.Clamp(wanted, 1L, Math.Min(capLaps, int.MaxValue));
+        // to mean the same thing at every period, which a lap count cannot. One rule with the
+        // cascade's own FilterPeriodic, which had kept the lap count until 2026-12-02.
+        int laps = BiquadCascade.WarmupLaps(processor.SettlingFrames, period.Length, maxLaps);
 
         // Every lap has to see the SAME samples, so the period is kept and copied in each time --
         // the warm-up laps are only ever for the state they leave behind.

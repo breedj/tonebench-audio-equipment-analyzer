@@ -22,7 +22,7 @@
  * nothing to measure against. That one is amber for the same reason the external gain is: a setting
  * nobody remembers switching on is this feature's real hazard.</p>
  */
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FilterResponseChart, { type ResponseView } from './FilterResponseChart.vue'
 import FilterPositionBar from './FilterPositionBar.vue'
 import Modal from './Modal.vue'
@@ -52,7 +52,8 @@ import {
 } from '../filters/chain'
 import { kernelVersion } from '../filters/convolution'
 import { blockTransfer, patchResponder, responderOf, validatePatch } from '../filters/graph'
-import { toChainRequest, useFilterChains } from '../filters/useFilterChains'
+import { fromStoredChain, toChainRequest, useFilterChains } from '../filters/useFilterChains'
+import type { StoredFilterChain } from '../api/client'
 
 /**
  * Vue Flow and its four d3 packages are some 130 kB that most sessions never open, so the canvas is
@@ -104,6 +105,11 @@ const {
   toggleAll,
   update,
   reset,
+  copyTo,
+  undo,
+  redo,
+  undoLabel,
+  redoLabel,
   applyError,
 } = useFilterChains()
 
@@ -168,6 +174,68 @@ function resetPatch(): void {
 }
 
 /**
+ * Undo and Redo, for this position's patch — added 2026-12-02. Reset, a block's ✕ and a library
+ * load each took a patch in one press until then, with nothing to bring it back.
+ *
+ * <p>The canvas is reframed after either, for `resetPatch`'s reason: an undo can bring back blocks
+ * the viewport is not framing, or take away the ones it is.</p>
+ */
+const undoText = computed(() => undoLabel(position.value))
+const redoText = computed(() => redoLabel(position.value))
+
+function undoEdit(): void {
+  if (undo(position.value)) void canvas.value?.fit()
+}
+
+function redoEdit(): void {
+  if (redo(position.value)) void canvas.value?.fit()
+}
+
+/**
+ * Ctrl+Z and Ctrl+Shift+Z / Ctrl+Y while this dialog is open — and never while focus is in a box
+ * somebody types into, where the browser's own undo of the text is what those keys mean.
+ */
+function onUndoKey(event: KeyboardEvent): void {
+  if (!props.open || !(event.ctrlKey || event.metaKey) || event.altKey) return
+  const target = event.target as HTMLElement | null
+  if (target?.isContentEditable || target?.nodeName === 'TEXTAREA') return
+  if (target?.nodeName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes((target as HTMLInputElement).type)) return
+
+  const key = event.key.toLowerCase()
+  if (key === 'z' && !event.shiftKey) {
+    event.preventDefault()
+    undoEdit()
+  } else if ((key === 'z' && event.shiftKey) || key === 'y') {
+    event.preventDefault()
+    redoEdit()
+  }
+}
+
+onMounted(() => document.addEventListener('keydown', onUndoKey))
+onBeforeUnmount(() => document.removeEventListener('keydown', onUndoKey))
+
+/**
+ * The other channel of this position's stage, for "Copy to …" — and null on the designer's
+ * scratch workspace, which has no other channel.
+ */
+const otherChannel = computed<FilterPosition | null>(() => {
+  const spec = FILTER_POSITIONS.find((p) => p.position === position.value)
+  if (!spec) return null
+  return FILTER_POSITIONS.find((p) => p.group === spec.group && p.channel !== spec.channel)?.position ?? null
+})
+
+const otherChannelLabel = computed(
+  () => FILTER_POSITIONS.find((p) => p.position === otherChannel.value)?.label ?? '',
+)
+
+/** Puts a copy of this patch on the other channel, replacing what is there — undoable over there. */
+function copyToOtherChannel(): void {
+  if (!otherChannel.value) return
+  copyTo(position.value, otherChannel.value)
+  notify(`Copied to ${otherChannelLabel.value}. Undo on that position takes it back.`, 'note')
+}
+
+/**
  * The library: which saved patch this position holds, and the three things you can do about it.
  *
  * <p><b>It lives in this row and must not make it taller.</b> The body's height is
@@ -195,16 +263,29 @@ const draftName = ref('')
  * its limit. Delete one to make room." is seventeen words, and a refusal nobody finished reading
  * is a refusal that did not happen. The click is there so it is never in the way.</p>
  */
-const toast = ref<{ text: string; tone: 'error' | 'note' } | null>(null)
+const toast = ref<{
+  text: string
+  tone: 'error' | 'note'
+  /** One action the message offers — the library delete's Undo, which is the one place it is used. */
+  action?: { label: string; run: () => void }
+} | null>(null)
 const TOAST_MS = 4000
+/** Longer when there is something to press: eight seconds to read a line and reach for its button. */
+const TOAST_WITH_ACTION_MS = 8000
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
-function notify(text: string, tone: 'error' | 'note'): void {
-  toast.value = { text, tone }
+function notify(text: string, tone: 'error' | 'note', action?: { label: string; run: () => void }): void {
+  toast.value = { text, tone, action }
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => {
     toast.value = null
-  }, TOAST_MS)
+  }, action ? TOAST_WITH_ACTION_MS : TOAST_MS)
+}
+
+function runToastAction(): void {
+  const action = toast.value?.action
+  dismissToast()
+  action?.run()
 }
 
 function dismissToast(): void {
@@ -318,11 +399,37 @@ async function confirmName(): Promise<void> {
   }
 }
 
-/** Deletes the entry this position was loaded from. The patch itself is left exactly as it is. */
+/**
+ * Deletes the entry this position was loaded from. The patch itself is left exactly as it is.
+ *
+ * <p><b>With an Undo on the message</b>, which re-saves the entry exactly as it was — it is in
+ * hand, having just been read. A named chain is somebody's design work; the library already refuses
+ * to evict one to make room for that reason, and a delete one click away from the Load menu was the
+ * one way to lose one with no way back.</p>
+ */
 async function deleteSaved(): Promise<void> {
   const name = loadedName.value
   if (!name) return
-  if (await removeFromLibrary(name)) noteLoadedFrom(position.value, null)
+
+  const entry = findSaved(name)
+  const at = position.value
+  if (!(await removeFromLibrary(name))) return
+  noteLoadedFrom(at, null)
+
+  if (!entry) return
+  notify(`Deleted the saved patch ${name}.`, 'note', {
+    label: 'Undo',
+    run: () => void restoreSaved(entry.name, entry.chain, at),
+  })
+}
+
+/** Saves a deleted entry back under its own name, and gives the position its provenance back. */
+async function restoreSaved(name: string, chain: StoredFilterChain, at: FilterPosition): Promise<void> {
+  let id = 1
+  const read = fromStoredChain(chain, () => id++)
+  const request = toChainRequest(read.blocks, read.bypassed, read.wires, read.terminals, name)
+  if (!request) return
+  if (await saveToLibrary(name, request)) noteLoadedFrom(at, name)
 }
 
 const blocks = computed(() => chains.value[position.value])
@@ -772,20 +879,32 @@ const ceilingNote = computed(
           v-if="toast"
           class="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-3"
         >
-          <button
-            type="button"
-            class="pointer-events-auto max-w-[560px] rounded-lg border px-3 py-2 text-left text-[12px] leading-snug shadow-lg"
+          <div
+            class="pointer-events-auto flex max-w-[560px] items-center gap-3 rounded-lg border px-3 py-2 text-[12px] leading-snug shadow-lg"
             :class="
               toast.tone === 'error'
                 ? 'border-red-300 text-red-800 dark:border-red-500/40 dark:text-red-200'
                 : 'border-amber-300 text-amber-900 dark:border-amber-500/40 dark:text-amber-100'
             "
             :style="{ background: 'var(--surface-panel)' }"
-            :title="`${toast.text} (click to dismiss)`"
-            @click="dismissToast"
           >
-            {{ toast.text }}
-          </button>
+            <button
+              type="button"
+              class="min-w-0 text-left"
+              :title="`${toast.text} (click to dismiss)`"
+              @click="dismissToast"
+            >
+              {{ toast.text }}
+            </button>
+            <button
+              v-if="toast.action"
+              type="button"
+              class="tb-segment shrink-0 font-semibold"
+              @click="runToastAction"
+            >
+              {{ toast.action.label }}
+            </button>
+          </div>
         </div>
       </Transition>
 
@@ -1025,6 +1144,46 @@ const ceilingNote = computed(
                 : 'Saved with this measurement. No measurement run is ever filtered.'
         }}</span
       >
+      <!-- Undo and Redo for this position's patch, named in their own tooltips. Disabled with
+           nothing to do rather than hidden, so the footer keeps its width. -->
+      <button
+        type="button"
+        class="tb-segment h-8 shrink-0"
+        :disabled="!undoText"
+        :title="undoText ? `Undo: ${undoText} (Ctrl+Z)` : 'Nothing to undo'"
+        :aria-label="undoText ? `Undo ${undoText}` : 'Undo'"
+        @click="undoEdit"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="tb-segment h-8 shrink-0"
+        :disabled="!redoText"
+        :title="redoText ? `Redo: ${redoText} (Ctrl+Shift+Z)` : 'Nothing to redo'"
+        :aria-label="redoText ? `Redo ${redoText}` : 'Redo'"
+        @click="redoEdit"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <button
+        v-if="otherChannel"
+        type="button"
+        class="btn-secondary shrink-0"
+        :disabled="blocks.length === 0"
+        :title="
+          blocks.length === 0
+            ? 'There is nothing in this patch to copy'
+            : `Put a copy of this patch on ${otherChannelLabel}, replacing what is there. Undo on ${otherChannelLabel} takes it back.`
+        "
+        @click="copyToOtherChannel"
+      >
+        Copy to {{ otherChannelLabel.slice(-1) }}
+      </button>
       <button type="button" class="btn-secondary" @click="resetPatch">Reset</button>
       <button type="button" class="btn-primary" @click="emit('close')">Done</button>
     </template>

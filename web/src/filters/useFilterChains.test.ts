@@ -491,7 +491,7 @@ describe('a patch’ library provenance', () => {
  * <p>`scratch` is not a position: it is left out of `FILTER_POSITIONS`, so the strip never offers
  * it, the rail never lists it, and App.vue's two push watchers never read it. A patch composed
  * there reaches no measurement and no analyzer <b>by construction</b> rather than by a check
- * somebody has to remember """ + EM + """ which is what the alternative would have needed, the four
+ * somebody has to remember — which is what the alternative would have needed, the six
  * positions in this store belonging to whichever FFT measurement is open.</p>
  */
 describe('the designer’ scratch workspace', () => {
@@ -499,7 +499,7 @@ describe('the designer’ scratch workspace', () => {
     expect(FILTER_POSITIONS.map((spec) => spec.position)).not.toContain(SCRATCH_POSITION)
     expect(positionIsApplied(SCRATCH_POSITION)).toBe(false)
 
-    // And the four still are, which is the half this must not have cost.
+    // And the six still are, which is the half this must not have cost.
     for (const spec of FILTER_POSITIONS) expect(positionIsApplied(spec.position)).toBe(true)
   })
 
@@ -530,7 +530,7 @@ describe('the designer’ scratch workspace', () => {
     store.reset(SCRATCH_POSITION)
   })
 
-  it('is not bypassed by the rail’s Bypass all, which is about the applied four', () => {
+  it('is not bypassed by the rail’s Bypass all, which is about the applied six', () => {
     const store = useFilterChains()
     store.setAllBypassed(true)
 
@@ -538,5 +538,129 @@ describe('the designer’ scratch workspace', () => {
     expect(store.bypassAll.value[SCRATCH_POSITION]).toBe(false)
 
     store.setAllBypassed(false)
+  })
+})
+
+/**
+ * Undo and redo, added 2026-12-02: a patch is minutes of work, and Reset, a block's ✕ and a library
+ * load each took it in one press with nothing to bring it back.
+ */
+describe('undo and redo', () => {
+  const at = 'generatorLeft' as const
+
+  function fresh() {
+    const store = useFilterChains()
+    store.reset(at)
+    // Reset itself is undoable, so the history is started again by restoring an empty measurement.
+    store.applyStoredGenerator(null)
+    return store
+  }
+
+  it('takes back an added block, and puts it back', () => {
+    const store = fresh()
+    store.add(at, 'lowpass', 48000)
+    expect(store.chains.value[at]).toHaveLength(1)
+    expect(store.undoLabel(at)).toBe('Add Low-pass')
+
+    expect(store.undo(at)).toBe(true)
+    expect(store.chains.value[at]).toEqual([])
+    expect(store.wires.value[at]).toEqual([])
+
+    expect(store.redoLabel(at)).toBe('Add Low-pass')
+    expect(store.redo(at)).toBe(true)
+    expect(store.chains.value[at]).toHaveLength(1)
+  })
+
+  it('brings a whole patch back after Reset', () => {
+    const store = fresh()
+    store.add(at, 'lowpass', 48000)
+    store.add(at, 'notch', 48000)
+    const blocks = store.chains.value[at]
+    const wires = store.wires.value[at]
+
+    store.reset(at)
+    expect(store.chains.value[at]).toEqual([])
+
+    store.undo(at)
+    expect(store.chains.value[at]).toBe(blocks)
+    expect(store.wires.value[at]).toBe(wires)
+  })
+
+  it('folds a slider drag into one entry', () => {
+    const store = fresh()
+    const block = store.add(at, 'lowpass', 48000)
+    const before = store.chains.value[at][0].frequencyHz
+
+    for (const freqHz of [1100, 1200, 1300, 1400, 1500]) store.update(at, block.id, { frequencyHz: freqHz })
+    expect(store.chains.value[at][0].frequencyHz).toBe(1500)
+
+    store.undo(at)
+    expect(store.chains.value[at][0].frequencyHz).toBe(before)
+    // And the next Undo is the block itself, not another step of the drag.
+    expect(store.undoLabel(at)).toBe('Add Low-pass')
+  })
+
+  it('keeps each position’s history to itself', () => {
+    const store = fresh()
+    store.reset('generatorRight')
+    store.add(at, 'lowpass', 48000)
+    store.add('generatorRight', 'notch', 48000)
+
+    store.undo(at)
+    expect(store.chains.value[at]).toEqual([])
+    expect(store.chains.value.generatorRight).toHaveLength(1)
+    store.reset('generatorRight')
+  })
+
+  it('starts again when a measurement is restored', () => {
+    // An Undo that walked back into the previous measurement's edits would write them onto this one.
+    const store = fresh()
+    store.add(at, 'lowpass', 48000)
+    store.applyStoredGenerator(null)
+    expect(store.undoLabel(at)).toBeNull()
+    expect(store.undo(at)).toBe(false)
+  })
+
+  it('takes back a removed wire', () => {
+    const store = fresh()
+    const block = store.add(at, 'lowpass', 48000)
+    const wire = { from: block.id, to: TERMINAL }
+    store.disconnect(at, wire)
+    expect(store.wires.value[at]).not.toContainEqual(wire)
+
+    store.undo(at)
+    expect(store.wires.value[at]).toContainEqual(wire)
+  })
+})
+
+describe('copying a patch to the other channel', () => {
+  it('copies blocks and wires with ids of their own, so the two can then differ', () => {
+    const store = useFilterChains()
+    store.applyStoredGenerator(null)
+    const first = store.add('generatorLeft', 'lowpass', 48000)
+    store.add('generatorLeft', 'notch', 48000)
+
+    store.copyTo('generatorLeft', 'generatorRight')
+
+    const left = store.chains.value.generatorLeft
+    const right = store.chains.value.generatorRight
+    expect(right.map((b) => b.kind)).toEqual(left.map((b) => b.kind))
+    expect(right.map((b) => b.id)).not.toEqual(left.map((b) => b.id))
+
+    // The same shape of patch: the same requests, ids aside, which is what reaches the analyzer.
+    const request = store.generatorRequest()!
+    expect(request.right!.blocks).toEqual(request.left!.blocks)
+    expect(request.right!.edges).toEqual(request.left!.edges)
+
+    // Editing one leaves the other alone.
+    store.update('generatorLeft', first.id, { frequencyHz: 123 })
+    expect(store.chains.value.generatorRight[0].frequencyHz).not.toBe(123)
+
+    // And it is undoable on the side it landed on.
+    expect(store.undoLabel('generatorRight')).toBe('Copy from Generator L')
+    store.undo('generatorRight')
+    expect(store.chains.value.generatorRight).toEqual([])
+
+    store.applyStoredGenerator(null)
   })
 })

@@ -369,3 +369,30 @@ describe('the oscilloscope’s generator patch', () => {
     expect(APP).toMatch(/ref="scopeGeneratorPanel"[\s\S]{0,600}?\sfiltered\s/)
   })
 })
+
+describe('the editor’s Undo and Redo', () => {
+  const DIALOG = readFileSync(new URL('../components/FilterChainDialog.vue', import.meta.url), 'utf8')
+
+  it('are buttons that name what they would do, and keys that leave a text box alone', () => {
+    expect(DIALOG).toContain('@click="undoEdit"')
+    expect(DIALOG).toContain('@click="redoEdit"')
+    expect(DIALOG).toContain(':aria-label="undoText ? `Undo ${undoText}` : \'Undo\'"')
+
+    // Ctrl+Z in a number box is the browser undoing the typing, which is what the reader meant.
+    const handler = DIALOG.slice(DIALOG.indexOf('function onUndoKey('))
+    const body = handler.slice(0, handler.indexOf('\n}\n'))
+    expect(body).toContain('if (!props.open')
+    expect(body).toContain("'TEXTAREA'")
+    expect(body).toContain("target?.nodeName === 'INPUT'")
+    expect(DIALOG).toContain("document.addEventListener('keydown', onUndoKey)")
+    expect(DIALOG).toContain("document.removeEventListener('keydown', onUndoKey)")
+  })
+
+  it('offers an Undo on a library delete, which re-saves the entry it had in hand', () => {
+    const del = DIALOG.slice(DIALOG.indexOf('async function deleteSaved('))
+    const body = del.slice(0, del.indexOf('\n}\n'))
+    expect(body).toContain('findSaved(name)')
+    expect(body).toContain("label: 'Undo'")
+    expect(DIALOG).toContain('async function restoreSaved(')
+  })
+})

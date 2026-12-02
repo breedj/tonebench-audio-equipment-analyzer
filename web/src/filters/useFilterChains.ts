@@ -5,12 +5,14 @@ import {
   defaultBlock,
   EDITABLE_POSITIONS,
   FILTER_POSITIONS,
+  kindSpec,
   type FilterBlockState,
   type FilterKind,
   type FilterPosition,
 } from './chain'
 import { DEFAULT_MAX_TAPS, resolveMaxTaps } from './convolution'
 import { DEFAULT_TAPS } from './fir'
+import { createHistory, type History } from './history'
 import {
   autoLayout,
   isTerminal,
@@ -525,6 +527,81 @@ const terminals = ref<Record<FilterPosition, TerminalPlacement>>(noTerminalsByPo
  */
 let nextId = 1
 
+/** One position's whole patch, as the undo history keeps it. References only: nothing here is ever mutated. */
+interface PatchSnapshot {
+  blocks: FilterBlockState[]
+  wires: FilterWire[]
+  bypassed: boolean
+  terminals: TerminalPlacement
+  loadedFrom: { name: string; signature: string } | null
+}
+
+/**
+ * An undo history per position, added 2026-12-02.
+ *
+ * <p><b>Per position, because that is what the dialog shows</b>: Undo on the Analysis L patch
+ * must not take back an edit made to Generator R a minute ago, which is out of sight. Every
+ * mutator records the position it is about to change; a restore from a measurement and a library
+ * load start a position's history again, the patch on screen then being somebody else's.</p>
+ *
+ * <p>Module level like every other piece of state here, and plain rather than reactive — a history
+ * is a list nobody draws. {@link historyVersion} is what the buttons watch.</p>
+ */
+const histories = new Map<FilterPosition, History<PatchSnapshot>>()
+
+/** Bumped on every record, undo, redo and clear, so Undo and Redo can enable and disable themselves. */
+const historyVersion = ref(0)
+
+function historyOf(position: FilterPosition): History<PatchSnapshot> {
+  let history = histories.get(position)
+  if (!history) {
+    history = createHistory<PatchSnapshot>()
+    histories.set(position, history)
+  }
+  return history
+}
+
+function snapshotOf(position: FilterPosition): PatchSnapshot {
+  return {
+    blocks: chains.value[position],
+    wires: wires.value[position],
+    bypassed: bypassAll.value[position],
+    terminals: terminals.value[position],
+    loadedFrom: loadedFrom.value[position],
+  }
+}
+
+/**
+ * Puts a snapshot back — as one synchronous block of writes, so App.vue's watchers see one change
+ * and push one patch. It is an ordinary edit to them: it is pushed and it marks the measurement
+ * dirty, which is right, undoing being as much a change to the filter as the edit it takes back.
+ */
+function restoreSnapshot(position: FilterPosition, snapshot: PatchSnapshot): void {
+  chains.value = { ...chains.value, [position]: snapshot.blocks }
+  wires.value = { ...wires.value, [position]: snapshot.wires }
+  bypassAll.value = { ...bypassAll.value, [position]: snapshot.bypassed }
+  terminals.value = { ...terminals.value, [position]: snapshot.terminals }
+  loadedFrom.value = { ...loadedFrom.value, [position]: snapshot.loadedFrom }
+}
+
+/** Remembers a position as it is, before an edit named `label`. See `createHistory` for `key`. */
+function recordEdit(position: FilterPosition, label: string, key: string | null = null): void {
+  historyOf(position).record(snapshotOf(position), label, key)
+  historyVersion.value++
+}
+
+/** Starts a position's history again, for a patch that has just arrived from somewhere else. */
+function forgetHistory(position: FilterPosition): void {
+  histories.get(position)?.clear()
+  historyVersion.value++
+}
+
+/** A block's name as the Undo button says it — its kind's own label, or "block" where it has gone. */
+function blockLabel(position: FilterPosition, id: number): string {
+  const block = chains.value[position].find((b) => b.id === id)
+  return block ? kindSpec(block.kind).label : 'block'
+}
+
 export function useFilterChains() {
   /**
    * A new block, wired in <b>ahead of the output</b>: whatever fed the sink now feeds this, and
@@ -542,6 +619,8 @@ export function useFilterChains() {
     sampleRateHz: number,
     at?: { x: number; y: number },
   ): FilterBlockState {
+    recordEdit(position, `Add ${kindSpec(kind).label}`)
+
     const existing = wires.value[position]
     const feedingTheSink = existing.filter((w) => isTerminal(w.to)).map((w) => w.from)
     const block = defaultBlock(kind, nextId++, sampleRateHz, at)
@@ -592,6 +671,7 @@ export function useFilterChains() {
     sampleRateHz: number,
     wire: FilterWire,
   ): FilterBlockState {
+    recordEdit(position, `Insert ${kindSpec(kind).label}`)
     const at = insertionPlace(chains.value[position], wire)
     const block = defaultBlock(kind, nextId++, sampleRateHz, at)
     // Room first, then the block into it: a wire between two touching cards is shorter than a card
@@ -618,6 +698,7 @@ export function useFilterChains() {
    * already ran the other way, which would have been a loop before this.</p>
    */
   function remove(position: FilterPosition, id: number) {
+    recordEdit(position, `Remove ${blockLabel(position, id)}`)
     const existing = wires.value[position]
     const feeders = existing.filter((w) => w.to === id).map((w) => w.from)
     const outputs = existing.filter((w) => w.from === id).map((w) => w.to)
@@ -644,6 +725,15 @@ export function useFilterChains() {
    * happened to change — the "replaced, never mutated" rule the overlay list already follows.
    */
   function update(position: FilterPosition, id: number, change: Partial<FilterBlockState>) {
+    // Keyed on the block and the fields, so a slider dragged across its range is one Undo -- the
+    // history folds consecutive edits with one key together. The label names the block only: a
+    // field name ("frequencyHz") is not something the card ever says.
+    const fields = Object.keys(change).sort().join(',')
+    recordEdit(position, `Change ${blockLabel(position, id)}`, `${position}:${id}:${fields}`)
+    writeBlock(position, id, change)
+  }
+
+  function writeBlock(position: FilterPosition, id: number, change: Partial<FilterBlockState>) {
     chains.value = {
       ...chains.value,
       [position]: chains.value[position].map((b) => (b.id === id ? { ...b, ...change } : b)),
@@ -652,15 +742,18 @@ export function useFilterChains() {
 
   /** Where a node sits, after a drag. The same replacement rule, so the canvas and the curve agree. */
   function move(position: FilterPosition, id: number, x: number, y: number) {
-    update(position, id, { x, y })
+    recordEdit(position, `Move ${blockLabel(position, id)}`)
+    writeBlock(position, id, { x, y })
   }
 
   /** Adds a wire. The caller has already asked `wireIsAllowed`; this is the write. */
   function connect(position: FilterPosition, wire: FilterWire) {
+    recordEdit(position, 'Add wire')
     wires.value = { ...wires.value, [position]: [...wires.value[position], wire] }
   }
 
   function disconnect(position: FilterPosition, wire: FilterWire) {
+    recordEdit(position, 'Remove wire')
     wires.value = {
       ...wires.value,
       [position]: wires.value[position].filter((w) => w.from !== wire.from || w.to !== wire.to),
@@ -669,10 +762,13 @@ export function useFilterChains() {
 
   function toggle(position: FilterPosition, id: number) {
     const block = chains.value[position].find((b) => b.id === id)
-    if (block) update(position, id, { bypassed: !block.bypassed })
+    if (!block) return
+    recordEdit(position, `${block.bypassed ? 'Switch in' : 'Bypass'} ${kindSpec(block.kind).label}`)
+    writeBlock(position, id, { bypassed: !block.bypassed })
   }
 
   function toggleAll(position: FilterPosition) {
+    recordEdit(position, bypassAll.value[position] ? 'Switch the patch back in' : 'Bypass all')
     bypassAll.value = { ...bypassAll.value, [position]: !bypassAll.value[position] }
   }
 
@@ -689,12 +785,20 @@ export function useFilterChains() {
    */
   function setAllBypassed(off: boolean, positions: readonly FilterPosition[] = FILTER_POSITIONS.map((s) => s.position)) {
     const next = { ...bypassAll.value }
-    for (const position of positions) next[position] = off
+    for (const position of positions) {
+      // Only where it changes anything, so an Undo in the dialog does not land on an entry that
+      // put back the state it was already in.
+      if (next[position] !== off) recordEdit(position, off ? 'Bypass all' : 'Switch the patch back in')
+      next[position] = off
+    }
     bypassAll.value = next
   }
 
   /** Empties one position and clears its bypass, which is what the dialog's Reset means. */
   function reset(position: FilterPosition) {
+    // Undoable, which is what lets Reset go on having no confirmation: a patch is minutes of work,
+    // and one press took all of it until 2026-12-02.
+    recordEdit(position, 'Reset')
     chains.value = { ...chains.value, [position]: [] }
     wires.value = { ...wires.value, [position]: [] }
     bypassAll.value = { ...bypassAll.value, [position]: false }
@@ -728,6 +832,9 @@ export function useFilterChains() {
     chain: StoredFilterChain,
     name: string | null,
   ): string[] {
+    // Undoable rather than a fresh start: loading a saved patch over the one on screen replaces it,
+    // and the one replaced may be minutes of work nobody saved.
+    recordEdit(position, name ? `Load ${name}` : 'Load a saved patch')
     const loaded = fromStoredChain(chain, () => nextId++)
 
     chains.value = { ...chains.value, [position]: loaded.blocks }
@@ -741,6 +848,83 @@ export function useFilterChains() {
   }
 
   /**
+   * Puts a copy of one position's patch into another — "Copy to Right", asked for in the 2026-12-02
+   * review, since a stereo bench nearly always wants the same patch on both channels and building
+   * it twice by hand is where the two come to differ.
+   *
+   * <p><b>A copy, not a link</b>: every block gets an id of its own, so editing either side
+   * afterwards leaves the other alone — which is also what the analyzer will do, each channel
+   * carrying its own chain. The blocks' own settings objects are shared, which is safe for the
+   * reason the whole store is: nothing here is ever mutated. The provenance comes with it, so a
+   * patch loaded from the library is still that entry on the other side.</p>
+   *
+   * <p>Undoable on the position it lands in, which is the one it changes.</p>
+   */
+  function copyTo(from: FilterPosition, to: FilterPosition) {
+    if (from === to) return
+
+    const fromLabel = FILTER_POSITIONS.find((spec) => spec.position === from)?.label ?? 'the other channel'
+    recordEdit(to, `Copy from ${fromLabel}`)
+
+    const ids = new Map<number, number>()
+    const blocks = chains.value[from].map((block) => {
+      const id = nextId++
+      ids.set(block.id, id)
+      return { ...block, id }
+    })
+
+    const mapped: FilterWire[] = []
+    for (const wire of wires.value[from]) {
+      const start = isTerminal(wire.from) ? wire.from : ids.get(wire.from)
+      const end = isTerminal(wire.to) ? wire.to : ids.get(wire.to)
+      if (start !== undefined && end !== undefined) mapped.push({ from: start, to: end })
+    }
+
+    const name = chainName(from)
+    chains.value = { ...chains.value, [to]: blocks }
+    wires.value = { ...wires.value, [to]: mapped }
+    bypassAll.value = { ...bypassAll.value, [to]: bypassAll.value[from] }
+    terminals.value = { ...terminals.value, [to]: { ...terminals.value[from] } }
+    noteLoadedFrom(to, name)
+  }
+
+  /**
+   * Takes back the last edit to this position. Answers whether there was one.
+   *
+   * <p>An armed + is disarmed, the wire it names possibly being one the undo takes away.</p>
+   */
+  function undo(position: FilterPosition): boolean {
+    const previous = historyOf(position).undo(snapshotOf(position))
+    if (!previous) return false
+    restoreSnapshot(position, previous)
+    insertAt.value = null
+    historyVersion.value++
+    return true
+  }
+
+  /** Puts back the last edit Undo took away from this position. Answers whether there was one. */
+  function redo(position: FilterPosition): boolean {
+    const next = historyOf(position).redo(snapshotOf(position))
+    if (!next) return false
+    restoreSnapshot(position, next)
+    insertAt.value = null
+    historyVersion.value++
+    return true
+  }
+
+  /** What Undo would take back on this position, or null — reactive through `historyVersion`. */
+  function undoLabel(position: FilterPosition): string | null {
+    void historyVersion.value
+    return historyOf(position).undoLabel()
+  }
+
+  /** What Redo would put back on this position, or null. */
+  function redoLabel(position: FilterPosition): string | null {
+    void historyVersion.value
+    return historyOf(position).redoLabel()
+  }
+
+  /**
    * Where a terminal was dragged to. Replaced rather than mutated, so the watchers that push the
    * patch see it — the same reason every other write in this store replaces its record.
    */
@@ -749,6 +933,7 @@ export function useFilterChains() {
     which: 'source' | 'sink',
     at: { x: number; y: number },
   ) {
+    recordEdit(position, which === 'source' ? 'Move the source' : 'Move the output')
     terminals.value = {
       ...terminals.value,
       [position]: { ...terminals.value[position], [which]: at },
@@ -827,6 +1012,11 @@ export function useFilterChains() {
     noteLoadedFrom(leftPosition, left.name)
     noteLoadedFrom(rightPosition, right.name)
 
+    // A different measurement's patch: an Undo that walked back into the previous measurement's
+    // edits would write them onto this one.
+    forgetHistory(leftPosition)
+    forgetHistory(rightPosition)
+
     void Promise.resolve().then(() => {
       restoringGenerator.value = false
     })
@@ -881,6 +1071,11 @@ export function useFilterChains() {
     terminals,
     placeTerminal,
     reset,
+    copyTo,
+    undo,
+    redo,
+    undoLabel,
+    redoLabel,
     generatorRequest,
     passthroughRequest,
     analysisRequest,

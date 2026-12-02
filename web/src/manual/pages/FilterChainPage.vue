@@ -82,6 +82,14 @@ const { showPage } = useManual()
           'Press the ✕ on its own card. Deleting a block out of the middle of a line joins the two halves back up.',
         ],
         [
+          'Undo and redo',
+          'The two arrows beside Reset, or Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y). Each position keeps its own history, so Undo only ever takes back what is on screen. A slider dragged across its range is one step, and Reset, a removed block and loading a saved patch can all be undone. Opening another measurement starts the history again.',
+        ],
+        [
+          'Copy to the other channel',
+          'Copy to R (or L) puts a copy of this patch on the other channel of the same stage, replacing what is there. The copy is independent: editing one side afterwards leaves the other alone. Undo on the other position takes it back.',
+        ],
+        [
           'Set a corner on the curve',
           'Select a block with a frequency and its corner appears on the teal curve as a dot. Drag it sideways to tune by eye against the response rather than by typing. It stops at 10 Hz and at the highest corner the sample rate can realise.',
         ],

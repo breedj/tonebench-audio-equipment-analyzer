@@ -400,9 +400,25 @@ public sealed class DelayStage : IFilterStage
     public static (double Re, double Im) TransferAt(
         double delaySeconds,
         double freqHz,
-        double sampleRateHz)
+        double sampleRateHz) =>
+        TransferFunction(delaySeconds, sampleRateHz)(freqHz);
+
+    /// <summary>
+    /// <see cref="TransferAt(double, double, double)"/> with the kernel resolved once, for a caller
+    /// that asks at many frequencies — the same arithmetic, so the same numbers.
+    /// </summary>
+    public static Func<double, (double Re, double Im)> TransferFunction(double delaySeconds, double sampleRateHz)
     {
         var (ring, kernel, _) = Resolve(delaySeconds, sampleRateHz);
+        return freqHz => TransferAt(ring, kernel, freqHz, sampleRateHz);
+    }
+
+    private static (double Re, double Im) TransferAt(
+        int ring,
+        double[] kernel,
+        double freqHz,
+        double sampleRateHz)
+    {
         double w = 2.0 * Math.PI * freqHz / sampleRateHz;
 
         double kr = 0.0;
@@ -483,23 +499,39 @@ public static class FilterStage
     public static (double Re, double Im) TransferAt(
         FilterBlockSpec spec,
         double freqHz,
-        double sampleRateHz)
+        double sampleRateHz) =>
+        TransferFunction(spec, sampleRateHz)(freqHz);
+
+    /// <summary>
+    /// <see cref="TransferAt(FilterBlockSpec, double, double)"/> with the design done once — the
+    /// sections, the FIR kernel or the delay's interpolator — for a caller that asks at many
+    /// frequencies. The same arithmetic, so the same numbers to the last bit.
+    ///
+    /// <para><b>Why it exists.</b> <see cref="FilterChainSpec.PeakGainDb"/> evaluates a patch at
+    /// some 250 frequencies, and every one of those used to design every block again: a response
+    /// block is an inverse transform of twice its tap count, so a pass-through's range derivation
+    /// was 250 FIR designs per generator write. Measured 2026-12-02.</para>
+    /// </summary>
+    public static Func<double, (double Re, double Im)> TransferFunction(FilterBlockSpec spec, double sampleRateHz)
     {
         ArgumentNullException.ThrowIfNull(spec);
 
         if (spec.Bypassed)
-            return (1.0, 0.0);
+            return static _ => (1.0, 0.0);
 
         if (spec.Kind is FilterKind.Response or FilterKind.Convolution)
         {
             var taps = Kernel(spec, sampleRateHz);
-            return taps.Length == 0 ? (1.0, 0.0) : FirStage.TransferAt(taps, freqHz, sampleRateHz);
+            return taps.Length == 0
+                ? static _ => (1.0, 0.0)
+                : freqHz => FirStage.TransferAt(taps, freqHz, sampleRateHz);
         }
 
         if (spec.Kind == FilterKind.Delay)
-            return DelayStage.TransferAt(spec.DelaySeconds, freqHz, sampleRateHz);
+            return DelayStage.TransferFunction(spec.DelaySeconds, sampleRateHz);
 
-        return Biquad.TransferAt(Biquad.Sections(spec, sampleRateHz), freqHz, sampleRateHz);
+        var sections = Biquad.Sections(spec, sampleRateHz);
+        return freqHz => Biquad.TransferAt(sections, freqHz, sampleRateHz);
     }
 
     /// <summary>

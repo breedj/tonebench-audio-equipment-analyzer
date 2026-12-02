@@ -352,89 +352,138 @@ public sealed record FilterChainSpec(
     /// <see cref="Biquad.Sections"/> already answers for one, so bypassing a node in a line leaves
     /// the line intact.</para>
     /// </summary>
-    public (double Re, double Im) TransferAt(double freqHz, double sampleRateHz)
+    public (double Re, double Im) TransferAt(double freqHz, double sampleRateHz) =>
+        TransferFunction(sampleRateHz)(freqHz);
+
+    /// <summary>
+    /// <see cref="TransferAt"/> with everything that does not depend on the frequency worked out
+    /// once — every block designed, the order found, each node's inputs listed — for a caller that
+    /// asks at many frequencies. The same arithmetic in the same order, so the same numbers to the
+    /// last bit; <see cref="TransferAt"/> is this, asked once.
+    ///
+    /// <para><b>Why it exists.</b> <see cref="PeakGainDb"/> asks at some 250 frequencies, and each
+    /// call used to design every block, find the order and walk every wire per node again. See
+    /// <see cref="FilterStage.TransferFunction"/> for what that cost on a response block.</para>
+    /// </summary>
+    public Func<double, (double Re, double Im)> TransferFunction(double sampleRateHz)
     {
         if (Bypassed)
-            return (1.0, 0.0);
+            return static _ => (1.0, 0.0);
 
         if (IsCascade)
-            return Biquad.TransferAt(Sections(sampleRateHz), freqHz, sampleRateHz);
+        {
+            var sections = Sections(sampleRateHz);
+            return freqHz => Biquad.TransferAt(sections, freqHz, sampleRateHz);
+        }
+
+        var transfers = new Func<double, (double Re, double Im)>[Blocks.Count];
+        for (int i = 0; i < transfers.Length; i++)
+            transfers[i] = FilterStage.TransferFunction(Blocks[i], sampleRateHz);
 
         if (!IsGraph)
         {
             // A straight list holding something that is not a cascade: the product of each block's
             // own transfer, in list order, which is what a line of them is.
-            double lr = 1.0;
-            double li = 0.0;
-            foreach (var block in Blocks)
+            return freqHz =>
             {
-                var (br, bi) = FilterStage.TransferAt(block, freqHz, sampleRateHz);
-                (lr, li) = ((lr * br) - (li * bi), (lr * bi) + (li * br));
-            }
+                double lr = 1.0;
+                double li = 0.0;
+                foreach (var transfer in transfers)
+                {
+                    var (br, bi) = transfer(freqHz);
+                    (lr, li) = ((lr * br) - (li * bi), (lr * bi) + (li * br));
+                }
 
-            return (lr, li);
+                return (lr, li);
+            };
         }
 
         int[]? order = TopologicalOrder();
         if (order is null)
-            return (1.0, 0.0);
+            return static _ => (1.0, 0.0);
 
         int n = Blocks.Count;
-        var re = new double[n];
-        var im = new double[n];
-        foreach (int node in order)
-        {
-            double xr = 0.0;
-            double xi = 0.0;
-            foreach (var edge in Edges!)
-            {
-                if (edge.To != node)
-                    continue;
-                if (edge.From == Terminal)
-                {
-                    xr += 1.0;
-                }
-                else if (edge.From >= 0 && edge.From < n)
-                {
-                    xr += re[edge.From];
-                    xi += im[edge.From];
-                }
-            }
 
-            var (hr, hi) = FilterStage.TransferAt(Blocks[node], freqHz, sampleRateHz);
-            re[node] = xr * hr - xi * hi;
-            im[node] = xr * hi + xi * hr;
-        }
-
-        double sr = 0.0;
-        double si = 0.0;
+        // Each node's inputs, and the sink's, in the order the wires list them -- the order the sums
+        // below were always taken in, which is what keeps this bit-identical to the walk it
+        // replaced. A wire from a block that is not there contributes nothing, as it did.
+        var inputs = new List<int>[n];
+        for (int i = 0; i < n; i++)
+            inputs[i] = [];
+        var sinkInputs = new List<int>();
         bool wired = false;
         foreach (var edge in Edges!)
         {
-            if (edge.To != Terminal)
-                continue;
-
-            wired = true;
-            if (edge.From == Terminal)
+            bool fromOk = edge.From == Terminal || (edge.From >= 0 && edge.From < n);
+            if (edge.To == Terminal)
             {
-                sr += 1.0;
+                wired = true;
+                if (fromOk)
+                    sinkInputs.Add(edge.From);
             }
-            else if (edge.From >= 0 && edge.From < n)
+            else if (edge.To >= 0 && edge.To < n && fromOk)
             {
-                sr += re[edge.From];
-                si += im[edge.From];
+                inputs[edge.To].Add(edge.From);
             }
         }
 
         // Nothing wired to the sink is pass-through, never silence: a deleted wire must not make
         // the analyzer go quiet with nothing on screen saying why.
-        return wired ? (sr, si) : (1.0, 0.0);
+        if (!wired)
+            return static _ => (1.0, 0.0);
+
+        return freqHz =>
+        {
+            var re = new double[n];
+            var im = new double[n];
+            foreach (int node in order)
+            {
+                double xr = 0.0;
+                double xi = 0.0;
+                foreach (int from in inputs[node])
+                {
+                    if (from == Terminal)
+                    {
+                        xr += 1.0;
+                    }
+                    else
+                    {
+                        xr += re[from];
+                        xi += im[from];
+                    }
+                }
+
+                var (hr, hi) = transfers[node](freqHz);
+                re[node] = xr * hr - xi * hi;
+                im[node] = xr * hi + xi * hr;
+            }
+
+            double sr = 0.0;
+            double si = 0.0;
+            foreach (int from in sinkInputs)
+            {
+                if (from == Terminal)
+                {
+                    sr += 1.0;
+                }
+                else
+                {
+                    sr += re[from];
+                    si += im[from];
+                }
+            }
+
+            return (sr, si);
+        };
     }
 
     /// <summary>The patch's response at one frequency, in dB and degrees, for a reader.</summary>
-    public FilterResponsePoint ResponseAt(double freqHz, double sampleRateHz)
+    public FilterResponsePoint ResponseAt(double freqHz, double sampleRateHz) =>
+        ResponsePointOf(TransferAt(freqHz, sampleRateHz));
+
+    private static FilterResponsePoint ResponsePointOf((double Re, double Im) transfer)
     {
-        var (re, im) = TransferAt(freqHz, sampleRateHz);
+        var (re, im) = transfer;
         double magnitude = Math.Sqrt(re * re + im * im);
         double db = magnitude > 0.0
             ? Math.Max(20.0 * Math.Log10(magnitude), Biquad.MagnitudeFloorDb)
@@ -513,17 +562,20 @@ public sealed record FilterChainSpec(
 
         double peakDb = 0.0;
 
+        // One design for the whole grid -- see TransferFunction.
+        var transfer = TransferFunction(sampleRateHz);
+
         int points = (int)Math.Ceiling(Math.Log10(maxHz / PeakGainMinHz) * PeakGainPointsPerDecade);
         for (int i = 0; i <= points; i++)
         {
             double freqHz = PeakGainMinHz * Math.Pow(maxHz / PeakGainMinHz, (double)i / points);
-            peakDb = Math.Max(peakDb, ResponseAt(freqHz, sampleRateHz).MagnitudeDb);
+            peakDb = Math.Max(peakDb, ResponsePointOf(transfer(freqHz)).MagnitudeDb);
         }
 
         foreach (double freqHz in CriticalFrequencies())
         {
             if (freqHz > 0.0 && freqHz <= maxHz)
-                peakDb = Math.Max(peakDb, ResponseAt(freqHz, sampleRateHz).MagnitudeDb);
+                peakDb = Math.Max(peakDb, ResponsePointOf(transfer(freqHz)).MagnitudeDb);
         }
 
         return peakDb;

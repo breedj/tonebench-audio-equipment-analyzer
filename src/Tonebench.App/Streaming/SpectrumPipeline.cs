@@ -332,6 +332,9 @@ public sealed class SpectrumPipeline(
         // time it reaches its commit check.
         Interlocked.Increment(ref _flushGeneration);
 
+        // A flush is where an impulse-response file is looked at again -- see _resolvedKernels.
+        Volatile.Write(ref _resolvedKernels, null);
+
         // The analysis filters are reset here and their settling is added to the discard, which is
         // two halves of one rule: a filter that kept its state would put the OLD stimulus's ringing
         // at the front of the new record, and one reset without the extra discard would put its own
@@ -1097,9 +1100,21 @@ public sealed class SpectrumPipeline(
         if (spec is null || rateHz <= 0.0)
             return spec;
 
+        // The answer for this very spec at this rate and project, if this epoch has one -- see
+        // _resolvedKernels. Read once into a local: a flush clears the field from another thread.
+        string? project = projectFile?.Path;
+        if (Volatile.Read(ref _resolvedKernels) is { } cached
+            && ReferenceEquals(cached.Source, spec)
+            && cached.RateHz == rateHz
+            && cached.ProjectPath == project)
+        {
+            return cached.Resolved;
+        }
+
+        ChannelFilterSpec? resolved;
         try
         {
-            return ImpulseKernelLoader.Resolve(spec, rateHz, projectFile?.Path);
+            resolved = ImpulseKernelLoader.Resolve(spec, rateHz, project);
         }
         catch (Exception ex) when (ex is WaveFileException or IOException or UnauthorizedAccessException)
         {
@@ -1111,9 +1126,33 @@ public sealed class SpectrumPipeline(
                     + "passing the signal through. {Message}", ex.Message);
             }
 
-            return spec;
+            resolved = spec;
         }
+
+        Volatile.Write(ref _resolvedKernels, new ResolvedKernels(spec, rateHz, project, resolved));
+        return resolved;
     }
+
+    /// <summary>
+    /// The last <see cref="ResolveKernels"/> answer and what it was the answer to.
+    ///
+    /// <para><b>Why there is one.</b> That method runs once per acquisition block — about 94 times a
+    /// second at the default block — and with an impulse-response block in the chain every call
+    /// went to the disk: a <c>FileInfo</c> to build the loader's cache key, a joined string, a fresh
+    /// list and records, on the drain thread. A file that had gone threw an exception per block as
+    /// well. So the answer is kept for the spec <i>object</i> it was given, which the options
+    /// replace on every change, and thrown away on every flush (<see cref="FlushCore"/>): a file
+    /// edited in place is then picked up at the next stimulus change or Run, which is when its
+    /// own response could sensibly be expected to move. Until 2026-12-02 it was picked up on the
+    /// next block, at the cost of all of the above on every one.</para>
+    /// </summary>
+    private ResolvedKernels? _resolvedKernels;
+
+    private sealed record ResolvedKernels(
+        ChannelFilterSpec Source,
+        double RateHz,
+        string? ProjectPath,
+        ChannelFilterSpec? Resolved);
 
     /// <summary>
     /// How many frames the analysis filter needs to settle -- what every flush adds to its own

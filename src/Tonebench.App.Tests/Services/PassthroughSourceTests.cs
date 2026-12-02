@@ -136,6 +136,122 @@ public class PassthroughSourceTests
         Assert.Equal(-3.0103, db, 2);
     }
 
+    // ------------------------------------------------------------------ re-sent settings
+
+    /// <summary>
+    /// Plays <paramref name="blocks"/> blocks of a 1 kHz tone through <paramref name="source"/>,
+    /// calling <paramref name="between"/> before every block after the first, and answers the left
+    /// channel that came out.
+    /// </summary>
+    private static float[] PlayTone(PassthroughSource source, int blocks, Action between)
+    {
+        const int frames = 480;
+        var output = new float[blocks * frames];
+        for (int b = 0; b < blocks; b++)
+        {
+            if (b > 0)
+                between();
+
+            int offset = b * frames;
+            using var block = Block(frames, (f, _) => Math.Sin(2.0 * Math.PI * 1000.0 * (offset + f) / Rate));
+            source.Write(block);
+            var got = Read(source, frames);
+            for (int f = 0; f < frames; f++)
+                output[offset + f] = got[f * 2];
+        }
+
+        return output;
+    }
+
+    /// <summary>
+    /// The same chain sent again mid-stream changes nothing — not one sample.
+    ///
+    /// <para>Every generator write calls <see cref="PassthroughSource.SetProcessing"/>, whether the
+    /// chain moved or not: a gain change, the low-latency tick, any edit on the FFT screen. It used
+    /// to rebuild both processors from zero state each time, so a live insert thumped on every one
+    /// of those with its filter unchanged. The re-sent chain here differs only in where its node
+    /// sits and what it is called, which is exactly what <see cref="FilterChainSpec.Equals"/> leaves
+    /// out: neither is part of the filter.</para>
+    /// </summary>
+    [Fact]
+    public void TheSameChainSentAgainMidStream_LeavesTheOutputUntouched()
+    {
+        var chain = new FilterChainSpec([new FilterBlockSpec(FilterKind.HighPass, 200.0, Order: 4)]);
+        var resent = chain with { Layout = [new FilterNodeLayout(120.0, 40.0)], Name = "Moved" };
+
+        var steady = Source();
+        steady.SetProcessing(new ChannelFilterSpec(chain, chain), 0.0, 0.0);
+        var expected = PlayTone(steady, blocks: 8, between: () => { });
+
+        var resending = Source();
+        resending.SetProcessing(new ChannelFilterSpec(chain, chain), 0.0, 0.0);
+        var got = PlayTone(
+            resending, blocks: 8, between: () => resending.SetProcessing(new ChannelFilterSpec(resent, resent), 0.0, 0.0));
+
+        Assert.Equal(expected, got);
+    }
+
+    /// <summary>
+    /// A gain change takes effect at once while the chain's state carries on.
+    ///
+    /// <para>Not "the output halves at the change": the gain is a multiply <i>ahead</i> of the
+    /// chain, and the filter's memory still holds the unhalved past, so the first samples after the
+    /// change are a mix of both. What one continuous filter makes of a tone whose level steps down
+    /// half way is the exact answer, and a filter restarted at the step cannot produce it — its
+    /// memory is empty where this one's is not.</para>
+    /// </summary>
+    [Fact]
+    public void AGainChangeAlone_TakesEffectWithoutRestartingTheFilter()
+    {
+        var chain = new FilterChainSpec([new FilterBlockSpec(FilterKind.HighPass, 200.0, Order: 4)]);
+        double halfDb = 20.0 * Math.Log10(0.5);
+        const int blocks = 4;
+        const int frames = 480;
+
+        var changing = Source();
+        changing.SetProcessing(new ChannelFilterSpec(chain, chain), 0.0, 0.0);
+        var got = PlayTone(
+            changing, blocks, between: () => changing.SetProcessing(new ChannelFilterSpec(chain, chain), halfDb, 0.0));
+
+        // One processor over the whole stream, the tone at full level for the first block and half
+        // after it: what an insert whose gain was turned down, and nothing else, puts out.
+        var expected = new double[blocks * frames];
+        for (int i = 0; i < expected.Length; i++)
+            expected[i] = Math.Sin(2.0 * Math.PI * 1000.0 * i / Rate) * (i < frames ? 1.0 : 0.5);
+        FilterGraphProcessor.For(chain, Rate)!.Process(expected);
+
+        // An absolute tolerance at float32's own resolution: the ring stores floats, and a
+        // decimal-places comparison fails on a value that straddles a rounding boundary.
+        for (int i = 0; i < got.Length; i++)
+            Assert.True(Math.Abs(expected[i] - got[i]) < 1e-6, $"sample {i}: {got[i]} against {expected[i]}");
+    }
+
+    /// <summary>And a chain that really did change is rebuilt: the corner it now has is the one heard.</summary>
+    [Fact]
+    public void AChangedChain_IsAppliedFromTheNextBlock()
+    {
+        var before = new FilterChainSpec([new FilterBlockSpec(FilterKind.LowPass, 20000.0, Order: 2)]);
+        var after = new FilterChainSpec([new FilterBlockSpec(FilterKind.LowPass, 1000.0, Order: 2)]);
+
+        var source = Source();
+        source.SetProcessing(new ChannelFilterSpec(before, before), 0.0, 0.0);
+        int calls = 0;
+        var got = PlayTone(source, blocks: 40, between: () =>
+        {
+            if (++calls == 1)
+                source.SetProcessing(new ChannelFilterSpec(after, after), 0.0, 0.0);
+        });
+
+        // The tail, well past the new filter's own settling: a 1 kHz tone at a 1 kHz corner.
+        double sum = 0.0;
+        int from = got.Length - 4800;
+        for (int i = from; i < got.Length; i++)
+            sum += got[i] * got[i];
+        double db = 20.0 * Math.Log10(Math.Sqrt(sum / 4800) * Math.Sqrt(2.0));
+
+        Assert.Equal(-3.0103, db, 2);
+    }
+
     // ------------------------------------------------------------------ underrun and overrun
 
     /// <summary>

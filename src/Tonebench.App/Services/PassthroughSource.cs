@@ -149,21 +149,40 @@ public sealed class PassthroughSource : IStimulusSource
     /// <summary>
     /// Replaces the gain and the filter chain, per channel.
     ///
-    /// <para><b>The new processors start from zero state, and that costs an audible transient
+    /// <para><b>A channel whose chain has not changed keeps its processor, state and all.</b> This
+    /// is called on <i>every</i> generator write — a gain change, the low-latency tick, any edit on
+    /// the FFT screen — and until 2026-12-02 it rebuilt both processors each time, so a live insert
+    /// thumped on every one of those with its filter exactly as it was. "Not changed" is
+    /// <see cref="FilterChainSpec.Equals(FilterChainSpec)"/>, which leaves out where the nodes sit
+    /// and what the chain is called: dragging a card or saving the patch under a name is not a
+    /// different filter. The gains are a multiply ahead of the chain and always take the new
+    /// value.</para>
+    ///
+    /// <para><b>A chain that has changed starts from zero state, and that costs an audible transient
     /// rather than a discard.</b> The analysis path answers a chain change by throwing away
     /// <c>SettlingFrames</c>, which is right there and wrong here: a discard in a signal path is a
     /// hole in the music. So the transient is simply paid — a filter changed on a live insert thumps
     /// once, which is what it does on any real device — and the alternative, keeping the old state
     /// under new coefficients, is worse: it can be transiently unstable for a large coefficient
     /// change rather than merely audible.</para>
+    ///
+    /// <para>Keeping a processor across the swap is safe because only <see cref="Write"/> ever runs
+    /// one, on the one producer thread: the new <see cref="Processing"/> simply hands that thread the
+    /// same object it was already using.</para>
     /// </summary>
     public void SetProcessing(ChannelFilterSpec? chain, double leftGainDb, double rightGainDb)
     {
+        var current = _processing;
+        var left = chain?.Left;
+        var right = chain?.Right;
+
         _processing = new Processing(
-            FilterGraphProcessor.For(chain?.Left, _sampleRateHz),
-            FilterGraphProcessor.For(chain?.Right, _sampleRateHz),
+            Equals(current.LeftSpec, left) ? current.Left : FilterGraphProcessor.For(left, _sampleRateHz),
+            Equals(current.RightSpec, right) ? current.Right : FilterGraphProcessor.For(right, _sampleRateHz),
             Math.Pow(10.0, leftGainDb / 20.0),
-            Math.Pow(10.0, rightGainDb / 20.0));
+            Math.Pow(10.0, rightGainDb / 20.0),
+            left,
+            right);
     }
 
     /// <summary>
@@ -281,12 +300,18 @@ public sealed class PassthroughSource : IStimulusSource
         Volatile.Write(ref _read, read + supplied);
     }
 
-    /// <summary>The gain and the two cascades, swapped as one. See <see cref="_processing"/>.</summary>
+    /// <summary>
+    /// The gain and the two cascades, swapped as one — see <see cref="_processing"/> — with the
+    /// chains each processor was built from, so the next <see cref="SetProcessing"/> can tell a
+    /// re-sent chain from a changed one.
+    /// </summary>
     private sealed record Processing(
         FilterGraphProcessor? Left,
         FilterGraphProcessor? Right,
         double LeftGain,
-        double RightGain)
+        double RightGain,
+        FilterChainSpec? LeftSpec = null,
+        FilterChainSpec? RightSpec = null)
     {
         public static Processing Unity { get; } = new(null, null, 1.0, 1.0);
     }

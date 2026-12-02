@@ -80,6 +80,27 @@ function sectionOf(row: ScopeMeasurementRow): PickerSection | null {
  * slot, which stays clickable without toggling the section.</p>
  */
 const emit = defineEmits<{ pickMeasurements: [] }>()
+
+/**
+ * Every figure column is a fixed width, so the table does not breathe with the signal.
+ *
+ * <p>Under auto layout each column is as wide as its widest string <em>right now</em>, and these
+ * strings change length on every record: a 1 kHz tone wandering either side of the rung reads
+ * <code>999.9 Hz</code> one capture and <code>1000.0 Hz</code> the next, and a statistic hops
+ * between prefixes. At ~30 records a second the whole table visibly shivered. A width on the
+ * <em>cells</em> — which are monospace, so <code>ch</code> is exact — makes each column's width
+ * the class rather than the content, and auto layout then hands all the slack to the one column
+ * with no width, Measurement, whose labels do not change.</p>
+ *
+ * <p><b>12ch is the longest string the formatters write</b>, and it is reached at a rounding
+ * boundary rather than at a large figure: −0.99996 V·s is below one volt-second, so it takes the
+ * milli prefix and then rounds up to <code>-1000.0 mV·s</code>. A longer string would still widen
+ * its column rather than be clipped, auto layout treating a width as a floor —
+ * <code>useScopeMeasurements.test.ts</code> pins the 12.</p>
+ */
+const FIGURE_WIDTH = 'w-[12ch]'
+const COUNT_WIDTH = 'w-[9ch]'
+
 </script>
 
 <template>
@@ -189,18 +210,19 @@ const emit = defineEmits<{ pickMeasurements: [] }>()
                 ✕
               </button>
             </td>
-            <td class="py-1 pr-3 text-right font-mono text-neutral-900 dark:text-neutral-100">
+            <td class="py-1 pr-3 text-right font-mono whitespace-nowrap text-neutral-900 dark:text-neutral-100" :class="FIGURE_WIDTH">
               {{ row.text }}
             </td>
             <template v-if="statistics">
               <td
                 v-for="column in SCOPE_STAT_COLUMNS"
                 :key="column.key"
-                class="py-1 pr-3 text-right font-mono text-neutral-600 dark:text-neutral-300"
+                class="py-1 pr-3 text-right font-mono whitespace-nowrap text-neutral-600 dark:text-neutral-300"
+                :class="FIGURE_WIDTH"
               >
                 {{ statText(row, column.key) }}
               </td>
-              <td class="py-1 text-right font-mono text-neutral-500 dark:text-neutral-400">
+              <td class="py-1 text-right font-mono whitespace-nowrap text-neutral-500 dark:text-neutral-400" :class="COUNT_WIDTH">
                 {{ statCountOf(row) }}
               </td>
             </template>

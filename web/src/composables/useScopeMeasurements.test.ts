@@ -177,3 +177,59 @@ describe('the Selected measurements header', () => {
     expect(source).not.toContain('Choose measurements')
   })
 })
+
+/**
+ * The figure columns are a fixed width, or the table resizes on every record.
+ *
+ * <p>Reported as the whole table shivering at about thirty times a second: a 1 kHz tone either
+ * side of the rung reads <code>999.9 Hz</code> one capture and <code>1000.0 Hz</code> the next, and
+ * auto layout sized each column to whichever was on screen. The width has to hold the longest
+ * string any formatter writes, which is reached at a rounding boundary, not at a large figure.</p>
+ */
+describe('the Selected measurements figure columns', () => {
+  const source = readFileSync(
+    resolve(import.meta.dirname, '..', 'components/ScopeMeasurementTable.vue'),
+    'utf8',
+  )
+  const width = Number(/const FIGURE_WIDTH = 'w-\[(\d+)ch\]'/.exec(source)?.[1])
+
+  it('gives every figure cell a width, so the content cannot size the column', () => {
+    const body = source.slice(source.indexOf('<tbody>'), source.indexOf('</tbody>'))
+    const cells = body.match(/<td[\s\S]*?>/g) ?? []
+    const figures = cells.filter((cell) => cell.includes('font-mono'))
+    expect(figures).toHaveLength(3)
+    for (const cell of figures) {
+      expect(cell, cell).toMatch(/:class="(FIGURE|COUNT)_WIDTH"/)
+      expect(cell, cell).toContain('whitespace-nowrap')
+    }
+  })
+
+  it('is wide enough for the longest string every quantity can be written as', async () => {
+    const { scopeMeasurementFormatter } = await import('../scope/measurementRows')
+    const quantities = ['level', 'time', 'frequency', 'percent', 'ratio', 'angle', 'area', 'rate'] as const
+    const units = ['Volt', 'VoltSquared', 'Ratio', 'VoltPerSecond', 'VoltSecond'] as const
+    // Each decade from a picosecond to a megahertz, at the value itself and at the point that
+    // rounds up into the next rung, both signs. A slew rate goes three decades further.
+    const values: number[] = []
+    for (let exponent = -12; exponent <= 9; exponent++) {
+      for (const mantissa of [1, 9.99949, 9.99996]) values.push(mantissa * 10 ** exponent)
+    }
+    expect(width).toBeGreaterThan(0)
+    for (const quantity of quantities) {
+      for (const unit of units) {
+        // Unprefixed figures stay inside a thousand: a percentage or an angle by what it measures,
+        // and a ratio channel because A ÷ B rails at ±1000.
+        const unprefixed = quantity === 'percent' || quantity === 'ratio' || quantity === 'angle'
+          || (quantity === 'level' && unit === 'Ratio')
+        const limit = unprefixed ? 1e3 : 1e9
+        const format = scopeMeasurementFormatter(quantity, unit)
+        for (const magnitude of values.filter((v) => v <= limit)) {
+          for (const value of [magnitude, -magnitude]) {
+            const text = format(value)
+            expect(text.length, `${quantity}/${unit}: ${text}`).toBeLessThanOrEqual(width)
+          }
+        }
+      }
+    }
+  })
+})

@@ -56,6 +56,9 @@ public sealed class ImdSweepRunner(
     /// <summary>Points the last run retook -- see <see cref="SweepPointTrust"/>. For tests and nothing else.</summary>
     internal int RetakesLastRun { get; private set; }
 
+    /// <summary>How many input ranges the last run measured a noise floor for -- see <see cref="RangeNoiseFloors"/>. For tests and nothing else.</summary>
+    internal int NoiseFloorRangesLastRun { get; private set; }
+
     public bool Running => _phase is ThdSweepPhase.DeterminingLevel or ThdSweepPhase.NoiseFloor or ThdSweepPhase.Sweeping;
 
     public ImdSweepStatus Status
@@ -325,7 +328,14 @@ public sealed class ImdSweepRunner(
                         + "suppressed for the rest of the sweep (step-up stays live as the clip backstop)");
             }
 
-            var noiseVrms = await MeasureNoiseFloorAsync(request, trust, ct);
+            // The noise floor is the input range's, so it is kept per range -- see RangeNoiseFloors.
+            // Taken here only where the device can no longer walk the range down: a ranger with
+            // step-down live answers silence by stepping to its most sensitive rung, which is a floor
+            // no point then runs at. Otherwise each range's floor is taken after the first point that
+            // lands on it, below.
+            var floors = new RangeNoiseFloors();
+            if (request.MeasureNoiseFloor && !RangeNoiseFloors.RangeCanWalkDown(session))
+                floors.Set(session.InputRangeDbv, await MeasureNoiseFloorAsync(request, trust, 0, steps.Length, ct));
 
             SetPhase(ThdSweepPhase.Sweeping);
 
@@ -393,6 +403,24 @@ public sealed class ImdSweepRunner(
                     rangeRatchetDbv = Math.Max(rangeRatchetDbv, inputRangeAfter);
                 }
 
+                // The floor of the range this point was captured on, measured now if this is the first
+                // point on it -- after the capture rather than before, because only then is the range
+                // known (the clip backstop included) and already in force, so the generator-off
+                // capture needs no range write and no relay release. Absent (a gap in the noise trace)
+                // where it cannot be measured yet, never another range's floor.
+                double pointRangeDbv = session.InputRangeDbv;
+                if (request.MeasureNoiseFloor && !floors.Has(pointRangeDbv) && !RangeNoiseFloors.RangeCanWalkDown(session)
+                    && snapshots.Any(s => s.Meters is not null))
+                {
+                    logger.LogInformation(
+                        "Measuring the noise floor of the {RangeDbv:0.#} dBV input range, first used by point {Index}/{Total}",
+                        pointRangeDbv, i + 1, steps.Length);
+                    floors.Set(pointRangeDbv, await MeasureNoiseFloorAsync(request, trust, i, steps.Length, ct));
+                    SetPhase(ThdSweepPhase.Sweeping);
+                }
+
+                var noiseVrms = floors.For(pointRangeDbv);
+
                 ImdSweepPoint? overThreshold = null;
                 ImdSweepPoint? flaggedOverThreshold = null;
                 foreach (var built in BuildPoints(step, request, snapshots, noiseVrms))
@@ -429,6 +457,7 @@ public sealed class ImdSweepRunner(
                 }
             }
 
+            NoiseFloorRangesLastRun = floors.Count;
             SetProgress(steps.Length, 0.0);
             terminalPhase = ThdSweepPhase.Finished;
 
@@ -559,14 +588,14 @@ public sealed class ImdSweepRunner(
             Intermodulation = new IntermodulationSpec(first.LowHz, first.HighHz, request.Method, request.MaxOrder, request.MaxProductFreqHz),
         };
 
-    private async Task<double[]> MeasureNoiseFloorAsync(ImdSweepRequest request, SweepPointTrust trust, CancellationToken ct)
+    private async Task<double[]> MeasureNoiseFloorAsync(ImdSweepRequest request, SweepPointTrust trust, int index, int total, CancellationToken ct)
     {
         var noiseVrms = new double[2];
         if (!request.MeasureNoiseFloor)
             return noiseVrms;
 
         SetPhase(ThdSweepPhase.NoiseFloor);
-        BroadcastProgress(0, 0, 0.0, ThdSweepPhase.NoiseFloor);
+        BroadcastProgress(index, total, 0.0, ThdSweepPhase.NoiseFloor);
 
         // Checked for the stream and the record only; there is no tone to judge.
         var captured = await trust.CaptureAsync(

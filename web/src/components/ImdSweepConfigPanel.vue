@@ -449,7 +449,7 @@ function run() {
 
     <label
       class="tb-check-row"
-      title="Captures one generator-off record before the sweep, so the chart can show the residual the distortion traces sit above."
+      title="Captures a generator-off record for each input range the sweep uses, so the chart can show the residual the distortion traces sit above against the analyzer's own floor at the range each point was measured on. Usually one; a wide level sweep takes one more each time the range steps up, a couple of seconds each."
     >
       <input v-model="form.measureNoiseFloor" type="checkbox" :disabled="running" />
       Measure noise floor first

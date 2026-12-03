@@ -218,8 +218,9 @@ const { showPage } = useManual()
 
     <h3>The noise floor trace</h3>
     <p>
-      With <strong>Measure noise floor first</strong> ticked, one capture is taken with the
-      generator off before the sweep begins, and the trace is the <em>mean per-bin amplitude</em>
+      With <strong>Measure noise floor first</strong> ticked, a capture is taken with the
+      generator off for each input range the sweep uses — usually one, before the sweep begins —
+      and the trace is the <em>mean per-bin amplitude</em>
       across the measurement band, expressed as a percentage of each point's own fundamental. It is
       a per-bin figure, which is why that capture always uses the largest FFT the sweep's sample
       rate allows whatever size the points themselves use: a per-bin level falls as the bin narrows,
@@ -363,8 +364,8 @@ const { showPage } = useManual()
         <tr>
           <td>Measure noise floor first</td>
           <td>
-            Captures one generator-off record before the sweep, so the chart can draw the residual
-            the distortion traces sit above. Without it, a trace that dives into the floor looks
+            Captures a generator-off record for each input range the sweep uses, so the chart can
+            draw the residual the distortion traces sit above. Without it, a trace that dives into the floor looks
             like a genuinely low-distortion region.
           </td>
         </tr>

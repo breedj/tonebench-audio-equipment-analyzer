@@ -35,6 +35,12 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
 
     public int VoicedConfigures { get; private set; }
 
+    /// <summary>The input range in force at each voiced configure -- the range each point and probe was captured on.</summary>
+    public List<double> RangesAtVoicedConfigures { get; } = [];
+
+    /// <summary>Whether autorange step-down was live at each silent configure -- a noise-floor pass, or the run's teardown.</summary>
+    public List<bool> StepDownAtSilentConfigures { get; } = [];
+
     public DeviceCapabilities Capabilities => inner.Capabilities;
 
     public double InputRangeDbv => inner.InputRangeDbv;
@@ -75,10 +81,12 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
         if (!voiced)
         {
             Volatile.Write(ref _activeVoiced, 0);
+            StepDownAtSilentConfigures.Add(AutoRangeStepDownEnabled);
             return inner.ConfigureGeneratorAsync(config, ct);
         }
 
         int k = ++VoicedConfigures;
+        RangesAtVoicedConfigures.Add(inner.InputRangeDbv);
         Volatile.Write(ref _activeVoiced, k);
 
         // "The previous point" is the last *different* stimulus asked for, so a retake -- the same

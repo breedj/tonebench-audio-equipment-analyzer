@@ -185,7 +185,7 @@ const { showPage } = useManual()
         </tr>
         <tr>
           <td>Measure noise floor first</td>
-          <td>Captures one generator-off record before the sweep, giving the residual the traces sit above.</td>
+          <td>Captures a generator-off record for each input range the sweep uses, giving the residual the traces sit above against the floor of the range each level was measured on.</td>
         </tr>
         <tr>
           <td>Product band limit (Hz)</td>

@@ -115,6 +115,9 @@ public sealed class ThdSweepRunner(
     /// <summary>Points the last run retook -- see <see cref="SweepPointTrust"/>. For tests and nothing else.</summary>
     internal int RetakesLastRun { get; private set; }
 
+    /// <summary>How many input ranges the last run measured a noise floor for -- see <see cref="RangeNoiseFloors"/>. For tests and nothing else.</summary>
+    internal int NoiseFloorRangesLastRun { get; private set; }
+
     public bool Running => _phase is ThdSweepPhase.DeterminingLevel or ThdSweepPhase.DeterminingRange
         or ThdSweepPhase.NoiseFloor or ThdSweepPhase.Sweeping;
 
@@ -513,10 +516,14 @@ public sealed class ThdSweepRunner(
             if (!double.IsNegativeInfinity(predictorPeakDbv))
                 TakeOverRangingFromStepDown();
 
-            // Deliberately after the suppression above: with step-down live, a generator-off pass is
-            // the one thing guaranteed to walk the range down to the most sensitive setting, so the
-            // floor would be measured on a range no sweep point then runs at.
-            var noiseVrms = await MeasureNoiseFloorAsync(request, trust, ct);
+            // The noise floor is the input range's, so it is kept per range -- see RangeNoiseFloors.
+            // Taken here only where the device can no longer walk the range down: a ranger with
+            // step-down live answers silence by stepping to its most sensitive rung, which is a floor
+            // no point then runs at. Otherwise each range's floor is taken after the first point that
+            // lands on it, below.
+            var floors = new RangeNoiseFloors();
+            if (request.MeasureNoiseFloor && !RangeNoiseFloors.RangeCanWalkDown(session))
+                floors.Set(session.InputRangeDbv, await MeasureNoiseFloorAsync(request, trust, 0, steps.Length, ct));
 
             SetPhase(ThdSweepPhase.Sweeping);
 
@@ -600,7 +607,7 @@ public sealed class ThdSweepRunner(
                     logger.LogInformation(
                         "Sweep point {Index}/{Total} at {GenDbv:0.##} dBV: autoranging stepped the input range "
                             + "{FromDbv:0.#} -> {ToDbv:0.#} dBV during the capture, so the point was re-measured at "
-                            + "the new range. Its residual is that range's, not the one the noise-floor pass used",
+                            + "the new range, and its noise floor is that range's",
                         i + 1, steps.Length, stepAmpDbv, inputRangeBefore, inputRangeAfter);
 
                     // With prediction running this is the backstop firing, i.e. the hardware saying
@@ -609,6 +616,24 @@ public sealed class ThdSweepRunner(
                     if (request.Axis == SweepAxis.Amplitude)
                         rangeRatchetDbv = Math.Max(rangeRatchetDbv, inputRangeAfter);
                 }
+
+                // The floor of the range this point was captured on, measured now if this is the first
+                // point on it -- after the capture rather than before, because only then is the range
+                // known (the clip backstop included) and already in force, so the generator-off
+                // capture needs no range write and no relay release. Absent (a gap in the noise trace)
+                // where it cannot be measured yet, never another range's floor.
+                double pointRangeDbv = session.InputRangeDbv;
+                if (request.MeasureNoiseFloor && !floors.Has(pointRangeDbv) && !RangeNoiseFloors.RangeCanWalkDown(session)
+                    && snapshots.Any(s => s.Meters is not null))
+                {
+                    logger.LogInformation(
+                        "Measuring the noise floor of the {RangeDbv:0.#} dBV input range, first used by point {Index}/{Total}",
+                        pointRangeDbv, i + 1, steps.Length);
+                    floors.Set(pointRangeDbv, await MeasureNoiseFloorAsync(request, trust, i, steps.Length, ct));
+                    SetPhase(ThdSweepPhase.Sweeping);
+                }
+
+                var noiseVrms = floors.For(pointRangeDbv);
 
                 ThdSweepPoint? overThreshold = null;
                 ThdSweepPoint? flaggedOverThreshold = null;
@@ -651,6 +676,7 @@ public sealed class ThdSweepRunner(
                 }
             }
 
+            NoiseFloorRangesLastRun = floors.Count;
             SetProgress(steps.Length, 0.0, 0.0);
             terminalPhase = ThdSweepPhase.Finished;
 
@@ -1162,14 +1188,14 @@ public sealed class ThdSweepRunner(
     /// supported sample rate, which makes an adaptive sweep's noise trace identical to a fixed one's
     /// with no scaling factor and no white-noise assumption.</para>
     /// </summary>
-    private async Task<double[]> MeasureNoiseFloorAsync(ThdSweepRequest request, SweepPointTrust trust, CancellationToken ct)
+    private async Task<double[]> MeasureNoiseFloorAsync(ThdSweepRequest request, SweepPointTrust trust, int index, int total, CancellationToken ct)
     {
         var noiseVrms = new double[2];
         if (!request.MeasureNoiseFloor)
             return noiseVrms;
 
         SetPhase(ThdSweepPhase.NoiseFloor);
-        BroadcastProgress(0, 0, 0.0, ThdSweepPhase.NoiseFloor);
+        BroadcastProgress(index, total, 0.0, ThdSweepPhase.NoiseFloor);
 
         // Through the trust check for the stream and the record only -- there is no tone to judge.
         // A spliced noise record is one every point of the sweep is then referenced against.

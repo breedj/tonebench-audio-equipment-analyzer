@@ -115,9 +115,8 @@ const { showPage } = useManual()
         <tr>
           <td>Measure noise floor first</td>
           <td>
-            Captures one generator-off record before the sweep, giving the residual the distortion
-            traces sit above. See the caution below about what that trace means at the top of a
-            level sweep.
+            Captures a generator-off record for each input range the sweep uses, giving the residual
+            the distortion traces sit above. See the note below on why there can be more than one.
           </td>
         </tr>
         <tr>
@@ -198,10 +197,12 @@ const { showPage } = useManual()
 
     <div class="manual-note">
       <p>
-        The noise-floor trace is captured once, before the sweep, at the input range auto-ranging
-        settles on with no signal. If the input range steps up as the sweep gets louder, the
-        analyzer's own floor rises with it and this trace will read low at the top end. Trust it at
-        the quiet end of the sweep, not at the loud one.
+        The analyzer's own noise floor depends on its input range — about 35 dB between the
+        quietest and the 24 dBV range on a QA403 — so the noise trace is measured on the range each
+        point was captured on. The first point on a new range is followed by a generator-off
+        capture of that range's floor, which is why a sweep pauses briefly where the range steps up,
+        and why the trace steps there too: that step is the analyzer, not the DUT. It used to be one
+        capture before the sweep, which read low at the top of a wide sweep.
       </p>
     </div>
 

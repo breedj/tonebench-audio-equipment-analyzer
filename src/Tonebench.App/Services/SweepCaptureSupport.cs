@@ -266,6 +266,48 @@ public static class SweepSuspect
     }
 }
 
+/// <summary>
+/// A distortion sweep's generator-off noise floor, kept per input range -- a point's noise trace is
+/// referenced against the floor of the range it was captured on.
+///
+/// <para><b>Why per range.</b> The floor is the analyzer's own, and it moves with the input range:
+/// measured on a QA403, 0 dBV -161 dB re 1 V/sqrt(Hz), 24 dBV -126. The sweep took one floor before
+/// its first point, and on a device whose ranger can still step down that pass walked the range to
+/// its most sensitive rung -- so on a wide level sweep every point above the first range change read
+/// a noise trace that was the wrong range's floor, too low by up to 35 dB, with nothing to say
+/// so. The THD runner's own comment claimed the pass was taken after step-down was suppressed; that
+/// was true of the output-referred frequency sweep only.</para>
+///
+/// <para><b>When.</b> A floor is measured for a range once the device can no longer walk the range
+/// down (<see cref="RangeCanWalkDown"/>), and only then: with step-down live a generator-off capture
+/// is the one thing guaranteed to move the range. On a device with no ranger of its own -- the
+/// simulator, a sound card -- that is already true before the first point, so the sweep's one pass is
+/// taken where it always was. Keyed to 0.1 dB, the ladder's rungs being whole numbers.</para>
+/// </summary>
+internal sealed class RangeNoiseFloors
+{
+    private readonly Dictionary<long, double[]> _byRange = [];
+
+    private static long Key(double rangeDbv) => (long)Math.Round(rangeDbv * 10.0);
+
+    public bool Has(double rangeDbv) => _byRange.ContainsKey(Key(rangeDbv));
+
+    public void Set(double rangeDbv, double[] noiseVrms) => _byRange[Key(rangeDbv)] = noiseVrms;
+
+    /// <summary>The floor measured on this range, or zeros -- the point's "absent" noise figure, drawn as a gap -- where none was.</summary>
+    public double[] For(double rangeDbv) => _byRange.TryGetValue(Key(rangeDbv), out var floor) ? floor : new double[2];
+
+    public int Count => _byRange.Count;
+
+    /// <summary>
+    /// Whether the device's own ranger could still step the range down. A generator-off capture is
+    /// only a floor of the range it starts on when it cannot: silence is exactly what step-down
+    /// answers. Both flags matter -- under an in-process Manual the step-down flag stays true.
+    /// </summary>
+    public static bool RangeCanWalkDown(DeviceSessionService session) =>
+        session.AutoRangeEnabled is true && session.AutoRangeStepDownEnabled is true;
+}
+
 /// <summary>What the stop threshold makes of a point -- see <see cref="StopThresholdTracker"/>.</summary>
 internal enum StopDecision
 {
@@ -400,6 +442,11 @@ internal sealed class SweepPointTrust(DeviceSessionService session, SpectrumPipe
                     noReading[ch] = verdicts[ch] == ChannelReading.NoReading;
 
                     // Latched once a retake has not cured it, or kept latched; released by a clean read.
+                    // Only a capture that judged the channel can do either: a generator-off noise
+                    // floor reads no tone by design, and taking its "nothing wrong" as a clean read
+                    // released the latch mid-run and cost the dead channel a second retake.
+                    if (judge is null || !processed[ch])
+                        continue;
                     if (verdicts[ch] == ChannelReading.Ok)
                         _latched[ch] = false;
                     else if (attempt > 1 || _latched[ch])

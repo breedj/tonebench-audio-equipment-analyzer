@@ -32,6 +32,7 @@ import {
   estimateAdaptiveDurationSeconds,
   estimateDurationSeconds,
   extendGridPerOctave,
+  fixedSweepAnalysis,
   formatDuration,
   logPerOctave,
   referenceEndFreqHz,
@@ -72,7 +73,13 @@ const { types, currentTypeId, markDirty } = useProjects()
  */
 const SWEEP_SAMPLE_RATE_HZ = 192000
 const SWEEP_FFT_SIZE = 131072
-const SWEEP_BIN_SIZE_HZ = SWEEP_SAMPLE_RATE_HZ / SWEEP_FFT_SIZE
+/**
+ * The fixed analysis on this bench: SWEEP_SAMPLE_RATE_HZ / SWEEP_FFT_SIZE where the bench has that rate, otherwise the
+ * same bin width at a rate it does have -- the server resolves the same way when the run starts
+ * (SweepResolution.FixedAnalysisFor). The two constants above stay what the request carries.
+ */
+const fixedAnalysis = computed(() => fixedSweepAnalysis(props.sweepSampleRatesHz, SWEEP_SAMPLE_RATE_HZ, SWEEP_FFT_SIZE))
+const sweep_bin_size_hz = computed(() => fixedAnalysis.value.sampleRateHz / fixedAnalysis.value.fftSize)
 
 /** Bins the fundamental must be up before its harmonics can be measured -- ThdSweepRequest.MinFundamentalBins. */
 const MIN_FUNDAMENTAL_BINS = 5
@@ -241,7 +248,7 @@ watch(
  * preset is the reference both fall back to. Mirrors ThdSweepRequest.EffectiveSampleRateHz.
  */
 const effectiveSampleRateHz = computed(() =>
-  form.adaptiveResolution ? adaptiveSampleRateHz(form.endFreqHz, undefined, props.sweepSampleRatesHz) : SWEEP_SAMPLE_RATE_HZ,
+  form.adaptiveResolution ? adaptiveSampleRateHz(form.endFreqHz, undefined, props.sweepSampleRatesHz) : fixedAnalysis.value.sampleRateHz,
 )
 
 const isNormalized = computed(() => form.thdMethod === 'FrequencyNormalized')
@@ -287,7 +294,7 @@ const durationLabel = computed(() =>
           gridHz.value, effectiveSampleRateHz.value, form.averageCount, 0.5, perPointDiscardSeconds.value,
         )
       : estimateDurationSeconds(
-          pointCount.value, SWEEP_FFT_SIZE, SWEEP_SAMPLE_RATE_HZ, form.averageCount, 0.5, perPointDiscardSeconds.value,
+          pointCount.value, fixedAnalysis.value.fftSize, fixedAnalysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
         ),
   ),
 )
@@ -303,7 +310,7 @@ const maxFreqHz = computed(() => Math.round(0.98 * (effectiveSampleRateHz.value 
 const minFreqHz = computed(() => {
   const binSizeHz = form.adaptiveResolution
     ? effectiveSampleRateHz.value / adaptiveFftBounds(effectiveSampleRateHz.value).ceiling
-    : SWEEP_BIN_SIZE_HZ
+    : sweep_bin_size_hz.value
   return MIN_FUNDAMENTAL_BINS * binSizeHz
 })
 
@@ -514,8 +521,8 @@ function run() {
         class="leading-snug"
         title="Fixed for a sweep: the bottom of the frequency range needs this resolution for the harmonic analysis to separate a harmonic from its own fundamental."
       >
-        Analysis {{ SWEEP_SAMPLE_RATE_HZ / 1000 }} kHz · {{ SWEEP_FFT_SIZE }} pts ·
-        {{ SWEEP_BIN_SIZE_HZ.toFixed(3) }} Hz/bin
+        Analysis {{ fixedAnalysis.sampleRateHz / 1000 }} kHz · {{ fixedAnalysis.fftSize }} pts ·
+        {{ sweep_bin_size_hz.toFixed(3) }} Hz/bin
       </span>
       <div class="flex flex-wrap items-center gap-2">
         <EstimateBadge kind="points" title="How many frequencies the sweep will measure.">≈ {{ pointCount }} points</EstimateBadge>

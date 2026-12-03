@@ -29,6 +29,7 @@ import {
   adaptiveSampleRateHz,
   estimateAdaptiveDurationSeconds,
   estimateDurationSeconds,
+  fixedSweepAnalysis,
   formatDuration,
   logPerOctave,
 } from '../sweep/points'
@@ -67,7 +68,13 @@ const { types, currentTypeId, markDirty } = useProjects()
  */
 const FIXED_SAMPLE_RATE_HZ = 192000
 const FIXED_FFT_SIZE = 131072
-const FIXED_BIN_SIZE_HZ = FIXED_SAMPLE_RATE_HZ / FIXED_FFT_SIZE
+/**
+ * The fixed analysis on this bench: FIXED_SAMPLE_RATE_HZ / FIXED_FFT_SIZE where the bench has that rate, otherwise the
+ * same bin width at a rate it does have -- the server resolves the same way when the run starts
+ * (SweepResolution.FixedAnalysisFor). The two constants above stay what the request carries.
+ */
+const fixedAnalysis = computed(() => fixedSweepAnalysis(props.sweepSampleRatesHz, FIXED_SAMPLE_RATE_HZ, FIXED_FFT_SIZE))
+const fixed_bin_size_hz = computed(() => fixedAnalysis.value.sampleRateHz / fixedAnalysis.value.fftSize)
 
 /**
  * Harmonics of the top point that have to stay in band. One, not the THD sweep's five: this
@@ -227,7 +234,7 @@ const passCount = 2
 
 /** Mirrors OutputImpedanceRequest.EffectiveSampleRateHz. */
 const effectiveSampleRateHz = computed(() =>
-  form.adaptiveResolution ? adaptiveSampleRateHz(form.endFreqHz, HARMONIC_ORDER, props.sweepSampleRatesHz) : FIXED_SAMPLE_RATE_HZ,
+  form.adaptiveResolution ? adaptiveSampleRateHz(form.endFreqHz, HARMONIC_ORDER, props.sweepSampleRatesHz) : fixedAnalysis.value.sampleRateHz,
 )
 
 /** The pre-snap log grid, shared by the point count and the duration estimate. */
@@ -264,7 +271,7 @@ const durationLabel = computed(() =>
           { maxFftSize: fftCeiling.value, recordsBeforeAverages: RECORDS_BEFORE_AVERAGES },
         )
       : estimateDurationSeconds(
-          pointCount.value, FIXED_FFT_SIZE, FIXED_SAMPLE_RATE_HZ, form.averageCount, 0.5, perPointDiscardSeconds.value,
+          pointCount.value, fixedAnalysis.value.fftSize, fixedAnalysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
           RECORDS_BEFORE_AVERAGES,
         )),
   ),
@@ -297,7 +304,7 @@ const fftCeiling = computed(() =>
 const minFreqHz = computed(() => {
   const binSizeHz = form.adaptiveResolution
     ? effectiveSampleRateHz.value / fftCeiling.value
-    : FIXED_BIN_SIZE_HZ
+    : fixed_bin_size_hz.value
   return MIN_FUNDAMENTAL_BINS * binSizeHz
 })
 
@@ -549,8 +556,8 @@ function run() {
         Hz per bin
       </p>
       <p v-else class="leading-snug">
-        Analysis: {{ FIXED_SAMPLE_RATE_HZ / 1000 }} kHz · {{ FIXED_FFT_SIZE }} points ·
-        {{ FIXED_BIN_SIZE_HZ.toFixed(3) }} Hz per bin
+        Analysis: {{ fixedAnalysis.sampleRateHz / 1000 }} kHz · {{ fixedAnalysis.fftSize }} points ·
+        {{ fixed_bin_size_hz.toFixed(3) }} Hz per bin
       </p>
       <div class="flex flex-wrap items-center gap-2">
         <EstimateBadge kind="points" title="How many frequencies each of the two passes will measure.">

@@ -83,6 +83,21 @@ public sealed record OutputImpedanceRequest(
     /// </summary>
     public IReadOnlyList<double>? AvailableSampleRatesHz { get; init; }
 
+    /// <summary>
+    /// This request with its fixed analysis on the bench's ladder: unchanged under adaptive
+    /// resolution and wherever the preferred rate is available; otherwise the same bin width at a
+    /// rate the bench has -- see <see cref="SweepResolution.FixedAnalysisFor"/>. Called by the runner
+    /// once the ladder is stamped and before <c>Validate()</c>.
+    /// </summary>
+    public OutputImpedanceRequest ResolveFixedAnalysis()
+    {
+        if (AdaptiveResolution)
+            return this;
+
+        var (rateHz, fftSize) = SweepResolution.FixedAnalysisFor(SampleRateHz, FftSize, AvailableSampleRatesHz);
+        return rateHz == SampleRateHz && fftSize == FftSize ? this : this with { SampleRateHz = rateHz, FftSize = fftSize };
+    }
+
    public double EffectiveSampleRateHz => AdaptiveResolution
         ? SweepResolution.SampleRateFor(
                 EndFreqHz, harmonicOrder: 1, nyquistFraction: MaxFrequencyNyquistFraction,

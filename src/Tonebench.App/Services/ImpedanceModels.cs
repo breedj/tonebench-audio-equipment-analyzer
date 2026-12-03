@@ -304,6 +304,22 @@ public sealed record ImpedanceRequest(
     /// </summary>
     public IReadOnlyList<double>? AvailableSampleRatesHz { get; init; }
 
+    /// <summary>
+    /// This request with a fixed-resolution stepped run's analysis on the bench's ladder -- the
+    /// stepped response's own rule, on this record's stepped pair. A broadband run, or an adaptive
+    /// one, is left alone.
+    /// </summary>
+    public ImpedanceRequest ResolveFixedAnalysis()
+    {
+        if (!IsStepped || AdaptiveResolution)
+            return this;
+
+        var (rateHz, fftSize) = SweepResolution.FixedAnalysisFor(SteppedSampleRateHz, SteppedFftSize, AvailableSampleRatesHz);
+        return rateHz == SteppedSampleRateHz && fftSize == SteppedFftSize
+            ? this
+            : this with { SteppedSampleRateHz = rateHz, SteppedFftSize = fftSize };
+    }
+
    public double SampleRateHz => IsStepped
         ? (AdaptiveResolution
             ? SweepResolution.SampleRateFor(

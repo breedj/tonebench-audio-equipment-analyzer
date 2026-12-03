@@ -17,6 +17,7 @@ import {
   adaptiveFftSize,
   adaptiveSampleRateHz,
   estimateAdaptiveDurationSeconds,
+  fixedSweepAnalysis,
   formatDuration,
   logPerOctave,
 } from '../sweep/points'
@@ -422,7 +423,11 @@ watch(
 // ---- the stepped grid, mirroring ImpedanceRequest's derived members ----
 
 const steppedSampleRateHz = computed(() =>
-  form.adaptiveResolution ? adaptiveSampleRateHz(form.endFreqHz, HARMONIC_ORDER, props.sweepSampleRatesHz) : 192000,
+  form.adaptiveResolution
+    ? adaptiveSampleRateHz(form.endFreqHz, HARMONIC_ORDER, props.sweepSampleRatesHz)
+    // 192 kHz where the bench has it, else the same bin at a rate it does have -- the server's
+    // ImpedanceRequest.ResolveFixedAnalysis, on the stepped pair.
+    : fixedSweepAnalysis(props.sweepSampleRatesHz).sampleRateHz,
 )
 
 /** The pre-snap log grid, shared by the point count and the duration estimate. */

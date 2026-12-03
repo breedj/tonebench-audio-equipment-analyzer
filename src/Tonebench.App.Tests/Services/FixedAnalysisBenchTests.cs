@@ -83,6 +83,49 @@ public class FixedAnalysisBenchTests
         Assert.NotEmpty(status.Points);
     }
 
+    /// <summary>
+    /// The same fallback for every stepped sweep's fixed mode -- adaptive resolution off, which those
+    /// panels fixed at 192 kHz / 131072 too.
+    /// </summary>
+    [Fact]
+    public async Task AFixedResolutionThdFrequencySweep_OnABenchWithout192kHz_RunsAt96kHz()
+    {
+        var (thd, _) = await RunnersAsync(NinetySixKilohertzBench());
+
+        var request = new ThdSweepRequest(
+            1000.0, 2000.0, 1, ThdSweepLevelMode.GeneratorVoltage, -20.0, ThdSweepLevelUnit.Dbv, 8.0,
+            ProcessLeft: true, ProcessRight: false,
+            FftSize: 131072, Window: WindowType.Hann, AverageCount: 1, SampleRateHz: 192_000.0,
+            MeasureNoiseFloor: false, AdaptiveResolution: false);
+        await thd.StartAsync(request, CancellationToken.None);
+        var status = await AwaitAsync(() => thd.Running, () => thd.Status);
+
+        Assert.True(status.Phase == ThdSweepPhase.Finished, status.Error);
+        Assert.Equal((96_000.0, 65_536), (thd.LastRequest!.SampleRateHz, thd.LastRequest.FftSize));
+    }
+
+    [Fact]
+    public async Task AFixedResolutionSteppedResponse_OnABenchWithout192kHz_RunsAt96kHz()
+    {
+        var device = NinetySixKilohertzBench();
+        var hub = new SpectrumBroadcastHub();
+        var pipeline = new SpectrumPipeline(hub, NullLogger<SpectrumPipeline>.Instance)
+        {
+            Options = new SpectrumPipelineOptions { FftSize = 4096, TargetFrameRateHz = 100, DisplayColumns = 200 },
+        };
+        var session = new DeviceSessionService(device, pipeline, NullLogger<DeviceSessionService>.Instance);
+        await session.ConnectAsync(CancellationToken.None);
+        var runner = new SteppedResponseRunner(session, pipeline, hub, NullLogger<SteppedResponseRunner>.Instance);
+
+        var request = new SteppedResponseRequest(1000.0, 2000.0, 1, ThdSweepLevelMode.GeneratorVoltage, -20.0, ThdSweepLevelUnit.Dbv, 8.0,
+            true, true, 131072, WindowType.Hann, 1, 192_000.0, false, true);
+        await runner.StartAsync(request, CancellationToken.None);
+        var status = await AwaitAsync(() => runner.Running, () => runner.Status);
+
+        Assert.True(status.Phase == FrequencyResponsePhase.Finished, status.Error);
+        Assert.Equal((96_000.0, 65_536), (runner.LastRequest!.SampleRateHz, runner.LastRequest.FftSize));
+    }
+
     /// <summary>The end level is the bench's own ceiling: 8 dBV here is 2.51 V, where the constant said 7.9.</summary>
     [Fact]
     public async Task TheEndLevel_IsCheckedAgainstTheBenchsOwnOutputCeiling()

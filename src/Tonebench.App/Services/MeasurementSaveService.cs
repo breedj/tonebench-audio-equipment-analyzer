@@ -821,12 +821,22 @@ public sealed class MeasurementSaveService(
                 BuildSweepPreviews(group)))
             .ToList();
 
+        // What the run analysed at, not what the request nominally carried: with adaptive resolution
+        // the rate is picked from the bench's ladder and every point has its own FFT size, so the
+        // request's 192 kHz / 131072 is a default nobody ran. The result row is what the CSV header
+        // reports, so it takes the effective rate and the largest size any point could have used.
+        // params_json keeps the request, which is what restores the panel.
+        double analysedRateHz = request.EffectiveSampleRateHz;
+        int analysedFftSize = request.AdaptiveResolution
+            ? SweepResolution.BoundsFor(analysedRateHz).Ceiling
+            : request.FftSize;
+
         var info = session.Info;
         var saveRequest = new SweepSaveRequest(
             measurementTypeId, name, notes,
             paramsJson,
             info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false,
-            request.SampleRateHz, request.FftSize,
+            analysedRateHz, analysedFftSize,
             (request.ProcessLeft ? 1 : 0) + (request.ProcessRight ? 1 : 0),
             session.InputRangeDbv, session.OutputRangeDbv,
             captures);

@@ -65,6 +65,12 @@ public static class CsvExporter
         // share one axis with the distortion traces.
         ("thd_n_percent", "thd_n_percent"),
         ("snr_db", "snr_db"),
+        // The level at the DUT's output and the power it works out to: stored on every point from
+        // the start and in the amplitude file from the start, and missing here until 2026-12-03 --
+        // which is the figure an output-referred frequency sweep is *about*. Appended rather than
+        // put first, so a script reading this file by position keeps reading what it read.
+        ("fundamental_dbv", "output_dbv"),
+        ("power_watt", "power_w"),
     ];
 
     /// <summary>
@@ -577,19 +583,9 @@ public static class CsvExporter
             .Order()
             .ToList();
 
-        // Told apart by the level *varying*, the same rule MeasurementRepository.SelectHeadlineCapture
-        // applies -- not by the metric being present. Every sweep writes generator_volt on every
-        // point (it is the level the point was played at), so presence marked every frequency sweep
-        // saved since the amplitude axis existed as level-stepped: a constant 0.1 V leading column
-        // and no frequency column at all.
-        bool amplitudeAxis = points
-            .SelectMany(p => p.MetricsByChannel.Values)
-            .Where(m => m.ContainsKey(AmplitudeAxisMetric))
-            .Select(m => m[AmplitudeAxisMetric])
-            .Distinct()
-            .Count() > 1;
         bool normalized = points.Any(p => p.MetricsByChannel.Values.Any(m => m.ContainsKey(NormalizedMarkerMetric)));
         bool imd = points.Any(p => p.MetricsByChannel.Values.Any(m => m.ContainsKey(ImdMarkerMetric)));
+        bool amplitudeAxis = IsLevelStepped(detail.Kind, imd, points);
         var columns = imd ? ImdSweepColumns : amplitudeAxis ? AmplitudeSweepColumns : SweepColumns;
         if (normalized)
             columns = [.. columns, .. NormalizedSweepColumns];
@@ -632,7 +628,7 @@ public static class CsvExporter
                 {
                     sb.Append(',');
                     if (metrics is not null && metrics.TryGetValue(metric, out double value))
-                        sb.Append(value.ToString("F6", CultureInfo.InvariantCulture));
+                        sb.Append(FormatSweepValue(metric, value));
                 }
             }
             sb.Append('\n');
@@ -643,6 +639,48 @@ public static class CsvExporter
 
     /// <summary>The metric whose value moving from point to point marks a sweep as level-stepped rather than frequency-stepped.</summary>
     private const string AmplitudeAxisMetric = "generator_volt";
+
+    /// <summary>
+    /// Whether a sweep's file leads with the generator level rather than the frequency.
+    ///
+    /// <para>The stored kind decides, which is the one thing that cannot be wrong about it. The
+    /// level <i>varying</i> -- the rule this used alone, and still what
+    /// <c>MeasurementRepository.SelectHeadlineCapture</c> uses -- is right for every sweep of two or
+    /// more points and wrong for a level sweep of one, which the stop threshold produces whenever
+    /// the first level is already over it: that exported as a frequency sweep, with
+    /// <c>freq_hz</c> leading and the output and power columns gone. The varying rule stays as the
+    /// fallback for a kind this method does not know. Presence of the metric was the rule before
+    /// that and is wrong outright -- every sweep writes it on every point.</para>
+    /// </summary>
+    internal static bool IsLevelStepped(string? kind, bool imd, IReadOnlyList<StoredSweepPoint> points)
+    {
+        if (imd || kind == "ImdVsAmplitude" || kind == "ThdVsAmplitude")
+            return true;
+        if (kind == "ThdVsFrequency")
+            return false;
+
+        return points
+            .SelectMany(p => p.MetricsByChannel.Values)
+            .Where(m => m.ContainsKey(AmplitudeAxisMetric))
+            .Select(m => m[AmplitudeAxisMetric])
+            .Distinct()
+            .Count() > 1;
+    }
+
+    /// <summary>
+    /// One sweep value as the file writes it: a percentage to six <b>significant</b> figures, every
+    /// other column to six decimals as before.
+    ///
+    /// <para>Six decimals is fine for a level and useless for a distortion figure at this analyzer's
+    /// level: a loopback THD of 0.000091 % kept two digits, a harmonic at -150 dBc (3e-6 %) one, and
+    /// anything under 5e-7 % was written <c>0.000000</c> -- a zero that is not a zero, in the file
+    /// people take into a spreadsheet to compare runs. Six significant figures is what the figure
+    /// carries; a small one comes out as e.g. <c>9.1E-05</c>, which every spreadsheet reads.</para>
+    /// </summary>
+    internal static string FormatSweepValue(string metric, double value) =>
+        metric.EndsWith("_percent", StringComparison.Ordinal)
+            ? value.ToString("G6", CultureInfo.InvariantCulture)
+            : value.ToString("F6", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// A point's generator level in volts. Written per channel but identical across them (it is one

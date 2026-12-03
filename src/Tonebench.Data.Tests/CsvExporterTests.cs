@@ -74,7 +74,8 @@ public class CsvExporterTests
 
         Assert.Equal(
             "freq_hz,ch0_magnitude_db,ch0_thd_percent,ch0_d2_percent,ch0_d3_percent,ch0_d4_percent,"
-                + "ch0_d5_percent,ch0_d6plus_percent,ch0_noise_percent,ch0_thd_n_percent,ch0_snr_db",
+                + "ch0_d5_percent,ch0_d6plus_percent,ch0_noise_percent,ch0_thd_n_percent,ch0_snr_db,"
+                + "ch0_output_dbv,ch0_power_w",
             dataLines[0]);
         Assert.Equal(2, dataLines.Length - 1);
         Assert.StartsWith("100.000000,", dataLines[1]);
@@ -96,10 +97,10 @@ public class CsvExporterTests
             .Where(l => !l.StartsWith('#'))
             .ToArray();
 
-        Assert.EndsWith("ch1_noise_percent,ch1_thd_n_percent,ch1_snr_db", dataLines[0]);
-        Assert.Equal(21, dataLines[1].Split(',').Length); // freq + 10 columns x 2 channels
+        Assert.EndsWith("ch1_noise_percent,ch1_thd_n_percent,ch1_snr_db,ch1_output_dbv,ch1_power_w", dataLines[0]);
+        Assert.Equal(25, dataLines[1].Split(',').Length); // freq + 12 columns x 2 channels
         Assert.Equal("-1.000000", dataLines[1].Split(',')[1]);
-        Assert.Equal("-2.000000", dataLines[1].Split(',')[11]);
+        Assert.Equal("-2.000000", dataLines[1].Split(',')[13]);
     }
 
     /// <summary>
@@ -174,21 +175,21 @@ public class CsvExporterTests
             .ToArray();
 
         Assert.EndsWith(
-            "ch0_noise_percent,ch0_thd_n_percent,ch0_snr_db,"
+            "ch0_noise_percent,ch0_thd_n_percent,ch0_snr_db,ch0_output_dbv,ch0_power_w,"
                 + "ch0_nthd_percent,ch0_nd2_percent,ch0_nd3_percent,ch0_nd4_percent,ch0_nd5_percent,ch0_nd6plus_percent",
             dataLines[0]);
 
         var first = dataLines[1].Split(',');
-        Assert.Equal(17, first.Length);
-        Assert.Equal("0.020000", first[11]);
-        Assert.Equal("0.016000", first[12]);
-        Assert.Equal("0.008000", first[13]);
-        Assert.Equal("", first[14]);   // nd4: no reference at this point
-        Assert.Equal("0.001000", first[16]);
+        Assert.Equal(19, first.Length);
+        Assert.Equal("0.02", first[13]);
+        Assert.Equal("0.016", first[14]);
+        Assert.Equal("0.008", first[15]);
+        Assert.Equal("", first[16]);   // nd4: no reference at this point
+        Assert.Equal("0.001", first[18]);
 
         var top = dataLines[2].Split(',');
-        Assert.Equal(17, top.Length);
-        Assert.All(top[11..], field => Assert.Equal("", field));
+        Assert.Equal(19, top.Length);
+        Assert.All(top[13..], field => Assert.Equal("", field));
     }
 
     /// <summary>
@@ -271,8 +272,55 @@ public class CsvExporterTests
         Assert.StartsWith("0.100000,", dataLines[1]);
         Assert.StartsWith("0.200000,", dataLines[2]);
         var fields = dataLines[1].Split(',');
-        Assert.Equal("0.020000", fields[5]);
+        Assert.Equal("0.02", fields[5]);
         Assert.Equal("", fields[8]); // im4 absent, not zero
+    }
+
+    /// <summary>
+    /// A distortion figure is written to six significant figures, not six decimals. At this
+    /// analyzer's level a loopback THD is 1e-4 % and below: six decimals kept two digits of
+    /// 0.000091 %, and wrote anything under 5e-7 % as a zero that is not one. The other columns
+    /// keep their six decimals.
+    /// </summary>
+    [Fact]
+    public void ExportSweep_ASmallPercentage_KeepsItsSignificantFigures()
+    {
+        var metrics = SweepMetrics(-1.0);
+        metrics["thd_percent"] = 0.0000912345678;
+        metrics["h3_percent"] = 3.2e-7;
+        var point = new StoredSweepPoint(0, 1000.0, new Dictionary<int, IReadOnlyDictionary<string, double>> { [0] = metrics });
+
+        string csv = CsvExporter.ExportSweep(BuildSweepDetail(), [point]);
+        var fields = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Last(l => !l.StartsWith('#')).Split(',');
+
+        Assert.Equal("-1.000000", fields[1]);      // magnitude_db: still six decimals
+        Assert.Equal("9.12346E-05", fields[2]);    // thd_percent
+        Assert.Equal("3.2E-07", fields[4]);        // d3_percent
+        Assert.Equal(0.0000912346, double.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), 10);
+    }
+
+    /// <summary>
+    /// The stored kind decides which axis a sweep's file leads with. A level sweep the stop
+    /// threshold ended on its first point has one level, so "does the level vary" -- the rule this
+    /// used alone -- exported it as a frequency sweep: freq_hz leading, output and power gone.
+    /// </summary>
+    [Fact]
+    public void ExportSweep_ALevelSweepOfOnePoint_StillLeadsWithTheGeneratorVoltage()
+    {
+        string csv = CsvExporter.ExportSweep(BuildAmplitudeSweepDetail(), [AmplitudePoint(0, -20.0)]);
+        var dataLines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith('#')).ToArray();
+
+        Assert.StartsWith("generator_volt,ch0_output_dbv,ch0_power_w,", dataLines[0]);
+        Assert.StartsWith("0.100000,", dataLines[1]);
+    }
+
+    [Fact]
+    public void IsLevelStepped_FallsBackToTheLevelVaryingForAKindItDoesNotKnow()
+    {
+        Assert.True(CsvExporter.IsLevelStepped(null, imd: false, [AmplitudePoint(0, -40.0), AmplitudePoint(1, -20.0)]));
+        Assert.False(CsvExporter.IsLevelStepped(null, imd: false, [AmplitudePoint(0, -20.0)]));
+        Assert.False(CsvExporter.IsLevelStepped("ThdVsFrequency", imd: false, [AmplitudePoint(0, -40.0), AmplitudePoint(1, -20.0)]));
+        Assert.True(CsvExporter.IsLevelStepped("ThdVsFrequency", imd: true, [AmplitudePoint(0, -20.0)]));
     }
 
     private static StoredSweepPoint SweepPoint(int seqIndex, double freqHz) =>

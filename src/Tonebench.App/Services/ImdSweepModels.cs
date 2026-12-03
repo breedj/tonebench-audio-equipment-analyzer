@@ -84,6 +84,16 @@ public sealed record ImdSweepRequest(
 
     public void Validate()
     {
+        // The DIM test's low tone is a band-limited square, composed client-side as its own
+        // odd-harmonic series (dimTones); this runner plays two plain sines, so a "DIM" sweep would
+        // measure a 3.15 kHz sine + 15 kHz and store it under DIM's name. Refused rather than
+        // played, until the sweep can synthesize the square.
+        if (Preset == IntermodulationPreset.Dim)
+        {
+            throw new ArgumentOutOfRangeException(nameof(Preset), Preset,
+                "The DIM test plays a square wave, which the IMD sweep cannot play yet. Use DIM on the FFT screen, or a two-tone preset here.");
+        }
+
         if (!(ToneLowHz > 0.0) || !double.IsFinite(ToneLowHz))
             throw new ArgumentOutOfRangeException(nameof(ToneLowHz), ToneLowHz, "The low tone must be a positive frequency.");
 

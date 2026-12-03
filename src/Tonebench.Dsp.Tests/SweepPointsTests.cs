@@ -39,6 +39,35 @@ public class SweepPointsTests
     }
 
     [Fact]
+    public void LogPerOctave_SpanNarrowerThanOneOctave_RepeatsTheEnd_WhichIsWhyLevelLadderExists()
+    {
+        // Pins the behaviour LevelLadder answers: the whole octave is laid out and the overshoot is
+        // clamped onto the end, so the end value appears more than once.
+        var values = SweepPoints.LogPerOctave(1.0, 1.5, 5);
+
+        Assert.True(values.Count(v => v == 1.5) > 1, $"expected the end repeated, got [{string.Join(", ", values)}]");
+    }
+
+    [Theory]
+    [InlineData(1.0, 1.5, 5)]
+    [InlineData(1.0, 1.2, 5)]
+    [InlineData(0.001, 1.0, 5)]
+    [InlineData(0.5, 0.7, 12)]
+    public void LevelLadder_IsStrictlyAscending_AndKeepsBothEnds(double start, double end, int steps)
+    {
+        var values = SweepPoints.LevelLadder(start, end, steps);
+
+        Assert.Equal(start, values[0], 12);
+        Assert.Equal(end, values[^1], 12);
+        for (int i = 1; i < values.Length; i++)
+            Assert.True(values[i] > values[i - 1], $"values[{i}] = {values[i]} is not above values[{i - 1}] = {values[i - 1]}");
+    }
+
+    [Fact]
+    public void LevelLadder_OverAWholeNumberOfOctaves_IsTheLogPerOctaveGrid() =>
+        Assert.Equal(SweepPoints.LogPerOctave(0.001, 1.024, 5), SweepPoints.LevelLadder(0.001, 1.024, 5));
+
+    [Fact]
     public void LogPerOctave_EndBelowStart_Throws() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => SweepPoints.LogPerOctave(1000.0, 100.0, 5));
 

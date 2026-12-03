@@ -5,12 +5,12 @@ import type { ImdMethodName, ImdSweepStartRequest, ImdVsAmplitudeParameters, Win
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { useProjects } from '../composables/useProjects'
-import { IMD_DEFAULT_MAX_ORDER, IMD_PRESETS, imdPreset, type ImdPresetId } from '../imd/presets'
+import { IMD_DEFAULT_MAX_ORDER, IMD_SWEEP_PRESETS, imdPreset, type ImdPresetId } from '../imd/presets'
 import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
 import { DEFAULT_BANDWIDTH } from '../weighting'
-import { estimateDurationSeconds, formatDuration, logPerOctave } from '../sweep/points'
+import { estimateDurationSeconds, formatDuration, levelLadder } from '../sweep/points'
 
 /**
  * Everything an IMD-vs-amplitude sweep needs, staged locally and only sent on Run — the THD
@@ -114,7 +114,12 @@ function applyStoredParams(paramsJson: string) {
   }
 
   restoring = true
-  if (typeof stored.preset === 'string' && IMD_PRESETS.some((p) => p.value === stored.preset)) form.preset = stored.preset as ImdPresetId
+  // A preset the sweep cannot play (DIM, a square plus a sine) restores as Custom: its two
+  // frequencies and ratio come back below, so the pair is kept, but the select is not left on an
+  // option it does not offer -- which would render blank.
+  if (typeof stored.preset === 'string') {
+    form.preset = IMD_SWEEP_PRESETS.some((p) => p.value === stored.preset) ? (stored.preset as ImdPresetId) : 'Custom'
+  }
   if (typeof stored.toneLowHz === 'number') form.toneLowHz = stored.toneLowHz
   if (typeof stored.toneHighHz === 'number') form.toneHighHz = stored.toneHighHz
   if (typeof stored.lowToHighRatio === 'number') form.lowToHighRatio = stored.lowToHighRatio
@@ -166,7 +171,7 @@ watch(
 
 const gridVolt = computed(() =>
   form.startLevelVolt > 0 && form.endLevelVolt > form.startLevelVolt
-    ? logPerOctave(form.startLevelVolt, form.endLevelVolt, Math.max(1, form.stepsPerOctave))
+    ? levelLadder(form.startLevelVolt, form.endLevelVolt, Math.max(1, form.stepsPerOctave))
     : [],
 )
 
@@ -274,7 +279,7 @@ function run() {
         class="tb-input"
         @change="onPresetChange"
       >
-        <option v-for="p in IMD_PRESETS" :key="p.value" :value="p.value">{{ p.label }}</option>
+        <option v-for="p in IMD_SWEEP_PRESETS" :key="p.value" :value="p.value">{{ p.label }}</option>
       </select>
     </label>
 

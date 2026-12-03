@@ -169,6 +169,14 @@ export function formatPresetHz(hz: number): string {
   return `${hz} Hz`
 }
 
+/**
+ * The presets the IMD *sweep* can play: two sines. The sweep's runner synthesizes a plain tone pair
+ * at each level, so a `SquarePlusSine` preset (DIM) would be measured as a 3.15 kHz sine + 15 kHz
+ * and stored under DIM's name; `ImdSweepRequest.Validate` refuses it on the server too. DIM stays on
+ * the FFT screen, which composes the square as a tone list.
+ */
+export const IMD_SWEEP_PRESETS: readonly ImdPreset[] = IMD_PRESETS.filter((p) => p.stimulus !== 'SquarePlusSine')
+
 export function imdPreset(id: ImdPresetId): ImdPreset {
   return IMD_PRESETS.find((p) => p.value === id) ?? IMD_PRESETS[0]!
 }

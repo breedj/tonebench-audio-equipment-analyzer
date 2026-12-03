@@ -457,14 +457,14 @@ public sealed class ImdSweepRunner(
 
     /// <summary>
     /// The ladder: both tones snapped once to coherent bins, played at each of a log-spaced set of
-    /// sine-equivalent levels. No snap-and-dedupe pass — the frequencies never move, so coherence
-    /// is settled before the sweep starts.
+    /// sine-equivalent levels. No snap pass — the frequencies never move, so coherence is settled
+    /// before the sweep starts — but a de-duplicated ladder, see <see cref="SweepPoints.LevelLadder"/>.
     /// </summary>
     private static Step[] BuildSteps(ImdSweepRequest request)
     {
         double lowHz = CoherentFrequency.Nearest(request.ToneLowHz, request.SampleRateHz, request.FftSize).FrequencyHz;
         double highHz = CoherentFrequency.Nearest(request.ToneHighHz, request.SampleRateHz, request.FftSize).FrequencyHz;
-        var volts = SweepPoints.LogPerOctave(request.StartLevelVolt, request.EndLevelVolt, request.StepsPerOctave);
+        var volts = SweepPoints.LevelLadder(request.StartLevelVolt, request.EndLevelVolt, request.StepsPerOctave);
 
         return [.. volts.Select(v =>
         {

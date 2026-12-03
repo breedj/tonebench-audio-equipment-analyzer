@@ -49,6 +49,23 @@ public static class SweepPoints
     }
 
     /// <summary>
+    /// The level ladder of a level-stepped sweep (THD vs amplitude, IMD vs amplitude):
+    /// <see cref="LogPerOctave"/> with every repeated value removed, ascending.
+    ///
+    /// <para>The repeats are real and only a level sweep keeps them. Over a span shorter than one
+    /// octave <see cref="LogPerOctave"/> still lays out a whole octave and clamps the overshoot to
+    /// the end, so 1 V to 1.5 V at 5 per octave is 1, 1.149, 1.320, 1.5, 1.5, 1.5. A frequency grid
+    /// loses them in <see cref="SnapAndDedupe"/>; a level ladder has no snapping pass, so the sweep
+    /// measured the end level three times — and then could not be saved, the save holding one
+    /// capture per level and refusing a second preview on the same channel.</para>
+    ///
+    /// <para>A separate method rather than a change to <see cref="LogPerOctave"/>, which five
+    /// frequency runners read and which is pinned against the previous app's grid.</para>
+    /// </summary>
+    public static double[] LevelLadder(double startValue, double endValue, int stepsPerOctave) =>
+        [.. LogPerOctave(startValue, endValue, stepsPerOctave).Distinct()];
+
+    /// <summary>
     /// Continues a grid past its end: <c>fromHz·2^(k/stepsPerOctave)</c> for k = 1, 2, … up to and
     /// including the first value at or above <paramref name="toHz"/>. Empty when there is nothing
     /// to add.

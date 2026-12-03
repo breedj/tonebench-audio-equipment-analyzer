@@ -5,6 +5,7 @@ import {
   estimateDurationSeconds,
   estimatePointCount,
   formatDuration,
+  levelLadder,
   logPerOctave,
   mergePreviewSeries,
   nearestSweepPoint,
@@ -42,6 +43,23 @@ describe('logPerOctave', () => {
     expect(logPerOctave(0, 1000, 5)).toEqual([])
     expect(logPerOctave(1000, 100, 5)).toEqual([])
     expect(logPerOctave(20, 20000, 0)).toEqual([])
+  })
+})
+
+describe('levelLadder', () => {
+  // Mirrors SweepPoints.LevelLadder: a sub-octave span repeats its end in logPerOctave, and a level
+  // sweep has no snap pass to merge them, so the panel counted the end level three times.
+  it('removes the repeated end of a span narrower than one octave', () => {
+    expect(logPerOctave(1, 1.5, 5).filter((v) => v === 1.5).length).toBeGreaterThan(1)
+
+    const ladder = levelLadder(1, 1.5, 5)
+    expect(ladder[0]).toBe(1)
+    expect(ladder[ladder.length - 1]).toBe(1.5)
+    for (let i = 1; i < ladder.length; i++) expect(ladder[i]).toBeGreaterThan(ladder[i - 1]!)
+  })
+
+  it('is the plain grid over a whole number of octaves', () => {
+    expect(levelLadder(0.001, 1.024, 5)).toEqual(logPerOctave(0.001, 1.024, 5))
   })
 })
 

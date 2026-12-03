@@ -31,6 +31,16 @@ export function logPerOctave(startHz: number, endHz: number, stepsPerOctave: num
 }
 
 /**
+ * The level ladder of a level-stepped sweep: `logPerOctave` with repeats removed. Mirrors
+ * SweepPoints.LevelLadder — over a span shorter than an octave the grid clamps its overshoot onto
+ * the end, and a level sweep has no snapping pass to merge those, so without this the panel
+ * counted the end level three times where the server measures it once.
+ */
+export function levelLadder(start: number, end: number, stepsPerOctave: number): number[] {
+  return [...new Set(logPerOctave(start, end, stepsPerOctave))]
+}
+
+/**
  * Continues a grid past its end at the nominal per-octave step: `fromHz·2^(k/stepsPerOctave)` for
  * k = 1, 2, … up to and including the first value at or above `toHz`. Mirrors
  * SweepPoints.ExtendPerOctave — the frequency-normalized method has to measure the fundamental at

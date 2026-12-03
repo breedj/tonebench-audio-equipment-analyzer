@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   dimTones,
   IMD_PRESETS,
+  IMD_SWEEP_PRESETS,
   imdPreset,
   imdProductFrequencies,
   imdReach,
@@ -175,6 +176,24 @@ describe('the C# table this one mirrors', () => {
 
   it('names Dim in the C# enum, since that is what a stored params_json carries', () => {
     expect(CS).toMatch(/^\s*Dim,$/m)
+  })
+})
+
+describe('the IMD sweep', () => {
+  // The sweep's runner plays two plain sines at each level, so a square-plus-sine preset would be
+  // measured as something else and stored under its name. ImdSweepRequest.Validate refuses DIM too.
+  it('offers every two-sine preset and no square-plus-sine one', () => {
+    expect(IMD_SWEEP_PRESETS.map((p) => p.value)).toEqual(
+      IMD_PRESETS.filter((p) => p.stimulus !== 'SquarePlusSine').map((p) => p.value),
+    )
+    expect(IMD_SWEEP_PRESETS.some((p) => p.value === 'Dim')).toBe(false)
+    expect(IMD_SWEEP_PRESETS.some((p) => p.value === 'Custom')).toBe(true)
+  })
+
+  it('is what the sweep panel lists and restores against, not the full table', () => {
+    const panel = readFileSync(resolve(import.meta.dirname, '..', 'components', 'ImdSweepConfigPanel.vue'), 'utf8')
+    expect(panel).toContain('v-for="p in IMD_SWEEP_PRESETS"')
+    expect(panel).not.toMatch(/\bIMD_PRESETS\b/)
   })
 })
 

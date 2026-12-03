@@ -9,7 +9,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
 import { DEFAULT_BANDWIDTH } from '../weighting'
-import { estimateDurationSeconds, formatDuration, logPerOctave } from '../sweep/points'
+import { estimateDurationSeconds, formatDuration, levelLadder } from '../sweep/points'
 
 /**
  * Everything a THD-vs-amplitude sweep needs, staged locally and only sent on Run — the same
@@ -152,7 +152,7 @@ watch(
 /** The generator levels the sweep will step, in volts — the same log grid the server builds. */
 const gridVolt = computed(() =>
   form.startAmplitudeVolt > 0 && form.endAmplitudeVolt > form.startAmplitudeVolt
-    ? logPerOctave(form.startAmplitudeVolt, form.endAmplitudeVolt, Math.max(1, form.stepsPerOctave))
+    ? levelLadder(form.startAmplitudeVolt, form.endAmplitudeVolt, Math.max(1, form.stepsPerOctave))
     : [],
 )
 

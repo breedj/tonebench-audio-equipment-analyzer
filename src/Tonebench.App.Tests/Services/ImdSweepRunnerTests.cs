@@ -310,6 +310,20 @@ public class ImdSweepRunnerTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Request(startVolt: 0.5, endVolt: 0.25).Validate());
     }
 
+    /// <summary>
+    /// DIM's low tone is a square; this runner plays two sines, so a DIM sweep would measure a
+    /// 3.15 kHz sine + 15 kHz under DIM's name. The panel does not offer it, and this is the refusal
+    /// for a caller that is not the panel.
+    /// </summary>
+    [Fact]
+    public void Validate_RejectsTheDimPreset_WhichTheSweepCannotPlay()
+    {
+        var dim = Request() with { Preset = IntermodulationPreset.Dim };
+
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(dim.Validate);
+        Assert.Contains("square wave", ex.Message);
+    }
+
     [Fact]
     public void Validate_RejectsAMaxOrderBelowTwo()
     {

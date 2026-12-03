@@ -730,17 +730,17 @@ public sealed class ThdSweepRunner(
     /// <summary>
     /// One tone, snapped once, played at each of a log-spaced ladder of generator amplitudes.
     ///
-    /// There is no snap-and-dedupe pass here, and no adaptive sizing: the frequency never moves, so
-    /// coherence is settled before the sweep starts, and two adjacent amplitudes are never "the same
-    /// point" the way two frequencies rounding into one bin are.
-    /// <see cref="SweepPoints.LogPerOctave"/> is pure log spacing over any positive quantity — a
-    /// voltage octave is a doubling — which is exactly what the previous app's
-    /// <c>GetLineairSpacedLogarithmicValuesPerOctave</c> did for this screen.
+    /// There is no snap pass here, and no adaptive sizing: the frequency never moves, so coherence is
+    /// settled before the sweep starts. The ladder still has to be de-duplicated, which is what
+    /// <see cref="SweepPoints.LevelLadder"/> adds over <see cref="SweepPoints.LogPerOctave"/>: a span
+    /// under one octave otherwise repeats its end level, and the save refuses a level measured twice.
+    /// Log spacing over any positive quantity — a voltage octave is a doubling — which is what the
+    /// previous app's <c>GetLineairSpacedLogarithmicValuesPerOctave</c> did for this screen.
     /// </summary>
     private static SweepStepPlan[] BuildAmplitudeSteps(ThdSweepRequest request)
     {
         var tone = CoherentFrequency.Nearest(request.FixedFreqHz, request.SampleRateHz, request.FftSize);
-        var volts = SweepPoints.LogPerOctave(request.StartAmplitudeVolt, request.EndAmplitudeVolt, request.StepsPerOctave);
+        var volts = SweepPoints.LevelLadder(request.StartAmplitudeVolt, request.EndAmplitudeVolt, request.StepsPerOctave);
 
         return [.. volts.Select(v => new SweepStepPlan(tone.FrequencyHz, request.FftSize, VoltToDbv(v)))];
     }

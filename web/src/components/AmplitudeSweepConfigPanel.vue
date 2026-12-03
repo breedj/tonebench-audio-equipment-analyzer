@@ -9,7 +9,15 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
 import { DEFAULT_BANDWIDTH } from '../weighting'
-import { estimateDurationSeconds, formatDuration, levelLadder } from '../sweep/points'
+import {
+  estimateDurationSeconds,
+  FIXED_SWEEP_FFT_SIZE,
+  FIXED_SWEEP_SAMPLE_RATE_HZ,
+  fixedSweepAnalysis,
+  formatDuration,
+  levelLadder,
+  maxGeneratorVolt,
+} from '../sweep/points'
 
 /**
  * Everything a THD-vs-amplitude sweep needs, staged locally and only sent on Run — the same
@@ -23,8 +31,16 @@ import { estimateDurationSeconds, formatDuration, levelLadder } from '../sweep/p
  * ThdSweepRequest.ValidateAmplitudeSweep. The noise-floor pass is offered on both axes.
  */
 
-defineProps<{
+const props = defineProps<{
   running: boolean
+  /**
+   * The rates a sweep may run at on this bench, from `DeviceRanges.sweepSampleRatesHz` -- the
+   * analysis is 192 kHz / 131072 where the bench has 192 kHz, otherwise the same bin at a rate it
+   * does have (fixedSweepAnalysis). Undefined until the device has answered, which keeps 192 kHz.
+   */
+  sweepSampleRatesHz?: number[] | null
+  /** The analyzer's output ranges, whose top one is the end-voltage ceiling. */
+  outputRangesDbv?: number[] | null
 }>()
 
 const emit = defineEmits<{
@@ -41,17 +57,20 @@ const { types, currentTypeId, markDirty } = useProjects()
  * it. Hann because the tone is snapped to a coherent bin and the harmonic analysis assumes that
  * mainlobe shape.
  */
-const SWEEP_SAMPLE_RATE_HZ = 192000
-const SWEEP_FFT_SIZE = 131072
-const SWEEP_BIN_SIZE_HZ = SWEEP_SAMPLE_RATE_HZ / SWEEP_FFT_SIZE
+const SWEEP_SAMPLE_RATE_HZ = FIXED_SWEEP_SAMPLE_RATE_HZ
+const SWEEP_FFT_SIZE = FIXED_SWEEP_FFT_SIZE
 const SWEEP_WINDOW: WindowType = 'Hann'
+
+/** What the run will analyse at on this bench -- the server resolves the same way at the start. */
+const analysis = computed(() => fixedSweepAnalysis(props.sweepSampleRatesHz))
+const binSizeHz = computed(() => analysis.value.sampleRateHz / analysis.value.fftSize)
 
 /** Bins the fundamental must be up before its harmonics can be measured — ThdSweepRequest.MinFundamentalBins. */
 const MIN_FUNDAMENTAL_BINS = 5
 
-/** ThdSweepRequest.MinAmplitudeVolt / MaxAmplitudeVolt. 7.9 V is 17.96 dBV, the ceiling of the widest output range. */
+/** ThdSweepRequest.MinAmplitudeVolt, and the bench's own output ceiling (7.9 V, the QA403's 18 dBV rung, where it is not known). */
 const MIN_AMPLITUDE_VOLT = 0.001
-const MAX_AMPLITUDE_VOLT = 7.9
+const maxAmplitudeVolt = computed(() => maxGeneratorVolt(props.outputRangesDbv))
 
 const form = reactive({
   fixedFreqHz: 1000,
@@ -166,23 +185,24 @@ const perPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 100
 const durationLabel = computed(() =>
   formatDuration(
     estimateDurationSeconds(
-      pointCount.value, SWEEP_FFT_SIZE, SWEEP_SAMPLE_RATE_HZ, form.averageCount, 0.5, perPointDiscardSeconds.value,
+      pointCount.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
     ),
   ),
 )
 
 /** The lowest tone this resolution can carry a harmonic analysis at — matches the server's rejection. */
-const minFreqHz = computed(() => MIN_FUNDAMENTAL_BINS * SWEEP_BIN_SIZE_HZ)
+const minFreqHz = computed(() => MIN_FUNDAMENTAL_BINS * binSizeHz.value)
 
 const invalid = computed(() => {
   if (!(form.fixedFreqHz >= minFreqHz.value))
     return `Frequency must be at least ${minFreqHz.value.toFixed(1)} Hz — below that the fundamental is too few bins up to separate from its own harmonics.`
-  if (!(form.fixedFreqHz < SWEEP_SAMPLE_RATE_HZ / 2)) return 'Frequency must be below Nyquist.'
+  if (!(form.fixedFreqHz <= 0.98 * (analysis.value.sampleRateHz / 2)))
+    return `Frequency must be below ${Math.floor(0.98 * (analysis.value.sampleRateHz / 2))} Hz at ${analysis.value.sampleRateHz / 1000} kHz.`
   if (!(form.startAmplitudeVolt >= MIN_AMPLITUDE_VOLT))
     return `Start voltage must be at least ${MIN_AMPLITUDE_VOLT * 1000} mV.`
   if (!(form.endAmplitudeVolt > form.startAmplitudeVolt)) return 'End voltage must be above the start voltage.'
-  if (form.endAmplitudeVolt > MAX_AMPLITUDE_VOLT)
-    return `End voltage must be at most ${MAX_AMPLITUDE_VOLT} V — the ceiling of the widest output range.`
+  if (form.endAmplitudeVolt > maxAmplitudeVolt.value)
+    return `End voltage must be at most ${maxAmplitudeVolt.value.toFixed(2)} V — the ceiling of the widest output range.`
   if (!form.processLeft && !form.processRight) return 'Select at least one channel.'
   // Unconditional here, unlike the frequency sweep: the chart can plot output power against the
   // swept level, and that needs a load whichever way the sweep was set up.
@@ -266,19 +286,19 @@ function run() {
           v-model.number="form.startAmplitudeVolt"
           type="number"
           :min="MIN_AMPLITUDE_VOLT"
-          :max="MAX_AMPLITUDE_VOLT"
+          :max="maxAmplitudeVolt"
           step="any"
           :disabled="running"
           class="tb-input"
         />
       </label>
-      <label class="tb-field" title="Highest generator voltage measured. 7.9 V is the most the output stage can produce.">
+      <label class="tb-field" title="Highest generator voltage measured -- at most the widest output range's full scale, 7.9 V on a QA403.">
         End (V)
         <input
           v-model.number="form.endAmplitudeVolt"
           type="number"
           :min="MIN_AMPLITUDE_VOLT"
-          :max="MAX_AMPLITUDE_VOLT"
+          :max="maxAmplitudeVolt"
           step="any"
           :disabled="running"
           class="tb-input"
@@ -395,10 +415,10 @@ function run() {
     <template #footer>
       <p
         class="leading-snug"
-        title="Fixed for a sweep: the harmonic analysis needs the fundamental several bins up, and this resolution keeps that true down to a few tens of hertz."
+        title="Fixed for a sweep: the harmonic analysis needs the fundamental several bins up, and this resolution keeps that true down to a few tens of hertz. 192 kHz where the bench has it; otherwise the same bin width at a rate it does have."
       >
-        Analysis: {{ SWEEP_SAMPLE_RATE_HZ / 1000 }} kHz · {{ SWEEP_FFT_SIZE }} points ·
-        {{ SWEEP_BIN_SIZE_HZ.toFixed(3) }} Hz per bin
+        Analysis: {{ analysis.sampleRateHz / 1000 }} kHz · {{ analysis.fftSize }} points ·
+        {{ binSizeHz.toFixed(3) }} Hz per bin
       </p>
       <div class="flex flex-wrap items-center gap-2">
         <EstimateBadge kind="points" title="How many levels the sweep will measure.">≈ {{ pointCount }} points</EstimateBadge>

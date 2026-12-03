@@ -2,6 +2,32 @@ namespace Tonebench.Dsp.Tests;
 
 public class SweepResolutionTests
 {
+    /// <summary>
+    /// A fixed-resolution sweep keeps 192 kHz / 131072 wherever the bench has it and otherwise the
+    /// same 1.465 Hz bin at a rate it does have -- the highest below, else the lowest above.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 48000.0, 96000.0, 192000.0 }, 192000.0, 131072)]
+    [InlineData(new[] { 48000.0, 96000.0, 192000.0, 384000.0 }, 192000.0, 131072)]
+    [InlineData(new[] { 48000.0, 96000.0 }, 96000.0, 65536)]
+    [InlineData(new[] { 48000.0 }, 48000.0, 32768)]
+    [InlineData(new[] { 384000.0, 768000.0 }, 384000.0, 262144)]
+    public void FixedAnalysisFor_KeepsThePreferenceOrTheBinWidth(double[] rates, double expectedRateHz, int expectedFft)
+    {
+        var (rateHz, fft) = SweepResolution.FixedAnalysisFor(192000.0, 131072, rates);
+
+        Assert.Equal(expectedRateHz, rateHz);
+        Assert.Equal(expectedFft, fft);
+        Assert.Equal(192000.0 / 131072, rateHz / fft, 9);
+    }
+
+    [Fact]
+    public void FixedAnalysisFor_AnUnknownLadder_KeepsThePreference()
+    {
+        Assert.Equal((192000.0, 131072), SweepResolution.FixedAnalysisFor(192000.0, 131072, null));
+        Assert.Equal((192000.0, 131072), SweepResolution.FixedAnalysisFor(192000.0, 131072, []));
+    }
+
     [Fact]
     public void FftSizeFor_PutsTheFundamentalAtLeastTheTargetBinsUp()
     {

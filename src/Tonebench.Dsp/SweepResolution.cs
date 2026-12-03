@@ -110,6 +110,40 @@ public static class SweepResolution
         [48000.0, 96000.0, 192000.0, 384000.0, 768000.0];
 
     /// <summary>
+    /// The analysis a fixed-resolution sweep runs on a bench: the preferred rate and size where the
+    /// bench has that rate, and otherwise the highest rate below it (else the lowest above), with
+    /// the FFT size scaled to keep the same bin width -- 131072 at 192 kHz is 65536 at 96 and 32768
+    /// at 48, all 1.465 Hz.
+    ///
+    /// <para><b>Why this and not <see cref="SampleRateFor"/>'s "lowest rate that covers the
+    /// band".</b> That would move every QA403 bench's 1 kHz level sweep from 192 to 48 kHz: a
+    /// different record, a different harmonic reach and a stored result no longer comparable with
+    /// the last one, for no gain. The preferred analysis stands wherever it can be had; this only
+    /// says what happens on a bench that cannot have it -- a 96 kHz sound card, a split bench whose
+    /// halves share no 192 kHz -- where the sweep was refused outright.</para>
+    ///
+    /// <para>Bin width rather than record length or FFT size is the thing kept, because it is what
+    /// the resolvable-fundamental and tone-spacing checks are written in, so they mean on the
+    /// lower rate exactly what they meant on the preferred one.</para>
+    /// </summary>
+    /// <param name="ratesHz">The bench's sweep rates, or null/empty for "unknown", which keeps the preference.</param>
+    public static (double SampleRateHz, int FftSize) FixedAnalysisFor(double preferredRateHz, int preferredFftSize, IReadOnlyList<double>? ratesHz)
+    {
+        if (ratesHz is null || ratesHz.Count == 0 || ratesHz.Any(r => Math.Abs(r - preferredRateHz) < 1e-6))
+            return (preferredRateHz, preferredFftSize);
+
+        double rate = ratesHz.Where(r => r < preferredRateHz).DefaultIfEmpty(double.NaN).Max();
+        if (double.IsNaN(rate))
+            rate = ratesHz.Min();
+
+        // Nearest power of two to the scaled size; exact for the 48 kHz family, which is all a
+        // sweep's ladder holds (see CandidateSampleRatesHz).
+        double scaled = preferredFftSize * rate / preferredRateHz;
+        int fftSize = (int)Math.Pow(2.0, Math.Round(Math.Log2(Math.Max(scaled, 2.0))));
+        return (rate, fftSize);
+    }
+
+    /// <summary>
     /// The smallest power-of-two FFT size in [<paramref name="minFftSize"/>, <paramref name="maxFftSize"/>]
     /// that puts a tone at <paramref name="freqHz"/> at least <paramref name="targetBins"/> bins up.
     /// Clamped rather than allowed to exceed the ceiling, so a very low frequency yields the largest

@@ -147,7 +147,12 @@ public sealed class ThdSweepRunner(
         // is stamped on here -- before Validate(), which reads MaxFrequencyHz and would otherwise
         // check the run against one ladder and perform it on another. In the runner rather than in
         // the endpoint because every start goes through here, so a new endpoint cannot forget it.
-        request = request with { AvailableSampleRatesHz = session.SweepSampleRatesHz };
+        request = request with { AvailableSampleRatesHz = session.SweepSampleRatesHz, MaxGeneratorDbv = session.MaxGeneratorDbv };
+
+        // And the fixed analysis put on that ladder: 192 kHz / 131072 where the bench has it, the
+        // same bin width at a rate it does have otherwise -- a sweep that used to be refused on a
+        // 96 kHz card. Before Validate, so what is checked, run and saved is what the bench performs.
+        request = request.ResolveFixedAnalysis();
 
         request.Validate();
 

@@ -4,8 +4,10 @@ import {
   adaptiveSampleRateHz,
   estimateDurationSeconds,
   estimatePointCount,
+  fixedSweepAnalysis,
   formatDuration,
   levelLadder,
+  maxGeneratorVolt,
   logPerOctave,
   mergePreviewSeries,
   nearestSweepPoint,
@@ -43,6 +45,29 @@ describe('logPerOctave', () => {
     expect(logPerOctave(0, 1000, 5)).toEqual([])
     expect(logPerOctave(1000, 100, 5)).toEqual([])
     expect(logPerOctave(20, 20000, 0)).toEqual([])
+  })
+})
+
+describe('fixedSweepAnalysis', () => {
+  // Mirrors SweepResolution.FixedAnalysisFor: 192 kHz / 131072 wherever the bench has 192 kHz, else
+  // the same 1.465 Hz bin at a rate it does have -- the level sweeps used to be refused there.
+  it('keeps the preference on a bench that has it, or whose ladder is not known yet', () => {
+    expect(fixedSweepAnalysis([48000, 96000, 192000])).toEqual({ sampleRateHz: 192000, fftSize: 131072 })
+    expect(fixedSweepAnalysis(undefined)).toEqual({ sampleRateHz: 192000, fftSize: 131072 })
+    expect(fixedSweepAnalysis([])).toEqual({ sampleRateHz: 192000, fftSize: 131072 })
+  })
+
+  it('takes the highest rate below, else the lowest above, at the same bin width', () => {
+    expect(fixedSweepAnalysis([48000, 96000])).toEqual({ sampleRateHz: 96000, fftSize: 65536 })
+    expect(fixedSweepAnalysis([48000])).toEqual({ sampleRateHz: 48000, fftSize: 32768 })
+    expect(fixedSweepAnalysis([384000])).toEqual({ sampleRateHz: 384000, fftSize: 262144 })
+  })
+})
+
+describe('maxGeneratorVolt', () => {
+  it("is the bench's top output range, and the QA403's 7.9 V where that is not known", () => {
+    expect(maxGeneratorVolt([-12, -2, 8])).toBeCloseTo(2.512, 3)
+    expect(maxGeneratorVolt(null)).toBe(7.9)
   })
 })
 

@@ -78,6 +78,26 @@ public sealed record ImdSweepRequest(
     public (double LowDbv, double HighDbv) ToneLevelsDbv(double sineEquivalentDbv) =>
         IntermodulationPresets.ToneLevelsDbv(sineEquivalentDbv, LowToHighRatio);
 
+    /// <summary>The bench's sweep rates, stamped by the runner -- see <see cref="ThdSweepRequest.AvailableSampleRatesHz"/>.</summary>
+    public IReadOnlyList<double>? AvailableSampleRatesHz { get; init; }
+
+    /// <summary>The analyzer's highest output range in dBV, stamped by the runner -- see <see cref="ThdSweepRequest.MaxGeneratorDbv"/>.</summary>
+    public double? MaxGeneratorDbv { get; init; }
+
+    /// <summary>The highest sine-equivalent level this bench can play, in volts.</summary>
+    public double MaxGeneratorVolt => MaxGeneratorDbv is { } dbv ? Math.Pow(10.0, dbv / 20.0) : ThdSweepRequest.MaxAmplitudeVolt;
+
+    /// <summary>
+    /// This request with its analysis on the bench's ladder -- 192 kHz / 131072 where the bench has
+    /// it, otherwise the same bin width at a rate it does have. See
+    /// <see cref="SweepResolution.FixedAnalysisFor"/>; the THD sweep's own method says why.
+    /// </summary>
+    public ImdSweepRequest ResolveFixedAnalysis()
+    {
+        var (rateHz, fftSize) = SweepResolution.FixedAnalysisFor(SampleRateHz, FftSize, AvailableSampleRatesHz);
+        return rateHz == SampleRateHz && fftSize == FftSize ? this : this with { SampleRateHz = rateHz, FftSize = fftSize };
+    }
+
     public void Validate()
     {
         // The DIM test's low tone is a band-limited square, composed client-side as its own
@@ -134,11 +154,11 @@ public sealed record ImdSweepRequest(
 
         // The ceiling is on the pair's peak, i.e. on the sine-equivalent level, which is exactly what
         // the ladder is in — so the same bound as the THD amplitude sweep applies unchanged.
-        if (EndLevelVolt > ThdSweepRequest.MaxAmplitudeVolt)
+        if (EndLevelVolt > MaxGeneratorVolt)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(EndLevelVolt), EndLevelVolt,
-                $"End level must be at most {ThdSweepRequest.MaxAmplitudeVolt:0.##} V ({20.0 * Math.Log10(ThdSweepRequest.MaxAmplitudeVolt):0.##} dBV) -- the ceiling of the widest output range.");
+                $"End level must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range.");
         }
 
         if (StepsPerOctave < 1)

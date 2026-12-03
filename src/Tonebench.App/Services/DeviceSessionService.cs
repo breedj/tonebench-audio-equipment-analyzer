@@ -370,6 +370,13 @@ public sealed class DeviceSessionService(
     /// 2026-12-02 as "the end frequency is only 20 kHz, why the red message". All five stepped
     /// sweeps read this one property, so they were all affected and are all fixed by it.</para>
     /// </summary>
+    /// <summary>
+    /// The analyzer's highest output range, in dBV, or null where it reports none -- the ceiling a
+    /// level sweep's end level is validated against. The runners already read the top rung inline
+    /// (OutputRangeSelector seeds from it); this is that figure for a request to carry.
+    /// </summary>
+    public double? MaxGeneratorDbv => Capabilities.OutputRangesDbv is { Count: > 0 } ranges ? ranges.Max() : null;
+
     public IReadOnlyList<double> SweepSampleRatesHz
     {
         get

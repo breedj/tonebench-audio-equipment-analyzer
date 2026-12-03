@@ -41,7 +41,10 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     /// <summary>Whether autorange step-down was live at each silent configure -- a noise-floor pass, or the run's teardown.</summary>
     public List<bool> StepDownAtSilentConfigures { get; } = [];
 
-    public DeviceCapabilities Capabilities => inner.Capabilities;
+    /// <summary>A different bench's ladder and ranges -- a 96 kHz card, say. Null is the simulator's own.</summary>
+    public DeviceCapabilities? CapabilitiesOverride { get; set; }
+
+    public DeviceCapabilities Capabilities => CapabilitiesOverride ?? inner.Capabilities;
 
     public double InputRangeDbv => inner.InputRangeDbv;
 

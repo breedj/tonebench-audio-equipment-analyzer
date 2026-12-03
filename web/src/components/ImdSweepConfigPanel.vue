@@ -10,7 +10,15 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
 import { DEFAULT_BANDWIDTH } from '../weighting'
-import { estimateDurationSeconds, formatDuration, levelLadder } from '../sweep/points'
+import {
+  estimateDurationSeconds,
+  FIXED_SWEEP_FFT_SIZE,
+  FIXED_SWEEP_SAMPLE_RATE_HZ,
+  fixedSweepAnalysis,
+  formatDuration,
+  levelLadder,
+  maxGeneratorVolt,
+} from '../sweep/points'
 
 /**
  * Everything an IMD-vs-amplitude sweep needs, staged locally and only sent on Run — the THD
@@ -20,8 +28,12 @@ import { estimateDurationSeconds, formatDuration, levelLadder } from '../sweep/p
  * amplifier's rating is quoted against and why the same 7.9 V ceiling applies.
  */
 
-defineProps<{
+const props = defineProps<{
   running: boolean
+  /** The bench's sweep rates -- see AmplitudeSweepConfigPanel's prop of the same name. */
+  sweepSampleRatesHz?: number[] | null
+  /** The analyzer's output ranges, whose top one is the end-level ceiling. */
+  outputRangesDbv?: number[] | null
 }>()
 
 const emit = defineEmits<{
@@ -32,17 +44,20 @@ const { loadOhms } = useLoadOhms()
 const { types, currentTypeId, markDirty } = useProjects()
 
 /** Fixed as on the THD sweeps: 1.465 Hz bins put SMPTE's 60 Hz spacing 41 bins apart, far clear of the analyzer's 8-bin minimum. */
-const SWEEP_SAMPLE_RATE_HZ = 192000
-const SWEEP_FFT_SIZE = 131072
-const SWEEP_BIN_SIZE_HZ = SWEEP_SAMPLE_RATE_HZ / SWEEP_FFT_SIZE
+const SWEEP_SAMPLE_RATE_HZ = FIXED_SWEEP_SAMPLE_RATE_HZ
+const SWEEP_FFT_SIZE = FIXED_SWEEP_FFT_SIZE
 const SWEEP_WINDOW: WindowType = 'Hann'
+
+/** What the run will analyse at on this bench -- the server resolves the same way at the start. */
+const analysis = computed(() => fixedSweepAnalysis(props.sweepSampleRatesHz))
+const binSizeHz = computed(() => analysis.value.sampleRateHz / analysis.value.fftSize)
 
 /** IntermodulationAnalyzer.MinToneSpacingBins — closer than this and a product's skirt sits inside the carrier's own lobe. */
 const MIN_TONE_SPACING_BINS = 8
 
 /** ThdSweepRequest.MinAmplitudeVolt / MaxAmplitudeVolt, applied to the sine-equivalent level. */
 const MIN_LEVEL_VOLT = 0.001
-const MAX_LEVEL_VOLT = 7.9
+const maxLevelVolt = computed(() => maxGeneratorVolt(props.outputRangesDbv))
 
 const METHODS: { value: ImdMethodName; label: string }[] = [
   { value: 'Smpte', label: 'SMPTE / DIN (sidebands re carrier)' },
@@ -183,24 +198,24 @@ const perPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 100
 const durationLabel = computed(() =>
   formatDuration(
     estimateDurationSeconds(
-      pointCount.value, SWEEP_FFT_SIZE, SWEEP_SAMPLE_RATE_HZ, form.averageCount, 0.5, perPointDiscardSeconds.value,
+      pointCount.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
     ),
   ),
 )
 
-const minSpacingHz = MIN_TONE_SPACING_BINS * SWEEP_BIN_SIZE_HZ
+const minSpacingHz = computed(() => MIN_TONE_SPACING_BINS * binSizeHz.value)
 
 const invalid = computed(() => {
   if (!(form.toneLowHz > 0)) return 'The low tone must be a positive frequency.'
   if (!(form.toneHighHz > form.toneLowHz)) return 'The high tone must be above the low tone.'
-  if (!(form.toneHighHz < 0.98 * (SWEEP_SAMPLE_RATE_HZ / 2))) return 'The high tone must be below Nyquist.'
-  if (form.toneLowHz < minSpacingHz) return `The low tone must be at least ${minSpacingHz.toFixed(1)} Hz at this resolution.`
-  if (form.toneHighHz - form.toneLowHz < minSpacingHz) return `The tones must be at least ${minSpacingHz.toFixed(1)} Hz apart.`
+  if (!(form.toneHighHz < 0.98 * (analysis.value.sampleRateHz / 2))) return 'The high tone must be below Nyquist.'
+  if (form.toneLowHz < minSpacingHz.value) return `The low tone must be at least ${minSpacingHz.value.toFixed(1)} Hz at this resolution.`
+  if (form.toneHighHz - form.toneLowHz < minSpacingHz.value) return `The tones must be at least ${minSpacingHz.value.toFixed(1)} Hz apart.`
   if (!(form.lowToHighRatio > 0)) return 'The amplitude ratio must be positive.'
   if (!(form.maxOrder >= 2 && form.maxOrder <= 12)) return 'Max order must be between 2 and 12.'
   if (!(form.startLevelVolt >= MIN_LEVEL_VOLT)) return `Start level must be at least ${MIN_LEVEL_VOLT * 1000} mV.`
   if (!(form.endLevelVolt > form.startLevelVolt)) return 'End level must be above the start level.'
-  if (form.endLevelVolt > MAX_LEVEL_VOLT) return `End level must be at most ${MAX_LEVEL_VOLT} V — the ceiling of the widest output range.`
+  if (form.endLevelVolt > maxLevelVolt.value) return `End level must be at most ${maxLevelVolt.value.toFixed(2)} V — the ceiling of the widest output range.`
   if (!form.processLeft && !form.processRight) return 'Select at least one channel.'
   if (!(loadOhms.value > 0)) return 'A load above 0 Ω is needed to report output power.'
   if (!(form.maxProductFreqHz > 0)) return 'The product band limit must be positive.'
@@ -363,19 +378,19 @@ function run() {
           v-model.number="form.startLevelVolt"
           type="number"
           :min="MIN_LEVEL_VOLT"
-          :max="MAX_LEVEL_VOLT"
+          :max="maxLevelVolt"
           step="any"
           :disabled="running"
           class="tb-input"
         />
       </label>
-      <label class="tb-field" title="Highest generator level. 7.9 V is the most the output stage can produce at the pair's peak.">
+      <label class="tb-field" title="Highest generator level -- at most the widest output range's full scale at the pair's peak, 7.9 V on a QA403.">
         End (V sine-eq.)
         <input
           v-model.number="form.endLevelVolt"
           type="number"
           :min="MIN_LEVEL_VOLT"
-          :max="MAX_LEVEL_VOLT"
+          :max="maxLevelVolt"
           step="any"
           :disabled="running"
           class="tb-input"
@@ -498,10 +513,10 @@ function run() {
     <template #footer>
       <p
         class="leading-snug"
-        title="Fixed for a sweep: this resolution keeps the SMPTE tones dozens of bins apart."
+        title="Fixed for a sweep: this resolution keeps the SMPTE tones dozens of bins apart. 192 kHz where the bench has it; otherwise the same bin width at a rate it does have."
       >
-        Analysis: {{ SWEEP_SAMPLE_RATE_HZ / 1000 }} kHz · {{ SWEEP_FFT_SIZE }} points ·
-        {{ SWEEP_BIN_SIZE_HZ.toFixed(3) }} Hz per bin
+        Analysis: {{ analysis.sampleRateHz / 1000 }} kHz · {{ analysis.fftSize }} points ·
+        {{ binSizeHz.toFixed(3) }} Hz per bin
       </p>
       <div class="flex flex-wrap items-center gap-2">
         <EstimateBadge kind="points" title="How many levels the sweep will measure.">≈ {{ pointCount }} points</EstimateBadge>

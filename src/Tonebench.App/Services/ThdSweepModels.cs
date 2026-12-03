@@ -307,6 +307,33 @@ public sealed record ThdSweepRequest(
     /// </summary>
     public IReadOnlyList<double>? AvailableSampleRatesHz { get; init; }
 
+    /// <summary>
+    /// The analyzer's highest output range in dBV, or null where none is known -- stamped by the
+    /// runner beside <see cref="AvailableSampleRatesHz"/>, so the end-amplitude ceiling is the bench's
+    /// own rather than the QA403's 18 dBV rung written as a constant. Not a constructor parameter, so
+    /// the wire-mapping tests that count the record's fields stand.
+    /// </summary>
+    public double? MaxGeneratorDbv { get; init; }
+
+    /// <summary>The highest generator amplitude this bench can play, in volts -- <see cref="MaxGeneratorDbv"/>, or <see cref="MaxAmplitudeVolt"/> where it is not known.</summary>
+    public double MaxGeneratorVolt => MaxGeneratorDbv is { } dbv ? Math.Pow(10.0, dbv / 20.0) : MaxAmplitudeVolt;
+
+    /// <summary>
+    /// This request with its fixed analysis put on the bench's ladder -- see
+    /// <see cref="SweepResolution.FixedAnalysisFor"/>. Unchanged under adaptive resolution, which picks
+    /// its own rate, and wherever the preferred rate is available, i.e. on every QA403 bench.
+    /// Called by the runner once the ladder is stamped and before <see cref="Validate"/>, so what is
+    /// validated, run and saved is the analysis the bench actually performs.
+    /// </summary>
+    public ThdSweepRequest ResolveFixedAnalysis()
+    {
+        if (AdaptiveResolution)
+            return this;
+
+        var (rateHz, fftSize) = SweepResolution.FixedAnalysisFor(SampleRateHz, FftSize, AvailableSampleRatesHz);
+        return rateHz == SampleRateHz && fftSize == FftSize ? this : this with { SampleRateHz = rateHz, FftSize = fftSize };
+    }
+
    public double EffectiveSampleRateHz =>
         AdaptiveResolution ? SweepResolution.SampleRateFor(EndFreqHz, supportedRatesHz: AvailableSampleRatesHz) : SampleRateHz;
 
@@ -417,11 +444,20 @@ public sealed record ThdSweepRequest(
         if (EndAmplitudeVolt <= StartAmplitudeVolt)
             throw new ArgumentOutOfRangeException(nameof(EndAmplitudeVolt), EndAmplitudeVolt, "End amplitude must be above the start amplitude.");
 
-        if (EndAmplitudeVolt > MaxAmplitudeVolt)
+        if (EndAmplitudeVolt > MaxGeneratorVolt)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(EndAmplitudeVolt), EndAmplitudeVolt,
-                $"End amplitude must be at most {MaxAmplitudeVolt:0.##} V ({20.0 * Math.Log10(MaxAmplitudeVolt):0.##} dBV) -- the ceiling of the widest output range.");
+                $"End amplitude must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range.");
+        }
+
+        // The tone has to fit under the analysis' own ceiling: nothing bounded it here, so a tone
+        // past Nyquist reached the generator and failed there rather than on the request.
+        if (FixedFreqHz > MaxSweepFreqHz)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(FixedFreqHz), FixedFreqHz,
+                $"The tone must be below {MaxSweepFreqHz:0} Hz at {EffectiveSampleRateHz:0} Hz.");
         }
 
         // Unconditional here, unlike a frequency sweep: the chart can plot output *power* against

@@ -7939,11 +7939,20 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   </button>
                 </div>
 
-                <ImdSweepConfigPanel v-if="isImdSweep" ref="imdSweepConfigPanel" :running="sweepRunning" @run="runImdSweep" />
+                <ImdSweepConfigPanel
+                  v-if="isImdSweep"
+                  ref="imdSweepConfigPanel"
+                  :running="sweepRunning"
+                  :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  @run="runImdSweep"
+                />
                 <AmplitudeSweepConfigPanel
                   v-else-if="isAmplitudeSweep"
                   ref="amplitudeSweepConfigPanel"
                   :running="sweepRunning"
+                  :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
                   @run="runAmplitudeSweep"
                 />
                 <SweepConfigPanel

@@ -76,6 +76,11 @@ public sealed class ImdSweepRunner(
     /// <exception cref="ArgumentOutOfRangeException">The request is not something that can be swept.</exception>
     public async Task<ImdSweepStarted> StartAsync(ImdSweepRequest request, CancellationToken ct)
     {
+        // The bench's ladder and output ceiling, then the analysis put on that ladder -- the THD
+        // runner's StartAsync says why each is here and before Validate.
+        request = (request with { AvailableSampleRatesHz = session.SweepSampleRatesHz, MaxGeneratorDbv = session.MaxGeneratorDbv })
+            .ResolveFixedAnalysis();
+
         request.Validate();
 
         if (!session.Connected)

@@ -30,6 +30,39 @@ export function logPerOctave(startHz: number, endHz: number, stepsPerOctave: num
   return values
 }
 
+/** The fixed analysis a level sweep prefers -- ThdSweepRequest.AmplitudeSweepSampleRateHz / FftSize. */
+export const FIXED_SWEEP_SAMPLE_RATE_HZ = 192000
+export const FIXED_SWEEP_FFT_SIZE = 131072
+
+/**
+ * Mirrors SweepResolution.FixedAnalysisFor: the preferred analysis where the bench has its rate,
+ * otherwise the same bin width at the highest rate below it (else the lowest above). The server
+ * resolves the same way when the run starts, so the panel's footer, minimum tone and duration are
+ * the run's own -- on a QA403 bench always 192 kHz / 131072; on a 96 kHz card 96 kHz / 65536.
+ */
+export function fixedSweepAnalysis(
+  ratesHz: readonly number[] | null | undefined,
+  preferredRateHz = FIXED_SWEEP_SAMPLE_RATE_HZ,
+  preferredFftSize = FIXED_SWEEP_FFT_SIZE,
+): { sampleRateHz: number; fftSize: number } {
+  if (!ratesHz || ratesHz.length === 0 || ratesHz.some((r) => Math.abs(r - preferredRateHz) < 1e-6))
+    return { sampleRateHz: preferredRateHz, fftSize: preferredFftSize }
+
+  const below = ratesHz.filter((r) => r < preferredRateHz)
+  const sampleRateHz = below.length > 0 ? Math.max(...below) : Math.min(...ratesHz)
+  const scaled = (preferredFftSize * sampleRateHz) / preferredRateHz
+  return { sampleRateHz, fftSize: Math.pow(2, Math.round(Math.log2(Math.max(scaled, 2)))) }
+}
+
+/** ThdSweepRequest.MaxAmplitudeVolt -- the QA403's 18 dBV rung, used where the bench's own ladder is not known. */
+export const DEFAULT_MAX_GENERATOR_VOLT = 7.9
+
+/** The highest generator level the bench can play: its top output range, in volts. Mirrors ThdSweepRequest.MaxGeneratorVolt. */
+export function maxGeneratorVolt(outputRangesDbv: readonly number[] | null | undefined): number {
+  if (!outputRangesDbv || outputRangesDbv.length === 0) return DEFAULT_MAX_GENERATOR_VOLT
+  return Math.pow(10, Math.max(...outputRangesDbv) / 20)
+}
+
 /**
  * The level ladder of a level-stepped sweep: `logPerOctave` with repeats removed. Mirrors
  * SweepPoints.LevelLadder — over a span shorter than an octave the grid clamps its overshoot onto

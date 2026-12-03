@@ -229,6 +229,59 @@ public sealed class DeviceSessionService(
     public double GeneratorRateOverrideHz => _device.GeneratorSampleRateHz ?? 0.0;
 
     /// <summary>
+    /// The capture rates at which this bench can also <b>drive its generator</b> — which is every
+    /// rate a chirp, a periodic-noise or a stepped measurement may run at, all of them being a
+    /// stimulus played and captured in one record.
+    ///
+    /// <para>Three filters, and the ceiling is the one that is not implied by the other two. A rate
+    /// has to be in the capture ladder (it is what the record is taken at), in
+    /// <see cref="DeviceCapabilities.OutputSampleRatesHz"/> (the generating half has to have it at
+    /// all) and at or below <see cref="IAnalyzerDevice.MaxGeneratorSampleRateHz"/>, which is a
+    /// hardware-protection rule rather than a ladder: a standalone QA403 with the 384 kHz opt-in
+    /// declares <i>no</i> separate output ladder, so its play list is its capture list with 384 kHz
+    /// in it — deliberately, that being the rate's whole point as an input mode — and only the
+    /// ceiling keeps its own DAC off it.</para>
+    ///
+    /// <para><b>A pinned generator rate short-circuits all three.</b> Where the generating half has
+    /// a rate of its own (<see cref="GeneratorRateOverrideHz"/>, i.e. a split whose
+    /// <c>Generator rate</c> is set rather than following the capture), the capture rate does not
+    /// reach the generator at all and constrains nothing — which is the one bench the 192 kHz span
+    /// exists for: a QA403 capturing at 384 kHz while a 192 kHz DAC plays. Filtering that bench's
+    /// capture ladder by its DAC's would delete exactly the configuration the rung was added for.
+    /// The pinned rate is validated where it is set, and the pairing by
+    /// <see cref="RequirePeriodicStimulusRatePair"/>.</para>
+    ///
+    /// <para><b>Why this is not <see cref="SweepSampleRatesHz"/></b>, which applies the same three
+    /// filters: that one intersects with <see cref="SweepResolution.CandidateSampleRatesHz"/>
+    /// — the 48 kHz family only, deliberately — and it has no override arm, because no stepped
+    /// request carries a generator rate (their tones are snapped to analysis bins and are played at
+    /// the capture rate whatever the bench is). This one is the device's own ladder, narrowed, and
+    /// is what the <i>span</i> dropdowns and <see cref="WidestAnalysisSpanHz"/> read.</para>
+    ///
+    /// <para>Empty is a real answer here and means "this bench can play nothing it captures" — a
+    /// device that has not connected reports no capabilities at all. Unlike the sweep ladder there
+    /// is no fallback, because every caller already has one: the client's <c>supportedSpans</c>
+    /// offers the whole list where the ladder is unknown, since a dropdown that is briefly empty on
+    /// load reads as a broken panel.</para>
+    /// </summary>
+    public IReadOnlyList<double> StimulusSampleRatesHz
+    {
+        get
+        {
+            IReadOnlyList<double> capture = Capabilities.SampleRatesHz;
+
+            if (GeneratorRateOverrideHz > 0.0)
+                return capture;
+
+            IReadOnlyList<double> play = Capabilities.OutputSampleRatesHz;
+            double ceilingHz = _device.MaxGeneratorSampleRateHz;
+
+            return [.. capture.Where(rate =>
+                play.Any(p => Math.Abs(p - rate) < 1e-6) && rate <= ceilingHz + 1e-6)];
+        }
+    }
+
+    /// <summary>
     /// The widest frequency span this analyzer can actually analyse: the largest entry of
     /// <see cref="FrequencyResponseRequest.SupportedSpansHz"/> whose implied rate — twice it, since
     /// a span is analysed to Nyquist — is one this analyzer has.
@@ -251,12 +304,22 @@ public sealed class DeviceSessionService(
     /// (<see cref="DeviceCapabilities"/> is only valid after <c>ConnectAsync</c>), or one whose
     /// rates are all outside the 48 kHz family. The caller reads zero as "not known" and keeps its
     /// own default rather than computing a span out of nothing.</para>
+    ///
+    /// <para><b>It reads <see cref="StimulusSampleRatesHz"/> rather than the capture ladder, and
+    /// that is the correction of 2026-12-03.</b> This span is captured by <i>playing</i> a chirp,
+    /// so a rate the generator cannot be driven at is not a span this analyzer can analyse, however
+    /// well it captures there. A standalone QA403 with the 384 kHz opt-in answered 192 kHz here —
+    /// 384 kHz is in its capture ladder, and that ladder is also its declared output ladder — so
+    /// every impedance <b>calibration</b> capture asked for 384 kHz and was refused on its first
+    /// generator write, whatever span the measurement itself was set to: an Open or Short is
+    /// deliberately captured at the widest span available so one standard serves every span. That
+    /// is what was reported, and the same ladder now also filters the span dropdowns.</para>
     /// </summary>
     public double WidestAnalysisSpanHz
     {
         get
         {
-            IReadOnlyList<double> rates = Capabilities.SampleRatesHz;
+            IReadOnlyList<double> rates = StimulusSampleRatesHz;
             double widest = 0.0;
 
             foreach (double span in FrequencyResponseRequest.SupportedSpansHz)
@@ -1067,12 +1130,7 @@ public sealed class DeviceSessionService(
         // side has never heard of is legitimate, and it is asking it to *play* that is not.
         IReadOnlyList<double> playable = Capabilities.OutputSampleRatesHz;
         if (playable.Count > 0 && !playable.Any(rate => Math.Abs(rate - sampleRateHz) < 1e-6))
-        {
-            throw new InvalidOperationException(
-                $"This bench's generator cannot run at {sampleRateHz / 1000.0:0.###} kHz. It accepts "
-                    + $"{string.Join(", ", playable.Select(rate => $"{rate / 1000.0:0.###}"))} kHz. Choose one of "
-                    + "those as the generator rate, or turn the generator off to capture without it.");
-        }
+            throw new InvalidOperationException(GeneratorLadderMessage(sampleRateHz, playable));
 
         // Two rates have to be an integer ratio for a stimulus carrying its own period to survive:
         // that period has to be a whole number of frames on *both* sides, and a 44.1 kHz family rate
@@ -1114,13 +1172,73 @@ public sealed class DeviceSessionService(
         if (sampleRateHz <= maxHz + 1e-6)
             return;
 
-        throw new InvalidOperationException(
-            $"This analyzer's generator cannot be used at {sampleRateHz / 1000.0:0.###} kHz — it is an input-only "
-                + $"rate. The generator works up to {maxHz / 1000.0:0.###} kHz. Measured on a QA403 at 384 kHz, the "
-                + "output is about 12 dB low with roughly 44 % distortion and enough near-DC content to cycle the "
-                + "device's own output protection relay, which a software stop does not clear. Turn the generator "
-                + "off to capture at this rate, or drop to a lower rate to use it.");
+        throw new InvalidOperationException(GeneratorCeilingMessage(sampleRateHz, maxHz));
     }
+
+    /// <summary>
+    /// Refuses a measurement whose <i>stimulus</i> would be played at a rate the generating half
+    /// cannot be driven at — the two generator-rate arms of <see cref="RequireGeneratorRateUsable"/>,
+    /// asked before the run rather than when its first stimulus is configured, and for the reason
+    /// <see cref="RequirePeriodicStimulusRatePair"/> next door gives: a runner configures its
+    /// generator from <c>RunAsync</c>, on the task, after the endpoint has already answered 200.
+    ///
+    /// <para>Reported 2026-12-03 against the impedance screen with the QA403's 384 kHz opt-in on:
+    /// the run answered 200 and then failed with "This analyzer's generator cannot be used at
+    /// 384 kHz". Nothing was wrong with the measurement — a 192 kHz span was on offer in the panel
+    /// although nothing on that bench can play its 384 kHz rate, and a calibration capture took
+    /// that rate even where the measurement did not. <see cref="StimulusSampleRatesHz"/> is the
+    /// ladder that now keeps both away from it; this is the backstop for a request that names a
+    /// rate anyway — a measurement saved on another bench, or a client that has not been updated.
+    /// </para>
+    ///
+    /// <para><b>Every runner may call it, including the stepped family.</b> A stepped sweep plays
+    /// its tones at the capture rate like everything else, so the ceiling applies to it just as
+    /// much; what differs is only that its own ladder (<see cref="SweepSampleRatesHz"/>) already
+    /// keeps it off such a rate when the resolution is adaptive, which a fixed rate stored on the
+    /// type does not.</para>
+    ///
+    /// <para>Silence is not a case here. Unlike the generator check this is asked of a
+    /// <i>measurement</i>, and every one of these plays something — a run that wanted silence would
+    /// be measuring the noise floor on the FFT screen, which goes through
+    /// <see cref="ConfigureGeneratorCoreAsync"/> and is allowed at any rate the analyzer
+    /// captures.</para>
+    /// </summary>
+    public void RequirePlayableStimulusRate(double analysisRateHz)
+    {
+        // A pinned generator plays its own rate whatever is being captured, and that rate was
+        // validated where it was set -- see StimulusSampleRatesHz for why this short-circuits.
+        if (_device.GeneratorSampleRateHz is > 0.0)
+            return;
+
+        IReadOnlyList<double> playable = Capabilities.OutputSampleRatesHz;
+        if (playable.Count > 0 && !playable.Any(rate => Math.Abs(rate - analysisRateHz) < 1e-6))
+            throw new InvalidOperationException(GeneratorLadderMessage(analysisRateHz, playable));
+
+        double maxHz = _device.MaxGeneratorSampleRateHz;
+        if (analysisRateHz > maxHz + 1e-6)
+            throw new InvalidOperationException(GeneratorCeilingMessage(analysisRateHz, maxHz));
+    }
+
+    /// <summary>
+    /// The one wording for a rate the generating half simply does not have, so the pre-flight check
+    /// and the generator write cannot drift about what the bench accepts.
+    /// </summary>
+    private static string GeneratorLadderMessage(double sampleRateHz, IReadOnlyList<double> playable) =>
+        $"This bench's generator cannot run at {sampleRateHz / 1000.0:0.###} kHz. It accepts "
+            + $"{string.Join(", ", playable.Select(rate => $"{rate / 1000.0:0.###}"))} kHz. Choose one of "
+            + "those as the generator rate, or turn the generator off to capture without it.";
+
+    /// <summary>
+    /// The one wording for the hardware-protection ceiling, for the same reason — and it is the
+    /// message a bench reads when it meets the QA403's 384 kHz opt-in, so it says what was measured
+    /// rather than merely that the rate is refused.
+    /// </summary>
+    private static string GeneratorCeilingMessage(double sampleRateHz, double maxHz) =>
+        $"This analyzer's generator cannot be used at {sampleRateHz / 1000.0:0.###} kHz — it is an input-only "
+            + $"rate. The generator works up to {maxHz / 1000.0:0.###} kHz. Measured on a QA403 at 384 kHz, the "
+            + "output is about 12 dB low with roughly 44 % distortion and enough near-DC content to cycle the "
+            + "device's own output protection relay, which a software stop does not clear. Turn the generator "
+            + "off to capture at this rate, or drop to a lower rate to use it.";
 
     /// <summary>
     /// Refuses a run whose stimulus carries its own period on a bench whose two rates are not an

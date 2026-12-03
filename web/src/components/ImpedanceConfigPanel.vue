@@ -42,8 +42,15 @@ import EstimateBadge from './EstimateBadge.vue'
 
 const props = defineProps<{
   running: boolean
-  /** The connected analyzer's analysis rates, which is what decides the spans below. */
-  sampleRatesHz?: number[]
+  /**
+   * The rates this bench can both capture and *play a stimulus at*, which is what decides the
+   * spans below: a span is analysed to Nyquist, so it names a sample rate, and this measurement
+   * plays a chirp or a noise sequence at that rate. Not the bare capture ladder -- a QA403 with
+   * the 384 kHz opt-in captures there and cannot drive its generator there, so the 192 kHz span
+   * would be offered and then refused. See supportedSpans.ts and DeviceSessionService.
+   * StimulusSampleRatesHz.
+   */
+  stimulusSampleRatesHz?: number[] | null
   /** The rates a stepped run may choose among — see the other sweep panels. */
   sweepSampleRatesHz?: number[] | null
   /**
@@ -63,7 +70,7 @@ const props = defineProps<{
  * 409. That was latent while every analyzer had the QA403's three rates and became reachable the
  * moment the 44.1 kHz family was probed.</p>
  */
-const availableSpans = computed(() => supportedSpans(RESPONSE_SPANS_HZ, props.sampleRatesHz))
+const availableSpans = computed(() => supportedSpans(RESPONSE_SPANS_HZ, props.stimulusSampleRatesHz))
 
 const emit = defineEmits<{ (e: 'calibrate', target: ImpedanceCalTargetName): void }>()
 

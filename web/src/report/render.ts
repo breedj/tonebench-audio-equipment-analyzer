@@ -496,6 +496,11 @@ export async function renderView(
           ImpedancePlaneChart,
           {
             traces,
+            // The same list the Bode branch above passes. It was missing here while the plane chart
+            // had no such prop at all, so a report of a measurement with history items ticked drew
+            // its locus chapter with the stored curves left off -- silently, the Bode chapter of the
+            // same report having them.
+            overlays: overlayEntries,
             xFromHz: display.xFromHz,
             xToHz: display.xToHz,
             thickLines: display.thickLines,

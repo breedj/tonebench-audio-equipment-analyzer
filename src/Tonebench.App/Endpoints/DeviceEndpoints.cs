@@ -70,7 +70,7 @@ public static class DeviceEndpoints
                 drift?.Ppm, drift?.MeasuredUtc,
                 caps.OutputSampleRatesHz, session.GeneratorSampleRateHz,
                 session.GeneratorRateOverrideHz, session.BenchClocks is not null,
-                session.SweepSampleRatesHz));
+                session.SweepSampleRatesHz, session.StimulusSampleRatesHz));
         });
 
         group.MapPost("/input-range", async (
@@ -705,7 +705,21 @@ public sealed record DeviceRangesResponse(
     /// the server will do. Deriving it in each of them is four copies of an intersection that can
     /// drift from the one the runner stamps on.</para>
     /// </summary>
-    IReadOnlyList<double>? SweepSampleRatesHz = null);
+    IReadOnlyList<double>? SweepSampleRatesHz = null,
+    /// <summary>
+    /// The capture rates this bench can also <i>play</i> a stimulus at — see
+    /// <c>DeviceSessionService.StimulusSampleRatesHz</c>. The span dropdowns filter on it, a span
+    /// being analysed to Nyquist and so naming a rate, and every measurement that offers one
+    /// captures a chirp or a noise sequence it has to play first.
+    ///
+    /// <para>Sent rather than derived on the client for the reason
+    /// <see cref="SweepSampleRatesHz"/> is, with one more: the rule has a <i>pinned generator</i>
+    /// arm, so it is not simply an intersection of two lists the client already holds, and four
+    /// panels deriving it would be four chances to leave that arm out — which would take the
+    /// 192 kHz span off the split that captures at 384 kHz while a 192 kHz DAC plays, the one bench
+    /// that rung exists for.</para>
+    /// </summary>
+    IReadOnlyList<double>? StimulusSampleRatesHz = null);
 
 public sealed record InputRangeRequest(double Dbv);
 

@@ -55,8 +55,15 @@ const props = defineProps<{
   running: boolean
   /** The connected analyzer's lowest usable stimulus frequency, in Hz; 0 on one with no floor. */
   minStimulusFrequencyHz?: number
-  /** The rates the connected analyzer accepts. A span implies a rate, so this decides which spans are offered. */
-  sampleRatesHz?: number[]
+  /**
+   * The rates this bench can both capture and *play a stimulus at*, which is what decides the
+   * spans below: a span is analysed to Nyquist, so it names a sample rate, and this measurement
+   * plays a chirp or a noise sequence at that rate. Not the bare capture ladder -- a QA403 with
+   * the 384 kHz opt-in captures there and cannot drive its generator there, so the 192 kHz span
+   * would be offered and then refused. See supportedSpans.ts and DeviceSessionService.
+   * StimulusSampleRatesHz.
+   */
+  stimulusSampleRatesHz?: number[] | null
   /**
    * The rate the generating half is pinned to, or 0 where it follows the capture rate. Only a split
    * has one, and only a split can therefore be in two rate families at once — see
@@ -159,7 +166,7 @@ const floorNotice = computed(() =>
 const stimulusHint = computed(() => stimulusNotice(form.stimulus))
 
 /** Only the spans this analyzer can actually run — a span implies a sample rate. See supportedSpans.ts. */
-const availableSpans = computed(() => supportedSpans(RESPONSE_SPANS_HZ, props.sampleRatesHz))
+const availableSpans = computed(() => supportedSpans(RESPONSE_SPANS_HZ, props.stimulusSampleRatesHz))
 
 // A span the analyzer cannot run must not be left sitting in the form: the server refuses that run,
 // and a panel holding a value it will be refused for is a worse way to find out.

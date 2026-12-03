@@ -85,8 +85,15 @@ const props = defineProps<{
    * measurements/referenceChannel.ts.
    */
   reference?: ReferenceChannelJson | null
-  /** The connected analyzer's analysis rates, which is what decides the spans below. */
-  sampleRatesHz?: number[]
+  /**
+   * The rates this bench can both capture and *play a stimulus at*, which is what decides the
+   * spans below: a span is analysed to Nyquist, so it names a sample rate, and this measurement
+   * plays a chirp or a noise sequence at that rate. Not the bare capture ladder -- a QA403 with
+   * the 384 kHz opt-in captures there and cannot drive its generator there, so the 192 kHz span
+   * would be offered and then refused. See supportedSpans.ts and DeviceSessionService.
+   * StimulusSampleRatesHz.
+   */
+  stimulusSampleRatesHz?: number[] | null
   /**
    * The rate the generating half is pinned to, or 0 where it follows the capture rate. Only a split
    * has one, and only a split can therefore be in two rate families at once — see
@@ -101,7 +108,7 @@ const emit = defineEmits<{ (e: 'capture-reference'): void }>()
  * supportedSpans.ts, and the note there about this panel having iterated the full list until
  * 2026-11-14.
  */
-const availableSpans = computed(() => supportedSpans(RESPONSE_SPANS_HZ, props.sampleRatesHz))
+const availableSpans = computed(() => supportedSpans(RESPONSE_SPANS_HZ, props.stimulusSampleRatesHz))
 
 const { types, currentTypeId, markDirty } = useProjects()
 const { references } = useImpulseResponse()

@@ -7,7 +7,15 @@
  * that asks for it: the server refuses that run, and a dropdown offering a choice the server will
  * decline is a worse way to find out than not offering it.
  *
- * Its own module because three panels ask the same question and nothing in a `.vue` is testable
+ * <p><b>The rates to filter on are `ranges.stimulusSampleRatesHz`, not `ranges.sampleRatesHz`</b>,
+ * and the difference is the whole of the 2026-12-03 fix. A span is captured by *playing* a chirp or
+ * a noise sequence, so a rate the generator cannot be driven at is not a span this bench can run,
+ * however well it captures there: a standalone QA403 with the 384 kHz opt-in on offered the 192 kHz
+ * span, and the run was then refused on its first generator write with "This analyzer's generator
+ * cannot be used at 384 kHz". The server derives that ladder, because it has a pinned-generator arm
+ * this file cannot see — see `DeviceSessionService.StimulusSampleRatesHz`.</p>
+ *
+ * Its own module because four panels ask the same question and nothing in a `.vue` is testable
  * under the node environment vitest runs in.
  */
 

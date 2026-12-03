@@ -19,8 +19,15 @@ const props = defineProps<{
   open: boolean
   /** The run this calibration is being captured for, so its rate and band match. */
   defaults: { frequencySpanHz: number; resolutionMultiplier: number; chirpStartHz: number }
-  /** The connected analyzer's analysis rates, which is what decides the spans below. */
-  sampleRatesHz?: number[]
+  /**
+   * The rates this bench can both capture and *play a stimulus at*, which is what decides the
+   * spans below: a span is analysed to Nyquist, so it names a sample rate, and this measurement
+   * plays a chirp or a noise sequence at that rate. Not the bare capture ladder -- a QA403 with
+   * the 384 kHz opt-in captures there and cannot drive its generator there, so the 192 kHz span
+   * would be offered and then refused. See supportedSpans.ts and DeviceSessionService.
+   * StimulusSampleRatesHz.
+   */
+  stimulusSampleRatesHz?: number[] | null
 }>()
 
 /**
@@ -32,7 +39,7 @@ const props = defineProps<{
  * <c>props.defaults</c> every time the dialog opens, and those come from the impulse panel's own
  * already-filtered span.</p>
  */
-const availableSpans = computed(() => supportedSpans(RESPONSE_SPANS_HZ, props.sampleRatesHz))
+const availableSpans = computed(() => supportedSpans(RESPONSE_SPANS_HZ, props.stimulusSampleRatesHz))
 
 const emit = defineEmits<{ close: []; captured: [id: number] }>()
 

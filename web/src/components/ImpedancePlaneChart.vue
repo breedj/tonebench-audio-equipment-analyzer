@@ -7,9 +7,13 @@ import { CHART_EXPORT_HEADER_PX, composeChartPng, type ChartExportOptions } from
 import ExpandToggle from './ExpandToggle.vue'
 import { useAppTheme } from '../composables/useAppTheme'
 import { formatHz } from '../response/format'
-import { dbOhmsToOhms, formatOhms } from '../impedance/equivalent'
+import { formatOhms } from '../impedance/equivalent'
+import { impedanceLocus, type PlanePoint } from '../impedance/locus'
 import { signedOhmTickLabel } from '../impedance/ohmAxis'
 import { EXPORT_GRID_WIDTH_SCALE, exportGridStroke } from '../charts/palette'
+import type { OverlayEntry } from '../composables/useMeasurements'
+import { dashAttr, impedanceOverlayDash, impedanceOverlays, overlayRunIndex } from '../measurements/sweepOverlayStyles'
+import { runTint } from '../charts/runTint'
 
 /**
  * The complex-impedance locus: resistance across, reactance up, one point per measured column.
@@ -40,6 +44,17 @@ const props = withDefaults(defineProps<{
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
   traces: ImpedanceTrace[]
+  /**
+   * The stored measurements ticked in History, drawn alongside the live locus.
+   *
+   * <p><b>This chart had no such prop until 2026-12-03, which is the whole of the bug.</b> The Bode
+   * view next door has always taken `:overlays`, so a checked history item drew there and vanished
+   * the moment the Chart dropdown was set to the complex plane — on an idle screen that is an empty
+   * pair of ±1 Ω axes under "No impedance measured yet. Press Run.", which reads as a broken chart
+   * rather than as a view that cannot show what is selected. Reported with a Jamo 504 curve ticked
+   * and nothing on the plot.</p>
+   */
+  overlays: OverlayEntry[]
   /** Only points inside the Bode chart's own frequency window are drawn, so the two views agree. */
   xFromHz: number
   xToHz: number
@@ -98,46 +113,84 @@ function gridLineWidth(base = 1): number {
 }
 
 
-interface PlanePoint {
-  freqHz: number
-  resistanceOhms: number
-  reactanceOhms: number
-}
-
 const trace = computed(() => props.traces.find((t) => t.kind === 'Impedance') ?? null)
 
 /**
- * The locus, from the column midpoints. The midpoint of min/max rather than the max: the max carries
- * the aggregation bias of a maximum over several bins, which on a closed curve shows up as a lumpy
- * outline rather than as a level offset.
+ * The locus of one trace. One function for the live measurement and for every stored one, so a
+ * history curve cannot be drawn from a different reading of the same columns than the measurement
+ * beside it — see `impedance/locus.ts`, which holds the arithmetic and its tests.
  */
-const points = computed<PlanePoint[]>(() => {
-  const t = trace.value
-  if (!t) return []
+function locusOf(t: ImpedanceTrace | null): PlanePoint[] {
+  return impedanceLocus(t, props.xFromHz, props.xToHz)
+}
 
-  const out: PlanePoint[] = []
-  for (let i = 0; i < t.freqHz.length; i++) {
-    const freqHz = t.freqHz[i]
-    if (freqHz < props.xFromHz || freqHz > props.xToHz) continue
+const points = computed<PlanePoint[]>(() => locusOf(trace.value))
 
-    const ohms = 0.5 * (dbOhmsToOhms(t.magnitudeMinDbOhms[i]) + dbOhmsToOhms(t.magnitudeMaxDbOhms[i]))
-    const radians = (t.phaseDeg[i] * Math.PI) / 180
+/** Whether there is a live measurement on the plot, which is what decides run 0. */
+const liveDrawn = computed(() => points.value.length > 0)
+
+interface PlaneCurve {
+  /** The overlay's id, or null for the live measurement. */
+  id: number | null
+  name: string
+  points: PlanePoint[]
+  /** Which drawn run this is, for `runTint` — 0 is the curve you are meant to read. */
+  run: number
+  /** Empty for a solid line — the live curve, and a promoted overlay when nothing live is drawn. */
+  dash: number[]
+}
+
+/**
+ * Every locus on the plot, live first.
+ *
+ * <p><b>The dash is the primary signal and the tint a second, weaker one</b>, exactly as on the Bode
+ * view — and the run index both come from is the same helper that view uses, so a run is the same
+ * colour and the same pattern whichever chart the dropdown is showing. A second, local rule here is
+ * how two views of one measurement come to disagree about which curve is which.</p>
+ *
+ * <p>It carries the <i>run</i> rather than a colour deliberately: the painter mixes the colour from
+ * `CURVE_COLOR` through `color()`, which reads the module-level `paintDark` an export flips for the
+ * length of its render. A colour resolved in a computed would be cached at the screen's theme and
+ * the export would draw the dark palette onto its white page.</p>
+ */
+const curves = computed<PlaneCurve[]>(() => {
+  const out: PlaneCurve[] = []
+
+  if (liveDrawn.value) out.push({ id: null, name: 'Measured', points: points.value, run: 0, dash: [] })
+
+  const drawable = impedanceOverlays(props.overlays)
+  for (let slot = 0; slot < drawable.length; slot++) {
+    const overlay = drawable[slot]
+    const locus = locusOf(overlay.impedanceTraces?.find((t) => t.kind === 'Impedance') ?? null)
+    if (locus.length === 0) continue
 
     out.push({
-      freqHz,
-      resistanceOhms: ohms * Math.cos(radians),
-      reactanceOhms: ohms * Math.sin(radians),
+      id: overlay.id,
+      name: overlay.detail.name,
+      points: locus,
+      run: overlayRunIndex(slot, liveDrawn.value),
+      dash: impedanceOverlayDash(props.overlays, overlay.id, liveDrawn.value) ?? [],
     })
   }
 
   return out
 })
 
+/** The ink one curve is drawn in, resolved at paint time — see `curves` for why not in the computed. */
+function curveColor(curve: PlaneCurve): string {
+  return runTint(color(CURVE_COLOR), curve.run)
+}
+
+/** Every point drawn, live and stored, which is what a fit has to contain. */
+const allPoints = computed<PlanePoint[]>(() => curves.value.flatMap((c) => c.points))
+
 /** Null means unzoomed — the natural extent of the data. */
 const zoomViewport = ref<Viewport | null>(null)
 
 const dataViewport = computed<Viewport>(() => {
-  const p = points.value
+  // Every drawn curve, not just the live one: a stored measurement on its own is the whole plot, and
+  // fitting to the live trace alone left it off a pair of +/-1 ohm axes.
+  const p = allPoints.value
   if (p.length === 0) return { xMin: -1, xMax: 1, yMin: -1, yMax: 1 }
 
   let xMin = Infinity
@@ -165,7 +218,15 @@ const dataViewport = computed<Viewport>(() => {
 
 const viewport = computed<Viewport>(() => zoomViewport.value ?? dataViewport.value)
 
-const hover = ref<PlanePoint | null>(null)
+/**
+ * The nearest point to the pointer, and which locus it belongs to.
+ *
+ * <p>The curve travels with the point because the plot can now hold several, and a readout saying
+ * "R 6.2 Ω at 48 Hz" over four loci names a reading the reader cannot attribute. It is also what
+ * makes a stored measurement readable at all when it is the only thing on the plot, which is the
+ * case the overlays were missing from.</p>
+ */
+const hover = ref<{ point: PlanePoint; curve: PlaneCurve } | null>(null)
 
 function draw() {
   const el = canvas.value
@@ -255,22 +316,29 @@ function renderScene(ctx: CanvasRenderingContext2D, width: number, height: numbe
   ctx.fillText('Reactance X (Ω)', 0, 0)
   ctx.restore()
 
-  // The locus.
-  const p = points.value
-  if (p.length > 1) {
+  // The loci. Stored curves first and the live one last, so where they cross the measurement being
+  // taken is the one on top -- the same painter's order the oscilloscope's reference traces use.
+  const drawn = curves.value.filter((c) => c.points.length > 1)
+  if (drawn.length > 0) {
     ctx.save()
     ctx.beginPath()
     ctx.rect(INSETS.left, INSETS.top, width - INSETS.left - INSETS.right, height - INSETS.top - INSETS.bottom)
     ctx.clip()
-
-    ctx.strokeStyle = color(CURVE_COLOR)
     ctx.lineWidth = props.thickLines ? 2 : 1.25
-    ctx.beginPath()
-    ctx.moveTo(transform.toScreenX(p[0].resistanceOhms), transform.toScreenY(p[0].reactanceOhms))
-    for (let i = 1; i < p.length; i++) {
-      ctx.lineTo(transform.toScreenX(p[i].resistanceOhms), transform.toScreenY(p[i].reactanceOhms))
+
+    for (const curve of [...drawn].reverse()) {
+      const p = curve.points
+      ctx.strokeStyle = curveColor(curve)
+      ctx.setLineDash(curve.dash)
+      ctx.beginPath()
+      ctx.moveTo(transform.toScreenX(p[0].resistanceOhms), transform.toScreenY(p[0].reactanceOhms))
+      for (let i = 1; i < p.length; i++) {
+        ctx.lineTo(transform.toScreenX(p[i].resistanceOhms), transform.toScreenY(p[i].reactanceOhms))
+      }
+      ctx.stroke()
     }
-    ctx.stroke()
+
+    ctx.setLineDash([])
     ctx.restore()
   }
 
@@ -311,7 +379,15 @@ async function exportPng({ width, height }: ChartExportOptions): Promise<Blob> {
     plotCanvas: plot,
     headerHeight: header,
     title: 'Impedance locus — resistance vs reactance (Ω)',
-    legend: [{ label: '|Z| locus', color: CURVE_COLOR[0] }],
+    // One row per curve rather than the fixed "|Z| locus" this carried while the plot could only
+    // ever hold one: with stored measurements on it, a legend that names none of them is a picture
+    // of several loci with nothing to say which DUT each is. The light palette's ink, picked here
+    // rather than through `color()`, because the export is always light whatever the screen is.
+    legend: curves.value.map((curve) => ({
+      label: curve.name,
+      color: runTint(CURVE_COLOR[0], curve.run),
+      dash: curve.dash.length > 0 ? curve.dash : undefined,
+    })),
   })
 }
 
@@ -336,7 +412,7 @@ function drawMarker() {
   // already, where the scene behind it does not.
   paintPlaneBand(ctx, boxGesture.band.value, color(AXIS_COLOR))
 
-  const point = hover.value
+  const point = hover.value?.point
   if (!point) return
 
   const transform = fitTransform(viewport.value, width, height, INSETS, true)
@@ -425,7 +501,7 @@ function onMove(event: MouseEvent) {
   const pos = pointerIn(event)
   if (pos) boxGesture.onPointerMove(pos)
   const box = container.value
-  if (!box || points.value.length === 0) return
+  if (!box || allPoints.value.length === 0) return
 
   const rect = box.getBoundingClientRect()
   const width = box.clientWidth || 800
@@ -435,15 +511,19 @@ function onMove(event: MouseEvent) {
   const mx = event.clientX - rect.left
   const my = event.clientY - rect.top
 
-  let best: PlanePoint | null = null
+  // Across every drawn locus, not just the live one. Ties go to the curve listed first, which is the
+  // live measurement where there is one -- the same precedence the painter's order gives.
+  let best: { point: PlanePoint; curve: PlaneCurve } | null = null
   let bestDistance = Infinity
-  for (const point of points.value) {
-    const dx = transform.toScreenX(point.resistanceOhms) - mx
-    const dy = transform.toScreenY(point.reactanceOhms) - my
-    const distance = dx * dx + dy * dy
-    if (distance < bestDistance) {
-      bestDistance = distance
-      best = point
+  for (const curve of curves.value) {
+    for (const point of curve.points) {
+      const dx = transform.toScreenX(point.resistanceOhms) - mx
+      const dy = transform.toScreenY(point.reactanceOhms) - my
+      const distance = dx * dx + dy * dy
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = { point, curve }
+      }
     }
   }
 
@@ -458,13 +538,16 @@ function onLeave() {
 }
 
 const hoverText = computed(() => {
-  const point = hover.value
+  const point = hover.value?.point
   if (!point) return null
 
   const magnitude = Math.hypot(point.resistanceOhms, point.reactanceOhms)
   const kind = point.reactanceOhms > 0 ? 'inductive' : point.reactanceOhms < 0 ? 'capacitive' : 'resistive'
 
   return {
+    // Named only where there is something to tell it from: on the ordinary one-curve plot the name
+    // would be a word in front of every reading saying what the screen already says.
+    name: curves.value.length > 1 ? hover.value?.curve.name ?? null : null,
     freq: formatHz(point.freqHz),
     r: formatOhms(point.resistanceOhms),
     x: formatOhms(point.reactanceOhms),
@@ -472,6 +555,24 @@ const hoverText = computed(() => {
     kind,
   }
 })
+
+/**
+ * The on-screen key, which exists only once there is more than one locus to tell apart.
+ *
+ * <p>It reads `isDark` rather than `color()`: this is a computed feeding the DOM, where the module
+ * `paintDark` the painter uses is not reactive and is flipped for the length of an export — the
+ * same trap `curves` carries a run index to avoid.</p>
+ */
+const legend = computed(() =>
+  curves.value.length > 1
+    ? curves.value.map((curve) => ({
+        id: curve.id,
+        name: curve.name,
+        color: runTint(isDark.value ? CURVE_COLOR[1] : CURVE_COLOR[0], curve.run),
+        dash: dashAttr(curve.dash),
+      }))
+    : [],
+)
 
 let observer: ResizeObserver | null = null
 
@@ -492,7 +593,9 @@ onBeforeUnmount(() => {
 
 // The zoom is dropped whenever the data or the frequency window changes: a viewport fitted to the
 // previous curve is meaningless over a different one, and leaving it looks like an empty chart.
-watch([() => props.traces, () => props.xFromHz, () => props.xToHz], () => {
+// `overlays` is in the list for the same reason `traces` is -- ticking a history item changes what
+// the plot holds, and a window fitted to what was there before can leave the new curve off it.
+watch([() => props.traces, () => props.overlays, () => props.xFromHz, () => props.xToHz], () => {
   zoomViewport.value = null
   hover.value = null
   draw()
@@ -506,6 +609,7 @@ watch([isDark, () => props.thickLines], () => draw())
     <ExpandToggle class="absolute right-0 top-0" :target="root" />
     <div class="min-h-6 pr-9 flex items-start justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
       <span v-if="hoverText" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono">
+        <span v-if="hoverText.name" class="truncate text-neutral-800 dark:text-neutral-100">{{ hoverText.name }}</span>
         <span class="text-neutral-800 dark:text-neutral-100">{{ hoverText.freq }}</span>
         <span>R <span class="text-neutral-800 dark:text-neutral-100">{{ hoverText.r }}</span></span>
         <span>X <span class="text-neutral-800 dark:text-neutral-100">{{ hoverText.x }}</span></span>
@@ -531,7 +635,23 @@ watch([isDark, () => props.thickLines], () => draw())
       <ChartAnnotationOverlay :controller="annotationOverlay" />
     </div>
 
-    <p v-if="points.length === 0" class="text-xs text-neutral-500 dark:text-neutral-400">
+    <!--
+      The key, below the plot like the Bode view's legend and shown only where there is more than
+      one locus: the dash says which run and the tint repeats it, exactly as on that view.
+    -->
+    <div v-if="legend.length > 0" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-600 dark:text-neutral-300">
+      <span v-for="entry in legend" :key="entry.id ?? 'live'" class="flex min-w-0 items-center gap-1.5">
+        <svg width="22" height="8" viewBox="0 0 22 8" aria-hidden="true" class="shrink-0">
+          <line
+            x1="0" y1="4" x2="22" y2="4"
+            :stroke="entry.color" stroke-width="2" :stroke-dasharray="entry.dash"
+          />
+        </svg>
+        <span class="truncate">{{ entry.name }}</span>
+      </span>
+    </div>
+
+    <p v-if="curves.length === 0" class="text-xs text-neutral-500 dark:text-neutral-400">
       No impedance measured yet. Press Run.
     </p>
   </div>

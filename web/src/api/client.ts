@@ -3101,6 +3101,19 @@ export interface DeviceRanges {
    * themselves is four chances to disagree with the runner.
    */
   sweepSampleRatesHz: number[] | null
+  /**
+   * The capture rates this bench can also *play* a stimulus at, which is what a frequency **span**
+   * names: a span is analysed to Nyquist, and every measurement offering one captures a chirp or a
+   * noise sequence it has to play first. Null on a build or a bench that does not report them,
+   * which `supportedSpans` takes as "not known" and answers with the whole list.
+   *
+   * Not simply `sampleRatesHz` ∩ `outputSampleRatesHz`: it also drops anything above the
+   * generator's own ceiling — a standalone QA403 with the 384 kHz opt-in declares that rate on
+   * *both* ladders and still cannot drive its DAC there — and it short-circuits to the capture
+   * ladder where a generator rate is pinned, since then the capture rate never reaches the
+   * generator. Derived server-side for that reason; see `DeviceSessionService.StimulusSampleRatesHz`.
+   */
+  stimulusSampleRatesHz: number[] | null
 }
 
 export interface GeneratorTone {

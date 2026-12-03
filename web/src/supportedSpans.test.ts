@@ -79,6 +79,42 @@ describe('every span dropdown filters by the analyzer', () => {
     // loopback-reference dialog. A fifth is why the audit above exists.
     expect(withDropdown.length).toBeGreaterThanOrEqual(4)
   })
+
+  /**
+   * And the list it filters by is the one the bench can *play* at, not the one it can capture at.
+   *
+   * <p>A span is captured by playing a chirp or a noise sequence, so a rate the generator cannot be
+   * driven at is not a span this bench can run however well it captures there — which is the whole
+   * of the 2026-12-03 report: a standalone QA403 with the 384 kHz opt-in on offered the 192 kHz
+   * span, and the impedance run was then refused with "This analyzer's generator cannot be used at
+   * 384 kHz". Both halves are audited, because either one alone leaves the bug in place: a panel
+   * reading the wrong prop, and App.vue handing the right prop the wrong list.</p>
+   */
+  it('filters by the rates the bench can play, not the ones it can capture', () => {
+    const panels = readdirSync(dir)
+      .filter((f) => f.endsWith('.vue'))
+      .filter((name) => /supportedSpans\(/.test(readFileSync(`${dir}/${name}`, 'utf8')))
+
+    expect(panels.length).toBeGreaterThanOrEqual(4)
+
+    for (const name of panels) {
+      const text = readFileSync(`${dir}/${name}`, 'utf8')
+      expect(text, `${name} filters its spans by the wrong ladder`).toMatch(
+        /supportedSpans\(RESPONSE_SPANS_HZ, props\.stimulusSampleRatesHz\)/,
+      )
+      expect(text, `${name} still declares the bare capture ladder`).not.toMatch(
+        /\bsampleRatesHz\?: number\[\]/,
+      )
+    }
+
+    const app = readFileSync(fileURLToPath(new URL('./App.vue', import.meta.url)), 'utf8')
+    const bindings = app.match(/:stimulus-sample-rates-hz="[^"]*"/g) ?? []
+
+    expect(bindings.length).toBe(panels.length)
+    for (const binding of bindings) {
+      expect(binding).toBe(':stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"')
+    }
+  })
 })
 
 describe('supportedSpans', () => {

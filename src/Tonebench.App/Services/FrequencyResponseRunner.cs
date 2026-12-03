@@ -181,6 +181,13 @@ public sealed class FrequencyResponseRunner(
         // DeviceSessionService.RequireSupportedSampleRate for why the call there is not enough.
         session.RequireSupportedSampleRate(request.SampleRateHz);
 
+        // And whether its *stimulus* can be played at that rate, which is a different question:
+        // a QA403 with the 384 kHz opt-in captures there and cannot drive its generator there at
+        // all. Asked at the same moment and for the same reason as the line above -- a refusal
+        // the caller can still see, rather than one that arrives on the task RunAsync is about
+        // to be spawned on. See DeviceSessionService.RequirePlayableStimulusRate.
+        session.RequirePlayableStimulusRate(request.SampleRateHz);
+
         // Every stimulus this screen offers -- the sweep and all five noise shapes -- carries its own
         // period, so a mixed-family rate pairing refuses the whole measurement. Here rather than
         // waiting for the first ConfigureGeneratorAsync, which happens on the task.

@@ -165,6 +165,146 @@ public class DeviceSessionServiceTests
     }
 
     /// <summary>
+    /// The span ladder — what the four span dropdowns offer and what a calibration capture takes —
+    /// has to read the generator ceiling itself, for the reason the sweep ladder does: a standalone
+    /// QA403 with the 384 kHz opt-in declares no separate output ladder, so its play list <i>is</i>
+    /// its capture list with 384 kHz in it, and only <c>MaxGeneratorSampleRateHz</c> keeps its own
+    /// DAC off that rate.
+    ///
+    /// <para>Reported 2026-12-03 against the impedance screen: the run answered 200 and then failed
+    /// with "This analyzer's generator cannot be used at 384 kHz". A span is captured by
+    /// <i>playing</i> a chirp or a noise sequence, so a rate the generator cannot be driven at is
+    /// not a span this bench can run — however well it captures there.</para>
+    /// </summary>
+    [Fact]
+    public void StimulusSampleRates_LeaveOutARateTheGeneratorIsCeilinged()
+    {
+        double[] captureAndPlay = [48_000.0, 96_000.0, 192_000.0, 384_000.0];
+
+        Assert.Equal(
+            [48_000.0, 96_000.0, 192_000.0],
+            Playable(captureAndPlay, null, generatorCeilingHz: 192_000.0));
+
+        // And the ceiling is the only thing holding it back: a sound card fast enough to play there
+        // overrides no ceiling, so it keeps every rung.
+        Assert.Equal(captureAndPlay, Playable(captureAndPlay, null));
+
+        // A composite whose generating half is slower keeps only what that half can play, the
+        // ladders being deliberately un-intersected in the capabilities themselves.
+        Assert.Equal(
+            [48_000.0, 96_000.0],
+            Playable(captureAndPlay, [48_000.0, 96_000.0]));
+    }
+
+    /// <summary>
+    /// Unless the generator is <b>pinned</b>, where the capture rate never reaches it and
+    /// constrains nothing. That is the one bench the 192 kHz span exists for — a QA403 capturing at
+    /// 384 kHz while a 192 kHz DAC plays — so filtering its capture ladder by the DAC's would take
+    /// the rung away from exactly the configuration it was added for.
+    /// </summary>
+    [Fact]
+    public void StimulusSampleRates_WithAPinnedGenerator_AreTheWholeCaptureLadder()
+    {
+        double[] capture = [48_000.0, 96_000.0, 192_000.0, 384_000.0];
+
+        Assert.Equal(
+            capture,
+            Playable(capture, [48_000.0, 96_000.0, 192_000.0], generatorCeilingHz: 192_000.0, pinnedGeneratorRateHz: 192_000.0));
+
+        // And the span that rate implies is then on offer, which is the whole point of the arm.
+        var session = new DeviceSessionService(
+            new StubDevice
+            {
+                Rates = capture,
+                OutputRates = [48_000.0, 96_000.0, 192_000.0],
+                GeneratorCeilingHz = 192_000.0,
+                PinnedGeneratorRateHz = 192_000.0,
+            },
+            new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance),
+            NullLogger<DeviceSessionService>.Instance);
+
+        Assert.Equal(192_000.0, session.WidestAnalysisSpanHz);
+    }
+
+    /// <summary>
+    /// And the span a broadband calibration standard is captured at follows that ladder. This is
+    /// the half that was actually reported: an Open or Short is deliberately captured at the widest
+    /// span available so one standard serves every span the fixture is later measured at, so the
+    /// bench asked for 384 kHz <i>whatever span the measurement itself was set to</i> — an
+    /// impedance run on a 24 kHz span failed on a capture nobody had chosen the rate of.
+    /// </summary>
+    [Fact]
+    public void WidestAnalysisSpan_LeavesOutASpanWhoseRateTheGeneratorCannotBeDrivenAt()
+    {
+        double[] captureAndPlay = [48_000.0, 96_000.0, 192_000.0, 384_000.0];
+
+        Assert.Equal(96_000.0, Widest(captureAndPlay, generatorCeilingHz: 192_000.0));
+        Assert.Equal(192_000.0, Widest(captureAndPlay));
+
+        static double Widest(double[] rates, double generatorCeilingHz = double.PositiveInfinity) =>
+            new DeviceSessionService(
+                new StubDevice { Rates = rates, GeneratorCeilingHz = generatorCeilingHz },
+                new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance),
+                NullLogger<DeviceSessionService>.Instance).WidestAnalysisSpanHz;
+    }
+
+    /// <summary>
+    /// The backstop for a request that names such a rate anyway — a measurement saved on another
+    /// bench, a stored non-adaptive sweep rate, a client that has not been updated. It has to be
+    /// synchronous with the caller: a runner configures its generator from <c>RunAsync</c>, after
+    /// the endpoint has already answered 200, which is how the reported failure arrived as a
+    /// <c>Failed</c> phase seconds later rather than as a refusal of the request.
+    /// </summary>
+    [Fact]
+    public void RequirePlayableStimulusRate_RefusesACeilingedRate_AndPassesAPinnedGenerator()
+    {
+        double[] captureAndPlay = [48_000.0, 96_000.0, 192_000.0, 384_000.0];
+
+        var ceilinged = Session(new StubDevice { Rates = captureAndPlay, GeneratorCeilingHz = 192_000.0 });
+        var refusal = Assert.Throws<InvalidOperationException>(() => ceilinged.RequirePlayableStimulusRate(384_000.0));
+        Assert.Contains("input-only", refusal.Message);
+
+        // The rate below it is fine, and so is every rate on a bench with no ceiling.
+        ceilinged.RequirePlayableStimulusRate(192_000.0);
+        Session(new StubDevice { Rates = captureAndPlay }).RequirePlayableStimulusRate(384_000.0);
+
+        // A rate the generating half simply does not have gets the other wording.
+        var composite = Session(new StubDevice { Rates = captureAndPlay, OutputRates = [48_000.0, 96_000.0] });
+        Assert.Contains("accepts", Assert.Throws<InvalidOperationException>(
+            () => composite.RequirePlayableStimulusRate(192_000.0)).Message);
+
+        // And a pinned generator is not judged on the capture rate at all.
+        Session(new StubDevice
+        {
+            Rates = captureAndPlay,
+            OutputRates = [48_000.0, 96_000.0, 192_000.0],
+            GeneratorCeilingHz = 192_000.0,
+            PinnedGeneratorRateHz = 192_000.0,
+        }).RequirePlayableStimulusRate(384_000.0);
+
+        static DeviceSessionService Session(StubDevice device) => new(
+            device,
+            new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance),
+            NullLogger<DeviceSessionService>.Instance);
+    }
+
+    private static double[] Playable(
+        double[] rates,
+        double[]? outputRates,
+        double generatorCeilingHz = double.PositiveInfinity,
+        double? pinnedGeneratorRateHz = null) =>
+        [.. new DeviceSessionService(
+            new StubDevice
+            {
+                Rates = rates,
+                OutputRates = outputRates,
+                GeneratorCeilingHz = generatorCeilingHz,
+                PinnedGeneratorRateHz = pinnedGeneratorRateHz,
+            },
+            new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance),
+            NullLogger<DeviceSessionService>.Instance).StimulusSampleRatesHz];
+
+    /// <summary>
     /// Both drop counters have to reach the status response. Only <c>DroppedRxChunks</c> did, and
     /// because the counters are deliberately separate (they name different halves of the pipeline)
     /// that meant the API and the UI reported a clean stream through runs that dropped 14, 74 and
@@ -1324,6 +1464,14 @@ public class DeviceSessionServiceTests
 
         /// <summary>The rates its <i>generator</i> reports, where they differ — a composite bench.</summary>
         public double[]? OutputRates { get; init; }
+
+        /// <summary>
+        /// The rate its generator is <i>pinned</i> to, or null where it follows the capture rate —
+        /// which is every device with one clock, and the interface's own default.
+        /// </summary>
+        public double? PinnedGeneratorRateHz { get; init; }
+
+        public double? GeneratorSampleRateHz => PinnedGeneratorRateHz;
 
         /// <summary>
         /// Its generator ceiling. Infinity is the interface default, i.e. a device with none; a real

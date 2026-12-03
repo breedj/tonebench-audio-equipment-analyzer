@@ -167,6 +167,13 @@ public sealed class ImpedanceRunner(
         // DeviceSessionService.RequireSupportedSampleRate for why the call there is not enough.
         session.RequireSupportedSampleRate(request.SampleRateHz);
 
+        // And whether its *stimulus* can be played at that rate, which is a different question:
+        // a QA403 with the 384 kHz opt-in captures there and cannot drive its generator there at
+        // all. Asked at the same moment and for the same reason as the line above -- a refusal
+        // the caller can still see, rather than one that arrives on the task RunAsync is about
+        // to be spawned on. See DeviceSessionService.RequirePlayableStimulusRate.
+        session.RequirePlayableStimulusRate(request.SampleRateHz);
+
         // Only the broadband stimuli: a stepped sine plays one tone at a time, snapped to an
         // analysis bin, which is coherent whatever the two rates are. EffectiveStimulus rather than
         // Stimulus, because a calibration capture may play a different one from the measurement it

@@ -6471,7 +6471,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :bench-has-two-clocks="ranges?.benchHasTwoClocks ?? false"
                   :drift-residual="impulseDriftResidual"
                   :reference="impulseReference"
-                  :sample-rates-hz="ranges?.sampleRatesHz"
+                  :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
                   @capture-reference="loopbackDialogOpen = true"
                 />
@@ -6780,7 +6780,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
             <LoopbackReferenceDialog
               :open="loopbackDialogOpen"
               :defaults="impulseConfigPanel?.referenceCaptureDefaults() ?? { frequencySpanHz: 96000, resolutionMultiplier: 1, chirpStartHz: 2 }"
-              :sample-rates-hz="ranges?.sampleRatesHz"
+              :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
               @close="loopbackDialogOpen = false"
               @captured="onLoopbackCaptured"
             />
@@ -6857,7 +6857,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="responseConfigPanel"
                   :running="responseRunning"
                   :min-stimulus-frequency-hz="ranges?.minStimulusFrequencyHz ?? 0"
-                  :sample-rates-hz="ranges?.sampleRatesHz"
+                  :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
                   :clock-drift-ppm="ranges?.clockDriftPpm ?? null"
                   :clock-drift-measured-utc="ranges?.clockDriftMeasuredUtc ?? null"
@@ -7775,7 +7775,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="impedanceConfigPanel"
                   :running="impedanceRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
-                  :sample-rates-hz="ranges?.sampleRatesHz"
+                  :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
                   @calibrate="calibrateImpedance"
                 />
@@ -7835,6 +7835,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-else
                   ref="impedancePlaneChart"
                   :traces="impedanceTraces"
+                  :overlays="visibleImpedanceOverlays"
                   :x-from-hz="impedanceXFromHz"
                   :x-to-hz="impedanceXToHz"
                   :thick-lines="impedanceThickLines"

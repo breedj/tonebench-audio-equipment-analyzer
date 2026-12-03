@@ -332,7 +332,12 @@ public sealed record ImpulseResponseStatus(
     /// What the reference input was carrying, on a run whose reference mode is the right channel.
     /// See <see cref="DriftResidualReading"/>'s own neighbour on the frequency-response status.
     /// </summary>
-    ReferenceChannelReading? Reference = null);
+    ReferenceChannelReading? Reference = null,
+    /// <summary>
+    /// What the pass on screen could not trust, in a line -- today the records that were captured
+    /// across a break in the audio stream on their retake too. Null for none.
+    /// </summary>
+    string? Warning = null);
 
 /// <summary>The immediate answer to a start request — what the run will do, before it does it.</summary>
 public sealed record ImpulseResponseStarted(

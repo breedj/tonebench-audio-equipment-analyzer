@@ -132,6 +132,15 @@ const { showPage } = useManual()
       prints where each one stops.
     </p>
 
+    <h3>A break in the audio stream</h3>
+    <p>
+      Every record is checked for audio lost while it was being captured — a dropped transfer the
+      analyzer could not recover, which splices the record and leaves every figure plausible. One
+      that broke is measured again, once, which costs nothing when nothing breaks. If the retake
+      breaks too it is kept, and the amber line under the chart names it, so a curve with a point
+      somebody should not lean on says which one.
+    </p>
+
     <h2>Views</h2>
     <p>
       <strong>Impulse response</strong> draws the gated impulse on a linear time axis with the

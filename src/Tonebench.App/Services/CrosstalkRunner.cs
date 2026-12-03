@@ -52,6 +52,7 @@ public sealed class CrosstalkRunner(
     private double _sampleRateHz;
     private int _fftSize;
     private string? _error;
+    private string? _warning;
     private List<FrequencyResponseTrace> _traces = [];
     private Dictionary<FrequencyResponseTraceKind, double> _generatorAmpDbvByKind = [];
     private CrosstalkRequest? _lastRequest;
@@ -97,7 +98,7 @@ public sealed class CrosstalkRunner(
                     _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize,
                     LatencySamples: null, _error, [.. _traces],
                     PointsMeasured: _pointsMeasured, PointCount: _pointCount,
-                    PhaseKind: ResponsePhaseKind.None, RightChannelIsReference: false);
+                    PhaseKind: ResponsePhaseKind.None, RightChannelIsReference: false, Warning: _warning);
             }
         }
     }
@@ -156,6 +157,7 @@ public sealed class CrosstalkRunner(
                 _fftSize = steps[0].FftSize;
                 _binHz = request.EffectiveSampleRateHz / steps[0].FftSize;
                 _error = null;
+                _warning = null;
                 _traces = [];
                 _generatorAmpDbvByKind = [];
             }
@@ -219,6 +221,7 @@ public sealed class CrosstalkRunner(
             _averageCount = 0;
             _generatorAmpDbv = 0.0;
             _error = null;
+            _warning = null;
 
             return Status;
         }
@@ -244,7 +247,7 @@ public sealed class CrosstalkRunner(
                 : new ParkedRun(
                     _phase, _passesCompleted, _pointsMeasured, _pointCount, _averageCount,
                     _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize, _error, _traces,
-                    _generatorAmpDbvByKind, _lastRequest);
+                    _generatorAmpDbvByKind, _lastRequest, _warning);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -265,6 +268,7 @@ public sealed class CrosstalkRunner(
                 _traces = parked.Traces;
                 _generatorAmpDbvByKind = parked.GeneratorAmpDbvByKind;
                 _lastRequest = parked.LastRequest;
+                _warning = parked.Warning;
             }
             else if (outcome.Cleared)
             {
@@ -327,6 +331,7 @@ public sealed class CrosstalkRunner(
         _sampleRateHz = 0.0;
         _fftSize = 0;
         _error = null;
+        _warning = null;
         _lastRequest = null;
     }
 
@@ -336,7 +341,8 @@ public sealed class CrosstalkRunner(
         int AverageCount, double GeneratorAmpDbv, double BinHz, double SampleRateHz, int FftSize,
         string? Error, List<FrequencyResponseTrace> Traces,
         Dictionary<FrequencyResponseTraceKind, double> GeneratorAmpDbvByKind,
-        CrosstalkRequest? LastRequest);
+        CrosstalkRequest? LastRequest,
+        string? Warning);
 
     private bool WillOwnInputRange() =>
         session.RunnerOwnsInputRange;
@@ -351,6 +357,7 @@ public sealed class CrosstalkRunner(
         string? terminalError = null;
 
         var passes = request.Passes;
+        var flagged = new List<(double FreqHz, int Suspect)>();
         // Every pass's points, in pass order; finished passes stay when a later one is cancelled.
         var pointsByPass = new List<(CrosstalkPass Pass, List<CrosstalkPoint> Points)>(passes.Count);
 
@@ -441,21 +448,19 @@ public sealed class CrosstalkRunner(
                         await SteppedCaptureSupport.ApplyInputRangeAsync(session, rangeRatchetDbv, ct);
                     }
 
-                    long dropsBefore = session.DroppedRxChunks;
                     double inputRangeBefore = session.InputRangeDbv;
 
-                    var snapshots = await SteppedCaptureSupport.CaptureWithStimulusAsync(
+                    // The checked capture -- see SteppedResponseRunner's own note on the same call.
+                    var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
                         session, pipeline,
                         SteppedCaptureSupport.ToneConfig(step.FrequencyHz, generatorAmpDbv, pass.GenerateLeft, pass.GenerateRight),
                         step.FftSize, CaptureTimeout(request, step.FftSize), ct, logger);
-
-                    long dropsDuring = session.DroppedRxChunks - dropsBefore;
-                    if (dropsDuring > 0)
+                    var snapshots = captured.Snapshots;
+                    if (captured.Suspect != SweepSuspect.None)
                     {
-                        logger.LogWarning(
-                            "Crosstalk {Pass} point {Index}/{Total} at {FreqHz:0.##} Hz ({FftSize} points) captured across "
-                                + "{Drops} dropped RX chunks — its record is spliced and its level is not trustworthy",
-                            pass.Label, i + 1, steps.Length, step.FrequencyHz, step.FftSize, dropsDuring);
+                        flagged.Add((step.FrequencyHz, captured.Suspect));
+                        lock (_stateLock)
+                            _warning = SteppedCaptureSupport.FlaggedPointsWarning(flagged);
                     }
 
                     double inputRangeAfter = session.InputRangeDbv;

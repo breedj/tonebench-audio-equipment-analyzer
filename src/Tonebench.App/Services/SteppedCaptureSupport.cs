@@ -205,33 +205,67 @@ internal static class SteppedCaptureSupport
     /// </param>
     public static async Task<SpectrumSnapshot[]> CaptureWithStimulusAsync(
         DeviceSessionService session, SpectrumPipeline pipeline, GeneratorConfig generator, int fftSize,
+        TimeSpan timeout, CancellationToken ct, ILogger? logger = null, ChannelFilterSpec? generatorFilter = null) =>
+        (await CaptureWithStimulusCheckedAsync(session, pipeline, generator, fftSize, timeout, ct, logger, generatorFilter)).Snapshots;
+
+    /// <summary>
+    /// <see cref="CaptureWithStimulusAsync"/>, and what is known about the capture: retaken once if
+    /// its throwaway could not have outlasted the discard <i>or</i> audio was lost while its measured
+    /// record filled, and returned with <see cref="SweepSuspect"/> bits if the retake did not cure it.
+    ///
+    /// <para>The second reason is the distortion sweeps' rule brought here (see
+    /// <see cref="SweepPointTrust"/>): a dropped RX chunk or assembled block splices the record and
+    /// nothing flushes for either, and a stepped response, crosstalk or output-impedance point is an
+    /// absolute level read off that record. It was bracketed by each caller and only logged. The
+    /// bracket is around the <i>measured</i> record alone -- a hole in the throwaway is thrown away
+    /// with it.</para>
+    /// </summary>
+    public static async Task<SteppedCapture> CaptureWithStimulusCheckedAsync(
+        DeviceSessionService session, SpectrumPipeline pipeline, GeneratorConfig generator, int fftSize,
         TimeSpan timeout, CancellationToken ct, ILogger? logger = null, ChannelFilterSpec? generatorFilter = null)
     {
         for (int attempt = 1; ; attempt++)
         {
-            long before = pipeline.FramesSinceFlush;
             var capture = await CaptureOnceAsync(session, pipeline, generator, fftSize, timeout, ct, generatorFilter);
+            int suspect = (capture.Honest ? 0 : SweepSuspect.ShortCapture) | (capture.Broke ? SweepSuspect.StreamBreak : 0);
 
-            if (capture.Honest || attempt > RetakesOfADishonestCapture)
+            if (suspect == SweepSuspect.None || attempt > RetakesOfADishonestCapture)
             {
-                if (!capture.Honest)
+                if (suspect != SweepSuspect.None)
                 {
                     logger?.LogWarning(
-                        "Stepped capture at {FftSize} points was retaken and came back short again "
-                            + "({Delivered} frames delivered against the {Needed} its own flush asked for) - "
-                            + "its level is not trustworthy",
-                        fftSize, capture.Delivered, capture.Needed);
+                        "Stepped capture at {FftSize} points was retaken and is still not trustworthy -- kept and flagged: {Reasons} "
+                            + "({Delivered} frames delivered against the {Needed} its own flush asked for)",
+                        fftSize, SweepSuspect.Describe(suspect), capture.Delivered, capture.Needed);
                 }
 
-                return capture.Snapshots;
+                return new SteppedCapture(capture.Snapshots, suspect);
             }
 
             logger?.LogWarning(
-                "Stepped capture at {FftSize} points completed before its own stimulus could reach the window "
-                    + "({Delivered} frames delivered since the flush, {Needed} needed for the discard plus one "
-                    + "record; {Before} stood in the window beforehand) - retaking the point",
-                fftSize, capture.Delivered, capture.Needed, before);
+                "Stepped capture at {FftSize} points: {Reasons} ({Delivered} frames delivered since the flush, {Needed} "
+                    + "needed for the discard plus one record) - retaking the point",
+                fftSize, SweepSuspect.Describe(suspect), capture.Delivered, capture.Needed);
         }
+    }
+
+    /// <summary>
+    /// The warning a run's status carries for the points it kept flagged, or null for none -- the
+    /// frequencies and the reasons, in one sentence. A curve stores no per-point flag (a
+    /// <c>response_trace</c> row is a whole curve), so this line is where a flagged point is said.
+    /// </summary>
+    public static string? FlaggedPointsWarning(IReadOnlyList<(double FreqHz, int Suspect)> flagged)
+    {
+        if (flagged.Count == 0)
+            return null;
+
+        int bits = flagged.Aggregate(0, (acc, f) => acc | f.Suspect);
+        string where = string.Join(", ", flagged.Take(6).Select(f => f.FreqHz >= 1000.0 ? $"{f.FreqHz / 1000.0:0.##} kHz" : $"{f.FreqHz:0.#} Hz"));
+        if (flagged.Count > 6)
+            where += $" and {flagged.Count - 6} more";
+
+        return $"{(flagged.Count == 1 ? "The point at" : "The points at")} {where} {(flagged.Count == 1 ? "was" : "were")} retaken and "
+            + $"{(flagged.Count == 1 ? "is" : "are")} still not trustworthy: {SweepSuspect.Describe(bits)}.";
     }
 
     /// <summary>
@@ -285,7 +319,7 @@ internal static class SteppedCaptureSupport
     /// one that has to outlast the discard, and once it genuinely has, the <c>Flush(0)</c> below is
     /// safe and the measured record cannot predate the change either.</para>
     /// </summary>
-    private static async Task<(SpectrumSnapshot[] Snapshots, bool Honest, long Delivered, long Needed)> CaptureOnceAsync(
+    private static async Task<(SpectrumSnapshot[] Snapshots, bool Honest, bool Broke, long Delivered, long Needed)> CaptureOnceAsync(
         DeviceSessionService session, SpectrumPipeline pipeline, GeneratorConfig generator, int fftSize, TimeSpan timeout,
         CancellationToken ct, ChannelFilterSpec? generatorFilter = null)
     {
@@ -308,13 +342,15 @@ internal static class SteppedCaptureSupport
         // would land back inside the very record the flush existed to protect.
         await session.ConfigureGeneratorAsync(generator, ct, filter: generatorFilter);
 
-        // Read here and not after the throwaway: the Flush(0) below overwrites it.
-        long discardFrames = pipeline.LastFlushDiscardFrames;
-
         await WaitForCaptureAsync(pipeline, timeout, ct);
 
-        // Sampled before the Flush(0) zeroes the counter, for the same reason.
-        long delivered = pipeline.FramesSinceFlush;
+        // Both sampled before the Flush(0) below resets them, and together: the discard is what
+        // the most recent flush left *owed*, which is the stimulus flush's -- or, when the device's
+        // ranger stepped during the throwaway, what that flush left standing of it.
+        // LastFlushDiscardFrames was read here and was wrong in exactly that case: a range-step
+        // flush zeroes the frame count and keeps the earlier discard part-consumed, so the throwaway
+        // looked short and the point was taken twice for nothing.
+        var (delivered, discardFrames) = pipeline.CaptureProgress;
 
         // Restored before the flush, which is what resets the averagers — the measured capture has
         // to start its averaging from empty, and from the settings the run asked for.
@@ -323,12 +359,16 @@ internal static class SteppedCaptureSupport
         // Buffers emptied, nothing discarded: the stimulus has not changed since the throwaway
         // above, so there is no pre-change audio left in flight and a non-zero discard would throw
         // away good samples for nothing.
+        // The measured record is the one a hole would splice, so the bracket is around it alone.
+        var breaksBefore = (session.DroppedRxChunks, session.DroppedBlocks);
         pipeline.Flush(0);
         await WaitForCaptureAsync(pipeline, timeout, ct);
+        bool broke = (session.DroppedRxChunks, session.DroppedBlocks) != breaksBefore;
 
         return (
             pipeline.LatestSnapshots(),
             CaptureHeldItsOwnStimulus(delivered, discardFrames, fftSize),
+            broke,
             delivered,
             discardFrames + (long)fftSize);
     }
@@ -781,3 +821,6 @@ internal static class SteppedCaptureSupport
             fellBackToPeak);
     }
 }
+
+/// <summary>A stepped capture and its <see cref="SweepSuspect"/> bits -- 0 for one that could be trusted.</summary>
+internal sealed record SteppedCapture(SpectrumSnapshot[] Snapshots, int Suspect);

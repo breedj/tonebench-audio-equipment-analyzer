@@ -86,6 +86,9 @@ public sealed class FrequencyResponseRunner(
     private FrequencyResponseRequest? _lastRequest;
     private string? _warning;
 
+    // The start's own warning, which every pass's line begins with -- see MeasureOnceAsync's end.
+    private string? _floorWarning;
+
     /// <summary>
     /// The full-resolution estimates behind <see cref="_traces"/>, kept so the bandwidth reference
     /// can be changed after the run without re-measuring. The corners are found on the
@@ -238,6 +241,7 @@ public sealed class FrequencyResponseRunner(
 
             _lastRequest = request;
             _warning = floorWarning;
+            _floorWarning = floorWarning;
 
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _cts = cts;
@@ -838,16 +842,28 @@ public sealed class FrequencyResponseRunner(
             await WaitForCaptureAsync(request, request.FftSize, ct);
         }
 
+        var brokenRecords = new List<int>();
+        bool recordRetaken = false;
+
         for (int record = 0; record < request.AverageCount; record++)
         {
             ct.ThrowIfCancellationRequested();
 
-            // Buffers emptied, nothing discarded: the stimulus has not changed since the throwaway
-            // record above, so there is no pre-change audio in flight and a non-zero discard would
-            // throw away good samples for nothing.
-            pipeline.Flush(0);
+            // A record a hole in the stream spliced is taken again, once, rather than reaching the
+            // estimator -- see ResponseCaptureSupport.FlushAndCaptureAsync.
+            bool broke = await ResponseCaptureSupport.FlushAndCaptureAsync(
+                session, pipeline, () => WaitForCaptureAsync(request, request.FftSize, ct));
+            if (broke && !recordRetaken)
+            {
+                recordRetaken = true;
+                logger.LogWarning("Record {Record} was captured across a break in the audio stream - retaking it", record + 1);
+                record--;
+                continue;
+            }
 
-            await WaitForCaptureAsync(request, request.FftSize, ct);
+            if (broke)
+                brokenRecords.Add(record + 1);
+            recordRetaken = false;
 
             var snapshots = pipeline.LatestSnapshots();
             peakDbv = ResponseCaptureSupport.PeakDbv(snapshots);
@@ -894,6 +910,11 @@ public sealed class FrequencyResponseRunner(
             _driftResidual = residual;
             _reference = referenceCheck;
         }
+
+        // The warning line describes the pass on screen, so it is rebuilt every pass: the floor
+        // warning the run started with, and this pass's records that broke twice.
+        lock (_stateLock)
+            _warning = ResponseCaptureSupport.JoinWarnings(_floorWarning, ResponseCaptureSupport.BrokenRecordsWarning(brokenRecords, request.AverageCount));
 
         return (traces, peakDbv);
     }

@@ -709,15 +709,28 @@ public sealed class ImpedanceRunner(
             await WaitForCaptureAsync(request, request.FftSize, ct);
         }
 
+        var brokenRecords = new List<int>();
+        bool recordRetaken = false;
+
         for (int record = 0; record < request.AverageCount; record++)
         {
             ct.ThrowIfCancellationRequested();
 
-            // Buffers emptied, nothing discarded: the stimulus has not changed since the throwaway
-            // record above, so a non-zero discard would throw away good samples for nothing.
-            pipeline.Flush(0);
+            // A record a hole in the stream spliced is taken again, once, rather than reaching the
+            // estimator -- see ResponseCaptureSupport.FlushAndCaptureAsync.
+            bool broke = await ResponseCaptureSupport.FlushAndCaptureAsync(
+                session, pipeline, () => WaitForCaptureAsync(request, request.FftSize, ct));
+            if (broke && !recordRetaken)
+            {
+                recordRetaken = true;
+                logger.LogWarning("Record {Record} was captured across a break in the audio stream - retaking it", record + 1);
+                record--;
+                continue;
+            }
 
-            await WaitForCaptureAsync(request, request.FftSize, ct);
+            if (broke)
+                brokenRecords.Add(record + 1);
+            recordRetaken = false;
 
             var snapshots = pipeline.LatestSnapshots();
             peakDbv = ResponseCaptureSupport.PeakDbv(snapshots);
@@ -772,10 +785,17 @@ public sealed class ImpedanceRunner(
                 [ImpedanceTraceBuilder.BuildSmoothed(
                     request.BinHz, calBand, kind, smoothedH, result.Coherence, DisplayColumns)],
                 peakDbv, calibration, MedianOhms: null, DriveCurrentAmps: null,
-                Warning: MislabelledStandardWarning(request.CalTarget, calibration));
+                Warning: ResponseCaptureSupport.JoinWarnings(
+                    MislabelledStandardWarning(request.CalTarget, calibration),
+                    ResponseCaptureSupport.BrokenRecordsWarning(brokenRecords, request.AverageCount)));
         }
 
-        return BuildPass(request, result, peakDbv);
+        // The pass's own warning line, plus the records that broke on their retake too.
+        var pass = BuildPass(request, result, peakDbv);
+        return pass with
+        {
+            Warning = ResponseCaptureSupport.JoinWarnings(pass.Warning, ResponseCaptureSupport.BrokenRecordsWarning(brokenRecords, request.AverageCount)),
+        };
     }
 
     /// <summary>
@@ -992,6 +1012,10 @@ public sealed class ImpedanceRunner(
         // reaches it is the run whose points the clip backstop will have been moving.
         double worstPeakDbv = double.NegativeInfinity;
 
+        // Points kept flagged after a retake -- named on the warning line, a curve storing no
+        // per-point flag. See CaptureStepAsync.
+        var flagged = new List<(double FreqHz, int Suspect)>();
+
         for (int i = 0; i < steps.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -1000,7 +1024,13 @@ public sealed class ImpedanceRunner(
             var step = steps[i];
             double rangeBefore = session.InputRangeDbv;
 
-            var (accumulator, pointPeakDbv) = await CaptureStepAsync(request, step, generatorAmpDbv, ct);
+            var (accumulator, pointPeakDbv, pointSuspect) = await CaptureStepAsync(request, step, generatorAmpDbv, ct);
+            if (pointSuspect != SweepSuspect.None)
+            {
+                flagged.Add((step.FrequencyHz, pointSuspect));
+                lock (_stateLock)
+                    _warning = JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged));
+            }
 
             freqHz[measured] = step.FrequencyHz;
             h[measured] = accumulator.H;
@@ -1065,7 +1095,7 @@ public sealed class ImpedanceRunner(
             _capturedCalibration = calibration;
             _medianOhms = medianOhms;
             _driveCurrentAmps = driveCurrentAmps;
-            _warning = JoinWarnings(_standingWarning, warning);
+            _warning = JoinWarnings(JoinWarnings(_standingWarning, warning), SteppedCaptureSupport.FlaggedPointsWarning(flagged));
         }
 
         hub.Broadcast(StreamFrame.EncodeImpedance(trace, StreamFlags.None));
@@ -1111,7 +1141,7 @@ public sealed class ImpedanceRunner(
     /// <see cref="CrossSpectrumAccumulator.Coherence"/> would report the same record's agreement with
     /// itself.</para>
     /// </summary>
-    private async Task<(CrossSpectrumAccumulator Accumulator, double PeakDbv)> CaptureStepAsync(
+    private async Task<(CrossSpectrumAccumulator Accumulator, double PeakDbv, int Suspect)> CaptureStepAsync(
         ImpedanceRequest request, ImpedanceStepPlan step, double generatorAmpDbv, CancellationToken ct)
     {
         // Strictly before ConfigureGeneratorAsync, which is what flushes: changing FftSize makes the
@@ -1123,18 +1153,58 @@ public sealed class ImpedanceRunner(
         // Arms the throwaway. Do NOT add a pipeline.Flush(0) straight after this call:
         // SampleRingBuffer.Reset(0) clears the pending in-flight discard counter, and the step lands
         // back inside the very record the discard existed to protect.
-        await session.ConfigureGeneratorAsync(ToneConfig(step.FrequencyHz, generatorAmpDbv), ct);
-        await WaitForCaptureAsync(request, step.FftSize, ct);
+        int suspect = SweepSuspect.None;
+
+        // The throwaway has to have outlasted the discard its own flush left owed, or the records
+        // behind it could still hold the previous tone -- SteppedCaptureSupport's rule, re-armed once.
+        for (int attempt = 1; ; attempt++)
+        {
+            await session.ConfigureGeneratorAsync(ToneConfig(step.FrequencyHz, generatorAmpDbv), ct);
+            await WaitForCaptureAsync(request, step.FftSize, ct);
+
+            var (delivered, owed) = pipeline.CaptureProgress;
+            if (SteppedCaptureSupport.CaptureHeldItsOwnStimulus(delivered, owed, step.FftSize))
+                break;
+
+            if (attempt > 1)
+            {
+                suspect |= SweepSuspect.ShortCapture;
+                break;
+            }
+
+            logger.LogWarning(
+                "Impedance point at {FreqHz:0.##} Hz: the throwaway completed on {Delivered} frames against {Needed} - re-arming it",
+                step.FrequencyHz, delivered, owed + step.FftSize);
+        }
 
         var accumulator = new CrossSpectrumAccumulator();
         double peakDbv = double.NaN;
+        bool recordRetaken = false;
 
         for (int record = 0; record < request.AverageCount; record++)
         {
             ct.ThrowIfCancellationRequested();
 
+            // Each record is its own capture behind its own flush, so each is bracketed on its own:
+            // a record a hole in the stream spliced is taken again rather than averaged in, once per
+            // point, and kept and flagged if the next one is spliced too.
+            var breaksBefore = (session.DroppedRxChunks, session.DroppedBlocks);
             pipeline.Flush(0);
             await WaitForCaptureAsync(request, step.FftSize, ct);
+            if ((session.DroppedRxChunks, session.DroppedBlocks) != breaksBefore)
+            {
+                if (!recordRetaken)
+                {
+                    recordRetaken = true;
+                    logger.LogWarning(
+                        "Impedance point at {FreqHz:0.##} Hz: record {Record} was captured across a break in the audio stream - retaking it",
+                        step.FrequencyHz, record + 1);
+                    record--;
+                    continue;
+                }
+
+                suspect |= SweepSuspect.StreamBreak;
+            }
 
             var snapshots = pipeline.LatestSnapshots();
             peakDbv = ResponseCaptureSupport.PeakDbv(snapshots);
@@ -1157,7 +1227,7 @@ public sealed class ImpedanceRunner(
                 _averagesTaken = record + 1;
         }
 
-        return (accumulator, peakDbv);
+        return (accumulator, peakDbv, suspect);
     }
 
     /// <summary>

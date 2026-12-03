@@ -936,6 +936,7 @@ const {
   traces: responseTraces,
   previews: responsePreviews,
   error: responseError,
+  warning: responseWarning,
   progressLabel: responseProgressLabel,
   generatorAmpDbv: responseGeneratorAmpDbv,
   binHz: responseBinHz,
@@ -1064,6 +1065,7 @@ const {
   csdSurface: impulseCsdSurface,
   burstSurface: impulseBurstSurface,
   runError: impulseError,
+  runWarning: impulseWarning,
   decayError: impulseDecayError,
   decayComputing: impulseDecayComputing,
   computeCsd: computeImpulseCsd,
@@ -6514,6 +6516,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
 
               <template #default>
                 <p v-if="impulseError" class="text-xs text-red-600 dark:text-red-400">{{ impulseError }}</p>
+                <p v-else-if="impulseWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ impulseWarning }}</p>
 
                 <ImpulseResponseChart
                   v-model:annotations="shownAnnotations"
@@ -6971,6 +6974,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
 
               <template #default>
                 <p v-if="responseError" class="text-xs text-red-600 dark:text-red-400">{{ responseError }}</p>
+                <p v-else-if="responseWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ responseWarning }}</p>
 
                 <!-- show-coherence is forced off for a stepped run whatever the stored preference
                      says: its coherence is 1.0 by construction, so drawing it would be a flat line
@@ -7530,6 +7534,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
 
               <template #default>
                 <p v-if="responseError" class="text-xs text-red-600 dark:text-red-400">{{ responseError }}</p>
+                <p v-else-if="responseWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ responseWarning }}</p>
 
                 <!-- The response chart in its Crosstalk view: only the crosstalk traces, no phase,
                      no coherence, no bandwidth markers. The dBV window and the phase window are

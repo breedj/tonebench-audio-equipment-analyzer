@@ -70,6 +70,11 @@ public sealed class OutputImpedanceRunner(
     private bool _rightChannelIsReference;
     private string? _error;
     private string? _warning;
+
+    // The two halves _warning is composed of -- see ComposeWarning. Not parked: they only feed the
+    // line while a run is going, and the parked _warning is the composed result.
+    private string? _rangeWarning;
+    private List<(double FreqHz, int Suspect)> _flaggedPoints = [];
     private ImpedanceTrace? _trace;
     private FrequencyResponseTrace? _firstGainTrace;
     private FrequencyResponseTrace? _secondGainTrace;
@@ -185,6 +190,8 @@ public sealed class OutputImpedanceRunner(
                 _rightChannelIsReference = request.RightChannelIsReference;
                 _error = null;
                 _warning = null;
+                _rangeWarning = null;
+                _flaggedPoints = [];
                 _trace = null;
                 _firstGainTrace = null;
                 _secondGainTrace = null;
@@ -275,6 +282,8 @@ public sealed class OutputImpedanceRunner(
             _inputRangeDbv = null;
             _error = null;
             _warning = null;
+            _rangeWarning = null;
+            _flaggedPoints = [];
             _medianOhms = null;
             _zoutAt1kOhms = null;
             _dampingFactorAt1k = null;
@@ -411,6 +420,8 @@ public sealed class OutputImpedanceRunner(
         _rightChannelIsReference = false;
         _error = null;
         _warning = null;
+        _rangeWarning = null;
+        _flaggedPoints = [];
         _medianOhms = null;
         _zoutAt1kOhms = null;
         _dampingFactorAt1k = null;
@@ -612,21 +623,23 @@ public sealed class OutputImpedanceRunner(
             SetProgress(pointBase + i);
             BroadcastProgress(pointBase + i, _pointCount, FrequencyResponsePhase.Sweeping);
 
-            long dropsBefore = session.DroppedRxChunks;
             double inputRangeBefore = session.InputRangeDbv;
 
-            var snapshots = await SteppedCaptureSupport.CaptureWithStimulusAsync(
+            // The checked capture -- see SteppedResponseRunner's own note on the same call. Matters
+            // more here than anywhere: Zout is a difference of two nearly equal gains, about a
+            // millidecibel per milliohm, so a spliced record on either pass is the answer.
+            var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
                 session, pipeline,
                 SteppedCaptureSupport.ToneConfig(step.FrequencyHz, generatorAmpDbv, left: true, right: request.RightChannelIsReference),
                 step.FftSize, CaptureTimeout(request, step.FftSize), ct, logger);
-
-            long dropsDuring = session.DroppedRxChunks - dropsBefore;
-            if (dropsDuring > 0)
+            var snapshots = captured.Snapshots;
+            if (captured.Suspect != SweepSuspect.None)
             {
-                logger.LogWarning(
-                    "Output impedance {Pass} point {Index}/{Total} at {FreqHz:0.##} Hz ({FftSize} points) captured across "
-                        + "{Drops} dropped RX chunks — its record is spliced and its level is not trustworthy",
-                    passLabel, i + 1, steps.Length, step.FrequencyHz, step.FftSize, dropsDuring);
+                lock (_stateLock)
+                {
+                    _flaggedPoints.Add((step.FrequencyHz, captured.Suspect));
+                    _warning = ComposeWarning();
+                }
             }
 
             double inputRangeAfter = session.InputRangeDbv;
@@ -748,6 +761,16 @@ public sealed class OutputImpedanceRunner(
     /// Zout from the pairs measured so far, published as an impedance curve; on the final call the
     /// gain traces and the readings are recorded too.
     /// </summary>
+    /// <summary>
+    /// The run's warning line: the range that moved between the passes, and the points kept flagged
+    /// by the checked capture, whichever there are. Call under <c>_stateLock</c>.
+    /// </summary>
+    private string? ComposeWarning()
+    {
+        string? flagged = SteppedCaptureSupport.FlaggedPointsWarning(_flaggedPoints);
+        return _rangeWarning is null ? flagged : flagged is null ? _rangeWarning : $"{_rangeWarning} {flagged}";
+    }
+
     private void PublishZout(OutputImpedanceRequest request, List<GainPoint> first, List<GainPoint> second, bool final)
     {
         int n = Math.Min(first.Count, second.Count);
@@ -798,7 +821,8 @@ public sealed class OutputImpedanceRunner(
         lock (_stateLock)
         {
             _trace = trace;
-            _warning = warning;
+            _rangeWarning = warning;
+            _warning = ComposeWarning();
 
             if (final)
             {

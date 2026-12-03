@@ -46,6 +46,7 @@ public sealed class SteppedResponseRunner(
     private double _sampleRateHz;
     private int _fftSize;
     private string? _error;
+    private string? _warning;
     private ResponsePhaseKind _phaseKind = ResponsePhaseKind.None;
     private bool _rightChannelIsReference;
     private List<FrequencyResponseTrace> _traces = [];
@@ -113,7 +114,7 @@ public sealed class SteppedResponseRunner(
                     LatencySamples: null, _error, [.. _traces],
                     PointsMeasured: _pointsMeasured, PointCount: _pointCount,
                     PhaseKind: _phaseKind, RightChannelIsReference: _rightChannelIsReference,
-                    PointPreviews: [.. _pointPreviews]);
+                    Warning: _warning, PointPreviews: [.. _pointPreviews]);
             }
         }
     }
@@ -179,6 +180,7 @@ public sealed class SteppedResponseRunner(
                 _fftSize = steps[0].FftSize;
                 _binHz = request.EffectiveSampleRateHz / steps[0].FftSize;
                 _error = null;
+                _warning = null;
                 _phaseKind = request.PhaseKind;
                 _rightChannelIsReference = request.RightChannelIsReference;
                 _traces = [];
@@ -253,6 +255,7 @@ public sealed class SteppedResponseRunner(
             _averageCount = 0;
             _generatorAmpDbv = 0.0;
             _error = null;
+            _warning = null;
 
             return Status;
         }
@@ -277,7 +280,7 @@ public sealed class SteppedResponseRunner(
                 : new ParkedRun(
                     _phase, _pointsMeasured, _pointCount, _averageCount, _generatorAmpDbv, _binHz,
                     _sampleRateHz, _fftSize, _error, _phaseKind, _rightChannelIsReference, _traces,
-                    _pointPreviews, _lastRequest, _lastPoints, _bandwidthOverride);
+                    _pointPreviews, _lastRequest, _lastPoints, _bandwidthOverride, _warning);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -301,6 +304,7 @@ public sealed class SteppedResponseRunner(
                 _lastRequest = parked.LastRequest;
                 _lastPoints = parked.LastPoints;
                 _bandwidthOverride = parked.BandwidthOverride;
+                _warning = parked.Warning;
             }
             else if (outcome.Cleared)
             {
@@ -363,6 +367,7 @@ public sealed class SteppedResponseRunner(
         _sampleRateHz = 0.0;
         _fftSize = 0;
         _error = null;
+        _warning = null;
         _phaseKind = ResponsePhaseKind.None;
         _rightChannelIsReference = false;
         _lastRequest = null;
@@ -376,7 +381,8 @@ public sealed class SteppedResponseRunner(
         List<FrequencyResponseTrace> Traces, List<ResponsePointPreview> PointPreviews,
         SteppedResponseRequest? LastRequest,
         (double GeneratorAmpDbv, List<SteppedPoint> Points)? LastPoints,
-        BandwidthReferenceSpec? BandwidthOverride);
+        BandwidthReferenceSpec? BandwidthOverride,
+        string? Warning);
 
     /// <summary>
     /// Re-finds the bandwidth corners of the traces on screen against a new reference, without
@@ -441,6 +447,7 @@ public sealed class SteppedResponseRunner(
         string? terminalError = null;
 
         var points = new List<SteppedPoint>(steps.Length);
+        var flagged = new List<(double FreqHz, int Suspect)>();
 
         // The previous run's rail goes the moment this one starts, not when its first point lands:
         // a preview sitting there from a run that is being replaced is a capture of a DUT that may
@@ -561,11 +568,6 @@ public sealed class SteppedResponseRunner(
                     await SteppedCaptureSupport.ApplyInputRangeAsync(session, rangeRatchetDbv, ct);
                 }
 
-                // Bracketed around the capture, not sampled at the end. A hole in the sample stream
-                // splices whatever FFT record spans it, so the question that matters is which point's
-                // record it landed in — and a total read afterwards cannot say.
-                long dropsBefore = session.DroppedRxChunks;
-
                 // Not the same reasoning as the drop counter: an autorange step is *handled*. It
                 // announces itself in-band on the first block after the step
                 // (PcmBlock.StartsAfterDiscontinuity) and DeviceSessionService.PumpAsync answers with
@@ -575,17 +577,19 @@ public sealed class SteppedResponseRunner(
                 // predictor that is not tracking, which is worth being able to see afterwards.
                 double inputRangeBefore = session.InputRangeDbv;
 
-                var snapshots = await SteppedCaptureSupport.CaptureWithStimulusAsync(
+                // Through the checked capture: a short throwaway or a hole in the stream while the
+                // measured record filled is retaken once, then kept and flagged. The drop counter used
+                // to be bracketed here and only logged. A curve stores no per-point flag, so a point
+                // kept flagged is named on the run's warning line -- see FlaggedPointsWarning.
+                var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
                     session, pipeline, ToneConfig(step.FrequencyHz, generatorAmpDbv, request), step.FftSize,
                     CaptureTimeout(request, step.FftSize), ct, logger);
-
-                long dropsDuring = session.DroppedRxChunks - dropsBefore;
-                if (dropsDuring > 0)
+                var snapshots = captured.Snapshots;
+                if (captured.Suspect != SweepSuspect.None)
                 {
-                    logger.LogWarning(
-                        "Stepped response point {Index}/{Total} at {FreqHz:0.##} Hz ({FftSize} points) captured across "
-                            + "{Drops} dropped RX chunks — its record is spliced and its level is not trustworthy",
-                        i + 1, steps.Length, step.FrequencyHz, step.FftSize, dropsDuring);
+                    flagged.Add((step.FrequencyHz, captured.Suspect));
+                    lock (_stateLock)
+                        _warning = SteppedCaptureSupport.FlaggedPointsWarning(flagged);
                 }
 
                 double inputRangeAfter = session.InputRangeDbv;

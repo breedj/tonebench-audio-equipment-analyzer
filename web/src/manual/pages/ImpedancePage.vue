@@ -222,6 +222,15 @@ const { showPage } = useManual()
       whenever the global calibration holds one, and on <em>Nothing</em> when it does not.
     </p>
 
+    <h3>A break in the audio stream</h3>
+    <p>
+      Every point or record is checked for audio lost while it was being captured — a dropped transfer the
+      analyzer could not recover, which splices the record and leaves every figure plausible. One
+      that broke is measured again, once, which costs nothing when nothing breaks. If the retake
+      breaks too it is kept, and the amber line under the chart names it, so a curve with a point
+      somebody should not lean on says which one.
+    </p>
+
     <h2>Reading the result</h2>
     <p>
       <strong>|Z| and phase</strong> is the usual view: impedance in ohms against frequency, with

@@ -27,6 +27,47 @@ namespace Tonebench.App.Services;
 /// </summary>
 internal static class ResponseCaptureSupport
 {
+    /// <summary>
+    /// Empties the window, waits for the next record and says whether audio was lost while it
+    /// filled: a dropped RX chunk or assembled block, the two holes nothing flushes.
+    ///
+    /// <para>A chirp or periodic-noise record is analysed with a Rectangular window on the premise
+    /// that it holds one whole period of the stimulus, so a splice does not degrade it gracefully --
+    /// it spreads across the whole spectrum, and with one average the coherence trace cannot show
+    /// it. The caller takes such a record again rather than letting it reach its estimator; see
+    /// <see cref="BrokenRecordsWarning"/> for one that broke twice.</para>
+    /// </summary>
+    public static async Task<bool> FlushAndCaptureAsync(DeviceSessionService session, SpectrumPipeline pipeline, Func<Task> waitForCapture)
+    {
+        var before = (session.DroppedRxChunks, session.DroppedBlocks);
+
+        // Buffers emptied, nothing discarded: the stimulus has not changed since the throwaway
+        // record, so a non-zero discard would throw away good samples for nothing.
+        pipeline.Flush(0);
+        await waitForCapture().ConfigureAwait(false);
+
+        return (session.DroppedRxChunks, session.DroppedBlocks) != before;
+    }
+
+    /// <summary>
+    /// The warning line for records that broke on their retake too and were used anyway -- "record 3
+    /// of 8". Null for none. A curve stores no per-record flag, so this is where it is said.
+    /// </summary>
+    public static string? BrokenRecordsWarning(IReadOnlyList<int> records, int averageCount)
+    {
+        if (records.Count == 0)
+            return null;
+
+        string which = string.Join(", ", records);
+        return records.Count == 1
+            ? $"Record {which} of {averageCount} was captured across a break in the audio stream, and so was its retake; the curve includes it."
+            : $"Records {which} of {averageCount} were captured across a break in the audio stream, and so were their retakes; the curve includes them.";
+    }
+
+    /// <summary>Two warning lines as one, either of which may be absent.</summary>
+    public static string? JoinWarnings(string? first, string? second) =>
+        first is null ? second : second is null ? first : $"{first} {second}";
+
     /// <summary>What the level probe should do with one iteration's correction.</summary>
     public enum ProbeCorrection
     {

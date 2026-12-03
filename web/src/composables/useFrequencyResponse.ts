@@ -123,6 +123,8 @@ interface ResponseState {
   fftSize: Ref<number>
   latencySamples: Ref<number | null>
   error: Ref<string | null>
+  /** What the run on screen could not trust -- the status's own line, per target like everything else. */
+  warning: Ref<string | null>
   pointsMeasured: Ref<number>
   pointCount: Ref<number>
   traces: Ref<ResponseTrace[]>
@@ -159,6 +161,7 @@ function createResponseState(): ResponseState {
     fftSize: ref(0),
     latencySamples: ref<number | null>(null),
     error: ref<string | null>(null),
+    warning: ref<string | null>(null),
 
     // A stepped run's progress is points, not records — and it has an average count of its own, so
     // neither counter can stand in for the other.
@@ -210,6 +213,7 @@ const sampleRateHz = computed(() => active.value.sampleRateHz.value)
 const fftSize = computed(() => active.value.fftSize.value)
 const latencySamples = computed(() => active.value.latencySamples.value)
 const error = computed(() => active.value.error.value)
+const warning = computed(() => active.value.warning.value)
 const pointsMeasured = computed(() => active.value.pointsMeasured.value)
 const pointCount = computed(() => active.value.pointCount.value)
 const traces = computed(() => active.value.traces.value)
@@ -408,6 +412,7 @@ function applyStatus(state: ResponseState, status: FrequencyResponseStatus) {
   state.fftSize.value = status.fftSize
   state.latencySamples.value = status.latencySamples
   state.error.value = status.error
+  state.warning.value = status.warning ?? null
   state.pointsMeasured.value = status.pointsMeasured
   state.pointCount.value = status.pointCount
   state.traces.value = status.traces.map(fromJson)
@@ -517,6 +522,7 @@ export function useFrequencyResponse() {
     fftSize,
     latencySamples,
     error,
+    warning,
     traces,
     previews,
     progressLabel,
@@ -558,6 +564,7 @@ export function useFrequencyResponse() {
     async start(req: FrequencyResponseStartRequest) {
       const state = states.Chirp
       state.error.value = null
+      state.warning.value = null
       state.traces.value = []
       state.averagesTaken.value = 0
       state.passesCompleted.value = 0
@@ -593,6 +600,7 @@ export function useFrequencyResponse() {
     async startStepped(req: SteppedResponseStartRequest) {
       const state = states.Stepped
       state.error.value = null
+      state.warning.value = null
       state.traces.value = []
       // With the curves: a preview left from the previous run is a capture of a DUT that may since
       // have been rewired, and the rail would show it for the minutes before the first new point.
@@ -635,6 +643,7 @@ export function useFrequencyResponse() {
     async startCrosstalk(req: CrosstalkStartRequest) {
       const state = states.Crosstalk
       state.error.value = null
+      state.warning.value = null
       state.traces.value = []
       state.continuous.value = false
       state.passesCompleted.value = 0

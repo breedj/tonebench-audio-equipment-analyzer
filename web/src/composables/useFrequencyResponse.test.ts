@@ -287,6 +287,22 @@ describe('useFrequencyResponse', () => {
     expect(response.pointCount.value).toBe(0)
   })
 
+  // The run's warning line -- points or records broken on their retake too -- reached the status
+  // and was never read, so nothing on the response, stepped or crosstalk screens showed it.
+  it('reads the warning line per measurement', async () => {
+    vi.spyOn(api, 'getSteppedResponseStatus').mockResolvedValue(
+      status({ phase: 'Finished', warning: 'The point at 1.26 kHz was retaken and is still not trustworthy.' }),
+    )
+
+    const response = useFrequencyResponse()
+    response.setTarget('Stepped')
+    await response.refresh()
+    expect(response.warning.value).toContain('1.26 kHz')
+
+    response.setTarget('Chirp')
+    expect(response.warning.value).toBeNull()
+  })
+
   it('reads a progress frame as points when stepped and as records when chirping', () => {
     const response = useFrequencyResponse()
 

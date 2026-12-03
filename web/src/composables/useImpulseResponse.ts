@@ -390,6 +390,8 @@ export function useImpulseResponse() {
      * 80 %-of-level stop (OutputLevelReach), whose whole purpose is the message.
      */
     runError: computed(() => status.value?.error ?? null),
+    /** What the pass on screen could not trust -- records broken on their retake too. Null for none. */
+    runWarning: computed(() => status.value?.warning ?? null),
     refresh,
     start,
     cancel,

@@ -99,6 +99,7 @@ public sealed class ImpulseResponseRunner(
     private int _fftSize;
     private double? _latencySamples;
     private string? _error;
+    private string? _warning;
     private ImpulseReferenceMode _referenceMode;
     private string? _referenceName;
     private double _gatePreMs;
@@ -294,7 +295,7 @@ public sealed class ImpulseResponseRunner(
                     _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize, _latencySamples, _error,
                     [.. _traces], [.. _impulses], [.. _harmonics],
                     _referenceMode, _referenceName, _gateResolutionHz, _gatePreMs, _gatePostMs,
-                    _lastRequest?.Stimulus, _driftResidual, _reference);
+                    _lastRequest?.Stimulus, _driftResidual, _reference, _warning);
             }
         }
     }
@@ -379,6 +380,7 @@ public sealed class ImpulseResponseRunner(
                 _fftSize = request.FftSize;
                 _latencySamples = null;
                 _error = null;
+                _warning = null;
                 _referenceMode = request.ReferenceMode;
                 _referenceName = loopbackName;
                 _gatePreMs = request.GatePreMs;
@@ -455,6 +457,7 @@ public sealed class ImpulseResponseRunner(
             _generatorAmpDbv = 0.0;
             _latencySamples = null;
             _error = null;
+            _warning = null;
 
             return Status;
         }
@@ -485,7 +488,7 @@ public sealed class ImpulseResponseRunner(
                     _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize, _latencySamples, _error,
                     _referenceMode, _referenceName, _gatePreMs, _gatePostMs, _gateResolutionHz,
                     _traces, _impulses, _harmonics, _lastLeftResult, _lastLeftImpulse, _lastRequest,
-                    _driftResidual, _reference);
+                    _driftResidual, _reference, _warning);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -504,6 +507,7 @@ public sealed class ImpulseResponseRunner(
                 _fftSize = parked.FftSize;
                 _latencySamples = parked.LatencySamples;
                 _error = parked.Error;
+                _warning = parked.Warning;
                 _referenceMode = parked.ReferenceMode;
                 _referenceName = parked.ReferenceName;
                 _gatePreMs = parked.GatePreMs;
@@ -584,6 +588,7 @@ public sealed class ImpulseResponseRunner(
         _fftSize = 0;
         _latencySamples = null;
         _error = null;
+        _warning = null;
         _referenceMode = ImpulseReferenceMode.None;
         _referenceName = null;
         _gatePreMs = 0.0;
@@ -601,7 +606,7 @@ public sealed class ImpulseResponseRunner(
         List<FrequencyResponseTrace> Traces, List<ImpulseTrace> Impulses,
         List<HarmonicCurve> Harmonics, FrequencyResponseResult? LastLeftResult,
         ImpulseResponseResult? LastLeftImpulse, ImpulseResponseRequest? LastRequest,
-        DriftResidualReading? DriftResidual, ReferenceChannelReading? Reference);
+        DriftResidualReading? DriftResidual, ReferenceChannelReading? Reference, string? Warning);
 
     /// <summary>
     /// Captures the analyzer's own impulse response, for later division out of a measurement.
@@ -982,15 +987,28 @@ public sealed class ImpulseResponseRunner(
             await WaitForCaptureAsync(request, request.FftSize, ct);
         }
 
+        var brokenRecords = new List<int>();
+        bool recordRetaken = false;
+
         for (int record = 0; record < request.AverageCount; record++)
         {
             ct.ThrowIfCancellationRequested();
 
-            // Buffers emptied, nothing discarded: the stimulus has not changed since the throwaway
-            // record above, so a non-zero discard would throw away good samples for nothing.
-            pipeline.Flush(0);
+            // A record a hole in the stream spliced is taken again, once, rather than reaching the
+            // estimator -- see ResponseCaptureSupport.FlushAndCaptureAsync.
+            bool broke = await ResponseCaptureSupport.FlushAndCaptureAsync(
+                session, pipeline, () => WaitForCaptureAsync(request, request.FftSize, ct));
+            if (broke && !recordRetaken)
+            {
+                recordRetaken = true;
+                logger.LogWarning("Record {Record} was captured across a break in the audio stream - retaking it", record + 1);
+                record--;
+                continue;
+            }
 
-            await WaitForCaptureAsync(request, request.FftSize, ct);
+            if (broke)
+                brokenRecords.Add(record + 1);
+            recordRetaken = false;
 
             var snapshots = pipeline.LatestSnapshots();
             peakDbv = ResponseCaptureSupport.PeakDbv(snapshots);
@@ -1010,6 +1028,10 @@ public sealed class ImpulseResponseRunner(
                 _latencySamples = delaySamples;
             }
         }
+
+        // Rebuilt every pass, the line describing the pass on screen.
+        lock (_stateLock)
+            _warning = ResponseCaptureSupport.BrokenRecordsWarning(brokenRecords, request.AverageCount);
 
         SetPhase(FrequencyResponsePhase.Analyzing);
 

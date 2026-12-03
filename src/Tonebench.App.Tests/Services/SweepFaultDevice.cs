@@ -19,11 +19,12 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     private long _extraDroppedChunks;
     private GeneratorConfig? _previousVoiced;
     private GeneratorConfig? _lastAsked;
+    private int _activeVoiced;
 
     private static string Key(GeneratorConfig config) =>
         string.Join(";", config.Left.Tones.Concat(config.Right.Tones).Select(t => $"{t.FrequencyHz:R}@{t.AmplitudeDbv:R}"));
 
-    /// <summary>Voiced configures during whose capture an RX chunk is reported dropped.</summary>
+    /// <summary>Voiced configures during whose stimulus every streamed block reports an RX chunk dropped.</summary>
     public HashSet<int> DropDuringConfigure { get; } = [];
 
     /// <summary>Voiced configures that play the previous voiced configure instead -- a record of the old tone.</summary>
@@ -72,9 +73,13 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     {
         bool voiced = config.Left.Enabled || config.Right.Enabled;
         if (!voiced)
+        {
+            Volatile.Write(ref _activeVoiced, 0);
             return inner.ConfigureGeneratorAsync(config, ct);
+        }
 
         int k = ++VoicedConfigures;
+        Volatile.Write(ref _activeVoiced, k);
 
         // "The previous point" is the last *different* stimulus asked for, so a retake -- the same
         // stimulus asked for again -- is given the same stale tone, not the right one.
@@ -87,11 +92,6 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
         if (SilenceRight)
             played = played with { Right = ChannelGeneratorConfig.Off };
 
-        // Counted as the configure is made, i.e. inside the window the runner brackets around the
-        // capture: what matters is that the number moved while this point's record was filling.
-        if (DropDuringConfigure.Contains(k))
-            Interlocked.Increment(ref _extraDroppedChunks);
-
         return inner.ConfigureGeneratorAsync(played, ct);
     }
 
@@ -100,6 +100,15 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     public async IAsyncEnumerable<PcmBlock> StreamAsync(AcquisitionConfig config, [EnumeratorCancellation] CancellationToken ct)
     {
         await foreach (var block in inner.StreamAsync(config, ct).WithCancellation(ct))
+        {
+            // Every block streamed while a faulted configure's stimulus is playing reports a chunk
+            // dropped: whatever window a runner brackets around its record -- the whole capture for
+            // a distortion sweep, the measured record after the throwaway for a stepped one -- sees
+            // the counter move, as it would if the hole had really landed in it.
+            if (DropDuringConfigure.Contains(Volatile.Read(ref _activeVoiced)))
+                Interlocked.Increment(ref _extraDroppedChunks);
+
             yield return block;
+        }
     }
 }

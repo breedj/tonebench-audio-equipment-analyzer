@@ -2612,6 +2612,12 @@ export interface FrequencyResponseStatus {
   driftResidual?: DriftResidualJson | null
   /** What the reference input was carrying, on a run that had one. See `ReferenceChannelJson`. */
   reference?: ReferenceChannelJson | null
+  /**
+   * What the run on screen could not trust, in a line: points or records captured across a break
+   * in the audio stream and not cured by their retake, and anything else the runner says. Absent on
+   * an older build; null for none.
+   */
+  warning?: string | null
 }
 
 /** One point's decimated spectrum and waveform on one input. Mirrors Tonebench.App.Services.ResponsePointPreview. */
@@ -2732,6 +2738,12 @@ export interface ImpulseResponseStatus {
   driftResidual?: DriftResidualJson | null
   /** What the reference input was carrying, on a run that had one. See `ReferenceChannelJson`. */
   reference?: ReferenceChannelJson | null
+  /**
+   * What the run on screen could not trust, in a line: points or records captured across a break
+   * in the audio stream and not cured by their retake, and anything else the runner says. Absent on
+   * an older build; null for none.
+   */
+  warning?: string | null
 }
 
 /** A stored loopback calibration, as the picker lists it. */

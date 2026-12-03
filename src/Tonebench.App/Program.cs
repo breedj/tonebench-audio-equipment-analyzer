@@ -253,6 +253,11 @@ try
     builder.Services.AddSingleton<ILoopbackReferenceStore, SqliteLoopbackReferenceStore>();
     builder.Services.AddSingleton<ImpulseResponseRunner>();
     builder.Services.AddSingleton<ImpedanceRunner>();
+
+    // The FFT screen's own output-referred level probe. Not a measurement, but an IMeasurementRun
+    // for the same reason every runner is one: it owns the generator, the input range and the
+    // pipeline options while it runs -- see StimulusLevelProbe.
+    builder.Services.AddSingleton<StimulusLevelProbe>();
     // Before the device service on purpose: hosted services stop in reverse order, so the database
     // is checkpointed and closed *after* Kestrel has drained and the device is down — the one moment
     // nothing can still be writing. See DatabaseLifecycleHostedService for why the process otherwise
@@ -302,6 +307,7 @@ try
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<OutputImpedanceRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<ImpulseResponseRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<ImpedanceRunner>());
+    builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<StimulusLevelProbe>());
 
     // The configuration lives in its own database file, overridable with the "Config:Path" key the
     // same way. Separate from the measurement history on purpose — see TonebenchConfigDatabaseOptions:

@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, p
 import { api, ApiError, type ResponsePhaseKindName, type SimulatedProfileRequest, type StagedMeasurementConfig, type ThdSweepPoint } from './api/client'
 import { imdSpecFromStimulus, type ImdPresetId } from './imd/presets'
 import { generatorLevelUnitOf } from './generatorLevel'
+import { activeLevel, applyStoredLevel, levelByModeOf } from './measurements/levelMode'
 import { useDevice } from './composables/useDevice'
 import { DEVICE_STATUS_KEY } from './simulator/hints'
 import { useSpectrumStream, type FftDisplayState } from './composables/useSpectrumStream'
@@ -426,6 +427,8 @@ const {
   multitone: stimulusMultitone,
   imd: stimulusImd,
   levelUnit: stimulusLevelUnit,
+  levelMode: stimulusLevelMode,
+  levelProbe: stimulusLevelProbe,
 } = useGeneratorStimulus()
 // Square and triangle keep them: those shapes have one unambiguous fundamental (the loudest bin by
 // a wide margin -- 0.91 dB of a square's rms is in it) and their harmonic series is the measurement.
@@ -743,6 +746,25 @@ watch(
     // Which unit the generator's level boxes read in — display only, staged with the tones. A type
     // saved before this existed has none, which is dBV.
     stimulusLevelUnit.value = generatorLevelUnitOf(params?.generatorLevelUnit)
+    // The level mode and its per-mode memory — the shared restorer the six sweep panels use, so a
+    // value typed for one mode can never be reinterpreted as another's. A type saved before this
+    // existed states none, which reads as the plain generator-voltage mode this screen has always
+    // had: applyStoredLevel leaves `mode` alone when the stored one is absent, so the reset below
+    // is what makes a switch between two measurements land on the right one.
+    stimulusLevelMode.mode = 'GeneratorVoltage'
+    applyStoredLevel(stimulusLevelMode, {
+      levelMode: params?.levelMode ?? null,
+      levelValue: params?.levelValue ?? null,
+      levelUnit: params?.levelUnit ?? null,
+      levelByMode: params?.levelByMode ?? null,
+    })
+    // What the probe settled on, as provenance. Restored rather than cleared so a reopened
+    // measurement can still say what its levels were aiming at; null where it never ran.
+    Object.assign(stimulusLevelProbe, {
+      stimulusLevelDbv: params?.settledStimulusLevelDbv ?? null,
+      measuredDbv: params?.settledMeasuredDbv ?? null,
+      reading: params?.settledLevelReading ?? null,
+    })
   },
   { immediate: true },
 )
@@ -5092,6 +5114,16 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     chartUnit: chartSpectrumUnit.value,
     chartShowWeightingCurve: chartShowWeightingCurve.value,
     generatorLevelUnit: stimulusLevelUnit.value,
+    // The level mode, the active pair and the per-mode memory. On this screen the mode is
+    // provenance -- what the device plays is always plain dBV -- so these say what Set level was
+    // aiming at, which a stimulus in dBV alone cannot.
+    levelMode: stimulusLevelMode.mode,
+    levelValue: activeLevel(stimulusLevelMode).value,
+    levelUnit: activeLevel(stimulusLevelMode).unit,
+    levelByMode: levelByModeOf(stimulusLevelMode),
+    settledStimulusLevelDbv: stimulusLevelProbe.stimulusLevelDbv,
+    settledMeasuredDbv: stimulusLevelProbe.measuredDbv,
+    settledLevelReading: stimulusLevelProbe.reading,
   }
 }
 
@@ -8047,8 +8079,12 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 <button
                   type="button"
                   class="btn-run-go"
-                  :disabled="status?.acquiring"
-                  title="Starts the generator(s) and acquisition using whatever is currently configured in the Generator and FFT settings panels."
+                  :disabled="status?.acquiring || stimulusLevelProbe.settling"
+                  :title="
+                    stimulusLevelProbe.settling
+                      ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
+                      : 'Starts the generator(s) and acquisition using whatever is currently configured in the Generator and FFT settings panels.'
+                  "
                   @click="runFromCurrentSettings"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
@@ -8057,8 +8093,12 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 <button
                   type="button"
                   class="btn-run-single"
-                  :disabled="status?.acquiring"
-                  title="Same as Run, but captures one settled spectrum (the configured average count, or one FFT if averaging is off) and stops automatically — no need to press Stop."
+                  :disabled="status?.acquiring || stimulusLevelProbe.settling"
+                  :title="
+                    stimulusLevelProbe.settling
+                      ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
+                      : 'Same as Run, but captures one settled spectrum (the configured average count, or one FFT if averaging is off) and stops automatically — no need to press Stop.'
+                  "
                   @click="singleShotCapture"
                 >
                   Single
@@ -8081,8 +8121,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 :device-kind="status?.deviceKind"
                 :restore="fftGeneratorRestore"
                 :measurement-hi-freq-hz="spectrumConfig?.measurementHiFreqHz"
+                :acquiring="status?.acquiring ?? false"
                 filtered
                 passthrough
+                level-modes
                 @change="applyGeneratorLive"
               />
               <SpectrumConfigPanel

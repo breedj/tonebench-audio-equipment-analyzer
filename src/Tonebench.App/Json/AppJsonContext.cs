@@ -46,6 +46,8 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(AutoRangeStepDownDelayRequest))]
 [JsonSerializable(typeof(SimulatedProfileRequest))]
 [JsonSerializable(typeof(GeneratorRequest))]
+[JsonSerializable(typeof(StimulusLevelStartRequest))]
+[JsonSerializable(typeof(StimulusLevelResponse))]
 [JsonSerializable(typeof(ImpulseKernelRequest))]
 [JsonSerializable(typeof(ImpulseKernelResponse))]
 [JsonSerializable(typeof(SaveMeasurementRequest))]

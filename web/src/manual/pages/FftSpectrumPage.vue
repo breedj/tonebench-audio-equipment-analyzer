@@ -100,6 +100,50 @@ const { showPage } = useManual()
       lost: the stimulus you had set up is still there and comes back the moment you choose a lower
       rate, and both outputs stay silent meanwhile, which is what that rate is for.
     </p>
+    <p>
+      <strong>Level mode</strong> is how the generator level is arrived at. On
+      <strong>Generator voltage</strong> you type it yourself, which is what this screen has always
+      done. The other two — <strong>DUT output voltage</strong> and <strong>DUT output power</strong>
+      — name what you want <em>out of the DUT</em> instead, and the <strong>Set level</strong>
+      button beside them works out the generator level that gets there: it plays your stimulus,
+      reads what comes back, corrects, and repeats until it lands within half a decibel.
+    </p>
+    <p>
+      It is a button and not something Run does, and that is worth knowing. On the sweep screens an
+      output-referred level is solved inside the run, because a sweep owns the generator from start
+      to finish. Here the generator is live — it follows every edit you make — so the mode on its
+      own changes nothing: pressing <strong>Set level</strong> is what moves the level boxes, and
+      afterwards they show the real level going out. So the stimulus on screen is always what is
+      being played, and you can always see what the button did. Change the tone frequency afterwards
+      and the settled level no longer applies to the new frequency, because a DUT's gain varies with
+      frequency: press it again.
+    </p>
+    <p>
+      What counts as “the DUT's output” depends on the stimulus, and the line under the button says
+      which it is. A <em>single</em> sine tone is measured at that tone. Everything else — two tones,
+      a multitone comb, noise, any of the shapes, a burst, a .wav — is measured as the
+      <strong>RMS of the whole measurement band</strong>, which is a figure you can check against a
+      meter but which also counts the DUT's own hum and noise, so a hum-heavy DUT ends up driven
+      slightly soft. A <strong>DC level</strong> cannot be set this way at all and the button says
+      so: both analyzer inputs are AC-coupled, so a DC reading is the analyzer's own offset and
+      never the DUT's. Nor can a pass-through, which plays no stimulus of its own.
+    </p>
+    <p>
+      Two refusals are worth recognising. If the DUT comes back more than a decibel or two short
+      with the generator already at its ceiling, the run stops and says what it reached against what
+      was asked for — that is a DUT that is off, muted, or patched to the wrong socket, and the
+      alternative would be a perfectly plausible measurement of the analyzer's own noise floor. At
+      the other end, a target so low that the generator would have to go below −40 dBV means the DUT
+      has too much gain for this to work; the answer is to set the level at the DUT's <em>input</em>
+      instead, on <strong>Generator voltage</strong>. Turning the DUT's own gain down does not help,
+      because the limit falls with the target rather than following the DUT.
+    </p>
+    <p>
+      Setting the level needs the analyzer to itself, so it is refused while a measurement is
+      running — it plays its own stimulus and takes the input range over. Stop first. A power target
+      also needs the <strong>Load</strong> above to be right, since watts into 4 Ω and into 8 Ω are
+      different voltages.
+    </p>
     <table>
       <thead>
         <tr>
@@ -108,6 +152,26 @@ const { showPage } = useManual()
         </tr>
       </thead>
       <tbody>
+        <tr>
+          <td>Level mode</td>
+          <td>
+            <strong>Generator voltage</strong> — you type the generator level, as before.
+            <strong>DUT output voltage</strong> / <strong>DUT output power</strong> — you type what
+            you want out of the DUT, and <strong>Set level</strong> solves for the generator level
+            that reaches it. The mode and its target are saved with the measurement; each mode
+            remembers its own figure and unit, so switching between them never reinterprets the
+            previous one's number.
+          </td>
+        </tr>
+        <tr>
+          <td>Set level</td>
+          <td>
+            Plays the staged stimulus, reads what the DUT puts out, and shifts every level box until
+            it reaches the target — then reports the level it settled on and what the DUT actually
+            read. Greyed out, with the reason on it, while a measurement is running and for a
+            stimulus that has no level to measure.
+          </td>
+        </tr>
         <tr>
           <td>Stimulus</td>
           <td>

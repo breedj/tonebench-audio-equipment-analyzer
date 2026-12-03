@@ -249,7 +249,18 @@ public sealed record StagedMeasurementConfig(
     /// derived from the stimulus, and a stale one stored there would have
     /// <c>ApplyAsync</c> push a spec the client clears again a tick later.</para>
     /// </summary>
-    double? ImdToneLowHz = null, double? ImdToneHighHz = null, double? ImdMaxProductFreqHz = null);
+    double? ImdToneLowHz = null, double? ImdToneHighHz = null, double? ImdMaxProductFreqHz = null,
+    /// <summary>
+    /// The generator panel's level mode, its target and the per-mode memory -- see
+    /// <see cref="Tonebench.Data.FftSpectrumParameters.LevelMode"/>. Staged rather than read off the
+    /// device, because on this screen the mode is provenance: what the device is playing is always
+    /// plain dBV, and the mode only says what the Set level button was aiming at.
+    /// </summary>
+    string? LevelMode = null, double? LevelValue = null, string? LevelUnit = null,
+    PerModeLevels? LevelByMode = null,
+    /// <inheritdoc cref="Tonebench.Data.FftSpectrumParameters.SettledStimulusLevelDbv"/>
+    double? SettledStimulusLevelDbv = null, double? SettledMeasuredDbv = null,
+    string? SettledLevelReading = null);
 
 public sealed record MeasurementTypeResponse(
     long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, int SortOrder, DateTimeOffset CreatedUtc);
@@ -365,4 +376,19 @@ public sealed record MeasurementTypeAppliedResponse(
     /// <see cref="Tonebench.App.Services.StoredFilterChains"/>. Null in the ordinary case. The
     /// rail says which went, in red, because the next save stores the chains without them.
     /// </summary>
-    IReadOnlyList<string>? DroppedFilterKinds = null);
+    IReadOnlyList<string>? DroppedFilterKinds = null,
+    /// <summary>
+    /// The FFT screen's own level mode and its target — see
+    /// <see cref="Tonebench.Data.FftSpectrumParameters.LevelMode"/>. Projected because the panel's
+    /// state lives in the client: stored and not projected, the control would come back on its
+    /// default and the next save would write that default over what the user chose.
+    /// </summary>
+    string? LevelMode = null,
+    double? LevelValue = null,
+    string? LevelUnit = null,
+    /// <inheritdoc cref="Tonebench.Data.FftSpectrumParameters.LevelByMode"/>
+    PerModeLevels? LevelByMode = null,
+    /// <inheritdoc cref="Tonebench.Data.FftSpectrumParameters.SettledStimulusLevelDbv"/>
+    double? SettledStimulusLevelDbv = null,
+    double? SettledMeasuredDbv = null,
+    string? SettledLevelReading = null);

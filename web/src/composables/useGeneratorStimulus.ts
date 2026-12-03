@@ -2,6 +2,7 @@ import { reactive, ref } from 'vue'
 import type { ArbitraryChannel, DcLevelSettings, GeneratorKind, PassthroughSettings, GeneratorTone, ImdMethodName, MultitoneSettings, PeriodicWaveSettings, ToneBurstSettings, WhiteNoiseSettings, EchoChirpSettings, SmoothingOctaves } from '../api/client'
 import type { ImdAnalysisMode, ImdPresetId } from '../imd/presets'
 import type { GeneratorLevelUnit } from '../generatorLevel'
+import { createLevelForm, type LevelForm } from '../measurements/levelMode'
 
 /**
  * One screen's *staged* generator form — what is typed into GeneratorChannelPanel, not what
@@ -97,7 +98,112 @@ export function createGeneratorStimulus() {
     maxProductFreqHz: null,
   })
 
-  return { kind, tones, multitone, noise, wave, burst, dc, arbitrary, passthrough, chirp, imd, levelUnit }
+  // How the level is set: typed straight in, or solved from the DUT's own output by the Generator
+  // panel's **Set level** button. The shared form the six sweep kinds use, so the per-mode memory
+  // that stops a voltage being reinterpreted as a power is the same one -- see measurements/levelMode.
+  //
+  // On this screen the mode never changes what is played: it arms that button, and the button
+  // writes the solved levels into the boxes above. Staged and saved like the IMD template.
+  const levelMode = reactive<LevelForm>(createLevelForm({ mode: 'GeneratorVoltage' }))
+
+  // What the probe last settled on, or nulls. Reported rather than merely acted on: the two
+  // readings a target can be measured against mean different things, so a figure in volts cannot
+  // say which it is -- and a DUT that only nearly reached the target has to be visible.
+  //
+  // `settling` is in here rather than in the panel because App.vue needs it: `/acquisition/start`
+  // is deliberately unguarded, so nothing server-side stops RUN being pressed while the probe owns
+  // the pipeline options -- the run buttons read this and disable instead.
+  const levelProbe = reactive<{
+    stimulusLevelDbv: number | null
+    measuredDbv: number | null
+    reading: string | null
+    settling: boolean
+  }>({ stimulusLevelDbv: null, measuredDbv: null, reading: null, settling: false })
+
+  return {
+    kind, tones, multitone, noise, wave, burst, dc, arbitrary, passthrough, chirp, imd, levelUnit,
+    levelMode, levelProbe,
+  }
+}
+
+/**
+ * Whether this stimulus has an output level a probe could measure, and which reading answers for
+ * it. Mirrors `Tonebench.Device.StimulusLevel` — see that type for why each of the three refusals
+ * is a refusal, and why the single-tone test is on the kind as well as the tone count.
+ *
+ * <p>A second implementation, like the filter arithmetic: the panel has to grey the modes out and
+ * name the reading without a round trip. The server is the one that decides what is played, and it
+ * refuses the same three kinds by name, so the worst a drift here can do is offer a button that
+ * comes back with a message.</p>
+ */
+export function stimulusLevelReading(kind: GeneratorKind, toneCount: number): 'Fundamental' | 'BandRms' | null {
+  switch (kind) {
+    case 'Off':
+    case 'DcLevel':
+    case 'Passthrough':
+      return null
+    case 'Tones':
+      return toneCount === 1 ? 'Fundamental' : 'BandRms'
+    default:
+      return 'BandRms'
+  }
+}
+
+/**
+ * Shifts every level of the staged stimulus by `offsetDb`, in place — the client half of the
+ * **Set level** contract: the server returns the offset it settled on and the panel applies it to
+ * whichever of its own level boxes is live, because the panel is what holds the form.
+ *
+ * <p>Only the live kind's own field, unlike the server's, which also rewrites the effective tone
+ * list: the panel has no such list — what it stages for a wave or a burst is the settings block,
+ * and the tone list is derived server-side when the generator is configured.</p>
+ *
+ * <p><b>The offset is rounded to a hundredth of a decibel, and the levels it writes to four
+ * decimals.</b> These land in boxes somebody then reads and types into, and the probe's own answer
+ * is a raw double — a level box reading `-12.000198364257812` is a figure nobody could type back,
+ * and the figure the second rounding removes is binary dust rather than anything measured. The
+ * offset is rounded rather than each result so every level still moves by exactly the same amount:
+ * a two-tone pair keeps its ratio to the last digit, which is what the standard specifies. A
+ * hundredth of a decibel against the probe's own half-decibel tolerance is nothing.</p>
+ */
+export function offsetStimulusLevels(store: GeneratorStimulusStore, offsetDb: number): void {
+  if (!Number.isFinite(offsetDb) || offsetDb === 0) return
+
+  const shift = Math.round(offsetDb * 100) / 100
+  if (shift === 0) return
+  const moved = (level: number) => Math.round((level + shift) * 1e4) / 1e4
+
+  switch (store.kind.value) {
+    case 'Tones':
+      for (const tone of store.tones) tone.ampDbv = moved(tone.ampDbv)
+      break
+    case 'Multitone':
+      store.multitone.totalRmsDbv = moved(store.multitone.totalRmsDbv)
+      break
+    case 'WhiteNoise':
+      store.noise.levelDbv = moved(store.noise.levelDbv)
+      break
+    case 'EchoChirp':
+      store.chirp.amplitudeDbv = moved(store.chirp.amplitudeDbv)
+      break
+    case 'Square':
+    case 'Triangle':
+    case 'Sawtooth':
+    case 'Pulse':
+      store.wave.levelDbv = moved(store.wave.levelDbv)
+      break
+    case 'ToneBurst':
+      store.burst.levelDbv = moved(store.burst.levelDbv)
+      break
+    case 'Arbitrary':
+      store.arbitrary.levelDbv = moved(store.arbitrary.levelDbv)
+      break
+    // Off, DcLevel and Passthrough have no level to shift, and the probe refuses them before it
+    // plays anything -- so reaching here at all would mean the panel offered the button for a
+    // stimulus the server had already said no to.
+    default:
+      break
+  }
 }
 
 /** What one screen's staged generator form looks like, for a panel that is handed one. */

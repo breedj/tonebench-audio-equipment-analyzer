@@ -2025,7 +2025,15 @@ public sealed class MeasurementSaveService(
             parameters.ImdToneLowHz,
             parameters.ImdToneHighHz,
             parameters.ImdMaxProductFreqHz,
-            parameters.PassthroughFilter);
+            parameters.PassthroughFilter,
+            DroppedFilterKinds: null,
+            parameters.LevelMode,
+            parameters.LevelValue,
+            parameters.LevelUnit,
+            parameters.LevelByMode,
+            parameters.SettledStimulusLevelDbv,
+            parameters.SettledMeasuredDbv,
+            parameters.SettledLevelReading);
 
     /// <summary>
     /// A type's stored FFT parameters, read so that a filter block of a kind this build does not
@@ -2149,6 +2157,15 @@ public sealed class MeasurementSaveService(
             ChartOtherPeaksSort = staged?.ChartOtherPeaksSort,
             ChartHarmonicMarkerUnit = staged?.ChartHarmonicMarkerUnit,
             LoadOhms = staged?.LoadOhms,
+            // Staged, not live: on this screen the level mode says what Set level was aiming at,
+            // where what the device is playing is always plain dBV -- see FftSpectrumParameters.LevelMode.
+            LevelMode = staged?.LevelMode,
+            LevelValue = staged?.LevelValue,
+            LevelUnit = staged?.LevelUnit,
+            LevelByMode = staged?.LevelByMode,
+            SettledStimulusLevelDbv = staged?.SettledStimulusLevelDbv,
+            SettledMeasuredDbv = staged?.SettledMeasuredDbv,
+            SettledLevelReading = staged?.SettledLevelReading,
             ChartAnnotations = staged?.ChartAnnotations,
             GeneratorLevelUnit = staged?.GeneratorLevelUnit,
             // Live pipeline state, like the IMD spec: the oscilloscope's Residual checkbox pushes

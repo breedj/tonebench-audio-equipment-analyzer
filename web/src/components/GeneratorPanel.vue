@@ -9,10 +9,27 @@ import type {
   GeneratorKind,
   StoredGeneratorConfig,
 } from '../api/client'
+import { api } from '../api/client'
 import { useLoadOhms } from '../composables/useLoadOhms'
+import {
+  LEVEL_MODES,
+  activeLevel,
+  levelInvalid,
+  levelUnitsFor,
+  setLevelUnit,
+  setLevelValue,
+  solvesGeneratorLevel,
+  type LevelUnitOption,
+} from '../measurements/levelMode'
+import type { SweepLevelMode, SweepLevelUnit } from '../api/client'
 import { useFilterChains } from '../filters/useFilterChains'
 import { usePassthroughSettings } from '../generator/passthrough'
-import { useGeneratorStimulus, type GeneratorStimulusStore } from '../composables/useGeneratorStimulus'
+import {
+  offsetStimulusLevels,
+  stimulusLevelReading,
+  useGeneratorStimulus,
+  type GeneratorStimulusStore,
+} from '../composables/useGeneratorStimulus'
 import { canSnapToBin as canSnapToBinKind, snapToBinOnLoad } from '../measurements/snapToBin'
 import { useStagedSampleRate } from '../composables/useStagedSampleRate'
 import { generatorRateCeilingNotice } from '../generatorRateCeiling'
@@ -101,8 +118,32 @@ const props = withDefaults(
      * scope's panel.</p>
      */
     passthrough?: boolean
+    /**
+     * Whether this screen offers the output-referred <b>Level mode</b> and its Set level button.
+     *
+     * <p>A prop and off by default for the reason <code>showLoad</code> and
+     * <code>filtered</code> are: <b>only a screen that stores the mode may offer it</b>. The FFT
+     * screen does (<code>FftSpectrumParameters.LevelMode</code>); the oscilloscope renders this
+     * same panel, stores no level mode, and has no analysed band for the probe to read a band rms
+     * over — so a control there would solve a level the measurement could not record.</p>
+     */
+    levelModes?: boolean
+    /**
+     * Whether the session is acquiring, read only to disable Set level with its reason.
+     *
+     * <p>The probe refuses it server-side anyway, with the same sentence: taking the pipeline
+     * options and the input range over would flush the record on screen. This is so the button
+     * says so before it is pressed rather than after.</p>
+     */
+    acquiring?: boolean
   }>(),
-  { stimulus: () => useGeneratorStimulus(), showLoad: true, filtered: false, passthrough: false },
+  {
+    stimulus: () => useGeneratorStimulus(),
+    showLoad: true,
+    filtered: false,
+    passthrough: false,
+    levelModes: false,
+  },
 )
 
 // Shared with both channels' Metrics panels — one amplifier load, edited here instead of twice.
@@ -250,6 +291,163 @@ function resyncTones(status: DeviceStatus) {
 }
 
 defineExpose({ buildRequest, resyncTones })
+
+/*
+ * ---- Level mode: the output-referred target, and the one press that solves it ----
+ *
+ * This screen has no runner, so the mode cannot be obeyed by a run the way the six sweep kinds obey
+ * theirs: its generator is written live on every edit and RUN only starts acquisition. So **the
+ * mode never changes what is played** -- it arms the button below, and the button writes the solved
+ * levels into the boxes above. See StimulusLevelProbe server-side for the whole reasoning.
+ */
+
+const levelForm = computed(() => props.stimulus.levelMode)
+
+const levelMode = computed<SweepLevelMode>({
+  get: () => levelForm.value.mode,
+  set: (mode) => {
+    levelForm.value.mode = mode
+    // The probe's last answer described the previous target, so it stops being true the moment the
+    // mode changes -- shown stale it would read as a measurement taken at a level nobody asked for.
+    clearProbeReading()
+    emit('change')
+  },
+})
+
+const levelValue = computed<number>({
+  get: () => activeLevel(levelForm.value).value,
+  set: (value) => {
+    setLevelValue(levelForm.value, value)
+    clearProbeReading()
+    emit('change')
+  },
+})
+
+const levelUnit = computed<SweepLevelUnit>({
+  get: () => activeLevel(levelForm.value).unit,
+  set: (unit) => {
+    setLevelUnit(levelForm.value, unit)
+    clearProbeReading()
+    emit('change')
+  },
+})
+
+const levelUnits = computed<readonly LevelUnitOption[]>(() => levelUnitsFor(levelForm.value.mode))
+
+/** Whether the target is output-referred at all; the value, unit and button only exist then. */
+const solvesLevel = computed(() => solvesGeneratorLevel(levelForm.value.mode))
+
+/**
+ * Which reading would answer for the staged stimulus, or null where it has none -- the client half
+ * of `StimulusLevel.ReadingFor`. Named on screen because the two mean different things and a figure
+ * in volts cannot say which it is.
+ */
+const stagedReading = computed(() =>
+  stimulusLevelReading(props.stimulus.kind.value as GeneratorKind, props.stimulus.tones.length),
+)
+
+const readingLabel = computed(() =>
+  stagedReading.value === 'Fundamental'
+    ? "the tone's own level"
+    : stagedReading.value === 'BandRms'
+      ? 'the whole band’s RMS'
+      : null,
+)
+
+/**
+ * Which input the DUT's output is read on. Derived rather than a control: the channel that is
+ * driving is the channel the DUT's output comes back on, which is the loopback bench and so the
+ * usual one, and a fourth dropdown on a rail whose standing problem is height would be a control
+ * nobody changes. Left when both play, since one target cannot name two different DUTs.
+ */
+const measuredChannel = computed<'Left' | 'Right'>(() => (leftEnabled.value ? 'Left' : 'Right'))
+
+const settling = computed(() => props.stimulus.levelProbe.settling)
+const probeError = ref<string | null>(null)
+
+function clearProbeReading() {
+  const probe = props.stimulus.levelProbe
+  probe.stimulusLevelDbv = null
+  probe.measuredDbv = null
+  probe.reading = null
+  probeError.value = null
+}
+
+/** Why Set level cannot be pressed, or null. Shown on the button's own title as well as disabling it. */
+const settleDisabledReason = computed<string | null>(() => {
+  if (settling.value) return 'Setting the level…'
+  if (props.acquiring) {
+    return 'Stop the measurement first — setting the level plays its own stimulus and takes the input range over.'
+  }
+  if (!generatorUsable.value) return rateCeilingNotice.value
+  if (stagedReading.value === null) {
+    return props.stimulus.kind.value === 'DcLevel'
+      ? 'Both analyzer inputs are AC-coupled, so a DC level cannot be set from the DUT’s output.'
+      : 'This stimulus has no output level to measure.'
+  }
+  if (!leftEnabled.value && !rightEnabled.value) return 'No channel is playing, so there is no level to set.'
+  return levelInvalid(levelForm.value, loadOhms.value)
+})
+
+/**
+ * Plays the staged stimulus, reads what the DUT puts out, and shifts every level box by the offset
+ * the server settled on.
+ *
+ * <p>The offset is the whole contract, rather than a stimulus built server-side and mapped back
+ * into this form field by field: a field missed in such a mapping is a silent default, which is a
+ * fault this project has already paid for more than once.</p>
+ */
+async function settleLevel() {
+  if (settleDisabledReason.value) return
+
+  const staged = buildRequest()
+  if (!staged) return
+
+  props.stimulus.levelProbe.settling = true
+  probeError.value = null
+  try {
+    const { value, unit } = activeLevel(levelForm.value)
+    const result = await api.settleGeneratorLevel({
+      left: staged.left,
+      right: staged.right,
+      snapToBin: staged.snapToBin,
+      sampleRateHz: stagedRateHz.value ?? undefined,
+      measuredChannel: measuredChannel.value,
+      levelMode: levelForm.value.mode,
+      levelValue: value,
+      levelUnit: unit,
+      loadOhms: loadOhms.value,
+    })
+
+    offsetStimulusLevels(props.stimulus, result.offsetDb)
+
+    const probe = props.stimulus.levelProbe
+    probe.stimulusLevelDbv = result.stimulusLevelDbv
+    probe.measuredDbv = result.measuredDbv
+    probe.reading = result.reading
+
+    // The levels really changed, so the measurement is dirty and -- where a generator is already
+    // playing -- the device has to be told. Both ride on this one emit, as every other edit here does.
+    emit('change')
+  } catch (error) {
+    probeError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    props.stimulus.levelProbe.settling = false
+  }
+}
+
+/** What the probe settled on, for the line under the button. Null until it has run. */
+const probeSummary = computed(() => {
+  const probe = props.stimulus.levelProbe
+  if (probe.stimulusLevelDbv === null) return null
+  const settled = `Stimulus at ${probe.stimulusLevelDbv.toFixed(2)} dBV`
+  // Null where the probe ran out of passes and the level it settled on was never actually measured:
+  // said so rather than quoting the previous pass's figure, which would claim the DUT reached
+  // something nobody verified.
+  if (probe.measuredDbv === null) return `${settled} · not verified at this level`
+  const reading = probe.reading === 'Fundamental' ? 'tone' : 'band RMS'
+  return `${settled} · DUT read ${probe.measuredDbv.toFixed(2)} dBV (${reading})`
+})
 </script>
 
 <template>
@@ -272,6 +470,83 @@ defineExpose({ buildRequest, resyncTones })
       <div class="tb-field mb-3">
         <span class="tb-group">Play on</span>
         <ChannelPair v-model:left="leftEnabled" v-model:right="rightEnabled" group-label="Play on" />
+      </div>
+
+      <!-- Level mode: what the generator level is set *from*. Only where the screen stores it (see
+           the levelModes prop), and above the Load row because a power target is what makes that
+           row load-bearing rather than merely useful.
+
+           Nothing here changes what is played. The mode arms "Set level", and that button writes
+           the solved levels into the stimulus below -- so the boxes down there always show what is
+           really going out, and the live generator path goes on carrying plain dBV. -->
+      <div v-if="levelModes" class="mb-3 space-y-2 text-sm">
+        <div class="tb-field">
+          <label class="tb-group" for="gen-level-mode">Level mode</label>
+          <select
+            id="gen-level-mode"
+            :value="levelMode"
+            class="tb-input"
+            title="Set the generator level directly, or solve it from the level the DUT puts out."
+            @change="levelMode = ($event.target as HTMLSelectElement).value as SweepLevelMode"
+          >
+            <option v-for="mode in LEVEL_MODES" :key="mode.value" :value="mode.value">
+              {{ mode.label }}
+            </option>
+          </select>
+        </div>
+
+        <!-- The target and its unit are one row: they are a single value, and a unit on a line of
+             its own reads as a third setting. `tb-input` is `w-full`, so the select has to be given
+             a basis of its own (`flex-1 min-w-0`) or it takes the whole line and wraps. The button
+             then gets the row below it, this rail being 226 px wide. -->
+        <div v-if="solvesLevel" class="space-y-2">
+          <div class="flex items-center gap-2">
+            <label class="tb-check-row shrink-0" for="gen-level-target">Target</label>
+            <input
+              id="gen-level-target"
+              type="number"
+              step="0.1"
+              :value="levelValue"
+              class="tb-input w-20 shrink-0"
+              @change="levelValue = Number(($event.target as HTMLInputElement).value)"
+            />
+            <select
+              :value="levelUnit"
+              class="tb-input min-w-0 flex-1"
+              aria-label="Target level unit"
+              @change="levelUnit = ($event.target as HTMLSelectElement).value as SweepLevelUnit"
+            >
+              <option v-for="unit in levelUnits" :key="unit.value" :value="unit.value">
+                {{ unit.label }}
+              </option>
+            </select>
+          </div>
+          <div class="flex">
+            <button
+              type="button"
+              class="btn-chip ml-auto"
+              :style="{ backgroundColor: 'var(--kind-blue-chip-bg)', color: 'var(--kind-blue-chip-fg)' }"
+              :disabled="settleDisabledReason !== null"
+              :title="settleDisabledReason ?? 'Play the stimulus, read what the DUT puts out, and correct the level until it reaches the target.'"
+              @click="settleLevel"
+            >
+              {{ settling ? 'Setting…' : 'Set level' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Always rendered when the mode is output-referred, never inside a section a stimulus can
+             hide: a refusal with nowhere to be seen is a button that looks as though it did nothing. -->
+        <template v-if="solvesLevel">
+          <p v-if="probeError" class="text-red-700 dark:text-red-400">{{ probeError }}</p>
+          <p v-else-if="settleDisabledReason" class="text-amber-700 dark:text-amber-400">
+            {{ settleDisabledReason }}
+          </p>
+          <p v-else-if="probeSummary" class="text-neutral-600 dark:text-neutral-400">{{ probeSummary }}</p>
+          <p v-else-if="readingLabel" class="text-neutral-600 dark:text-neutral-400">
+            Set level measures {{ readingLabel }} on the {{ measuredChannel.toLowerCase() }} input.
+          </p>
+        </template>
       </div>
 
       <div v-if="showLoad" class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">

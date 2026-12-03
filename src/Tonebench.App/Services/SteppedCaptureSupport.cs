@@ -193,14 +193,24 @@ internal static class SteppedCaptureSupport
     /// <para>Waiting one whole record is the only bound available that does not depend on a latency
     /// figure the app never measures. It costs one extra record per point.</para>
     /// </summary>
+    /// <param name="generatorFilter">
+    /// The stimulus filter chain to play through, or null for none — which is what every sweep
+    /// passes, because a measurement's stimulus is unfiltered by construction and a chirp
+    /// deconvolved against an unfiltered reference would report the filter as DUT response.
+    ///
+    /// <para>The FFT screen's level probe is the one caller that passes one, and it has to: that
+    /// screen's stimulus chain is a live setting the user may have in force, so a probe that played
+    /// the stimulus unfiltered would settle the generator for a stimulus the measurement is not
+    /// going to play. The analysis chain is still off — see <see cref="BuildSteppedOptions"/>.</para>
+    /// </param>
     public static async Task<SpectrumSnapshot[]> CaptureWithStimulusAsync(
         DeviceSessionService session, SpectrumPipeline pipeline, GeneratorConfig generator, int fftSize,
-        TimeSpan timeout, CancellationToken ct, ILogger? logger = null)
+        TimeSpan timeout, CancellationToken ct, ILogger? logger = null, ChannelFilterSpec? generatorFilter = null)
     {
         for (int attempt = 1; ; attempt++)
         {
             long before = pipeline.FramesSinceFlush;
-            var capture = await CaptureOnceAsync(session, pipeline, generator, fftSize, timeout, ct);
+            var capture = await CaptureOnceAsync(session, pipeline, generator, fftSize, timeout, ct, generatorFilter);
 
             if (capture.Honest || attempt > RetakesOfADishonestCapture)
             {
@@ -276,7 +286,8 @@ internal static class SteppedCaptureSupport
     /// safe and the measured record cannot predate the change either.</para>
     /// </summary>
     private static async Task<(SpectrumSnapshot[] Snapshots, bool Honest, long Delivered, long Needed)> CaptureOnceAsync(
-        DeviceSessionService session, SpectrumPipeline pipeline, GeneratorConfig generator, int fftSize, TimeSpan timeout, CancellationToken ct)
+        DeviceSessionService session, SpectrumPipeline pipeline, GeneratorConfig generator, int fftSize, TimeSpan timeout,
+        CancellationToken ct, ChannelFilterSpec? generatorFilter = null)
     {
         // Strictly before ConfigureGeneratorAsync, which is what flushes. Changing FftSize makes the
         // acquisition thread allocate replacement ring buffers, and doing that after the flush would
@@ -295,7 +306,7 @@ internal static class SteppedCaptureSupport
         // Arms the throwaway. Do NOT add a pipeline.Flush(0) straight after this call:
         // SampleRingBuffer.Reset(0) would clear the pending in-flight discard counter, and the step
         // would land back inside the very record the flush existed to protect.
-        await session.ConfigureGeneratorAsync(generator, ct);
+        await session.ConfigureGeneratorAsync(generator, ct, filter: generatorFilter);
 
         // Read here and not after the throwaway: the Flush(0) below overwrites it.
         long discardFrames = pipeline.LastFlushDiscardFrames;
@@ -412,6 +423,77 @@ internal static class SteppedCaptureSupport
         ProbeReport report,
         CancellationToken ct)
     {
+        var probeTone = CoherentFrequency.Nearest(ProbeFrequencyHz, sampleRateHz, probeFftSize);
+
+        var probed = await ProbeLevelCoreAsync(
+            session,
+            pipeline,
+            measuredChannel,
+            wantedOutDbv,
+            levelUnit,
+            loadOhms,
+            probeFftSize,
+            genDbv => ToneConfig(probeTone.FrequencyHz, genDbv, generateLeft, generateRight),
+            snapshots => ResponseCaptureSupport.LevelAt(snapshots, measuredChannel, probeTone.Bin),
+            timeout,
+            report,
+            ct);
+
+        // The three sweep callers want the triple they always wanted; the verified reading is the
+        // FFT screen's business, since it is the only one that prints it.
+        return (probed.GenDbv, probed.PeakDbv, probed.PeakAtGenDbv);
+    }
+
+    /// <summary>
+    /// What a level probe settled on.
+    /// </summary>
+    /// <param name="GenDbv">The stimulus's own total rms the probe settled on.</param>
+    /// <param name="PeakDbv">The peak the last probe capture measured — the range predictor's seed.</param>
+    /// <param name="PeakAtGenDbv">The generator level that peak was measured at.</param>
+    /// <param name="MeasuredDbv">
+    /// What the DUT came back at <b>at <paramref name="GenDbv"/></b>, or null where the probe ran
+    /// out of iterations and the level it is returning was never actually measured. Null rather
+    /// than the stale figure, which would say the DUT reached something nobody verified.
+    /// </param>
+    public readonly record struct ProbedLevel(
+        double GenDbv, double PeakDbv, double PeakAtGenDbv, double? MeasuredDbv);
+
+    /// <summary>
+    /// The level-probe loop itself, over whatever stimulus <paramref name="stimulusAt"/> builds and
+    /// whatever reading <paramref name="readLevel"/> takes.
+    ///
+    /// <para>Two entry points share it and the difference between them is exactly these two
+    /// delegates. <see cref="ProbeGeneratorLevelAsync"/> plays a 1 kHz tone and reads its bin, which
+    /// is what a sweep wants. The FFT screen's <c>StimulusLevelProbe</c> plays the user's own staged
+    /// stimulus — scaled by <see cref="StimulusLevel.Offset(ChannelGeneratorConfig, double)"/>, so
+    /// its shape, tone spacing and crest factor survive — and reads either the single tone's bin or
+    /// the band rms, per <see cref="StimulusLevel.ReadingFor"/>.</para>
+    ///
+    /// <para><b>Shared rather than copied, deliberately.</b> This arithmetic existed in four places
+    /// and had already drifted: three of the four floor refusals named the wrong fault, one of them
+    /// the exact opposite one, which is why <see cref="OutputLevelReach"/> exists at all. A fifth
+    /// copy for the FFT screen would have been the same mistake one screen along.</para>
+    ///
+    /// <para><paramref name="genDbv"/> throughout means the <i>stimulus's own total rms in dBV</i>.
+    /// For a tone that is its amplitude; for anything else it is
+    /// <see cref="StimulusLevel.NominalLevelDbv"/>, which is what lets the ceiling, the floor and
+    /// the messages that quote them mean one thing on both paths.</para>
+    /// </summary>
+    public static async Task<ProbedLevel> ProbeLevelCoreAsync(
+        DeviceSessionService session,
+        SpectrumPipeline pipeline,
+        StreamChannel measuredChannel,
+        double wantedOutDbv,
+        ThdSweepLevelUnit levelUnit,
+        double loadOhms,
+        int probeFftSize,
+        Func<double, GeneratorConfig> stimulusAt,
+        Func<SpectrumSnapshot[], double> readLevel,
+        TimeSpan timeout,
+        ProbeReport report,
+        CancellationToken ct,
+        ChannelFilterSpec? generatorFilter = null)
+    {
         report(FrequencyResponsePhase.DeterminingLevel, 0, MaxProbeIterations, ProbeStartDbv);
 
         double maxGenDbv = session.Capabilities.OutputRangesDbv.Count > 0
@@ -422,7 +504,6 @@ internal static class SteppedCaptureSupport
         if (session.AutoRangeEnabled != false)
             await SetInputRangeForAsync(session, session.ToAnalyzerDbv(wantedOutDbv, measuredChannel), ct);
 
-        var probeTone = CoherentFrequency.Nearest(ProbeFrequencyHz, sampleRateHz, probeFftSize);
         double genDbv = ProbeStartDbv;
         string channelName = measuredChannel == StreamChannel.Left ? "left" : "right";
 
@@ -432,24 +513,35 @@ internal static class SteppedCaptureSupport
         double peakDbv = double.NegativeInfinity;
         double peakAtGenDbv = genDbv;
 
+        // And the reading itself, paired the same way. The loop can exit having applied a
+        // correction it never measured (it ran out of iterations), and a reading quoted against the
+        // level that was settled on rather than the level it was taken at is a figure that says the
+        // DUT reached something nobody verified.
+        double measuredAtGenDbv = double.NaN;
+        double lastMeasuredDbv = double.NaN;
+
         for (int i = 0; i < MaxProbeIterations; i++)
         {
             ct.ThrowIfCancellationRequested();
             report(FrequencyResponsePhase.DeterminingLevel, i, MaxProbeIterations, genDbv);
 
             var snapshots = await CaptureWithStimulusAsync(
-                session, pipeline, ToneConfig(probeTone.FrequencyHz, genDbv, generateLeft, generateRight), probeFftSize, timeout, ct);
+                session, pipeline, stimulusAt(genDbv), probeFftSize, timeout, ct, logger: null,
+                generatorFilter: generatorFilter);
 
             peakDbv = SweepCaptureSupport.MeasuredPeakDbv(snapshots);
             peakAtGenDbv = genDbv;
 
-            double measuredDbv = ResponseCaptureSupport.LevelAt(snapshots, measuredChannel, probeTone.Bin);
+            double measuredDbv = readLevel(snapshots);
             if (double.IsNaN(measuredDbv) || measuredDbv < ProbeSilenceDbv)
             {
                 throw new InvalidOperationException(
                     $"No signal came back on the {channelName} input at {genDbv:0.##} dBV generator while determining the drive level "
                         + $"— check that the DUT is connected and powered, and that its output reaches the {channelName} input.");
             }
+
+            lastMeasuredDbv = measuredDbv;
+            measuredAtGenDbv = genDbv;
 
             double errorDb = wantedOutDbv - measuredDbv;
 
@@ -487,7 +579,13 @@ internal static class SteppedCaptureSupport
             genDbv = Math.Min(genDbv, maxGenDbv);
         }
 
-        return (genDbv, peakDbv, peakAtGenDbv);
+        return new ProbedLevel(
+            genDbv,
+            peakDbv,
+            peakAtGenDbv,
+            // Null unless the reading really describes the level being returned -- see the pair
+            // above. Equality rather than a tolerance: both come from the same local.
+            measuredAtGenDbv.Equals(genDbv) ? lastMeasuredDbv : null);
     }
 
     /// <summary>

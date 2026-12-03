@@ -1,4 +1,5 @@
 ﻿using Tonebench.App.Services;
+using Tonebench.App.Streaming;
 using Tonebench.Device;
 using Tonebench.Dsp;
 
@@ -100,6 +101,76 @@ public static class GeneratorEndpoints
 
             return Results.Ok(session.GetStatus());
         });
+
+        // The FFT screen's Set level button -- see StimulusLevelProbe for why this screen solves an
+        // output-referred level with a deliberate press where every sweep solves it inside its run.
+        //
+        // Guarded by MeasurementRunGuard like every /start, so it cannot run under a sweep and a
+        // sweep cannot start under it; the probe itself refuses while the session is acquiring.
+        app.MapPost("/api/generator/settle-level", async (
+            StimulusLevelStartRequest request,
+            StimulusLevelProbe probe,
+            CancellationToken ct) =>
+        {
+            if (!TryMapChannel(request.Left, "Left", out var left, out var error)
+                || !TryMapChannel(request.Right, "Right", out var right, out error))
+            {
+                return Results.BadRequest(error);
+            }
+
+            if (!EnumParsing.TryParse(request.MeasuredChannel, StreamChannel.Left, out StreamChannel measured, out error)
+                || !EnumParsing.TryParse(request.LevelMode, ThdSweepLevelMode.OutputVoltage, out ThdSweepLevelMode levelMode, out error)
+                || !EnumParsing.TryParse(request.LevelUnit, ThdSweepLevelUnit.Dbv, out ThdSweepLevelUnit levelUnit, out error))
+            {
+                return Results.BadRequest(error);
+            }
+
+            if (!TryMapFilter(request.Left.Filter, "Left channel", out var leftFilter, out error)
+                || !TryMapFilter(request.Right.Filter, "Right channel", out var rightFilter, out error))
+            {
+                return Results.BadRequest(error);
+            }
+
+            // Null rather than an empty pair when neither channel is filtered, exactly as the
+            // generator write above does, so an unfiltered probe takes the unfiltered path.
+            var filter = leftFilter is null && rightFilter is null
+                ? null
+                : new ChannelFilterSpec(leftFilter, rightFilter);
+
+            var staged = new GeneratorConfig(left, right) { SnapToBin = request.SnapToBin ?? true };
+
+            try
+            {
+                var result = await probe.SettleAsync(
+                    new StimulusLevelRequest(
+                        staged,
+                        measured,
+                        levelMode,
+                        request.LevelValue,
+                        levelUnit,
+                        request.LoadOhms,
+                        request.SampleRateHz ?? 0.0,
+                        filter),
+                    ct);
+
+                return Results.Ok(new StimulusLevelResponse(
+                    result.OffsetDb,
+                    result.StimulusLevelDbv,
+                    result.MeasuredDbv,
+                    result.Reading.ToString()));
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Every refusal the probe makes -- a stimulus with no level, a target the DUT cannot
+                // reach at either end, a measurement still running -- arrives here carrying the
+                // message the panel prints. OutputLevelReach's ceiling and floor text is in this set.
+                return Results.Conflict(ex.Message);
+            }
+            catch (TimeoutException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+        }).AddEndpointFilter<MeasurementRunGuard>();
     }
 
     /// <summary>
@@ -998,3 +1069,37 @@ public sealed record GeneratorRequest(
     /// was, so a runner's own generator writes carry no opinion about it.
     /// </summary>
     bool? PassthroughLowLatency = null);
+
+/// <summary>
+/// <c>POST /api/generator/settle-level</c> — the FFT screen's Set level press.
+///
+/// <para>Carries the staged stimulus (the same two channel blocks an ordinary generator write
+/// carries, filter chains included, so what the probe plays is what the measurement will play) plus
+/// the target. The enums arrive as strings and are parsed with the allowed set named in the 400, as
+/// every sweep's start request does.</para>
+/// </summary>
+/// <param name="MeasuredChannel">Which analyzer input the DUT's output is on. "Left" when absent.</param>
+/// <param name="LoadOhms">Only read for a power target, but validated whenever the mode is output-referred.</param>
+public sealed record StimulusLevelStartRequest(
+    GeneratorChannelRequest Left, GeneratorChannelRequest Right,
+    double LevelValue, double LoadOhms,
+    double? SampleRateHz = null,
+    bool? SnapToBin = null,
+    string? MeasuredChannel = null,
+    string? LevelMode = null,
+    string? LevelUnit = null);
+
+/// <summary>
+/// What the probe settled on.
+///
+/// <para><b><see cref="OffsetDb"/> is the contract</b>: shift every level of the staged stimulus by
+/// this many dB. The settled stimulus itself is deliberately not sent back — the panel holds the
+/// staged form already and knows which of its own level boxes is live, where a server-built copy
+/// would have to be mapped back into that form field by field, and a field missed in that mapping
+/// is a default rather than an error.</para>
+/// </summary>
+/// <param name="StimulusLevelDbv">The stimulus's own total rms at the settled level, for the panel to report.</param>
+/// <param name="MeasuredDbv">What the DUT actually came back at, so the figure is never a silent claim.</param>
+/// <param name="Reading">Which reading answered — see <see cref="Tonebench.Device.StimulusLevelReading"/>.</param>
+public sealed record StimulusLevelResponse(
+    double OffsetDb, double StimulusLevelDbv, double? MeasuredDbv, string Reading);

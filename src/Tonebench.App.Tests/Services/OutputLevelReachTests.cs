@@ -157,7 +157,7 @@ public class OutputLevelReachTests
     }
 
     /// <summary>
-    /// An audit rather than a case, on <c>UdevRulesTests</c>'s terms: it reads the six
+    /// An audit rather than a case, on <c>UdevRulesTests</c>'s terms: it reads the seven
     /// settings panels as text and fails if one of them offers the generator-driven level mode
     /// under a label this class does not know.
     ///
@@ -179,6 +179,9 @@ public class OutputLevelReachTests
             ("SteppedResponseConfigPanel.vue", OutputLevelReach.SweepGeneratorModeLabel),
             ("CrosstalkConfigPanel.vue", OutputLevelReach.SweepGeneratorModeLabel),
             ("OutputImpedanceConfigPanel.vue", OutputLevelReach.SweepGeneratorModeLabel),
+            // The seventh, and the FFT screen's: it imports the shared list, so it spells the mode
+            // the sweep family's way and the two constants above did not have to become three.
+            ("GeneratorPanel.vue", OutputLevelReach.SweepGeneratorModeLabel),
         ];
 
         foreach (var (panel, expected) in panels)

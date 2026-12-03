@@ -567,6 +567,37 @@ export type SimulatedOutputStageModel = 'None' | 'SolidState' | 'TubeAmp'
 export type SimulatedLoad = 'Open' | 'EightOhms' | 'FourOhms'
 
 /** Mirrors Tonebench.Device.GeneratorKind — exactly one stimulus is active per channel. */
+/**
+ * `POST /api/generator/settle-level` — see the server's `StimulusLevelStartRequest`. The two
+ * channel blocks are the same ones an ordinary generator write carries, filter chains included, so
+ * what the probe plays is what the measurement will play.
+ */
+export interface StimulusLevelStartRequest {
+  left: GeneratorChannelRequest
+  right: GeneratorChannelRequest
+  levelValue: number
+  loadOhms: number
+  sampleRateHz?: number
+  snapToBin?: boolean
+  /** Which analyzer input the DUT's output is on. "Left" when absent. */
+  measuredChannel?: 'Left' | 'Right'
+  levelMode?: SweepLevelMode
+  levelUnit?: SweepLevelUnit
+}
+
+/**
+ * What the probe settled on. `offsetDb` is the contract: shift every level of the staged stimulus
+ * by this many dB (`offsetStimulusLevels`). The rest is what the panel reports, so the figure is
+ * never a silent claim.
+ */
+export interface StimulusLevelResponse {
+  offsetDb: number
+  stimulusLevelDbv: number
+  /** Null where the probe ran out of iterations and the level it settled on was never measured. */
+  measuredDbv: number | null
+  reading: string
+}
+
 export type GeneratorKind =
   | 'Off'
   | 'Tones'
@@ -3834,6 +3865,19 @@ export interface MeasurementTypeAppliedResponse {
    */
   mainsExcluded?: boolean | null
   mainsFrequencyHz?: number | null
+  /**
+   * The generator panel's level mode, its target and the per-mode memory — see
+   * `FftSpectrumParameters.LevelMode`. On this screen the mode is provenance: what the device is
+   * playing is always plain dBV, and the mode only says what **Set level** was aiming at.
+   */
+  levelMode?: SweepLevelMode | null
+  levelValue?: number | null
+  levelUnit?: SweepLevelUnit | null
+  levelByMode?: LevelByModeParams | null
+  /** The stimulus level the probe last settled on, what the DUT read back, and which reading that was. */
+  settledStimulusLevelDbv?: number | null
+  settledMeasuredDbv?: number | null
+  settledLevelReading?: string | null
 }
 
 /** Mirrors `GeneratorFilterSpec`. */
@@ -3975,6 +4019,19 @@ export interface StagedMeasurementConfig {
   chartShowWeightingCurve?: boolean | null
   /** The unit the generator panel's level boxes are typed in — see generatorLevel.ts. */
   generatorLevelUnit?: string | null
+  /**
+   * The generator panel's level mode, its target and the per-mode memory — see
+   * `FftSpectrumParameters.LevelMode`. On this screen the mode is provenance: what the device is
+   * playing is always plain dBV, and the mode only says what **Set level** was aiming at.
+   */
+  levelMode?: SweepLevelMode | null
+  levelValue?: number | null
+  levelUnit?: SweepLevelUnit | null
+  levelByMode?: LevelByModeParams | null
+  /** The stimulus level the probe last settled on, what the DUT read back, and which reading that was. */
+  settledStimulusLevelDbv?: number | null
+  settledMeasuredDbv?: number | null
+  settledLevelReading?: string | null
 }
 
 export interface SaveMeasurementTypeRequest {
@@ -5154,6 +5211,17 @@ export const api = {
 
   setGenerator: (config: GeneratorRequest) =>
     request<DeviceStatus>('/generator', { method: 'POST', body: JSON.stringify(config) }),
+
+  /**
+   * Solves the staged stimulus's level for a DUT output target — the Generator panel's **Set
+   * level** button. 409 carrying the reason for every refusal: a stimulus with no level, a target
+   * the DUT cannot reach at either end of the generator's range, or a measurement still running.
+   */
+  settleGeneratorLevel: (request_: StimulusLevelStartRequest) =>
+    request<StimulusLevelResponse>('/generator/settle-level', {
+      method: 'POST',
+      body: JSON.stringify(request_),
+    }),
 
   startAcquisition: (config: AcquisitionStartRequest) =>
     request<DeviceStatus>('/acquisition/start', { method: 'POST', body: JSON.stringify(config) }),

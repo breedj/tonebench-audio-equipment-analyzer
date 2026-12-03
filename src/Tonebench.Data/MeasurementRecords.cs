@@ -307,6 +307,57 @@ public sealed record FftSpectrumParameters(
 
     /// <inheritdoc cref="MainsExcluded"/>
     public double? MainsFrequencyHz { get; init; }
+
+    /// <summary>
+    /// How the generator level was set: <c>GeneratorVoltage</c>, <c>OutputVoltage</c> or
+    /// <c>OutputPower</c>, the same three <c>ThdSweepLevelMode</c> names the six sweep kinds store.
+    /// Null means a row written before this screen had the control, which reads as the plain
+    /// generator-voltage mode the screen has always had.
+    ///
+    /// <para><b>On this kind the mode is provenance, not something a run obeys.</b> Every other kind
+    /// that carries a level mode has a runner that solves the level inside its run; this screen has
+    /// none, so the mode arms its <b>Set level</b> button and the button writes the solved levels
+    /// into the staged stimulus. What is actually played is therefore always the stimulus's own dBV
+    /// — which is why <see cref="SettledStimulusLevelDbv"/> is stored beside the target rather than
+    /// instead of it.</para>
+    /// </summary>
+    public string? LevelMode { get; init; }
+
+    /// <inheritdoc cref="LevelMode"/>
+    public double? LevelValue { get; init; }
+
+    /// <inheritdoc cref="LevelMode"/>
+    public string? LevelUnit { get; init; }
+
+    /// <summary>
+    /// The value and unit each mode keeps while another is selected — see
+    /// <see cref="PerModeLevels"/>, whose whole reason is that one shared value made a panel read
+    /// "-20 W". Required of any kind carrying a <see cref="LevelMode"/>, and
+    /// <c>LevelUnitTests.EveryKindThatCarriesALevelMode_AlsoCarriesThePerModeLevels</c> is what
+    /// makes that non-optional.
+    /// </summary>
+    public PerModeLevels? LevelByMode { get; init; }
+
+    /// <summary>
+    /// The stimulus's own total rms in dBV as the level probe last settled it, and what the DUT read
+    /// back at that level — provenance for an output-referred target, since the stimulus the
+    /// measurement played carries only plain dBV and so cannot say what it was aiming at.
+    ///
+    /// <para>Null until Set level has been pressed, which is a real state: the mode can be chosen
+    /// and the measurement run before probing, in which case the levels on screen are whatever was
+    /// typed and these two say so by being absent.</para>
+    /// </summary>
+    public double? SettledStimulusLevelDbv { get; init; }
+
+    /// <inheritdoc cref="SettledStimulusLevelDbv"/>
+    public double? SettledMeasuredDbv { get; init; }
+
+    /// <summary>
+    /// Which reading the probe took for that figure — <c>Fundamental</c> for a single tone,
+    /// <c>BandRms</c> for every other stimulus (see <c>StimulusLevelReading</c>). Stored because the
+    /// two mean different things and a figure in volts cannot say which it is.
+    /// </summary>
+    public string? SettledLevelReading { get; init; }
 }
 
 /*

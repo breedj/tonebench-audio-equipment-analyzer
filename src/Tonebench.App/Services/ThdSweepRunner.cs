@@ -81,6 +81,7 @@ public sealed class ThdSweepRunner(
     private double _generatorAmpDbv;
     private string? _error;
     private string? _stopReason;
+    private int _pointsWithoutReading;
     private List<ThdSweepPoint> _points = [];
     private ThdMethod _thdMethod = ThdMethod.Conventional;
     private ThdSweepRequest? _lastRequest;
@@ -111,6 +112,9 @@ public sealed class ThdSweepRunner(
     /// </summary>
     public ThdSweepRequest? LastRequest => _lastRequest;
 
+    /// <summary>Points the last run retook -- see <see cref="SweepPointTrust"/>. For tests and nothing else.</summary>
+    internal int RetakesLastRun { get; private set; }
+
     public bool Running => _phase is ThdSweepPhase.DeterminingLevel or ThdSweepPhase.DeterminingRange
         or ThdSweepPhase.NoiseFloor or ThdSweepPhase.Sweeping;
 
@@ -122,7 +126,7 @@ public sealed class ThdSweepRunner(
             {
                 return new ThdSweepStatus(
                     Running, _phase, _index, _total, _currentFreqHz, _generatorAmpDbv, _error, [.. _points],
-                    _axis, _currentAmplitudeVolt, _thdMethod, _stopReason);
+                    _axis, _currentAmplitudeVolt, _thdMethod, _stopReason, _pointsWithoutReading);
             }
         }
     }
@@ -181,6 +185,7 @@ public sealed class ThdSweepRunner(
                     : request.LevelMode == ThdSweepLevelMode.GeneratorVoltage ? request.LevelDbv : ProbeStartDbv;
                 _error = null;
                 _stopReason = null;
+                _pointsWithoutReading = 0;
                 _points = [];
                 _thdMethod = request.ThdMethod;
             }
@@ -264,6 +269,7 @@ public sealed class ThdSweepRunner(
             _generatorAmpDbv = 0;
             _error = null;
             _stopReason = null;
+            _pointsWithoutReading = 0;
             _thdMethod = ThdMethod.Conventional;
 
             return Status;
@@ -300,7 +306,7 @@ public sealed class ThdSweepRunner(
                 ? null
                 : new ParkedSweep(
                     _phase, _axis, _index, _total, _currentFreqHz, _currentAmplitudeVolt,
-                    _generatorAmpDbv, _error, _stopReason, _points, _thdMethod, _lastRequest);
+                    _generatorAmpDbv, _error, _stopReason, _points, _thdMethod, _lastRequest, _pointsWithoutReading);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -320,6 +326,7 @@ public sealed class ThdSweepRunner(
                 _points = parked.Points;
                 _thdMethod = parked.ThdMethod;
                 _lastRequest = parked.LastRequest;
+                _pointsWithoutReading = parked.PointsWithoutReading;
             }
             else if (outcome.Cleared)
             {
@@ -379,6 +386,7 @@ public sealed class ThdSweepRunner(
         _generatorAmpDbv = 0;
         _error = null;
         _stopReason = null;
+        _pointsWithoutReading = 0;
         _thdMethod = ThdMethod.Conventional;
         _lastRequest = null;
     }
@@ -387,13 +395,18 @@ public sealed class ThdSweepRunner(
     private sealed record ParkedSweep(
         ThdSweepPhase Phase, SweepAxis Axis, int Index, int Total, double CurrentFreqHz,
         double CurrentAmplitudeVolt, double GeneratorAmpDbv, string? Error, string? StopReason,
-        List<ThdSweepPoint> Points, ThdMethod ThdMethod, ThdSweepRequest? LastRequest);
+        List<ThdSweepPoint> Points, ThdMethod ThdMethod, ThdSweepRequest? LastRequest, int PointsWithoutReading);
 
     private async Task RunAsync(ThdSweepRequest request, SweepStepPlan[] steps, CancellationToken ct)
     {
         var savedOptions = pipeline.Options;
         bool startedAcquisition = false;
         bool stepDownSuppressed = false;
+
+        // One per run: it carries the per-channel latch that keeps a channel with a standing fault
+        // from costing a retake on every point -- see SweepPointTrust.
+        var trust = new SweepPointTrust(session, pipeline, logger);
+        var stopTracker = new StopThresholdTracker();
 
         // Set only once everything below has been unwound -- see the end of the finally block.
         var terminalPhase = ThdSweepPhase.Failed;
@@ -503,7 +516,7 @@ public sealed class ThdSweepRunner(
             // Deliberately after the suppression above: with step-down live, a generator-off pass is
             // the one thing guaranteed to walk the range down to the most sensitive setting, so the
             // floor would be measured on a range no sweep point then runs at.
-            var noiseVrms = await MeasureNoiseFloorAsync(request, ct);
+            var noiseVrms = await MeasureNoiseFloorAsync(request, trust, ct);
 
             SetPhase(ThdSweepPhase.Sweeping);
 
@@ -540,11 +553,6 @@ public sealed class ThdSweepRunner(
                         predictorPeakDbv + (stepAmpDbv - predictorGenDbv), request.Axis, rangeRatchetDbv, ct);
                 }
 
-                // Bracketed around the capture, not sampled after the run. A hole in the sample stream
-                // splices whatever FFT record spans it, so the question that matters is which point's
-                // record it landed in — and a total read at the end cannot say.
-                long dropsBefore = session.DroppedRxChunks;
-
                 // Not the same reasoning as the drop counter above: an autorange step is *handled*.
                 // It announces itself in-band on the first block after the step
                 // (PcmBlock.StartsAfterDiscontinuity) and DeviceSessionService.PumpAsync answers with
@@ -556,17 +564,24 @@ public sealed class ThdSweepRunner(
                 // attribute afterwards -- not because the reading is suspect.
                 double inputRangeBefore = session.InputRangeDbv;
 
-                var snapshots = await CaptureWithStimulusAsync(
-                    ToneConfig(step.FrequencyHz, stepAmpDbv, request), request, step.FftSize, ct);
-
-                long dropsDuring = session.DroppedRxChunks - dropsBefore;
-                if (dropsDuring > 0)
-                {
-                    logger.LogWarning(
-                        "Sweep point {Index}/{Total} at {FreqHz:0.##} Hz ({FftSize} points) captured across "
-                            + "{Drops} dropped RX chunks — its record is spliced and its THD is not trustworthy",
-                        i + 1, steps.Length, step.FrequencyHz, step.FftSize, dropsDuring);
-                }
+                // Through the trust check rather than straight to the capture: a hole in the stream
+                // while the record filled, a capture shorter than its own stimulus, or a reading of some
+                // other tone is retaken once and then kept and flagged -- see SweepPointTrust. The
+                // drop counters used to be bracketed here and only logged.
+                double playedHz = step.FrequencyHz;
+                var captured = await trust.CaptureAsync(
+                    token => CaptureWithStimulusAsync(ToneConfig(playedHz, stepAmpDbv, request), request, step.FftSize, token),
+                    step.FftSize, request.AverageCount, AverageHopFraction,
+                    [request.ProcessLeft, request.ProcessRight],
+                    snapshot => snapshot.Meters is not { } meters
+                        ? ChannelReading.NoReading
+                        : SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, playedHz, snapshot.BinSizeHz)
+                            ? ChannelReading.Ok
+                            : ChannelReading.ToneMismatch,
+                    $"point {i + 1}/{steps.Length} at {ProgressDescription(request, step)}",
+                    ct);
+                var snapshots = captured.Snapshots;
+                CountPointsWithoutReading(captured, i + 1, steps.Length);
 
                 // The predictor is the measured peak, not the fundamental: it is the same
                 // peak-to-RMS-equivalent "Pk dBV" quantity Qa40xAutoRanger evaluates, so prediction
@@ -596,29 +611,41 @@ public sealed class ThdSweepRunner(
                 }
 
                 ThdSweepPoint? overThreshold = null;
-                foreach (var point in BuildPoints(step.FrequencyHz, stepAmpDbv, request, snapshots, noiseVrms))
+                ThdSweepPoint? flaggedOverThreshold = null;
+                foreach (var built in BuildPoints(step.FrequencyHz, stepAmpDbv, request, snapshots, noiseVrms))
                 {
+                    var point = built with { Suspect = captured.SuspectByChannel[built.Channel] };
                     AddPoint(point);
                     hub.Broadcast(StreamFrame.EncodeSweepPoint(point, (uint)i));
-                    if (request.StopThdPercent is { } stopThd && double.IsFinite(point.ThdPercent) && point.ThdPercent > stopThd
-                        && (overThreshold is null || point.ThdPercent > overThreshold.ThdPercent))
+                    if (request.StopThdPercent is { } stopThd && double.IsFinite(point.ThdPercent) && point.ThdPercent > stopThd)
                     {
-                        overThreshold = point;
+                        // A flagged point is kept apart: its THD may be the splice or the stale tone
+                        // talking rather than the DUT, and ending the run on it would stop a sweep on
+                        // a fault of the capture. See StopThresholdTracker.
+                        if (point.Suspect != SweepSuspect.None)
+                            flaggedOverThreshold ??= point;
+                        else if (overThreshold is null || point.ThdPercent > overThreshold.ThdPercent)
+                            overThreshold = point;
                     }
                 }
 
                 if (request.ThdMethod == ThdMethod.FrequencyNormalized)
-                    NormalizeNewlyReferencedPoints(step.FrequencyHz, snapshots, i);
+                    NormalizeNewlyReferencedPoints(step.FrequencyHz, snapshots, i, captured.SuspectByChannel);
 
                 // The point that crossed the threshold stays -- it is the one that says where the
                 // DUT gave up -- and the sweep ends here as Finished, not as a phase of its own.
-                if (overThreshold is { } stopPoint)
+                var decision = stopTracker.Observe(overThreshold is not null, flaggedOverThreshold is not null);
+                if (decision != StopDecision.Continue)
                 {
+                    var stopPoint = overThreshold ?? flaggedOverThreshold!;
                     string channelName = stopPoint.Channel == 0 ? "L" : "R";
                     lock (_stateLock)
                     {
                         _stopReason =
-                            $"Stopped at {DbvToVolt(stepAmpDbv):0.###} Vrms: THD {stopPoint.ThdPercent:0.###} % on {channelName} exceeded {request.StopThdPercent:0.###} %.";
+                            $"Stopped at {DbvToVolt(stepAmpDbv):0.###} Vrms: THD {stopPoint.ThdPercent:0.###} % on {channelName} exceeded {request.StopThdPercent:0.###} %."
+                            + (decision == StopDecision.StopOnFlagged
+                                ? " That point and the one before it were both flagged as not fully trustworthy."
+                                : "");
                     }
                     break;
                 }
@@ -626,6 +653,17 @@ public sealed class ThdSweepRunner(
 
             SetProgress(steps.Length, 0.0, 0.0);
             terminalPhase = ThdSweepPhase.Finished;
+
+            int flagged;
+            int withoutReading;
+            lock (_stateLock)
+            {
+                flagged = _points.Count(p => p.Suspect != SweepSuspect.None);
+                withoutReading = _pointsWithoutReading;
+            }
+            logger.LogInformation(
+                "THD sweep finished: {Retakes} points retaken, {Flagged} readings flagged, {WithoutReading} points without a reading",
+                trust.Retakes, flagged, withoutReading);
         }
         catch (OperationCanceledException)
         {
@@ -639,6 +677,8 @@ public sealed class ThdSweepRunner(
         }
         finally
         {
+            RetakesLastRun = trust.Retakes;
+
             // Silence the generator before anything else — a sweep that threw must not leave a tone
             // playing into someone's amplifier. CancellationToken.None because this must run even
             // (especially) when the sweep was cancelled.
@@ -1122,7 +1162,7 @@ public sealed class ThdSweepRunner(
     /// supported sample rate, which makes an adaptive sweep's noise trace identical to a fixed one's
     /// with no scaling factor and no white-noise assumption.</para>
     /// </summary>
-    private async Task<double[]> MeasureNoiseFloorAsync(ThdSweepRequest request, CancellationToken ct)
+    private async Task<double[]> MeasureNoiseFloorAsync(ThdSweepRequest request, SweepPointTrust trust, CancellationToken ct)
     {
         var noiseVrms = new double[2];
         if (!request.MeasureNoiseFloor)
@@ -1131,8 +1171,14 @@ public sealed class ThdSweepRunner(
         SetPhase(ThdSweepPhase.NoiseFloor);
         BroadcastProgress(0, 0, 0.0, ThdSweepPhase.NoiseFloor);
 
-        var snapshots = await CaptureWithStimulusAsync(GeneratorConfig.Off, request, NoiseFloorFftSize(request), ct);
-        foreach (var snapshot in snapshots)
+        // Through the trust check for the stream and the record only -- there is no tone to judge.
+        // A spliced noise record is one every point of the sweep is then referenced against.
+        int fftSize = NoiseFloorFftSize(request);
+        var captured = await trust.CaptureAsync(
+            token => CaptureWithStimulusAsync(GeneratorConfig.Off, request, fftSize, token),
+            fftSize, request.AverageCount, AverageHopFraction,
+            [request.ProcessLeft, request.ProcessRight], judge: null, "noise floor", ct);
+        foreach (var snapshot in captured.Snapshots)
         {
             int ch = snapshot.Channel == StreamChannel.Left ? 0 : 1;
 
@@ -1236,6 +1282,28 @@ public sealed class ThdSweepRunner(
     }
 
     /// <summary>
+    /// Counts a measured channel that gave no reading -- no point is made from it, so without this
+    /// the only trace of it was a gap in the chart. Logged, since a gap says nothing about why.
+    /// </summary>
+    private void CountPointsWithoutReading(TrustedCapture captured, int pointNumber, int total)
+    {
+        int missing = captured.NoReadingByChannel.Count(n => n);
+        if (missing == 0)
+            return;
+
+        lock (_stateLock)
+            _pointsWithoutReading += missing;
+
+        logger.LogWarning(
+            "Sweep point {Index}/{Total}: no fundamental found on {Channels} -- no point made",
+            pointNumber, total, captured.NoReadingByChannel[0] && captured.NoReadingByChannel[1] ? "either channel" : captured.NoReadingByChannel[0] ? "L" : "R");
+    }
+
+    /// <summary>How a log line names a step: its frequency, or on the level axis its level.</summary>
+    private static string ProgressDescription(ThdSweepRequest request, SweepStepPlan step) =>
+        request.Axis == SweepAxis.Amplitude ? $"{DbvToVolt(step.GeneratorDbv):0.####} V" : $"{step.FrequencyHz:0.##} Hz";
+
+    /// <summary>
     /// The frequency-normalized method's second half, run after every point. Records the point's
     /// own harmonics and fundamental, then fills in the normalized figures of every point that
     /// <em>this</em> point completed the references for.
@@ -1251,7 +1319,7 @@ public sealed class ThdSweepRunner(
     /// changed, which bounds the re-broadcasts to a handful per new point rather than the whole
     /// list.</para>
     /// </summary>
-    private void NormalizeNewlyReferencedPoints(double freqHz, SpectrumSnapshot[] snapshots, int pointIndex)
+    private void NormalizeNewlyReferencedPoints(double freqHz, SpectrumSnapshot[] snapshots, int pointIndex, int[] suspectByChannel)
     {
         foreach (var snapshot in snapshots)
         {
@@ -1259,6 +1327,12 @@ public sealed class ThdSweepRunner(
                 continue;
 
             int channel = snapshot.Channel == StreamChannel.Left ? 0 : 1;
+
+            // A reading of some other tone is not this frequency's fundamental, and the response is
+            // what every lower point's normalized figure is divided by: kept out of it, it costs the
+            // points that would have referenced it a neighbour, rather than giving them a wrong one.
+            if ((suspectByChannel[channel] & SweepSuspect.ToneMismatch) != 0)
+                continue;
             _rawPoints.Add(new RawPoint(pointIndex, channel, freqHz, meters.Harmonics));
             _fundamentalResponse[channel].Add(freqHz, Math.Pow(10.0, meters.FundamentalDbv / 20.0));
         }

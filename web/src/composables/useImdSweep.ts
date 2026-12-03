@@ -24,6 +24,8 @@ const currentLevelVolt = ref(0)
 const error = ref<string | null>(null)
 /** Why a finished sweep ended early (the IMD stop threshold) — null for one that ran to the end. */
 const stopReason = ref<string | null>(null)
+/** Levels measured with no IMD reading on a measured channel, so no point was made. */
+const pointsWithoutReading = ref(0)
 const method = ref<ImdMethodName>('Smpte')
 const maxOrder = ref(5)
 
@@ -60,6 +62,7 @@ function applyStatus(status: ImdSweepStatus) {
   currentLevelVolt.value = status.currentLevelVolt
   error.value = status.error
   stopReason.value = status.stopReason ?? null
+  pointsWithoutReading.value = status.pointsWithoutReading ?? 0
   method.value = status.method
   maxOrder.value = status.maxOrder
   measured.value = status.points.map(imdStatusPointToDistortionPoint)
@@ -106,6 +109,7 @@ async function start(request: ImdSweepStartRequest) {
   measured.value = []
   error.value = null
   stopReason.value = null
+  pointsWithoutReading.value = 0
   index.value = 0
   currentLevelVolt.value = 0
   const started = await api.startImdSweep(request)
@@ -139,6 +143,7 @@ export function useImdSweep() {
     method,
     maxOrder,
     points,
+    pointsWithoutReading,
 
     /** "Point 7/31 · 250 mV" — the progress readout, useSweep's style. */
     progressLabel: computed(() => {

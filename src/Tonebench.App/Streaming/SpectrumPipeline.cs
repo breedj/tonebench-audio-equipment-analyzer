@@ -140,6 +140,31 @@ public sealed class SpectrumPipeline(
     /// </summary>
     internal long FramesSinceFlush => Interlocked.Read(ref _framesSinceFlush);
 
+    // The discard the most recent flush left standing; written under _sampleSetLock. See CaptureProgress.
+    private long _discardOwedAtLastFlush;
+
+    /// <summary>
+    /// <see cref="FramesSinceFlush"/> and the discard the most recent flush left owed, read
+    /// together under the lock both are written under: the two numbers a caller needs to ask
+    /// whether a record can have held only the stimulus it was taken for.
+    ///
+    /// <para><b>The discard is what the flush left in the buffers, not what it was asked
+    /// for</b>, and that difference is why this exists beside <see cref="LastFlushDiscardFrames"/>.
+    /// <see cref="FlushAfterRangeStep"/> zeroes the frame count and keeps a discard an earlier
+    /// flush booked, of which part has already been consumed: judged against the full stimulus
+    /// discard, every point the hardware's clip backstop re-captured read as short and was taken
+    /// again for nothing. Judged against what is still owed, it reads as what it is -- a fresh
+    /// epoch with that much left to throw away.</para>
+    /// </summary>
+    internal (long Delivered, long DiscardOwed) CaptureProgress
+    {
+        get
+        {
+            lock (_sampleSetLock)
+                return (Interlocked.Read(ref _framesSinceFlush), _discardOwedAtLastFlush);
+        }
+    }
+
     /// <summary>The acquisition's rate, for callers converting a frame count into a record length.</summary>
     internal double SampleRateHz => _sampleRateHz;
 
@@ -359,6 +384,19 @@ public sealed class SpectrumPipeline(
             // Inside the same lock as the resets, so a block cannot be counted against the epoch it
             // was not appended to: Enqueue takes this lock for its own append loop.
             Interlocked.Exchange(ref _framesSinceFlush, 0);
+
+            // What this epoch still owes, read off the buffers rather than off the argument: a
+            // range-step flush keeps a discard an earlier flush booked, so its own argument (0) is
+            // not what the next record waits behind. See CaptureProgress.
+            _discardOwedAtLastFlush = discardFrames;
+            foreach (var rb in ringBuffers)
+            {
+                if (rb is not null)
+                {
+                    _discardOwedAtLastFlush = rb.DiscardRemaining;
+                    break;
+                }
+            }
         }
 
         for (int ch = 0; ch < MaxChannels; ch++)

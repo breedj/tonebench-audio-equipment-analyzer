@@ -531,7 +531,13 @@ public sealed record ThdSweepPoint(
     /// <summary>Normalized D2..D5, index 0 = second harmonic; always four entries, each null without a reference.</summary>
     IReadOnlyList<double?>? NormalizedHarmonicPercent = null,
     /// <summary>Normalized sixth harmonic and above, power-summed, like <see cref="D6PlusPercent"/>.</summary>
-    double? NormalizedD6PlusPercent = null);
+    double? NormalizedD6PlusPercent = null,
+    /// <summary>
+    /// Why this point cannot be fully trusted, as <see cref="SweepSuspect"/> bits; 0 for a point
+    /// captured cleanly. Set when a retake did not cure what <see cref="SweepPointTrust"/> checks --
+    /// a break in the stream, a capture shorter than its stimulus, or a reading of some other tone.
+    /// </summary>
+    int Suspect = SweepSuspect.None);
 
 /// <summary>A running or finished sweep, as the status endpoint reports it.</summary>
 public sealed record ThdSweepStatus(
@@ -555,7 +561,12 @@ public sealed record ThdSweepStatus(
     /// THD stop threshold, today. Null for a sweep that ran to the end. Not a phase of its own, so
     /// nothing that asks "is it over" has to learn about it.
     /// </summary>
-    string? StopReason = null);
+    string? StopReason = null,
+    /// <summary>
+    /// Points the sweep measured and got no reading from -- no fundamental found on a measured
+    /// channel -- so no point was made. They used to leave a gap in the chart and nothing else.
+    /// </summary>
+    int PointsWithoutReading = 0);
 
 /// <summary>The immediate reply to a start request: the sweep itself runs in the background.</summary>
 /// <param name="PointCount">How many points the sweep will measure.</param>

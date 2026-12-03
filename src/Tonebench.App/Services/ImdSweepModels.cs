@@ -187,7 +187,9 @@ public sealed record ImdSweepPoint(
     double ToneLowHz,
     double ToneHighHz,
     SweepPreviewSeries? PreviewFft,
-    SweepPreviewSeries? PreviewScope);
+    SweepPreviewSeries? PreviewScope,
+    /// <summary>Why this point cannot be fully trusted, as <see cref="SweepSuspect"/> bits -- see <see cref="ThdSweepPoint.Suspect"/>.</summary>
+    int Suspect = SweepSuspect.None);
 
 public sealed record ImdSweepStatus(
     bool Running,
@@ -205,6 +207,8 @@ public sealed record ImdSweepStatus(
     /// IMD stop threshold, today. Null for a sweep that ran to the end. Not a phase of its own, so
     /// nothing that asks "is it over" has to learn about it. See <see cref="ThdSweepStatus.StopReason"/>.
     /// </summary>
-    string? StopReason = null);
+    string? StopReason = null,
+    /// <summary>Levels measured with no IMD reading on a measured channel (tones unresolved, no meters) -- see <see cref="ThdSweepStatus.PointsWithoutReading"/>.</summary>
+    int PointsWithoutReading = 0);
 
 public sealed record ImdSweepStarted(int PointCount, IReadOnlyList<double> LevelsVolt);

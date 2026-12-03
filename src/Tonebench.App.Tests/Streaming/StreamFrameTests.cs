@@ -678,6 +678,7 @@ public class StreamFrameTests
         Assert.Equal(previewFft.X, decoded.PreviewFft.X);
         Assert.Equal(previewFft.Max, decoded.PreviewFft.Max);
         Assert.Null(decoded.PreviewScope);
-        Assert.Equal(StreamFrame.HeaderLength + (9 * 4) + 4 + (3 * 4) + 4 + (3 * 3 * 4) + 4, frame.Length);
+        // ... and the u32 suspect trailer.
+        Assert.Equal(StreamFrame.HeaderLength + (9 * 4) + 4 + (3 * 4) + 4 + (3 * 3 * 4) + 4 + 4, frame.Length);
     }
 }

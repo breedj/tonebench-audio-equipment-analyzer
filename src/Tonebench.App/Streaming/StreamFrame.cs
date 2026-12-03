@@ -577,6 +577,7 @@ public static class StreamFrame
     /// ..  f32  normalizedThdPercent      -- frequency-normalized figures (ThdMethod.FrequencyNormalized);
     /// ..  f32  normalizedD6PlusPercent      NaN = not available, which is every field of a conventional
     /// ..  f32 * 4  normalizedD2..D5          sweep and any order still waiting for its reference
+    /// ..  u32  suspect                    -- SweepSuspect bits; 0 for a point captured cleanly
     /// </code>
     /// x0 = the point's frequency (Hz), dx = 0, nPoints = harmonicCount, seq = the point's index in
     /// the sweep, channel = 0/1. One frame per channel per point, so a stereo sweep sends two.
@@ -601,7 +602,8 @@ public static class StreamFrame
         int length = HeaderLength + scalarsAndCountLength + (harmonicCount * sizeof(float))
             + sizeof(uint) + (fftCount * 3 * sizeof(float))
             + sizeof(uint) + (scopeCount * 3 * sizeof(float))
-            + normalizedTrailerLength;
+            + normalizedTrailerLength
+            + sizeof(uint);
         byte[] buffer = new byte[length];
 
         var channel = point.Channel == 0 ? StreamChannel.Left : StreamChannel.Right;
@@ -637,6 +639,8 @@ public static class StreamFrame
             offset += 4;
         }
 
+        BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(offset, 4), (uint)point.Suspect);
+
         return buffer;
     }
 
@@ -661,6 +665,7 @@ public static class StreamFrame
     /// 60  f32[orderCount]                   -- per-order percent, index 0 = order 2, contiguous
     /// ..  u32 fftCount, (f32 x, f32 min, f32 max) * fftCount      -- FFT preview, 0 = absent
     /// ..  u32 scopeCount, (f32 x, f32 min, f32 max) * scopeCount  -- scope preview, 0 = absent
+    /// ..  u32 suspect                       -- SweepSuspect bits; 0 for a point captured cleanly
     /// </code>
     /// </summary>
     public static byte[] EncodeImdSweepPoint(ImdSweepPoint point, uint pointIndex)
@@ -672,7 +677,8 @@ public static class StreamFrame
 
         int length = HeaderLength + scalarsAndCountLength + (orderCount * sizeof(float))
             + sizeof(uint) + (fftCount * 3 * sizeof(float))
-            + sizeof(uint) + (scopeCount * 3 * sizeof(float));
+            + sizeof(uint) + (scopeCount * 3 * sizeof(float))
+            + sizeof(uint);
         byte[] buffer = new byte[length];
 
         var channel = point.Channel == 0 ? StreamChannel.Left : StreamChannel.Right;
@@ -697,7 +703,8 @@ public static class StreamFrame
         }
 
         offset = WriteSweepPreview(buffer, offset, point.PreviewFft);
-        WriteSweepPreview(buffer, offset, point.PreviewScope);
+        offset = WriteSweepPreview(buffer, offset, point.PreviewScope);
+        BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(offset, 4), (uint)point.Suspect);
 
         return buffer;
     }
@@ -731,9 +738,12 @@ public static class StreamFrame
         var previewFft = ReadSweepPreview(frame, ref offset);
         var previewScope = ReadSweepPreview(frame, ref offset);
 
+        // Read only when present: a frame from before the field existed simply ends here.
+        int suspect = frame.Length >= offset + 4 ? (int)BinaryPrimitives.ReadUInt32LittleEndian(frame.Slice(offset, 4)) : 0;
+
         return new DecodedImdSweepPoint(
             header.Channel, header.Seq, header.X0, header.Dx, generatorSineEqDbv, toneLowDbv, toneHighDbv, sineEqDbv, combinedRmsDbv,
-            gainDb, powerWatt, imdPercent, noisePercent, orderPercent, previewFft, previewScope);
+            gainDb, powerWatt, imdPercent, noisePercent, orderPercent, previewFft, previewScope, suspect);
     }
 
     private static float NanIfAbsent(double? value) => value is { } v ? (float)v : float.NaN;
@@ -1437,10 +1447,13 @@ public static class StreamFrame
             offset += 4;
         }
 
+        // Read only when present: a frame from before the field existed simply ends here.
+        int suspect = frame.Length >= offset + 4 ? (int)BinaryPrimitives.ReadUInt32LittleEndian(frame.Slice(offset, 4)) : 0;
+
         return new DecodedSweepPoint(
             header.X0, header.Channel, header.Seq, thdPercent, thdNPercent, snrDb, fundamentalDbv,
             gainDb, powerWatt, d6PlusPercent, noisePercent, generatorDbv, harmonicPercent, previewFft, previewScope,
-            normalizedThd, normalizedHarmonics, normalizedD6Plus);
+            normalizedThd, normalizedHarmonics, normalizedD6Plus, suspect);
     }
 
     private static SweepPreviewSeries? ReadSweepPreview(ReadOnlySpan<byte> frame, ref int offset)
@@ -1558,7 +1571,7 @@ public readonly record struct DecodedImdSweepPoint(
     StreamChannel Channel, uint PointIndex, float ToneLowHz, float ToneHighHz,
     float GeneratorSineEquivalentDbv, float ToneLowDbv, float ToneHighDbv, float SineEquivalentDbv, float CombinedRmsDbv,
     float GainDb, float PowerWatt, float ImdPercent, float NoisePercent, float[] OrderPercent,
-    SweepPreviewSeries? PreviewFft, SweepPreviewSeries? PreviewScope);
+    SweepPreviewSeries? PreviewFft, SweepPreviewSeries? PreviewScope, int Suspect = 0);
 
 public readonly record struct DecodedIntermodulationProduct(float FreqHz, float Dbv, float Dbc, int M, int N, int Order);
 
@@ -1590,7 +1603,7 @@ public readonly record struct DecodedSweepPoint(
     float ThdPercent, float ThdNPercent, float SnrDb, float FundamentalDbv,
     float GainDb, float PowerWatt, float D6PlusPercent, float NoisePercent, float GeneratorDbv,
     float[] HarmonicPercent, SweepPreviewSeries? PreviewFft, SweepPreviewSeries? PreviewScope,
-    float? NormalizedThdPercent, float?[] NormalizedHarmonicPercent, float? NormalizedD6PlusPercent);
+    float? NormalizedThdPercent, float?[] NormalizedHarmonicPercent, float? NormalizedD6PlusPercent, int Suspect = 0);
 
 /// <param name="CurrentX">The point being measured, in the sweep axis' own unit — Hz or generator volts.</param>
 public readonly record struct DecodedSweepProgress(int Index, int Total, float CurrentX, ThdSweepPhase Phase);

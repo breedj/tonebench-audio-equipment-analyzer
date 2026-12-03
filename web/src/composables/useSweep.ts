@@ -52,6 +52,8 @@ const generatorAmpDbv = ref(0)
 const error = ref<string | null>(null)
 /** Why a finished sweep ended early (the THD stop threshold) — null for one that ran to the end. */
 const stopReason = ref<string | null>(null)
+/** Points measured with no reading on a measured channel, so no point was made -- see ThdSweepStatus. */
+const pointsWithoutReading = ref(0)
 
 // shallowRef + whole-array replacement: a sweep point is immutable once measured, and replacing
 // the array is what makes the chart's watcher fire without deep-watching hundreds of objects.
@@ -104,6 +106,7 @@ function applyStatus(status: ThdSweepStatus) {
   generatorAmpDbv.value = status.generatorAmpDbv
   error.value = status.error
   stopReason.value = status.stopReason ?? null
+  pointsWithoutReading.value = status.pointsWithoutReading ?? 0
   thdMethod.value = status.thdMethod ?? 'Conventional'
   measured.value = status.points
 }
@@ -140,6 +143,7 @@ function ingestPoint(frame: SweepPointFrame) {
     normalizedThdPercent: frame.normalizedThdPercent,
     normalizedHarmonicPercent: frame.normalizedHarmonicPercent,
     normalizedD6PlusPercent: frame.normalizedD6PlusPercent,
+    suspect: frame.suspect,
   })
   next.sort((a, b) => a.freqHz - b.freqHz || a.generatorDbv - b.generatorDbv || a.channel - b.channel)
   measured.value = next
@@ -190,6 +194,7 @@ async function beginWith<T>(call: () => Promise<T>): Promise<T> {
   measured.value = []
   error.value = null
   stopReason.value = null
+  pointsWithoutReading.value = 0
   index.value = 0
   currentX.value = 0
   return call()
@@ -244,6 +249,7 @@ export function useSweep() {
     generatorAmpDbv,
     error,
     stopReason,
+    pointsWithoutReading,
     points,
     thdMethod,
     requestedEndFreqHz,

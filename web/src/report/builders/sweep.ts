@@ -14,6 +14,7 @@ import { isAmplitudeSweepKind, isImdSweepKind } from '../../measurements/kinds'
 import { formatHz } from '../../response/format'
 import { sweepChartWindow } from '../../sweep/display'
 import { formatDistortion, sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepSummary, type SweepUnit } from '../../sweep/readings'
+import { isSuspect, suspectSentence } from '../../sweep/suspect'
 import { sweepTraceLabel, type SweepTraceFamily } from '../../sweep/points'
 import { formatSweepX, sweepXValue, type SweepXAxis } from '../../sweep/xAxis'
 import type { ReportElementId } from '../elements'
@@ -286,9 +287,21 @@ export function sweepMeasurementSections(data: SweepReportData, kind: string, lo
       {
         kind: 'table',
         headers: sweepMetricColumns(data.method, data.family, xAxis),
-        cells: points.map((p) => sweepMetricRow(p, data.method, xAxis, unit, loadOhms, data.family)),
+        // A flagged point's first cell carries a star and the reasons follow the table: paper has
+        // no tooltip and no ring on a chart a reader may not be looking at.
+        cells: points.map((p) => {
+          const row = sweepMetricRow(p, data.method, xAxis, unit, loadOhms, data.family)
+          return isSuspect(p) ? [`${row[0]} *`, ...row.slice(1)] : row
+        }),
       },
     )
+    const flagged = points.filter((p) => isSuspect(p))
+    if (flagged.length > 0) {
+      sections.push({
+        kind: 'paragraph',
+        text: flagged.map((p) => `* ${formatSweepX(sweepXValue(p, xAxis), xAxis)}: ${suspectSentence(p.suspect)}`).join(' '),
+      })
+    }
   }
 
   return sections.length > 0 ? sections : [{ kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' }]

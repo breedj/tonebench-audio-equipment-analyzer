@@ -44,6 +44,7 @@ public sealed class ImdSweepRunner(
     private IntermodulationMethod _method = IntermodulationMethod.Smpte;
     private int _maxOrder = IntermodulationPresets.SmpteDefaultMaxOrder;
     private string? _stopReason;
+    private int _pointsWithoutReading;
     private ImdSweepRequest? _lastRequest;
 
     /// <summary>The sweeps of the measurements switched away from — see <see cref="ThdSweepRunner.SwitchOwner"/> for the whole reasoning.</summary>
@@ -51,6 +52,9 @@ public sealed class ImdSweepRunner(
 
     /// <summary>The request the most recent sweep ran with — a save's as-run parameters, not whatever the panel shows by then.</summary>
     public ImdSweepRequest? LastRequest => _lastRequest;
+
+    /// <summary>Points the last run retook -- see <see cref="SweepPointTrust"/>. For tests and nothing else.</summary>
+    internal int RetakesLastRun { get; private set; }
 
     public bool Running => _phase is ThdSweepPhase.DeterminingLevel or ThdSweepPhase.NoiseFloor or ThdSweepPhase.Sweeping;
 
@@ -60,7 +64,8 @@ public sealed class ImdSweepRunner(
         {
             lock (_stateLock)
                 return new ImdSweepStatus(
-                    Running, _phase, _index, _total, _currentLevelVolt, _error, [.. _points], _method, _maxOrder, _stopReason);
+                    Running, _phase, _index, _total, _currentLevelVolt, _error, [.. _points], _method, _maxOrder, _stopReason,
+                    _pointsWithoutReading);
         }
     }
 
@@ -102,6 +107,7 @@ public sealed class ImdSweepRunner(
                 _currentLevelVolt = 0.0;
                 _error = null;
                 _stopReason = null;
+                _pointsWithoutReading = 0;
                 _points = [];
                 _method = request.Method;
                 _maxOrder = request.MaxOrder;
@@ -159,6 +165,7 @@ public sealed class ImdSweepRunner(
             _currentLevelVolt = 0.0;
             _error = null;
             _stopReason = null;
+            _pointsWithoutReading = 0;
 
             return Status;
         }
@@ -178,7 +185,9 @@ public sealed class ImdSweepRunner(
 
             var current = _points.Count == 0
                 ? null
-                : new ParkedSweep(_phase, _index, _total, _currentLevelVolt, _error, _stopReason, _points, _method, _maxOrder, _lastRequest);
+                : new ParkedSweep(
+                    _phase, _index, _total, _currentLevelVolt, _error, _stopReason, _points, _method, _maxOrder, _lastRequest,
+                    _pointsWithoutReading);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -196,6 +205,7 @@ public sealed class ImdSweepRunner(
                 _method = parked.Method;
                 _maxOrder = parked.MaxOrder;
                 _lastRequest = parked.LastRequest;
+                _pointsWithoutReading = parked.PointsWithoutReading;
             }
             else if (outcome.Cleared)
             {
@@ -251,19 +261,25 @@ public sealed class ImdSweepRunner(
         _currentLevelVolt = 0.0;
         _error = null;
         _stopReason = null;
+        _pointsWithoutReading = 0;
         _lastRequest = null;
     }
 
     /// <summary>Everything a measurement switch has to carry — <see cref="Status"/>'s own fields plus the as-run request.</summary>
     private sealed record ParkedSweep(
         ThdSweepPhase Phase, int Index, int Total, double CurrentLevelVolt, string? Error, string? StopReason,
-        List<ImdSweepPoint> Points, IntermodulationMethod Method, int MaxOrder, ImdSweepRequest? LastRequest);
+        List<ImdSweepPoint> Points, IntermodulationMethod Method, int MaxOrder, ImdSweepRequest? LastRequest,
+        int PointsWithoutReading);
 
     private async Task RunAsync(ImdSweepRequest request, Step[] steps, CancellationToken ct)
     {
         var savedOptions = pipeline.Options;
         bool startedAcquisition = false;
         bool stepDownSuppressed = false;
+
+        // The THD runner's point checks, shared -- see SweepPointTrust and StopThresholdTracker.
+        var trust = new SweepPointTrust(session, pipeline, logger);
+        var stopTracker = new StopThresholdTracker();
 
         var terminalPhase = ThdSweepPhase.Failed;
         string? terminalError = null;
@@ -309,7 +325,7 @@ public sealed class ImdSweepRunner(
                         + "suppressed for the rest of the sweep (step-up stays live as the clip backstop)");
             }
 
-            var noiseVrms = await MeasureNoiseFloorAsync(request, ct);
+            var noiseVrms = await MeasureNoiseFloorAsync(request, trust, ct);
 
             SetPhase(ThdSweepPhase.Sweeping);
 
@@ -338,19 +354,26 @@ public sealed class ImdSweepRunner(
                     }
                 }
 
-                long dropsBefore = session.DroppedRxChunks;
                 double inputRangeBefore = session.InputRangeDbv;
 
-                var snapshots = await CaptureWithStimulusAsync(TwoToneConfig(step, request), request, ct);
-
-                long dropsDuring = session.DroppedRxChunks - dropsBefore;
-                if (dropsDuring > 0)
-                {
-                    logger.LogWarning(
-                        "IMD sweep point {Index}/{Total} at {LevelVolt:0.####} V captured across {Drops} dropped RX chunks "
-                            + "— its record is spliced and its IMD is not trustworthy",
-                        i + 1, steps.Length, step.LevelVolt, dropsDuring);
-                }
+                // A point is judged on the loudest thing the analysis found being one of the two
+                // tones: the IMD analyzer measures the tones at the bins it expects them in, so their
+                // own frequencies say nothing, while a fundamental that is neither tone is a stale
+                // record or something louder than the DUT on that channel.
+                var captured = await trust.CaptureAsync(
+                    token => CaptureWithStimulusAsync(TwoToneConfig(step, request), request, token),
+                    request.FftSize, request.AverageCount, AverageHopFraction,
+                    [request.ProcessLeft, request.ProcessRight],
+                    snapshot => snapshot.Meters is not { Intermodulation: not null } meters
+                        ? ChannelReading.NoReading
+                        : SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, step.LowHz, snapshot.BinSizeHz)
+                            || SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, step.HighHz, snapshot.BinSizeHz)
+                            ? ChannelReading.Ok
+                            : ChannelReading.ToneMismatch,
+                    $"point {i + 1}/{steps.Length} at {step.LevelVolt:0.####} V",
+                    ct);
+                var snapshots = captured.Snapshots;
+                CountPointsWithoutReading(captured, i + 1, steps.Length);
 
                 double pointPeakDbv = SweepCaptureSupport.MeasuredPeakDbv(snapshots);
                 if (!double.IsNegativeInfinity(pointPeakDbv))
@@ -371,27 +394,36 @@ public sealed class ImdSweepRunner(
                 }
 
                 ImdSweepPoint? overThreshold = null;
-                foreach (var point in BuildPoints(step, request, snapshots, noiseVrms))
+                ImdSweepPoint? flaggedOverThreshold = null;
+                foreach (var built in BuildPoints(step, request, snapshots, noiseVrms))
                 {
+                    var point = built with { Suspect = captured.SuspectByChannel[built.Channel] };
                     AddPoint(point);
                     hub.Broadcast(StreamFrame.EncodeImdSweepPoint(point, (uint)i));
-                    if (request.StopImdPercent is { } stopImd && double.IsFinite(point.ImdPercent) && point.ImdPercent > stopImd
-                        && (overThreshold is null || point.ImdPercent > overThreshold.ImdPercent))
+                    if (request.StopImdPercent is { } stopImd && double.IsFinite(point.ImdPercent) && point.ImdPercent > stopImd)
                     {
-                        overThreshold = point;
+                        if (point.Suspect != SweepSuspect.None)
+                            flaggedOverThreshold ??= point;
+                        else if (overThreshold is null || point.ImdPercent > overThreshold.ImdPercent)
+                            overThreshold = point;
                     }
                 }
 
                 // The point that crossed the threshold stays -- it is the one that says where the
                 // DUT gave up -- and the sweep ends here as Finished, not as a phase of its own.
                 // ThdSweepRunner's own stop, on the figure this sweep measures.
-                if (overThreshold is { } stopPoint)
+                var decision = stopTracker.Observe(overThreshold is not null, flaggedOverThreshold is not null);
+                if (decision != StopDecision.Continue)
                 {
+                    var stopPoint = overThreshold ?? flaggedOverThreshold!;
                     string channelName = stopPoint.Channel == 0 ? "L" : "R";
                     lock (_stateLock)
                     {
                         _stopReason =
-                            $"Stopped at {step.LevelVolt:0.###} Vrms: IMD {stopPoint.ImdPercent:0.###} % on {channelName} exceeded {request.StopImdPercent:0.###} %.";
+                            $"Stopped at {step.LevelVolt:0.###} Vrms: IMD {stopPoint.ImdPercent:0.###} % on {channelName} exceeded {request.StopImdPercent:0.###} %."
+                            + (decision == StopDecision.StopOnFlagged
+                                ? " That point and the one before it were both flagged as not fully trustworthy."
+                                : "");
                     }
                     break;
                 }
@@ -399,6 +431,17 @@ public sealed class ImdSweepRunner(
 
             SetProgress(steps.Length, 0.0);
             terminalPhase = ThdSweepPhase.Finished;
+
+            int flagged;
+            int withoutReading;
+            lock (_stateLock)
+            {
+                flagged = _points.Count(p => p.Suspect != SweepSuspect.None);
+                withoutReading = _pointsWithoutReading;
+            }
+            logger.LogInformation(
+                "IMD sweep finished: {Retakes} points retaken, {Flagged} readings flagged, {WithoutReading} levels without a reading",
+                trust.Retakes, flagged, withoutReading);
         }
         catch (OperationCanceledException)
         {
@@ -412,6 +455,8 @@ public sealed class ImdSweepRunner(
         }
         finally
         {
+            RetakesLastRun = trust.Retakes;
+
             // The THD runner's teardown, in its order: silence first (CancellationToken.None — this
             // must run when cancelled), restore the ranger, stop what this run started, hand the
             // pipeline options back, and only then announce the terminal phase.
@@ -514,7 +559,7 @@ public sealed class ImdSweepRunner(
             Intermodulation = new IntermodulationSpec(first.LowHz, first.HighHz, request.Method, request.MaxOrder, request.MaxProductFreqHz),
         };
 
-    private async Task<double[]> MeasureNoiseFloorAsync(ImdSweepRequest request, CancellationToken ct)
+    private async Task<double[]> MeasureNoiseFloorAsync(ImdSweepRequest request, SweepPointTrust trust, CancellationToken ct)
     {
         var noiseVrms = new double[2];
         if (!request.MeasureNoiseFloor)
@@ -523,8 +568,12 @@ public sealed class ImdSweepRunner(
         SetPhase(ThdSweepPhase.NoiseFloor);
         BroadcastProgress(0, 0, 0.0, ThdSweepPhase.NoiseFloor);
 
-        var snapshots = await CaptureWithStimulusAsync(GeneratorConfig.Off, request, ct);
-        foreach (var snapshot in snapshots)
+        // Checked for the stream and the record only; there is no tone to judge.
+        var captured = await trust.CaptureAsync(
+            token => CaptureWithStimulusAsync(GeneratorConfig.Off, request, token),
+            request.FftSize, request.AverageCount, AverageHopFraction,
+            [request.ProcessLeft, request.ProcessRight], judge: null, "noise floor", ct);
+        foreach (var snapshot in captured.Snapshots)
         {
             int ch = snapshot.Channel == StreamChannel.Left ? 0 : 1;
             noiseVrms[ch] = SweepCaptureSupport.MeanBandBinVrms(snapshot, pipeline.Options.MeasurementLoFreqHz, pipeline.Options.MeasurementHiFreqHz);
@@ -565,6 +614,24 @@ public sealed class ImdSweepRunner(
             // identical to the ones the spec was built on.
             SnapToBin = true,
         };
+    }
+
+    /// <summary>
+    /// Counts a measured channel with no IMD reading -- tones unresolved or no meters -- which makes
+    /// no point. It used to be dropped with no log at all, leaving a gap nobody could explain.
+    /// </summary>
+    private void CountPointsWithoutReading(TrustedCapture captured, int pointNumber, int total)
+    {
+        int missing = captured.NoReadingByChannel.Count(n => n);
+        if (missing == 0)
+            return;
+
+        lock (_stateLock)
+            _pointsWithoutReading += missing;
+
+        logger.LogWarning(
+            "IMD sweep point {Index}/{Total}: no IMD reading on {Channels} -- no point made",
+            pointNumber, total, captured.NoReadingByChannel[0] && captured.NoReadingByChannel[1] ? "either channel" : captured.NoReadingByChannel[0] ? "L" : "R");
     }
 
     private static IEnumerable<ImdSweepPoint> BuildPoints(Step step, ImdSweepRequest request, SpectrumSnapshot[] snapshots, double[] noiseVrms)

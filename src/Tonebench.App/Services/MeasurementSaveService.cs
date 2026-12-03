@@ -933,6 +933,9 @@ public sealed class MeasurementSaveService(
 
             for (int i = 0; i < point.OrderPercent.Count; i++)
                 metrics.Add(new MeasurementMetric(ch, $"im{i + 2}_percent", point.OrderPercent[i], "%"));
+
+            if (point.Suspect != SweepSuspect.None)
+                metrics.Add(new MeasurementMetric(ch, SuspectMetric, point.Suspect, "flags"));
         }
 
         return metrics;
@@ -1635,10 +1638,21 @@ public sealed class MeasurementSaveService(
                         metrics.Add(new MeasurementMetric(ch, $"nh{i + 2}_percent", value, "%"));
                 }
             }
+
+            // Only when something was wrong: an absent row is a clean point, which is every point a
+            // sweep saved before the check existed, too.
+            if (point.Suspect != SweepSuspect.None)
+                metrics.Add(new MeasurementMetric(ch, SuspectMetric, point.Suspect, "flags"));
         }
 
         return metrics;
     }
+
+    /// <summary>
+    /// The metric row a flagged sweep point carries -- <see cref="SweepSuspect"/> bits as a number.
+    /// Written only when non-zero; the CSV and the client read it by this name.
+    /// </summary>
+    public const string SuspectMetric = "suspect";
 
     /// <summary>
     /// Loads a measurement-type's configured parameters for the UI to stage — touches nothing on

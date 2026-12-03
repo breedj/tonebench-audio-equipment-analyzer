@@ -21,9 +21,14 @@ const frame: ImdSweepPointFrame = {
   orderPercent: [0.03, 0.02, 0.01, 0.005, 0.003, 0.004],
   previewFft: { x: [100], min: [-90], max: [-80] },
   previewScope: null,
+  suspect: 2,
 }
 
 describe('imdFrameToDistortionPoint', () => {
+  it('carries the SweepSuspect bits onto the chart point', () => {
+    expect(imdFrameToDistortionPoint(frame).suspect).toBe(2)
+  })
+
   it('maps the IMD figures onto the distortion slots', () => {
     const p = imdFrameToDistortionPoint(frame)
     expect(p.thdPercent).toBe(0.05)

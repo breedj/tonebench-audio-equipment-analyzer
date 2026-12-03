@@ -1,0 +1,105 @@
+using System.Runtime.CompilerServices;
+using Tonebench.Device;
+using Tonebench.Device.Simulation;
+
+namespace Tonebench.App.Tests.Services;
+
+/// <summary>
+/// The simulator, with the three faults a distortion-sweep point can be captured through put in on
+/// demand -- for <see cref="Tonebench.App.Services.SweepPointTrust"/>'s tests.
+///
+/// <para>Faults are keyed on the <b>voiced</b> configure count (a configure that plays something),
+/// 1-based, which is "the k-th time a tone was applied": the noise-floor pass configures silence and
+/// does not count, and a retake re-issues the same configure, so it is the next number.</para>
+///
+/// <para>Carries its own ranging state for the reason <see cref="OnePoleLowPassDevice"/> does.</para>
+/// </summary>
+internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
+{
+    private long _extraDroppedChunks;
+    private GeneratorConfig? _previousVoiced;
+    private GeneratorConfig? _lastAsked;
+
+    private static string Key(GeneratorConfig config) =>
+        string.Join(";", config.Left.Tones.Concat(config.Right.Tones).Select(t => $"{t.FrequencyHz:R}@{t.AmplitudeDbv:R}"));
+
+    /// <summary>Voiced configures during whose capture an RX chunk is reported dropped.</summary>
+    public HashSet<int> DropDuringConfigure { get; } = [];
+
+    /// <summary>Voiced configures that play the previous voiced configure instead -- a record of the old tone.</summary>
+    public HashSet<int> PlayPreviousOnConfigure { get; } = [];
+
+    /// <summary>Silences the right output on every configure: the right input then reads no tone at all.</summary>
+    public bool SilenceRight { get; set; }
+
+    public int VoicedConfigures { get; private set; }
+
+    public DeviceCapabilities Capabilities => inner.Capabilities;
+
+    public double InputRangeDbv => inner.InputRangeDbv;
+
+    public long DroppedRxChunks => inner.DroppedRxChunks + Interlocked.Read(ref _extraDroppedChunks);
+
+    public long DroppedBlocks => inner.DroppedBlocks;
+
+    public bool AutoRangeEnabled { get; set; } = true;
+
+    public bool AutoRangeStepDownEnabled { get; set; } = true;
+
+    public double AutoRangeStepDownDelayMs
+    {
+        get => inner.AutoRangeStepDownDelayMs;
+        set => inner.AutoRangeStepDownDelayMs = value;
+    }
+
+    public event EventHandler? DeviceLost
+    {
+        add => inner.DeviceLost += value;
+        remove => inner.DeviceLost -= value;
+    }
+
+    public Task<DeviceInfo> ConnectAsync(CancellationToken ct) => inner.ConnectAsync(ct);
+
+    public Task<bool> PingAsync(CancellationToken ct) => inner.PingAsync(ct);
+
+    public int StimulusLatencyFrames(double sampleRateHz) => inner.StimulusLatencyFrames(sampleRateHz);
+
+    public Task SetInputRangeAsync(double dbv, CancellationToken ct) => inner.SetInputRangeAsync(dbv, ct);
+
+    public Task SetOutputRangeAsync(double dbv, CancellationToken ct) => inner.SetOutputRangeAsync(dbv, ct);
+
+    public Task ConfigureGeneratorAsync(GeneratorConfig config, CancellationToken ct)
+    {
+        bool voiced = config.Left.Enabled || config.Right.Enabled;
+        if (!voiced)
+            return inner.ConfigureGeneratorAsync(config, ct);
+
+        int k = ++VoicedConfigures;
+
+        // "The previous point" is the last *different* stimulus asked for, so a retake -- the same
+        // stimulus asked for again -- is given the same stale tone, not the right one.
+        if (_lastAsked is { } last && Key(last) != Key(config))
+            _previousVoiced = last;
+        _lastAsked = config;
+
+        var played = PlayPreviousOnConfigure.Contains(k) && _previousVoiced is { } previous ? previous : config;
+
+        if (SilenceRight)
+            played = played with { Right = ChannelGeneratorConfig.Off };
+
+        // Counted as the configure is made, i.e. inside the window the runner brackets around the
+        // capture: what matters is that the number moved while this point's record was filling.
+        if (DropDuringConfigure.Contains(k))
+            Interlocked.Increment(ref _extraDroppedChunks);
+
+        return inner.ConfigureGeneratorAsync(played, ct);
+    }
+
+    public Task StopAsync() => inner.StopAsync();
+
+    public async IAsyncEnumerable<PcmBlock> StreamAsync(AcquisitionConfig config, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var block in inner.StreamAsync(config, ct).WithCancellation(ct))
+            yield return block;
+    }
+}

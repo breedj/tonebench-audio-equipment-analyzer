@@ -53,6 +53,20 @@ const { showPage } = useManual()
       progress line.
     </p>
 
+    <h2>Points it could not trust</h2>
+    <p>
+      After every point the sweep checks how it was captured: that no audio was lost while the record
+      filled, that the record can only hold the tone just played, and that the fundamental it found
+      is that tone. A point that fails is measured again, once, which costs nothing on an ordinary
+      run. If it fails again it is kept and <strong>flagged</strong>: an amber ring on the chart, a
+      star beside the channel in the readings with the reason underneath, a <code>suspect</code>
+      column in the CSV and a footnote in a report. Its figures are what was measured; the flag is
+      what says not to lean on them. A point with no reading at all is not drawn, and the line under
+      the chart says how many there were. A channel with nothing connected costs one retake for the
+      whole sweep, not one per point, and a single flagged point does not trip the stop threshold —
+      two in a row do.
+    </p>
+
     <h2>Sweep settings</h2>
     <table>
       <thead>

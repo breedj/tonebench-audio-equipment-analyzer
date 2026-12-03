@@ -59,6 +59,7 @@ export function imdFrameToDistortionPoint(frame: ImdSweepPointFrame): ThdSweepPo
     normalizedThdPercent: null,
     normalizedHarmonicPercent: null,
     normalizedD6PlusPercent: null,
+    suspect: frame.suspect,
   }
 }
 
@@ -81,6 +82,7 @@ export function imdStatusPointToDistortionPoint(point: ImdSweepPoint): ThdSweepP
     normalizedThdPercent: null,
     normalizedHarmonicPercent: null,
     normalizedD6PlusPercent: null,
+    suspect: point.suspect ?? 0,
   }
 }
 
@@ -118,6 +120,8 @@ export function toImdSweepPoints(stored: StoredSweepPoint[]): ThdSweepPoint[] {
         normalizedThdPercent: null,
         normalizedHarmonicPercent: null,
         normalizedD6PlusPercent: null,
+        // The row is written only for a flagged point, so its absence is a clean one.
+        suspect: 'suspect' in metrics ? metrics['suspect']! : 0,
       })
     }
   }

@@ -196,4 +196,234 @@ internal static class SweepCaptureSupport
     public static double DbvToVolt(double dbv) => Math.Pow(10.0, dbv / 20.0);
 
     public static double VoltToDbv(double volt) => 20.0 * Math.Log10(Math.Max(volt, double.Epsilon));
+
+    /// <summary>
+    /// The frames a single-shot capture of <paramref name="averages"/> averages at
+    /// <paramref name="hopFraction"/> has to have been fed after its discard: one record to fill the
+    /// window, then a hop of fresh signal per further average -- the rule
+    /// <c>SpectrumPipeline.HasFreshSignal</c> enforces, so a capture cannot complete on less.
+    /// </summary>
+    public static long FramesAnAveragedCaptureNeeds(int fftSize, int averages, double hopFraction)
+    {
+        long hop = hopFraction <= 0.0 ? 0 : (long)Math.Ceiling(fftSize * Math.Min(hopFraction, 1.0));
+        return fftSize + ((Math.Max(1, averages) - 1) * hop);
+    }
+
+    /// <summary>
+    /// Whether a capture can have been built from its own stimulus alone: the audio delivered since
+    /// the flush that armed it covers the discard that flush left owed plus everything the averages
+    /// needed. <see cref="SteppedCaptureSupport.CaptureHeldItsOwnStimulus"/>'s rule with the
+    /// averages in it, which the stepped response does not need -- it averages behind flushes of
+    /// its own -- and the distortion sweeps do.
+    /// </summary>
+    public static bool CaptureHeldItsOwnStimulus(long delivered, long discardOwed, int fftSize, int averages, double hopFraction) =>
+        delivered >= discardOwed + FramesAnAveragedCaptureNeeds(fftSize, averages, hopFraction);
+
+    /// <summary>
+    /// Whether the fundamental the analysis found is the tone that was played: within 1 % or two
+    /// bins, whichever is wider -- the FFT screen's own tolerance for its frequency mismatch mark
+    /// (see CLAUDE.md, "the fundamental is searched for"). Generous on purpose: what it exists to
+    /// catch is a reading of the previous point's tone, or of mains hum on a quiet channel, neither
+    /// of which is a near miss. The two-bin floor matters at a coarse FFT, where half a bin of
+    /// legitimate rounding is several per cent of a low tone.
+    /// </summary>
+    public static bool ToneIsWherePlayed(double measuredHz, double playedHz, double binSizeHz) =>
+        double.IsFinite(measuredHz) && Math.Abs(measuredHz - playedHz) <= Math.Max(0.01 * playedHz, 2.0 * binSizeHz);
+}
+
+/// <summary>
+/// Why a sweep point cannot be fully trusted, as bits stored on the point. Zero means nothing was
+/// wrong with how it was captured -- which says nothing about the DUT.
+///
+/// <para>An int rather than an enum on the wire and in the database: it is a set, it is written as
+/// a metric row and a trailing frame field, and a NaN-free integer cannot truncate a JSON response
+/// the way a NaN on a status record does.</para>
+/// </summary>
+public static class SweepSuspect
+{
+    public const int None = 0;
+
+    /// <summary>Audio was lost while the point's record was being filled -- a dropped RX chunk or assembled block, which nothing flushes, so the record is spliced.</summary>
+    public const int StreamBreak = 1;
+
+    /// <summary>The capture completed on less audio than its own stimulus could have delivered -- the record cannot have been all post-change audio.</summary>
+    public const int ShortCapture = 2;
+
+    /// <summary>The fundamental found is not the tone that was played: a stale record, or something louder than the DUT's output on that channel.</summary>
+    public const int ToneMismatch = 4;
+
+    /// <summary>The reasons, in words, for a log line or a report footnote.</summary>
+    public static string Describe(int bits)
+    {
+        var parts = new List<string>(3);
+        if ((bits & StreamBreak) != 0)
+            parts.Add("captured across a break in the audio stream");
+        if ((bits & ShortCapture) != 0)
+            parts.Add("completed before its own stimulus could have filled the record");
+        if ((bits & ToneMismatch) != 0)
+            parts.Add("the fundamental found is not the tone played");
+        return string.Join("; ", parts);
+    }
+}
+
+/// <summary>What the stop threshold makes of a point -- see <see cref="StopThresholdTracker"/>.</summary>
+internal enum StopDecision
+{
+    Continue,
+
+    /// <summary>A trustworthy point crossed the threshold: the DUT gave up here.</summary>
+    Stop,
+
+    /// <summary>Two flagged points in a row crossed it: stopped rather than drive a DUT on through a capture fault.</summary>
+    StopOnFlagged,
+}
+
+/// <summary>
+/// Decides whether a sweep's stop threshold ends the run, point by point.
+///
+/// <para>A point flagged by <see cref="SweepPointTrust"/> does not end the run on its own: its
+/// figure may be the splice or the stale tone rather than the DUT, and a sweep stopped on a fault
+/// of the capture says the DUT gave up where it did not. But two flagged points over the threshold
+/// in a row do end it -- the threshold is also what stops a DUT being driven ever harder, and a
+/// capture fault that persists should not switch that protection off.</para>
+/// </summary>
+internal sealed class StopThresholdTracker
+{
+    private int _flaggedRun;
+
+    /// <param name="cleanOver">A trustworthy point at this step exceeded the threshold.</param>
+    /// <param name="flaggedOver">A flagged point at this step exceeded it.</param>
+    public StopDecision Observe(bool cleanOver, bool flaggedOver)
+    {
+        if (cleanOver)
+        {
+            _flaggedRun = 0;
+            return StopDecision.Stop;
+        }
+
+        if (flaggedOver)
+            return ++_flaggedRun >= 2 ? StopDecision.StopOnFlagged : StopDecision.Continue;
+
+        _flaggedRun = 0;
+        return StopDecision.Continue;
+    }
+}
+
+/// <summary>What one channel of a sweep capture read, as far as trusting it goes.</summary>
+internal enum ChannelReading
+{
+    /// <summary>A reading of the tone that was played.</summary>
+    Ok,
+
+    /// <summary>No reading at all -- no fundamental, or the IMD tones unresolved. No point is made from it.</summary>
+    NoReading,
+
+    /// <summary>A reading of something other than the tone played.</summary>
+    ToneMismatch,
+}
+
+/// <summary>A sweep capture and what is known about it, per channel (index 0 = left).</summary>
+internal sealed record TrustedCapture(SpectrumSnapshot[] Snapshots, int[] SuspectByChannel, bool[] NoReadingByChannel, bool Retaken);
+
+/// <summary>
+/// Takes a distortion-sweep point's capture, checks it, and takes it once more if it cannot be
+/// trusted -- then accepts it and says what is wrong with it. One per run.
+///
+/// <para><b>What is checked.</b> Three things that each make a point plausible and wrong with
+/// nothing on screen to say so. A dropped RX chunk or assembled block while the record filled
+/// splices it -- CLAUDE.md: "a spurious THD spike" -- and nothing flushes for either; the other
+/// holes in the stream (a range step, a split bench's stimulus gap) arrive flagged in band and
+/// already re-capture the point, so they are not counted here and cost no second retake. A capture
+/// that completed on less audio than its own stimulus could have delivered cannot hold only that
+/// stimulus: the stepped response's 2026-11-14 notch, guarded there and not here until now. And a
+/// fundamental that is not the tone played is a stale record or something louder than the DUT.</para>
+///
+/// <para><b>No extra record is spent on a good point</b> -- the checks read counters, so an
+/// ordinary sweep takes exactly as long as it did. A retake costs one point's time, and happens
+/// at most once: a fresh flush failing the same way twice is structural, and looping would turn
+/// one bad point into a sweep that never ends.</para>
+///
+/// <para><b>The per-channel latch</b> is what stops one channel's standing fault costing a retake
+/// on every point. A channel with nothing connected, or a DUT that is off on one side, reads no
+/// tone at every level: once a retake has not cured it, that channel stops asking for retakes
+/// until it reads clean again, though its points go on being flagged. Stream breaks and short
+/// captures always retake -- they are about the capture, not the channel.</para>
+/// </summary>
+internal sealed class SweepPointTrust(DeviceSessionService session, SpectrumPipeline pipeline, ILogger logger)
+{
+    private readonly bool[] _latched = new bool[2];
+
+    /// <summary>Retakes taken over the run, for the summary line and for tests.</summary>
+    public int Retakes { get; private set; }
+
+    /// <param name="captureOnce">The runner's own capture: configure the stimulus, wait, return the snapshots.</param>
+    /// <param name="processed">Which channels the run measures (index 0 = left).</param>
+    /// <param name="judge">What a channel's snapshot read, or null for a capture that reads no tone (the generator-off noise floor).</param>
+    /// <param name="label">How the log names the point -- "point 7/31 at 1.26 kHz".</param>
+    public async Task<TrustedCapture> CaptureAsync(
+        Func<CancellationToken, Task<SpectrumSnapshot[]>> captureOnce,
+        int fftSize, int averages, double hopFraction,
+        bool[] processed, Func<SpectrumSnapshot, ChannelReading>? judge,
+        string label, CancellationToken ct)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            var breaksBefore = (session.DroppedRxChunks, session.DroppedBlocks);
+            var snapshots = await captureOnce(ct).ConfigureAwait(false);
+            var (delivered, owed) = pipeline.CaptureProgress;
+            var breaksAfter = (session.DroppedRxChunks, session.DroppedBlocks);
+
+            // != rather than >: both counters are per acquisition and restart with the stream.
+            bool broke = breaksAfter != breaksBefore;
+            bool shortCapture = !SweepCaptureSupport.CaptureHeldItsOwnStimulus(delivered, owed, fftSize, averages, hopFraction);
+            int common = (broke ? SweepSuspect.StreamBreak : 0) | (shortCapture ? SweepSuspect.ShortCapture : 0);
+
+            var verdicts = new ChannelReading[2];
+            for (int ch = 0; ch < 2; ch++)
+            {
+                if (!processed[ch] || judge is null)
+                    continue;
+                var snapshot = snapshots.FirstOrDefault(s => (s.Channel == StreamChannel.Left ? 0 : 1) == ch);
+                verdicts[ch] = snapshot is null ? ChannelReading.NoReading : judge(snapshot);
+            }
+
+            bool channelAsks = Enumerable.Range(0, 2).Any(ch => verdicts[ch] != ChannelReading.Ok && !_latched[ch]);
+            bool worthRetaking = broke || shortCapture || channelAsks;
+
+            if (!worthRetaking || attempt > 1)
+            {
+                var suspect = new int[2];
+                var noReading = new bool[2];
+                for (int ch = 0; ch < 2; ch++)
+                {
+                    suspect[ch] = common | (verdicts[ch] == ChannelReading.ToneMismatch ? SweepSuspect.ToneMismatch : 0);
+                    noReading[ch] = verdicts[ch] == ChannelReading.NoReading;
+
+                    // Latched once a retake has not cured it, or kept latched; released by a clean read.
+                    if (verdicts[ch] == ChannelReading.Ok)
+                        _latched[ch] = false;
+                    else if (attempt > 1 || _latched[ch])
+                        _latched[ch] = true;
+                }
+
+                if (attempt > 1 && (suspect[0] | suspect[1]) != 0)
+                {
+                    logger.LogWarning(
+                        "Sweep {Label} was retaken and is still not trustworthy -- kept and flagged: {Reasons}",
+                        label, SweepSuspect.Describe(suspect[0] | suspect[1]));
+                }
+
+                return new TrustedCapture(snapshots, suspect, noReading, attempt > 1);
+            }
+
+            Retakes++;
+            logger.LogWarning(
+                "Sweep {Label}: {Reasons}{Channels} -- retaking it ({Delivered} frames delivered since the flush against "
+                    + "{Needed} needed, {Owed} of them owed to the discard)",
+                label,
+                SweepSuspect.Describe(common) is { Length: > 0 } d ? d : "no reading of the tone played",
+                channelAsks ? $" (channel reading: L {verdicts[0]}, R {verdicts[1]})" : "",
+                delivered, owed + SweepCaptureSupport.FramesAnAveragedCaptureNeeds(fftSize, averages, hopFraction), owed);
+        }
+    }
 }

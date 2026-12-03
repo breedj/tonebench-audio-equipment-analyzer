@@ -4795,6 +4795,12 @@ export interface ThdSweepPoint {
   /** Normalized D2..D5, index 0 = 2nd harmonic; four entries, each null without a reference. Null as a whole on a conventional sweep. */
   normalizedHarmonicPercent: (number | null)[] | null
   normalizedD6PlusPercent: number | null
+  /**
+   * Why this point cannot be fully trusted, as SweepSuspect bits (sweep/suspect.ts); 0 or absent
+   * for a point captured cleanly. Optional so every point built before the field existed -- a
+   * stored result, a test fixture -- reads as clean.
+   */
+  suspect?: number
 }
 
 // The IMD-vs-amplitude sweep — mirrors Tonebench.App/Endpoints/ImdSweepEndpoints.cs and
@@ -4855,6 +4861,8 @@ export interface ImdSweepPoint {
   toneHighHz: number
   previewFft: SweepPreviewSeries | null
   previewScope: SweepPreviewSeries | null
+  /** SweepSuspect bits -- see ThdSweepPoint.suspect. */
+  suspect?: number
 }
 
 export interface ImdSweepStatus {
@@ -4869,6 +4877,8 @@ export interface ImdSweepStatus {
   maxOrder: number
   /** Why a finished sweep ended early (the IMD stop threshold); null for one that ran to the end. */
   stopReason?: string | null
+  /** Levels measured with no IMD reading on a measured channel, so no point was made. */
+  pointsWithoutReading?: number
 }
 
 /**
@@ -4962,6 +4972,8 @@ export interface ThdSweepStatus {
   thdMethod: ThdMethodName
   /** Why a Finished sweep ended before its last planned point (the THD stop threshold). Null for a sweep that ran to the end. */
   stopReason?: string | null
+  /** Points measured with no reading on a measured channel (no fundamental found), so no point was made. */
+  pointsWithoutReading?: number
 }
 
 /**

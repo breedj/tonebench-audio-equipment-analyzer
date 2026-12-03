@@ -273,6 +273,8 @@ export function toSweepPoints(stored: StoredSweepPoint[]): ThdSweepPoint[] {
           `nh${order}_percent` in metrics ? metrics[`nh${order}_percent`] : null,
         ),
         normalizedD6PlusPercent: 'nd6plus_percent' in metrics ? metrics.nd6plus_percent : null,
+        // Written only for a flagged point (MeasurementSaveService.SuspectMetric), so absent is clean.
+        suspect: 'suspect' in metrics ? metrics.suspect : 0,
       })
     }
   }

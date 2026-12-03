@@ -16,6 +16,8 @@ function buildSweepPointFrame(opts: {
   scopePreview: { x: number; min: number; max: number }[] | null
   /** The normalized trailer [nThd, nD6Plus, nD2, nD3, nD4, nD5], NaN = absent. Omitted = an old frame with no trailer at all. */
   normalized?: number[]
+  /** The u32 suspect trailer after the normalized one. Omitted = a frame from before the field existed. */
+  suspect?: number
 }): ArrayBuffer {
   const fftCount = opts.fftPreview?.length ?? 0
   const scopeCount = opts.scopePreview?.length ?? 0
@@ -28,7 +30,8 @@ function buildSweepPointFrame(opts: {
     fftCount * 3 * 4 +
     4 +
     scopeCount * 3 * 4 +
-    (opts.normalized?.length ?? 0) * 4
+    (opts.normalized?.length ?? 0) * 4 +
+    (opts.suspect === undefined ? 0 : 4)
 
   const buffer = new ArrayBuffer(length)
   const view = new DataView(buffer)
@@ -72,6 +75,7 @@ function buildSweepPointFrame(opts: {
   writePreview(opts.fftPreview)
   writePreview(opts.scopePreview)
   for (const v of opts.normalized ?? []) writeF32(v)
+  if (opts.suspect !== undefined) view.setUint32(offset, opts.suspect, true)
 
   return buffer
 }
@@ -185,5 +189,20 @@ describe('decodeSweepPointFrame', () => {
 
     expect(frame.previewFft?.x).toEqual([50])
     expect(frame.previewScope).toBeNull()
+  })
+
+  // SweepSuspect bits: the server's verdict on a point it retook and still could not trust.
+  it('reads the suspect trailer, and a frame without one as a clean point', () => {
+    const base = {
+      freqHz: 1000,
+      channel: 0,
+      pointIndex: 2,
+      harmonicPercent: [0.01],
+      fftPreview: null,
+      scopePreview: null,
+      normalized: [NaN, NaN, NaN, NaN, NaN, NaN],
+    }
+    expect(decodeSweepPointFrame(buildSweepPointFrame({ ...base, suspect: 5 })).suspect).toBe(5)
+    expect(decodeSweepPointFrame(buildSweepPointFrame(base)).suspect).toBe(0)
   })
 })

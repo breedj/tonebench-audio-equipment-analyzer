@@ -590,6 +590,12 @@ public static class CsvExporter
         if (normalized)
             columns = [.. columns, .. NormalizedSweepColumns];
 
+        // A flagged point's reasons, as the SweepSuspect bits -- appended, like the normalized
+        // columns, only when some point has any, so a clean sweep's file keeps the header it had.
+        // Empty on a clean point rather than 0, the row being absent there.
+        if (points.Any(p => p.MetricsByChannel.Values.Any(m => m.ContainsKey(SuspectMetric))))
+            columns = [.. columns, (SuspectMetric, "suspect")];
+
         var sb = new StringBuilder();
         WriteResultComments(sb, detail);
         WriteComment(sb, "point_count", points.Count.ToString(CultureInfo.InvariantCulture));
@@ -678,9 +684,18 @@ public static class CsvExporter
     /// carries; a small one comes out as e.g. <c>9.1E-05</c>, which every spreadsheet reads.</para>
     /// </summary>
     internal static string FormatSweepValue(string metric, double value) =>
-        metric.EndsWith("_percent", StringComparison.Ordinal)
-            ? value.ToString("G6", CultureInfo.InvariantCulture)
-            : value.ToString("F6", CultureInfo.InvariantCulture);
+        metric == SuspectMetric
+            ? ((long)value).ToString(CultureInfo.InvariantCulture)
+            : metric.EndsWith("_percent", StringComparison.Ordinal)
+                ? value.ToString("G6", CultureInfo.InvariantCulture)
+                : value.ToString("F6", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The metric row a flagged sweep point carries: its SweepSuspect bits (1 a break in the audio
+    /// stream, 2 a capture shorter than its stimulus, 4 a reading of some other tone). Written by
+    /// MeasurementSaveService only when non-zero.
+    /// </summary>
+    private const string SuspectMetric = "suspect";
 
     /// <summary>
     /// A point's generator level in volts. Written per channel but identical across them (it is one

@@ -43,6 +43,7 @@ import {
 } from '../sweep/points'
 import { SWEEP_TRACE_COLORS } from '../sweep/traceColors'
 import { sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepReadoutLines } from '../sweep/readings'
+import { isSuspect, suspectSentence } from '../sweep/suspect'
 import {
   decadeOrFallbackSplits,
   freqMinorGridAxis,
@@ -537,6 +538,52 @@ const outOfRange = computed(() => {
 })
 
 /**
+ * An amber ring on every live point the server flagged (sweep/suspect.ts): retaken once and still
+ * not trustworthy. On the total trace -- THD, or the IMD total -- because that is the trace every
+ * reading of the point is about; with that trace hidden, a tick on the top edge at the point's x so
+ * the flag is not lost with it. Drawn on the export too, the ring being what a screenshot of a run
+ * with a bad point has to carry.
+ *
+ * <p>A draw hook and not a points filter: a filter is what decides uPlot's own markers, which must
+ * answer the Show data points checkbox (CLAUDE.md, "uPlot draws points when show || idxs"), and a
+ * flag that disappeared with the markers would be one a reader turns off by accident.</p>
+ */
+function suspectPointsPlugin(): uPlot.Plugin {
+  return {
+    hooks: {
+      draw: [
+        (u) => {
+          const flagged = points.value.filter((p) => isSuspect(p) && activeChannels.value.includes(p.channel))
+          if (flagged.length === 0) return
+
+          const ctx = u.ctx
+          const ratio = u.bbox.width / Math.max(1, u.over.clientWidth || u.bbox.width)
+          ctx.save()
+          ctx.strokeStyle = '#d97706'
+          ctx.lineWidth = 2 * ratio
+          for (const point of flagged) {
+            const x = u.valToPos(xOf(point), 'x', true)
+            if (!(x >= u.bbox.left && x <= u.bbox.left + u.bbox.width)) continue
+
+            const yValue = props.showThd ? toY(point, 'thd', thdMethod.value) : null
+            const y = yValue == null ? null : u.valToPos(yValue, 'y', true)
+            ctx.beginPath()
+            if (y != null && y >= u.bbox.top && y <= u.bbox.top + u.bbox.height) {
+              ctx.arc(x, y, 7 * ratio, 0, 2 * Math.PI)
+            } else {
+              ctx.moveTo(x, u.bbox.top)
+              ctx.lineTo(x, u.bbox.top + 8 * ratio)
+            }
+            ctx.stroke()
+          }
+          ctx.restore()
+        },
+      ],
+    },
+  }
+}
+
+/**
  * The pinned cursor's vertical line — a dashed amber rule through the point the previews and the
  * metrics table are frozen on.
  *
@@ -710,7 +757,7 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
     ],
     series,
     // Last: whatever draws after the annotations paints over their labels.
-    plugins: [pinnedCursorPlugin(theme), annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(dark))],
+    plugins: [pinnedCursorPlugin(theme), suspectPointsPlugin(), annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(dark))],
     cursor: interactive
       ? {
           points: { show: false },
@@ -807,7 +854,7 @@ const metricGroups = computed(() => {
     columns: string[]
     /** Indices into `columns`/`values`, one array per readout line — see sweepReadoutLines. */
     lines: number[][]
-    rows: { key: string; label: string; colorClass: string; values: string[] }[]
+    rows: { key: string; label: string; colorClass: string; values: string[]; suspect: string }[]
   }[] = []
 
   function add(
@@ -831,6 +878,8 @@ const metricGroups = computed(() => {
         label: r.label,
         colorClass: r.colorClass,
         values: metricsFor(r.point!, method, runLoadOhms, traceFamily),
+        // Empty for a clean point. The figures stay as measured; this is what says not to lean on them.
+        suspect: suspectSentence(r.point!.suspect),
       }))
     if (rows.length > 0)
       groups.push({ key, name, columns: metricColumns(method, traceFamily), lines: metricLines(method, traceFamily), rows })
@@ -1417,9 +1466,9 @@ onBeforeUnmount(() => {
               :key="`${row.key}-${lineIdx}`"
               class="border-t border-neutral-100 dark:border-neutral-800"
             >
-              <td class="py-0.5 pr-2 whitespace-nowrap" :class="row.colorClass">
+              <td class="py-0.5 pr-2 whitespace-nowrap" :class="row.colorClass" :title="row.suspect || undefined">
                 <span class="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle"></span>
-                {{ row.label }}
+                {{ row.label }}<span v-if="row.suspect" class="ml-0.5 text-amber-600 dark:text-amber-400">*</span>
               </td>
               <td
                 v-for="i in line"
@@ -1430,6 +1479,14 @@ onBeforeUnmount(() => {
               </td>
             </tr>
           </template>
+          <!-- Once per flagged row, after both readout lines: the star beside the channel says
+               which, this says why -- a tooltip alone would be invisible to a reader who does not
+               hover, and the reason is the half that decides whether the figure can be used. -->
+          <tr v-for="row in group.rows.filter((r) => r.suspect)" :key="`${row.key}-suspect`">
+            <td :colspan="group.columns.length + 1" class="pb-1 text-amber-600 dark:text-amber-400">
+              * {{ row.label }}: {{ row.suspect }}
+            </td>
+          </tr>
         </tbody>
       </table>
     </div>

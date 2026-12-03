@@ -650,13 +650,16 @@ export interface ImdSweepPointFrame {
   orderPercent: number[]
   previewFft: SweepPreviewSeries | null
   previewScope: SweepPreviewSeries | null
+  /** SweepSuspect bits, 0 for a point captured cleanly -- see sweep/suspect.ts. */
+  suspect: number
 }
 
 /**
  * ImdSweepPoint payload (offsets relative to the 20-byte header): nine f32 scalars
  * (generatorSineEquivalentDbv, toneLowDbv, toneHighDbv, sineEquivalentDbv, combinedRmsDbv, gainDb,
  * powerWatt, imdPercent, noisePercent), u32 orderCount, f32[orderCount], then the two previews as
- * u32 count + (x, min, max) triples each. Header: x0 = low tone Hz, dx = high tone Hz, seq = point index.
+ * u32 count + (x, min, max) triples each, then u32 suspect. Header: x0 = low tone Hz, dx = high tone Hz,
+ * seq = point index.
  */
 export function decodeImdSweepPointFrame(buffer: ArrayBuffer): ImdSweepPointFrame {
   const header = decodeHeader(buffer)
@@ -701,6 +704,8 @@ export function decodeImdSweepPointFrame(buffer: ArrayBuffer): ImdSweepPointFram
   }
   const previewFft = readPreview()
   const previewScope = readPreview()
+  // Read only when present: a frame from before the field existed simply ends here.
+  const suspect = offset + 4 <= buffer.byteLength ? u32() : 0
 
   return {
     header,
@@ -720,6 +725,7 @@ export function decodeImdSweepPointFrame(buffer: ArrayBuffer): ImdSweepPointFram
     orderPercent,
     previewFft,
     previewScope,
+    suspect,
   }
 }
 
@@ -784,6 +790,8 @@ export interface SweepPointFrame {
   /** Normalized D2..D5, index 0 = 2nd harmonic. Always four entries, each null without a reference. */
   normalizedHarmonicPercent: (number | null)[]
   normalizedD6PlusPercent: number | null
+  /** SweepSuspect bits, 0 for a point captured cleanly -- see sweep/suspect.ts. */
+  suspect: number
 }
 
 /** Orders 2..5 in the normalized trailer — NormalizedDistortion.IndividualOrders server-side. */
@@ -809,6 +817,7 @@ const NORMALIZED_HARMONIC_SLOTS = 4
  * ..  f32  normalizedThdPercent     — the normalized trailer, fixed 24 bytes on every frame;
  * ..  f32  normalizedD6PlusPercent    NaN = not available (decoded as null)
  * ..  f32 * 4  normalizedD2..D5
+ * ..  u32  suspect               — SweepSuspect bits; absent on a frame from an older server
  *
  * x0 = the point's frequency (Hz), dx = 0, nPoints = harmonicCount, seq = the point's index. A
  * preview count of 0 decodes to `null`, not an empty array — see EncodeSweepPoint server-side.
@@ -870,6 +879,7 @@ export function decodeSweepPointFrame(buffer: ArrayBuffer): SweepPointFrame {
   const normalizedD6PlusPercent = readNormalized()
   const normalizedHarmonicPercent: (number | null)[] = new Array(NORMALIZED_HARMONIC_SLOTS)
   for (let i = 0; i < NORMALIZED_HARMONIC_SLOTS; i++) normalizedHarmonicPercent[i] = readNormalized()
+  const suspect = offset + 4 <= buffer.byteLength ? view.getUint32(offset, true) : 0
 
   return {
     header,
@@ -891,6 +901,7 @@ export function decodeSweepPointFrame(buffer: ArrayBuffer): SweepPointFrame {
     normalizedThdPercent,
     normalizedHarmonicPercent,
     normalizedD6PlusPercent,
+    suspect,
   }
 }
 

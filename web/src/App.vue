@@ -247,6 +247,7 @@ import {
 import { SWEEP_POINTS_KEY, useSweep } from './composables/useSweep'
 import { useImdSweep } from './composables/useImdSweep'
 import { nearestSweepPoint } from './sweep/points'
+import { isSuspect } from './sweep/suspect'
 import { fitPreviewAxis, fitScopePreviewAxis, useSweepPreviewFit } from './sweep/previewAxis'
 import { sweepXValue, type SweepXAxis } from './sweep/xAxis'
 import {
@@ -868,6 +869,7 @@ const {
   generatorAmpDbv: sweepGeneratorAmpDbv,
   error: thdSweepError,
   stopReason: thdSweepStopReason,
+  pointsWithoutReading: thdSweepPointsWithoutReading,
   points: thdSweepPoints,
   thdMethod: thdSweepMethod,
   viewAxis: sweepViewAxis,
@@ -890,6 +892,20 @@ const sweepProgressLabel = computed(() => (isImdSweep.value ? imdSweep.progressL
 const sweepError = computed(() => (isImdSweep.value ? imdSweep.error.value : thdSweepError.value))
 /** Why a finished sweep ended early, from whichever runner the open kind belongs to — both have a stop threshold. */
 const sweepStopReason = computed(() => (isImdSweep.value ? imdSweep.stopReason.value : thdSweepStopReason.value))
+/**
+ * What the run could not trust, in one line under the chart: points flagged after a retake, and
+ * points that gave no reading at all and so are not on the chart. Both used to be log lines only.
+ */
+const sweepTrustNote = computed(() => {
+  const flagged = sweepPoints.value.filter((p) => isSuspect(p)).length
+  const withoutReading = isImdSweep.value ? imdSweep.pointsWithoutReading.value : thdSweepPointsWithoutReading.value
+  const parts: string[] = []
+  if (flagged > 0)
+    parts.push(`${flagged} ${flagged === 1 ? 'reading is' : 'readings are'} flagged as not fully trustworthy (ringed on the chart)`)
+  if (withoutReading > 0)
+    parts.push(`${withoutReading} ${withoutReading === 1 ? 'point gave' : 'points gave'} no reading and ${withoutReading === 1 ? 'is' : 'are'} not drawn`)
+  return parts.length > 0 ? `${parts.join('; ')}.` : ''
+})
 const sweepPoints = computed(() => (isImdSweep.value ? imdSweep.points.value : thdSweepPoints.value))
 const sweepThdMethod = computed<import('./api/client').ThdMethodName>(() => (isImdSweep.value ? 'Conventional' : thdSweepMethod.value))
 /** THD/D2.. or IMD/IM2.. on the chart, the display panel and the report — see sweep/points.ts. */
@@ -8005,6 +8021,9 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 <p v-if="sweepError" class="text-xs text-red-600 dark:text-red-400">{{ sweepError }}</p>
                 <p v-else-if="sweepStopReason" class="text-xs text-amber-600 dark:text-amber-400">
                   {{ sweepStopReason }}
+                </p>
+                <p v-if="!sweepError && sweepTrustNote" class="text-xs text-amber-600 dark:text-amber-400">
+                  {{ sweepTrustNote }}
                 </p>
 
                 <ThdSweepChart

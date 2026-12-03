@@ -229,14 +229,14 @@ const { showPage } = useManual()
       the sweep.
     </p>
 
-    <h3>Also measured, not plotted</h3>
+    <h3>THD+N and SNR</h3>
     <p>
-      Every point additionally stores <strong>THD+N</strong> — everything in the measurement band
+      Every point also measures <strong>THD+N</strong> — everything in the measurement band
       except the fundamental's notch, over V1, where the notch is half an octave either side
       (0.71·f to 1.41·f, always clear of the second harmonic at every FFT size) — and
       <strong>SNR</strong>, the same integral with each harmonic's own ±3 bins taken out as well, so
-      distortion is not counted as noise. Neither is drawn on this chart or written to the CSV; they
-      are in the stored result.
+      distortion is not counted as noise. Both are traces you can turn on under
+      <strong>Graph data</strong>, both are in the readings table, and both are columns of the CSV.
     </p>
 
     <h2>Running it</h2>
@@ -435,7 +435,7 @@ const { showPage } = useManual()
       which. Each checked history run gets its own preview pair below.
     </p>
     <p>
-      <strong>Click the chart to pin a point.</strong> A dashed amber line marks it, a
+      <strong>Click the chart to pin a point.</strong> A dashed grey line marks it, a
       <strong>Pinned</strong> badge appears beside the chart's title, and from then on the readings
       table and both previews stay on that point however the pointer moves — which is what lets you
       take the pointer off the chart to expand a preview and study it, instead of watching it jump
@@ -517,6 +517,9 @@ const { showPage } = useManual()
     <p>
       Drag a box anywhere on the plot to zoom both axes; double-click, or press
       <strong>Reset zoom</strong>, to return to the window the display panel names.
+      <strong>Back</strong> steps out one zoom at a time, and <strong>Set axis</strong> writes the
+      zoomed window into the display panel so it is kept with the measurement — the frequency and
+      percent boxes are lists, so it widens to the nearest values they offer.
     </p>
 
     <h2>Reading it</h2>

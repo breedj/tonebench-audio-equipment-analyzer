@@ -265,3 +265,17 @@ export function logMinorGridAxis(): Pick<uPlot.Axis, 'space' | 'splits' | 'filte
 function trim(s: string): string {
   return s.includes('.') ? s.replace(/\.?0+$/, '') : s
 }
+
+/**
+ * What a sweep preview's header names a point by on a *level* sweep: its generator level, e.g.
+ * "250 mV". Null where there is none to name -- a frequency sweep's point, or a point that carries
+ * no level -- and the caller writes the frequency instead, as it always did.
+ *
+ * <p>On a level sweep every point plays the one tone (or the IMD sweep's low tone), so the header
+ * read "1.00 kHz" on every point of the run and said nothing about which point was on screen.</p>
+ */
+export function previewLevelCaption(point: { freqHz: number; generatorDbv?: number } | null, levelStepped: boolean): string | null {
+  if (!levelStepped || !point) return null
+  const dbv = point.generatorDbv
+  return typeof dbv === 'number' && Number.isFinite(dbv) ? formatSweepX(dbvToVolt(dbv), 'inputVolt') : null
+}

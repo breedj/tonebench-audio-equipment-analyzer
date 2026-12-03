@@ -13,7 +13,7 @@ import { IMD_PRESETS } from '../../imd/presets'
 import { isAmplitudeSweepKind, isImdSweepKind } from '../../measurements/kinds'
 import { formatHz } from '../../response/format'
 import { sweepChartWindow } from '../../sweep/display'
-import { formatDistortion, sweepMetricColumns, sweepMetricRow, sweepSummary, type SweepUnit } from '../../sweep/readings'
+import { formatDistortion, sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepSummary, type SweepUnit } from '../../sweep/readings'
 import { sweepTraceLabel, type SweepTraceFamily } from '../../sweep/points'
 import { formatSweepX, sweepXValue, type SweepXAxis } from '../../sweep/xAxis'
 import type { ReportElementId } from '../elements'
@@ -261,11 +261,8 @@ export function sweepSettingsRows(kind: string, paramsJson: string): ReportRow[]
   return params ? thdVsFrequencyRows(params) : []
 }
 
-/** The load a sweep's Power figures were computed against, off its as-run `params_json`; 8 Ω when it does not say. */
-export function sweepLoadOhmsFromParams(paramsJson: string): number {
-  const params = parse<{ loadOhms?: unknown }>(paramsJson)
-  return typeof params?.loadOhms === 'number' && params.loadOhms > 0 ? params.loadOhms : 8
-}
+/** Lives with the readout it labels now; re-exported so the report keeps its own name for it. */
+export { sweepLoadOhmsFromParams }
 
 /** What `sweepMeasurementSections` reads: the sweep's points and how the chart shows them. */
 export type SweepReportData = Extract<ReportSubjectData, { kind: 'sweep' }>

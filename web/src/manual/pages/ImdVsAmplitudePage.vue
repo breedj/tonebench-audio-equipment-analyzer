@@ -77,10 +77,11 @@ const { showPage } = useManual()
       pair's peak. That is the convention the tutorial sets every IMD test up with ("the same peak
       voltage as the sine wave of the rated power"), and it is what makes a 1 V IMD sweep apply the
       same peak drive as a 1 V THD sweep. The arithmetic: with V1 = r·V2, a 4:1 pair sits at
-      −1.94 dB and −13.98 dB below the sine-equivalent level, a 1:1 pair at −6.02 dB each. The
-      readings table also shows the pair's true RMS, √(V1² + V2²), which for equal tones is 3 dB
-      below the sine-equivalent — the tutorial notes the QA40x's own "RMS power" tile reads 52 % of
-      the sine-equivalent power for exactly this reason.
+      −1.94 dB and −13.98 dB below the sine-equivalent level, a 1:1 pair at −6.02 dB each. Every
+      point also stores the pair's true RMS, √(V1² + V2²), which for equal tones is 3 dB below the
+      sine-equivalent — the tutorial notes the QA40x's own "RMS power" tile reads 52 % of the
+      sine-equivalent power for exactly this reason. It is the <code>output_rms_dbv</code> column of
+      the CSV; the chart and its readings show the sine-equivalent level.
     </p>
 
     <h2>Running it</h2>
@@ -110,7 +111,8 @@ const { showPage } = useManual()
             19.5 kHz (1:1)</strong> — the variant some prefer so the high odd-order products do not
             fall on the even-order ones. A preset fixes the two tones, the ratio, the method and the
             order default (5 for SMPTE, 3 for CCIF, the QA40x's own). <strong>Custom</strong> frees
-            them.
+            them. The <strong>DIM</strong> test is not offered here: its low tone is a square wave,
+            and this sweep plays two sines. Run DIM on the FFT screen.
           </td>
         </tr>
         <tr>
@@ -224,8 +226,10 @@ const { showPage } = useManual()
       A saved result stores one capture per level with the IMD figures as metric rows (<code>imd_percent</code>,
       <code>im2_percent</code> … and both level conventions), and the CSV export leads with the
       sine-equivalent generator level in volts, then per channel the output on both conventions, the
-      power, the magnitude, IMD, IM2 to IM5 and the noise. A stored result overlays on this chart from
-      the history list like any sweep.
+      power, the magnitude, IMD, IM2 to IM5 and the noise. Percentages are written to six
+      significant figures, so a small one reads like <code>9.12346E-05</code>, which any
+      spreadsheet takes. A stored result overlays on this chart from the history list like any
+      sweep.
     </p>
 
     <h2>Against the simulator</h2>

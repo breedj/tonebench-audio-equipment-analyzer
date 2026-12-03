@@ -80,8 +80,12 @@ function ingestProgress(frame: SweepProgressFrame) {
   index.value = frame.index
   currentLevelVolt.value = frame.currentX
   if (frame.total > 0) total.value = frame.total
+  // The same set useSweep reads. The IMD runner does not report DeterminingRange today; it shares
+  // the THD runner's phase enum, and a phase missing here would read as "finished" the moment it
+  // began -- RUN back on the screen and Autofit-when-done firing mid-run.
   running.value =
     frame.phase === SweepPhase.DeterminingLevel ||
+    frame.phase === SweepPhase.DeterminingRange ||
     frame.phase === SweepPhase.NoiseFloor ||
     frame.phase === SweepPhase.Sweeping
 

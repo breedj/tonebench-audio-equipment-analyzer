@@ -23,6 +23,10 @@ export type SweepUnit = 'percent' | 'db'
  */
 export function formatDistortion(percent: number, unit: SweepUnit, gainDb: number): string {
   if (!Number.isFinite(percent)) return '—'
+  // A zero has no decibel figure. percentToDb clamps it to EPSILON to keep the chart's arithmetic
+  // finite, which printed about -313 dB plus the gain -- a number, and a wildly wrong one -- where
+  // the percent view prints "0%".
+  if (unit === 'db' && !(percent > 0)) return '—'
   if (unit === 'db') {
     const db = sweepDistortionDb(percent, gainDb)
     return Number.isFinite(db) ? `${db.toFixed(2)} dB` : '—'
@@ -57,6 +61,23 @@ export function formatGenerator(generatorDbv: number): string {
  */
 export function showsGeneratorColumn(xAxis: SweepXAxis): boolean {
   return xAxis !== 'inputVolt'
+}
+
+/**
+ * The load a sweep's Power figures were computed against, off its as-run `params_json`; 8 Ω when it
+ * does not say. A stored run's point carries its power already worked out against *its* load, so
+ * the label beside it has to name that load and not whatever the live panel holds now -- the cursor
+ * readout named the live one on every history row, which a 4 Ω run read against an 8 Ω label.
+ */
+export function sweepLoadOhmsFromParams(paramsJson: string | null | undefined): number {
+  if (!paramsJson) return 8
+  let params: { loadOhms?: unknown } | null = null
+  try {
+    params = JSON.parse(paramsJson) as { loadOhms?: unknown }
+  } catch {
+    return 8
+  }
+  return typeof params?.loadOhms === 'number' && params.loadOhms > 0 ? params.loadOhms : 8
 }
 
 /** "1 mW (8 Ω)" — the load a sweep's Power figure was computed against, named beside it so the number cannot be read against another. */

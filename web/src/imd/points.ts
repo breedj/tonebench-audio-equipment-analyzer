@@ -11,7 +11,7 @@ import type { ImdSweepPointFrame } from '../streaming/protocol'
  *
  * - `thdPercent`        ← the IMD total
  * - `harmonicPercent`   ← IM2..IM5 (index 0 = order 2, stops at the first absent order)
- * - `d6PlusPercent`     ← the power sum of every order from 6 up (0 when none)
+ * - `d6PlusPercent`     ← the power sum of every order from 6 up (NaN when none was measured)
  * - `fundamentalDbv`    ← the measured output's sine-equivalent level, 20·log10(V1 + V2)
  * - `generatorDbv`      ← the generator's sine-equivalent level (the sweep's own axis)
  * - `gainDb`, `powerWatt`, `noisePercent` as they are
@@ -30,9 +30,13 @@ function powerSumPercent(percents: number[]): number {
 }
 
 function fromOrders(orderPercent: number[]): { harmonicPercent: number[]; d6PlusPercent: number } {
+  // No order from 6 up measured -- Max order 5 or lower, or the list stopping at the band limit --
+  // is an absent IM6+, not a zero one: NaN, which the chart skips and the readout prints as a dash,
+  // exactly as an absent IM4 or IM5 already was. A zero drew a point at the bottom of the chart.
+  const above = orderPercent.slice(4)
   return {
     harmonicPercent: orderPercent.slice(0, 4),
-    d6PlusPercent: powerSumPercent(orderPercent.slice(4)),
+    d6PlusPercent: above.length > 0 ? powerSumPercent(above) : Number.NaN,
   }
 }
 

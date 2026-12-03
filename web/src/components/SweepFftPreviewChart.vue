@@ -7,6 +7,7 @@ import { useAppTheme } from '../composables/useAppTheme'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import ExpandToggle from './ExpandToggle.vue'
 import { formatHz } from '../composables/useSweep'
+import { previewLevelCaption } from '../sweep/xAxis'
 import { freqAxis } from '../freqAxis'
 import { mergePreviewSeries } from '../sweep/points'
 import {
@@ -43,6 +44,11 @@ const props = defineProps<{
   pointRight: PreviewPoint | null
   label?: string
   fitRange?: PreviewAxisRange | null
+  /**
+   * A level sweep's: the header names each point by its generator level rather than by the
+   * frequency, which on those screens is the same for every point -- see previewLevelCaption.
+   */
+  levelStepped?: boolean
 }>()
 
 const { isDark } = useAppTheme()
@@ -229,11 +235,11 @@ const theme = computed(() => currentTheme())
       <span class="flex flex-wrap items-center gap-x-2">
         <span v-if="pointLeft" class="flex items-center gap-1">
           <span class="h-1.5 w-1.5 rounded-full" :style="{ background: theme.left }"></span>
-          {{ formatHz(pointLeft.freqHz) }}
+          {{ previewLevelCaption(pointLeft, levelStepped) ?? formatHz(pointLeft.freqHz) }}
         </span>
         <span v-if="pointRight" class="flex items-center gap-1">
           <span class="h-1.5 w-1.5 rounded-full" :style="{ background: theme.right }"></span>
-          {{ formatHz(pointRight.freqHz) }}
+          {{ previewLevelCaption(pointRight, levelStepped) ?? formatHz(pointRight.freqHz) }}
         </span>
         <span v-if="!pointLeft && !pointRight">No data</span>
       </span>

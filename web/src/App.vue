@@ -213,7 +213,7 @@ import {
   snapResponseXWindow,
   type ResponseDisplay,
 } from './response/display'
-import { sweepDisplayFromParams, type SweepDisplay } from './sweep/display'
+import { snapSweepAxisWindow, sweepDisplayFromParams, type SweepDisplay } from './sweep/display'
 import { impedanceDisplayFromParams, type ImpedanceDisplay } from './impedance/display'
 import { crosstalkDisplayFromParams, crosstalkDisplayToParams, DEFAULT_CROSSTALK_DISPLAY, type CrosstalkDisplay } from './crosstalk/display'
 import {
@@ -5949,8 +5949,12 @@ function onSpectrumAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
 }
 
 function onSweepAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  const y = sweepUnit.value === 'db' ? { top: sweepYTopDb, bottom: sweepYBottomDb } : { top: sweepYMaxPercent, bottom: sweepYMinPercent }
-  setAxisWindow(w, { from: sweepXFrom, to: sweepXTo }, y)
+  const percent = sweepUnit.value !== 'db'
+  const y = percent ? { top: sweepYMaxPercent, bottom: sweepYMinPercent } : { top: sweepYTopDb, bottom: sweepYBottomDb }
+  // Two of these pairs are dropdowns -- the frequency axis' and the percent axis' -- so they snap
+  // outward to a value the list offers, as the Bode screens' frequency boxes do; written raw they
+  // rendered as blank selects. The typed pairs take the window as it is.
+  setAxisWindow(snapSweepAxisWindow(w, !isAmplitudeSweep.value, percent), { from: sweepXFrom, to: sweepXTo }, y)
 }
 
 function onResponseAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
@@ -7938,11 +7942,13 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :point-left="sweepSelectedLeft"
                     :point-right="sweepSelectedRight"
                     :fit-range="sweepPreviewFitRange"
+                    :level-stepped="isAmplitudeSweep"
                   />
                   <SweepScopePreviewChart
                     :point-left="sweepSelectedLeft"
                     :point-right="sweepSelectedRight"
                     :fit-range="sweepScopeFitRange"
+                    :level-stepped="isAmplitudeSweep"
                   />
                 </template>
 
@@ -7955,12 +7961,14 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :point-left="selectedSweepPointForOverlay(overlay, 0)"
                     :point-right="selectedSweepPointForOverlay(overlay, 1)"
                     :fit-range="sweepPreviewFitRange"
+                    :level-stepped="isAmplitudeSweep"
                   />
                   <SweepScopePreviewChart
                     :label="overlay.detail.name"
                     :point-left="selectedSweepPointForOverlay(overlay, 0)"
                     :point-right="selectedSweepPointForOverlay(overlay, 1)"
                     :fit-range="sweepScopeFitRange"
+                    :level-stepped="isAmplitudeSweep"
                   />
                 </template>
               </template>
@@ -7974,7 +7982,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :done="sweepIndex"
                   :total="sweepTotal"
                 >
-                  <span v-if="sweepTotal > 0" class="font-mono text-neutral-700 dark:text-neutral-200">
+                  <!-- Not while running: the headline is then "Point 7/31", the point being measured,
+                       and this counts the points done -- "6 / 31" beside it read as the two
+                       disagreeing. Once the run stops it is the only count on the bar. -->
+                  <span v-if="sweepTotal > 0 && !sweepRunning" class="font-mono text-neutral-700 dark:text-neutral-200">
                     {{ Math.min(sweepIndex, sweepTotal) }} / {{ sweepTotal }}
                   </span>
                   <span v-else-if="sweepPoints.length" class="font-mono text-neutral-700 dark:text-neutral-200">

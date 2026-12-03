@@ -175,8 +175,7 @@ public sealed record ThdSweepStartRequest(
 
 /// <summary>
 /// Wire shape for starting a THD-vs-amplitude sweep. No enums, so nothing to parse: the window,
-/// FFT size, sample rate, level mode and noise-floor pass are all fixed for this axis and filled in
-/// server-side, which is also what stops a client asking for a combination
+/// FFT size, sample rate and level mode are all fixed for this axis and filled in server-side, which is also what stops a client asking for a combination
 /// <see cref="ThdSweepRequest.Validate"/> would only reject.
 /// </summary>
 public sealed record ThdAmplitudeSweepStartRequest(

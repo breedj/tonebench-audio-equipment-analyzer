@@ -144,3 +144,49 @@ export function sweepChartWindow(display: SweepDisplay, kind: string): { xAxis: 
   }
   return { xAxis: 'frequency', xFrom: display.xFromHz, xTo: display.xToHz }
 }
+
+/**
+ * The percent axis' Top and Bottom, and the frequency axis' From and To: the only values the sweep
+ * display panel's four dropdowns can show. Here rather than in the panel so that Autofit and Set
+ * axis snap to the same lists the dropdowns draw -- a value not in the list renders as a blank
+ * select.
+ */
+export const SWEEP_Y_MAX_PERCENT_OPTIONS: readonly number[] = [100, 10, 1]
+export const SWEEP_Y_MIN_PERCENT_OPTIONS: readonly number[] = [0.1, 0.01, 0.001, 0.0001, 0.00001, 0.000001]
+export const SWEEP_X_FROM_HZ_OPTIONS: readonly number[] = [5, 10, 20, 50, 100, 200, 500]
+// The top two rungs are for a bench that captures above 192 kHz -- see RESPONSE_X_TO_OPTIONS,
+// which carries the reasoning and the same two values, so the frequency ladders on every screen
+// end in the same place.
+export const SWEEP_X_TO_HZ_OPTIONS: readonly number[] = [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000]
+
+/** The smallest option that is still >= value, or the largest option if value is above all of them. */
+export function smallestOptionAtLeast(options: readonly number[], value: number): number {
+  const atLeast = options.filter((o) => o >= value)
+  return atLeast.length > 0 ? Math.min(...atLeast) : Math.max(...options)
+}
+
+/** The largest option that is still <= value, or the smallest option if value is below all of them. */
+export function largestOptionAtMost(options: readonly number[], value: number): number {
+  const atMost = options.filter((o) => o <= value)
+  return atMost.length > 0 ? Math.max(...atMost) : Math.min(...options)
+}
+
+/**
+ * A zoomed window as **Set axis** writes it into the sweep panel's boxes. Two of the four pairs are
+ * dropdowns -- the frequency axis' From/To and the percent axis' Top/Bottom -- and those snap
+ * *outward* to the nearest offered value, so the window written still contains what was zoomed to
+ * and the select shows a value it has. The typed pairs (the volt/watt axes, the dB axis) take the
+ * window as it is, rounded to four figures by the caller.
+ */
+export function snapSweepAxisWindow(
+  window: { xMin: number; xMax: number; yMin: number; yMax: number },
+  xIsFrequency: boolean,
+  yIsPercent: boolean,
+): { xMin: number; xMax: number; yMin: number; yMax: number } {
+  return {
+    xMin: xIsFrequency ? largestOptionAtMost(SWEEP_X_FROM_HZ_OPTIONS, window.xMin) : window.xMin,
+    xMax: xIsFrequency ? smallestOptionAtLeast(SWEEP_X_TO_HZ_OPTIONS, window.xMax) : window.xMax,
+    yMin: yIsPercent ? largestOptionAtMost(SWEEP_Y_MIN_PERCENT_OPTIONS, window.yMin) : window.yMin,
+    yMax: yIsPercent ? smallestOptionAtLeast(SWEEP_Y_MAX_PERCENT_OPTIONS, window.yMax) : window.yMax,
+  }
+}

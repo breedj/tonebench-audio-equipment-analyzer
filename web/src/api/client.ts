@@ -4641,8 +4641,8 @@ export interface ThdVsFrequencyParameters extends ThdSweepStartRequest {
 /**
  * Mirrors Tonebench.App.Endpoints.ThdAmplitudeSweepStartRequest. Much smaller than its frequency
  * counterpart because most of that request has no meaning on this axis: the level *is* the swept
- * variable, so there is no level mode, no adaptive resolution and no noise-floor pass, and the
- * window / FFT size / sample rate are fixed server-side.
+ * variable, so there is no level mode and no adaptive resolution, and the window / FFT size /
+ * sample rate are fixed server-side.
  */
 export interface ThdAmplitudeSweepStartRequest {
   /** The one frequency every point is measured at. */

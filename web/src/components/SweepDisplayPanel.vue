@@ -26,6 +26,14 @@ import { sweepOverlays } from '../measurements/sweepOverlayStyles'
 import { sweepOverlayScreen } from '../measurements/overlayScope'
 import { sweepDistortionDb, sweepTraceLabel, sweepTraceValue, type SweepTraceFamily, type SweepTraceKey } from '../sweep/points'
 import { AMPLITUDE_X_AXES, sweepXLabel, sweepXUnit, sweepXValue, type SweepXAxis } from '../sweep/xAxis'
+import {
+  largestOptionAtMost,
+  smallestOptionAtLeast,
+  SWEEP_X_FROM_HZ_OPTIONS,
+  SWEEP_X_TO_HZ_OPTIONS,
+  SWEEP_Y_MAX_PERCENT_OPTIONS,
+  SWEEP_Y_MIN_PERCENT_OPTIONS,
+} from '../sweep/display'
 import type { ThdMethodName, ThdSweepPoint } from '../api/client'
 import AnnotationsPanel from './AnnotationsPanel.vue'
 import { SWEEP_ANNOTATION_VIEW } from '../charts/annotationViews'
@@ -88,13 +96,11 @@ const xAxis = defineModel<SweepXAxis>('xAxis', { required: true })
 /** True on the THD-vs-frequency screen — the one axis with a fixed set of useful bounds. */
 const isFrequencyAxis = computed(() => xAxis.value === 'frequency')
 
-const Y_MAX_OPTIONS = [100, 10, 1]
-const Y_MIN_OPTIONS = [0.1, 0.01, 0.001, 0.0001, 0.00001, 0.000001]
-const X_FROM_OPTIONS = [5, 10, 20, 50, 100, 200, 500]
-// The top two rungs are for a bench that captures above 192 kHz -- see RESPONSE_X_TO_OPTIONS,
-// which carries the reasoning and the same two values, so the frequency ladders on every screen
-// end in the same place.
-const X_TO_OPTIONS = [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000]
+// The four dropdowns' lists. Defined in sweep/display.ts so Set axis snaps to the same values.
+const Y_MAX_OPTIONS = SWEEP_Y_MAX_PERCENT_OPTIONS
+const Y_MIN_OPTIONS = SWEEP_Y_MIN_PERCENT_OPTIONS
+const X_FROM_OPTIONS = SWEEP_X_FROM_HZ_OPTIONS
+const X_TO_OPTIONS = SWEEP_X_TO_HZ_OPTIONS
 
 /**
  * Smallest x bound the volt/watt axes accept. They are typed rather than picked from a list — the
@@ -190,17 +196,9 @@ interface SweepRun {
   endFreqHz: number | null
 }
 
-/** The smallest option that is still >= value, or the largest option if value exceeds all of them. */
-function smallestAtLeast(options: number[], value: number): number {
-  const atLeast = options.filter((o) => o >= value)
-  return atLeast.length > 0 ? Math.min(...atLeast) : Math.max(...options)
-}
-
-/** The largest option that is still <= value, or the smallest option if value is below all of them. */
-function largestAtMost(options: number[], value: number): number {
-  const atMost = options.filter((o) => o <= value)
-  return atMost.length > 0 ? Math.max(...atMost) : Math.min(...options)
-}
+// Snapping to the dropdowns' own lists lives in sweep/display.ts, which Set axis uses too.
+const smallestAtLeast = smallestOptionAtLeast
+const largestAtMost = largestOptionAtMost
 
 /**
  * Stored sweeps actually drawable right now — the same call ThdSweepChart makes for its own

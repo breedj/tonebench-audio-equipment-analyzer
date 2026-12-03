@@ -42,7 +42,7 @@ import {
   type SweepTraceKey,
 } from '../sweep/points'
 import { SWEEP_TRACE_COLORS } from '../sweep/traceColors'
-import { sweepMetricColumns, sweepMetricRow, sweepReadoutLines } from '../sweep/readings'
+import { sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepReadoutLines } from '../sweep/readings'
 import {
   decadeOrFallbackSplits,
   freqMinorGridAxis,
@@ -785,9 +785,13 @@ function metricLines(method: ThdMethodName, traceFamily: SweepTraceFamily = fami
   return sweepReadoutLines(method, traceFamily, props.xAxis)
 }
 
-/** One channel's row of values for the metrics table, in metricColumns order, under its run's method. */
-function metricsFor(point: ThdSweepPoint, method: ThdMethodName): string[] {
-  return sweepMetricRow(point, method, props.xAxis, props.unit, loadOhms.value)
+/**
+ * One channel's row of values for the metrics table, in metricColumns order, under its run's method
+ * and against its run's load: a stored run's power was worked out against the load it ran into, so
+ * its "(n Ω)" has to name that one and not the live panel's.
+ */
+function metricsFor(point: ThdSweepPoint, method: ThdMethodName, runLoadOhms: number, traceFamily: SweepTraceFamily): string[] {
+  return sweepMetricRow(point, method, props.xAxis, props.unit, runLoadOhms, traceFamily)
 }
 
 /**
@@ -806,7 +810,15 @@ const metricGroups = computed(() => {
     rows: { key: string; label: string; colorClass: string; values: string[] }[]
   }[] = []
 
-  function add(key: string, name: string | null, method: ThdMethodName, left: ThdSweepPoint | null, right: ThdSweepPoint | null, traceFamily: SweepTraceFamily) {
+  function add(
+    key: string,
+    name: string | null,
+    method: ThdMethodName,
+    left: ThdSweepPoint | null,
+    right: ThdSweepPoint | null,
+    traceFamily: SweepTraceFamily,
+    runLoadOhms: number,
+  ) {
     const rows = [
       // "Left", not "Left channel": the column the dot sits in is the channel column (its header
       // says so to a screen reader), and the word was 40 px of a readout that already does not fit.
@@ -814,15 +826,28 @@ const metricGroups = computed(() => {
       { key: `${key}-R`, label: 'Right', colorClass: 'text-red-600 dark:text-red-400', point: right },
     ]
       .filter((r) => r.point !== null)
-      .map((r) => ({ key: r.key, label: r.label, colorClass: r.colorClass, values: metricsFor(r.point!, method) }))
+      .map((r) => ({
+        key: r.key,
+        label: r.label,
+        colorClass: r.colorClass,
+        values: metricsFor(r.point!, method, runLoadOhms, traceFamily),
+      }))
     if (rows.length > 0)
       groups.push({ key, name, columns: metricColumns(method, traceFamily), lines: metricLines(method, traceFamily), rows })
   }
 
-  add('live', null, thdMethod.value, props.selectedLeft, props.selectedRight, family.value)
+  add('live', null, thdMethod.value, props.selectedLeft, props.selectedRight, family.value, loadOhms.value)
   for (const sel of props.overlaySelections) {
     const overlay = activeOverlays.value.find((o) => o.id === sel.id)
-    add(`o${sel.id}`, sel.name, overlay ? methodOf(overlay) : 'Conventional', sel.left, sel.right, overlay ? familyOf(overlay) : family.value)
+    add(
+      `o${sel.id}`,
+      sel.name,
+      overlay ? methodOf(overlay) : 'Conventional',
+      sel.left,
+      sel.right,
+      overlay ? familyOf(overlay) : family.value,
+      sweepLoadOhmsFromParams(overlay?.detail.paramsJson),
+    )
   }
   return groups
 })

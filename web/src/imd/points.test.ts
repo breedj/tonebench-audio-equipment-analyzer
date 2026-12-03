@@ -43,7 +43,8 @@ describe('imdFrameToDistortionPoint', () => {
   it('power-sums orders six and up into the 6+ slot', () => {
     const p = imdFrameToDistortionPoint(frame)
     expect(p.d6PlusPercent).toBeCloseTo(Math.sqrt(0.003 ** 2 + 0.004 ** 2), 9)
-    expect(imdFrameToDistortionPoint({ ...frame, orderPercent: [0.03] }).d6PlusPercent).toBe(0)
+    // No order from 6 up is an absent 6+, not a zero one: a zero drew a point at the chart's floor.
+    expect(imdFrameToDistortionPoint({ ...frame, orderPercent: [0.03] }).d6PlusPercent).toBeNaN()
   })
 })
 
@@ -69,7 +70,7 @@ describe('imdStatusPointToDistortionPoint', () => {
     expect(p.channel).toBe(1)
     expect(p.thdPercent).toBe(0.2)
     expect(p.harmonicPercent).toEqual([0.15, 0.1])
-    expect(p.d6PlusPercent).toBe(0)
+    expect(p.d6PlusPercent).toBeNaN()
     expect(p.freqHz).toBe(250)
   })
 })
@@ -111,6 +112,6 @@ describe('toImdSweepPoints', () => {
     const [p] = toImdSweepPoints(stored)
     // im4 is absent, so im5 is never reached: the orders are contiguous or they are over.
     expect(p!.harmonicPercent).toEqual([0.03, 0.02])
-    expect(p!.d6PlusPercent).toBe(0)
+    expect(p!.d6PlusPercent).toBeNaN()
   })
 })

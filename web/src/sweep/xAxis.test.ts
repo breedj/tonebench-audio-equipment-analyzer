@@ -5,6 +5,7 @@ import {
   decimalLabel,
   formatSweepX,
   minorLogSplits,
+  previewLevelCaption,
   siPrefixed,
   sweepXLabel,
   sweepXUnit,
@@ -181,5 +182,20 @@ describe('decimalLabel', () => {
   it('has no text for a value the log axis cannot place', () => {
     expect(decimalLabel(0)).toBe('')
     expect(decimalLabel(Number.NaN)).toBe('')
+  })
+})
+
+describe('previewLevelCaption', () => {
+  // On a level sweep every point plays one tone, so a preview headed by its frequency read
+  // "1.00 kHz" on every point of the run; the level is what tells them apart.
+  it("names a level sweep's point by its generator level", () => {
+    expect(previewLevelCaption({ freqHz: 1000, generatorDbv: -12.0412 }, true)).toBe('250 mV')
+  })
+
+  it('leaves the frequency to the caller anywhere else', () => {
+    expect(previewLevelCaption({ freqHz: 1000, generatorDbv: -20 }, false)).toBeNull()
+    expect(previewLevelCaption({ freqHz: 1000 }, true)).toBeNull()
+    expect(previewLevelCaption({ freqHz: 1000, generatorDbv: Number.NaN }, true)).toBeNull()
+    expect(previewLevelCaption(null, true)).toBeNull()
   })
 })

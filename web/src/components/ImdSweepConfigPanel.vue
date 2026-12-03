@@ -444,7 +444,7 @@ function run() {
       v-model:lo-hz="form.measurementLoFreqHz"
       v-model:hi-hz="form.measurementHiFreqHz"
       :disabled="running"
-      hint="The band the noise-floor trace is measured over. It also becomes the product limit if the product band limit below is cleared. It does not bound the harmonics."
+      hint="The band the noise-floor trace is measured over. It does not bound the IMD products: the product band limit below does that."
     />
 
     <label

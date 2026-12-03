@@ -42,6 +42,8 @@ describe('formatDistortion', () => {
     expect(formatDistortion(0.00025, 'percent', 20)).toBe('0.00025%')
     expect(formatDistortion(0.0000001, 'percent', 20)).toBe('0.000000%')
     expect(formatDistortion(0, 'percent', 20)).toBe('0%')
+    // A zero has no decibel figure: it printed about -313 dB through percentToDb's EPSILON clamp.
+    expect(formatDistortion(0, 'db', 20)).toBe('—')
     expect(formatDistortion(Number.NaN, 'percent', 20)).toBe('—')
   })
 

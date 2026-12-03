@@ -167,7 +167,8 @@ const { showPage } = useManual()
             <strong>Input voltage</strong> is what it was driven with, which is the axis to use when
             comparing against a source's own limits or when the DUT's gain is what you are studying.
             It sits at the top of the range section, whose title and From/To fields follow
-            whichever axis is selected, each remembering its own window.
+            whichever axis is selected, each remembering its own window while the measurement is
+            open. Saving keeps the selected axis' window; the other two open on their defaults.
           </td>
         </tr>
       </tbody>
@@ -176,7 +177,8 @@ const { showPage } = useManual()
     <h2>Zooming</h2>
     <p>
       Drag a box to zoom both axes; double-click or press <strong>Reset zoom</strong> to return to
-      the display panel's window. Zooming into the knee is the usual move — it occupies a small part
+      the display panel's window. <strong>Back</strong> steps out one zoom at a time, and
+      <strong>Set axis</strong> writes the zoomed window into the display panel. Zooming into the knee is the usual move — it occupies a small part
       of a sweep that spans several decades of level.
     </p>
 

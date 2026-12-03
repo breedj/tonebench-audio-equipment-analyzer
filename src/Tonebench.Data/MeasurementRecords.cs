@@ -609,7 +609,7 @@ public sealed record ThdVsFrequencyParameters(
     bool? ChartFitPreviewScope = null,
     /// <summary>
     /// The band this run's noise-based figures were integrated over -- THD+N, SNR and the
-    /// noise-floor pass -- and whose upper edge bounded which harmonics counted toward THD. The
+    /// noise-floor pass. It does not bound the harmonics, which a sweep counts to Nyquist. The
     /// sweep's own setting since 2026-10-14; **null on a row written before that**, where the run
     /// simply used whatever band the live pipeline held and nothing recorded which that was. Not
     /// back-filled with the default for that reason: a quoted band would assert something the row
@@ -724,8 +724,8 @@ public sealed record StoredSweepPoint(
 /// Configured (on <c>measurement_type</c>) or as-run (on <c>measurement_result</c>) parameters for
 /// the 'ThdVsAmplitude' measurement kind. Its own record rather than nullable fields on
 /// <see cref="ThdVsFrequencyParameters"/>: the two axes disagree about most of their run settings
-/// (there is no level mode to solve for, no adaptive resolution and no noise-floor pass here, and
-/// the start/end pair is volts rather than hertz) and about their chart bounds, which are the x
+/// (there is no level mode to solve for and no adaptive resolution here, and the start/end pair
+/// is volts rather than hertz) and about their chart bounds, which are the x
 /// axis' own unit.
 /// </summary>
 public sealed record ThdVsAmplitudeParameters(
@@ -816,7 +816,7 @@ public sealed record ThdVsAmplitudeParameters(
     bool? ChartFitPreviewScope = null,
     /// <summary>
     /// The band this run's noise-based figures were integrated over -- THD+N, SNR and the
-    /// noise-floor pass -- and whose upper edge bounded which harmonics counted toward THD. The
+    /// noise-floor pass. It does not bound the harmonics, which a sweep counts to Nyquist. The
     /// sweep's own setting since 2026-10-14; **null on a row written before that**, where the run
     /// simply used whatever band the live pipeline held and nothing recorded which that was. Not
     /// back-filled with the default for that reason: a quoted band would assert something the row
@@ -947,7 +947,7 @@ public sealed record ImdVsAmplitudeParameters(
     bool? ChartFitPreviewScope = null,
     /// <summary>
     /// The band this run's noise-based figures were integrated over -- THD+N, SNR and the
-    /// noise-floor pass -- and whose upper edge bounded which harmonics counted toward THD. The
+    /// noise-floor pass. It does not bound the harmonics, which a sweep counts to Nyquist. The
     /// sweep's own setting since 2026-10-14; **null on a row written before that**, where the run
     /// simply used whatever band the live pipeline held and nothing recorded which that was. Not
     /// back-filled with the default for that reason: a quoted band would assert something the row

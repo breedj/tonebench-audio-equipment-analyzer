@@ -12,6 +12,12 @@ import {
   setLevelRangeStart,
   setLevelRangeUnit,
   storedLevelRangeOf,
+  activeStopFrom,
+  restInvalid,
+  restSecondsTotal,
+  setStopFrom,
+  stopFromInvalid,
+  stopFromUnitLabel,
 } from './levelRange'
 import { levelLadder } from './points'
 
@@ -102,5 +108,63 @@ describe('level sweep ranges', () => {
     // A dBV start may be negative; its order still has to be right.
     const dbv = createLevelRangeForm({ mode: 'OutputVoltage', outputVoltageStart: -20, outputVoltageEnd: -26, outputVoltageUnit: 'Dbv' })
     expect(levelRangeInvalid(dbv, 8)).toBe('The end level must be above the start level.')
+  })
+})
+
+describe('the stop threshold floor and the rest', () => {
+  it('keeps a floor per mode, the generator’s included, so a floor in volts never reads as watts', () => {
+    const form = createLevelRangeForm()
+    setStopFrom(form, 0.5)
+    expect(stopFromUnitLabel(form)).toBe('V')
+
+    form.mode = 'OutputPower'
+    expect(activeStopFrom(form)).toBeNull()
+    setStopFrom(form, 1)
+    expect(stopFromUnitLabel(form)).toBe('W')
+
+    form.mode = 'GeneratorVoltage'
+    expect(activeStopFrom(form)).toBe(0.5)
+    form.mode = 'OutputPower'
+    expect(activeStopFrom(form)).toBe(1)
+  })
+
+  it('round-trips every mode’s floor through params_json, and the run’s own floor wins for its mode', () => {
+    const form = createLevelRangeForm({ mode: 'OutputVoltage' })
+    setStopFrom(form, 2)
+    form.mode = 'GeneratorVoltage'
+    setStopFrom(form, 0.3)
+
+    const stored = { ...storedLevelRangeOf(form), stopFromLevel: 0.4 }
+    const back = createLevelRangeForm()
+    applyStoredLevelRange(back, stored)
+    expect(activeStopFrom(back)).toBe(0.4)
+    back.mode = 'OutputVoltage'
+    expect(activeStopFrom(back)).toBe(2)
+
+    // A null floor on the row -- the threshold off, or every point tested -- leaves the memory alone.
+    const kept = createLevelRangeForm()
+    applyStoredLevelRange(kept, { ...storedLevelRangeOf(form), stopFromLevel: null })
+    expect(activeStopFrom(kept)).toBe(0.3)
+  })
+
+  it('refuses a floor of zero, except a dBV floor at the output, which may be negative', () => {
+    const form = createLevelRangeForm()
+    expect(stopFromInvalid(form)).toBeNull()
+    setStopFrom(form, 0)
+    expect(stopFromInvalid(form)).not.toBeNull()
+
+    const dbv = createLevelRangeForm({ mode: 'OutputVoltage', outputVoltageUnit: 'Dbv' })
+    setStopFrom(dbv, -20)
+    expect(stopFromInvalid(dbv)).toBeNull()
+  })
+
+  it('counts a rest before every point but the first, and bounds it as the server does', () => {
+    expect(restSecondsTotal(5, 8)).toBe(35)
+    expect(restSecondsTotal(5, 1)).toBe(0)
+    expect(restSecondsTotal(0, 8)).toBe(0)
+    expect(restInvalid(0)).toBeNull()
+    expect(restInvalid(600)).toBeNull()
+    expect(restInvalid(601)).not.toBeNull()
+    expect(restInvalid(-1)).not.toBeNull()
   })
 })

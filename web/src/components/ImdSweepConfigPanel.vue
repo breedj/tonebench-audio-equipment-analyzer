@@ -16,7 +16,15 @@ import {
   setLevelRangeStart,
   setLevelRangeUnit,
   storedLevelRangeOf,
+  MAX_REST_SECONDS,
+  activeStopFrom,
+  restInvalid,
+  restSecondsTotal,
+  setStopFrom,
+  stopFromInvalid,
+  stopFromUnitLabel,
 } from '../sweep/levelRange'
+import { useNumberDrafts } from '../composables/useNumberDrafts'
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { useProjects } from '../composables/useProjects'
@@ -112,6 +120,8 @@ const form = reactive({
    */
   stopOnImd: false,
   stopImdPercent: 1,
+  /** Seconds of silence before every point after the first, so an amplifier and its load cool. 0 is none. */
+  restSeconds: 0,
 })
 
 /**
@@ -120,6 +130,22 @@ const form = reactive({
  * which is what the generator side is in, so "1 W" means the same peak drive as on the THD screen.
  */
 const levelRange = reactive(createLevelRangeForm())
+
+/**
+ * The stop threshold's floor, kept per level mode in `levelRange` (a floor in volts read back as
+ * watts being the bug the per-mode memory prevents). Through the drafts helper rather than v-model:
+ * the box has to be genuinely empty -- "every point" -- and the model is a number or null.
+ */
+const drafts = useNumberDrafts()
+const stopFromBox = computed(() => activeStopFrom(levelRange) ?? '')
+const stopFromUnit = computed(() => stopFromUnitLabel(levelRange) + (isOutputReferred(levelRange) ? ' (sine-eq.)' : ' sine-eq.'))
+
+function commitStopFrom(event: Event) {
+  drafts.end('stopFrom')
+  const text = (event.target as HTMLInputElement).value.trim()
+  const value = text === '' ? null : Number(text)
+  setStopFrom(levelRange, value !== null && Number.isFinite(value) ? value : null)
+}
 const outputReferred = computed(() => isOutputReferred(levelRange))
 const rangeUnits = computed(() => levelUnitsFor(levelRange.mode))
 const rangeStart = computed({
@@ -202,6 +228,8 @@ function applyStoredParams(paramsJson: string) {
   } else if (stored.stopImdPercent === null) {
     form.stopOnImd = false
   }
+  // Absent on a row written before 2026-12-04, which had no rest.
+  form.restSeconds = typeof stored.restSeconds === 'number' && stored.restSeconds >= 0 ? stored.restSeconds : 0
 
   void nextTick(() => {
     restoring = false
@@ -244,7 +272,7 @@ const durationLabel = computed(() =>
   formatDuration(
     estimateDurationSeconds(
       pointCount.value + levelSearchCaptures.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
-    ),
+    ) + restSecondsTotal(form.restSeconds, pointCount.value),
   ),
 )
 
@@ -270,11 +298,20 @@ const invalid = computed(() => {
   if (!(loadOhms.value > 0)) return 'A load above 0 Ω is needed to report output power.'
   if (!(form.maxProductFreqHz > 0)) return 'The product band limit must be positive.'
   if (form.stopOnImd && !(form.stopImdPercent > 0)) return 'The IMD stop threshold must be above 0 %.'
+  if (form.stopOnImd) {
+    const floorProblem = stopFromInvalid(levelRange)
+    if (floorProblem) return floorProblem
+  }
+  const restProblem = restInvalid(form.restSeconds)
+  if (restProblem) return restProblem
   return null
 })
 
 /** The threshold as the server takes it: a number when armed, null for "sweep to the end". */
 const stopImdPercent = computed(() => (form.stopOnImd ? form.stopImdPercent : null))
+
+/** The floor as the server takes it: only with the threshold armed, and null for "test every point". */
+const stopFromLevel = computed(() => (form.stopOnImd ? activeStopFrom(levelRange) : null))
 
 defineExpose({ run, invalid, buildParamsJson })
 
@@ -300,6 +337,8 @@ function buildParamsJson(): string {
     measureNoiseFloor: form.measureNoiseFloor,
     maxProductFreqHz: form.maxProductFreqHz,
     stopImdPercent: stopImdPercent.value,
+    stopFromLevel: stopFromLevel.value,
+    restSeconds: form.restSeconds,
     measurementLoFreqHz: form.measurementLoFreqHz,
     measurementHiFreqHz: form.measurementHiFreqHz,
     ...storedLevelRangeOf(levelRange),
@@ -326,6 +365,8 @@ function run() {
     measureNoiseFloor: form.measureNoiseFloor,
     maxProductFreqHz: form.maxProductFreqHz,
     stopImdPercent: stopImdPercent.value,
+    stopFromLevel: stopFromLevel.value,
+    restSeconds: form.restSeconds,
     measurementLoFreqHz: form.measurementLoFreqHz,
     measurementHiFreqHz: form.measurementHiFreqHz,
     ...levelRangeRequestOf(levelRange),
@@ -583,6 +624,45 @@ function run() {
         />
         %
       </span>
+    </label>
+
+    <!-- Under the threshold it qualifies, and only while that is armed. Empty is every point. -->
+    <label
+      v-if="form.stopOnImd"
+      class="tb-field"
+      title="The threshold is tested only from this level up, in the same quantity as the sweep's own ends. Below it the points are measured and kept but cannot stop the sweep: at the bottom of a wide sweep the IMD figure is noise-limited and can read high long before the DUT is anywhere near giving up. Empty tests every point."
+    >
+      Only from level
+      <span class="flex items-center gap-2">
+        <input
+          type="number"
+          step="any"
+          placeholder="every point"
+          :value="drafts.show('stopFrom', stopFromBox)"
+          :disabled="running"
+          class="tb-input"
+          @input="drafts.type('stopFrom', $event)"
+          @change="commitStopFrom($event)"
+          @blur="drafts.end('stopFrom')"
+        />
+        <span class="shrink-0 whitespace-nowrap">{{ stopFromUnit }}</span>
+      </span>
+    </label>
+
+    <label
+      class="tb-field"
+      title="Seconds the generator is silenced before every point after the first, so an amplifier and its load cool between levels. The capture delay still applies after it, as after any stimulus change. 0 is no rest."
+    >
+      Rest between points (s)
+      <input
+        v-model.number="form.restSeconds"
+        type="number"
+        step="any"
+        :max="MAX_REST_SECONDS"
+        :disabled="running"
+        class="tb-input"
+        @change="form.restSeconds = clampNumberField(form.restSeconds, 0, MAX_REST_SECONDS)"
+      />
     </label>
 
 

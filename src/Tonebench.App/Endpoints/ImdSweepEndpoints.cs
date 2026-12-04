@@ -110,7 +110,11 @@ public sealed record ImdSweepStartRequest(
     string? LevelMode = null,
     string? LevelUnit = null,
     double StartLevelValue = 0.0,
-    double EndLevelValue = 0.0)
+    double EndLevelValue = 0.0,
+    /// <summary>The level the IMD threshold is tested from -- see <see cref="ImdSweepRequest.StopFromLevel"/>. Absent tests every point.</summary>
+    double? StopFromLevel = null,
+    /// <summary>Seconds of silence before each point after the first -- see <see cref="ImdSweepRequest.RestSeconds"/>.</summary>
+    double RestSeconds = 0.0)
 {
     /// <summary>
     /// The runner's request, field by field — a method so a test can check every wire field
@@ -126,7 +130,8 @@ public sealed record ImdSweepStartRequest(
             StopImdPercent: StopImdPercent,
             MeasurementLoFreqHz: MeasurementLoFreqHz, MeasurementHiFreqHz: MeasurementHiFreqHz,
             LevelMode: levelMode, LevelUnit: levelUnit,
-            StartLevelValue: StartLevelValue, EndLevelValue: EndLevelValue);
+            StartLevelValue: StartLevelValue, EndLevelValue: EndLevelValue,
+            StopFromLevel: StopFromLevel, RestSeconds: RestSeconds);
 }
 
 /// <param name="ChartAnnotations">

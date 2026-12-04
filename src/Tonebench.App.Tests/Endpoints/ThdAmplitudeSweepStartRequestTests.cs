@@ -33,7 +33,9 @@ public class ThdAmplitudeSweepStartRequestTests
             LevelMode: "OutputPower",
             LevelUnit: "MilliWatt",
             StartLevelValue: 10.0,
-            EndLevelValue: 2_000.0);
+            EndLevelValue: 2_000.0,
+            StopFromLevel: 50.0,
+            RestSeconds: 7.5);
 
         var measurement = wire.ToMeasurement(ThdSweepLevelMode.OutputPower, ThdSweepLevelUnit.MilliWatt);
 
@@ -55,6 +57,8 @@ public class ThdAmplitudeSweepStartRequestTests
         Assert.Equal(ThdSweepLevelUnit.MilliWatt, measurement.LevelUnit);
         Assert.Equal(10.0, measurement.StartLevelValue);
         Assert.Equal(2_000.0, measurement.EndLevelValue);
+        Assert.Equal(50.0, measurement.StopFromLevel);
+        Assert.Equal(7.5, measurement.RestSeconds);
 
         // What the axis fixes rather than asks for.
         Assert.Equal(SweepAxis.Amplitude, measurement.Axis);
@@ -77,7 +81,7 @@ public class ThdAmplitudeSweepStartRequestTests
     [Fact]
     public void TheWireRecordStillHasTheFieldsTheMappingTestChecks()
     {
-        Assert.Equal(16, ConstructorParameterCount(typeof(ThdAmplitudeSweepStartRequest)));
+        Assert.Equal(18, ConstructorParameterCount(typeof(ThdAmplitudeSweepStartRequest)));
     }
 
     /// <summary>

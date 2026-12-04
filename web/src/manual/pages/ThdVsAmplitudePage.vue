@@ -201,6 +201,27 @@ const { showPage } = useManual()
             measurement type and with every result.
           </td>
         </tr>
+        <tr>
+          <td>Only from level</td>
+          <td>
+            Shown while the threshold is armed. The threshold is tested only from this level up, in
+            the same quantity as the sweep's own ends &mdash; generator volts in generator mode, the output unit in the two output modes. The points below it are
+            measured and kept as usual but cannot end the sweep: at the bottom of a wide sweep the
+            THD figure is limited by noise and can read high long before the DUT is anywhere
+            near giving up, which would otherwise stop the run on its first point. Each level mode
+            keeps its own floor. Empty tests every point, which is what a sweep always did.
+          </td>
+        </tr>
+        <tr>
+          <td>Rest between points (s)</td>
+          <td>
+            Seconds the generator is <em>silenced</em> before every point after the first, so an
+            amplifier and its load can cool between levels &mdash; worth it on a power sweep into a
+            dummy load, where the top points are hard work. The status line reads
+            <strong>Resting</strong> meanwhile. The capture delay still applies after the rest, as
+            after any change of stimulus, and the estimate includes the rests. 0 is no rest.
+          </td>
+        </tr>
       </tbody>
     </table>
     <p>

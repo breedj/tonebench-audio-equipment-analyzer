@@ -76,12 +76,23 @@ public sealed record ImdSweepRequest(
     ThdSweepLevelMode LevelMode = ThdSweepLevelMode.GeneratorVoltage,
     ThdSweepLevelUnit LevelUnit = ThdSweepLevelUnit.Volt,
     double StartLevelValue = 0.0,
-    double EndLevelValue = 0.0)
+    double EndLevelValue = 0.0,
+    /// <summary>
+    /// The IMD stop threshold is tested only at points whose ladder level is at or above this one --
+    /// sine-equivalent generator volts, or <see cref="LevelUnit"/> at the output. See
+    /// <see cref="ThdSweepRequest.StopFromLevel"/>.
+    /// </summary>
+    double? StopFromLevel = null,
+    /// <summary>Seconds of silence before every point after the first -- see <see cref="ThdSweepRequest.RestSeconds"/>.</summary>
+    double RestSeconds = 0.0)
 {
     public const WindowType Window = WindowType.Hann;
 
     /// <summary>Whether the ladder is specified at the DUT's output rather than at the generator.</summary>
     public bool OutputReferredLadder => LevelMode != ThdSweepLevelMode.GeneratorVoltage;
+
+    /// <summary><see cref="StopFromLevel"/> in dBV of the ladder's own level, or null when every point is tested.</summary>
+    public double? StopFromLevelDbv => OutputLevelRange.StopFromLevelDbv(LevelMode, LevelUnit, StopFromLevel, LoadOhms);
 
     public const int MinMaxOrder = 2;
 
@@ -200,6 +211,8 @@ public sealed record ImdSweepRequest(
 
         if (StopImdPercent is { } stopImd && !(stopImd > 0.0))
             throw new ArgumentOutOfRangeException(nameof(StopImdPercent), StopImdPercent, "The IMD stop threshold must be above 0 %.");
+
+        OutputLevelRange.ValidateStopFromAndRest(LevelMode, LevelUnit, StopFromLevel, RestSeconds);
     }
 }
 

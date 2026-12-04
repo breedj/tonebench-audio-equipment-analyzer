@@ -502,21 +502,29 @@ public sealed record PerModeLevels(
 /// <summary>
 /// The ends each output-referred level mode of a <b>level sweep</b> was last configured with -- the
 /// THD and IMD level sweeps' counterpart of <see cref="PerModeLevels"/>, which holds one level per
-/// mode where a ladder has two. The generator mode needs no slot here: its ends are the record's own
-/// generator-referred pair, which is always present.
+/// mode where a ladder has two. The generator mode needs no slot for its ends here: they are the
+/// record's own generator-referred pair, which is always present. The stop threshold's floor is a
+/// level on the ladder, so it is kept per mode for every mode, the generator's included -- a floor
+/// typed in volts read back as watts being the bug the per-mode memory exists to prevent.
 ///
 /// <para>Null on a <c>measurement_result</c> and on a type written before 2026-12-04, which reads as
 /// "the panel keeps its defaults for the modes that are not selected".</para>
 /// </summary>
 /// <param name="OutputVoltageUnit">A voltage unit -- <c>Dbv</c>, <c>Volt</c> or <c>MilliVolt</c>.</param>
 /// <param name="OutputPowerUnit">A power unit -- <c>Watt</c> or <c>MilliWatt</c>.</param>
+/// <param name="GeneratorStopFrom">The stop threshold's floor in generator mode, in volts; null for none.</param>
+/// <param name="OutputVoltageStopFrom">The floor in output-voltage mode, in that mode's unit.</param>
+/// <param name="OutputPowerStopFrom">The floor in output-power mode, in that mode's unit.</param>
 public sealed record PerModeLevelRanges(
     double OutputVoltageStart,
     double OutputVoltageEnd,
     string OutputVoltageUnit,
     double OutputPowerStart,
     double OutputPowerEnd,
-    string OutputPowerUnit);
+    string OutputPowerUnit,
+    double? GeneratorStopFrom = null,
+    double? OutputVoltageStopFrom = null,
+    double? OutputPowerStopFrom = null);
 
 /// <summary>
 /// Configured (on <c>measurement_type</c>) or as-run (on <c>measurement_result</c>) parameters for
@@ -875,7 +883,15 @@ public sealed record ThdVsAmplitudeParameters(
     /// back that mode's own ends rather than reinterpreting the other's -- see
     /// <see cref="PerModeLevelRanges"/>. Null on a result, and on a type written before it existed.
     /// </summary>
-    PerModeLevelRanges? LevelRangeByMode = null)
+    PerModeLevelRanges? LevelRangeByMode = null,
+    /// <summary>
+    /// The level the stop threshold was tested from, in the ladder's own quantity -- generator volts,
+    /// or <see cref="LevelUnit"/> at the output. Null: every point was tested, which is also what a
+    /// row written before 2026-12-04 did.
+    /// </summary>
+    double? StopFromLevel = null,
+    /// <summary>Seconds of silence before each point after the first. Null on a row written before 2026-12-04, i.e. none.</summary>
+    double? RestSeconds = null)
 {
     /// <summary>
     /// Present when this sweep was imported from a <c>.step</c>ped transient run rather than
@@ -1023,7 +1039,15 @@ public sealed record ImdVsAmplitudeParameters(
     /// back that mode's own ends rather than reinterpreting the other's -- see
     /// <see cref="PerModeLevelRanges"/>. Null on a result, and on a type written before it existed.
     /// </summary>
-    PerModeLevelRanges? LevelRangeByMode = null);
+    PerModeLevelRanges? LevelRangeByMode = null,
+    /// <summary>
+    /// The level the stop threshold was tested from, in the ladder's own quantity -- generator volts,
+    /// or <see cref="LevelUnit"/> at the output. Null: every point was tested, which is also what a
+    /// row written before 2026-12-04 did.
+    /// </summary>
+    double? StopFromLevel = null,
+    /// <summary>Seconds of silence before each point after the first. Null on a row written before 2026-12-04, i.e. none.</summary>
+    double? RestSeconds = null);
 
 /// <summary>Which normalisation produced a stored trace -- 'amplitude' | 'psd' in <c>spectrum.norm</c>.</summary>
 public enum SpectrumNorm

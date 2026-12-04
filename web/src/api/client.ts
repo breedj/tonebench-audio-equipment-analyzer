@@ -4557,6 +4557,14 @@ export interface LevelRangeByModeParams {
   outputPowerStart: number
   outputPowerEnd: number
   outputPowerUnit: SweepLevelUnit
+  /**
+   * Each mode's own floor for the stop threshold, in that mode's ladder quantity (generator volts,
+   * or the output mode's unit); null or absent for none. Kept per mode because a floor typed in
+   * volts and read back in watts is the bug the per-mode memory exists to prevent.
+   */
+  generatorStopFrom?: number | null
+  outputVoltageStopFrom?: number | null
+  outputPowerStopFrom?: number | null
 }
 
 /**
@@ -4569,6 +4577,10 @@ export interface OutputLevelRangeRequest {
   levelUnit?: SweepLevelUnit
   startLevelValue?: number
   endLevelValue?: number
+  /** The stop threshold is tested only from this ladder level up, in the ladder's own quantity. Absent or null: every point. */
+  stopFromLevel?: number | null
+  /** Seconds of silence before each point after the first, so the DUT and its load cool. */
+  restSeconds?: number
 }
 
 /** The same, as a level sweep's `params_json` stores it -- null or absent on a row written before 2026-12-04. */
@@ -4578,6 +4590,10 @@ export interface StoredOutputLevelRange {
   startLevelValue?: number | null
   endLevelValue?: number | null
   levelRangeByMode?: LevelRangeByModeParams | null
+  /** The level the stop threshold was tested from; null when every point was, or on an older row. */
+  stopFromLevel?: number | null
+  /** Seconds of silence before each point after the first; null on a row written before 2026-12-04. */
+  restSeconds?: number | null
 }
 
 /**
@@ -4598,6 +4614,7 @@ export type SweepPhaseName =
   | 'Finished'
   | 'Cancelled'
   | 'Failed'
+  | 'Resting'
 
 export interface ThdSweepStartRequest {
   startFreqHz: number

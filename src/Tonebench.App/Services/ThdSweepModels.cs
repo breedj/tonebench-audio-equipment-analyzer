@@ -147,6 +147,13 @@ public enum ThdSweepPhase
     /// an older browser mislabel every phase.
     /// </summary>
     DeterminingRange = 7,
+
+    /// <summary>
+    /// Generator silenced between two points of a level sweep with a rest set
+    /// (<see cref="ThdSweepRequest.RestSeconds"/>), so the DUT and its load cool. Appended with an
+    /// explicit ordinal for <see cref="DeterminingRange"/>'s reason.
+    /// </summary>
+    Resting = 8,
 }
 
 /// <summary>
@@ -239,10 +246,26 @@ public sealed record ThdSweepRequest(
     /// ladder; and on the frequency axis, where <see cref="LevelValue"/> is the one level.
     /// </summary>
     double StartLevelValue = 0.0,
-    double EndLevelValue = 0.0)
+    double EndLevelValue = 0.0,
+    /// <summary>
+    /// Amplitude axis only: the stop threshold (<see cref="StopThdPercent"/>) is tested only at
+    /// points whose ladder level is at or above this one -- in the ladder's own quantity, so
+    /// generator volts in generator mode and <see cref="LevelUnit"/> at the DUT's output otherwise.
+    /// Below it a noise-limited THD reading is not a DUT giving up. Null tests every point.
+    /// </summary>
+    double? StopFromLevel = null,
+    /// <summary>
+    /// Amplitude axis only: seconds the generator is silenced before every point after the first,
+    /// so an amplifier and its load cool between levels. The capture delay then applies as it does
+    /// after any stimulus change. 0 is no rest.
+    /// </summary>
+    double RestSeconds = 0.0)
 {
     /// <summary>Whether this is a level sweep whose ladder is specified at the DUT's output rather than at the generator.</summary>
     public bool OutputReferredLadder => Axis == SweepAxis.Amplitude && LevelMode != ThdSweepLevelMode.GeneratorVoltage;
+
+    /// <summary><see cref="StopFromLevel"/> in dBV of the ladder's own level, or null when every point is tested.</summary>
+    public double? StopFromLevelDbv => OutputLevelRange.StopFromLevelDbv(LevelMode, LevelUnit, StopFromLevel, LoadOhms);
 
     /// <summary>The level expressed in dBV. Watts are converted through the load: V = sqrt(P·R).</summary>
     public double LevelDbv => LevelUnit.ToDbv(LevelValue, LoadOhms);
@@ -433,6 +456,10 @@ public sealed record ThdSweepRequest(
         }
         if (StopThdPercent is not null)
             throw new ArgumentOutOfRangeException(nameof(StopThdPercent), StopThdPercent, "A THD stop threshold only applies to an amplitude sweep.");
+        if (StopFromLevel is not null)
+            throw new ArgumentOutOfRangeException(nameof(StopFromLevel), StopFromLevel, "A stop-threshold floor only applies to an amplitude sweep.");
+        if (RestSeconds != 0.0)
+            throw new ArgumentOutOfRangeException(nameof(RestSeconds), RestSeconds, "A rest between points only applies to an amplitude sweep, which is the one that heats the DUT up.");
     }
 
     /// <summary>
@@ -495,6 +522,7 @@ public sealed record ThdSweepRequest(
             throw new ArgumentOutOfRangeException(nameof(ThdMethod), ThdMethod, "An amplitude sweep measures one frequency, so there is no frequency response to normalize the harmonics against.");
         if (StopThdPercent is { } stopThd && !(stopThd > 0.0))
             throw new ArgumentOutOfRangeException(nameof(StopThdPercent), StopThdPercent, "The THD stop threshold must be above 0 %.");
+        OutputLevelRange.ValidateStopFromAndRest(LevelMode, LevelUnit, StopFromLevel, RestSeconds);
     }
 
     /// <summary>

@@ -39,7 +39,9 @@ public class ImdSweepStartRequestTests
             LevelMode: "OutputVoltage",
             LevelUnit: "MilliVolt",
             StartLevelValue: 30.0,
-            EndLevelValue: 9_000.0);
+            EndLevelValue: 9_000.0,
+            StopFromLevel: 300.0,
+            RestSeconds: 12.0);
 
         var measurement = wire.ToMeasurement(
             IntermodulationPreset.Din, IntermodulationMethod.Ccif, ThdSweepLevelMode.OutputVoltage, ThdSweepLevelUnit.MilliVolt);
@@ -67,6 +69,8 @@ public class ImdSweepStartRequestTests
         Assert.Equal(ThdSweepLevelUnit.MilliVolt, measurement.LevelUnit);
         Assert.Equal(30.0, measurement.StartLevelValue);
         Assert.Equal(9_000.0, measurement.EndLevelValue);
+        Assert.Equal(300.0, measurement.StopFromLevel);
+        Assert.Equal(12.0, measurement.RestSeconds);
 
         // The endpoint never sets the analysis preset; it stays fixed.
         Assert.Equal(ThdSweepRequest.AmplitudeSweepFftSize, measurement.FftSize);
@@ -77,8 +81,8 @@ public class ImdSweepStartRequestTests
     [Fact]
     public void BothRecordsStillHaveTheFieldsTheMappingTestChecks()
     {
-        Assert.Equal(22, ConstructorParameterCount(typeof(ImdSweepStartRequest)));
-        Assert.Equal(24, ConstructorParameterCount(typeof(ImdSweepRequest)));
+        Assert.Equal(24, ConstructorParameterCount(typeof(ImdSweepStartRequest)));
+        Assert.Equal(26, ConstructorParameterCount(typeof(ImdSweepRequest)));
     }
 
     /// <summary>A field the run used but params_json never recorded leaves a stored result that cannot say what produced it.</summary>

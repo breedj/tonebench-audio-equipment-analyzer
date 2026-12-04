@@ -743,6 +743,8 @@ export const SweepPhase = {
   Failed: 6,
   /** Appended with an explicit ordinal server-side; see ThdSweepPhase.DeterminingRange. */
   DeterminingRange: 7,
+  /** Generator silenced between two points of a level sweep with a rest set. Appended, like DeterminingRange. */
+  Resting: 8,
 } as const
 export type SweepPhase = (typeof SweepPhase)[keyof typeof SweepPhase]
 

@@ -335,6 +335,17 @@ public sealed class ThdSweepRunner(
 
                 var step = steps[i];
 
+                // The rest comes before the point's progress is announced, so the status reads
+                // "Resting" with the previous point still the last one measured.
+                if (i > 0)
+                {
+                    await engine.RestAsync(request.RestSeconds, () =>
+                    {
+                        _state.SetPhase(ThdSweepPhase.Resting);
+                        BroadcastProgress(i, steps.Length, 0.0, ThdSweepPhase.Resting);
+                    }, ct);
+                }
+
                 // The level is the sweep-wide one on the frequency axis and the swept variable on the
                 // amplitude axis; the status readout follows whichever it is. An output-referred
                 // ladder names a target instead, and the level it is played at is found per point.
@@ -366,8 +377,6 @@ public sealed class ThdSweepRunner(
                         step.FftSize, request.AverageCount, AverageHopFraction,
                         [request.ProcessLeft, request.ProcessRight], judge, SetGeneratorAmpDbv, ct);
 
-                    // Short of 80 % of the target with the generator at its ceiling: not the level
-                    // asked for, so not a point -- the sweep ends on the reach message.
                     // Not the level asked for -- short of 80 % of the target at the ceiling, or a
                     // repeat of the previous point there -- so not a point: the sweep ends here.
                     if (!levelled.Kept)
@@ -408,7 +417,13 @@ public sealed class ThdSweepRunner(
 
                 // The point that crossed the threshold stays -- it is the one that says where the
                 // DUT gave up -- and the sweep ends here as Finished, not as a phase of its own.
-                var (decision, stopPoint) = engine.ObserveStop(points, p => p.ThdPercent, p => p.Suspect, request.StopThdPercent);
+                // Below the floor the threshold is not tested: a noise-limited THD at the bottom of
+                // a wide sweep is not the DUT giving up. Judged on the ladder's own rung, i.e. the
+                // target in an output mode rather than the level the search landed on.
+                double ladderDbv = request.OutputReferredLadder ? step.OutputTargetDbv : step.GeneratorDbv;
+                var (decision, stopPoint) = engine.ObserveStop(
+                    points, p => p.ThdPercent, p => p.Suspect, request.StopThdPercent,
+                    armed: OutputLevelRange.StopArmedAt(ladderDbv, request.StopFromLevelDbv));
                 if (decision != StopDecision.Continue)
                 {
                     string channelName = stopPoint!.Channel == 0 ? "L" : "R";

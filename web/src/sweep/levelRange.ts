@@ -40,6 +40,9 @@ export const DEFAULT_LEVEL_RANGE_BY_MODE: LevelRangeByMode = {
   outputPowerStart: 0.01,
   outputPowerEnd: 2,
   outputPowerUnit: 'Watt',
+  generatorStopFrom: null,
+  outputVoltageStopFrom: null,
+  outputPowerStopFrom: null,
 }
 
 /** The three modes a level sweep offers -- the same list, and the same labels, as every other level mode. */
@@ -58,6 +61,13 @@ const SLOTS = {
   OutputVoltage: { start: 'outputVoltageStart', end: 'outputVoltageEnd', unit: 'outputVoltageUnit' },
   OutputPower: { start: 'outputPowerStart', end: 'outputPowerEnd', unit: 'outputPowerUnit' },
 } as const
+
+/** Where each mode keeps its stop-threshold floor -- every mode, the generator's included. */
+const STOP_FROM_SLOTS = {
+  GeneratorVoltage: 'generatorStopFrom',
+  OutputVoltage: 'outputVoltageStopFrom',
+  OutputPower: 'outputPowerStopFrom',
+} as const satisfies Record<SweepLevelMode, keyof LevelRangeByMode>
 
 /** The selected output mode's ends and unit, or null in generator mode, whose ends are the panel's own pair. */
 export function activeLevelRange(form: LevelRangeForm): { start: number; end: number; unit: SweepLevelUnit } | null {
@@ -105,6 +115,16 @@ export function applyStoredLevelRange(form: LevelRangeForm, stored: StoredOutput
     }
   }
 
+  if (by) {
+    for (const key of Object.values(STOP_FROM_SLOTS)) {
+      const value = by[key]
+      if (value === null || (typeof value === 'number' && Number.isFinite(value))) form[key] = value
+    }
+  }
+  // The floor the run used is overlaid onto the selected mode's slot, like the ends. A null there
+  // means the threshold was off or tested every point, and the remembered floor is left alone.
+  if (typeof stored.stopFromLevel === 'number' && Number.isFinite(stored.stopFromLevel)) setStopFrom(form, stored.stopFromLevel)
+
   if (form.mode !== 'GeneratorVoltage') {
     if (typeof stored.startLevelValue === 'number' && Number.isFinite(stored.startLevelValue)) setLevelRangeStart(form, stored.startLevelValue)
     if (typeof stored.endLevelValue === 'number' && Number.isFinite(stored.endLevelValue)) setLevelRangeEnd(form, stored.endLevelValue)
@@ -112,8 +132,14 @@ export function applyStoredLevelRange(form: LevelRangeForm, stored: StoredOutput
   }
 }
 
+/**
+ * The two fields the panel writes itself rather than through this module: the floor only while the
+ * threshold is armed, which this module cannot see, and the rest, which is not a level at all.
+ */
+type RunOnlyFields = 'stopFromLevel' | 'restSeconds'
+
 /** The fields a type's `params_json` stores: the mode, the active ends and the memory of both output modes. */
-export function storedLevelRangeOf(form: LevelRangeForm): Required<StoredOutputLevelRange> {
+export function storedLevelRangeOf(form: LevelRangeForm): Required<Omit<StoredOutputLevelRange, RunOnlyFields>> {
   const active = activeLevelRange(form)
   return {
     levelMode: form.mode,
@@ -127,12 +153,58 @@ export function storedLevelRangeOf(form: LevelRangeForm): Required<StoredOutputL
       outputPowerStart: form.outputPowerStart,
       outputPowerEnd: form.outputPowerEnd,
       outputPowerUnit: form.outputPowerUnit,
+      generatorStopFrom: form.generatorStopFrom ?? null,
+      outputVoltageStopFrom: form.outputVoltageStopFrom ?? null,
+      outputPowerStopFrom: form.outputPowerStopFrom ?? null,
     },
   }
 }
 
+/**
+ * The selected mode's floor for the stop threshold: the threshold is tested only at points whose
+ * ladder level is at or above it, in the ladder's own quantity -- generator volts in generator
+ * mode, the output mode's unit otherwise. Null is "every point", which is what a sweep always did.
+ */
+export function activeStopFrom(form: LevelRangeForm): number | null {
+  return form[STOP_FROM_SLOTS[form.mode]] ?? null
+}
+
+export function setStopFrom(form: LevelRangeForm, value: number | null): void {
+  form[STOP_FROM_SLOTS[form.mode]] = value
+}
+
+/** The unit the floor is typed in: volts at the generator (sine-equivalent on the IMD screen), the output mode's own otherwise. */
+export function stopFromUnitLabel(form: LevelRangeForm): string {
+  const active = activeLevelRange(form)
+  return active ? levelUnitLabel(active.unit) : 'V'
+}
+
+/** Why the floor cannot be run, or null -- the server's `OutputLevelRange.ValidateStopFromAndRest`. */
+export function stopFromInvalid(form: LevelRangeForm): string | null {
+  const floor = activeStopFrom(form)
+  if (floor === null) return null
+  const inDbv = activeLevelRange(form)?.unit === 'Dbv'
+  if (!Number.isFinite(floor) || (!inDbv && !(floor > 0))) return 'The level the stop threshold applies from must be above 0.'
+  return null
+}
+
+/** The longest rest between points the server takes -- OutputLevelRange.MaxRestSeconds. */
+export const MAX_REST_SECONDS = 600
+
+/** Why a rest cannot be run, or null. */
+export function restInvalid(restSeconds: number): string | null {
+  if (!Number.isFinite(restSeconds) || restSeconds < 0 || restSeconds > MAX_REST_SECONDS)
+    return `The rest between points must be between 0 and ${MAX_REST_SECONDS} s.`
+  return null
+}
+
+/** The time the rests add to a run: one before every point after the first. */
+export function restSecondsTotal(restSeconds: number, pointCount: number): number {
+  return restSeconds > 0 && Number.isFinite(restSeconds) ? restSeconds * Math.max(0, pointCount - 1) : 0
+}
+
 /** What a start request carries. Generator mode sends only the mode, its ends being the request's own generator pair. */
-export function levelRangeRequestOf(form: LevelRangeForm): OutputLevelRangeRequest {
+export function levelRangeRequestOf(form: LevelRangeForm): Omit<OutputLevelRangeRequest, RunOnlyFields> {
   const active = activeLevelRange(form)
   if (!active) return { levelMode: 'GeneratorVoltage' }
   return { levelMode: form.mode, levelUnit: active.unit, startLevelValue: active.start, endLevelValue: active.end }

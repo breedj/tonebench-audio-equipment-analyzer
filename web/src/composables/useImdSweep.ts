@@ -37,6 +37,7 @@ const phaseLabel: Record<SweepPhase, string> = {
   [SweepPhase.DeterminingLevel]: 'Starting',
   [SweepPhase.DeterminingRange]: 'Determining input range',
   [SweepPhase.NoiseFloor]: 'Measuring noise floor',
+  [SweepPhase.Resting]: 'Resting',
   [SweepPhase.Sweeping]: 'Sweeping',
   [SweepPhase.Finished]: 'Finished',
   [SweepPhase.Cancelled]: 'Cancelled',
@@ -48,6 +49,7 @@ const PHASE_BY_NAME: Record<string, SweepPhase> = {
   DeterminingLevel: SweepPhase.DeterminingLevel,
   DeterminingRange: SweepPhase.DeterminingRange,
   NoiseFloor: SweepPhase.NoiseFloor,
+  Resting: SweepPhase.Resting,
   Sweeping: SweepPhase.Sweeping,
   Finished: SweepPhase.Finished,
   Cancelled: SweepPhase.Cancelled,
@@ -90,6 +92,7 @@ function ingestProgress(frame: SweepProgressFrame) {
     frame.phase === SweepPhase.DeterminingLevel ||
     frame.phase === SweepPhase.DeterminingRange ||
     frame.phase === SweepPhase.NoiseFloor ||
+    frame.phase === SweepPhase.Resting ||
     frame.phase === SweepPhase.Sweeping
 
   // The frame carries no message; the reason lives on the status endpoint -- an error on a failed
@@ -148,6 +151,8 @@ export function useImdSweep() {
     /** "Point 7/31 · 250 mV" — the progress readout, useSweep's style. */
     progressLabel: computed(() => {
       if (phase.value === SweepPhase.Idle) return ''
+      if (phase.value === SweepPhase.Resting && total.value > 0)
+        return `Resting · before point ${Math.min(index.value + 1, total.value)}/${total.value}`
       if (phase.value === SweepPhase.Sweeping && total.value > 0)
         return `Point ${Math.min(index.value + 1, total.value)}/${total.value} · ${formatVolts(currentLevelVolt.value)}`
       if (phase.value === SweepPhase.Finished && total.value > 0) return `Finished · ${total.value} points`

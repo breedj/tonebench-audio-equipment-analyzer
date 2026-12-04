@@ -168,6 +168,24 @@ function outputLevelRangeRow(params: StoredOutputLevelRange & { loadOhms?: numbe
   return { label: 'Level', value }
 }
 
+/**
+ * " from 0.5 W" -- the stop threshold's floor, in the ladder's own quantity, or empty when every
+ * point was tested (and on every row written before 2026-12-04, which tested every point).
+ */
+function stopFromSuffix(params: StoredOutputLevelRange, generatorUnit: string): string {
+  if (typeof params.stopFromLevel !== 'number') return ''
+  const { levelMode, levelUnit } = params
+  if (levelMode && levelMode !== 'GeneratorVoltage' && levelUnit) return `, tested from ${formatLevel(params.stopFromLevel, levelUnit)}`
+  return `, tested from ${formatNumber(params.stopFromLevel)} ${generatorUnit}`
+}
+
+/** The rest between points, or null for none -- absent on a row written before it existed. */
+function restRow(params: StoredOutputLevelRange): ReportRow | null {
+  return typeof params.restSeconds === 'number' && params.restSeconds > 0
+    ? { label: 'Rest between points', value: `${formatNumber(params.restSeconds)} s, generator off` }
+    : null
+}
+
 function thdVsAmplitudeRows(params: Partial<ThdVsAmplitudeParameters & { captureDelayMs?: number | null }>): ReportRow[] {
   const rows: ReportRow[] = []
   if (typeof params.fixedFreqHz === 'number') rows.push({ label: 'Frequency', value: formatHz(params.fixedFreqHz) })
@@ -180,8 +198,9 @@ function thdVsAmplitudeRows(params: Partial<ThdVsAmplitudeParameters & { capture
   if (typeof params.stepsPerOctave === 'number') rows.push({ label: 'Steps per octave', value: String(params.stepsPerOctave) })
   if (typeof params.loadOhms === 'number') rows.push({ label: 'Load', value: `${formatNumber(params.loadOhms)} Ω` })
   if (typeof params.stopThdPercent === 'number') {
-    rows.push({ label: 'Stop when THD exceeds', value: `${formatNumber(params.stopThdPercent)} %` })
+    rows.push({ label: 'Stop when THD exceeds', value: `${formatNumber(params.stopThdPercent)} %${stopFromSuffix(params, 'V')}` })
   }
+  push(rows, restRow(params))
   rows.push(...commonRows(params))
   push(rows, captureDelayRow(params))
   return rows
@@ -207,8 +226,9 @@ function imdVsAmplitudeRows(params: Partial<ImdVsAmplitudeParameters>): ReportRo
   if (typeof params.stepsPerOctave === 'number') rows.push({ label: 'Steps per octave', value: String(params.stepsPerOctave) })
   if (typeof params.loadOhms === 'number') rows.push({ label: 'Load', value: `${formatNumber(params.loadOhms)} Ω` })
   if (typeof params.stopImdPercent === 'number') {
-    rows.push({ label: 'Stop when IMD exceeds', value: `${formatNumber(params.stopImdPercent)} %` })
+    rows.push({ label: 'Stop when IMD exceeds', value: `${formatNumber(params.stopImdPercent)} %${stopFromSuffix(params, 'V sine-equivalent')}` })
   }
+  push(rows, restRow(params))
   rows.push(...commonRows(params))
   if (typeof params.maxProductFreqHz === 'number') rows.push({ label: 'Product band limit', value: formatHz(params.maxProductFreqHz) })
   push(rows, captureDelayRow(params))

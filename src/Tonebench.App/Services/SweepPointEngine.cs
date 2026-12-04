@@ -262,14 +262,18 @@ internal sealed class SweepPointEngine
     /// <see cref="StopThresholdTracker"/>. Of the unflagged points over the threshold, the worst is
     /// the one named.
     /// </summary>
+    /// <param name="armed">
+    /// False below the stop threshold's floor (<see cref="ThdSweepRequest.StopFromLevel"/>): the point
+    /// is not tested, and it ends a run of flagged points the way a clean point does.
+    /// </param>
     public (StopDecision Decision, TPoint? StopPoint) ObserveStop<TPoint>(
-        IEnumerable<TPoint> points, Func<TPoint, double> figure, Func<TPoint, int> suspect, double? threshold)
+        IEnumerable<TPoint> points, Func<TPoint, double> figure, Func<TPoint, int> suspect, double? threshold, bool armed = true)
         where TPoint : class
     {
         TPoint? overThreshold = null;
         TPoint? flaggedOverThreshold = null;
 
-        if (threshold is { } limit)
+        if (armed && threshold is { } limit)
         {
             foreach (var point in points)
             {
@@ -286,6 +290,24 @@ internal sealed class SweepPointEngine
 
         var decision = StopTracker.Observe(overThreshold is not null, flaggedOverThreshold is not null);
         return (decision, decision == StopDecision.Continue ? null : overThreshold ?? flaggedOverThreshold);
+    }
+
+    /// <summary>
+    /// Silences the generator for <paramref name="restSeconds"/> before a point, so an amplifier and
+    /// its load cool between levels -- a no-op at 0. Silence rather than a held tone is the point of
+    /// it. Nothing else is touched: the next point's configure is a stimulus change like any other,
+    /// so the stimulus latency and the capture delay are discarded after it as always; and the range
+    /// cannot walk down meanwhile, step-down being this run's from the first point on.
+    /// </summary>
+    public async Task RestAsync(double restSeconds, Action enterResting, CancellationToken ct)
+    {
+        if (!(restSeconds > 0.0))
+            return;
+
+        enterResting();
+        await _session.ConfigureGeneratorAsync(GeneratorConfig.Off, ct);
+        await Task.Delay(TimeSpan.FromSeconds(restSeconds), ct);
+        _resumeSweeping();
     }
 
     /// <summary>The highest generator level this bench can play -- the top output range, 18 dBV where the device names none.</summary>

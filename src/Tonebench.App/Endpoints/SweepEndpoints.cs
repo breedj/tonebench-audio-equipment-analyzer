@@ -211,7 +211,11 @@ public sealed record ThdAmplitudeSweepStartRequest(
     string? LevelMode = null,
     string? LevelUnit = null,
     double StartLevelValue = 0.0,
-    double EndLevelValue = 0.0)
+    double EndLevelValue = 0.0,
+    /// <summary>The level the THD threshold is tested from -- see <see cref="ThdSweepRequest.StopFromLevel"/>. Absent tests every point.</summary>
+    double? StopFromLevel = null,
+    /// <summary>Seconds of silence before each point after the first -- see <see cref="ThdSweepRequest.RestSeconds"/>.</summary>
+    double RestSeconds = 0.0)
 {
     /// <summary>
     /// The runner's request, with everything this axis fixes filled in. A method for the same
@@ -242,7 +246,8 @@ public sealed record ThdAmplitudeSweepStartRequest(
             EndAmplitudeVolt: EndAmplitudeVolt,
             StopThdPercent: StopThdPercent,
             MeasurementLoFreqHz: MeasurementLoFreqHz, MeasurementHiFreqHz: MeasurementHiFreqHz,
-            StartLevelValue: StartLevelValue, EndLevelValue: EndLevelValue);
+            StartLevelValue: StartLevelValue, EndLevelValue: EndLevelValue,
+            StopFromLevel: StopFromLevel, RestSeconds: RestSeconds);
 }
 
 /// <param name="ChartAnnotations">

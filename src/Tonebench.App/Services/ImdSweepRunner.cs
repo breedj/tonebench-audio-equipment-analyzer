@@ -211,6 +211,19 @@ public sealed class ImdSweepRunner(
                 ct.ThrowIfCancellationRequested();
 
                 var step = steps[i];
+
+                if (i > 0)
+                {
+                    await engine.RestAsync(request.RestSeconds, () =>
+                    {
+                        _state.SetPhase(ThdSweepPhase.Resting);
+                        BroadcastProgress(i, steps.Length, 0.0, ThdSweepPhase.Resting);
+                    }, ct);
+                }
+
+                // The ladder's own rung, before an output-referred search rebuilds the step at the
+                // generator level it found -- what the stop threshold's floor is compared with.
+                double ladderDbv = request.OutputReferredLadder ? step.OutputTargetDbv : step.SineEquivalentDbv;
                 double progressVolt = request.OutputReferredLadder ? SweepCaptureSupport.DbvToVolt(step.OutputTargetDbv) : step.LevelVolt;
                 _state.SetProgress(i, extra => extra with { CurrentLevelVolt = progressVolt });
                 BroadcastProgress(i, steps.Length, progressVolt, ThdSweepPhase.Sweeping);
@@ -281,7 +294,9 @@ public sealed class ImdSweepRunner(
                 // The point that crossed the threshold stays -- it is the one that says where the
                 // DUT gave up -- and the sweep ends here as Finished, not as a phase of its own.
                 // ThdSweepRunner's own stop, on the figure this sweep measures.
-                var (decision, stopPoint) = engine.ObserveStop(points, p => p.ImdPercent, p => p.Suspect, request.StopImdPercent);
+                var (decision, stopPoint) = engine.ObserveStop(
+                    points, p => p.ImdPercent, p => p.Suspect, request.StopImdPercent,
+                    armed: OutputLevelRange.StopArmedAt(ladderDbv, request.StopFromLevelDbv));
                 if (decision != StopDecision.Continue)
                 {
                     string channelName = stopPoint!.Channel == 0 ? "L" : "R";

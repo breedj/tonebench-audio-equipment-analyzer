@@ -257,7 +257,7 @@ internal sealed class SweepRunState<TPoint, TRequest, TExtra>
 
     private static bool IsRunning(ThdSweepPhase phase) =>
         phase is ThdSweepPhase.DeterminingLevel or ThdSweepPhase.DeterminingRange
-            or ThdSweepPhase.NoiseFloor or ThdSweepPhase.Sweeping;
+            or ThdSweepPhase.NoiseFloor or ThdSweepPhase.Sweeping or ThdSweepPhase.Resting;
 
     /// <summary>What Clear leaves: everything but the as-run request. Call under the lock.</summary>
     private void EmptyLiveSlot()

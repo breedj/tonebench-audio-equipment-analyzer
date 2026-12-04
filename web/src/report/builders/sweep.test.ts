@@ -159,6 +159,27 @@ describe('sweepSettingsRows', () => {
     expect(rowsToObject(sweepSettingsRows(THD_VS_AMPLITUDE_KIND, generator)).Amplitude).toBe('10 mV – 5 V')
   })
 
+  it('names the floor the stop threshold was tested from, and a rest between points', () => {
+    const generator = JSON.stringify({ ...JSON.parse(amplitudeParams), stopThdPercent: 1, stopFromLevel: 0.5, restSeconds: 30 })
+    const rows = rowsToObject(sweepSettingsRows(THD_VS_AMPLITUDE_KIND, generator))
+    expect(rows['Stop when THD exceeds']).toBe('1 %, tested from 0.5 V')
+    expect(rows['Rest between points']).toBe('30 s, generator off')
+
+    const power = JSON.stringify({
+      ...JSON.parse(amplitudeParams), levelMode: 'OutputPower', levelUnit: 'Watt', startLevelValue: 0.01, endLevelValue: 2,
+      stopThdPercent: 1, stopFromLevel: 0.5,
+    })
+    expect(rowsToObject(sweepSettingsRows(THD_VS_AMPLITUDE_KIND, power))['Stop when THD exceeds']).toMatch(/^1 %, tested from 0\.5 W$/)
+
+    const imd = JSON.stringify({ ...JSON.parse(imdParams), stopImdPercent: 2, stopFromLevel: 0.3, restSeconds: 0 })
+    const imdRows = rowsToObject(sweepSettingsRows(IMD_VS_AMPLITUDE_KIND, imd))
+    expect(imdRows['Stop when IMD exceeds']).toBe('2 %, tested from 0.3 V sine-equivalent')
+    expect(imdRows['Rest between points']).toBeUndefined()
+
+    // A row written before either existed reads as it always did.
+    expect(rowsToObject(sweepSettingsRows(THD_VS_AMPLITUDE_KIND, JSON.stringify({ ...JSON.parse(amplitudeParams), stopThdPercent: 1 })))['Stop when THD exceeds']).toBe('1 %')
+  })
+
   it('returns nothing for JSON it cannot read, and 8 Ω for a load it does not find', () => {
     expect(sweepSettingsRows(THD_VS_FREQUENCY_KIND, '{')).toEqual([])
     expect(sweepLoadOhmsFromParams('{')).toBe(8)

@@ -806,7 +806,9 @@ public sealed class MeasurementSaveService(
                     LevelMode: request.LevelMode.ToString(),
                     LevelUnit: request.LevelUnit.ToString(),
                     StartLevelValue: request.StartLevelValue,
-                    EndLevelValue: request.EndLevelValue),
+                    EndLevelValue: request.EndLevelValue,
+                    StopFromLevel: request.StopFromLevel,
+                    RestSeconds: request.RestSeconds),
                 SerializerOptions)
             : JsonSerializer.Serialize(
                 new ThdVsFrequencyParameters(
@@ -900,7 +902,9 @@ public sealed class MeasurementSaveService(
                 LevelMode: request.LevelMode.ToString(),
                 LevelUnit: request.LevelUnit.ToString(),
                 StartLevelValue: request.StartLevelValue,
-                EndLevelValue: request.EndLevelValue),
+                EndLevelValue: request.EndLevelValue,
+                StopFromLevel: request.StopFromLevel,
+                RestSeconds: request.RestSeconds),
             SerializerOptions);
 
         // Grouped by the level, which is the axis; capture.freq_hz carries the low tone, which is

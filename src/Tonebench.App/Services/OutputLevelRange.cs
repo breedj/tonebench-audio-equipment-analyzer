@@ -47,6 +47,47 @@ internal static class OutputLevelRange
             : SweepCaptureSupport.VoltToDbv(q))];
     }
 
+    /// <summary>The longest rest between points a request may ask for: ten minutes, which no amplifier needs and a typo could.</summary>
+    public const double MaxRestSeconds = 600.0;
+
+    /// <summary>
+    /// Throws for a stop-threshold floor or a rest the runner cannot act on. The floor is in the
+    /// ladder's own quantity -- generator volts in generator mode -- so it must be above 0 unless it
+    /// is in dBV.
+    /// </summary>
+    public static void ValidateStopFromAndRest(ThdSweepLevelMode mode, ThdSweepLevelUnit unit, double? stopFromLevel, double restSeconds)
+    {
+        if (stopFromLevel is { } floor)
+        {
+            bool inDbv = mode != ThdSweepLevelMode.GeneratorVoltage && unit == ThdSweepLevelUnit.Dbv;
+            if (!double.IsFinite(floor) || (!inDbv && !(floor > 0.0)))
+                throw new ArgumentOutOfRangeException(nameof(stopFromLevel), floor, "The level the stop threshold applies from must be above 0.");
+        }
+
+        if (!double.IsFinite(restSeconds) || restSeconds < 0.0 || restSeconds > MaxRestSeconds)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(restSeconds), restSeconds, $"The rest between points must be between 0 and {MaxRestSeconds:0} s.");
+        }
+    }
+
+    /// <summary>
+    /// A stop-threshold floor as a level in dBV, comparable with the ladder's own: the generator's
+    /// (volts) in generator mode, the target at the DUT's output otherwise. Null for no floor.
+    /// </summary>
+    public static double? StopFromLevelDbv(ThdSweepLevelMode mode, ThdSweepLevelUnit unit, double? stopFromLevel, double loadOhms) =>
+        stopFromLevel is not { } floor ? null
+        : mode == ThdSweepLevelMode.GeneratorVoltage ? SweepCaptureSupport.VoltToDbv(floor)
+        : unit.ToDbv(floor, loadOhms);
+
+    /// <summary>
+    /// Whether the stop threshold is tested at a point whose ladder level is <paramref name="ladderDbv"/>.
+    /// At or above the floor counts, with a hair of slack so a floor typed as one of the ladder's own
+    /// rungs arms on that rung rather than the next.
+    /// </summary>
+    public static bool StopArmedAt(double ladderDbv, double? stopFromLevelDbv) =>
+        stopFromLevelDbv is not { } floorDbv || ladderDbv >= floorDbv - 1e-6;
+
     /// <summary>A level as the quantity its ladder is spaced in: watts for a power unit, volts for every voltage unit.</summary>
     public static double Quantity(ThdSweepLevelUnit unit, double value) => unit switch
     {

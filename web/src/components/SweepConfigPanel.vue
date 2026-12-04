@@ -18,6 +18,8 @@ import {
   setLevelUnit,
   setLevelValue,
 } from '../measurements/levelMode'
+import { levelListInvalid, levelsToRun, MAX_LEVELS, parseFurtherLevels } from '../sweep/levelList'
+import { sweepOverheadSeconds } from '../sweep/estimate'
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { useProjects } from '../composables/useProjects'
@@ -54,7 +56,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  run: [request: ThdSweepStartRequest]
+  /**
+   * `levels` is every level the run measures, the Level box's first: one entry is an ordinary run,
+   * more is a list, one saved result per level -- see sweep/levelList.ts.
+   */
+  run: [request: ThdSweepStartRequest, levels: number[]]
 }>()
 
 const { loadOhms } = useLoadOhms()
@@ -137,6 +143,12 @@ const form = reactive({
    */
   adaptiveResolution: true,
   thdMethod: 'Conventional' as ThdMethodName,
+  /**
+   * The levels measured after the Level box's, as typed -- "1, 5". In the selected mode's unit, so
+   * it is emptied when the mode or the unit changes: a list typed in watts read as volts would be
+   * a run at levels nobody asked for.
+   */
+  furtherLevels: '',
 })
 
 /**
@@ -186,6 +198,14 @@ function applyStoredParams(paramsJson: string) {
   if (typeof stored.measurementHiFreqHz === 'number') form.measurementHiFreqHz = stored.measurementHiFreqHz
   // Absent in types saved before the method existed; those ran conventional.
   form.thdMethod = stored.thdMethod === 'FrequencyNormalized' ? 'FrequencyNormalized' : 'Conventional'
+  // Only in the mode and unit they were typed in -- and assigned either way, so the next measurement
+  // does not inherit the last one's list.
+  form.furtherLevels =
+    Array.isArray(stored.furtherLevels) &&
+    stored.furtherLevelsMode === form.level.mode &&
+    stored.furtherLevelsUnit === activeLevel(form.level).unit
+      ? stored.furtherLevels.join(', ')
+      : ''
 
   // The form writes land in this tick; the watcher runs on the next one, so the flag has to
   // survive until then.
@@ -228,6 +248,29 @@ const levelUnit = computed({
   set: (unit) => setLevelUnit(form.level, unit),
 })
 const levelUnits = computed(() => levelUnitsFor(form.level.mode))
+
+// A list belongs to the mode and unit it was typed in. Not while restoring, which sets the three
+// together and has already checked they agree.
+watch(
+  () => [form.level.mode, activeLevel(form.level).unit],
+  () => {
+    if (!restoring) form.furtherLevels = ''
+  },
+)
+
+/** Every level the run measures, the Level box's first; one entry when there is no list. */
+const runLevels = computed(() => {
+  const parsed = parseFurtherLevels(form.furtherLevels)
+  return 'error' in parsed ? [levelValue.value] : levelsToRun(levelValue.value, parsed.values)
+})
+
+/** The Level box's own checks, asked of a further level. */
+function furtherLevelInvalid(value: number): string | null {
+  const probe = createLevelForm({ mode: form.level.mode })
+  setLevelUnit(probe, activeLevel(form.level).unit)
+  setLevelValue(probe, value)
+  return levelInvalid(probe, loadOhms.value)
+}
 
 /**
  * Turning adaptive resolution off means asking for the fixed reference sweep, and 8 averages is
@@ -287,17 +330,33 @@ const adaptiveFftRange = computed(() => {
 const { captureDelayMs } = useCaptureDelay()
 const perPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 1000)
 
-const durationLabel = computed(() =>
-  formatDuration(
-    form.adaptiveResolution
-      ? estimateAdaptiveDurationSeconds(
-          gridHz.value, effectiveSampleRateHz.value, form.averageCount, 0.5, perPointDiscardSeconds.value,
-        )
-      : estimateDurationSeconds(
-          pointCount.value, fixedAnalysis.value.fftSize, fixedAnalysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
-        ),
-  ),
-)
+/**
+ * One pass: its points, the noise floor (one input range, the level being the same at every point)
+ * and, output-referred, the level search at 1 kHz -- see sweep/estimate.ts. A list is that, once per
+ * level.
+ */
+const passSeconds = computed(() => {
+  const points = form.adaptiveResolution
+    ? estimateAdaptiveDurationSeconds(gridHz.value, effectiveSampleRateHz.value, form.averageCount, 0.5, perPointDiscardSeconds.value)
+    : estimateDurationSeconds(
+        pointCount.value, fixedAnalysis.value.fftSize, fixedAnalysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
+      )
+  const probeFftSize = form.adaptiveResolution ? adaptiveFftSize(1000, effectiveSampleRateHz.value) : fixedAnalysis.value.fftSize
+  return (
+    points +
+    sweepOverheadSeconds({
+      measureNoiseFloor: form.measureNoiseFloor,
+      noiseFloorRanges: 1,
+      outputReferred: form.level.mode !== 'GeneratorVoltage',
+      probeRecordSeconds: probeFftSize / effectiveSampleRateHz.value,
+      averageCount: form.averageCount,
+      hopFraction: 0.5,
+      settleSeconds: perPointDiscardSeconds.value,
+    })
+  )
+})
+
+const durationLabel = computed(() => formatDuration(passSeconds.value * runLevels.value.length))
 
 /** The highest frequency the sweep can actually reach — points above it are dropped server-side. */
 const maxFreqHz = computed(() => Math.round(0.98 * (effectiveSampleRateHz.value / 2)))
@@ -322,7 +381,7 @@ const invalid = computed(() => {
     return `Start frequency must be at least ${minFreqHz.value.toFixed(1)} Hz — below that the fundamental is too few bins up to separate from its own harmonics.`
   if (!form.processLeft && !form.processRight) return 'Select at least one channel.'
   if (form.level.mode !== 'GeneratorVoltage' && !(loadOhms.value > 0)) return 'An output-referred level needs a load above 0 Ω.'
-  return levelInvalid(form.level, loadOhms.value)
+  return levelInvalid(form.level, loadOhms.value) ?? levelListInvalid(levelValue.value, form.furtherLevels, furtherLevelInvalid)
 })
 
 defineExpose({ run, invalid, buildParamsJson })
@@ -359,8 +418,18 @@ function buildParamsJson(): string {
     measurementLoFreqHz: form.measurementLoFreqHz,
     measurementHiFreqHz: form.measurementHiFreqHz,
     generatorAmpDbv: 0,
+    ...furtherLevelsParams(),
   }
   return JSON.stringify(parameters)
+}
+
+/** The list as stored: null fields when there is none, so a type that never had one says so. */
+function furtherLevelsParams(): Pick<ThdVsFrequencyParameters, 'furtherLevels' | 'furtherLevelsMode' | 'furtherLevelsUnit'> {
+  const parsed = parseFurtherLevels(form.furtherLevels)
+  const values = 'error' in parsed ? [] : parsed.values
+  return values.length === 0
+    ? { furtherLevels: null, furtherLevelsMode: null, furtherLevelsUnit: null }
+    : { furtherLevels: values, furtherLevelsMode: form.level.mode, furtherLevelsUnit: activeLevel(form.level).unit }
 }
 
 function run() {
@@ -389,7 +458,7 @@ function run() {
     thdMethod: form.thdMethod,
     measurementLoFreqHz: form.measurementLoFreqHz,
     measurementHiFreqHz: form.measurementHiFreqHz,
-  })
+  }, runLevels.value)
 }
 </script>
 
@@ -446,6 +515,24 @@ function run() {
         </select>
       </label>
     </div>
+
+    <!-- A list rather than a second sweep kind: each further level is an ordinary pass of this same
+         sweep, saved as its own result named after its level and drawn as a history item beside
+         the next -- see sweep/levelList.ts. -->
+    <label
+      class="tb-field"
+      :title="`Levels to measure after the one above, in the same unit, separated by commas -- up to ${MAX_LEVELS} levels in all. Each level is a whole pass of the sweep, saved as its own result named after its level, and the saved passes are checked on the chart as the next one is measured. Empty runs the one level.`"
+    >
+      Further levels
+      <input
+        v-model="form.furtherLevels"
+        type="text"
+        inputmode="decimal"
+        :placeholder="isPowerMode ? 'e.g. 1, 5' : 'none'"
+        :disabled="running"
+        class="tb-input"
+      />
+    </label>
 
     <!-- Shared with the FFT view's power readouts (useLoadOhms) rather than a second field that
          could disagree with it. -->
@@ -525,7 +612,7 @@ function run() {
         {{ sweep_bin_size_hz.toFixed(3) }} Hz/bin
       </span>
       <div class="flex flex-wrap items-center gap-2">
-        <EstimateBadge kind="points" title="How many frequencies the sweep will measure.">≈ {{ pointCount }} points</EstimateBadge>
+        <EstimateBadge kind="points" title="How many frequencies the sweep will measure, at each level.">≈ {{ pointCount }} points<template v-if="runLevels.length > 1"> × {{ runLevels.length }}</template></EstimateBadge>
         <EstimateBadge kind="time" title="Roughly how long the whole sweep will take.">≈ {{ durationLabel }}</EstimateBadge>
       </div>
       <span

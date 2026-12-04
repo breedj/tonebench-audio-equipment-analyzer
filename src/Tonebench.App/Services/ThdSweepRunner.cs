@@ -86,18 +86,7 @@ public sealed class ThdSweepRunner(
     /// <exception cref="ArgumentOutOfRangeException">The request is not something that can be swept.</exception>
     public async Task<ThdSweepStarted> StartAsync(ThdSweepRequest request, CancellationToken ct)
     {
-        // Which rates this sweep may choose among is a property of the bench, not a constant, so it
-        // is stamped on here -- before Validate(), which reads MaxFrequencyHz and would otherwise
-        // check the run against one ladder and perform it on another. In the runner rather than in
-        // the endpoint because every start goes through here, so a new endpoint cannot forget it.
-        request = request with { AvailableSampleRatesHz = session.SweepSampleRatesHz, MaxGeneratorDbv = session.MaxGeneratorDbv };
-
-        // And the fixed analysis put on that ladder: 192 kHz / 131072 where the bench has it, the
-        // same bin width at a rate it does have otherwise -- a sweep that used to be refused on a
-        // 96 kHz card. Before Validate, so what is checked, run and saved is what the bench performs.
-        request = request.ResolveFixedAnalysis();
-
-        request.Validate();
+        request = Prepare(request);
 
         if (!session.Connected)
             throw new InvalidOperationException("No device is connected.");
@@ -154,6 +143,38 @@ public sealed class ThdSweepRunner(
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// The request as this bench will run it, validated: the rate ladder and the generator ceiling
+    /// stamped on, the fixed analysis resolved onto that ladder. Every start goes through here, and
+    /// so does <see cref="ThdLevelSequence"/>, which checks every level of a list before its first
+    /// pass rather than finding the bad one two passes in.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The request is not something that can be swept.</exception>
+    internal ThdSweepRequest Prepare(ThdSweepRequest request)
+    {
+        // Which rates this sweep may choose among is a property of the bench, not a constant, so it
+        // is stamped on here -- before Validate(), which reads MaxFrequencyHz and would otherwise
+        // check the run against one ladder and perform it on another. In the runner rather than in
+        // the endpoint because every start goes through here, so a new endpoint cannot forget it.
+        request = request with { AvailableSampleRatesHz = session.SweepSampleRatesHz, MaxGeneratorDbv = session.MaxGeneratorDbv };
+
+        // And the fixed analysis put on that ladder: 192 kHz / 131072 where the bench has it, the
+        // same bin width at a rate it does have otherwise -- a sweep that used to be refused on a
+        // 96 kHz card. Before Validate, so what is checked, run and saved is what the bench performs.
+        request = request.ResolveFixedAnalysis();
+
+        request.Validate();
+        return request;
+    }
+
+    /// <summary>
+    /// The run in flight, or the last one, as a task that completes once it has fully unwound --
+    /// terminal phase set, generator silent, pipeline options back. Never faults: the run's own
+    /// failures end up on <see cref="Status"/>. What <see cref="ThdLevelSequence"/> waits on between
+    /// one pass and the next.
+    /// </summary>
+    internal Task Completion => _sweepTask ?? Task.CompletedTask;
 
     /// <summary>
     /// Asks a running sweep to stop and waits for it to unwind. The points already measured are

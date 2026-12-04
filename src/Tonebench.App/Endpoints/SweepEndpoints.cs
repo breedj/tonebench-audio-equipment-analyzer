@@ -43,6 +43,41 @@ public static class SweepEndpoints
             }
         }).AddEndpointFilter<MeasurementRunGuard>();
 
+        // The same sweep at several levels, one saved result per level -- see ThdLevelSequence. Its
+        // own endpoint because the server saves each pass, so it needs the measurement to save into,
+        // which an ordinary start never does.
+        group.MapPost("/thd-vs-frequency/start-levels", async (ThdLevelSweepStartRequest request, ThdLevelSequence sequence, CancellationToken ct) =>
+        {
+            var sweepRequest = request.Sweep;
+            if (!EnumParsing.TryParse(sweepRequest.LevelMode, ThdSweepLevelMode.GeneratorVoltage, out ThdSweepLevelMode levelMode, out var modeError))
+                return Results.BadRequest(modeError);
+
+            if (!EnumParsing.TryParse(sweepRequest.LevelUnit, ThdSweepLevelUnit.Dbv, out ThdSweepLevelUnit levelUnit, out var unitError))
+                return Results.BadRequest(unitError);
+
+            if (!EnumParsing.TryParse(sweepRequest.Window, WindowType.Hann, out WindowType window, out var windowError))
+                return Results.BadRequest(windowError);
+
+            if (!EnumParsing.TryParse(sweepRequest.ThdMethod, ThdMethod.Conventional, out ThdMethod thdMethod, out var methodError))
+                return Results.BadRequest(methodError);
+
+            var sweep = sweepRequest.ToMeasurement(levelMode, levelUnit, window, thdMethod);
+
+            try
+            {
+                return Results.Ok(await sequence.StartAsync(
+                    sweep, request.LevelValues, request.MeasurementTypeId, request.Notes, request.ChartAnnotations, ct));
+            }
+            catch (ArgumentOutOfRangeException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+        }).AddEndpointFilter<MeasurementRunGuard>();
+
         // The amplitude axis. A far smaller request than its frequency counterpart because most of
         // what that one carries has no meaning here: there is no adaptive resolution to size a
         // moving tone with, and the analysis preset is fixed (see
@@ -72,25 +107,31 @@ public static class SweepEndpoints
             }
         }).AddEndpointFilter<MeasurementRunGuard>();
 
-        group.MapPost("/cancel", async (ThdSweepRunner runner) =>
+        // The list first, so it starts no further pass once the one in flight has stopped.
+        group.MapPost("/cancel", async (ThdSweepRunner runner, ThdLevelSequence sequence) =>
         {
+            await sequence.CancelAsync();
             await runner.CancelAsync();
-            return Results.Ok(runner.Status);
+            return Results.Ok(sequence.Decorate(runner.Status));
         });
 
         // Carries the accumulated points, not just a progress counter, so a browser that reloaded
-        // mid-sweep can redraw everything measured so far instead of waiting for the next one.
-        group.MapGet("/status", (ThdSweepRunner runner) => Results.Ok(runner.Status));
+        // mid-sweep can redraw everything measured so far instead of waiting for the next one. And
+        // the level list this run is a pass of, which keeps it Running across the gaps between passes.
+        group.MapGet("/status", (ThdSweepRunner runner, ThdLevelSequence sequence) => Results.Ok(sequence.Decorate(runner.Status)));
 
         // The sweep counterpart of /api/acquisition/clear, and server-side for the same reason the
         // status endpoint exists at all: the runner holds the points, so a browser-only clear would
         // be undone by the next status poll. Conflict rather than BadRequest while a sweep runs,
         // matching /save's own "finish or cancel first".
-        group.MapPost("/clear", (ThdSweepRunner runner) =>
+        group.MapPost("/clear", (ThdSweepRunner runner, ThdLevelSequence sequence) =>
         {
             try
             {
-                return Results.Ok(runner.Clear());
+                // Between two passes of a list the runner is idle, but the list is not.
+                if (sequence.Running)
+                    throw new InvalidOperationException("Wait for the list of levels to finish (or cancel it) before clearing.");
+                return Results.Ok(sequence.Decorate(runner.Clear()));
             }
             catch (InvalidOperationException ex)
             {
@@ -103,10 +144,17 @@ public static class SweepEndpoints
         // sweeps are one screen to the user. Posted when a sweep screen is arrived at; nothing but
         // a sweep writes these runners, so the owner can be left alone while the user is elsewhere.
         // Both statuses come back, so the switch and the redraw are one round trip.
-        group.MapPost("/owner", (RunOwnerRequest request, ThdSweepRunner thd, ImdSweepRunner imd) =>
+        //
+        // Ignored while a list of levels runs, as the runner ignores it while a pass runs: between two
+        // passes the runner is idle, and a switch landing there would put the next pass into another
+        // measurement's slot.
+        group.MapPost("/owner", (RunOwnerRequest request, ThdSweepRunner thd, ImdSweepRunner imd, ThdLevelSequence sequence) =>
         {
+            if (sequence.Running)
+                return Results.Ok(new SweepOwnerResponse(sequence.Decorate(thd.Status), imd.Status));
+
             string? owner = request.Normalized;
-            return Results.Ok(new SweepOwnerResponse(thd.SwitchOwner(owner), imd.SwitchOwner(owner)));
+            return Results.Ok(new SweepOwnerResponse(sequence.Decorate(thd.SwitchOwner(owner)), imd.SwitchOwner(owner)));
         });
 
         // Its own endpoint rather than POST /api/measurements, which saves the spectrum pipeline's
@@ -249,6 +297,20 @@ public sealed record ThdAmplitudeSweepStartRequest(
             StartLevelValue: StartLevelValue, EndLevelValue: EndLevelValue,
             StopFromLevel: StopFromLevel, RestSeconds: RestSeconds);
 }
+
+/// <summary>
+/// Wire shape for a THD-vs-frequency run at several levels -- see <see cref="ThdLevelSequence"/>.
+/// The sweep is an ordinary start request, whose <c>LevelValue</c> is replaced by each of
+/// <see cref="LevelValues"/> in turn, all in its <c>LevelUnit</c>.
+/// </summary>
+/// <param name="MeasurementTypeId">The measurement every pass is saved into, as its own result.</param>
+/// <param name="ChartAnnotations">The notes each result keeps as its own frozen copy -- see <see cref="SaveSweepRequest"/>.</param>
+public sealed record ThdLevelSweepStartRequest(
+    ThdSweepStartRequest Sweep,
+    IReadOnlyList<double> LevelValues,
+    long MeasurementTypeId,
+    string? Notes = null,
+    IReadOnlyList<JsonElement>? ChartAnnotations = null);
 
 /// <param name="ChartAnnotations">
 /// The notes on this measurement's charts at the moment of the save, which the result keeps as its

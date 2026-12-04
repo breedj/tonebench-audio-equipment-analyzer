@@ -75,6 +75,7 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(IssueReportContents))]
 [JsonSerializable(typeof(IssueReportResult))]
 [JsonSerializable(typeof(ThdSweepStartRequest))]
+[JsonSerializable(typeof(ThdLevelSweepStartRequest))]
 [JsonSerializable(typeof(ThdSweepStarted))]
 [JsonSerializable(typeof(ThdSweepStatus))]
 [JsonSerializable(typeof(SaveSweepRequest))]

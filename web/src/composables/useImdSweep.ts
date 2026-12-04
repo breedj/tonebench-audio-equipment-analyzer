@@ -3,6 +3,7 @@ import { api, type ImdMethodName, type ImdSweepStartRequest, type ImdSweepStatus
 import { imdFrameToDistortionPoint, imdStatusPointToDistortionPoint } from '../imd/points'
 import { SweepPhase, type ImdSweepPointFrame, type SweepProgressFrame } from '../streaming/protocol'
 import { formatVolts } from './useSweep'
+import { createRemainingTracker, formatRemaining, tickingNow } from '../sweep/remaining'
 
 /**
  * The IMD sweep's client-side state — useSweep's shape for its own runner. Its own store rather
@@ -28,6 +29,9 @@ const stopReason = ref<string | null>(null)
 const pointsWithoutReading = ref(0)
 const method = ref<ImdMethodName>('Smpte')
 const maxOrder = ref(5)
+/** Times the points as they land -- see sweep/remaining.ts and useSweep's own. */
+const remaining = createRemainingTracker()
+const now = tickingNow(running)
 
 const measured = shallowRef<ThdSweepPoint[]>([])
 const points = computed(() => measured.value)
@@ -85,6 +89,7 @@ function ingestProgress(frame: SweepProgressFrame) {
   index.value = frame.index
   currentLevelVolt.value = frame.currentX
   if (frame.total > 0) total.value = frame.total
+  if (frame.phase === SweepPhase.Sweeping) remaining.point(frame.index)
   // The same set useSweep reads. The IMD runner does not report DeterminingRange today; it shares
   // the THD runner's phase enum, and a phase missing here would read as "finished" the moment it
   // began -- RUN back on the screen and Autofit-when-done firing mid-run.
@@ -109,6 +114,7 @@ async function refresh() {
 }
 
 async function start(request: ImdSweepStartRequest) {
+  remaining.reset()
   measured.value = []
   error.value = null
   stopReason.value = null
@@ -158,6 +164,9 @@ export function useImdSweep() {
       if (phase.value === SweepPhase.Finished && total.value > 0) return `Finished · ${total.value} points`
       return phaseLabel[phase.value]
     }),
+
+    /** "about 2 min left" while it runs -- see useSweep's own. */
+    remainingLabel: computed(() => (running.value ? formatRemaining(remaining.estimate(now.value, total.value)) : '')),
 
     start,
     cancel,

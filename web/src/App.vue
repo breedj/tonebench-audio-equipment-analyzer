@@ -3,7 +3,8 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, p
 import { api, ApiError, type ResponsePhaseKindName, type SimulatedProfileRequest, type StagedMeasurementConfig, type ThdSweepPoint } from './api/client'
 import { imdSpecFromStimulus, type ImdPresetId } from './imd/presets'
 import { generatorLevelUnitOf } from './generatorLevel'
-import { activeLevel, applyStoredLevel, levelByModeOf } from './measurements/levelMode'
+import { activeLevel, applyStoredLevel, levelByModeOf, levelUnitLabel } from './measurements/levelMode'
+import { levelListPrefix, newlySavedPasses } from './sweep/levelList'
 import { useDevice } from './composables/useDevice'
 import { DEVICE_STATUS_KEY } from './simulator/hints'
 import { useSpectrumStream, type FftDisplayState } from './composables/useSpectrumStream'
@@ -304,6 +305,7 @@ const {
 const {
   overlays,
   load: loadMeasurements,
+  addOverlay,
   setOverlayWindow,
   setScopeOverlayWindow,
 } = useMeasurements()
@@ -866,6 +868,7 @@ const {
   index: thdSweepIndex,
   total: thdSweepTotal,
   progressLabel: thdSweepProgressLabel,
+  remainingLabel: thdSweepRemainingLabel,
   generatorAmpDbv: sweepGeneratorAmpDbv,
   error: thdSweepError,
   stopReason: thdSweepStopReason,
@@ -873,7 +876,9 @@ const {
   points: thdSweepPoints,
   thdMethod: thdSweepMethod,
   viewAxis: sweepViewAxis,
+  levelSequence: thdLevelSequence,
   start: startSweep,
+  startLevels: startLevelSweep,
   startAmplitude: startAmplitudeSweep,
   cancel: cancelSweepRun,
   clear: clearSweepRun,
@@ -888,8 +893,16 @@ const {
 const imdSweep = useImdSweep()
 const isImdSweep = computed(() => isImdSweepKind(currentType.value?.kind))
 const sweepRunning = computed(() => (isImdSweep.value ? imdSweep.running.value : thdSweepRunning.value))
-const sweepProgressLabel = computed(() => (isImdSweep.value ? imdSweep.progressLabel.value : thdSweepProgressLabel.value))
-const sweepError = computed(() => (isImdSweep.value ? imdSweep.error.value : thdSweepError.value))
+const sweepProgressLabel = computed(() =>
+  isImdSweep.value
+    ? imdSweep.progressLabel.value
+    : levelListPrefix(thdLevelSequence.value, levelUnitLabel(thdLevelSequence.value?.levelUnit ?? 'Dbv')) + thdSweepProgressLabel.value,
+)
+// A list that stopped early says why in the same place a failed pass would: a pass that failed is
+// the runner's own error, a save the list could not make is the list's.
+const sweepError = computed(() =>
+  isImdSweep.value ? imdSweep.error.value : (thdSweepError.value ?? thdLevelSequence.value?.error ?? null),
+)
 /** Why a finished sweep ended early, from whichever runner the open kind belongs to — both have a stop threshold. */
 const sweepStopReason = computed(() => (isImdSweep.value ? imdSweep.stopReason.value : thdSweepStopReason.value))
 /**
@@ -919,6 +932,8 @@ const sweepIndex = computed(() => (isImdSweep.value ? imdSweep.index.value : thd
 const sweepTotal = computed(() => (isImdSweep.value ? imdSweep.total.value : thdSweepTotal.value))
 const sweepTone = computed(() => sweepRunTone(sweepPhase.value))
 const sweepStatusHeadline = computed(() => statusHeadline(sweepTone.value, sweepProgressLabel.value))
+/** "about 2 min left", measured from the run's own points -- see sweep/remaining.ts. */
+const sweepRemainingLabel = computed(() => (isImdSweep.value ? imdSweep.remainingLabel.value : thdSweepRemainingLabel.value))
 const sweepStatusDetail = computed(() => statusDetail(sweepTone.value, sweepProgressLabel.value))
 // ThdSweepChart falls back to useSweep() without this; providing the switched source is what
 // puts the IMD runner's points on the chart. A report's headless render provides its own.
@@ -3687,14 +3702,47 @@ watch(isFrequencyResponse, (isResponse) => {
   if (isResponse) void refreshResponse().catch(() => undefined)
 })
 
-function runSweep(request: import('./api/client').ThdSweepStartRequest) {
+function runSweep(request: import('./api/client').ThdSweepStartRequest, levels: number[] = [request.levelValue]) {
   // Mirror the channel selection onto the chart so a stereo sweep actually draws both traces.
   sweepShowLeft.value = request.processLeft
   sweepShowRight.value = request.processRight
   return withErrorReporting(async () => {
-    await startSweep(request)
+    const typeId = currentTypeId.value
+    if (levels.length > 1 && typeId !== null) {
+      // The server saves each pass into this measurement, with the notes on its charts as every
+      // result keeps them -- the same frozen copy Save sweep result sends.
+      await startLevelSweep({
+        sweep: request,
+        levelValues: levels,
+        measurementTypeId: typeId,
+        chartAnnotations: liveAnnotations.value,
+      })
+    } else {
+      await startSweep(request)
+    }
   })
 }
+
+// Each pass of a list is saved server-side as it finishes, and checked on here as a history item
+// while the next pass is measured live -- see sweep/levelList.ts. Only on the measurement the list
+// saves into: the passes are its results and no other screen's.
+const handledLevelPasses = new Set<number>()
+watch(
+  () => thdLevelSequence.value?.savedResultIds.join(','),
+  async () => {
+    const sequence = thdLevelSequence.value
+    if (!sequence || sequence.measurementTypeId !== currentTypeId.value) return
+    const fresh = newlySavedPasses(sequence, handledLevelPasses)
+    if (fresh.length === 0) return
+    for (const id of fresh) handledLevelPasses.add(id)
+    await loadMeasurements()
+    for (const id of fresh) {
+      // Past the chart's cap the result is saved and simply not checked on; the list itself is
+      // capped so that does not happen, but a history item the user ticked meanwhile can take a slot.
+      await addOverlay(id, 'ThdVsFrequency').catch(() => undefined)
+    }
+  },
+)
 
 function runAmplitudeSweep(request: import('./api/client').ThdAmplitudeSweepStartRequest) {
   sweepShowLeft.value = request.processLeft
@@ -7958,6 +8006,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :running="sweepRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
                   :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :input-ranges-dbv="ranges?.inputRangesDbv"
                   @run="runImdSweep"
                 />
                 <AmplitudeSweepConfigPanel
@@ -7966,6 +8015,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :running="sweepRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
                   :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :input-ranges-dbv="ranges?.inputRangesDbv"
                   @run="runAmplitudeSweep"
                 />
                 <SweepConfigPanel
@@ -8035,6 +8085,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     {{ sweepPoints.length }} readings
                   </span>
                   <span v-if="sweepStatusDetail">{{ sweepStatusDetail }}</span>
+                  <span v-if="sweepRunning && sweepRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ sweepRemainingLabel }}</span>
                   <!-- `v-if` on the value itself hid the readout at exactly 0.00 dBV, which is a level
                        anyone sweeps at; and the IMD runner has no level of its own (its x axis IS the
                        level), so without the kind test this showed the THD runner's leftover figure. -->

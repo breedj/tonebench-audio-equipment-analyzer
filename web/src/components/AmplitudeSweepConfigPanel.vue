@@ -32,6 +32,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
 import { DEFAULT_BANDWIDTH } from '../weighting'
+import { ladderOutputDbv, predictedInputRanges, sweepOverheadSeconds } from '../sweep/estimate'
 import {
   estimateDurationSeconds,
   FIXED_SWEEP_FFT_SIZE,
@@ -65,6 +66,8 @@ const props = defineProps<{
   sweepSampleRatesHz?: number[] | null
   /** The analyzer's output ranges, whose top one is the end-voltage ceiling. */
   outputRangesDbv?: number[] | null
+  /** The analyzer's input ranges, which the estimate counts a noise floor per -- see sweep/estimate.ts. */
+  inputRangesDbv?: number[] | null
 }>()
 
 const emit = defineEmits<{
@@ -255,7 +258,26 @@ const pointCount = computed(() => grid.value.length)
  * first point (a few), and a correction now and then near the clip. A rough figure on purpose --
  * the estimate is a badge -- and zero at the generator, where nothing is searched for.
  */
-const levelSearchCaptures = computed(() => (outputReferred.value ? 3 + Math.ceil(pointCount.value / 4) : 0))
+const levelSearchCaptures = computed(() => (outputReferred.value ? Math.ceil(pointCount.value / 4) : 0))
+
+/**
+ * What the run spends outside its points: a noise floor per input range the ladder is predicted
+ * to use, and the level search before the first point -- see sweep/estimate.ts.
+ */
+const overheadSeconds = computed(() =>
+  sweepOverheadSeconds({
+    measureNoiseFloor: form.measureNoiseFloor,
+    noiseFloorRanges: predictedInputRanges(
+      ladderOutputDbv(grid.value, outputReferred.value && isPowerMode(levelRange.mode), loadOhms.value),
+      props.inputRangesDbv ?? undefined,
+    ),
+    outputReferred: outputReferred.value,
+    probeRecordSeconds: analysis.value.fftSize / analysis.value.sampleRateHz,
+    averageCount: form.averageCount,
+    hopFraction: 0.5,
+    settleSeconds: perPointDiscardSeconds.value,
+  }),
+)
 
 // Discarded at the front of every point on top of the ~65 ms stimulus latency -- see
 // useCaptureDelay -- so it belongs in the estimate the same way the latency does.
@@ -266,7 +288,7 @@ const durationLabel = computed(() =>
   formatDuration(
     estimateDurationSeconds(
       pointCount.value + levelSearchCaptures.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
-    ) + restSecondsTotal(form.restSeconds, pointCount.value),
+    ) + restSecondsTotal(form.restSeconds, pointCount.value) + overheadSeconds.value,
   ),
 )
 

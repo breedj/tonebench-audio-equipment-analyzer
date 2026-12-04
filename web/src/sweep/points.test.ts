@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   adaptiveFftSize,
   adaptiveSampleRateHz,
+  ANALYSIS_TICK_SECONDS,
+  estimateAdaptiveDurationSeconds,
   estimateDurationSeconds,
   estimatePointCount,
   fixedSweepAnalysis,
@@ -17,6 +19,7 @@ import {
   sweepTraceValue,
 } from './points'
 import type { ThdSweepPoint } from '../api/client'
+import { sweepOverheadSeconds } from './estimate'
 
 describe('logPerOctave', () => {
   it('returns stepsPerOctave*octaves + 1 points across a whole number of octaves', () => {
@@ -321,14 +324,37 @@ describe('adaptiveFftSize', () => {
 })
 
 describe('estimateDurationSeconds', () => {
-  it('counts the extra record a stepped-sine point spends', () => {
-    // The record armed by each stimulus change is thrown away, so a stepped point is two records
-    // plus its averages where a sweep point is one. Under-counting it would promise half the time.
+  it('counts the records a stepped-sine point spends before its averages, and a THD point none', () => {
+    // A stepped point throws away the record each stimulus change arms; a THD point's first record
+    // after the change is its first average.
     const sweep = estimateDurationSeconds(10, 32768, 48000, 1)
     const stepped = estimateDurationSeconds(10, 32768, 48000, 1, 0.5, 0.065, 2)
 
     const recordSeconds = 32768 / 48000
-    expect(stepped - sweep).toBeCloseTo(10 * recordSeconds, 6)
+    expect(stepped - sweep).toBeCloseTo(20 * recordSeconds, 6)
+    expect(sweep).toBeCloseTo(10 * (recordSeconds + 0.065 + ANALYSIS_TICK_SECONDS), 9)
+  })
+
+  it('agrees with how long the simulator took, 2026-12-04', () => {
+    // 20 Hz–20 kHz at 1 per octave, fixed 131072 points at 192 kHz, 1 average, a 365 ms settle
+    // (65 ms latency and the 300 ms capture delay), and a noise floor first: took 11 s.
+    const fixed =
+      estimateDurationSeconds(10, 131072, 192000, 1, 0.5, 0.365) +
+      sweepOverheadSeconds({
+        measureNoiseFloor: true, noiseFloorRanges: 1, outputReferred: false, probeRecordSeconds: 0,
+        averageCount: 1, hopFraction: 0.5, settleSeconds: 0.365,
+      })
+    expect(Math.abs(fixed - 11)).toBeLessThan(1.5)
+    // The same span at 3 per octave, adaptive, 4 averages: one pass took 37.5 s. Counting a record
+    // ahead of the averages, as the estimate did, read 44.7.
+    const grid = logPerOctave(20, 20000, 3)
+    const adaptive =
+      estimateAdaptiveDurationSeconds(grid, 192000, 4, 0.5, 0.365) +
+      sweepOverheadSeconds({
+        measureNoiseFloor: true, noiseFloorRanges: 1, outputReferred: false, probeRecordSeconds: 0,
+        averageCount: 4, hopFraction: 0.5, settleSeconds: 0.365,
+      })
+    expect(Math.abs(adaptive - 37.5)).toBeLessThan(1.5)
   })
 })
 

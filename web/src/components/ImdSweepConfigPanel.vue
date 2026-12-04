@@ -40,6 +40,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
 import { DEFAULT_BANDWIDTH } from '../weighting'
+import { ladderOutputDbv, predictedInputRanges, sweepOverheadSeconds } from '../sweep/estimate'
 import {
   estimateDurationSeconds,
   FIXED_SWEEP_FFT_SIZE,
@@ -64,6 +65,8 @@ const props = defineProps<{
   sweepSampleRatesHz?: number[] | null
   /** The analyzer's output ranges, whose top one is the end-level ceiling. */
   outputRangesDbv?: number[] | null
+  /** The analyzer's input ranges, which the estimate counts a noise floor per -- see sweep/estimate.ts. */
+  inputRangesDbv?: number[] | null
 }>()
 
 const emit = defineEmits<{
@@ -300,7 +303,26 @@ const gridVolt = computed(() =>
 const pointCount = computed(() => gridVolt.value.length)
 
 /** Captures an output-referred run spends beyond one a point -- see AmplitudeSweepConfigPanel's own. */
-const levelSearchCaptures = computed(() => (outputReferred.value ? 3 + Math.ceil(pointCount.value / 4) : 0))
+const levelSearchCaptures = computed(() => (outputReferred.value ? Math.ceil(pointCount.value / 4) : 0))
+
+/**
+ * What the run spends outside its points: a noise floor per input range the ladder is predicted
+ * to use, and the level search before the first point -- see sweep/estimate.ts.
+ */
+const overheadSeconds = computed(() =>
+  sweepOverheadSeconds({
+    measureNoiseFloor: form.measureNoiseFloor,
+    noiseFloorRanges: predictedInputRanges(
+      ladderOutputDbv(gridVolt.value, outputReferred.value && isPowerMode(levelRange.mode), loadOhms.value),
+      props.inputRangesDbv ?? undefined,
+    ),
+    outputReferred: outputReferred.value,
+    probeRecordSeconds: analysis.value.fftSize / analysis.value.sampleRateHz,
+    averageCount: form.averageCount,
+    hopFraction: 0.5,
+    settleSeconds: perPointDiscardSeconds.value,
+  }),
+)
 
 const { captureDelayMs } = useCaptureDelay()
 const perPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 1000)
@@ -309,7 +331,7 @@ const durationLabel = computed(() =>
   formatDuration(
     estimateDurationSeconds(
       pointCount.value + levelSearchCaptures.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
-    ) + restSecondsTotal(form.restSeconds, pointCount.value),
+    ) + restSecondsTotal(form.restSeconds, pointCount.value) + overheadSeconds.value,
   ),
 )
 

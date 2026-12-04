@@ -93,6 +93,13 @@ const { showPage } = useManual()
       progress line. The IMD sweep has its own runner: a THD sweep's result stays on its own screen
       while this one runs, and vice versa.
     </p>
+    <p>
+      Once two points have been measured, the status bar adds how long is left — "about 2 min
+      left" — from how long the points so far have actually taken. The estimate under the settings
+      is the same figure worked out beforehand, and counts what a run spends outside its points as
+      well: a noise floor for every input range the levels are predicted to use, and in an output
+      mode the level search before the first point.
+    </p>
 
     <h2>Points it could not trust</h2>
     <p>

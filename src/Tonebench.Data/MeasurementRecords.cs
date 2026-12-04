@@ -596,6 +596,15 @@ public sealed record ThdVsFrequencyParameters(
     /// </summary>
     double? ChartSinadTopDb = null,
     double? ChartSinadBottomDb = null,
+    /// <summary>
+    /// The Sweep panel's "Further levels": the levels a run measures after the Level box's, each a
+    /// pass of its own saved as its own result -- see ThdLevelSequence. In the mode and unit they were
+    /// typed in, which the panel compares with the level's own before restoring them: a list typed
+    /// in watts is not a list of volts. Written by the client and never read here; null when unused.
+    /// </summary>
+    IReadOnlyList<double>? FurtherLevels = null,
+    string? FurtherLevelsMode = null,
+    string? FurtherLevelsUnit = null,
     /// <summary>See SweepDisplayPanel.vue's "Autofit when measurement done" checkbox. On for a new type (the Default*ParametersJson seeds); null on a type saved before this existed, treated as false.</summary>
     bool? ChartAutofitOnDone = null,
     /// <summary>

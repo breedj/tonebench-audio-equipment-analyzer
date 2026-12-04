@@ -202,15 +202,15 @@ export function adaptiveSampleRateHz(
 /**
  * Roughly how long a sweep will take, in seconds.
  *
- * Per point: refill the FFT window after the flush (one whole record), then the averages. Averages
- * are paced by fresh signal rather than by the display tick — see
+ * Per point: the discard after the stimulus change, then the averages, then one analysis tick.
+ * Averages are paced by fresh signal rather than by the display tick — see
  * SpectrumPipelineOptions.AverageHopFraction — so N of them cost `1 + (N-1)*hop` records rather
- * than N/frameRate seconds. That is the term the old estimate got wrong in both directions: it
- * under-counted a large FFT (whose averages overlapped almost completely and bought nothing) and
- * over-counted a small one.
+ * than N/frameRate seconds, the first of them *being* the record that refills the window after the
+ * flush. It was counted as a record of its own on top of the averages until 2026-12-04, which put
+ * a 20 Hz–20 kHz THD sweep at 1 average 18 s against the 11 s it took, and a 30-point, 4-average
+ * one 7 s a pass high; without it the two land at 12.0 and 37.3 s against 11 and 37.5.
  *
- * Deliberately still an estimate for a "this will take about N minutes" hint — it does not model
- * the level-probe pass or the per-size noise-floor captures.
+ * The level probe and the noise floors are `sweepOverheadSeconds` in sweep/estimate.ts.
  */
 export function estimateDurationSeconds(
   pointCount: number,
@@ -219,7 +219,7 @@ export function estimateDurationSeconds(
   averageCount: number,
   hopFraction = 0.5,
   stimulusLatencySeconds = 0.065,
-  recordsBeforeAverages = 1,
+  recordsBeforeAverages = 0,
 ): number {
   if (!(pointCount > 0) || !(sampleRateHz > 0)) return 0
   const recordSeconds = fftSize / sampleRateHz
@@ -257,25 +257,33 @@ export interface AdaptiveDurationOptions {
   /** Raises the record-time ceiling — see `adaptiveFftSize`. */
   maxFftSize?: number
   /**
-   * Whole records spent before the averages begin. 1 for a THD sweep, whose first record after the
-   * stimulus change is the one it measures. 2 for the stepped-sine response, which throws that
-   * record away because it holds part of the previous tone — a level measurement cannot tolerate
-   * what a ratio of harmonics within one record cancels. See
-   * SteppedResponseRunner.CaptureWithStimulusAsync.
+   * Whole records spent before the averages begin. 0 for a THD or IMD sweep, whose first record
+   * after the stimulus change is its first average — measured, see `estimateDurationSeconds`. The
+   * stepped-sine kinds pass their own figure, throwing that record away because it holds part of
+   * the previous tone — a level measurement cannot tolerate what a ratio of harmonics within one
+   * record cancels. See SteppedResponseRunner.CaptureWithStimulusAsync.
    */
   recordsBeforeAverages?: number
 }
+
+/**
+ * A point's result is read off the analysis worker, which runs at the 20 Hz display rate, so a
+ * capture that has its last sample waits up to a tick for the analysis that reports it: half a tick
+ * on average, and the analysis itself. One tick a point is what closed the last 1.5 s of a
+ * 30-point pass.
+ */
+export const ANALYSIS_TICK_SECONDS = 0.05
 
 function perPointSeconds(
   recordSeconds: number,
   averageCount: number,
   hopFraction: number,
   stimulusLatencySeconds: number,
-  recordsBeforeAverages = 1,
+  recordsBeforeAverages = 0,
 ): number {
   const averages = Math.max(1, averageCount)
   const averageSeconds = (1 + (averages - 1) * hopFraction) * recordSeconds
-  return recordsBeforeAverages * recordSeconds + averageSeconds + stimulusLatencySeconds
+  return recordsBeforeAverages * recordSeconds + averageSeconds + stimulusLatencySeconds + ANALYSIS_TICK_SECONDS
 }
 
 /** "2 m 30 s" / "45 s" — for the config panel's duration hint. */

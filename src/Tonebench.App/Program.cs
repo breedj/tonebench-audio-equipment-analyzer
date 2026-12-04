@@ -243,6 +243,7 @@ try
     builder.Services.AddSingleton<UserWeightingService>();
     builder.Services.AddSingleton<DeviceSessionService>();
     builder.Services.AddSingleton<ThdSweepRunner>();
+    builder.Services.AddSingleton<ThdLevelSequence>();
     builder.Services.AddSingleton<ImdSweepRunner>();
     builder.Services.AddSingleton<FrequencyResponseRunner>();
     builder.Services.AddSingleton<SteppedResponseRunner>();
@@ -298,6 +299,8 @@ try
     // Everything that must be stopped before the project file may change — see IMeasurementRun.
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<DeviceSessionService>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<ThdSweepRunner>());
+    // Running across the gaps between its passes, where the runner itself is idle -- see ThdLevelSequence.
+    builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<ThdLevelSequence>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<ImdSweepRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<FrequencyResponseRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<SteppedResponseRunner>());

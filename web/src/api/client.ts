@@ -4688,6 +4688,13 @@ export interface ThdVsFrequencyParameters extends ThdSweepStartRequest {
   /** The SINAD axis' own window, in dB -- see sweep/display.ts. Absent on a type saved before it existed. */
   chartSinadTopDb?: number | null
   chartSinadBottomDb?: number | null
+  /**
+   * The Sweep panel's "Further levels", each a pass of its own -- see sweep/levelList.ts -- in the
+   * mode and unit they were typed in. Restored only where those still match the level's own.
+   */
+  furtherLevels?: number[] | null
+  furtherLevelsMode?: SweepLevelMode | null
+  furtherLevelsUnit?: SweepLevelUnit | null
   /** Off unless the user opts in — see SweepDisplayPanel.vue's "Autofit when measurement done" checkbox. */
   chartAutofitOnDone?: boolean | null
   /**
@@ -5059,6 +5066,37 @@ export interface ThdSweepStatus {
   stopReason?: string | null
   /** Points measured with no reading on a measured channel (no fundamental found), so no point was made. */
   pointsWithoutReading?: number
+  /**
+   * The list of levels this run is one pass of, or the last one's; null when none has run. While it
+   * runs, `running` above stays true across the gaps between passes. See sweep/levelList.ts.
+   */
+  levelSequence?: ThdLevelSequenceStatus | null
+}
+
+/** A THD-vs-frequency run at several levels -- `ThdLevelSequenceStatus` server-side. */
+export interface ThdLevelSequenceStatus {
+  running: boolean
+  /** The pass being measured, from 1; the last one once the list has ended. */
+  pass: number
+  /** Every level, in the order measured, in `levelUnit`. */
+  levels: number[]
+  levelUnit: SweepLevelUnit
+  measurementTypeId: number
+  /** One per pass that finished and was saved, in order. */
+  savedResultIds: number[]
+  /** Why the list ended early; null when it ran to the end or was cancelled. */
+  error: string | null
+}
+
+/** Wire shape for POST /api/sweep/thd-vs-frequency/start-levels. */
+export interface ThdLevelSweepStartRequest {
+  /** An ordinary start request; its levelValue is replaced by each of `levelValues` in turn. */
+  sweep: ThdSweepStartRequest
+  levelValues: number[]
+  /** The measurement every pass is saved into, as its own result. */
+  measurementTypeId: number
+  notes?: string | null
+  chartAnnotations?: readonly ChartAnnotation[]
 }
 
 /**
@@ -5695,6 +5733,10 @@ export const api = {
 
   startThdSweep: (req: ThdSweepStartRequest) =>
     request<ThdSweepStarted>('/sweep/thd-vs-frequency/start', { method: 'POST', body: JSON.stringify(req) }),
+
+  /** The same sweep at several levels, each pass saved server-side as its own result -- see sweep/levelList.ts. */
+  startThdLevelSweep: (req: ThdLevelSweepStartRequest) =>
+    request<ThdSweepStarted>('/sweep/thd-vs-frequency/start-levels', { method: 'POST', body: JSON.stringify(req) }),
 
   /** The level axis. Cancel/status/clear/save are shared with the frequency sweep — one runner, one sweep at a time. */
   startThdAmplitudeSweep: (req: ThdAmplitudeSweepStartRequest) =>

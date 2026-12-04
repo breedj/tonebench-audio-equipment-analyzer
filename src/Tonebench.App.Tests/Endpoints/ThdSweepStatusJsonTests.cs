@@ -85,4 +85,30 @@ public class ThdSweepStatusJsonTests
         Assert.ThrowsAny<Exception>(() => JsonSerializer.Serialize(new { v = double.NaN }, SerializerOptions));
         Assert.ThrowsAny<Exception>(() => JsonSerializer.Serialize(new { v = double.PositiveInfinity }, SerializerOptions));
     }
+
+    /// <summary>
+    /// A list of levels rides on the status the endpoints serve, and the client reads which passes
+    /// are saved from it -- absent as null on an ordinary run, which is every run before the list.
+    /// </summary>
+    [Fact]
+    public void ALevelList_IsWrittenWithItsPassesAndSavedResults_AndIsNullWithoutOne()
+    {
+        var plain = Status(ThdMethod.Conventional);
+        var withList = plain with
+        {
+            Running = true,
+            LevelSequence = new ThdLevelSequenceStatus(true, 2, [0.1, 1.0, 5.0], "Watt", 7, [41], null),
+        };
+
+        using var none = JsonDocument.Parse(JsonSerializer.Serialize(plain, SerializerOptions));
+        Assert.Equal(JsonValueKind.Null, none.RootElement.GetProperty("levelSequence").ValueKind);
+
+        using var parsed = JsonDocument.Parse(JsonSerializer.Serialize(withList, SerializerOptions));
+        var list = parsed.RootElement.GetProperty("levelSequence");
+        Assert.True(list.GetProperty("running").GetBoolean());
+        Assert.Equal(2, list.GetProperty("pass").GetInt32());
+        Assert.Equal([0.1, 1.0, 5.0], list.GetProperty("levels").EnumerateArray().Select(e => e.GetDouble()));
+        Assert.Equal("Watt", list.GetProperty("levelUnit").GetString());
+        Assert.Equal(41, list.GetProperty("savedResultIds")[0].GetInt64());
+    }
 }

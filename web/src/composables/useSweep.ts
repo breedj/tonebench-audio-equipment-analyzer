@@ -2,6 +2,8 @@ import { computed, ref, shallowRef, type InjectionKey, type Ref } from 'vue'
 import {
   api,
   type ThdAmplitudeSweepStartRequest,
+  type ThdLevelSequenceStatus,
+  type ThdLevelSweepStartRequest,
   type ThdMethodName,
   type ThdSweepPoint,
   type ThdSweepStartRequest,
@@ -9,6 +11,7 @@ import {
 } from '../api/client'
 import { SweepPhase, type SweepPointFrame, type SweepProgressFrame } from '../streaming/protocol'
 import { siPrefixed } from '../sweep/xAxis'
+import { createRemainingTracker, formatRemaining, tickingNow } from '../sweep/remaining'
 
 /**
  * The sweep's client-side state — one store for both axes, because there is one runner and so only
@@ -48,6 +51,11 @@ const thdMethod = ref<ThdMethodName>('Conventional')
  * running by a reload, whose request this browser never saw.
  */
 const requestedEndFreqHz = ref<number | null>(null)
+/** The list of levels the run is a pass of, or the last one's -- see sweep/levelList.ts. Null for an ordinary run. */
+const levelSequence = ref<ThdLevelSequenceStatus | null>(null)
+/** Times the points as they land, for the status bar's "about 2 min left" -- see sweep/remaining.ts. */
+const remaining = createRemainingTracker()
+const now = tickingNow(running)
 const generatorAmpDbv = ref(0)
 const error = ref<string | null>(null)
 /** Why a finished sweep ended early (the THD stop threshold) — null for one that ran to the end. */
@@ -99,6 +107,10 @@ const PHASE_BY_NAME: Record<string, SweepPhase> = {
 }
 
 function applyStatus(status: ThdSweepStatus) {
+  const previousPass = levelSequence.value?.running ? levelSequence.value.pass : null
+  levelSequence.value = status.levelSequence ?? null
+  // A list's next pass: the one just ended is how long a pass takes.
+  if (previousPass !== null && levelSequence.value?.running && levelSequence.value.pass > previousPass) remaining.nextPass()
   running.value = status.running
   phase.value = PHASE_BY_NAME[status.phase] ?? SweepPhase.Idle
   index.value = status.index
@@ -157,12 +169,16 @@ function ingestProgress(frame: SweepProgressFrame) {
   index.value = frame.index
   currentX.value = frame.currentX
   if (frame.total > 0) total.value = frame.total
+  if (frame.phase === SweepPhase.Sweeping) remaining.point(frame.index)
   running.value =
     frame.phase === SweepPhase.DeterminingLevel ||
     frame.phase === SweepPhase.DeterminingRange ||
     frame.phase === SweepPhase.NoiseFloor ||
     frame.phase === SweepPhase.Resting ||
-    frame.phase === SweepPhase.Sweeping
+    frame.phase === SweepPhase.Sweeping ||
+    // A pass of a list finishing is not the run finishing: the list saves it and starts the next.
+    // The refresh below says which it was, the server announcing the list's own end separately.
+    (frame.phase === SweepPhase.Finished && levelSequence.value?.running === true)
 
   // The frame carries no message; the reason lives on the status endpoint -- an error on a failed
   // sweep, and on a finished one whether it stopped short at the THD threshold.
@@ -186,6 +202,25 @@ async function start(request: ThdSweepStartRequest) {
   return started
 }
 
+/** The frequency sweep at several levels -- see sweep/levelList.ts. Started like `start`, from the first pass. */
+async function startLevels(request: ThdLevelSweepStartRequest) {
+  const started = began('Frequency', await beginWith(() => api.startThdLevelSweep(request)))
+  thdMethod.value = request.sweep.thdMethod
+  requestedEndFreqHz.value = request.sweep.endFreqHz
+  // Optimistic, like `running`: the list is known to run from here, and a pass finishing before the
+  // first status read must not read as the end of it.
+  levelSequence.value = {
+    running: true,
+    pass: 1,
+    levels: [...new Set(request.levelValues)],
+    levelUnit: request.sweep.levelUnit,
+    measurementTypeId: request.measurementTypeId,
+    savedResultIds: [],
+    error: null,
+  }
+  return started
+}
+
 async function startAmplitude(request: ThdAmplitudeSweepStartRequest) {
   const started = began('Amplitude', await beginWith(() => api.startThdAmplitudeSweep(request)))
   thdMethod.value = 'Conventional'
@@ -194,6 +229,8 @@ async function startAmplitude(request: ThdAmplitudeSweepStartRequest) {
 }
 
 async function beginWith<T>(call: () => Promise<T>): Promise<T> {
+  levelSequence.value = null
+  remaining.reset()
   measured.value = []
   error.value = null
   stopReason.value = null
@@ -256,6 +293,7 @@ export function useSweep() {
     points,
     thdMethod,
     requestedEndFreqHz,
+    levelSequence,
 
     /** "Point 7/31 · 1.26 kHz" (or "· 250 mV") — the progress readout, in the style of metrics.ts's formatAveraging. */
     progressLabel: computed(() => {
@@ -272,7 +310,19 @@ export function useSweep() {
       return phaseLabel[phase.value]
     }),
 
+    /**
+     * "about 2 min left" while a sweep runs, from how long its points have taken -- the whole list's
+     * remainder when the run is one pass of a list. Empty until two points have been timed.
+     */
+    remainingLabel: computed(() => {
+      if (!running.value) return ''
+      const list = levelSequence.value
+      const passesLeft = list?.running ? list.levels.length - list.pass : 0
+      return formatRemaining(remaining.estimate(now.value, total.value, passesLeft))
+    }),
+
     start,
+    startLevels,
     startAmplitude,
     cancel,
     clear,

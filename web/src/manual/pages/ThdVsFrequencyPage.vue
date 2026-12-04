@@ -255,6 +255,29 @@ const { showPage } = useManual()
       disabled while a sweep runs so a two-minute measurement cannot be thrown away by a stray
       click.
     </p>
+    <p>
+      Once two points have been measured, the status bar adds how long is left — "about 2 min
+      left" — worked out from how long the points so far have actually taken, so it already
+      includes the DUT's settling and this PC's speed. It is rounded on purpose: to the minute above
+      two minutes, to ten seconds below, and "a few seconds" at the end. The estimate under the
+      settings is the same figure worked out before the run: the points, the noise floor and, in an
+      output-referred mode, the level search at 1 kHz. On the simulator the two agreed to within a
+      second and a half.
+    </p>
+
+    <h3>Several levels in one run</h3>
+    <p>
+      Type more levels into <strong>Further levels</strong> — <code>1, 5</code> after a first level
+      of 0.1 W, say — and the run sweeps the band once per level, each pass at its own level, in the
+      order typed. Every pass is saved as a result of its own the moment it finishes, named after its
+      level (<strong>1 W</strong>, <strong>2.83 V out</strong>, <strong>−12.5 dBV generator</strong>),
+      and checked on the chart, so the finished run reads as one curve per level; the last pass is
+      also the live sweep on screen. Up to four levels in all, which is as many curves as the chart
+      draws at once. The status bar says which pass is running — "Level 2 of 3 (1 W)" — and the time
+      left covers the passes still to come. <strong>Cancel</strong> keeps every pass that finished;
+      the one it interrupted is on screen and can still be saved by hand. The list is refused before
+      anything is played if any of its levels would be, and a pass that fails ends the list there.
+    </p>
 
     <h2>Points it could not trust</h2>
     <p>
@@ -318,6 +341,15 @@ const { showPage } = useManual()
             Each level mode keeps its own figure <em>and</em> its own unit, so switching mode
             brings back what that mode was last set to rather than reading the previous
             mode's number in the new unit.
+          </td>
+        </tr>
+        <tr>
+          <td>Further levels</td>
+          <td>
+            More levels to run after the first, in the same mode and unit, separated by commas or
+            spaces — see <em>Several levels in one run</em> above. Empty is an ordinary single
+            sweep. Up to three, a level already in the list counting once. Changing the level mode
+            or the unit clears it, the numbers no longer meaning what they were typed as.
           </td>
         </tr>
         <tr>

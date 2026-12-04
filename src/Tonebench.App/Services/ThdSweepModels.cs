@@ -650,7 +650,30 @@ public sealed record ThdSweepStatus(
     /// Points the sweep measured and got no reading from -- no fundamental found on a measured
     /// channel -- so no point was made. They used to leave a gap in the chart and nothing else.
     /// </summary>
-    int PointsWithoutReading = 0);
+    int PointsWithoutReading = 0,
+    /// <summary>
+    /// The level list this run is one pass of, or the last one's; null when no list has run since
+    /// the app started. Put on by the endpoints (<see cref="ThdLevelSequence.Decorate"/>), never by
+    /// the runner, which knows nothing of the passes around the one it is running.
+    /// </summary>
+    ThdLevelSequenceStatus? LevelSequence = null);
+
+/// <summary>
+/// A THD-vs-frequency run at several levels -- see <see cref="ThdLevelSequence"/>.
+/// </summary>
+/// <param name="Running">True from the first pass's start to the last pass's save, gaps included.</param>
+/// <param name="Pass">The pass being measured, from 1; the last one once the list has ended.</param>
+/// <param name="Levels">Every level of the list, in the order they are measured, in the request's own unit.</param>
+/// <param name="SavedResultIds">One per pass that finished and was saved, in order.</param>
+/// <param name="Error">Why the list ended early -- a pass that failed or a save that was refused. Null otherwise, and null when it was cancelled.</param>
+public sealed record ThdLevelSequenceStatus(
+    bool Running,
+    int Pass,
+    IReadOnlyList<double> Levels,
+    string LevelUnit,
+    long MeasurementTypeId,
+    IReadOnlyList<long> SavedResultIds,
+    string? Error);
 
 /// <summary>The immediate reply to a start request: the sweep itself runs in the background.</summary>
 /// <param name="PointCount">How many points the sweep will measure.</param>

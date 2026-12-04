@@ -779,6 +779,8 @@ public sealed class MeasurementSaveService(
         }
         if (snapshot.Averaging != AveragingMode.Off && snapshot.AverageCount > 1 && snapshot.AveragesTaken < snapshot.AverageCount)
             bits |= SweepSuspect.ShortAverage;
+        if (snapshot.InputOverRange)
+            bits |= SweepSuspect.InputOverRange;
         return bits;
     }
 

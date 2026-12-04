@@ -124,7 +124,14 @@ public sealed record SpectrumSnapshot(
     /// stream's shape, and whether anything went wrong -- see <see cref="CaptureContext"/>. Null where
     /// nothing supplied one (a pipeline driven without a session, as some tests do).
     /// </summary>
-    CaptureContext? Capture = null);
+    CaptureContext? Capture = null,
+    /// <summary>
+    /// This record's peak, as the analyzer's own input saw it, came within
+    /// <see cref="SpectrumPipeline.InputOverRangeMarginDb"/> of the input range's full scale -- see
+    /// <see cref="SpectrumPipeline.RetainedInputOverRange"/>. False where there is no <see cref="Capture"/>
+    /// to say what the range was.
+    /// </summary>
+    bool InputOverRange = false);
 
 /// <summary>
 /// The session's state at the moment a trace was retained, for a save to record.

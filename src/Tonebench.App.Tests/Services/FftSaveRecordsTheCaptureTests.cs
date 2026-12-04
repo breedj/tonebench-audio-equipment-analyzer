@@ -133,6 +133,36 @@ public class FftSaveRecordsTheCaptureTests
         });
     }
 
+    /// <summary>
+    /// A record whose peak reaches the input range's full scale is over range: the status says so
+    /// for the capture on screen, and a save marks it. Under Manual ranging, which is where nothing
+    /// steps the range up by itself; the same tone 12 dB down is clean.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, true)]
+    [InlineData(-12.0, false)]
+    public async Task ACaptureAtTheInputRangesFullScale_IsOverRange_OnScreenAndInTheSave(double toneDbv, bool overRange)
+    {
+        await WithHarnessAsync(async h =>
+        {
+            await h.Session.SetRangingModeAsync(RangingMode.Manual, CancellationToken.None);
+            await h.Session.SetInputRangeAsync(0.0, CancellationToken.None);
+            double toneHz = CoherentFrequency.Nearest(1000.0, SampleRateHz, FftSize).FrequencyHz;
+            var playing = new GeneratorConfig(
+                new ChannelGeneratorConfig(true, [new GeneratorTone(toneHz, toneDbv)]), ChannelGeneratorConfig.Off) { SnapToBin = false };
+
+            var (_, typeId) = await h.CaptureAndStopAsync(playing);
+
+            Assert.Equal(overRange, h.Session.GetStatus().InputOverRange);
+            Assert.Equal(overRange, h.Pipeline.LatestSnapshots()[0].InputOverRange);
+
+            long resultId = await h.SaveService.SaveAsync(typeId, "range", null, null, CancellationToken.None);
+            var detail = await h.Measurements.GetResultAsync(resultId, CancellationToken.None);
+            int suspect = detail!.MetricsByChannel[0].TryGetValue("suspect", out double bits) ? (int)bits : 0;
+            Assert.Equal(overRange, (suspect & SweepSuspect.InputOverRange) != 0);
+        });
+    }
+
     [Fact]
     public void ACaptureIsSuspect_ForLostAudio_AClippedGenerator_OrAnAverageCutShort()
     {

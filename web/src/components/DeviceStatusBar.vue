@@ -1204,6 +1204,20 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
       generator clipped
     </span>
     <!--
+      The other end of the same fault: what came *in* reached the input range's full scale, so the
+      ADC may have clipped it and the harmonics on screen may be the analyzer's own. Of the capture
+      on screen, not of the run -- a QA403's ranger steps up on such a peak and flushes the record
+      that tripped it, so a run-long flag would be lit on every auto-ranged run. Matters most under
+      Manual ranging and on a sound card, neither of which steps up by itself.
+    -->
+    <span
+      v-if="status?.inputOverRange"
+      class="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300"
+      title="The capture on screen reached the input range's full scale, so the analyzer's input may have clipped it -- and a clipped input has distortion of its own, which every harmonic figure would then include. Widen the input range (or set Ranging back to Auto), or lower the level reaching the analyzer. A saved result keeps the mark."
+    >
+      input over range
+    </span>
+    <!--
       The transport's own drops, and the one of the three that does NOT mean the measurement is
       wrong: the samples all arrived and anything saved from this run is sound. What is lost is a
       frame of one tick's *set*, which this client pairs by seq — so a torn tick reads as the

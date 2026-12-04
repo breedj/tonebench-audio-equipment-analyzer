@@ -262,6 +262,13 @@ public static class SweepSuspect
     /// <summary>The trace holds fewer averages than were asked for -- a run stopped before the averager filled. An FFT result's bit.</summary>
     public const int ShortAverage = 16;
 
+    /// <summary>
+    /// The capture's own peak reached the input range's full scale (within
+    /// <see cref="Streaming.SpectrumPipeline.InputOverRangeMarginDb"/>), so the ADC may have clipped
+    /// and every harmonic figure may be the analyzer's own. An FFT result's bit.
+    /// </summary>
+    public const int InputOverRange = 32;
+
     /// <summary>The reasons, in words, for a log line or a report footnote.</summary>
     public static string Describe(int bits)
     {
@@ -274,6 +281,8 @@ public static class SweepSuspect
             parts.Add("the fundamental found is not the tone played");
         if ((bits & Clipped) != 0)
             parts.Add("the generator clipped");
+        if ((bits & InputOverRange) != 0)
+            parts.Add("the input was at or over its range's full scale");
         if ((bits & ShortAverage) != 0)
             parts.Add("fewer averages than asked for");
         return string.Join("; ", parts);

@@ -18,6 +18,8 @@ export const SWEEP_SUSPECT = {
   clipped: 8,
   /** The trace holds fewer averages than were asked for: the run was stopped before the averager filled. An FFT result's bit. */
   shortAverage: 16,
+  /** The capture's peak reached the input range's full scale, so the ADC may have clipped. An FFT result's bit. */
+  inputOverRange: 32,
 } as const
 
 /** Whether a point carries any reason not to be trusted. */
@@ -34,6 +36,7 @@ export function describeSuspect(bits: number | undefined): string {
   if (b & SWEEP_SUSPECT.toneMismatch) parts.push('the fundamental found is not the tone played')
   if (b & SWEEP_SUSPECT.clipped) parts.push('the generator clipped')
   if (b & SWEEP_SUSPECT.shortAverage) parts.push('fewer averages than asked for')
+  if (b & SWEEP_SUSPECT.inputOverRange) parts.push("the input was at or over its range's full scale")
   return parts.join('; ')
 }
 
@@ -48,6 +51,7 @@ export function captureSuspectSentence(bits: number | undefined): string {
   const parts: string[] = []
   if (b & SWEEP_SUSPECT.streamBreak) parts.push('audio was lost while the acquisition ran')
   if (b & SWEEP_SUSPECT.clipped) parts.push('the generator clipped')
+  if (b & SWEEP_SUSPECT.inputOverRange) parts.push("the input reached its range's full scale and may have clipped")
   if (b & SWEEP_SUSPECT.shortAverage) parts.push('it was stopped before every average was taken')
   return parts.length > 0 ? `Not fully trustworthy: ${parts.join('; ')}.` : ''
 }

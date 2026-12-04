@@ -439,6 +439,14 @@ public sealed record DeviceStatusResponse(
     /// </summary>
     bool OutputClippedDuringAcquisition = false,
     /// <summary>
+    /// The capture on screen came within half a decibel of the input range's full scale, so the ADC
+    /// may have clipped it: the pipeline's retained records, read through
+    /// <see cref="Streaming.SpectrumPipeline.RetainedInputOverRange"/>. Of the record rather than of
+    /// the run on purpose -- on a QA403 the ranger's own step-up flushes the record that tripped it,
+    /// and a flag that stayed lit for the rest of the run would be wrong on every auto-ranged one.
+    /// </summary>
+    bool InputOverRange = false,
+    /// <summary>
     /// The analyzer's housekeeping sensors, or null on a device that has none (the simulator) or
     /// before the first reading has landed — the UI hides the readout in that case rather than
     /// showing zeroes. A cached last reading: it is refreshed on the same throttled liveness

@@ -73,6 +73,12 @@ export interface DeviceStatus {
    */
   outputClippedDuringAcquisition: boolean
   /**
+   * The capture on screen came within half a decibel of the input range's full scale, so the ADC
+   * may have clipped it. Of the record, not of the run: see DeviceStatusResponse.InputOverRange.
+   * Absent from a server older than the flag.
+   */
+  inputOverRange?: boolean
+  /**
    * How long, in ms, a peak must stay under-range before autoranging steps to a more sensitive
    * range. Same null-means-no-autoranging convention as autoRangeEnabled.
    */

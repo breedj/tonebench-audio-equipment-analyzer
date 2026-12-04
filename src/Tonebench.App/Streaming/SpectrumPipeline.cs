@@ -469,6 +469,48 @@ public sealed class SpectrumPipeline(
     }
 
     /// <summary>
+    /// How close to an input range's full scale a record's peak may come before the capture is
+    /// called over range. The range is a sine's RMS at full scale and the peak is RMS-referenced
+    /// (<see cref="SpectrumMeters.AnalyzerPeakDbv"/>), so the two compare directly; half a decibel
+    /// is inside the 3 dB the rangers trip at, so on an auto-ranged bench a record only gets here
+    /// when the ranger had no wider rung to go to, or was not allowed to step.
+    /// </summary>
+    public const double InputOverRangeMarginDb = 0.5;
+
+    /// <summary>
+    /// Whether this retained record's peak, as the analyzer's own input saw it (external gain put
+    /// back), reached the input range's full scale. Of the <b>record</b>: on a QA403 the ranger's
+    /// step-up flushes the record that tripped it, so a flag kept for the run would be lit on every
+    /// auto-ranged one. The peak is taken after the analysis filter, which a chain that cuts what
+    /// clipped could hide -- the one case this can miss.
+    /// </summary>
+    private static bool IsInputOverRange(RetainedSpectrum retained) =>
+        retained.Capture is { } capture
+        && retained.AmpPower is not null
+        && retained.PeakDbv + retained.ExternalGainDb >= capture.InputRangeDbv - InputOverRangeMarginDb;
+
+    /// <summary>
+    /// Whether any retained record is over range -- see <see cref="IsInputOverRange"/>. Read by the
+    /// device status on every poll, so a field read under the lock and nothing else.
+    /// </summary>
+    public bool RetainedInputOverRange
+    {
+        get
+        {
+            lock (_retainedLock)
+            {
+                for (int ch = 0; ch < MaxChannels; ch++)
+                {
+                    if (IsInputOverRange(_retained[ch]))
+                        return true;
+                }
+
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
     /// The last full-resolution spectrum retained per channel, for a "save current capture"
     /// action -- deliberately unrelated to the ~1600-column decimated display frames this
     /// pipeline broadcasts. Empty before the first tick or right after <see cref="Flush"/>; a
@@ -505,7 +547,8 @@ public sealed class SpectrumPipeline(
                     retained.SampleRateHz, retained.BinSizeHz, retained.FftSize,
                     retained.Window, retained.Sums, dbv, retained.Meters, retained.PreviewFft, retained.PreviewScope,
                     retained.Complex, retained.Noise, retained.Weighting,
-                    retained.Averaging, retained.AverageCount, retained.AveragesTaken, retained.Capture));
+                    retained.Averaging, retained.AverageCount, retained.AveragesTaken, retained.Capture,
+                    IsInputOverRange(retained)));
             }
 
             return result?.ToArray() ?? [];

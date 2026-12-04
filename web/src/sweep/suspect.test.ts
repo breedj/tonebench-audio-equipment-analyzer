@@ -15,7 +15,7 @@ import { captureSuspectSentence, describeSuspect, historySuspectTitle, isSuspect
 describe('suspect', () => {
   it('mirrors the server bits', () => {
     // Tonebench.App.Services.SweepSuspect
-    expect(SWEEP_SUSPECT).toEqual({ streamBreak: 1, shortCapture: 2, toneMismatch: 4, clipped: 8, shortAverage: 16 })
+    expect(SWEEP_SUSPECT).toEqual({ streamBreak: 1, shortCapture: 2, toneMismatch: 4, clipped: 8, shortAverage: 16, inputOverRange: 32 })
   })
 
   it('reads an absent or zero flag as a clean point', () => {
@@ -116,6 +116,12 @@ describe('a saved FFT capture', () => {
 
   it('the new bits have their own words in the sweep wording too', () => {
     expect(describeSuspect(SWEEP_SUSPECT.clipped | SWEEP_SUSPECT.shortAverage)).toBe('the generator clipped; fewer averages than asked for')
+  })
+
+  it('names an input that reached full scale', () => {
+    expect(captureSuspectSentence(SWEEP_SUSPECT.inputOverRange)).toBe(
+      "Not fully trustworthy: the input reached its range's full scale and may have clipped.",
+    )
   })
 
   it('the history row says a sweep has flagged points, and a capture is marked as a whole', () => {

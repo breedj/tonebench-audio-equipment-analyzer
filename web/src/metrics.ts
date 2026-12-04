@@ -201,6 +201,28 @@ export interface StimulusSummary {
  * THD, the harmonics table, IMD and TD+N are not affected and keep their values: those are the
  * figures a multi-tone test is for.
  */
+/**
+ * The band RMS a band with nothing in it reads as: the server clamps the log at the floor of the
+ * float scale (about -6460 dBV) rather than send -Infinity, so anything below this is that clamp
+ * and not a level any input can have.
+ */
+export const EMPTY_BAND_DBV = -1000
+
+/**
+ * Why the noise-integrated tiles have no figure when the measurement band holds no noise to
+ * integrate: wholly inside the tone's own notch, or above Nyquist at the rate being captured. SNR is
+ * then signal over nothing, +∞ dB on the wire, and the noise floor -∞. Measured on both bands
+ * (NonFiniteMetersTests); a save leaves those rows out.
+ */
+export function emptyNoiseBandCaveat(meters: MetersFrame | null, noise: NoiseFiguresFrame | null): string | null {
+  const empty =
+    (meters !== null && (!Number.isFinite(meters.snrDb) || !Number.isFinite(meters.noiseFloorDbv))) ||
+    (noise !== null && noise.bandRmsDbv < EMPTY_BAND_DBV)
+  return empty
+    ? "the measurement band holds no noise to integrate: it lies inside the tone's notch or above Nyquist at this sample rate; widen the Bandwidth"
+    : null
+}
+
 export function noiseFigureCaveat(stimulus: StimulusSummary | null | undefined): string | null {
   if (!stimulus) return null
   if (stimulus.kind === 'Multitone') {
@@ -445,7 +467,7 @@ export function channelTiles(
   stimulus: StimulusSummary | null = null,
 ): MetricTile[] {
   const qualifier = noiseFigureQualifier(noise?.weighting, noise?.mainsExcluded) ?? undefined
-  const caveat = noiseFigureCaveat(stimulus)
+  const caveat = noiseFigureCaveat(stimulus) ?? emptyNoiseBandCaveat(meters, noise)
   // The tiles integrated over the noise band. Exactly the set a weighting qualifies, and exactly
   // the set that assumes the record holds one fundamental — a weighting changes what "noise" means,
   // and a second tone changes what is counted as noise at all. A tile that reads n/a drops the

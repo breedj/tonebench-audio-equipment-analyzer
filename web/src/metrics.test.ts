@@ -13,6 +13,7 @@ import {
   formatWatts,
   generatorTile,
   multitoneToneCount,
+  emptyNoiseBandCaveat,
   noiseFigureCaveat,
   noiseInputReferredNvPerRootHz,
   NOT_APPLICABLE,
@@ -162,6 +163,25 @@ describe('channelTiles', () => {
 
   it('returns an empty list when there is no data yet', () => {
     expect(channelTiles(null, [], 8)).toEqual([])
+  })
+
+  it('reads n/a with the reason on every noise tile when the band holds no noise, and keeps THD', () => {
+    // A band inside the tone's notch or above Nyquist: SNR is signal over nothing, +∞ on the wire.
+    const empty = { ...meters, snrDb: Infinity, noiseFloorDbv: -Infinity }
+    const tiles = channelTiles(empty, [], 8)
+    const snr = tiles.find((t) => t.label === 'SNR dB')
+    expect(snr?.value).toBe(NOT_APPLICABLE)
+    expect(snr?.caveat).toMatch(/holds no noise.*Nyquist/)
+    expect(tiles.some((t) => /Infinity|NaN/.test(t.value))).toBe(false)
+    expect(tiles.find((t) => t.label === 'THD %')?.value).not.toBe(NOT_APPLICABLE)
+  })
+
+  it('says the same with no fundamental, when the band RMS is the clamp an empty band reads as', () => {
+    expect(emptyNoiseBandCaveat(null, null)).toBeNull()
+    expect(emptyNoiseBandCaveat(meters, null)).toBeNull()
+    const base = { header: meters.header, measurementLoHz: 30000, measurementHiHz: 40000, noiseDensityDbvPerRootHz: -3000, enbwHz: 2.2, weighting: { standard: 'None' as const, user1: false, user2: false }, mainsExcluded: false, mainsFrequencyHz: 0, held: false }
+    expect(emptyNoiseBandCaveat(null, { ...base, bandRmsDbv: -6463 })).toMatch(/holds no noise/)
+    expect(emptyNoiseBandCaveat(null, { ...base, bandRmsDbv: -150 })).toBeNull()
   })
 
   it('derives N-D/SNR dBr directly from the already-sent noiseFloorDbv field', () => {

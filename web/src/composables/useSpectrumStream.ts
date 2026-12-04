@@ -29,6 +29,7 @@ import {
   type ScopeFrame,
   type SpectrumFrame,
 } from '../streaming/protocol'
+import type { CaptureTones } from '../measurements/captureTones'
 import { useFrequencyResponse } from './useFrequencyResponse'
 import { useImdSweep } from './useImdSweep'
 import { useImpedance } from './useImpedance'
@@ -48,6 +49,8 @@ export interface FftDisplayState {
   noise: Record<number, NoiseFiguresFrame>
   scope: Record<number, ScopeFrame>
   scopeResidual: Record<number, ScopeFrame>
+  /** The tones the generator played while this capture was taken -- see measurements/captureTones.ts. */
+  captureTones: CaptureTones
 }
 
 /**
@@ -57,6 +60,8 @@ export interface FftDisplayState {
  */
 export function useSpectrumStream() {
   const spectrum = shallowRef<Record<number, SpectrumFrame>>({})
+  /** Written by App.vue from the device status (nextCaptureTones); held here so it parks with the display. */
+  const captureTones = shallowRef<CaptureTones>({})
   /**
    * The last *overview* frame per channel — the un-flagged one, covering the whole measured span.
    *
@@ -341,6 +346,7 @@ const outputImpedance = useOutputImpedance()
       noise: noise.value,
       scope: scope.value,
       scopeResidual: scopeResidual.value,
+      captureTones: captureTones.value,
     }
   }
 
@@ -358,6 +364,7 @@ const outputImpedance = useOutputImpedance()
     noise.value = state?.noise ?? {}
     scope.value = state?.scope ?? {}
     scopeResidual.value = state?.scopeResidual ?? {}
+    captureTones.value = state?.captureTones ?? {}
   }
 
   return {
@@ -370,6 +377,7 @@ const outputImpedance = useOutputImpedance()
     noise,
     scope,
     scopeResidual,
+    captureTones,
     connected,
     setViewport,
     clearScope,

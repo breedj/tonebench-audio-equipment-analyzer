@@ -150,6 +150,20 @@ public static class AcquisitionEndpoints
         int fftSize = request.FftSize ?? current.FftSize;
         if (fftSize <= 0 || (fftSize & (fftSize - 1)) != 0)
             return Results.BadRequest("FftSize must be a power of two.");
+        if (fftSize < SpectrumConfigBounds.MinFftSize || fftSize > SpectrumConfigBounds.MaxFftSize)
+            return Results.BadRequest($"FftSize must be between {SpectrumConfigBounds.MinFftSize} and {SpectrumConfigBounds.MaxFftSize}.");
+
+        int averageCount = request.AverageCount ?? current.AverageCount;
+        if (averageCount < 1 || averageCount > SpectrumConfigBounds.MaxAverageCount)
+            return Results.BadRequest($"AverageCount must be between 1 and {SpectrumConfigBounds.MaxAverageCount}.");
+
+        int frameRateHz = request.TargetFrameRateHz ?? current.TargetFrameRateHz;
+        if (frameRateHz < 1 || frameRateHz > SpectrumConfigBounds.MaxFrameRateHz)
+            return Results.BadRequest($"TargetFrameRateHz must be between 1 and {SpectrumConfigBounds.MaxFrameRateHz}.");
+
+        int otherPeaksCount = request.OtherPeaksCount ?? current.OtherPeaksCount;
+        if (otherPeaksCount < 0 || otherPeaksCount > SpectrumConfigBounds.MaxOtherPeaks)
+            return Results.BadRequest($"OtherPeaksCount must be between 0 and {SpectrumConfigBounds.MaxOtherPeaks}.");
 
         if (!EnumParsing.TryParse<WindowType>(request.Window, current.Window, out var window, out var windowError))
             return Results.BadRequest(windowError);
@@ -231,9 +245,9 @@ public static class AcquisitionEndpoints
             FftSize = fftSize,
             Window = window,
             Averaging = averaging,
-            AverageCount = request.AverageCount ?? current.AverageCount,
-            TargetFrameRateHz = request.TargetFrameRateHz ?? current.TargetFrameRateHz,
-            OtherPeaksCount = request.OtherPeaksCount ?? current.OtherPeaksCount,
+            AverageCount = averageCount,
+            TargetFrameRateHz = frameRateHz,
+            OtherPeaksCount = otherPeaksCount,
             ProcessLeft = request.ProcessLeft ?? current.ProcessLeft,
             ProcessRight = request.ProcessRight ?? current.ProcessRight,
             ScopeResidual = request.ScopeResidual ?? current.ScopeResidual,
@@ -298,6 +312,21 @@ public static class AcquisitionEndpoints
             false => null,
             true => new MainsExclusionSpec(true, benchFrequencyHz),
         };
+}
+
+/// <summary>
+/// What <c>/spectrum-config</c> accepts. The FFT sizes are every size any screen offers (the
+/// simulation import's 1024 at the bottom, the FFT screen's 1 M at the top); 0 averages is an
+/// averager with nothing to hold and a frame rate of 0 a worker that never ticks. The upper limits
+/// on the other three are far past anything a screen sends and only keep a typed figure sane.
+/// </summary>
+public static class SpectrumConfigBounds
+{
+    public const int MinFftSize = 1024;
+    public const int MaxFftSize = 1 << 20;
+    public const int MaxAverageCount = 10_000;
+    public const int MaxFrameRateHz = 60;
+    public const int MaxOtherPeaks = 100;
 }
 
 /// <summary>

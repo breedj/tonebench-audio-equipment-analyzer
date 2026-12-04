@@ -794,6 +794,23 @@ public sealed class MeasurementSaveService(
     internal static void AppendChannelMetrics(
         List<MeasurementMetric> metrics, int channel, SpectrumMeters? meters, NoiseFigures? noise, double binSizeHz)
     {
+        int first = metrics.Count;
+        AppendChannelMetricsCore(metrics, channel, meters, noise, binSizeHz);
+        // A figure the analysis could not give is left out rather than stored as an infinity or a
+        // NaN: System.Text.Json refuses both part way through writing the result's detail, after the
+        // 200 has gone out. A measurement band with no noise bins in it (inside the tone's notch, or
+        // above Nyquist) is the case that reaches here: SNR is signal over nothing. An absent row is
+        // what a reader already shows as "no reading".
+        for (int i = metrics.Count - 1; i >= first; i--)
+        {
+            if (!double.IsFinite(metrics[i].Value))
+                metrics.RemoveAt(i);
+        }
+    }
+
+    private static void AppendChannelMetricsCore(
+        List<MeasurementMetric> metrics, int channel, SpectrumMeters? meters, NoiseFigures? noise, double binSizeHz)
+    {
         // Ahead of the fundamental check: these two need none, and a noise measurement with
         // the generator off is exactly the case where there is none.
         if (noise is { } n)

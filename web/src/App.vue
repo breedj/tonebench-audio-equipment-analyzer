@@ -11,6 +11,7 @@ import { useSpectrumStream, type FftDisplayState } from './composables/useSpectr
 import { useMeasurements, type OverlayEntry } from './composables/useMeasurements'
 import { curveOverlayScreen, sweepOverlayScreen, type CurveOverlayScreen } from './measurements/overlayScope'
 import { sweepOverlays } from './measurements/sweepOverlayStyles'
+import { nextCaptureTones } from './measurements/captureTones'
 import { spectrumAxisOverlay } from './measurements/spectrumOverlayColors'
 import { useProjects } from './composables/useProjects'
 import { useTrash } from './composables/useTrash'
@@ -298,10 +299,19 @@ const {
   noise,
   scope,
   scopeResidual,
+  captureTones,
   setViewport,
   captureFftDisplay,
   restoreFftDisplay,
 } = useSpectrumStream()
+// The tones each channel was playing during the capture on screen, held through the Stop that
+// silences the generator: what the Gain tiles and a report divide by. See measurements/captureTones.ts.
+watch(
+  () => status.value,
+  (next) => {
+    captureTones.value = nextCaptureTones(captureTones.value, next)
+  },
+)
 const {
   overlays,
   load: loadMeasurements,
@@ -4806,7 +4816,8 @@ function buildLiveSubject(): ReportSubject | null {
       weightingLabel: weightingAnnunciator.value,
       display: useChartDisplay(),
       selectedMetrics: selectedMetrics.value,
-      generatorTones: status.value?.generatorLeft.tones ?? [],
+      // The capture's own tones, held through Stop -- the live ones are silenced by then.
+      generatorTones: captureTones.value[0] ?? [],
       // The staged stimulus, not the live one: a report is usually taken after Stop, which silences
       // DeviceStatus's tones — MetricsPanel.vue decides the same thing from the same place.
       stimulus: stimulusSummary(stimulusKind.value, stimulusTones, stimulusMultitone),
@@ -8278,7 +8289,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     v-if="spectrumConfig?.processLeft ?? true"
                     channel-label="L"
                     :meters="meters[0] ?? null"
-                    :generator-tones="status?.generatorLeft.tones ?? []"
+                    :generator-tones="captureTones[0] ?? []"
                     :imd="intermodulation[0] ?? null"
                     :imd-unresolved="imdUnresolved[0] ?? false"
                     :noise="noise[0] ?? null"
@@ -8288,7 +8299,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     v-if="spectrumConfig?.processRight ?? true"
                     channel-label="R"
                     :meters="meters[1] ?? null"
-                    :generator-tones="status?.generatorRight.tones ?? []"
+                    :generator-tones="captureTones[1] ?? []"
                     :imd="intermodulation[1] ?? null"
                     :imd-unresolved="imdUnresolved[1] ?? false"
                     :noise="noise[1] ?? null"

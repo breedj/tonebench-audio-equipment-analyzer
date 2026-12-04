@@ -1472,7 +1472,7 @@ const sweepOverlaySelections = computed(() =>
 
 // Chart display preferences. Local view state, persisted into the measurement type's params_json
 // alongside the sweep's own run settings — see applyStoredSweepDisplay/buildTypeParamsJson below.
-const sweepUnit = ref<'percent' | 'db'>('percent')
+const sweepUnit = ref<'percent' | 'db' | 'sinad'>('percent')
 const sweepShowNoiseFloor = ref(false)
 
 // Per-trace visibility. THD/D2/D3 on by default; D4/D5/D6+ and noise floor start off, per Joost.
@@ -1561,6 +1561,9 @@ const sweepXTo = computed<number>({
 // 0 dB for the Magnitude trace, and no percentage expresses that.
 const sweepYTopDb = ref(20)
 const sweepYBottomDb = ref(-160)
+// And the SINAD axis its own again: it counts upward, from a different reference -- sweep/display.ts.
+const sweepYSinadTopDb = ref(120)
+const sweepYSinadBottomDb = ref(0)
 
 // Off by default so nothing changes for a type saved before this existed. Shared by both sweep
 // kinds, same as every other ref on this screen.
@@ -1578,7 +1581,7 @@ watch(
     sweepShowD4, sweepShowD5, sweepShowD6Plus, sweepShowThdN, sweepShowSnr,
     sweepShowLeft, sweepShowRight, sweepThickLines,
     sweepShowDataPoints, sweepYMaxPercent, sweepYMinPercent, sweepXFromHz, sweepXToHz, sweepYTopDb,
-    sweepYBottomDb, sweepAutofitOnDone, sweepAmplitudeXAxis, sweepAmplitudeBounds,
+    sweepYBottomDb, sweepYSinadTopDb, sweepYSinadBottomDb, sweepAutofitOnDone, sweepAmplitudeXAxis, sweepAmplitudeBounds,
     sweepFitPreviewSpectrum, sweepFitPreviewScope,
   ],
   () => {
@@ -1622,6 +1625,8 @@ function currentSweepDisplay(): SweepDisplay {
     yMinPercent: sweepYMinPercent.value,
     yTopDb: sweepYTopDb.value,
     yBottomDb: sweepYBottomDb.value,
+    ySinadTopDb: sweepYSinadTopDb.value,
+    ySinadBottomDb: sweepYSinadBottomDb.value,
     xFromHz: sweepXFromHz.value,
     xToHz: sweepXToHz.value,
     amplitudeXAxis: sweepAmplitudeXAxis.value,
@@ -1674,6 +1679,8 @@ function applyStoredSweepDisplay(paramsJson: string) {
   sweepXToHz.value = display.xToHz
   sweepYTopDb.value = display.yTopDb
   sweepYBottomDb.value = display.yBottomDb
+  sweepYSinadTopDb.value = display.ySinadTopDb
+  sweepYSinadBottomDb.value = display.ySinadBottomDb
   // Absent reads as the app's own default, like every field above — never as whatever the last
   // measurement left on screen. The sweep kinds state `false` in a new type's params_json anyway.
   sweepAutofitOnDone.value = stored.chartAutofitOnDone === true
@@ -5823,6 +5830,8 @@ function buildTypeParamsJsonCore(): string | undefined {
     chartYMinPercent: sweepYMinPercent.value,
     chartYTopDb: sweepYTopDb.value,
     chartYBottomDb: sweepYBottomDb.value,
+    chartSinadTopDb: sweepYSinadTopDb.value,
+    chartSinadBottomDb: sweepYSinadBottomDb.value,
     chartAutofitOnDone: sweepAutofitOnDone.value,
     chartFitPreviewSpectrum: sweepFitPreviewSpectrum.value,
     chartFitPreviewScope: sweepFitPreviewScope.value,
@@ -5967,8 +5976,12 @@ function onSpectrumAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
 }
 
 function onSweepAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  const percent = sweepUnit.value !== 'db'
-  const y = percent ? { top: sweepYMaxPercent, bottom: sweepYMinPercent } : { top: sweepYTopDb, bottom: sweepYBottomDb }
+  const percent = sweepUnit.value === 'percent'
+  const y = percent
+    ? { top: sweepYMaxPercent, bottom: sweepYMinPercent }
+    : sweepUnit.value === 'sinad'
+      ? { top: sweepYSinadTopDb, bottom: sweepYSinadBottomDb }
+      : { top: sweepYTopDb, bottom: sweepYBottomDb }
   // Two of these pairs are dropdowns -- the frequency axis' and the percent axis' -- so they snap
   // outward to a value the list offers, as the Bode screens' frequency boxes do; written raw they
   // rendered as blank selects. The typed pairs take the window as it is.
@@ -8063,6 +8076,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :y-min-percent="sweepYMinPercent"
                   :y-top-db="sweepYTopDb"
                   :y-bottom-db="sweepYBottomDb"
+                  :y-sinad-top-db="sweepYSinadTopDb"
+                  :y-sinad-bottom-db="sweepYSinadBottomDb"
                   :x-from="sweepXFrom"
                   @axis-window="onSweepAxisWindow"
                   :x-to="sweepXTo"
@@ -8104,6 +8119,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:y-min-percent="sweepYMinPercent"
                   v-model:y-top-db="sweepYTopDb"
                   v-model:y-bottom-db="sweepYBottomDb"
+                  v-model:y-sinad-top-db="sweepYSinadTopDb"
+                  v-model:y-sinad-bottom-db="sweepYSinadBottomDb"
                   v-model:x-from="sweepXFrom"
                   v-model:x-to="sweepXTo"
                   v-model:x-axis="sweepChartXAxis"

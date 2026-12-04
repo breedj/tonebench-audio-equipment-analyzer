@@ -1,5 +1,5 @@
 import type { ThdMethodName, ThdSweepPoint } from '../api/client'
-import { sweepDistortionDb, sweepTraceLabel, sweepTraceValue, type SweepTraceFamily, type SweepTraceKey } from './points'
+import { sinadDb, sweepDistortionDb, sweepTraceLabel, sweepTraceValue, type SweepTraceFamily, type SweepTraceKey } from './points'
 import { dbvToVolt, formatSweepX, sweepXLabel, sweepXValue, type SweepXAxis } from './xAxis'
 
 /**
@@ -9,8 +9,12 @@ import { dbvToVolt, formatSweepX, sweepXLabel, sweepXValue, type SweepXAxis } fr
  * nothing in a .vue file is testable, which is why the arithmetic lives here and not there.
  */
 
-/** Which unit a distortion figure is written in — the display panel's Unit choice. */
-export type SweepUnit = 'percent' | 'db'
+/**
+ * The display panel's Unit choice. `sinad` is an axis rather than a unit for every trace: the chart
+ * draws SINAD alone, in positive dB, and the table -- which has a SINAD column in every unit --
+ * writes the distortion columns in percent under it.
+ */
+export type SweepUnit = 'percent' | 'db' | 'sinad'
 
 /**
  * A distortion/noise percentage as the metrics pane's active unit wants it — through the same
@@ -22,6 +26,8 @@ export type SweepUnit = 'percent' | 'db'
  * "0%", not a hole in the table.
  */
 export function formatDistortion(percent: number, unit: SweepUnit, gainDb: number): string {
+  // The SINAD axis draws no distortion trace, so the columns fall back to the plain ratio.
+  if (unit === 'sinad') return formatDistortion(percent, 'percent', gainDb)
   if (!Number.isFinite(percent)) return '—'
   // A zero has no decibel figure. percentToDb clamps it to EPSILON to keep the chart's arithmetic
   // finite, which printed about -313 dB plus the gain -- a number, and a wildly wrong one -- where
@@ -136,7 +142,7 @@ function sweepMetricColumnSpecs(
     order(t('thd')), level('Magnitude'),
     order(t('d2')), order(t('d3')), order(t('d4')), order(t('d5')), order(t('d6plus')),
     level('Power'), level('Noise floor'),
-    level('THD+N'), level('SNR'),
+    level('THD+N'), level('SNR'), level('SINAD'),
   ]
 }
 
@@ -260,10 +266,11 @@ export function sweepMetricRow(
     // distortion column.
     d('thdn'),
     formatSnr(point.snrDb),
+    formatSnr(sinadDb(point.thdNPercent)),
   ]
 }
 
-/** An SNR as it is quoted: counting upward, in dB, whatever unit the distortion columns are in. */
+/** An SNR or a SINAD as it is quoted: counting upward, in dB, whatever unit the distortion columns are in. */
 function formatSnr(snrDb: number): string {
   return Number.isFinite(snrDb) ? `${snrDb.toFixed(2)} dB` : '—'
 }

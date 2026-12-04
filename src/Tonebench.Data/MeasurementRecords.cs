@@ -590,6 +590,12 @@ public sealed record ThdVsFrequencyParameters(
     double? ChartXToHz = null,
     double? ChartYTopDb = null,
     double? ChartYBottomDb = null,
+    /// <summary>
+    /// The SINAD axis' own window in dB, the chart's third unit -- see web/src/sweep/display.ts.
+    /// Display only, written by the client and never read here; null on a type saved before it existed.
+    /// </summary>
+    double? ChartSinadTopDb = null,
+    double? ChartSinadBottomDb = null,
     /// <summary>See SweepDisplayPanel.vue's "Autofit when measurement done" checkbox. On for a new type (the Default*ParametersJson seeds); null on a type saved before this existed, treated as false.</summary>
     bool? ChartAutofitOnDone = null,
     /// <summary>
@@ -803,6 +809,12 @@ public sealed record ThdVsAmplitudeParameters(
     double? ChartXTo = null,
     double? ChartYTopDb = null,
     double? ChartYBottomDb = null,
+    /// <summary>
+    /// The SINAD axis' own window in dB, the chart's third unit -- see web/src/sweep/display.ts.
+    /// Display only, written by the client and never read here; null on a type saved before it existed.
+    /// </summary>
+    double? ChartSinadTopDb = null,
+    double? ChartSinadBottomDb = null,
     /// <summary>Off unless the user opts in -- see SweepDisplayPanel.vue's "Autofit when measurement done" checkbox. Null on a type saved before this existed, treated as false.</summary>
     bool? ChartAutofitOnDone = null,
     /// <summary>

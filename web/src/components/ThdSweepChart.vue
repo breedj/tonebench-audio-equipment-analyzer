@@ -110,7 +110,8 @@ const props = withDefaults(defineProps<{
   showSnr: boolean
   showLeft: boolean
   showRight: boolean
-  unit: 'percent' | 'db'
+  /** `sinad` draws SINAD alone on a linear axis of its own, counting upward -- see sweep/readings.ts. */
+  unit: 'percent' | 'db' | 'sinad'
   thickLines: boolean
   showDataPoints: boolean
   /**
@@ -125,6 +126,12 @@ const props = withDefaults(defineProps<{
   yMinPercent: number
   yTopDb: number
   yBottomDb: number
+  /**
+   * The SINAD axis' own window, in dB -- a third pair, for the reason the first two are separate.
+   * Optional so a caller that never offers SINAD (the IMD screen) need not pass it.
+   */
+  ySinadTopDb?: number
+  ySinadBottomDb?: number
   /** X bounds, in whatever unit `xAxis` is in — hertz, volts or watts. */
   xFrom: number
   xTo: number
@@ -175,9 +182,11 @@ const props = withDefaults(defineProps<{
    * Absent on the report's headless render, which has no cursor and draws no line.
    */
   pinnedX?: number | null
-}>(), { annotationNumbers: true })
+}>(), { annotationNumbers: true, ySinadTopDb: 120, ySinadBottomDb: 0 })
 
 const family = computed(() => props.traceFamily ?? 'thd')
+/** The chart's heading, which the PNG export repeats. SINAD is not a distortion figure, so it says so. */
+const chartTitle = computed(() => `${props.unit === 'sinad' ? 'SINAD' : 'Distortion'} vs ${sweepXLabel(props.xAxis).toLowerCase()}`)
 
 /** An overlay's own family, off its stored kind — a stored IMD sweep reads IM2 whichever screen draws it. */
 function familyOf(overlay: OverlayEntry): SweepTraceFamily {
@@ -268,6 +277,9 @@ const TRACES = [
   // noise it measures -- see sweepTraceValue, which is the one place that convention lives.
   { key: 'thdn', label: 'THD+N', width: 1, color: SWEEP_TRACE_COLORS.thdn, show: 'showThdN' },
   { key: 'snr', label: 'SNR', width: 0.8, color: SWEEP_TRACE_COLORS.snr, show: 'showSnr' },
+  // Drawn on the SINAD axis and nowhere else, and there alone: its toggle is the unit, so `show`
+  // names THD+N only to satisfy the table's shape -- activeTraces never reads it for this row.
+  { key: 'sinad', label: 'SINAD', width: 1, color: SWEEP_TRACE_COLORS.sinad, show: 'showThdN' },
 ] as const
 
 type TraceKey = (typeof TRACES)[number]['key'] & SweepTraceKey
@@ -377,7 +389,9 @@ const activeChannels = computed(() => {
 })
 
 const activeTraces = computed(() =>
-  TRACES.filter((t) => props[t.show as TraceToggle] && (!('dbOnly' in t) || props.unit === 'db')),
+  props.unit === 'sinad'
+    ? TRACES.filter((t) => t.key === 'sinad')
+    : TRACES.filter((t) => t.key !== 'sinad' && props[t.show as TraceToggle] && (!('dbOnly' in t) || props.unit === 'db')),
 )
 
 /**
@@ -473,8 +487,9 @@ function toY(point: ThdSweepPoint, key: TraceKey, method: ThdMethodName): number
   if (!Number.isFinite(value)) return null
 
   // Magnitude is a gain in dB and goes straight onto the axis -- it is legitimately negative or
-  // zero, so it must not go through the percent guard below, and there is nothing to convert.
-  if (key === 'magnitude') return value
+  // zero, so it must not go through the percent guard below, and there is nothing to convert. SINAD
+  // is already in dB too (sweepTraceValue), and is drawn on its own axis.
+  if (key === 'magnitude' || key === 'sinad') return value
 
   if (value <= 0) return null
   if (props.unit !== 'db') return value
@@ -489,6 +504,7 @@ function toY(point: ThdSweepPoint, key: TraceKey, method: ThdMethodName): number
 
 /** The y window in axis units, always [bottom, top]. */
 function yRange(): [number, number] {
+  if (props.unit === 'sinad') return [props.ySinadBottomDb, props.ySinadTopDb]
   return props.unit === 'db' ? [props.yBottomDb, props.yTopDb] : [props.yMinPercent, props.yMaxPercent]
 }
 
@@ -713,7 +729,7 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
       // window (see the yTopDb/yBottomDb props), so there is no conversion between the two here --
       // only a choice of which pair yRange() hands back.
       y:
-        props.unit === 'db'
+        props.unit !== 'percent'
           ? { auto: false, range: (_u, min, max) => [min ?? yRange()[0], max ?? yRange()[1]] }
           : {
               distr: 3,
@@ -733,7 +749,11 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
       {
         scale: 'y',
         size: 62,
-        ...axisLabel(true, interactive, props.unit === 'percent' ? 'Distortion (%)' : 'Distortion (dB V/V)'),
+        ...axisLabel(
+          true,
+          interactive,
+          props.unit === 'percent' ? 'Distortion (%)' : props.unit === 'sinad' ? 'SINAD (dB)' : 'Distortion (dB V/V)',
+        ),
         ...(decadeGridY
           ? {
               splits: (u, axisIdx, scaleMin, scaleMax) =>
@@ -811,7 +831,7 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
  * zoom the trim takes the padding straight back off and the label is the decade, unchanged.
  */
 function formatYTick(v: number): string {
-  if (props.unit === 'db') return `${v}`
+  if (props.unit !== 'percent') return `${v}`
   if (v >= 1) return `${v}`
 
   const text = v.toFixed(Math.min(8, Math.max(0, Math.ceil(-Math.log10(v)) + 1)))
@@ -980,6 +1000,8 @@ function signature(): string {
     props.xTo,
     props.yTopDb,
     props.yBottomDb,
+    props.ySinadTopDb,
+    props.ySinadBottomDb,
     // The whole x grid is rebuilt from a different quantity, so switching axis is a data change as
     // much as an axis one -- and the axis config itself is baked in at construction.
     props.xAxis,
@@ -1003,7 +1025,7 @@ function xWindowKey(): string {
   return `${props.xAxis}|${props.xFrom}|${props.xTo}`
 }
 function yWindowKey(): string {
-  return `${props.unit}|${props.yMinPercent}|${props.yMaxPercent}|${props.yBottomDb}|${props.yTopDb}`
+  return `${props.unit}|${props.yMinPercent}|${props.yMaxPercent}|${props.yBottomDb}|${props.yTopDb}|${props.ySinadBottomDb}|${props.ySinadTopDb}`
 }
 let plotXWindowKey = ''
 let plotYWindowKey = ''
@@ -1087,7 +1109,15 @@ const ANNOTATION_AXES = computed<UplotAnnotationAxes>(() => ({
           toDisplay: (percent) => percentToDb(percent),
           fromDisplay: (db) => 100 * Math.pow(10, db / 20),
         }
-      : { quantity: 'pct' },
+      : props.unit === 'sinad'
+        ? {
+            // The SINAD axis is the same ratio counted the other way up, so a note keeps its
+            // stored percentage and lands where that figure's SINAD is.
+            quantity: 'pct',
+            toDisplay: (percent) => -percentToDb(percent),
+            fromDisplay: (db) => 100 * Math.pow(10, -db / 20),
+          }
+        : { quantity: 'pct' },
 }))
 
 const annotationOverlay = useAnnotationOverlay({
@@ -1241,7 +1271,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
       height,
       plotCanvas: u.ctx.canvas,
       headerHeight: header,
-      title: `Distortion vs ${sweepXLabel(props.xAxis).toLowerCase()}`,
+      title: chartTitle.value,
       legend,
     })
   } finally {
@@ -1349,7 +1379,7 @@ onBeforeUnmount(() => {
     <ExpandToggle class="absolute right-3 top-3" :target="rootRef" />
     <div class="min-h-6 pr-9 flex items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
       <span class="flex items-center gap-2">
-        <span>Distortion vs {{ sweepXLabel(props.xAxis).toLowerCase() }}</span>
+        <span>{{ chartTitle }}</span>
         <!-- Only shown while something is pinned, and it is also the way out: the pin is released
              by clicking its own line, which is discoverable once you know it and not before. -->
         <button

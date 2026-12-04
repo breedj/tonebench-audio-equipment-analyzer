@@ -65,6 +65,7 @@ public static class CsvExporter
         // share one axis with the distortion traces.
         ("thd_n_percent", "thd_n_percent"),
         ("snr_db", "snr_db"),
+        (SinadMetric, SinadMetric),
         // The level at the DUT's output and the power it works out to: stored on every point from
         // the start and in the amplitude file from the start, and missing here until 2026-12-03 --
         // which is the figure an output-referred frequency sweep is *about*. Appended rather than
@@ -111,6 +112,7 @@ public static class CsvExporter
         ("noise_percent", "noise_percent"),
         ("thd_n_percent", "thd_n_percent"),
         ("snr_db", "snr_db"),
+        (SinadMetric, SinadMetric),
     ];
 
     /// <summary>
@@ -649,6 +651,8 @@ public static class CsvExporter
                     sb.Append(',');
                     if (metrics is not null && metrics.TryGetValue(metric, out double value))
                         sb.Append(FormatSweepValue(metric, value));
+                    else if (metric == SinadMetric && metrics is not null && Sinad(metrics) is { } sinad)
+                        sb.Append(FormatSweepValue(metric, sinad));
                 }
             }
             sb.Append('\n');
@@ -656,6 +660,19 @@ public static class CsvExporter
 
         return sb.ToString();
     }
+
+    /// <summary>
+    /// SINAD in dB, the CSV's one derived column: THD+N turned over, <c>-20 log10(THD+N / 100)</c>.
+    /// Nothing stores it -- it is a display of a figure every THD sweep point already carries -- and
+    /// the sweep chart's SINAD axis is the same arithmetic (<c>sinadDb</c> in
+    /// <c>web/src/sweep/points.ts</c>). Empty where there is no THD+N, or a THD+N of zero.
+    /// </summary>
+    private const string SinadMetric = "sinad_db";
+
+    private static double? Sinad(IReadOnlyDictionary<string, double> metrics) =>
+        metrics.TryGetValue("thd_n_percent", out double thdN) && thdN > 0.0 && double.IsFinite(thdN)
+            ? -20.0 * Math.Log10(thdN / 100.0)
+            : null;
 
     /// <summary>The highest <c>im{k}_percent</c> one channel of one point carries, contiguous from 2; 0 for none.</summary>
     private static int HighestImdOrder(IReadOnlyDictionary<string, double> metrics)

@@ -75,7 +75,7 @@ public class CsvExporterTests
         Assert.Equal(
             "freq_hz,ch0_magnitude_db,ch0_thd_percent,ch0_d2_percent,ch0_d3_percent,ch0_d4_percent,"
                 + "ch0_d5_percent,ch0_d6plus_percent,ch0_noise_percent,ch0_thd_n_percent,ch0_snr_db,"
-                + "ch0_output_dbv,ch0_power_w",
+                + "ch0_sinad_db,ch0_output_dbv,ch0_power_w",
             dataLines[0]);
         Assert.Equal(2, dataLines.Length - 1);
         Assert.StartsWith("100.000000,", dataLines[1]);
@@ -97,10 +97,10 @@ public class CsvExporterTests
             .Where(l => !l.StartsWith('#'))
             .ToArray();
 
-        Assert.EndsWith("ch1_noise_percent,ch1_thd_n_percent,ch1_snr_db,ch1_output_dbv,ch1_power_w", dataLines[0]);
-        Assert.Equal(25, dataLines[1].Split(',').Length); // freq + 12 columns x 2 channels
+        Assert.EndsWith("ch1_noise_percent,ch1_thd_n_percent,ch1_snr_db,ch1_sinad_db,ch1_output_dbv,ch1_power_w", dataLines[0]);
+        Assert.Equal(27, dataLines[1].Split(',').Length); // freq + 13 columns x 2 channels
         Assert.Equal("-1.000000", dataLines[1].Split(',')[1]);
-        Assert.Equal("-2.000000", dataLines[1].Split(',')[13]);
+        Assert.Equal("-2.000000", dataLines[1].Split(',')[14]);
     }
 
     /// <summary>
@@ -175,21 +175,21 @@ public class CsvExporterTests
             .ToArray();
 
         Assert.EndsWith(
-            "ch0_noise_percent,ch0_thd_n_percent,ch0_snr_db,ch0_output_dbv,ch0_power_w,"
+            "ch0_noise_percent,ch0_thd_n_percent,ch0_snr_db,ch0_sinad_db,ch0_output_dbv,ch0_power_w,"
                 + "ch0_nthd_percent,ch0_nd2_percent,ch0_nd3_percent,ch0_nd4_percent,ch0_nd5_percent,ch0_nd6plus_percent",
             dataLines[0]);
 
         var first = dataLines[1].Split(',');
-        Assert.Equal(19, first.Length);
-        Assert.Equal("0.02", first[13]);
-        Assert.Equal("0.016", first[14]);
-        Assert.Equal("0.008", first[15]);
-        Assert.Equal("", first[16]);   // nd4: no reference at this point
-        Assert.Equal("0.001", first[18]);
+        Assert.Equal(20, first.Length);
+        Assert.Equal("0.02", first[14]);
+        Assert.Equal("0.016", first[15]);
+        Assert.Equal("0.008", first[16]);
+        Assert.Equal("", first[17]);   // nd4: no reference at this point
+        Assert.Equal("0.001", first[19]);
 
         var top = dataLines[2].Split(',');
-        Assert.Equal(19, top.Length);
-        Assert.All(top[13..], field => Assert.Equal("", field));
+        Assert.Equal(20, top.Length);
+        Assert.All(top[14..], field => Assert.Equal("", field));
     }
 
     /// <summary>
@@ -211,7 +211,7 @@ public class CsvExporterTests
         Assert.Equal(
             "generator_volt,ch0_output_dbv,ch0_power_w,ch0_magnitude_db,ch0_thd_percent,ch0_d2_percent,"
                 + "ch0_d3_percent,ch0_d4_percent,ch0_d5_percent,ch0_d6plus_percent,ch0_noise_percent,"
-                + "ch0_thd_n_percent,ch0_snr_db",
+                + "ch0_thd_n_percent,ch0_snr_db,ch0_sinad_db",
             dataLines[0]);
 
         // 0.01 V and 0.1 V -- the levels, ascending, not the repeated 1 kHz.
@@ -341,6 +341,30 @@ public class CsvExporterTests
     /// threshold ended on its first point has one level, so "does the level vary" -- the rule this
     /// used alone -- exported it as a frequency sweep: freq_hz leading, output and power gone.
     /// </summary>
+    /// <summary>
+    /// SINAD is THD+N turned over and is not stored: a THD sweep's file computes it from the
+    /// <c>thd_n_percent</c> row of the same point, so the CSV and the chart's SINAD axis are one
+    /// arithmetic. A point with no THD+N leaves it empty rather than writing an infinity, and an IMD
+    /// file has no such column, an IMD point carrying no THD+N.
+    /// </summary>
+    [Fact]
+    public void ExportSweep_WritesSinadFromThdN_AndLeavesItEmptyWhereThereIsNone()
+    {
+        var withThdN = SweepMetrics(-1.0);
+        withThdN["thd_n_percent"] = 0.1;
+        var without = SweepMetrics(-1.0).Where(kv => kv.Key != "thd_n_percent").ToDictionary(kv => kv.Key, kv => kv.Value);
+        StoredSweepPoint At(int seq, double freqHz, Dictionary<string, double> metrics) =>
+            new(seq, freqHz, new Dictionary<int, IReadOnlyDictionary<string, double>> { [0] = metrics });
+
+        string csv = CsvExporter.ExportSweep(BuildSweepDetail(), [At(0, 100.0, withThdN), At(1, 1000.0, without)]);
+        var dataLines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith('#')).ToArray();
+        int sinad = Array.IndexOf(dataLines[0].Split(','), "ch0_sinad_db");
+
+        Assert.True(sinad > 0);
+        Assert.Equal(60.0, double.Parse(dataLines[1].Split(',')[sinad], System.Globalization.CultureInfo.InvariantCulture), 6);
+        Assert.Equal("", dataLines[2].Split(',')[sinad]);
+    }
+
     [Fact]
     public void ExportSweep_ALevelSweepOfOnePoint_StillLeadsWithTheGeneratorVoltage()
     {

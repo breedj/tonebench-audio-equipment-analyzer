@@ -418,7 +418,7 @@ export function mergePreviewSeries(left: SweepPreviewSeries | null, right: Sweep
 // ---------------------------------------------------------------------------
 
 /** The sweep chart's traces, in its own order. */
-export type SweepTraceKey = 'magnitude' | 'thd' | 'thdn' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6plus' | 'noise' | 'snr'
+export type SweepTraceKey = 'magnitude' | 'thd' | 'thdn' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6plus' | 'noise' | 'snr' | 'sinad'
 
 /**
  * One point's value for a trace, under the method the point's run used. NaN where the point has
@@ -463,7 +463,24 @@ export function sweepTraceValue(point: ThdSweepPoint, key: SweepTraceKey, method
       // need a second y axis for one trace. An IMD point has no SNR (imd/points.ts sets NaN), and
       // NaN is what the chart draws as a gap.
       return Number.isFinite(point.snrDb) ? 100 * Math.pow(10, -point.snrDb / 20) : Number.NaN
+    case 'sinad':
+      // In dB and counting upward -- the one trace that is not a percentage. Drawn only on the
+      // SINAD axis, which is its own (ThdSweepChart's toY passes it straight through).
+      return sinadDb(point.thdNPercent)
   }
+}
+
+/**
+ * SINAD in dB: signal over noise and distortion, which is THD+N turned over --
+ * `-20 log10(THD+N / 100)`, so 0.1 % THD+N is 60 dB. NaN where there is no THD+N to turn over (an
+ * IMD point, or a figure of 0), which the chart draws as a gap and the table as a dash.
+ *
+ * <p>No gain term, unlike the dB distortion axis (sweepDistortionDb): SINAD is a ratio of the
+ * output to itself, quoted that way on every datasheet, so it is the same figure whatever the DUT's
+ * gain. Nothing new is measured or stored; the CSV's `sinad_db` is this same arithmetic.</p>
+ */
+export function sinadDb(thdNPercent: number): number {
+  return Number.isFinite(thdNPercent) && thdNPercent > 0 ? -20 * Math.log10(thdNPercent / 100) : Number.NaN
 }
 
 /**
@@ -483,6 +500,7 @@ export function sweepTraceLabel(key: SweepTraceKey, method: ThdMethodName, famil
     noise: 'Noise',
     thdn: 'THD+N',
     snr: 'SNR',
+    sinad: 'SINAD',
   }
   // The IMD sweep draws its figures through the same trace slots (see imd/points.ts), so only
   // the names differ: the total and the orders, never the magnitude or the noise.
@@ -499,7 +517,7 @@ export function sweepTraceLabel(key: SweepTraceKey, method: ThdMethodName, famil
   if (method !== 'FrequencyNormalized' || family === 'imd') return label
   // THD+N and SNR keep their names for the reason Magnitude and Noise do: they are integrated over
   // the band rather than referenced to one harmonic, so there is no normalized counterpart.
-  return key === 'magnitude' || key === 'noise' || key === 'thdn' || key === 'snr' ? label : `n${label}`
+  return key === 'magnitude' || key === 'noise' || key === 'thdn' || key === 'snr' || key === 'sinad' ? label : `n${label}`
 }
 
 /**

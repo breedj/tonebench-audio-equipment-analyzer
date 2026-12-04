@@ -160,7 +160,7 @@ const { showPage } = useManual()
             (0.0018 %), where it can be compared with THD, THD+N and the noise floor. Drawing it
             upward would need a second axis for one trace. The metrics table in a report and the
             <code>snr_db</code> column of an exported CSV print it the usual way up, counting
-            upward in dB.
+            upward in dB, and so does the <strong>SINAD</strong> unit below for its own figure.
           </td>
         </tr>
       </tbody>
@@ -238,6 +238,13 @@ const { showPage } = useManual()
       <strong>SNR</strong>, the same integral with each harmonic's own ±3 bins taken out as well, so
       distortion is not counted as noise. Both are traces you can turn on under
       <strong>Graph data</strong>, both are in the readings table, and both are columns of the CSV.
+    </p>
+    <p>
+      <strong>SINAD</strong> is THD+N turned over: <code>−20·log10(THD+N)</code>, signal over noise
+      and distortion in dB, counting upward — 0.1&nbsp;% THD+N is 60&nbsp;dB. It is not measured
+      separately and nothing extra is stored; every reading of it is worked out from the THD+N of the
+      same point. It has a column of its own in the readings table and in a report's table, a
+      <code>sinad_db</code> column in the CSV, and its own axis under <strong>Units</strong>.
     </p>
 
     <h2>Running it</h2>
@@ -500,6 +507,10 @@ const { showPage } = useManual()
             Magnitude curve, and a bump in the response lifts the whole family together instead of
             dividing itself out. ARTA's distortion-vs-frequency plot and the previous QA40x
             application both do this; their percent plots, like this one, do not.
+            <strong>SINAD</strong> is the third choice, and it is an axis rather than a unit for the
+            other traces: SINAD alone, in dB, upward being better, with a window of its own. The
+            distortion traces count downward and have no place on it, so <strong>Graph data</strong>
+            shows the one row while it is chosen; switch back to see them.
           </td>
         </tr>
         <tr>
@@ -510,7 +521,7 @@ const { showPage } = useManual()
             <strong>Magnitude</strong>, the measured fundamental relative to the generator setpoint.
             That last one is the DUT's frequency response riding along with the sweep, free. All
             start off except THD, D2 and D3: a chart that came up with nine lines would be
-            unreadable.
+            unreadable. A report draws the traces ticked here, THD+N and SNR included.
           </td>
         </tr>
         <tr>
@@ -521,7 +532,8 @@ const { showPage } = useManual()
     </table>
     <p>
       Above Display sit two sections of their own, the way the FFT screen has them:
-      <strong>Distortion range (%)</strong> — <strong>dB range</strong> when the units are dB — is the
+      <strong>Distortion range (%)</strong> — <strong>dB range</strong> when the units are dB,
+      <strong>SINAD range</strong> under SINAD, each remembering its own window — is the
       vertical window and <strong>Frequency range (Hz)</strong> the horizontal one. One
       <strong>Autofit</strong>, at the top of the rail above both, fits both to every checked trace: the
       sweep axis to the measured span, the distortion axis to the values inside it. <strong>Autofit when measurement done</strong> is off unless you tick it, so a window you set

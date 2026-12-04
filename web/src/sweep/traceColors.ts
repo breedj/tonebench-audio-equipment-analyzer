@@ -9,7 +9,7 @@
 // channels and the swatch names the trace rather than a channel.
 
 /** Every trace the sweep chart can draw, by the key `SweepTraceKey` uses. */
-export type SweepTraceColorKey = 'magnitude' | 'thd' | 'thdn' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6plus' | 'noise' | 'snr'
+export type SweepTraceColorKey = 'magnitude' | 'thd' | 'thdn' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6plus' | 'noise' | 'snr' | 'sinad'
 
 export const SWEEP_TRACE_COLORS: Record<SweepTraceColorKey, readonly [string, string]> = {
   magnitude: ['#be185d', '#f472b6'],
@@ -30,6 +30,9 @@ export const SWEEP_TRACE_COLORS: Record<SweepTraceColorKey, readonly [string, st
   // THD+N is THD plus the noise, so it is drawn at THD's weight rather than a harmonic's.
   thdn: ['#a21caf', '#e879f9'],
   snr: ['#78350f', '#d8a05a'],
+  // SINAD is THD+N turned over, and only ever drawn on its own axis with nothing beside it, so it
+  // takes THD+N's own hue: the same quantity in the same colour.
+  sinad: ['#a21caf', '#e879f9'],
 }
 
 /** The one a given theme draws. `dark` is the app's `.dark` class being on, not the OS preference. */

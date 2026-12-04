@@ -4663,7 +4663,7 @@ export interface ThdVsFrequencyParameters extends ThdSweepStartRequest {
   /** The generator amplitude a run actually used — probed for the output-referred level modes, so only known after the fact. 0 on a configured type that has not been run. */
   generatorAmpDbv: number
   /** The sweep chart's axis bounds, per-trace visibility and line-style toggles — null for a type saved before the feature existed, or never customized. See SweepDisplayPanel.vue. */
-  chartUnit?: 'percent' | 'db' | null
+  chartUnit?: 'percent' | 'db' | 'sinad' | null
   chartShowNoiseFloor?: boolean | null
   chartShowMagnitude?: boolean | null
   chartShowThd?: boolean | null
@@ -4685,6 +4685,9 @@ export interface ThdVsFrequencyParameters extends ThdSweepStartRequest {
   chartXToHz?: number | null
   chartYTopDb?: number | null
   chartYBottomDb?: number | null
+  /** The SINAD axis' own window, in dB -- see sweep/display.ts. Absent on a type saved before it existed. */
+  chartSinadTopDb?: number | null
+  chartSinadBottomDb?: number | null
   /** Off unless the user opts in — see SweepDisplayPanel.vue's "Autofit when measurement done" checkbox. */
   chartAutofitOnDone?: boolean | null
   /**
@@ -4758,7 +4761,7 @@ export interface ThdVsAmplitudeParameters extends StoredOutputLevelRange {
   measurementHiFreqHz?: number | null
   /** Which quantity the x axis plots. Absent on a type saved before the field existed. */
   chartXAxis?: SweepXAxisName | null
-  chartUnit?: 'percent' | 'db' | null
+  chartUnit?: 'percent' | 'db' | 'sinad' | null
   chartShowNoiseFloor?: boolean | null
   chartShowMagnitude?: boolean | null
   chartShowThd?: boolean | null
@@ -4781,6 +4784,9 @@ export interface ThdVsAmplitudeParameters extends StoredOutputLevelRange {
   chartXTo?: number | null
   chartYTopDb?: number | null
   chartYBottomDb?: number | null
+  /** The SINAD axis' own window, in dB -- see sweep/display.ts. Absent on a type saved before it existed. */
+  chartSinadTopDb?: number | null
+  chartSinadBottomDb?: number | null
   /** Off unless the user opts in — see SweepDisplayPanel.vue's "Autofit when measurement done" checkbox. */
   chartAutofitOnDone?: boolean | null
   /** End the sweep once a channel's THD exceeds this many percent. Absent or null on a type saved without it, meaning sweep to the end. */

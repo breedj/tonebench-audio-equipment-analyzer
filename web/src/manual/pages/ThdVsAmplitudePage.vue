@@ -43,6 +43,13 @@ const { showPage } = useManual()
       trace turns sharply upward within a fraction of a volt. Reading across from a chosen
       distortion figure — 1% is the classic — to the output-power axis gives the rated power.
     </p>
+    <p>
+      <strong>SINAD against output level</strong> is the same run read the other way up: pick
+      <strong>SINAD</strong> under <strong>Units</strong> and the chart draws
+      <code>−20·log10(THD+N)</code> in dB, upward being better, against whichever x axis is selected.
+      Nothing extra is measured; the figure is worked out from each point's THD+N, and it is also a
+      column of the readings table, of a report's table and of the CSV (<code>sinad_db</code>).
+    </p>
 
     <h2>Running it</h2>
     <p>

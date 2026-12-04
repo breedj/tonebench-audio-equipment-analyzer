@@ -307,6 +307,10 @@ export async function renderView(
           showD4: display.showD4,
           showD5: display.showD5,
           showD6Plus: display.showD6Plus,
+          // Passed since 2026-12-04: absent, Vue reads a Boolean prop as false, so no printed sweep
+          // had ever drawn THD+N or SNR whatever the screen showed.
+          showThdN: display.showThdN,
+          showSnr: display.showSnr,
           showLeft: display.showLeft,
           showRight: display.showRight,
           thickLines: display.thickLines,
@@ -315,6 +319,8 @@ export async function renderView(
           yMinPercent: display.yMinPercent,
           yTopDb: display.yTopDb,
           yBottomDb: display.yBottomDb,
+          ySinadTopDb: display.ySinadTopDb,
+          ySinadBottomDb: display.ySinadBottomDb,
           xFrom: window.xFrom,
           xTo: window.xTo,
           xAxis: window.xAxis,

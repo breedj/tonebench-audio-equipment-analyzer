@@ -59,7 +59,7 @@ const bandFigures = computed(() => family.value !== 'imd')
 /** The checkbox names: THD/D2… or IMD/IM2…, never the normalized "n" prefix — the checkbox is the trace, whichever way the run is read. */
 const t = (key: SweepTraceKey) => sweepTraceLabel(key, 'Conventional', family.value)
 
-const unit = defineModel<'percent' | 'db'>('unit', { required: true })
+const unit = defineModel<'percent' | 'db' | 'sinad'>('unit', { required: true })
 const showMagnitude = defineModel<boolean>('showMagnitude', { required: true })
 const showThd = defineModel<boolean>('showThd', { required: true })
 const showD2 = defineModel<boolean>('showD2', { required: true })
@@ -88,6 +88,12 @@ const yMaxPercent = defineModel<number>('yMaxPercent', { required: true })
 const yMinPercent = defineModel<number>('yMinPercent', { required: true })
 const yTopDb = defineModel<number>('yTopDb', { required: true })
 const yBottomDb = defineModel<number>('yBottomDb', { required: true })
+/**
+ * The SINAD axis' window -- a third pair, see sweep/display.ts. Defaulted rather than required: the
+ * IMD screen never offers SINAD (an IMD point has no THD+N to turn over) and so never binds it.
+ */
+const ySinadTopDb = defineModel<number>('ySinadTopDb', { default: 120 })
+const ySinadBottomDb = defineModel<number>('ySinadBottomDb', { default: 0 })
 /** X bounds, in whatever unit `xAxis` is in — hertz, volts or watts. */
 const xFrom = defineModel<number>('xFrom', { required: true })
 const xTo = defineModel<number>('xTo', { required: true })
@@ -155,6 +161,22 @@ function onTopDbChange(event: Event) {
 
 function onBottomDbChange(event: Event) {
   yBottomDb.value = commitDb(event, yBottomDb.value, DB_MIN, yTopDb.value - DB_MIN_SPAN)
+}
+
+/**
+ * The SINAD window's bounds. It counts upward from a THD+N of 100 % at 0 dB, so its floor is a
+ * little below zero (THD+N past 100 % is a DUT in hard clipping) and its ceiling is past any
+ * analyzer's own figure.
+ */
+const SINAD_MIN = -20
+const SINAD_MAX = 200
+
+function onTopSinadChange(event: Event) {
+  ySinadTopDb.value = commitDb(event, ySinadTopDb.value, ySinadBottomDb.value + DB_MIN_SPAN, SINAD_MAX)
+}
+
+function onBottomSinadChange(event: Event) {
+  ySinadBottomDb.value = commitDb(event, ySinadBottomDb.value, SINAD_MIN, ySinadTopDb.value - DB_MIN_SPAN)
 }
 
 /**
@@ -228,16 +250,20 @@ function activeChannels(): number[] {
 /** Highest/lowest value across every currently-checked trace and channel, live sweep plus visible overlays. */
 function computeDistortionExtent(): { min: number; max: number } | null {
   const keys: SweepTraceKey[] = []
-  if (unit.value === 'db' && showMagnitude.value) keys.push('magnitude')
-  if (showThd.value) keys.push('thd')
-  if (showD2.value) keys.push('d2')
-  if (showD3.value) keys.push('d3')
-  if (showD4.value) keys.push('d4')
-  if (showD5.value) keys.push('d5')
-  if (showD6Plus.value) keys.push('d6plus')
-  if (showNoiseFloor.value) keys.push('noise')
-  if (bandFigures.value && showThdN.value) keys.push('thdn')
-  if (bandFigures.value && showSnr.value) keys.push('snr')
+  // The SINAD axis draws SINAD and nothing else, so that is all it fits.
+  if (unit.value === 'sinad') keys.push('sinad')
+  else if (unit.value === 'db' && showMagnitude.value) keys.push('magnitude')
+  if (unit.value !== 'sinad') {
+    if (showThd.value) keys.push('thd')
+    if (showD2.value) keys.push('d2')
+    if (showD3.value) keys.push('d3')
+    if (showD4.value) keys.push('d4')
+    if (showD5.value) keys.push('d5')
+    if (showD6Plus.value) keys.push('d6plus')
+    if (showNoiseFloor.value) keys.push('noise')
+    if (bandFigures.value && showThdN.value) keys.push('thdn')
+    if (bandFigures.value && showSnr.value) keys.push('snr')
+  }
 
   const channels = activeChannels()
   if (keys.length === 0 || channels.length === 0) return null
@@ -255,11 +281,11 @@ function computeDistortionExtent(): { min: number; max: number } | null {
         // A non-positive percentage has no position on the log percent axis (see ThdSweepChart's
         // toY) and would drag the dB axis to -Infinity, so it is excluded from either extent — the
         // same gap-not-plunge rule the chart itself draws with.
-        if (key !== 'magnitude' && !(raw > 0)) continue
+        if (key !== 'magnitude' && key !== 'sinad' && !(raw > 0)) continue
         // Gain-compensated on the dB axis, exactly as the chart draws it (sweepDistortionDb) —
         // Autofit has to fit what is on screen, and the compensation moves a trace by the DUT's
         // whole gain. A point with no stored gain yields NaN and is skipped, the chart's gap.
-        const v = unit.value === 'db' && key !== 'magnitude' ? sweepDistortionDb(raw, p.gainDb) : raw
+        const v = unit.value === 'db' && key !== 'magnitude' && key !== 'sinad' ? sweepDistortionDb(raw, p.gainDb) : raw
         if (!Number.isFinite(v)) continue
         if (v > max) max = v
         if (v < min) min = v
@@ -275,7 +301,12 @@ function requestAutofitDistortion() {
   const extent = computeDistortionExtent()
   if (!extent) return
 
-  if (unit.value === 'db') {
+  if (unit.value === 'sinad') {
+    const top = Math.min(SINAD_MAX, Math.ceil(extent.max / DB_STEP) * DB_STEP)
+    const bottom = Math.max(SINAD_MIN, Math.floor(extent.min / DB_STEP) * DB_STEP)
+    ySinadTopDb.value = top - bottom >= DB_MIN_SPAN ? top : Math.min(SINAD_MAX, bottom + DB_MIN_SPAN)
+    ySinadBottomDb.value = bottom
+  } else if (unit.value === 'db') {
     const top = Math.min(DB_MAX, Math.ceil(extent.max / DB_STEP) * DB_STEP)
     const bottom = Math.max(DB_MIN, Math.floor(extent.min / DB_STEP) * DB_STEP)
     yTopDb.value = top - bottom >= DB_MIN_SPAN ? top : Math.min(DB_MAX, bottom + DB_MIN_SPAN)
@@ -414,11 +445,36 @@ function swatch(key: SweepTraceColorKey): string {
   </button>
 
   <CollapsibleSection
-    :title="unit === 'db' ? 'dB range' : 'Distortion range'"
+    :title="unit === 'db' ? 'dB range' : unit === 'sinad' ? 'SINAD range' : 'Distortion range'"
     panel-id="distortion-range"
-    :suffix="unit === 'db' ? undefined : '(%)'"
+    :suffix="unit === 'percent' ? '(%)' : unit === 'sinad' ? '(dB)' : undefined"
   >
-    <template v-if="unit === 'db'">
+    <template v-if="unit === 'sinad'">
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          Top
+          <input
+            :value="ySinadTopDb"
+            type="number"
+            :max="SINAD_MAX"
+            :step="DB_STEP"
+            class="tb-input"
+            @change="onTopSinadChange"
+          />
+        </label>
+        <label class="tb-field">
+          Bottom
+          <input
+            :value="ySinadBottomDb"
+            type="number"
+            :step="DB_STEP"
+            class="tb-input"
+            @change="onBottomSinadChange"
+          />
+        </label>
+      </div>
+    </template>
+    <template v-else-if="unit === 'db'">
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           Top
@@ -517,13 +573,24 @@ function swatch(key: SweepTraceColorKey): string {
     <span class="tb-group">Units</span>
     <!-- A toggle rather than a select: two mutually exclusive options that people flip between
          constantly while reading a trace. -->
+    <!-- SINAD is a third choice on the THD screens only: it is THD+N turned over, and an IMD point
+         carries no THD+N. It is an axis rather than a unit for the traces -- SINAD alone, counting
+         upward -- which is why the trace list below steps aside under it. -->
     <SegmentedToggle
       v-model="unit"
       group-label="Units"
-      :options="[
-        { value: 'percent', label: '%' },
-        { value: 'db', label: 'dB' },
-      ]"
+      :options="
+        bandFigures
+          ? [
+              { value: 'percent', label: '%' },
+              { value: 'db', label: 'dB' },
+              { value: 'sinad', label: 'SINAD', title: 'SINAD in dB, counting upward: signal over noise and distortion, i.e. THD+N turned over. Drawn alone on its own axis.' },
+            ]
+          : [
+              { value: 'percent', label: '%' },
+              { value: 'db', label: 'dB' },
+            ]
+      "
     />
 
     <label class="tb-check-row">
@@ -543,6 +610,15 @@ function swatch(key: SweepTraceColorKey): string {
     </div>
 
     <span class="tb-group pt-1">Graph data</span>
+    <div
+      v-if="unit === 'sinad'"
+      class="tb-check-row"
+      title="−20·log10(THD+N): signal over noise and distortion across the measurement band set in the Sweep panel. The other traces are distortion counted downward and have no place on this axis; switch the unit back to see them."
+    >
+      <span class="flex-1">SINAD</span>
+      <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ background: swatch('sinad') }"></span>
+    </div>
+    <template v-else>
     <!-- Each row carries the colour its line is drawn in, from sweep/traceColors.ts — the one thing
          a list of seven checkboxes could not say before, and the thing a reader of the chart most
          needs from it. -->
@@ -610,6 +686,7 @@ function swatch(key: SweepTraceColorKey): string {
       <span class="flex-1">SNR</span>
       <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ background: swatch('snr') }"></span>
     </label>
+    </template>
 
     <span class="tb-group pt-1">Style</span>
     <label class="tb-check-row">

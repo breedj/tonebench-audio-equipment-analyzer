@@ -10,7 +10,8 @@ import type { SweepXAxis } from './xAxis'
  * to render the same chart headless, and both go through `sweepDisplayFromParams`.
  */
 export interface SweepDisplay {
-  unit: 'percent' | 'db'
+  /** `sinad` draws SINAD alone, in positive dB, on its own window -- see sweep/readings.ts's SweepUnit. */
+  unit: 'percent' | 'db' | 'sinad'
   showNoiseFloor: boolean
   showMagnitude: boolean
   showThd: boolean
@@ -29,6 +30,13 @@ export interface SweepDisplay {
   yMinPercent: number
   yTopDb: number
   yBottomDb: number
+  /**
+   * The SINAD axis' own window, in dB. Its own pair rather than the dB axis' turned over: that one
+   * is gain-compensated distortion counting down from the generator's volt, this one a ratio of
+   * the output to itself counting up, and a window that was right for one is wrong for the other.
+   */
+  ySinadTopDb: number
+  ySinadBottomDb: number
   /** The frequency sweep's x window, in hertz. */
   xFromHz: number
   xToHz: number
@@ -68,6 +76,8 @@ export function defaultSweepDisplay(): SweepDisplay {
     yMinPercent: 0.00001,
     yTopDb: 20,
     yBottomDb: -160,
+    ySinadTopDb: 120,
+    ySinadBottomDb: 0,
     xFromHz: 10,
     xToHz: 20000,
     amplitudeXAxis: 'outputVolt',
@@ -106,7 +116,7 @@ export function sweepDisplayFromParams(paramsJson: string | null | undefined, ba
   const bounds = (display.amplitudeBounds[display.amplitudeXAxis] ??= { from: 0.001, to: 10 })
   if (typeof stored.chartXFrom === 'number' && stored.chartXFrom > 0) bounds.from = stored.chartXFrom
   if (typeof stored.chartXTo === 'number' && stored.chartXTo > 0) bounds.to = stored.chartXTo
-  if (stored.chartUnit === 'percent' || stored.chartUnit === 'db') display.unit = stored.chartUnit
+  if (stored.chartUnit === 'percent' || stored.chartUnit === 'db' || stored.chartUnit === 'sinad') display.unit = stored.chartUnit
   if (typeof stored.chartShowNoiseFloor === 'boolean') display.showNoiseFloor = stored.chartShowNoiseFloor
   if (typeof stored.chartShowMagnitude === 'boolean') display.showMagnitude = stored.chartShowMagnitude
   if (typeof stored.chartShowThd === 'boolean') display.showThd = stored.chartShowThd
@@ -127,6 +137,8 @@ export function sweepDisplayFromParams(paramsJson: string | null | undefined, ba
   if (typeof stored.chartXToHz === 'number') display.xToHz = stored.chartXToHz
   if (typeof stored.chartYTopDb === 'number') display.yTopDb = stored.chartYTopDb
   if (typeof stored.chartYBottomDb === 'number') display.yBottomDb = stored.chartYBottomDb
+  if (typeof stored.chartSinadTopDb === 'number') display.ySinadTopDb = stored.chartSinadTopDb
+  if (typeof stored.chartSinadBottomDb === 'number') display.ySinadBottomDb = stored.chartSinadBottomDb
 
   display.annotations = parseAnnotations(
     (stored as { chartAnnotations?: unknown }).chartAnnotations,

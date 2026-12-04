@@ -139,6 +139,26 @@ describe('sweepSettingsRows', () => {
     })
   })
 
+  it('names a ladder given at the DUT output by its mode, in the unit it was typed in', () => {
+    const outputPower = JSON.stringify({
+      ...JSON.parse(amplitudeParams),
+      levelMode: 'OutputPower',
+      levelUnit: 'MilliWatt',
+      startLevelValue: 10,
+      endLevelValue: 2000,
+    })
+    const rows = rowsToObject(sweepSettingsRows(THD_VS_AMPLITUDE_KIND, outputPower))
+    expect(rows.Level).toMatch(/^10 mW – 2000 mW — DUT output power into 4 Ω$/)
+    expect(rows.Amplitude).toBeUndefined()
+
+    const imdOutput = JSON.stringify({ ...JSON.parse(imdParams), levelMode: 'OutputVoltage', levelUnit: 'Volt', startLevelValue: 0.2, endLevelValue: 3 })
+    expect(rowsToObject(sweepSettingsRows(IMD_VS_AMPLITUDE_KIND, imdOutput)).Level).toMatch(/— DUT output voltage, sine-equivalent$/)
+
+    // A generator-mode row, stored after the mode existed, reads as it always did.
+    const generator = JSON.stringify({ ...JSON.parse(amplitudeParams), levelMode: 'GeneratorVoltage', levelUnit: 'Volt', startLevelValue: 0.01, endLevelValue: 10 })
+    expect(rowsToObject(sweepSettingsRows(THD_VS_AMPLITUDE_KIND, generator)).Amplitude).toBe('10 mV – 5 V')
+  })
+
   it('returns nothing for JSON it cannot read, and 8 Ω for a load it does not find', () => {
     expect(sweepSettingsRows(THD_VS_FREQUENCY_KIND, '{')).toEqual([])
     expect(sweepLoadOhmsFromParams('{')).toBe(8)

@@ -288,6 +288,453 @@ internal sealed class SweepPointEngine
         return (decision, decision == StopDecision.Continue ? null : overThreshold ?? flaggedOverThreshold);
     }
 
+    /// <summary>The highest generator level this bench can play -- the top output range, 18 dBV where the device names none.</summary>
+    public double MaxGeneratorDbv => _session.MaxGeneratorDbv ?? 18.0;
+
+    /// <summary>
+    /// Solves the generator level an output-referred target needs, before the first point, and seeds
+    /// both predictors from it: the range predictor with the probe's peak, and the per-point level
+    /// loop (<see cref="MeasureAtOutputLevelAsync"/>) with the gain the probe measured. Returns the
+    /// generator level it settled on.
+    ///
+    /// <para>The two halves sit in this order for the reason <see cref="FrequencyResponseRunner"/>'s
+    /// do, and the ordering is load-bearing rather than tidy. An output-referred target <i>is</i> the
+    /// level the input stage must accommodate, so the range can be predicted from it and applied
+    /// before the first tone is voiced; without that the level probe fights its own clipping, reading
+    /// a compressed tone as missing gain. But the prediction is only where the probe <em>starts</em>:
+    /// the range the sweep runs on is <see cref="ProbeInputRangeAsync"/>'s, measured from the least
+    /// sensitive range, because a prediction assumes the DUT's peak sits at its tone level and that
+    /// is true of a flat DUT and of nothing else. A probe that measures wider than the prediction is
+    /// saying the level probe's own captures were clipped, so the level is settled again on the range
+    /// the DUT actually needs and ranged once more -- a flat DUT never enters that branch and pays
+    /// nothing for it.</para>
+    ///
+    /// <para>Step-down is handed over before the first probe rather than after, because both probes
+    /// program a range of their own and the ranger would walk straight back off it. Measured on a
+    /// QA403 in loopback, 0 dBV target: with step-down live the level probe's climb from -40 dBV
+    /// dragged the range 0 -> 6 -> 12 -> 18 while the prediction said 6.</para>
+    ///
+    /// <para>Moved here from <see cref="ThdSweepRunner"/> on 2026-12-04, when the level sweeps gained
+    /// output-referred targets and the IMD sweep needed the same probe.</para>
+    /// </summary>
+    /// <param name="captureProbeAt">The runner's capture of its probe stimulus at a generator level.</param>
+    /// <param name="readLevelDbv">The DUT's level in what came back, in the target's quantity's dBV; negative infinity when nothing did.</param>
+    /// <param name="enterPhase">Sets and announces the runner's probing phase.</param>
+    /// <param name="reportGenerator">Reports the generator level the probe has moved to.</param>
+    public async Task<double> ResolveOutputLevelAsync(
+        OutputLevelTarget target,
+        Func<double, CancellationToken, Task<SpectrumSnapshot[]>> captureProbeAt,
+        Func<SpectrumSnapshot[], double> readLevelDbv,
+        Action<ThdSweepPhase> enterPhase,
+        Action<double> reportGenerator,
+        CancellationToken ct)
+    {
+        // The target is the DUT's level; the range ladder is the analyzer's, so an external input
+        // gain is put back first. No single measured channel here, so the wider of the two decides.
+        double predictedRangeDbv = InputRangeSelector.For(
+            _session.Capabilities.InputRangesDbv, _session.ToAnalyzerDbv(target.TargetDbv));
+
+        if (PredictionOwnsRange)
+        {
+            TakeOverRangingFromStepDown();
+            await ApplyInputRangeAsync(predictedRangeDbv, ct);
+        }
+
+        var settled = await SettleOutputLevelAsync(target, ProbeStartDbv, captureProbeAt, readLevelDbv, enterPhase, reportGenerator, ct);
+        SeedOutputGain(target, settled);
+
+        // Manual range control means manual: neither the prediction nor the probe may reprogram it.
+        if (!PredictionOwnsRange)
+        {
+            SeedPredictor(settled.PeakDbv, settled.PeakAtGenDbv);
+            return settled.GenDbv;
+        }
+
+        var probe = await ProbeInputRangeAsync(settled.GenDbv, captureProbeAt, enterPhase, ct);
+
+        // Nothing readable at the least sensitive range, so there is no measured peak to range from.
+        // The prediction is then the honest answer -- it is the range the level the probe just
+        // settled on was measured at -- and InputRangeSelector would otherwise read an infinitely
+        // quiet peak as "the most sensitive rung will do".
+        if (double.IsNegativeInfinity(probe.PeakDbv))
+        {
+            _logger.LogWarning(
+                "The input-range probe measured no signal at the {WidestDbv:0.#} dBV range; keeping the {Predicted:0.#} dBV "
+                    + "range predicted from the target level",
+                _session.Capabilities.InputRangesDbv.Max(), predictedRangeDbv);
+
+            await ApplyInputRangeAsync(predictedRangeDbv, ct);
+            SeedPredictor(settled.PeakDbv, settled.PeakAtGenDbv);
+            return settled.GenDbv;
+        }
+
+        if (probe.RangeDbv > predictedRangeDbv + RangeEpsilonDb)
+        {
+            _logger.LogInformation(
+                "The DUT's peak needs a {Measured:0.#} dBV input range where its target level predicted {Predicted:0.#} dBV; "
+                    + "settling the generator level again on the wider range",
+                probe.RangeDbv, predictedRangeDbv);
+
+            await ApplyInputRangeAsync(probe.RangeDbv, ct);
+            settled = await SettleOutputLevelAsync(target, settled.GenDbv, captureProbeAt, readLevelDbv, enterPhase, reportGenerator, ct);
+            SeedOutputGain(target, settled);
+            probe = await ProbeInputRangeAsync(settled.GenDbv, captureProbeAt, enterPhase, ct);
+        }
+
+        await ApplyInputRangeAsync(probe.RangeDbv, ct);
+
+        // The seed is the *probe's* peak, not the level probe's last one: it was measured on the
+        // least sensitive range, so it is a property of the signal rather than of whatever range
+        // happened to be in force, and the generator level it was measured at is known exactly
+        // rather than being the level a loop that ran out of iterations returned.
+        SeedPredictor(probe.PeakDbv, settled.GenDbv);
+        return settled.GenDbv;
+    }
+
+    /// <summary>
+    /// Measures one point of an output-referred level sweep: predicts the generator level from the
+    /// gain the previous pass measured, captures, reads what the DUT came back at off that same
+    /// capture, and corrects with the gain just measured when it is outside
+    /// <see cref="LevelToleranceDb"/> -- at most <see cref="MaxLevelPasses"/> captures.
+    ///
+    /// <para>A closed loop on the measured output rather than a probe per point. Each pass is a full
+    /// averaged capture through <see cref="MeasurePointAsync"/>, so the trust check, the range
+    /// prediction and the per-range noise floor apply to every pass exactly as to a generator-referred
+    /// point. While the DUT is linear the prediction lands and one pass is all a point costs; near
+    /// clipping the gain compresses, the prediction undershoots and the correction does the work --
+    /// which is the region the sweep exists for, and where a generator-referred ladder bunches its
+    /// points.</para>
+    ///
+    /// <para><b>The tolerance only decides how evenly the points are spaced</b>: the x value a point
+    /// is plotted at is the measured one anyway. 0.2 dB, against the probes' 0.5, because here a miss
+    /// is a visibly uneven ladder rather than a slightly wrong drive.</para>
+    ///
+    /// <para><b>The stop is <see cref="OutputLevelReach"/>'s, unchanged</b>: judged only with the
+    /// generator at its ceiling, where there are no corrections left. Short of 80 % of the target
+    /// there, the point is not the level asked for and is not kept; within it, the point is kept and
+    /// the sweep ends after it, since every higher target would be measured at the same ceiling --
+    /// and the save refuses two points at one generator level.</para>
+    /// </summary>
+    public async Task<LevelledPoint> MeasureAtOutputLevelAsync(
+        int index,
+        int total,
+        OutputLevelTarget target,
+        Func<double, CancellationToken, Task<SpectrumSnapshot[]>> captureAt,
+        Func<SpectrumSnapshot[], double> readLevelDbv,
+        int fftSize,
+        int averages,
+        double hopFraction,
+        bool[] processed,
+        Func<SpectrumSnapshot, ChannelReading> judge,
+        Action<double> reportGenerator,
+        CancellationToken ct)
+    {
+        double maxGenDbv = MaxGeneratorDbv;
+        string targetText = OutputLevelRange.Describe(target.TargetDbv, target.Unit, target.LoadOhms);
+
+        // Unseeded only when nothing has measured this DUT yet, which ResolveOutputLevelAsync is
+        // there to prevent; unity is then the least surprising guess and the loop corrects it.
+        double genDbv = target.TargetDbv - (_outputGainDb ?? 0.0);
+        genDbv = Math.Min(genDbv, maxGenDbv);
+        if (genDbv < MinGeneratorDbv)
+            throw new InvalidOperationException(FloorMessage(target));
+
+        // The previous pass of this point, for the slope the next correction divides by.
+        double? previousGenDbv = null;
+        double previousMeasuredDbv = double.NaN;
+
+        for (int pass = 0; ; pass++)
+        {
+            ct.ThrowIfCancellationRequested();
+            reportGenerator(genDbv);
+
+            double playedDbv = genDbv;
+            var point = await MeasurePointAsync(
+                index, total, playedDbv, token => captureAt(playedDbv, token),
+                fftSize, averages, hopFraction, processed, judge,
+                pass == 0 ? targetText : $"{targetText} (pass {pass + 1})", ct);
+
+            double measuredDbv = readLevelDbv(point.Snapshots);
+            if (!double.IsFinite(measuredDbv))
+                return Kept(new LevelledPoint(point, playedDbv, measuredDbv, OutputLevelOutcome.NoReading, null));
+
+            _outputGainDb = measuredDbv - playedDbv;
+            double errorDb = target.TargetDbv - measuredDbv;
+
+            if (Math.Abs(errorDb) <= LevelToleranceDb)
+                return Kept(new LevelledPoint(point, playedDbv, measuredDbv, OutputLevelOutcome.Reached, null));
+
+            // At the ceiling and still short: no corrections left, so the shortfall is a fact about
+            // the DUT.
+            if (playedDbv >= maxGenDbv - 1e-9 && errorDb > 0.0)
+            {
+                string got = OutputLevelRange.Describe(measuredDbv, target.Unit, target.LoadOhms);
+                if (!OutputLevelReach.Reached(target.TargetDbv, measuredDbv, target.Unit))
+                {
+                    return new LevelledPoint(
+                        point, playedDbv, measuredDbv, OutputLevelOutcome.Unreachable,
+                        OutputLevelReach.Message(target.TargetDbv, measuredDbv, target.Unit, target.LoadOhms, maxGenDbv));
+                }
+
+                string reason = $"Stopped at {got}: the generator reached its {maxGenDbv:0.##} dBV ceiling short of the {targetText} asked for.";
+
+                // The previous point was already played at the ceiling, so this one is a repeat of it
+                // at a target it cannot reach either -- not a point of its own.
+                if (_lastKeptGenDbv is { } previous && Math.Abs(previous - playedDbv) < 1e-9)
+                    return new LevelledPoint(point, playedDbv, measuredDbv, OutputLevelOutcome.AtCeilingAgain, reason);
+
+                return Kept(new LevelledPoint(point, playedDbv, measuredDbv, OutputLevelOutcome.AtCeiling, reason));
+            }
+
+            if (pass + 1 >= MaxLevelPasses)
+            {
+                _logger.LogInformation(
+                    "Point {Index}/{Total}: the DUT came back at {Measured}, {ErrorDb:+0.00;-0.00} dB from the {Target} asked for, "
+                        + "after {Passes} passes; keeping it, its x value being the level measured",
+                    index + 1, total, OutputLevelRange.Describe(measuredDbv, target.Unit, target.LoadOhms), -errorDb, targetText, MaxLevelPasses);
+                return Kept(new LevelledPoint(point, playedDbv, measuredDbv, OutputLevelOutcome.Settled, null));
+            }
+
+            // Corrected by the slope this point has shown, not by one dB per dB: past the knee a
+            // generator step buys a fraction of itself at the output, and a gain-based correction
+            // then spends every pass creeping up a slope it could have measured. The first
+            // correction has no second reading to measure it from and assumes the DUT is linear.
+            // A slope under the floor means the DUT is saturated, and the step then reaches the
+            // ceiling, where the reach rule judges it.
+            double slope = 1.0;
+            if (previousGenDbv is { } previousGen && Math.Abs(playedDbv - previousGen) > 0.01)
+            {
+                double measuredSlope = (measuredDbv - previousMeasuredDbv) / (playedDbv - previousGen);
+                slope = double.IsFinite(measuredSlope) ? Math.Clamp(measuredSlope, MinCorrectionSlope, MaxCorrectionSlope) : 1.0;
+            }
+
+            previousGenDbv = playedDbv;
+            previousMeasuredDbv = measuredDbv;
+
+            double nextDbv = playedDbv + (errorDb / slope);
+            if (nextDbv < MinGeneratorDbv)
+                throw new InvalidOperationException(FloorMessage(target));
+
+            _logger.LogInformation(
+                "Point {Index}/{Total}: the DUT came back {ErrorDb:+0.00;-0.00} dB from the {Target} asked for at {GenDbv:0.##} dBV generator; "
+                    + "measuring again at {NextDbv:0.##} dBV",
+                index + 1, total, -errorDb, targetText, playedDbv, Math.Min(nextDbv, maxGenDbv));
+
+            genDbv = Math.Min(nextDbv, maxGenDbv);
+        }
+    }
+
+    /// <summary>Where the level probe starts, and the level below which it gives up. Both from the previous app.</summary>
+    public const double ProbeStartDbv = -40.0;
+
+    /// <summary>
+    /// Most passes the probe will make. Each is a full capture, so this is a real time cost -- but
+    /// it exits as soon as it is within <see cref="ProbeToleranceDb"/>, and for a roughly-linear DUT
+    /// that is the second pass.
+    /// </summary>
+    private const int MaxProbeIterations = 5;
+
+    /// <summary>
+    /// How close to the requested level the probe has to get before it stops.
+    ///
+    /// <para>Convergence with an early exit, rather than a fixed number of corrections, is what makes
+    /// the result trustworthy: the loop used to apply its last correction and return without ever
+    /// measuring the outcome, so one bad reading on the final pass -- a record that happened to span
+    /// the stimulus change -- became the amplitude the whole sweep then ran at, with nothing to catch
+    /// it. Now a bad reading only costs another pass.</para>
+    /// </summary>
+    private const double ProbeToleranceDb = 0.5;
+
+    /// <summary>How close to its target a point of an output-referred level sweep has to land -- see <see cref="MeasureAtOutputLevelAsync"/>.</summary>
+    public const double LevelToleranceDb = 0.2;
+
+    /// <summary>Most captures a point of an output-referred level sweep takes -- the first plus two corrections.</summary>
+    public const int MaxLevelPasses = 3;
+
+    /// <summary>
+    /// The bounds on the output-per-generator slope a correction divides by. The floor is where a
+    /// DUT counts as saturated -- a tenth of a dB out per dB in -- so a shortfall there sends the
+    /// generator to its ceiling rather than ten passes up the flat; the ceiling keeps a noisy pair of
+    /// readings from reading as a DUT that expands and shrinking the step to nothing.
+    /// </summary>
+    private const double MinCorrectionSlope = 0.1;
+
+    private const double MaxCorrectionSlope = 2.0;
+
+    /// <summary>
+    /// The lowest generator level a point of an output-referred level sweep will play: the generator
+    /// mode's own lowest start, 1 mV. Below it the DUT has more gain than the target can measure, and
+    /// the run says so with <see cref="OutputLevelReach.FloorMessage"/> rather than playing a level
+    /// nobody could have typed.
+    /// </summary>
+    public static double MinGeneratorDbv => SweepCaptureSupport.VoltToDbv(ThdSweepRequest.MinAmplitudeVolt);
+
+    // The gain the last pass of an output-referred point measured: the DUT's output less the
+    // generator level it was played at. Null until something has measured it.
+    private double? _outputGainDb;
+
+    // The generator level the last kept output-referred point was played at.
+    private double? _lastKeptGenDbv;
+
+    private LevelledPoint Kept(LevelledPoint levelled)
+    {
+        _lastKeptGenDbv = levelled.GeneratorDbv;
+        return levelled;
+    }
+
+    private static string FloorMessage(OutputLevelTarget target) =>
+        OutputLevelReach.FloorMessage(
+            target.TargetDbv, target.Unit, target.LoadOhms, MinGeneratorDbv, OutputLevelReach.SweepGeneratorModeLabel);
+
+    /// <summary>
+    /// Seeds the per-point level loop with the gain the probe measured, where it measured one at the
+    /// level it settled on; otherwise with the gain the target implies, which is within the probe's
+    /// tolerance of it.
+    /// </summary>
+    private void SeedOutputGain(OutputLevelTarget target, SettledLevel settled) =>
+        _outputGainDb = settled.MeasuredDbv is { } measured
+            ? measured - settled.GenDbv
+            : target.TargetDbv - settled.GenDbv;
+
+    /// <summary>
+    /// Corrects the generator level toward the output-referred target, from
+    /// <paramref name="startDbv"/>, and returns the level it settled on together with the peak that
+    /// level was measured at.
+    /// </summary>
+    private async Task<SettledLevel> SettleOutputLevelAsync(
+        OutputLevelTarget target,
+        double startDbv,
+        Func<double, CancellationToken, Task<SpectrumSnapshot[]>> captureProbeAt,
+        Func<SpectrumSnapshot[], double> readLevelDbv,
+        Action<ThdSweepPhase> enterPhase,
+        Action<double> reportGenerator,
+        CancellationToken ct)
+    {
+        enterPhase(ThdSweepPhase.DeterminingLevel);
+
+        double wantedOutDbv = target.TargetDbv;
+        double maxGenDbv = MaxGeneratorDbv;
+
+        double genDbv = startDbv;
+
+        // Tracked as a pair: the peak, and the generator level it was measured at. The loop can exit
+        // having just applied an unmeasured correction, and a peak paired with the wrong generator
+        // level is a constant offset on every prediction the sweep then makes. The reading likewise.
+        double peakDbv = double.NegativeInfinity;
+        double peakAtGenDbv = genDbv;
+        double? measuredAtGenDbv = null;
+
+        for (int i = 0; i < MaxProbeIterations; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var snapshots = await captureProbeAt(genDbv, ct);
+
+            peakDbv = SweepCaptureSupport.MeasuredPeakDbv(snapshots);
+            peakAtGenDbv = genDbv;
+
+            double measuredDbv = readLevelDbv(snapshots);
+            if (double.IsNegativeInfinity(measuredDbv) || double.IsNaN(measuredDbv))
+            {
+                throw new InvalidOperationException(
+                    "No signal came back from the DUT while determining the drive level -- check that it is connected and powered.");
+            }
+
+            measuredAtGenDbv = measuredDbv;
+            double errorDb = wantedOutDbv - measuredDbv;
+
+            // Measured at the level asked for: genDbv is right and has been verified, not just
+            // calculated. Stop here rather than applying one more unmeasured correction.
+            if (Math.Abs(errorDb) <= ProbeToleranceDb)
+                break;
+
+            // Already at the DAC's ceiling and still short -- another pass would only re-clamp. The
+            // sweep stops here when what came back is not within 80 % of the level asked for: at
+            // the ceiling there are no corrections left, so the shortfall is a fact about the DUT
+            // and every point after it would be measured at something other than the level set.
+            // See OutputLevelReach.
+            if (genDbv >= maxGenDbv && errorDb > 0.0)
+            {
+                if (!OutputLevelReach.Reached(wantedOutDbv, measuredDbv, target.Unit))
+                    throw new InvalidOperationException(OutputLevelReach.Message(wantedOutDbv, measuredDbv, target.Unit, target.LoadOhms, maxGenDbv));
+
+                break;
+            }
+
+            genDbv += errorDb;
+
+            if (genDbv <= ProbeStartDbv)
+            {
+                // Through the shared message: a hand-written string per probe is exactly how the
+                // four copies of this drifted apart.
+                throw new InvalidOperationException(OutputLevelReach.FloorMessage(
+                    wantedOutDbv, target.Unit, target.LoadOhms, ProbeStartDbv,
+                    OutputLevelReach.SweepGeneratorModeLabel));
+            }
+
+            genDbv = Math.Min(genDbv, maxGenDbv);
+            measuredAtGenDbv = null;
+            reportGenerator(genDbv);
+        }
+
+        return new SettledLevel(genDbv, peakDbv, peakAtGenDbv, measuredAtGenDbv);
+    }
+
+    /// <summary>
+    /// Measures the input range this DUT's output needs, at a generator level already settled on,
+    /// and returns it with the peak it was measured from.
+    ///
+    /// <para><b>Least sensitive range first</b>, which is the whole reason this exists rather than
+    /// trusting the prediction: a probe that clips reads a peak that is a property of the range
+    /// rather than of the signal, and would then choose that same range again and stay wrong -- one
+    /// rung per pass, which is how the frequency-response runner's RIAA case took four passes to
+    /// draw a curve. Starting at the top cannot clip, so one capture lands on the answer.</para>
+    ///
+    /// <para>Reuses the level probe's own capture rather than taking a short record of its own: a
+    /// peak needs no resolution, but this way the capture is the same one more iteration of the probe
+    /// loop would have cost and the ring buffers are not resized twice for it.</para>
+    /// </summary>
+    private async Task<(double RangeDbv, double PeakDbv)> ProbeInputRangeAsync(
+        double generatorAmpDbv,
+        Func<double, CancellationToken, Task<SpectrumSnapshot[]>> captureProbeAt,
+        Action<ThdSweepPhase> enterPhase,
+        CancellationToken ct)
+    {
+        var ranges = _session.Capabilities.InputRangesDbv;
+
+        enterPhase(ThdSweepPhase.DeterminingRange);
+
+        await ApplyInputRangeAsync(ranges.Max(), ct);
+
+        var snapshots = await captureProbeAt(generatorAmpDbv, ct);
+
+        double peakDbv = SweepCaptureSupport.MeasuredPeakDbv(snapshots);
+        double selected = double.IsNegativeInfinity(peakDbv) ? ranges.Max() : InputRangeSelector.For(ranges, peakDbv);
+
+        _logger.LogInformation(
+            "Input-range probe measured a peak of {PeakDbv:0.##} dBV at {GenDbv:0.##} dBV generator; input range {RangeDbv:0.#} dBV",
+            peakDbv, generatorAmpDbv, selected);
+
+        return (selected, peakDbv);
+    }
+
+    /// <summary>
+    /// Programs <paramref name="rangeDbv"/> through <see cref="DeviceSessionService.SetInputRangeAsync"/>,
+    /// so a mid-stream change is applied on the transfer pump rather than written to EP1 with EP2
+    /// transfers in flight. A no-op when the range is already there, because a write that changes
+    /// nothing still quiesces the pump and punches a ~110 ms hole in the stream.
+    /// </summary>
+    private async Task ApplyInputRangeAsync(double rangeDbv, CancellationToken ct)
+    {
+        if (Math.Abs(rangeDbv - _session.InputRangeDbv) <= RangeEpsilonDb)
+            return;
+
+        await _session.SetInputRangeAsync(rangeDbv, ct);
+    }
+
+    /// <summary>What the level probe settled on; <see cref="MeasuredDbv"/> is null unless it was measured at <see cref="GenDbv"/>.</summary>
+    private readonly record struct SettledLevel(double GenDbv, double PeakDbv, double PeakAtGenDbv, double? MeasuredDbv);
+
     /// <summary>
     /// Hands everything back, in the one safe order: silence first (with
     /// <see cref="CancellationToken.None"/> -- this must run when cancelled, and a sweep that threw

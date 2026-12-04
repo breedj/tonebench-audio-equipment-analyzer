@@ -4,6 +4,7 @@ import type {
   ReportRow,
   ReportSection,
   SweepLevelMode,
+  StoredOutputLevelRange,
   SweepLevelUnit,
   ThdSweepPoint,
   ThdVsAmplitudeParameters,
@@ -154,10 +155,26 @@ function thdVsFrequencyRows(params: Partial<ThdVsFrequencyParameters & { capture
   return rows
 }
 
+/**
+ * The ladder's ends when a level sweep gave them at the DUT's output, or null when it gave them at
+ * the generator -- including every row written before 2026-12-04, which carries no level mode.
+ */
+function outputLevelRangeRow(params: StoredOutputLevelRange & { loadOhms?: number }): ReportRow | null {
+  const { levelMode, levelUnit, startLevelValue, endLevelValue } = params
+  if (!levelMode || levelMode === 'GeneratorVoltage' || !levelUnit) return null
+  if (typeof startLevelValue !== 'number' || typeof endLevelValue !== 'number') return null
+  let value = `${formatLevel(startLevelValue, levelUnit)} – ${formatLevel(endLevelValue, levelUnit)} — ${LEVEL_MODE_LABELS[levelMode]}`
+  if (levelMode === 'OutputPower' && typeof params.loadOhms === 'number') value += ` into ${formatNumber(params.loadOhms)} Ω`
+  return { label: 'Level', value }
+}
+
 function thdVsAmplitudeRows(params: Partial<ThdVsAmplitudeParameters & { captureDelayMs?: number | null }>): ReportRow[] {
   const rows: ReportRow[] = []
   if (typeof params.fixedFreqHz === 'number') rows.push({ label: 'Frequency', value: formatHz(params.fixedFreqHz) })
-  if (typeof params.startAmplitudeVolt === 'number' && typeof params.endAmplitudeVolt === 'number') {
+  const outputLevel = outputLevelRangeRow(params)
+  if (outputLevel) {
+    rows.push(outputLevel)
+  } else if (typeof params.startAmplitudeVolt === 'number' && typeof params.endAmplitudeVolt === 'number') {
     rows.push({ label: 'Amplitude', value: `${formatVolt(params.startAmplitudeVolt)} – ${formatVolt(params.endAmplitudeVolt)}` })
   }
   if (typeof params.stepsPerOctave === 'number') rows.push({ label: 'Steps per octave', value: String(params.stepsPerOctave) })
@@ -181,7 +198,10 @@ function imdVsAmplitudeRows(params: Partial<ImdVsAmplitudeParameters>): ReportRo
   }
   if (typeof params.method === 'string') rows.push({ label: 'Method', value: IMD_METHOD_LABELS[params.method] ?? params.method })
   if (typeof params.maxOrder === 'number') rows.push({ label: 'Max order', value: String(params.maxOrder) })
-  if (typeof params.startLevelVolt === 'number' && typeof params.endLevelVolt === 'number') {
+  const outputLevel = outputLevelRangeRow(params)
+  if (outputLevel) {
+    rows.push({ ...outputLevel, value: `${outputLevel.value}, sine-equivalent` })
+  } else if (typeof params.startLevelVolt === 'number' && typeof params.endLevelVolt === 'number') {
     rows.push({ label: 'Level', value: `${formatVolt(params.startLevelVolt)} – ${formatVolt(params.endLevelVolt)} sine-equivalent` })
   }
   if (typeof params.stepsPerOctave === 'number') rows.push({ label: 'Steps per octave', value: String(params.stepsPerOctave) })

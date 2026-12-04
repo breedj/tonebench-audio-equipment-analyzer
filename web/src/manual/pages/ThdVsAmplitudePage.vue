@@ -67,6 +67,35 @@ const { showPage } = useManual()
       two in a row do.
     </p>
 
+    <h2>Sweeping at the DUT's output</h2>
+    <p>
+      In the two output modes each point's generator level is found on the measured output, so the
+      x value of every point is a level the DUT really delivered. Before the first point the sweep
+      probes once at the sweep's own frequency, starting at &minus;40 dBV and correcting upward, so a
+      DUT of unknown gain is never hit with the full output while its gain is being found; the input
+      range is predicted from the first target and then measured from the least sensitive range, as
+      on the frequency sweep. After that every point starts from the gain the previous one measured,
+      and if it lands more than <strong>0.2 dB</strong> from its target it is measured again with a
+      corrected generator level, up to <strong>three</strong> passes. The correction follows how much
+      the output actually moved for the last change of drive, not the gain alone: near the clip an
+      amplifier's output barely moves however hard it is driven, and correcting on gain would keep
+      a point labelled 8 W that measured 3.6 W. So points well below the knee take one capture and
+      the points at and past it take two or three, which the estimate allows for.
+    </p>
+    <p>
+      The sweep ends at the <strong>generator ceiling</strong>. If the DUT comes back within 80 % of
+      a target there (in the target's own quantity, so 0.97 dB short for a power and 1.94 dB for a
+      voltage) the point is kept at the level it reached and the sweep stops after it, saying so in
+      amber. Short of 80 % the point is not kept &mdash; it is not the level asked for &mdash; and the
+      amber line says how far the DUT got. At the other end, a DUT with so much gain that the first
+      target would need the generator below 1 mV is refused before anything is played, with the
+      message naming the lever: set the level at the DUT's input instead.
+    </p>
+    <p>
+      The mode, the ends and the unit are saved with the measurement and with every result, and the
+      report's settings table names the level as DUT output.
+    </p>
+
     <h2>Sweep settings</h2>
     <table>
       <thead>
@@ -84,17 +113,40 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
+          <td>Level mode</td>
+          <td>
+            Where the ladder's ends are given. <strong>Generator voltage</strong> steps the drive
+            itself, which is what this screen always did. <strong>DUT output voltage</strong> and
+            <strong>DUT output power</strong> step the level at the DUT's <em>output</em> instead
+            &mdash; "10 mW to 2 W into 8 &Omega;", the way a datasheet's THD-vs-power curve is
+            drawn &mdash; and the generator level of every point is searched for. See
+            <em>Sweeping at the DUT's output</em> below for how, and what it costs.
+          </td>
+        </tr>
+        <tr>
           <td>Start / End (V)</td>
           <td>
-            The generator voltage range, stepped upward from Start. The output stage cannot produce
-            more than 7.9 V, so that is the ceiling.
+            In generator mode, the generator voltage range, stepped upward from Start. The output
+            stage cannot produce more than the bench's top output range (7.9 V on a QA403), so that
+            is the ceiling.
+          </td>
+        </tr>
+        <tr>
+          <td>Start / End and Unit (output modes)</td>
+          <td>
+            The DUT-output range, in V, mV or dBV &mdash; or W or mW in output-power mode. The
+            generator ceiling does not apply here: what bounds the run is what the DUT can reach.
+            Each output mode keeps its own pair and its own unit, so switching mode brings back
+            what that mode was last set to.
           </td>
         </tr>
         <tr>
           <td>Steps per octave</td>
           <td>
-            Points per doubling of voltage. Raise it to resolve the knee finely; the estimate
-            underneath updates as you type.
+            Points per doubling of the quantity the ends are in: per doubling of voltage in the
+            voltage modes, per doubling of <em>power</em> in output-power mode (3 dB rather than
+            6 dB a step). Raise it to resolve the knee finely; the estimate underneath updates as
+            you type.
           </td>
         </tr>
         <tr>

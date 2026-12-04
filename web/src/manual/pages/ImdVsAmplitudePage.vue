@@ -149,15 +149,42 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
+          <td>Level mode</td>
+          <td>
+            Where the ladder's ends are given: <strong>Generator voltage</strong>, or the pair's
+            sine-equivalent level at the DUT's output as <strong>DUT output voltage</strong> or
+            <strong>DUT output power</strong>. In the output modes every point's generator level is
+            searched for on the measured output, exactly as on
+            <button type="button" class="manual-link" @click="showPage('thd-vs-amplitude')">
+              THD vs amplitude
+            </button>: a probe at the start, then a prediction from the previous point and up to
+            three passes to land within 0.2 dB. The target is sine-equivalent, like every level on
+            this screen, so "1 W" means the pair's peak is that of a 1 W sine. The sweep stops at
+            the generator ceiling, keeping a point that reached 80 % of its target and dropping one
+            that did not.
+          </td>
+        </tr>
+        <tr>
           <td>Start / End (V sine-eq.)</td>
           <td>
-            The generator level range, stepped upward from Start, as sine-equivalent volts. The
-            output stage cannot produce more than 7.9 V at the pair's peak, so that is the ceiling.
+            In generator mode, the generator level range, stepped upward from Start, as
+            sine-equivalent volts. The output stage cannot produce more than the bench's top output
+            range (7.9 V on a QA403) at the pair's peak, so that is the ceiling.
+          </td>
+        </tr>
+        <tr>
+          <td>Start / End and Unit (output modes)</td>
+          <td>
+            The DUT-output range, sine-equivalent, in V, mV or dBV &mdash; or W or mW in
+            output-power mode. Each output mode keeps its own pair and unit.
           </td>
         </tr>
         <tr>
           <td>Steps per octave</td>
-          <td>Points per doubling of level. The estimate underneath updates as you type.</td>
+          <td>
+            Points per doubling of the quantity the ends are in &mdash; of power in output-power
+            mode, of voltage otherwise. The estimate underneath updates as you type.
+          </td>
         </tr>
         <tr>
           <td>Load (Ω)</td>
@@ -209,8 +236,9 @@ const { showPage } = useManual()
       </tbody>
     </table>
     <p>
-      There is no resolution choice: every point is analysed at a fixed 192 kHz / 131072 points,
-      which puts SMPTE's 60 Hz spacing 41 bins apart. The analysis needs the two tones (and a tone
+      There is no resolution choice: every point is analysed at a fixed 192 kHz / 131072 points
+      wherever the bench has 192 kHz, and otherwise at the same 1.465 Hz bin at a rate it does
+      have, which puts SMPTE's 60 Hz spacing 41 bins apart either way. The analysis needs the two tones (and a tone
       and its nearest product) at least 8 bins apart, or the carrier's own window lobe would read as
       a sideband; the panel refuses a pair closer than that.
     </p>

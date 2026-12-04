@@ -50,6 +50,13 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     /// <summary>A different bench's ladder and ranges -- a 96 kHz card, say. Null is the simulator's own.</summary>
     public DeviceCapabilities? CapabilitiesOverride { get; set; }
 
+    /// <summary>
+    /// A DUT between the simulator's output and what the runner reads: applied to every sample of
+    /// every block, in volts. A gain and a clip here are what an output-referred level search has to
+    /// find its way through, and unlike an external-gain setting nothing in the app knows about it.
+    /// </summary>
+    public Func<float, float>? Dut { get; set; }
+
     public DeviceCapabilities Capabilities => CapabilitiesOverride ?? inner.Capabilities;
 
     public double InputRangeDbv => inner.InputRangeDbv;
@@ -125,6 +132,13 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
             // the counter move, as it would if the hole had really landed in it.
             if (DropDuringConfigure.Contains(Volatile.Read(ref _activeVoiced)))
                 Interlocked.Increment(ref _extraDroppedChunks);
+
+            if (Dut is { } dut)
+            {
+                var samples = block.Samples;
+                for (int n = 0; n < samples.Length; n++)
+                    samples[n] = dut(samples[n]);
+            }
 
             yield return block;
         }

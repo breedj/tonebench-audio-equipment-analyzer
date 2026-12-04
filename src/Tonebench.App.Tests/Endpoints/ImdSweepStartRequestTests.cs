@@ -35,9 +35,14 @@ public class ImdSweepStartRequestTests
             MaxProductFreqHz: 30_000.0,
             StopImdPercent: 0.75,
             MeasurementLoFreqHz: 10.0,
-            MeasurementHiFreqHz: 25_000.0);
+            MeasurementHiFreqHz: 25_000.0,
+            LevelMode: "OutputVoltage",
+            LevelUnit: "MilliVolt",
+            StartLevelValue: 30.0,
+            EndLevelValue: 9_000.0);
 
-        var measurement = wire.ToMeasurement(IntermodulationPreset.Din, IntermodulationMethod.Ccif);
+        var measurement = wire.ToMeasurement(
+            IntermodulationPreset.Din, IntermodulationMethod.Ccif, ThdSweepLevelMode.OutputVoltage, ThdSweepLevelUnit.MilliVolt);
 
         Assert.Equal(IntermodulationPreset.Din, measurement.Preset);
         Assert.Equal(250.0, measurement.ToneLowHz);
@@ -58,6 +63,10 @@ public class ImdSweepStartRequestTests
         // The band is this sweep's own, and is not the product limit above it.
         Assert.Equal(10.0, measurement.MeasurementLoFreqHz);
         Assert.Equal(25_000.0, measurement.MeasurementHiFreqHz);
+        Assert.Equal(ThdSweepLevelMode.OutputVoltage, measurement.LevelMode);
+        Assert.Equal(ThdSweepLevelUnit.MilliVolt, measurement.LevelUnit);
+        Assert.Equal(30.0, measurement.StartLevelValue);
+        Assert.Equal(9_000.0, measurement.EndLevelValue);
 
         // The endpoint never sets the analysis preset; it stays fixed.
         Assert.Equal(ThdSweepRequest.AmplitudeSweepFftSize, measurement.FftSize);
@@ -68,8 +77,8 @@ public class ImdSweepStartRequestTests
     [Fact]
     public void BothRecordsStillHaveTheFieldsTheMappingTestChecks()
     {
-        Assert.Equal(18, ConstructorParameterCount(typeof(ImdSweepStartRequest)));
-        Assert.Equal(20, ConstructorParameterCount(typeof(ImdSweepRequest)));
+        Assert.Equal(22, ConstructorParameterCount(typeof(ImdSweepStartRequest)));
+        Assert.Equal(24, ConstructorParameterCount(typeof(ImdSweepRequest)));
     }
 
     /// <summary>A field the run used but params_json never recorded leaves a stored result that cannot say what produced it.</summary>

@@ -49,7 +49,7 @@ public class FixedAnalysisBenchTests
     /// <summary>The endpoint's own request: everything this axis fixes, filled in as the endpoint does.</summary>
     private static ThdSweepRequest AmplitudeRequest(double endVolt = 0.4) =>
         new Tonebench.App.Endpoints.ThdAmplitudeSweepStartRequest(1000.0, 0.1, endVolt, 1, 8.0, true, false, 1, MeasureNoiseFloor: false)
-            .ToMeasurement();
+            .ToMeasurement(ThdSweepLevelMode.GeneratorVoltage, ThdSweepLevelUnit.Dbv);
 
     [Fact]
     public async Task AnAmplitudeSweep_OnABenchWithout192kHz_RunsAt96kHzWithTheSameBin()

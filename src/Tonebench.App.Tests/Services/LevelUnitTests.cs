@@ -187,9 +187,16 @@ public class LevelUnitTests
 
         foreach (Type type in carrying)
         {
+            // A level sweep remembers two ends per mode rather than one level, so it carries
+            // PerModeLevelRanges as LevelRangeByMode instead -- the same memory in the shape a
+            // ladder needs, and either one satisfies this.
             PropertyInfo? byMode = type.GetProperty("LevelByMode");
-            Assert.True(byMode is not null, $"{type.Name} carries a level mode but not the per-mode levels.");
-            Assert.Equal(typeof(PerModeLevels), byMode!.PropertyType);
+            PropertyInfo? rangeByMode = type.GetProperty("LevelRangeByMode");
+            Assert.True(byMode is not null || rangeByMode is not null, $"{type.Name} carries a level mode but not the per-mode levels.");
+            if (byMode is not null)
+                Assert.Equal(typeof(PerModeLevels), byMode.PropertyType);
+            if (rangeByMode is not null)
+                Assert.Equal(typeof(PerModeLevelRanges), rangeByMode.PropertyType);
         }
     }
 

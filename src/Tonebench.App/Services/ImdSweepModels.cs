@@ -1,4 +1,4 @@
-using Tonebench.App.Streaming;
+﻿using Tonebench.App.Streaming;
 using Tonebench.Dsp;
 
 namespace Tonebench.App.Services;
@@ -10,9 +10,10 @@ namespace Tonebench.App.Services;
 /// <para>The level ladder is in sine-equivalent volts — the level of a single sine whose peak
 /// equals the pair's peak (<see cref="IntermodulationPresets.ToneLevelsDbv"/>). That is the
 /// tutorial's convention for every IMD test and what an amplifier's rating is quoted against, so
-/// "1 V" here means the same drive a 1 V single-tone THD sweep would apply at its peaks. Like the
-/// THD amplitude sweep there is no level probe: the level <em>is</em> the swept variable, and the
-/// chart offers the measured output (V or W into <see cref="LoadOhms"/>) as its axis.</para>
+/// "1 V" here means the same drive a 1 V single-tone THD sweep would apply at its peaks. The ladder
+/// is at the generator by default, or at the DUT's output with an output-referred
+/// <see cref="LevelMode"/>, in which case each point's generator level is found on the measured
+/// output exactly as the THD level sweep's is.</para>
 ///
 /// <para>The analysis preset is fixed (<see cref="FftSize"/>, <see cref="SampleRateHz"/>,
 /// <see cref="Window"/>), as it is for the THD amplitude sweep and for the same reason: nothing
@@ -64,9 +65,23 @@ public sealed record ImdSweepRequest(
     /// stored result could say afterwards.</para>
     /// </summary>
     double MeasurementLoFreqHz = 20.0,
-    double MeasurementHiFreqHz = 20000.0)
+    double MeasurementHiFreqHz = 20000.0,
+    /// <summary>
+    /// How the ladder's two ends are given -- at the generator (<see cref="StartLevelVolt"/>,
+    /// <see cref="EndLevelVolt"/>) or at the DUT's output (<see cref="StartLevelValue"/>,
+    /// <see cref="EndLevelValue"/> in <see cref="LevelUnit"/>). The THD level sweep's three modes;
+    /// an output target is the pair's <b>sine-equivalent</b> level at the output, which is what the
+    /// generator side is in, so "1 W" means the same peak drive on both screens.
+    /// </summary>
+    ThdSweepLevelMode LevelMode = ThdSweepLevelMode.GeneratorVoltage,
+    ThdSweepLevelUnit LevelUnit = ThdSweepLevelUnit.Volt,
+    double StartLevelValue = 0.0,
+    double EndLevelValue = 0.0)
 {
     public const WindowType Window = WindowType.Hann;
+
+    /// <summary>Whether the ladder is specified at the DUT's output rather than at the generator.</summary>
+    public bool OutputReferredLadder => LevelMode != ThdSweepLevelMode.GeneratorVoltage;
 
     public const int MinMaxOrder = 2;
 
@@ -142,24 +157,31 @@ public sealed record ImdSweepRequest(
         if (MaxOrder < MinMaxOrder || MaxOrder > MaxMaxOrder)
             throw new ArgumentOutOfRangeException(nameof(MaxOrder), MaxOrder, $"Max order must be between {MinMaxOrder} and {MaxMaxOrder}.");
 
-        if (StartLevelVolt < ThdSweepRequest.MinAmplitudeVolt)
+        // The generator ladder's own bounds apply to a generator-referred ladder only -- see the THD
+        // level sweep's ValidateAmplitudeSweep.
+        if (!OutputReferredLadder)
         {
-            throw new ArgumentOutOfRangeException(
-                nameof(StartLevelVolt), StartLevelVolt,
-                $"Start level must be at least {ThdSweepRequest.MinAmplitudeVolt * 1000:0.###} mV.");
+            if (StartLevelVolt < ThdSweepRequest.MinAmplitudeVolt)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(StartLevelVolt), StartLevelVolt,
+                    $"Start level must be at least {ThdSweepRequest.MinAmplitudeVolt * 1000:0.###} mV.");
+            }
+
+            if (EndLevelVolt <= StartLevelVolt)
+                throw new ArgumentOutOfRangeException(nameof(EndLevelVolt), EndLevelVolt, "End level must be above the start level.");
+
+            // The ceiling is on the pair's peak, i.e. on the sine-equivalent level, which is exactly what
+            // the ladder is in — so the same bound as the THD amplitude sweep applies unchanged.
+            if (EndLevelVolt > MaxGeneratorVolt)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(EndLevelVolt), EndLevelVolt,
+                    $"End level must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range.");
+            }
         }
 
-        if (EndLevelVolt <= StartLevelVolt)
-            throw new ArgumentOutOfRangeException(nameof(EndLevelVolt), EndLevelVolt, "End level must be above the start level.");
-
-        // The ceiling is on the pair's peak, i.e. on the sine-equivalent level, which is exactly what
-        // the ladder is in — so the same bound as the THD amplitude sweep applies unchanged.
-        if (EndLevelVolt > MaxGeneratorVolt)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(EndLevelVolt), EndLevelVolt,
-                $"End level must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range.");
-        }
+        OutputLevelRange.Validate(LevelMode, LevelUnit, StartLevelValue, EndLevelValue, LoadOhms);
 
         if (StepsPerOctave < 1)
             throw new ArgumentOutOfRangeException(nameof(StepsPerOctave), StepsPerOctave, "Steps per octave must be at least 1.");

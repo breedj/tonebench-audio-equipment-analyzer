@@ -44,12 +44,19 @@ public static class SweepEndpoints
         }).AddEndpointFilter<MeasurementRunGuard>();
 
         // The amplitude axis. A far smaller request than its frequency counterpart because most of
-        // what that one carries has no meaning here: the level *is* the swept variable, so there is
-        // no level mode to solve for and no adaptive resolution to size a moving tone with, and the
-        // analysis preset is fixed (see ThdSweepRequest.AmplitudeSweepFftSize).
+        // what that one carries has no meaning here: there is no adaptive resolution to size a
+        // moving tone with, and the analysis preset is fixed (see
+        // ThdSweepRequest.AmplitudeSweepFftSize). The level mode names where the ladder's two ends
+        // are -- at the generator, or at the DUT's output.
         group.MapPost("/thd-vs-amplitude/start", async (ThdAmplitudeSweepStartRequest request, ThdSweepRunner runner, CancellationToken ct) =>
         {
-            var sweep = request.ToMeasurement();
+            if (!EnumParsing.TryParse(request.LevelMode, ThdSweepLevelMode.GeneratorVoltage, out ThdSweepLevelMode levelMode, out var modeError))
+                return Results.BadRequest(modeError);
+
+            if (!EnumParsing.TryParse(request.LevelUnit, ThdSweepLevelUnit.Dbv, out ThdSweepLevelUnit levelUnit, out var unitError))
+                return Results.BadRequest(unitError);
+
+            var sweep = request.ToMeasurement(levelMode, levelUnit);
 
             try
             {
@@ -174,9 +181,10 @@ public sealed record ThdSweepStartRequest(
 }
 
 /// <summary>
-/// Wire shape for starting a THD-vs-amplitude sweep. No enums, so nothing to parse: the window,
-/// FFT size, sample rate and level mode are all fixed for this axis and filled in server-side, which is also what stops a client asking for a combination
-/// <see cref="ThdSweepRequest.Validate"/> would only reject.
+/// Wire shape for starting a THD-vs-amplitude sweep. The window, FFT size and sample rate are fixed
+/// for this axis and filled in server-side, which is also what stops a client asking for a
+/// combination <see cref="ThdSweepRequest.Validate"/> would only reject; the level mode and unit are
+/// the two enums it parses.
 /// </summary>
 public sealed record ThdAmplitudeSweepStartRequest(
     double FixedFreqHz,
@@ -193,7 +201,17 @@ public sealed record ThdAmplitudeSweepStartRequest(
     double? StopThdPercent = null,
     /// <summary>The band this sweep's noise figures are read over - see <see cref="ThdSweepRequest.MeasurementLoFreqHz"/>. Defaulted so an older client keeps the 20 Hz - 20 kHz band it always ran.</summary>
     double MeasurementLoFreqHz = 20.0,
-    double MeasurementHiFreqHz = 20000.0)
+    double MeasurementHiFreqHz = 20000.0,
+    /// <summary>
+    /// Where the ladder's two ends are given: "GeneratorVoltage" (absent -- an older client) uses
+    /// <see cref="StartAmplitudeVolt"/>/<see cref="EndAmplitudeVolt"/>; "OutputVoltage" or
+    /// "OutputPower" use <see cref="StartLevelValue"/>/<see cref="EndLevelValue"/> in
+    /// <see cref="LevelUnit"/>, at the DUT's output -- see <see cref="ThdSweepRequest.StartLevelValue"/>.
+    /// </summary>
+    string? LevelMode = null,
+    string? LevelUnit = null,
+    double StartLevelValue = 0.0,
+    double EndLevelValue = 0.0)
 {
     /// <summary>
     /// The runner's request, with everything this axis fixes filled in. A method for the same
@@ -201,14 +219,14 @@ public sealed record ThdAmplitudeSweepStartRequest(
     /// mapping is a default, not an error, and <c>ThdAmplitudeSweepStartRequestTests</c> checks
     /// that every field arrives.
     /// </summary>
-    public ThdSweepRequest ToMeasurement() =>
+    public ThdSweepRequest ToMeasurement(ThdSweepLevelMode levelMode, ThdSweepLevelUnit levelUnit) =>
         new(
             StartFreqHz: FixedFreqHz,
             EndFreqHz: FixedFreqHz,
             StepsPerOctave: StepsPerOctave,
-            LevelMode: ThdSweepLevelMode.GeneratorVoltage,
+            LevelMode: levelMode,
             LevelValue: 0.0,
-            LevelUnit: ThdSweepLevelUnit.Dbv,
+            LevelUnit: levelUnit,
             LoadOhms: LoadOhms,
             ProcessLeft: ProcessLeft,
             ProcessRight: ProcessRight,
@@ -223,7 +241,8 @@ public sealed record ThdAmplitudeSweepStartRequest(
             StartAmplitudeVolt: StartAmplitudeVolt,
             EndAmplitudeVolt: EndAmplitudeVolt,
             StopThdPercent: StopThdPercent,
-            MeasurementLoFreqHz: MeasurementLoFreqHz, MeasurementHiFreqHz: MeasurementHiFreqHz);
+            MeasurementLoFreqHz: MeasurementLoFreqHz, MeasurementHiFreqHz: MeasurementHiFreqHz,
+            StartLevelValue: StartLevelValue, EndLevelValue: EndLevelValue);
 }
 
 /// <param name="ChartAnnotations">

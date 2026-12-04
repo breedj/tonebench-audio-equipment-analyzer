@@ -1,7 +1,22 @@
 <script setup lang="ts">
 import { clampNumberField } from '../numberField'
 import { computed, nextTick, reactive, watch } from 'vue'
-import type { ThdAmplitudeSweepStartRequest, ThdVsAmplitudeParameters, WindowType } from '../api/client'
+import type { SweepLevelUnit, ThdAmplitudeSweepStartRequest, ThdVsAmplitudeParameters, WindowType } from '../api/client'
+import { isPowerMode, levelUnitsFor } from '../measurements/levelMode'
+import {
+  LEVEL_RANGE_MODES,
+  activeLevelRange,
+  applyStoredLevelRange,
+  createLevelRangeForm,
+  isOutputReferred,
+  levelRangeInvalid,
+  levelRangeRequestOf,
+  outputLadder,
+  setLevelRangeEnd,
+  setLevelRangeStart,
+  setLevelRangeUnit,
+  storedLevelRangeOf,
+} from '../sweep/levelRange'
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { useProjects } from '../composables/useProjects'
@@ -24,11 +39,12 @@ import {
  * staged-not-live model SweepConfigPanel and the Acquisition fields use, because none of these can
  * be changed mid-sweep anyway.
  *
- * The frequency-sweep panel's counterpart, minus the two things that only mean something when the
- * tone moves: there is no level mode (the level *is* the swept variable) and no adaptive resolution
- * (one frequency has nothing to adapt to). What it gains is the fixed frequency and the start/end
- * voltage pair. The server rejects both dropped settings outright rather than ignoring them — see
- * ThdSweepRequest.ValidateAmplitudeSweep. The noise-floor pass is offered on both axes.
+ * The frequency-sweep panel's counterpart, minus adaptive resolution (one frequency has nothing to
+ * adapt to), which the server rejects outright -- see ThdSweepRequest.ValidateAmplitudeSweep. What it
+ * gains is the fixed frequency and the ladder's two ends, which the Level mode puts at the generator
+ * (Start/End in volts) or, since 2026-12-04, at the DUT's output -- "10 mW to 2 W into 8 ohm", each
+ * point's generator level then found on the measured output (sweep/levelRange.ts). The noise-floor
+ * pass is offered on both axes.
  */
 
 const props = defineProps<{
@@ -98,6 +114,26 @@ const form = reactive({
   stopThdPercent: 1,
 })
 
+/** Where the ladder's ends are given, and each output mode's own remembered ends -- see sweep/levelRange.ts. */
+const levelRange = reactive(createLevelRangeForm())
+const outputReferred = computed(() => isOutputReferred(levelRange))
+const rangeUnits = computed(() => levelUnitsFor(levelRange.mode))
+
+// Writable views of the selected output mode's slot, so the three boxes below bind with v-model and
+// each mode keeps its own figures.
+const rangeStart = computed({
+  get: () => activeLevelRange(levelRange)?.start ?? 0,
+  set: (value: number) => setLevelRangeStart(levelRange, value),
+})
+const rangeEnd = computed({
+  get: () => activeLevelRange(levelRange)?.end ?? 0,
+  set: (value: number) => setLevelRangeEnd(levelRange, value),
+})
+const rangeUnit = computed({
+  get: () => activeLevelRange(levelRange)?.unit ?? 'Volt',
+  set: (unit: SweepLevelUnit) => setLevelRangeUnit(levelRange, unit),
+})
+
 /**
  * A sweep type's settings live here and nowhere else — unlike the FFT screen, none of these are
  * server state the host could snapshot on its own. So this panel both reads and writes
@@ -121,6 +157,10 @@ function applyStoredParams(paramsJson: string) {
   // Guarded field by field rather than Object.assign'd: another kind's params_json parses fine and
   // would otherwise overwrite the form with undefined.
   restoring = true
+  // Reset first: a row written before the level mode existed carries none of it, and is a
+  // generator-referred sweep -- not whatever the previous measurement had selected.
+  Object.assign(levelRange, createLevelRangeForm())
+  applyStoredLevelRange(levelRange, stored)
   if (typeof stored.fixedFreqHz === 'number') form.fixedFreqHz = stored.fixedFreqHz
   if (typeof stored.startAmplitudeVolt === 'number') form.startAmplitudeVolt = stored.startAmplitudeVolt
   if (typeof stored.endAmplitudeVolt === 'number') form.endAmplitudeVolt = stored.endAmplitudeVolt
@@ -161,21 +201,33 @@ watch(
 // Deep, rather than a @change on each input: every field here is part of the stored configuration,
 // so "something in the form moved" is exactly the condition.
 watch(
-  [form, loadOhms],
+  [form, loadOhms, levelRange],
   () => {
     if (!restoring) markDirty()
   },
   { deep: true },
 )
 
-/** The generator levels the sweep will step, in volts — the same log grid the server builds. */
-const gridVolt = computed(() =>
-  form.startAmplitudeVolt > 0 && form.endAmplitudeVolt > form.startAmplitudeVolt
-    ? levelLadder(form.startAmplitudeVolt, form.endAmplitudeVolt, Math.max(1, form.stepsPerOctave))
-    : [],
+/**
+ * The levels the sweep will step -- the same log grid the server builds: generator volts, or an
+ * output-referred ladder's targets in their own quantity (watts or volts).
+ */
+const grid = computed(() =>
+  outputReferred.value
+    ? outputLadder(levelRange, form.stepsPerOctave)
+    : form.startAmplitudeVolt > 0 && form.endAmplitudeVolt > form.startAmplitudeVolt
+      ? levelLadder(form.startAmplitudeVolt, form.endAmplitudeVolt, Math.max(1, form.stepsPerOctave))
+      : [],
 )
 
-const pointCount = computed(() => gridVolt.value.length)
+const pointCount = computed(() => grid.value.length)
+
+/**
+ * Captures beyond one per point that an output-referred run spends: the level probe before the
+ * first point (a few), and a correction now and then near the clip. A rough figure on purpose --
+ * the estimate is a badge -- and zero at the generator, where nothing is searched for.
+ */
+const levelSearchCaptures = computed(() => (outputReferred.value ? 3 + Math.ceil(pointCount.value / 4) : 0))
 
 // Discarded at the front of every point on top of the ~65 ms stimulus latency -- see
 // useCaptureDelay -- so it belongs in the estimate the same way the latency does.
@@ -185,7 +237,7 @@ const perPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 100
 const durationLabel = computed(() =>
   formatDuration(
     estimateDurationSeconds(
-      pointCount.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
+      pointCount.value + levelSearchCaptures.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
     ),
   ),
 )
@@ -198,11 +250,16 @@ const invalid = computed(() => {
     return `Frequency must be at least ${minFreqHz.value.toFixed(1)} Hz — below that the fundamental is too few bins up to separate from its own harmonics.`
   if (!(form.fixedFreqHz <= 0.98 * (analysis.value.sampleRateHz / 2)))
     return `Frequency must be below ${Math.floor(0.98 * (analysis.value.sampleRateHz / 2))} Hz at ${analysis.value.sampleRateHz / 1000} kHz.`
-  if (!(form.startAmplitudeVolt >= MIN_AMPLITUDE_VOLT))
-    return `Start voltage must be at least ${MIN_AMPLITUDE_VOLT * 1000} mV.`
-  if (!(form.endAmplitudeVolt > form.startAmplitudeVolt)) return 'End voltage must be above the start voltage.'
-  if (form.endAmplitudeVolt > maxAmplitudeVolt.value)
-    return `End voltage must be at most ${maxAmplitudeVolt.value.toFixed(2)} V — the ceiling of the widest output range.`
+  if (outputReferred.value) {
+    const rangeProblem = levelRangeInvalid(levelRange, loadOhms.value)
+    if (rangeProblem) return rangeProblem
+  } else {
+    if (!(form.startAmplitudeVolt >= MIN_AMPLITUDE_VOLT))
+      return `Start voltage must be at least ${MIN_AMPLITUDE_VOLT * 1000} mV.`
+    if (!(form.endAmplitudeVolt > form.startAmplitudeVolt)) return 'End voltage must be above the start voltage.'
+    if (form.endAmplitudeVolt > maxAmplitudeVolt.value)
+      return `End voltage must be at most ${maxAmplitudeVolt.value.toFixed(2)} V — the ceiling of the widest output range.`
+  }
   if (!form.processLeft && !form.processRight) return 'Select at least one channel.'
   // Unconditional here, unlike the frequency sweep: the chart can plot output power against the
   // swept level, and that needs a load whichever way the sweep was set up.
@@ -239,6 +296,7 @@ function buildParamsJson(): string {
     stopThdPercent: stopThdPercent.value,
     measurementLoFreqHz: form.measurementLoFreqHz,
     measurementHiFreqHz: form.measurementHiFreqHz,
+    ...storedLevelRangeOf(levelRange),
   }
   return JSON.stringify(parameters)
 }
@@ -258,6 +316,7 @@ function run() {
     stopThdPercent: stopThdPercent.value,
     measurementLoFreqHz: form.measurementLoFreqHz,
     measurementHiFreqHz: form.measurementHiFreqHz,
+    ...levelRangeRequestOf(levelRange),
   })
 }
 </script>
@@ -279,7 +338,36 @@ function run() {
       />
     </label>
 
-    <div class="grid grid-cols-2 gap-2.5">
+    <label
+      class="tb-field"
+      title="Where the ladder's two ends are given. Generator voltage steps the drive itself. The two output modes give the ends at the DUT's output -- 10 mW to 2 W into the load, say -- and find each point's generator level on the measured output: predicted from the previous point's gain, corrected if it lands more than 0.2 dB off, at most three captures a point. A level the DUT cannot reach with the generator at its ceiling ends the sweep."
+    >
+      Level mode
+      <select v-model="levelRange.mode" :disabled="running" class="tb-input">
+        <option v-for="mode in LEVEL_RANGE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
+      </select>
+    </label>
+
+    <!-- At the DUT's output: each mode keeps its own ends and unit, W and mW for the power mode and
+         dBV, V and mV for the voltage one. -->
+    <div v-if="outputReferred" class="grid grid-cols-[1fr_1fr_0.8fr] gap-2.5">
+      <label class="tb-field" title="Lowest output level measured, at the DUT's output. The sweep steps upward from here.">
+        {{ isPowerMode(levelRange.mode) ? 'Start power' : 'Start' }}
+        <input v-model.number="rangeStart" type="number" step="any" :disabled="running" class="tb-input" />
+      </label>
+      <label class="tb-field" title="Highest output level measured. A level the DUT cannot reach with the generator at its ceiling ends the sweep there.">
+        {{ isPowerMode(levelRange.mode) ? 'End power' : 'End' }}
+        <input v-model.number="rangeEnd" type="number" step="any" :disabled="running" class="tb-input" />
+      </label>
+      <label class="tb-field">
+        Unit
+        <select v-model="rangeUnit" :disabled="running" class="tb-input">
+          <option v-for="unit in rangeUnits" :key="unit.value" :value="unit.value">{{ unit.label }}</option>
+        </select>
+      </label>
+    </div>
+
+    <div v-else class="grid grid-cols-2 gap-2.5">
       <label class="tb-field" title="Lowest generator voltage measured. The sweep steps upward from here.">
         Start (V)
         <input
@@ -309,7 +397,7 @@ function run() {
     <div class="grid grid-cols-2 gap-2.5">
       <label
         class="tb-field"
-        title="How many measurement points per doubling of voltage. More points resolve the clipping knee more finely but take proportionally longer."
+        title="How many measurement points per doubling of the level -- of volts, or of watts in the output-power mode. More points resolve the clipping knee more finely but take proportionally longer."
       >
         Steps per octave
         <input

@@ -229,8 +229,21 @@ public sealed record ThdSweepRequest(
     /// stored result could say afterwards.</para>
     /// </summary>
     double MeasurementLoFreqHz = 20.0,
-    double MeasurementHiFreqHz = 20000.0)
+    double MeasurementHiFreqHz = 20000.0,
+    /// <summary>
+    /// Amplitude axis only, and only with an output-referred <see cref="LevelMode"/>: the first and
+    /// last target at the DUT's output, in <see cref="LevelUnit"/> -- "10 mW to 2 W". The ladder is
+    /// spaced per octave of that quantity and each point's generator level is solved for on the
+    /// measured output (<see cref="SweepPointEngine.MeasureAtOutputLevelAsync"/>). Ignored in
+    /// generator mode, where <see cref="StartAmplitudeVolt"/>/<see cref="EndAmplitudeVolt"/> are the
+    /// ladder; and on the frequency axis, where <see cref="LevelValue"/> is the one level.
+    /// </summary>
+    double StartLevelValue = 0.0,
+    double EndLevelValue = 0.0)
 {
+    /// <summary>Whether this is a level sweep whose ladder is specified at the DUT's output rather than at the generator.</summary>
+    public bool OutputReferredLadder => Axis == SweepAxis.Amplitude && LevelMode != ThdSweepLevelMode.GeneratorVoltage;
+
     /// <summary>The level expressed in dBV. Watts are converted through the load: V = sqrt(P·R).</summary>
     public double LevelDbv => LevelUnit.ToDbv(LevelValue, LoadOhms);
 
@@ -423,10 +436,11 @@ public sealed record ThdSweepRequest(
     }
 
     /// <summary>
-    /// The amplitude axis rejects the two settings that only mean something when the frequency
-    /// moves, rather than quietly ignoring them: adaptive resolution sizes the FFT from the sweep's
-    /// frequency range (there is only one frequency here), and a level *mode* cannot be solved for
-    /// when the level is the thing being stepped.
+    /// The amplitude axis rejects the settings that only mean something when the frequency moves,
+    /// rather than quietly ignoring them: adaptive resolution sizes the FFT from the sweep's
+    /// frequency range (there is only one frequency here). A level <em>mode</em> is allowed since
+    /// 2026-12-04: an output-referred one names the ladder's two ends at the DUT's output
+    /// (<see cref="StartLevelValue"/>, <see cref="EndLevelValue"/>).
     ///
     /// <para>The noise-floor pass is <em>not</em> one of them: a residual the distortion traces sit
     /// above is as useful against level as against frequency — arguably more so, since the bottom of
@@ -434,22 +448,30 @@ public sealed record ThdSweepRequest(
     /// </summary>
     private void ValidateAmplitudeSweep()
     {
-        if (StartAmplitudeVolt < MinAmplitudeVolt)
+        // The generator ladder's own bounds apply to a generator-referred ladder only: an
+        // output-referred one is solved per point, and stops at the generator's ceiling when the DUT
+        // cannot reach its target -- see OutputLevelReach.
+        if (!OutputReferredLadder)
         {
-            throw new ArgumentOutOfRangeException(
-                nameof(StartAmplitudeVolt), StartAmplitudeVolt,
-                $"Start amplitude must be at least {MinAmplitudeVolt * 1000:0.###} mV.");
+            if (StartAmplitudeVolt < MinAmplitudeVolt)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(StartAmplitudeVolt), StartAmplitudeVolt,
+                    $"Start amplitude must be at least {MinAmplitudeVolt * 1000:0.###} mV.");
+            }
+
+            if (EndAmplitudeVolt <= StartAmplitudeVolt)
+                throw new ArgumentOutOfRangeException(nameof(EndAmplitudeVolt), EndAmplitudeVolt, "End amplitude must be above the start amplitude.");
+
+            if (EndAmplitudeVolt > MaxGeneratorVolt)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(EndAmplitudeVolt), EndAmplitudeVolt,
+                    $"End amplitude must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range.");
+            }
         }
 
-        if (EndAmplitudeVolt <= StartAmplitudeVolt)
-            throw new ArgumentOutOfRangeException(nameof(EndAmplitudeVolt), EndAmplitudeVolt, "End amplitude must be above the start amplitude.");
-
-        if (EndAmplitudeVolt > MaxGeneratorVolt)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(EndAmplitudeVolt), EndAmplitudeVolt,
-                $"End amplitude must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range.");
-        }
+        OutputLevelRange.Validate(LevelMode, LevelUnit, StartLevelValue, EndLevelValue, LoadOhms);
 
         // The tone has to fit under the analysis' own ceiling: nothing bounded it here, so a tone
         // past Nyquist reached the generator and failed there rather than on the request.
@@ -469,8 +491,6 @@ public sealed record ThdSweepRequest(
 
         if (AdaptiveResolution)
             throw new ArgumentOutOfRangeException(nameof(AdaptiveResolution), "An amplitude sweep measures one frequency, so there is nothing for adaptive resolution to adapt to.");
-        if (LevelMode != ThdSweepLevelMode.GeneratorVoltage)
-            throw new ArgumentOutOfRangeException(nameof(LevelMode), LevelMode, "An amplitude sweep steps the generator voltage itself, so it has no level mode to solve for.");
         if (ThdMethod != ThdMethod.Conventional)
             throw new ArgumentOutOfRangeException(nameof(ThdMethod), ThdMethod, "An amplitude sweep measures one frequency, so there is no frequency response to normalize the harmonics against.");
         if (StopThdPercent is { } stopThd && !(stopThd > 0.0))

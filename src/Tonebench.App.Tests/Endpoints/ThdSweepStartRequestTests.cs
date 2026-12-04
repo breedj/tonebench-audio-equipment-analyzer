@@ -74,7 +74,7 @@ public class ThdSweepStartRequestTests
     public void BothRecordsStillHaveTheFieldsTheMappingTestChecks()
     {
         Assert.Equal(18, ConstructorParameterCount(typeof(ThdSweepStartRequest)));
-        Assert.Equal(23, ConstructorParameterCount(typeof(ThdSweepRequest)));
+        Assert.Equal(25, ConstructorParameterCount(typeof(ThdSweepRequest)));
     }
 
     /// <summary>
@@ -90,6 +90,7 @@ public class ThdSweepStartRequestTests
             nameof(ThdSweepRequest.Axis), nameof(ThdSweepRequest.FixedFreqHz),
             nameof(ThdSweepRequest.StartAmplitudeVolt), nameof(ThdSweepRequest.EndAmplitudeVolt),
             nameof(ThdSweepRequest.StopThdPercent),
+            nameof(ThdSweepRequest.StartLevelValue), nameof(ThdSweepRequest.EndLevelValue),
         ];
 
         var runSettings = typeof(ThdSweepRequest)

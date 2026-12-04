@@ -22,7 +22,13 @@ public static class ImdSweepEndpoints
             if (!EnumParsing.TryParse(request.Method, IntermodulationMethod.Smpte, out IntermodulationMethod method, out var methodError))
                 return Results.BadRequest(methodError);
 
-            var sweep = request.ToMeasurement(preset, method);
+            if (!EnumParsing.TryParse(request.LevelMode, ThdSweepLevelMode.GeneratorVoltage, out ThdSweepLevelMode levelMode, out var modeError))
+                return Results.BadRequest(modeError);
+
+            if (!EnumParsing.TryParse(request.LevelUnit, ThdSweepLevelUnit.Volt, out ThdSweepLevelUnit levelUnit, out var unitError))
+                return Results.BadRequest(unitError);
+
+            var sweep = request.ToMeasurement(preset, method, levelMode, levelUnit);
 
             try
             {
@@ -99,20 +105,28 @@ public sealed record ImdSweepStartRequest(
     double? StopImdPercent = null,
     /// <summary>The band this sweep's noise figures are read over - see <see cref="ThdSweepRequest.MeasurementLoFreqHz"/>. Defaulted so an older client keeps the 20 Hz - 20 kHz band it always ran.</summary>
     double MeasurementLoFreqHz = 20.0,
-    double MeasurementHiFreqHz = 20000.0)
+    double MeasurementHiFreqHz = 20000.0,
+    /// <summary>Where the ladder's two ends are given -- see <see cref="ImdSweepRequest.LevelMode"/>. Absent means at the generator, which is what an older client sent.</summary>
+    string? LevelMode = null,
+    string? LevelUnit = null,
+    double StartLevelValue = 0.0,
+    double EndLevelValue = 0.0)
 {
     /// <summary>
     /// The runner's request, field by field — a method so a test can check every wire field
     /// arrives; a field left out of this mapping is not an error, it is a default the run then
     /// silently measures with (see <c>ImdSweepStartRequestTests</c>).
     /// </summary>
-    public ImdSweepRequest ToMeasurement(IntermodulationPreset preset, IntermodulationMethod method) =>
+    public ImdSweepRequest ToMeasurement(
+        IntermodulationPreset preset, IntermodulationMethod method, ThdSweepLevelMode levelMode, ThdSweepLevelUnit levelUnit) =>
         new(
             preset, ToneLowHz, ToneHighHz, LowToHighRatio, method, MaxOrder,
             StartLevelVolt, EndLevelVolt, StepsPerOctave, LoadOhms,
             ProcessLeft, ProcessRight, AverageCount, MeasureNoiseFloor, MaxProductFreqHz,
             StopImdPercent: StopImdPercent,
-            MeasurementLoFreqHz: MeasurementLoFreqHz, MeasurementHiFreqHz: MeasurementHiFreqHz);
+            MeasurementLoFreqHz: MeasurementLoFreqHz, MeasurementHiFreqHz: MeasurementHiFreqHz,
+            LevelMode: levelMode, LevelUnit: levelUnit,
+            StartLevelValue: StartLevelValue, EndLevelValue: EndLevelValue);
 }
 
 /// <param name="ChartAnnotations">

@@ -24,27 +24,6 @@ public sealed class ThdSweepRunner(
     SpectrumBroadcastHub hub,
     ILogger<ThdSweepRunner> logger) : IMeasurementRun
 {
-    /// <summary>Where the level probe starts, and the level below which it gives up. Both from the previous app.</summary>
-    private const double ProbeStartDbv = -40.0;
-
-    /// <summary>
-    /// Most passes the probe will make. Each is a full capture, so this is a real time cost — but
-    /// it exits as soon as it is within <see cref="ProbeToleranceDb"/>, and for a roughly-linear DUT
-    /// that is the second pass.
-    /// </summary>
-    private const int MaxProbeIterations = 5;
-
-    /// <summary>
-    /// How close to the requested level the probe has to get before it stops.
-    ///
-    /// Convergence with an early exit, rather than a fixed number of corrections, is what makes the
-    /// result trustworthy: the loop used to apply its last correction and return without ever
-    /// measuring the outcome, so one bad reading on the final pass — a record that happened to span
-    /// the stimulus change — became the amplitude the whole sweep then ran at, with nothing to catch
-    /// it. Now a bad reading only costs another pass.
-    /// </summary>
-    private const double ProbeToleranceDb = 0.5;
-
     private const double ProbeFrequencyHz = 1000.0;
 
     /// <summary>
@@ -55,16 +34,6 @@ public sealed class ThdSweepRunner(
     /// that adds nothing is time added to every single point.
     /// </summary>
     private const double AverageHopFraction = 0.5;
-
-    /// <summary>Headroom left above the expected level when picking an input range, in dB — see <see cref="InputRangeSelector.HeadroomDb"/>, which owns the ladder this and the device's own ranger share.</summary>
-    private const double InputRangeHeadroomDb = InputRangeSelector.HeadroomDb;
-
-    /// <summary>
-    /// How close two input ranges have to be to count as the same one. The ladder's rungs are 6 dB
-    /// apart, so this is only guarding against a float comparison — but it has to be a real
-    /// tolerance rather than equality, because a write that changes nothing still quiesces the pump.
-    /// </summary>
-    private const double RangeEpsilonDb = 0.01;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -158,9 +127,9 @@ public sealed class ThdSweepRunner(
                 ThdSweepPhase.DeterminingLevel, steps.Length,
                 new ThdExtra(
                     request.Axis, 0.0, 0.0,
-                    request.Axis == SweepAxis.Amplitude
+                    request.Axis == SweepAxis.Amplitude && !request.OutputReferredLadder
                         ? steps[0].GeneratorDbv
-                        : request.LevelMode == ThdSweepLevelMode.GeneratorVoltage ? request.LevelDbv : ProbeStartDbv,
+                        : request.LevelMode == ThdSweepLevelMode.GeneratorVoltage ? request.LevelDbv : SweepPointEngine.ProbeStartDbv,
                     request.ThdMethod),
                 request);
 
@@ -175,7 +144,10 @@ public sealed class ThdSweepRunner(
             return new ThdSweepStarted(
                 steps.Length,
                 [.. steps.Select(s => s.FrequencyHz)],
-                request.Axis == SweepAxis.Amplitude ? [.. steps.Select(s => DbvToVolt(s.GeneratorDbv))] : []);
+                // The ladder in volts: the generator's, or an output-referred ladder's targets at the DUT's output.
+                request.Axis == SweepAxis.Amplitude
+                    ? [.. steps.Select(s => DbvToVolt(request.OutputReferredLadder ? s.OutputTargetDbv : s.GeneratorDbv))]
+                    : []);
         }
         finally
         {
@@ -311,32 +283,44 @@ public sealed class ThdSweepRunner(
             await engine.BeginAsync(
                 BuildSweepOptions(pipeline.Options, request), new AcquisitionConfig(request.EffectiveSampleRateHz, 2), ct);
 
-            // The level probe means nothing when the level is the thing being stepped -- there is no
-            // single amplitude to solve for -- so it is skipped explicitly rather than left to lean
-            // on its own early return. The noise-floor pass is axis-independent and runs on both.
-            //
-            // The probe's own last reading doubles as the seed for the range prediction: it is a
-            // measurement of this DUT's output at a known generator level, which is exactly what the
-            // predictor is. Its generator level comes back with it rather than being assumed to be
-            // the returned one -- a probe that runs out of iterations returns a level it has not
-            // measured at, and pairing that with the earlier peak would offset every prediction.
+            // The level to sweep at, and the seed for the range prediction. A generator-referred
+            // level needs nothing measured -- the first point seeds the predictor itself. An
+            // output-referred one is solved by the engine's probe, whose own last reading doubles as
+            // the seed: it is a measurement of this DUT's output at a known generator level, which is
+            // exactly what the predictor is. On the amplitude axis that probe is at the ladder's
+            // first target and the sweep's own tone; on the frequency axis at 1 kHz.
             double generatorAmpDbv;
-            if (request.Axis == SweepAxis.Amplitude)
+            if (request.Axis == SweepAxis.Amplitude && !request.OutputReferredLadder)
             {
                 generatorAmpDbv = VoltToDbv(request.StartAmplitudeVolt);
             }
+            else if (request.LevelMode == ThdSweepLevelMode.GeneratorVoltage)
+            {
+                generatorAmpDbv = request.LevelDbv;
+                engine.SeedPredictor(double.NegativeInfinity, generatorAmpDbv);
+            }
             else
             {
-                // Step-down is handed over before the first probe rather than after, because both
-                // probes program a range of their own and the ranger would walk straight back off
-                // it. Measured on a QA403 in loopback, 0 dBV target: with step-down live the level
-                // probe's climb from -40 dBV dragged the range 0 -> 6 -> 12 -> 18 while the
-                // prediction said 6, and the range probe's own 42 dBV would be walked down a rung
-                // per second -- which is inside the probe's record at any FFT size past 65536
-                // points, so its capture would be flushed and retaken for no gain in the answer.
-                (generatorAmpDbv, double seedPeakDbv, double seedAtGenDbv) =
-                    await ResolveGeneratorAmplitudeAsync(request, engine.TakeOverRangingFromStepDown, ct);
-                engine.SeedPredictor(seedPeakDbv, seedAtGenDbv);
+                // The probe is its own capture at its own frequency, so under adaptive resolution
+                // it gets the size its tone would be swept at -- and must be snapped against that
+                // same size, or the tone leaks and the level it solves for is read off a smeared
+                // fundamental.
+                double probeHz = request.Axis == SweepAxis.Amplitude ? request.FixedFreqHz : ProbeFrequencyHz;
+                int probeFftSize = request.FftSizeAt(probeHz);
+                double probeToneHz = CoherentFrequency.Nearest(probeHz, request.EffectiveSampleRateHz, probeFftSize).FrequencyHz;
+                double targetDbv = request.Axis == SweepAxis.Amplitude ? steps[0].OutputTargetDbv : request.LevelDbv;
+
+                generatorAmpDbv = await engine.ResolveOutputLevelAsync(
+                    new OutputLevelTarget(targetDbv, request.LevelUnit, request.LoadOhms),
+                    (genDbv, token) => CaptureWithStimulusAsync(ToneConfig(probeToneHz, genDbv, request), request, probeFftSize, token),
+                    MeasuredFundamentalDbv,
+                    phase =>
+                    {
+                        _state.SetPhase(phase);
+                        BroadcastProgress(0, 0, ProbeFrequencyHz, phase);
+                    },
+                    SetGeneratorAmpDbv,
+                    ct);
             }
 
             SetGeneratorAmpDbv(generatorAmpDbv);
@@ -352,27 +336,62 @@ public sealed class ThdSweepRunner(
                 var step = steps[i];
 
                 // The level is the sweep-wide one on the frequency axis and the swept variable on the
-                // amplitude axis; the status readout follows whichever it is.
-                double stepAmpDbv = request.Axis == SweepAxis.Amplitude ? step.GeneratorDbv : generatorAmpDbv;
+                // amplitude axis; the status readout follows whichever it is. An output-referred
+                // ladder names a target instead, and the level it is played at is found per point.
+                double stepAmpDbv = request.Axis == SweepAxis.Amplitude && !request.OutputReferredLadder
+                    ? step.GeneratorDbv
+                    : generatorAmpDbv;
                 if (request.Axis == SweepAxis.Amplitude)
                     SetGeneratorAmpDbv(stepAmpDbv);
 
-                _state.SetProgress(i, extra => extra with { CurrentFreqHz = step.FrequencyHz, CurrentAmplitudeVolt = DbvToVolt(stepAmpDbv) });
-                BroadcastProgress(i, steps.Length, ProgressX(request, step.FrequencyHz, stepAmpDbv), ThdSweepPhase.Sweeping);
+                double progressDbv = request.OutputReferredLadder ? step.OutputTargetDbv : stepAmpDbv;
+                _state.SetProgress(i, extra => extra with { CurrentFreqHz = step.FrequencyHz, CurrentAmplitudeVolt = DbvToVolt(progressDbv) });
+                BroadcastProgress(i, steps.Length, ProgressX(request, step.FrequencyHz, progressDbv), ThdSweepPhase.Sweeping);
 
                 double playedHz = step.FrequencyHz;
-                var point = await engine.MeasurePointAsync(
-                    i, steps.Length, stepAmpDbv,
-                    token => CaptureWithStimulusAsync(ToneConfig(playedHz, stepAmpDbv, request), request, step.FftSize, token),
-                    step.FftSize, request.AverageCount, AverageHopFraction,
-                    [request.ProcessLeft, request.ProcessRight],
-                    snapshot => snapshot.Meters is not { } meters
-                        ? ChannelReading.NoReading
-                        : SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, playedHz, snapshot.BinSizeHz)
-                            ? ChannelReading.Ok
-                            : ChannelReading.ToneMismatch,
-                    ProgressDescription(request, step),
-                    ct);
+                Func<SpectrumSnapshot, ChannelReading> judge = snapshot => snapshot.Meters is not { } meters
+                    ? ChannelReading.NoReading
+                    : SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, playedHz, snapshot.BinSizeHz)
+                        ? ChannelReading.Ok
+                        : ChannelReading.ToneMismatch;
+
+                PointCapture point;
+                string? levelStopReason = null;
+                if (request.OutputReferredLadder)
+                {
+                    var levelled = await engine.MeasureAtOutputLevelAsync(
+                        i, steps.Length, new OutputLevelTarget(step.OutputTargetDbv, request.LevelUnit, request.LoadOhms),
+                        (genDbv, token) => CaptureWithStimulusAsync(ToneConfig(playedHz, genDbv, request), request, step.FftSize, token),
+                        MeasuredFundamentalDbv,
+                        step.FftSize, request.AverageCount, AverageHopFraction,
+                        [request.ProcessLeft, request.ProcessRight], judge, SetGeneratorAmpDbv, ct);
+
+                    // Short of 80 % of the target with the generator at its ceiling: not the level
+                    // asked for, so not a point -- the sweep ends on the reach message.
+                    // Not the level asked for -- short of 80 % of the target at the ceiling, or a
+                    // repeat of the previous point there -- so not a point: the sweep ends here.
+                    if (!levelled.Kept)
+                    {
+                        _state.SetStopReason(levelled.StopReason!);
+                        logger.LogWarning("Sweep stopped at point {Index}/{Total}: {Reason}", i + 1, steps.Length, levelled.StopReason);
+                        break;
+                    }
+
+                    point = levelled.Point;
+                    stepAmpDbv = levelled.GeneratorDbv;
+                    levelStopReason = levelled.StopReason;
+                }
+                else
+                {
+                    point = await engine.MeasurePointAsync(
+                        i, steps.Length, stepAmpDbv,
+                        token => CaptureWithStimulusAsync(ToneConfig(playedHz, stepAmpDbv, request), request, step.FftSize, token),
+                        step.FftSize, request.AverageCount, AverageHopFraction,
+                        [request.ProcessLeft, request.ProcessRight], judge,
+                        ProgressDescription(request, step),
+                        ct);
+                }
+
                 CountPointsWithoutReading(point.Captured, i + 1, steps.Length);
 
                 var points = new List<ThdSweepPoint>();
@@ -393,11 +412,23 @@ public sealed class ThdSweepRunner(
                 if (decision != StopDecision.Continue)
                 {
                     string channelName = stopPoint!.Channel == 0 ? "L" : "R";
+                    string at = request.OutputReferredLadder
+                        ? OutputLevelRange.Describe(step.OutputTargetDbv, request.LevelUnit, request.LoadOhms)
+                        : $"{DbvToVolt(stepAmpDbv):0.###} Vrms";
                     _state.SetStopReason(
-                        $"Stopped at {DbvToVolt(stepAmpDbv):0.###} Vrms: THD {stopPoint.ThdPercent:0.###} % on {channelName} exceeded {request.StopThdPercent:0.###} %."
+                        $"Stopped at {at}: THD {stopPoint.ThdPercent:0.###} % on {channelName} exceeded {request.StopThdPercent:0.###} %."
                         + (decision == StopDecision.StopOnFlagged
                             ? " That point and the one before it were both flagged as not fully trustworthy."
                             : ""));
+                    break;
+                }
+
+                // The generator ran out at this point's target with the DUT within reach of it: the
+                // point stays, and every higher target would be measured at the same ceiling.
+                if (levelStopReason is not null)
+                {
+                    _state.SetStopReason(levelStopReason);
+                    logger.LogInformation("Sweep stopped after point {Index}/{Total}: {Reason}", i + 1, steps.Length, levelStopReason);
                     break;
                 }
             }
@@ -488,6 +519,15 @@ public sealed class ThdSweepRunner(
     private static SweepStepPlan[] BuildAmplitudeSteps(ThdSweepRequest request)
     {
         var tone = CoherentFrequency.Nearest(request.FixedFreqHz, request.SampleRateHz, request.FftSize);
+
+        // An output-referred ladder is spaced in the target's own quantity, and its generator levels
+        // are found per point -- see OutputLevelRange.
+        if (request.OutputReferredLadder)
+        {
+            return [.. OutputLevelRange.LadderDbv(request.LevelUnit, request.StartLevelValue, request.EndLevelValue, request.StepsPerOctave, request.LoadOhms)
+                .Select(target => new SweepStepPlan(tone.FrequencyHz, request.FftSize, double.NaN, target))];
+        }
+
         var volts = SweepPoints.LevelLadder(request.StartAmplitudeVolt, request.EndAmplitudeVolt, request.StepsPerOctave);
 
         return [.. volts.Select(v => new SweepStepPlan(tone.FrequencyHz, request.FftSize, VoltToDbv(v)))];
@@ -554,247 +594,6 @@ public sealed class ThdSweepRunner(
             AverageHopFraction = AverageHopFraction,
             FundamentalMinSearchHz = Math.Min(current.FundamentalMinSearchHz, request.SweepToneFreqHz / 2.0),
         };
-
-    /// <summary>
-    /// The generator amplitude to sweep with, and the peak/level pair that seeds the per-point range
-    /// predictor. Direct for <see cref="ThdSweepLevelMode.GeneratorVoltage"/>; for the
-    /// output-referred modes the level is solved by probing at 1 kHz, exactly as the previous app
-    /// did — measure what comes back, correct the generator by the shortfall, repeat.
-    ///
-    /// <para>The two halves sit in this order for the reason
-    /// <see cref="FrequencyResponseRunner"/>'s do, and the ordering is load-bearing rather than
-    /// tidy. An output-referred target <i>is</i> the level the input stage must accommodate, so the
-    /// range can be predicted from it and applied before the first tone is voiced; without that the
-    /// level probe fights its own clipping, reading a compressed tone as missing gain. But the
-    /// prediction is only where the probe <em>starts</em>: the range the sweep runs on is
-    /// <see cref="ProbeInputRangeAsync"/>'s, measured from the least sensitive range, because a
-    /// prediction assumes the DUT's peak sits at its 1 kHz level and that is true of a flat DUT and
-    /// of nothing else. A probe that measures wider than the prediction is saying the level probe's
-    /// own captures were clipped, so the level is settled again on the range the DUT actually needs
-    /// and ranged once more — a flat DUT never enters that branch and pays nothing for it.</para>
-    /// </summary>
-    /// <param name="takeOverRanging">
-    /// Hands step-down over to this runner — called before the first range is programmed, since
-    /// both probes program one and a live step-down walks the range off it again.
-    /// </param>
-    private async Task<(double GenDbv, double PeakDbv, double PeakAtGenDbv)> ResolveGeneratorAmplitudeAsync(
-        ThdSweepRequest request, Action takeOverRanging, CancellationToken ct)
-    {
-        // Nothing was measured, so there is nothing to seed the range predictor with — the first
-        // sweep point measures at whatever range is set and seeds it itself.
-        if (request.LevelMode == ThdSweepLevelMode.GeneratorVoltage)
-            return (request.LevelDbv, double.NegativeInfinity, request.LevelDbv);
-
-        // The probe is its own capture at its own frequency, so under adaptive resolution it gets
-        // the size 1 kHz would be swept at -- and must be snapped against that same size, or the
-        // probe tone leaks and the level it solves for is read off a smeared fundamental.
-        int probeFftSize = request.FftSizeAt(ProbeFrequencyHz);
-        double probeToneHz = CoherentFrequency.Nearest(ProbeFrequencyHz, request.EffectiveSampleRateHz, probeFftSize).FrequencyHz;
-
-        // Manual range control means manual: with the Auto checkbox off the user has picked a range
-        // deliberately, and neither the prediction nor the probe may reprogram it -- the same gate
-        // the per-point prediction in RunAsync is behind, and the same one the frequency-response
-        // runner puts its own probe behind.
-        bool ownsInputRange = session.RunnerOwnsInputRange;
-
-        // The target is the DUT's level; the range ladder is the analyzer's, so an external input
-        // gain is put back first. No single measured channel here, so the wider of the two decides.
-        double predictedRangeDbv = InputRangeSelector.For(
-            session.Capabilities.InputRangesDbv, session.ToAnalyzerDbv(request.LevelDbv));
-
-        if (ownsInputRange)
-        {
-            takeOverRanging();
-            await ApplyInputRangeAsync(predictedRangeDbv, ct);
-        }
-
-        var settled = await SettleGeneratorLevelAsync(request, probeToneHz, probeFftSize, ProbeStartDbv, ct);
-
-        if (!ownsInputRange)
-            return settled;
-
-        var probe = await ProbeInputRangeAsync(request, probeToneHz, probeFftSize, settled.GenDbv, ct);
-
-        // Nothing readable at the least sensitive range, so there is no measured peak to range from.
-        // The prediction is then the honest answer — it is the range the level the probe just
-        // settled on was measured at — and InputRangeSelector would otherwise read an infinitely
-        // quiet peak as "the most sensitive rung will do".
-        if (double.IsNegativeInfinity(probe.PeakDbv))
-        {
-            logger.LogWarning(
-                "The input-range probe measured no signal at the {WidestDbv:0.#} dBV range; keeping the {Predicted:0.#} dBV "
-                    + "range predicted from the target level",
-                session.Capabilities.InputRangesDbv.Max(), predictedRangeDbv);
-
-            await ApplyInputRangeAsync(predictedRangeDbv, ct);
-            return settled;
-        }
-
-        if (probe.RangeDbv > predictedRangeDbv + RangeEpsilonDb)
-        {
-            logger.LogInformation(
-                "The DUT's peak needs a {Measured:0.#} dBV input range where its target level predicted {Predicted:0.#} dBV; "
-                    + "settling the generator level again on the wider range",
-                probe.RangeDbv, predictedRangeDbv);
-
-            await ApplyInputRangeAsync(probe.RangeDbv, ct);
-            settled = await SettleGeneratorLevelAsync(request, probeToneHz, probeFftSize, settled.GenDbv, ct);
-            probe = await ProbeInputRangeAsync(request, probeToneHz, probeFftSize, settled.GenDbv, ct);
-        }
-
-        await ApplyInputRangeAsync(probe.RangeDbv, ct);
-
-        // The seed is the *probe's* peak, not the level probe's last one: it was measured on the
-        // least sensitive range, so it is a property of the signal rather than of whatever range
-        // happened to be in force, and the generator level it was measured at is known exactly
-        // rather than being the level a loop that ran out of iterations returned.
-        return (settled.GenDbv, probe.PeakDbv, settled.GenDbv);
-    }
-
-    /// <summary>
-    /// Corrects the generator level toward the output-referred target, from
-    /// <paramref name="startDbv"/>, and returns the level it settled on together with the peak that
-    /// level was measured at.
-    /// </summary>
-    private async Task<(double GenDbv, double PeakDbv, double PeakAtGenDbv)> SettleGeneratorLevelAsync(
-        ThdSweepRequest request, double probeToneHz, int probeFftSize, double startDbv, CancellationToken ct)
-    {
-        _state.SetPhase(ThdSweepPhase.DeterminingLevel);
-        BroadcastProgress(0, 0, ProbeFrequencyHz, ThdSweepPhase.DeterminingLevel);
-
-        double wantedOutDbv = request.LevelDbv;
-        double maxGenDbv = session.Capabilities.OutputRangesDbv.Count > 0
-            ? session.Capabilities.OutputRangesDbv.Max()
-            : 18.0;
-
-        double genDbv = startDbv;
-
-        // Tracked as a pair: the peak, and the generator level it was measured at. The loop can exit
-        // having just applied an unmeasured correction, and a peak paired with the wrong generator
-        // level is a constant offset on every prediction the sweep then makes.
-        double peakDbv = double.NegativeInfinity;
-        double peakAtGenDbv = genDbv;
-
-        for (int i = 0; i < MaxProbeIterations; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            var snapshots = await CaptureWithStimulusAsync(
-                ToneConfig(probeToneHz, genDbv, request), request, probeFftSize, ct);
-
-            peakDbv = MeasuredPeakDbv(snapshots);
-            peakAtGenDbv = genDbv;
-
-            double measuredDbv = MeasuredFundamentalDbv(snapshots);
-            if (double.IsNegativeInfinity(measuredDbv))
-            {
-                throw new InvalidOperationException(
-                    "No signal came back from the DUT while determining the drive level — check that it is connected and powered.");
-            }
-
-            double errorDb = wantedOutDbv - measuredDbv;
-
-            // Measured at the level asked for: genDbv is right and has been verified, not just
-            // calculated. Stop here rather than applying one more unmeasured correction.
-            if (Math.Abs(errorDb) <= ProbeToleranceDb)
-                break;
-
-            // Already at the DAC's ceiling and still short — another pass would only re-clamp. The
-            // sweep stops here when what came back is not within 80 % of the level asked for: at
-            // the ceiling there are no corrections left, so the shortfall is a fact about the DUT
-            // and every point after it would be measured at something other than the level set.
-            // See OutputLevelReach.
-            if (genDbv >= maxGenDbv && errorDb > 0.0)
-            {
-                if (!OutputLevelReach.Reached(wantedOutDbv, measuredDbv, request.LevelUnit))
-                    throw new InvalidOperationException(OutputLevelReach.Message(wantedOutDbv, measuredDbv, request.LevelUnit, request.LoadOhms, maxGenDbv));
-
-                break;
-            }
-
-            genDbv += errorDb;
-
-            if (genDbv <= ProbeStartDbv)
-            {
-                // This copy was the least wrong of the four and still goes through the shared
-                // message: a fourth hand-written string is exactly how the other three drifted apart.
-                throw new InvalidOperationException(OutputLevelReach.FloorMessage(
-                    wantedOutDbv, request.LevelUnit, request.LoadOhms, ProbeStartDbv,
-                    OutputLevelReach.SweepGeneratorModeLabel));
-            }
-
-            genDbv = Math.Min(genDbv, maxGenDbv);
-            SetGeneratorAmpDbv(genDbv);
-        }
-
-        return (genDbv, peakDbv, peakAtGenDbv);
-    }
-
-    /// <summary>
-    /// Measures the input range this DUT's output needs, at a generator level already settled on,
-    /// and returns it with the peak it was measured from.
-    ///
-    /// <para><b>Least sensitive range first</b>, which is the whole reason this exists rather than
-    /// trusting the prediction: a probe that clips reads a peak that is a property of the range
-    /// rather than of the signal, and would then choose that same range again and stay wrong — one
-    /// rung per pass, which is how the frequency-response runner's RIAA case took four passes to
-    /// draw a curve. Starting at the top cannot clip, so one capture lands on the answer.</para>
-    ///
-    /// <para>Reuses the level probe's own record length and snapped tone rather than taking a short
-    /// record of its own: a peak needs no resolution, but this way the capture is the same one more
-    /// iteration of the probe loop would have cost and the ring buffers are not resized twice for
-    /// it.</para>
-    /// </summary>
-    private async Task<(double RangeDbv, double PeakDbv)> ProbeInputRangeAsync(
-        ThdSweepRequest request, double probeToneHz, int probeFftSize, double generatorAmpDbv, CancellationToken ct)
-    {
-        var ranges = session.Capabilities.InputRangesDbv;
-
-        _state.SetPhase(ThdSweepPhase.DeterminingRange);
-        BroadcastProgress(0, 0, ProbeFrequencyHz, ThdSweepPhase.DeterminingRange);
-
-        await ApplyInputRangeAsync(ranges.Max(), ct);
-
-        var snapshots = await CaptureWithStimulusAsync(
-            ToneConfig(probeToneHz, generatorAmpDbv, request), request, probeFftSize, ct);
-
-        double peakDbv = MeasuredPeakDbv(snapshots);
-        double selected = double.IsNegativeInfinity(peakDbv) ? ranges.Max() : SelectInputRange(ranges, peakDbv);
-
-        logger.LogInformation(
-            "Input-range probe measured a peak of {PeakDbv:0.##} dBV at {GenDbv:0.##} dBV generator; input range {RangeDbv:0.#} dBV",
-            peakDbv, generatorAmpDbv, selected);
-
-        return (selected, peakDbv);
-    }
-
-    /// <summary>
-    /// Programs <paramref name="rangeDbv"/>, which is one of the rungs
-    /// <see cref="DeviceCapabilities.InputRangesDbv"/> offers — see <see cref="SelectInputRange"/>
-    /// for how one is chosen, and why the ladder is read off the device rather than ported from the
-    /// previous app's hard-coded 0/6/12/18/24/30/36/42.
-    ///
-    /// Goes through <see cref="DeviceSessionService.SetInputRangeAsync"/> so a mid-stream change is
-    /// applied on the transfer pump rather than written to EP1 with EP2 transfers in flight. A
-    /// no-op when the range is already there, because a write that changes nothing still quiesces
-    /// the pump and punches a ~110 ms hole in the stream.
-    /// </summary>
-    private async Task ApplyInputRangeAsync(double rangeDbv, CancellationToken ct)
-    {
-        if (Math.Abs(rangeDbv - session.InputRangeDbv) <= RangeEpsilonDb)
-            return;
-
-        await session.SetInputRangeAsync(rangeDbv, ct);
-    }
-
-    /// <summary>
-    /// The lowest range in <paramref name="ranges"/> that still leaves
-    /// <see cref="InputRangeHeadroomDb"/> above <paramref name="expectedLevelDbv"/>, or the largest
-    /// range offered when nothing fits. Same ladder and same headroom the device's own ranger uses,
-    /// which is what lets the two disagree only about *when*, never about *where*.
-    /// </summary>
-    private static double SelectInputRange(IReadOnlyList<double> ranges, double expectedLevelDbv) =>
-        InputRangeSelector.For(ranges, expectedLevelDbv);
 
     /// <summary>
     /// The generator-off residual, per channel: the <em>mean level of one bin</em> across the
@@ -912,7 +711,6 @@ public sealed class ThdSweepRunner(
 
     private static double MeasuredFundamentalDbv(SpectrumSnapshot[] snapshots) => SweepCaptureSupport.MeasuredFundamentalDbv(snapshots);
 
-    private static double MeasuredPeakDbv(SpectrumSnapshot[] snapshots) => SweepCaptureSupport.MeasuredPeakDbv(snapshots);
 
     private static IEnumerable<ThdSweepPoint> BuildPoints(
         double freqHz, double generatorAmpDbv, ThdSweepRequest request, SpectrumSnapshot[] snapshots, double[] noiseVrms)
@@ -958,7 +756,11 @@ public sealed class ThdSweepRunner(
 
     /// <summary>How a log line names a step: its frequency, or on the level axis its level.</summary>
     private static string ProgressDescription(ThdSweepRequest request, SweepStepPlan step) =>
-        request.Axis == SweepAxis.Amplitude ? $"{DbvToVolt(step.GeneratorDbv):0.####} V" : $"{step.FrequencyHz:0.##} Hz";
+        request.Axis == SweepAxis.Amplitude
+            ? request.OutputReferredLadder
+                ? OutputLevelRange.Describe(step.OutputTargetDbv, request.LevelUnit, request.LoadOhms)
+                : $"{DbvToVolt(step.GeneratorDbv):0.####} V"
+            : $"{step.FrequencyHz:0.##} Hz";
 
     /// <summary>
     /// The frequency-normalized method's second half, run after every point. Records the point's
@@ -1063,7 +865,8 @@ public sealed class ThdSweepRunner(
     /// stays in the DSP layer where the grid math lives; the level is a device concern, so the
     /// combined plan is the runner's own type.
     /// </summary>
-    private readonly record struct SweepStepPlan(double FrequencyHz, int FftSize, double GeneratorDbv);
+    /// <param name="OutputTargetDbv">An output-referred level sweep's target at the DUT's output; NaN on every other sweep, where <paramref name="GeneratorDbv"/> is what is played.</param>
+    private readonly record struct SweepStepPlan(double FrequencyHz, int FftSize, double GeneratorDbv, double OutputTargetDbv = double.NaN);
 
     /// <summary>
     /// One measured point's located harmonics, kept for the frequency-normalized method — the

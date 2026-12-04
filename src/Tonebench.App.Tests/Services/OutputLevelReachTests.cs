@@ -182,6 +182,10 @@ public class OutputLevelReachTests
             // The seventh, and the FFT screen's: it imports the shared list, so it spells the mode
             // the sweep family's way and the two constants above did not have to become three.
             ("GeneratorPanel.vue", OutputLevelReach.SweepGeneratorModeLabel),
+            // The two level sweeps, since 2026-12-04: their ladder's ends can be at the DUT's
+            // output, so they run out of generator at the bottom too, through the same message.
+            ("AmplitudeSweepConfigPanel.vue", OutputLevelReach.SweepGeneratorModeLabel),
+            ("ImdSweepConfigPanel.vue", OutputLevelReach.SweepGeneratorModeLabel),
         ];
 
         foreach (var (panel, expected) in panels)

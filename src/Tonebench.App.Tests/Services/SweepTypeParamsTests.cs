@@ -106,7 +106,12 @@ public class SweepTypeParamsTests
 
             // The frequency sweep's own fields must not be here — that record is a different shape.
             Assert.False(root.TryGetProperty("startFreqHz", out _), $"amplitude params carry a frequency sweep's fields: {resolved}");
-            Assert.False(root.TryGetProperty("levelMode", out _));
+            Assert.False(root.TryGetProperty("levelValue", out _));
+
+            // Its own level mode since 2026-12-04, naming where the ladder's ends are; a new type
+            // starts at the generator, as every level sweep before it did.
+            Assert.Equal("GeneratorVoltage", root.GetProperty("levelMode").GetString());
+            Assert.Equal(JsonValueKind.Object, root.GetProperty("levelRangeByMode").ValueKind);
         });
     }
 

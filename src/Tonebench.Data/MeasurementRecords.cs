@@ -500,6 +500,25 @@ public sealed record PerModeLevels(
     string OutputPowerUnit);
 
 /// <summary>
+/// The ends each output-referred level mode of a <b>level sweep</b> was last configured with -- the
+/// THD and IMD level sweeps' counterpart of <see cref="PerModeLevels"/>, which holds one level per
+/// mode where a ladder has two. The generator mode needs no slot here: its ends are the record's own
+/// generator-referred pair, which is always present.
+///
+/// <para>Null on a <c>measurement_result</c> and on a type written before 2026-12-04, which reads as
+/// "the panel keeps its defaults for the modes that are not selected".</para>
+/// </summary>
+/// <param name="OutputVoltageUnit">A voltage unit -- <c>Dbv</c>, <c>Volt</c> or <c>MilliVolt</c>.</param>
+/// <param name="OutputPowerUnit">A power unit -- <c>Watt</c> or <c>MilliWatt</c>.</param>
+public sealed record PerModeLevelRanges(
+    double OutputVoltageStart,
+    double OutputVoltageEnd,
+    string OutputVoltageUnit,
+    double OutputPowerStart,
+    double OutputPowerEnd,
+    string OutputPowerUnit);
+
+/// <summary>
 /// Configured (on <c>measurement_type</c>) or as-run (on <c>measurement_result</c>) parameters for
 /// the 'ThdVsFrequency' measurement kind -- the sweep's own settings, deliberately a separate
 /// record from <see cref="FftSpectrumParameters"/> rather than more optional properties on it: a
@@ -839,7 +858,24 @@ public sealed record ThdVsAmplitudeParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>
+    /// Where the ladder's two ends were given -- a <c>ThdSweepLevelMode</c> name. Null on a row
+    /// written before 2026-12-04, which is a generator-referred ladder: that was the only kind.
+    /// With an output-referred mode the ends are <see cref="StartLevelValue"/> and
+    /// <see cref="EndLevelValue"/> in <see cref="LevelUnit"/> at the DUT's output, and the
+    /// generator-referred pair beside them is the generator mode's remembered setting, not what ran.
+    /// </summary>
+    string? LevelMode = null,
+    string? LevelUnit = null,
+    double? StartLevelValue = null,
+    double? EndLevelValue = null,
+    /// <summary>
+    /// What the two output-referred modes were last set to, so switching mode in the panel brings
+    /// back that mode's own ends rather than reinterpreting the other's -- see
+    /// <see cref="PerModeLevelRanges"/>. Null on a result, and on a type written before it existed.
+    /// </summary>
+    PerModeLevelRanges? LevelRangeByMode = null)
 {
     /// <summary>
     /// Present when this sweep was imported from a <c>.step</c>ped transient run rather than
@@ -970,7 +1006,24 @@ public sealed record ImdVsAmplitudeParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null);
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>
+    /// Where the ladder's two ends were given -- a <c>ThdSweepLevelMode</c> name. Null on a row
+    /// written before 2026-12-04, which is a generator-referred ladder: that was the only kind.
+    /// With an output-referred mode the ends are <see cref="StartLevelValue"/> and
+    /// <see cref="EndLevelValue"/> in <see cref="LevelUnit"/> at the DUT's output, and the
+    /// generator-referred pair beside them is the generator mode's remembered setting, not what ran.
+    /// </summary>
+    string? LevelMode = null,
+    string? LevelUnit = null,
+    double? StartLevelValue = null,
+    double? EndLevelValue = null,
+    /// <summary>
+    /// What the two output-referred modes were last set to, so switching mode in the panel brings
+    /// back that mode's own ends rather than reinterpreting the other's -- see
+    /// <see cref="PerModeLevelRanges"/>. Null on a result, and on a type written before it existed.
+    /// </summary>
+    PerModeLevelRanges? LevelRangeByMode = null);
 
 /// <summary>Which normalisation produced a stored trace -- 'amplitude' | 'psd' in <c>spectrum.norm</c>.</summary>
 public enum SpectrumNorm

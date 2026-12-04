@@ -98,7 +98,8 @@ public sealed class ImdSweepRunner(
             _cts = cts;
             _sweepTask = Task.Run(() => RunAsync(request, steps, cts.Token), CancellationToken.None);
 
-            return new ImdSweepStarted(steps.Length, [.. steps.Select(s => s.LevelVolt)]);
+            // The ladder in volts: the generator's, or an output-referred ladder's targets at the DUT's output.
+            return new ImdSweepStarted(steps.Length, [.. steps.Select(s => request.OutputReferredLadder ? SweepCaptureSupport.DbvToVolt(s.OutputTargetDbv) : s.LevelVolt)]);
         }
         finally
         {
@@ -182,8 +183,25 @@ public sealed class ImdSweepRunner(
             await engine.BeginAsync(
                 BuildOptions(pipeline.Options, request, steps[0]), new AcquisitionConfig(request.SampleRateHz, 2), ct);
 
-            // No level probe: the level is the swept variable. The first point seeds the range
-            // predictor itself, exactly as the THD amplitude sweep does.
+            // A generator-referred ladder needs no probe: the level is the swept variable, and the
+            // first point seeds the range predictor itself, exactly as the THD level sweep's does. An
+            // output-referred one is solved at its first target by the engine's probe, on the pair
+            // itself and read as the pair's sine-equivalent level -- the quantity the target is in.
+            if (request.OutputReferredLadder)
+            {
+                await engine.ResolveOutputLevelAsync(
+                    new OutputLevelTarget(steps[0].OutputTargetDbv, request.LevelUnit, request.LoadOhms),
+                    (genDbv, token) => CaptureWithStimulusAsync(TwoToneConfig(steps[0].At(genDbv, request), request), request, token),
+                    SweepCaptureSupport.MeasuredSineEquivalentDbv,
+                    phase =>
+                    {
+                        _state.SetPhase(phase);
+                        BroadcastProgress(0, steps.Length, 0.0, phase);
+                    },
+                    _ => { },
+                    ct);
+            }
+
             await engine.MeasureFloorBeforeTheSweepAsync(ct);
 
             _state.SetPhase(ThdSweepPhase.Sweeping);
@@ -193,30 +211,62 @@ public sealed class ImdSweepRunner(
                 ct.ThrowIfCancellationRequested();
 
                 var step = steps[i];
-                _state.SetProgress(i, extra => extra with { CurrentLevelVolt = step.LevelVolt });
-                BroadcastProgress(i, steps.Length, step.LevelVolt, ThdSweepPhase.Sweeping);
+                double progressVolt = request.OutputReferredLadder ? SweepCaptureSupport.DbvToVolt(step.OutputTargetDbv) : step.LevelVolt;
+                _state.SetProgress(i, extra => extra with { CurrentLevelVolt = progressVolt });
+                BroadcastProgress(i, steps.Length, progressVolt, ThdSweepPhase.Sweeping);
 
-                // The pair's peak moves with the sine-equivalent level exactly as a single tone's
-                // would, which is the whole point of stepping in that unit -- so it is the level the
-                // range predictor steps from.
-                //
                 // A point is judged on the loudest thing the analysis found being one of the two
                 // tones: the IMD analyzer measures the tones at the bins it expects them in, so their
                 // own frequencies say nothing, while a fundamental that is neither tone is a stale
                 // record or something louder than the DUT on that channel.
-                var point = await engine.MeasurePointAsync(
-                    i, steps.Length, step.SineEquivalentDbv,
-                    token => CaptureWithStimulusAsync(TwoToneConfig(step, request), request, token),
-                    request.FftSize, request.AverageCount, AverageHopFraction,
-                    [request.ProcessLeft, request.ProcessRight],
-                    snapshot => snapshot.Meters is not { Intermodulation: not null } meters
-                        ? ChannelReading.NoReading
-                        : SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, step.LowHz, snapshot.BinSizeHz)
-                            || SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, step.HighHz, snapshot.BinSizeHz)
-                            ? ChannelReading.Ok
-                            : ChannelReading.ToneMismatch,
-                    $"{step.LevelVolt:0.####} V",
-                    ct);
+                Func<SpectrumSnapshot, ChannelReading> judge = snapshot => snapshot.Meters is not { Intermodulation: not null } meters
+                    ? ChannelReading.NoReading
+                    : SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, step.LowHz, snapshot.BinSizeHz)
+                        || SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, step.HighHz, snapshot.BinSizeHz)
+                        ? ChannelReading.Ok
+                        : ChannelReading.ToneMismatch;
+
+                PointCapture point;
+                string? levelStopReason = null;
+                if (request.OutputReferredLadder)
+                {
+                    // The level the pair is played at is found on the measured output -- see
+                    // SweepPointEngine.MeasureAtOutputLevelAsync -- so the step is rebuilt at it.
+                    var levelled = await engine.MeasureAtOutputLevelAsync(
+                        i, steps.Length, new OutputLevelTarget(step.OutputTargetDbv, request.LevelUnit, request.LoadOhms),
+                        (genDbv, token) => CaptureWithStimulusAsync(TwoToneConfig(step.At(genDbv, request), request), request, token),
+                        SweepCaptureSupport.MeasuredSineEquivalentDbv,
+                        request.FftSize, request.AverageCount, AverageHopFraction,
+                        [request.ProcessLeft, request.ProcessRight], judge, _ => { }, ct);
+
+                    // Not the level asked for -- short of 80 % of the target at the ceiling, or a
+                    // repeat of the previous point there -- so not a point: the sweep ends here.
+                    if (!levelled.Kept)
+                    {
+                        _state.SetStopReason(levelled.StopReason!);
+                        logger.LogWarning("IMD sweep stopped at point {Index}/{Total}: {Reason}", i + 1, steps.Length, levelled.StopReason);
+                        break;
+                    }
+
+                    point = levelled.Point;
+                    step = step.At(levelled.GeneratorDbv, request);
+                    levelStopReason = levelled.StopReason;
+                }
+                else
+                {
+                    // The pair's peak moves with the sine-equivalent level exactly as a single tone's
+                    // would, which is the whole point of stepping in that unit -- so it is the level the
+                    // range predictor steps from.
+                    var played = step;
+                    point = await engine.MeasurePointAsync(
+                        i, steps.Length, played.SineEquivalentDbv,
+                        token => CaptureWithStimulusAsync(TwoToneConfig(played, request), request, token),
+                        request.FftSize, request.AverageCount, AverageHopFraction,
+                        [request.ProcessLeft, request.ProcessRight], judge,
+                        $"{played.LevelVolt:0.####} V",
+                        ct);
+                }
+
                 CountPointsWithoutReading(point.Captured, i + 1, steps.Length);
 
                 var points = new List<ImdSweepPoint>();
@@ -235,11 +285,23 @@ public sealed class ImdSweepRunner(
                 if (decision != StopDecision.Continue)
                 {
                     string channelName = stopPoint!.Channel == 0 ? "L" : "R";
+                    string at = request.OutputReferredLadder
+                        ? OutputLevelRange.Describe(step.OutputTargetDbv, request.LevelUnit, request.LoadOhms)
+                        : $"{step.LevelVolt:0.###} Vrms";
                     _state.SetStopReason(
-                        $"Stopped at {step.LevelVolt:0.###} Vrms: IMD {stopPoint.ImdPercent:0.###} % on {channelName} exceeded {request.StopImdPercent:0.###} %."
+                        $"Stopped at {at}: IMD {stopPoint.ImdPercent:0.###} % on {channelName} exceeded {request.StopImdPercent:0.###} %."
                         + (decision == StopDecision.StopOnFlagged
                             ? " That point and the one before it were both flagged as not fully trustworthy."
                             : ""));
+                    break;
+                }
+
+                // The generator ran out at this point's target with the DUT within reach of it: the
+                // point stays, and every higher target would be measured at the same ceiling.
+                if (levelStopReason is not null)
+                {
+                    _state.SetStopReason(levelStopReason);
+                    logger.LogInformation("IMD sweep stopped after point {Index}/{Total}: {Reason}", i + 1, steps.Length, levelStopReason);
                     break;
                 }
             }
@@ -285,6 +347,15 @@ public sealed class ImdSweepRunner(
     {
         double lowHz = CoherentFrequency.Nearest(request.ToneLowHz, request.SampleRateHz, request.FftSize).FrequencyHz;
         double highHz = CoherentFrequency.Nearest(request.ToneHighHz, request.SampleRateHz, request.FftSize).FrequencyHz;
+
+        // An output-referred ladder is spaced in the target's own quantity; each step is played at
+        // the level its point finds (Step.At).
+        if (request.OutputReferredLadder)
+        {
+            return [.. OutputLevelRange.LadderDbv(request.LevelUnit, request.StartLevelValue, request.EndLevelValue, request.StepsPerOctave, request.LoadOhms)
+                .Select(target => new Step(lowHz, highHz, double.NaN, double.NaN, double.NaN, double.NaN, target))];
+        }
+
         var volts = SweepPoints.LevelLadder(request.StartLevelVolt, request.EndLevelVolt, request.StepsPerOctave);
 
         return [.. volts.Select(v =>
@@ -457,8 +528,27 @@ public sealed class ImdSweepRunner(
     private void BroadcastProgress(int index, int total, double currentLevelVolt, ThdSweepPhase phase) =>
         hub.Broadcast(StreamFrame.EncodeSweepProgress(index, total, currentLevelVolt, phase, StreamFlags.IntermodulationSweep));
 
-    /// <summary>One planned point: the snapped pair and the levels to play it at.</summary>
-    private readonly record struct Step(double LowHz, double HighHz, double LevelVolt, double SineEquivalentDbv, double LowDbv, double HighDbv);
+    /// <summary>
+    /// One planned point: the snapped pair and the levels to play it at -- or, on an output-referred
+    /// ladder, its target at the DUT's output, the levels being NaN until <see cref="At"/> fills them in.
+    /// </summary>
+    private readonly record struct Step(
+        double LowHz, double HighHz, double LevelVolt, double SineEquivalentDbv, double LowDbv, double HighDbv,
+        double OutputTargetDbv = double.NaN)
+    {
+        /// <summary>This step played at the sine-equivalent generator level <paramref name="sineEquivalentDbv"/>.</summary>
+        public Step At(double sineEquivalentDbv, ImdSweepRequest request)
+        {
+            var (lowDbv, highDbv) = request.ToneLevelsDbv(sineEquivalentDbv);
+            return this with
+            {
+                LevelVolt = SweepCaptureSupport.DbvToVolt(sineEquivalentDbv),
+                SineEquivalentDbv = sineEquivalentDbv,
+                LowDbv = lowDbv,
+                HighDbv = highDbv,
+            };
+        }
+    }
 
     /// <summary>The IMD sweep's own status fields -- see <see cref="SweepRunState{TPoint, TRequest, TExtra}"/>.</summary>
     private sealed record ImdExtra(double CurrentLevelVolt, IntermodulationMethod Method, int MaxOrder);

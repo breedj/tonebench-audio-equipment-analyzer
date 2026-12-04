@@ -102,6 +102,22 @@ internal static class SweepCaptureSupport
     }
 
     /// <summary>
+    /// The loudest two-tone pair any measured channel reported, as its sine-equivalent level -- the
+    /// quantity an IMD sweep's ladder is in -- or negative infinity when no channel resolved the pair.
+    /// </summary>
+    public static double MeasuredSineEquivalentDbv(SpectrumSnapshot[] snapshots)
+    {
+        double best = double.NegativeInfinity;
+        foreach (var snapshot in snapshots)
+        {
+            if (snapshot.Meters?.Intermodulation is { } imd)
+                best = Math.Max(best, imd.SineEquivalentDbv);
+        }
+
+        return best;
+    }
+
+    /// <summary>
     /// Mean per-bin Vrms over [loHz, hiHz] of a retained dBV trace — the generator-off residual the
     /// sweeps plot as their noise trace. The snapshot carries dBV per bin, so convert back to volts
     /// first.

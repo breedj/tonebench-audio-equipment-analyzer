@@ -225,7 +225,19 @@ public sealed class MeasurementSaveService(
             // a band, and null is reserved for a row that predates the setting.
             MeasurementLoFreqHz: 20.0,
             MeasurementHiFreqHz: 20000.0,
+            LevelMode: nameof(ThdSweepLevelMode.GeneratorVoltage),
+            LevelUnit: nameof(ThdSweepLevelUnit.Volt),
+            StartLevelValue: 0.01,
+            EndLevelValue: 10.0,
+            LevelRangeByMode: DefaultLevelRangeByMode,
             ChartAutofitOnDone: false), SerializerOptions);
+
+    /// <summary>
+    /// What a new level sweep's two output-referred modes start on -- 10 mV to 10 V, and 10 mW to
+    /// 2 W -- kept in step with <c>web/src/sweep/levelRange.ts</c>.
+    /// </summary>
+    private static readonly PerModeLevelRanges DefaultLevelRangeByMode = new(
+        0.01, 10.0, nameof(ThdSweepLevelUnit.Volt), 0.01, 2.0, nameof(ThdSweepLevelUnit.Watt));
 
     /// <summary>
     /// A brand-new IMD-vs-amplitude type's <c>params_json</c>, on the same terms as
@@ -258,6 +270,11 @@ public sealed class MeasurementSaveService(
             // a band, and null is reserved for a row that predates the setting.
             MeasurementLoFreqHz: 20.0,
             MeasurementHiFreqHz: 20000.0,
+            LevelMode: nameof(ThdSweepLevelMode.GeneratorVoltage),
+            LevelUnit: nameof(ThdSweepLevelUnit.Volt),
+            StartLevelValue: 0.01,
+            EndLevelValue: 10.0,
+            LevelRangeByMode: DefaultLevelRangeByMode,
             ChartAutofitOnDone: false), SerializerOptions);
     }
 
@@ -785,7 +802,11 @@ public sealed class MeasurementSaveService(
                     StopThdPercent: request.StopThdPercent,
                     MeasurementLoFreqHz: request.MeasurementLoFreqHz,
                     MeasurementHiFreqHz: request.MeasurementHiFreqHz,
-                    ChartAnnotations: annotations),
+                    ChartAnnotations: annotations,
+                    LevelMode: request.LevelMode.ToString(),
+                    LevelUnit: request.LevelUnit.ToString(),
+                    StartLevelValue: request.StartLevelValue,
+                    EndLevelValue: request.EndLevelValue),
                 SerializerOptions)
             : JsonSerializer.Serialize(
                 new ThdVsFrequencyParameters(
@@ -875,7 +896,11 @@ public sealed class MeasurementSaveService(
                 StopImdPercent: request.StopImdPercent,
                 MeasurementLoFreqHz: request.MeasurementLoFreqHz,
                 MeasurementHiFreqHz: request.MeasurementHiFreqHz,
-                ChartAnnotations: annotations),
+                ChartAnnotations: annotations,
+                LevelMode: request.LevelMode.ToString(),
+                LevelUnit: request.LevelUnit.ToString(),
+                StartLevelValue: request.StartLevelValue,
+                EndLevelValue: request.EndLevelValue),
             SerializerOptions);
 
         // Grouped by the level, which is the axis; capture.freq_hz carries the low tone, which is

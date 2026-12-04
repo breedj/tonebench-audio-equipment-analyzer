@@ -4546,6 +4546,41 @@ export interface LevelByModeParams {
 }
 
 /**
+ * Mirrors Tonebench.Data.PerModeLevelRanges: the ends each output-referred mode of a level sweep
+ * was last set to. The generator mode needs no slot -- its ends are the record's own generator
+ * pair. See sweep/levelRange.ts.
+ */
+export interface LevelRangeByModeParams {
+  outputVoltageStart: number
+  outputVoltageEnd: number
+  outputVoltageUnit: SweepLevelUnit
+  outputPowerStart: number
+  outputPowerEnd: number
+  outputPowerUnit: SweepLevelUnit
+}
+
+/**
+ * Where a level sweep's ladder ends are given, on its start request: at the generator (absent, or
+ * 'GeneratorVoltage') or at the DUT's output, `startLevelValue`..`endLevelValue` in `levelUnit`.
+ * Mirrors the trailing fields of ThdAmplitudeSweepStartRequest / ImdSweepStartRequest server-side.
+ */
+export interface OutputLevelRangeRequest {
+  levelMode?: SweepLevelMode
+  levelUnit?: SweepLevelUnit
+  startLevelValue?: number
+  endLevelValue?: number
+}
+
+/** The same, as a level sweep's `params_json` stores it -- null or absent on a row written before 2026-12-04. */
+export interface StoredOutputLevelRange {
+  levelMode?: SweepLevelMode | null
+  levelUnit?: SweepLevelUnit | null
+  startLevelValue?: number | null
+  endLevelValue?: number | null
+  levelRangeByMode?: LevelRangeByModeParams | null
+}
+
+/**
  * Mirrors Tonebench.App.Services.ThdMethod: what each harmonic is divided by. Conventional is the
  * fundamental at the stimulus frequency; FrequencyNormalized is the fundamental the same sweep
  * measured at the harmonic's own frequency n·f, which removes the DUT's frequency response from
@@ -4656,7 +4691,7 @@ export interface ThdVsFrequencyParameters extends ThdSweepStartRequest {
  * variable, so there is no level mode and no adaptive resolution, and the window / FFT size /
  * sample rate are fixed server-side.
  */
-export interface ThdAmplitudeSweepStartRequest {
+export interface ThdAmplitudeSweepStartRequest extends OutputLevelRangeRequest {
   /** The one frequency every point is measured at. */
   fixedFreqHz: number
   /** Generator amplitude, in volts RMS. At least 0.001 V. */
@@ -4688,7 +4723,7 @@ export interface ThdAmplitudeSweepStartRequest {
  * frequency sweep's is: the request is what the client asks for, this is what was configured, and
  * this one also carries the chart's display state.
  */
-export interface ThdVsAmplitudeParameters {
+export interface ThdVsAmplitudeParameters extends StoredOutputLevelRange {
   fixedFreqHz: number
   startAmplitudeVolt: number
   endAmplitudeVolt: number
@@ -4819,7 +4854,7 @@ export interface ThdSweepPoint {
 // Services/ImdSweepModels.cs. Levels are sine-equivalent volts: the single sine whose peak equals
 // the two-tone pair's peak (see imd/presets.ts).
 
-export interface ImdSweepStartRequest {
+export interface ImdSweepStartRequest extends OutputLevelRangeRequest {
   /** An ImdPresetId; 'Custom' for a typed pair. Kept for the record — the tones below are what run. */
   preset: string
   toneLowHz: number
@@ -4898,7 +4933,7 @@ export interface ImdSweepStatus {
  * sweep's names (chartShowThd is the IMD total, chartShowD2..D5 the IM2..IM5 orders, chartShowD6Plus
  * IM6+), so sweep/display.ts reads both records alike.
  */
-export interface ImdVsAmplitudeParameters {
+export interface ImdVsAmplitudeParameters extends StoredOutputLevelRange {
   preset: string
   toneLowHz: number
   toneHighHz: number

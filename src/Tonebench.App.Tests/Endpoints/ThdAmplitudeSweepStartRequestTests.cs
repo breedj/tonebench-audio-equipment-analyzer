@@ -29,9 +29,13 @@ public class ThdAmplitudeSweepStartRequestTests
             MeasureNoiseFloor: false,
             StopThdPercent: 0.75,
             MeasurementLoFreqHz: 10.0,
-            MeasurementHiFreqHz: 30_000.0);
+            MeasurementHiFreqHz: 30_000.0,
+            LevelMode: "OutputPower",
+            LevelUnit: "MilliWatt",
+            StartLevelValue: 10.0,
+            EndLevelValue: 2_000.0);
 
-        var measurement = wire.ToMeasurement();
+        var measurement = wire.ToMeasurement(ThdSweepLevelMode.OutputPower, ThdSweepLevelUnit.MilliWatt);
 
         Assert.Equal(2_000.0, measurement.FixedFreqHz);
         Assert.Equal(2_000.0, measurement.StartFreqHz);
@@ -47,10 +51,13 @@ public class ThdAmplitudeSweepStartRequestTests
         Assert.Equal(0.75, measurement.StopThdPercent);
         Assert.Equal(10.0, measurement.MeasurementLoFreqHz);
         Assert.Equal(30_000.0, measurement.MeasurementHiFreqHz);
+        Assert.Equal(ThdSweepLevelMode.OutputPower, measurement.LevelMode);
+        Assert.Equal(ThdSweepLevelUnit.MilliWatt, measurement.LevelUnit);
+        Assert.Equal(10.0, measurement.StartLevelValue);
+        Assert.Equal(2_000.0, measurement.EndLevelValue);
 
         // What the axis fixes rather than asks for.
         Assert.Equal(SweepAxis.Amplitude, measurement.Axis);
-        Assert.Equal(ThdSweepLevelMode.GeneratorVoltage, measurement.LevelMode);
         Assert.Equal(ThdSweepRequest.AmplitudeSweepFftSize, measurement.FftSize);
         Assert.Equal(ThdSweepRequest.AmplitudeSweepSampleRateHz, measurement.SampleRateHz);
         Assert.Equal(WindowType.Hann, measurement.Window);
@@ -63,14 +70,14 @@ public class ThdAmplitudeSweepStartRequestTests
     {
         var wire = new ThdAmplitudeSweepStartRequest(1_000.0, 0.001, 1.0, 2, 8.0, true, true, 1);
 
-        Assert.Null(wire.ToMeasurement().StopThdPercent);
+        Assert.Null(wire.ToMeasurement(ThdSweepLevelMode.GeneratorVoltage, ThdSweepLevelUnit.Dbv).StopThdPercent);
     }
 
     /// <summary>Fails the moment a parameter is added to the wire record, so the test above learns about it.</summary>
     [Fact]
     public void TheWireRecordStillHasTheFieldsTheMappingTestChecks()
     {
-        Assert.Equal(12, ConstructorParameterCount(typeof(ThdAmplitudeSweepStartRequest)));
+        Assert.Equal(16, ConstructorParameterCount(typeof(ThdAmplitudeSweepStartRequest)));
     }
 
     /// <summary>
@@ -83,7 +90,7 @@ public class ThdAmplitudeSweepStartRequestTests
         string[] fixedOrFrequencyOnly =
         [
             nameof(ThdSweepRequest.StartFreqHz), nameof(ThdSweepRequest.EndFreqHz),
-            nameof(ThdSweepRequest.LevelMode), nameof(ThdSweepRequest.LevelValue), nameof(ThdSweepRequest.LevelUnit),
+            nameof(ThdSweepRequest.LevelValue),
             nameof(ThdSweepRequest.AdaptiveResolution), nameof(ThdSweepRequest.Axis), nameof(ThdSweepRequest.ThdMethod),
         ];
 

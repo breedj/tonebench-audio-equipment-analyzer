@@ -1,7 +1,22 @@
 <script setup lang="ts">
 import { clampNumberField } from '../numberField'
 import { computed, nextTick, reactive, watch } from 'vue'
-import type { ImdMethodName, ImdSweepStartRequest, ImdVsAmplitudeParameters, WindowType } from '../api/client'
+import type { ImdMethodName, ImdSweepStartRequest, ImdVsAmplitudeParameters, SweepLevelUnit, WindowType } from '../api/client'
+import { isPowerMode, levelUnitsFor } from '../measurements/levelMode'
+import {
+  LEVEL_RANGE_MODES,
+  activeLevelRange,
+  applyStoredLevelRange,
+  createLevelRangeForm,
+  isOutputReferred,
+  levelRangeInvalid,
+  levelRangeRequestOf,
+  outputLadder,
+  setLevelRangeEnd,
+  setLevelRangeStart,
+  setLevelRangeUnit,
+  storedLevelRangeOf,
+} from '../sweep/levelRange'
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { useProjects } from '../composables/useProjects'
@@ -99,6 +114,27 @@ const form = reactive({
   stopImdPercent: 1,
 })
 
+/**
+ * Where the ladder's ends are given, and each output mode's own remembered ends -- see
+ * sweep/levelRange.ts. At the DUT's output the target is the pair's sine-equivalent level there,
+ * which is what the generator side is in, so "1 W" means the same peak drive as on the THD screen.
+ */
+const levelRange = reactive(createLevelRangeForm())
+const outputReferred = computed(() => isOutputReferred(levelRange))
+const rangeUnits = computed(() => levelUnitsFor(levelRange.mode))
+const rangeStart = computed({
+  get: () => activeLevelRange(levelRange)?.start ?? 0,
+  set: (value: number) => setLevelRangeStart(levelRange, value),
+})
+const rangeEnd = computed({
+  get: () => activeLevelRange(levelRange)?.end ?? 0,
+  set: (value: number) => setLevelRangeEnd(levelRange, value),
+})
+const rangeUnit = computed({
+  get: () => activeLevelRange(levelRange)?.unit ?? 'Volt',
+  set: (unit: SweepLevelUnit) => setLevelRangeUnit(levelRange, unit),
+})
+
 const presetActive = computed(() => form.preset !== 'Custom')
 
 /** Picking a preset writes its pair, ratio, method and order default into the form; Custom leaves whatever is there. */
@@ -129,6 +165,10 @@ function applyStoredParams(paramsJson: string) {
   }
 
   restoring = true
+  // Reset first: a row written before the level mode existed carries none of it, and is a
+  // generator-referred sweep -- not whatever the previous measurement had selected.
+  Object.assign(levelRange, createLevelRangeForm())
+  applyStoredLevelRange(levelRange, stored)
   // A preset the sweep cannot play (DIM, a square plus a sine) restores as Custom: its two
   // frequencies and ratio come back below, so the pair is kept, but the select is not left on an
   // option it does not offer -- which would render blank.
@@ -177,7 +217,7 @@ watch(
 )
 
 watch(
-  [form, loadOhms],
+  [form, loadOhms, levelRange],
   () => {
     if (!restoring) markDirty()
   },
@@ -185,12 +225,17 @@ watch(
 )
 
 const gridVolt = computed(() =>
-  form.startLevelVolt > 0 && form.endLevelVolt > form.startLevelVolt
+  outputReferred.value
+    ? outputLadder(levelRange, form.stepsPerOctave)
+    : form.startLevelVolt > 0 && form.endLevelVolt > form.startLevelVolt
     ? levelLadder(form.startLevelVolt, form.endLevelVolt, Math.max(1, form.stepsPerOctave))
     : [],
 )
 
 const pointCount = computed(() => gridVolt.value.length)
+
+/** Captures an output-referred run spends beyond one a point -- see AmplitudeSweepConfigPanel's own. */
+const levelSearchCaptures = computed(() => (outputReferred.value ? 3 + Math.ceil(pointCount.value / 4) : 0))
 
 const { captureDelayMs } = useCaptureDelay()
 const perPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 1000)
@@ -198,7 +243,7 @@ const perPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 100
 const durationLabel = computed(() =>
   formatDuration(
     estimateDurationSeconds(
-      pointCount.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
+      pointCount.value + levelSearchCaptures.value, analysis.value.fftSize, analysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
     ),
   ),
 )
@@ -213,9 +258,14 @@ const invalid = computed(() => {
   if (form.toneHighHz - form.toneLowHz < minSpacingHz.value) return `The tones must be at least ${minSpacingHz.value.toFixed(1)} Hz apart.`
   if (!(form.lowToHighRatio > 0)) return 'The amplitude ratio must be positive.'
   if (!(form.maxOrder >= 2 && form.maxOrder <= 12)) return 'Max order must be between 2 and 12.'
-  if (!(form.startLevelVolt >= MIN_LEVEL_VOLT)) return `Start level must be at least ${MIN_LEVEL_VOLT * 1000} mV.`
-  if (!(form.endLevelVolt > form.startLevelVolt)) return 'End level must be above the start level.'
-  if (form.endLevelVolt > maxLevelVolt.value) return `End level must be at most ${maxLevelVolt.value.toFixed(2)} V — the ceiling of the widest output range.`
+  if (outputReferred.value) {
+    const rangeProblem = levelRangeInvalid(levelRange, loadOhms.value)
+    if (rangeProblem) return rangeProblem
+  } else {
+    if (!(form.startLevelVolt >= MIN_LEVEL_VOLT)) return `Start level must be at least ${MIN_LEVEL_VOLT * 1000} mV.`
+    if (!(form.endLevelVolt > form.startLevelVolt)) return 'End level must be above the start level.'
+    if (form.endLevelVolt > maxLevelVolt.value) return `End level must be at most ${maxLevelVolt.value.toFixed(2)} V — the ceiling of the widest output range.`
+  }
   if (!form.processLeft && !form.processRight) return 'Select at least one channel.'
   if (!(loadOhms.value > 0)) return 'A load above 0 Ω is needed to report output power.'
   if (!(form.maxProductFreqHz > 0)) return 'The product band limit must be positive.'
@@ -252,6 +302,7 @@ function buildParamsJson(): string {
     stopImdPercent: stopImdPercent.value,
     measurementLoFreqHz: form.measurementLoFreqHz,
     measurementHiFreqHz: form.measurementHiFreqHz,
+    ...storedLevelRangeOf(levelRange),
   }
   return JSON.stringify(parameters)
 }
@@ -277,6 +328,7 @@ function run() {
     stopImdPercent: stopImdPercent.value,
     measurementLoFreqHz: form.measurementLoFreqHz,
     measurementHiFreqHz: form.measurementHiFreqHz,
+    ...levelRangeRequestOf(levelRange),
   })
 }
 </script>
@@ -368,7 +420,34 @@ function run() {
       />
     </label>
 
-    <div class="grid grid-cols-2 gap-2.5">
+    <label
+      class="tb-field"
+      title="Where the ladder's two ends are given. Generator voltage steps the drive itself. The two output modes give the ends at the DUT's output, as the pair's sine-equivalent level there -- 10 mW to 2 W into the load, say -- and find each point's generator level on the measured output: predicted from the previous point's gain, corrected if it lands more than 0.2 dB off, at most three captures a point. A level the DUT cannot reach with the generator at its ceiling ends the sweep."
+    >
+      Level mode
+      <select v-model="levelRange.mode" :disabled="running" class="tb-input">
+        <option v-for="mode in LEVEL_RANGE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
+      </select>
+    </label>
+
+    <div v-if="outputReferred" class="grid grid-cols-[1fr_1fr_0.8fr] gap-2.5">
+      <label class="tb-field" title="Lowest output level measured, as the pair's sine-equivalent level at the DUT's output. The sweep steps upward from here.">
+        {{ isPowerMode(levelRange.mode) ? 'Start power' : 'Start' }}
+        <input v-model.number="rangeStart" type="number" step="any" :disabled="running" class="tb-input" />
+      </label>
+      <label class="tb-field" title="Highest output level measured. A level the DUT cannot reach with the generator at its ceiling ends the sweep there.">
+        {{ isPowerMode(levelRange.mode) ? 'End power' : 'End' }}
+        <input v-model.number="rangeEnd" type="number" step="any" :disabled="running" class="tb-input" />
+      </label>
+      <label class="tb-field">
+        Unit
+        <select v-model="rangeUnit" :disabled="running" class="tb-input">
+          <option v-for="unit in rangeUnits" :key="unit.value" :value="unit.value">{{ unit.label }}</option>
+        </select>
+      </label>
+    </div>
+
+    <div v-else class="grid grid-cols-2 gap-2.5">
       <label
         class="tb-field"
         title="Lowest generator level, as the single sine whose peak equals the pair's peak. The sweep steps upward from here."

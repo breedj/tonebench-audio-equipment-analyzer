@@ -692,10 +692,16 @@ public static class MeasurementsEndpoints
         return result;
     }
 
-    private static MeasurementSummaryResponse ToSummaryResponse(MeasurementSummary summary) => new(
+    /// <summary>
+    /// The history list's row, field by field -- which is exactly how a field gets lost: one
+    /// threaded through the repository and left out here is a silent default rather than an error.
+    /// <c>Suspect</c> was, for a day, so the suspect chip it was added for could never light.
+    /// <c>MeasurementSummaryResponseTests</c> compares the two records by name.
+    /// </summary>
+    internal static MeasurementSummaryResponse ToSummaryResponse(MeasurementSummary summary) => new(
         summary.ResultId, summary.ProjectName, summary.MeasurementTypeName, summary.Name, summary.Notes,
         summary.TimestampUtc, summary.SampleRateHz, summary.FftSize, summary.Channels, summary.ChannelHeadlines,
-        summary.Source, summary.AnnotationCount);
+        summary.Source, summary.AnnotationCount, summary.Suspect);
 }
 
 /// <param name="ChartAnnotations">
@@ -750,7 +756,13 @@ public sealed record MeasurementSummaryResponse(
     /// history list can dim the rows with nothing to show without a fetch per row, and
     /// <b>on this DTO as well as the domain record</b> for the reason <see cref="Source"/> gives.
     /// </summary>
-    long AnnotationCount = 0);
+    long AnnotationCount = 0,
+    /// <summary>
+    /// The result's <c>SweepSuspect</c> bits -- see <see cref="Tonebench.Data.MeasurementSummary.Suspect"/>.
+    /// On this DTO for the reason <see cref="Source"/> gives, and that reason is not hypothetical:
+    /// it was left off for a day and the history list's suspect chip never lit.
+    /// </summary>
+    int Suspect = 0);
 
 public sealed record MeasurementDetailResponse(
     long ResultId, long MeasurementTypeId, string ProjectName, string MeasurementTypeName,

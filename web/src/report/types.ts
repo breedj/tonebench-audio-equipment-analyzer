@@ -101,6 +101,8 @@ export type ReportSubjectData =
        */
       stimulus?: StimulusSummary | null
       loadOhms: number
+      /** A saved capture's suspect bits (sweep/suspect.ts), 0 or absent when clean or live. */
+      suspect?: number
       /** Each channel's multitone figure, while the generator plays a comb; rebuilt from the mt_* rows for a stored result. */
       multitone?: Record<number, MultitoneFrame>
       /** The oscilloscope frames — the screen's; empty for a stored result, which keeps no waveform. */

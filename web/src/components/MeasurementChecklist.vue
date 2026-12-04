@@ -15,6 +15,7 @@ import {
   THD_VS_FREQUENCY_KIND,
 } from '../measurements/kinds'
 import { groupHistory, isSimulation, showsGroupHeaders } from '../measurements/historyGroups'
+import { historySuspectTitle } from '../sweep/suspect'
 import { useAnnotations } from '../composables/useAnnotations'
 // A module store rather than an emit, because every screen mounts its own checklist and the
 // handler was forgotten twice -- see simulationImport.ts.
@@ -237,6 +238,16 @@ async function onToggle(resultId: number, event: Event) {
               title="Imported from an LTspice simulation, not measured."
             >
               sim
+            </span>
+            <!-- A result the save marked: a capture with lost audio, a clipped generator or fewer
+                 averages than asked, or a sweep with points kept flagged. Amber like every other
+                 trust mark here, the reason on the tooltip. -->
+            <span
+              v-if="item.suspect"
+              class="shrink-0 rounded bg-amber-100 px-1 text-[9px] font-semibold tracking-wide text-amber-800 uppercase dark:bg-amber-950 dark:text-amber-300"
+              :title="historySuspectTitle(item.suspect, isSweepKind(currentKind))"
+            >
+              suspect
             </span>
             <!-- Its own notes, on the charts. Independent of the checkbox on purpose: an annotation
                  is stored in data coordinates and draws perfectly well without its curve, and

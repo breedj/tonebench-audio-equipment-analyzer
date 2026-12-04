@@ -252,16 +252,30 @@ public static class SweepSuspect
     /// <summary>The fundamental found is not the tone that was played: a stale record, or something louder than the DUT's output on that channel.</summary>
     public const int ToneMismatch = 4;
 
+    /// <summary>
+    /// The generator clipped during the acquisition -- the session's sticky flag
+    /// (<see cref="DeviceSessionService.OutputClippedDuringAcquisition"/>). An FFT result's bit: a
+    /// sweep reports its clipping on the run, not per point.
+    /// </summary>
+    public const int Clipped = 8;
+
+    /// <summary>The trace holds fewer averages than were asked for -- a run stopped before the averager filled. An FFT result's bit.</summary>
+    public const int ShortAverage = 16;
+
     /// <summary>The reasons, in words, for a log line or a report footnote.</summary>
     public static string Describe(int bits)
     {
-        var parts = new List<string>(3);
+        var parts = new List<string>(5);
         if ((bits & StreamBreak) != 0)
             parts.Add("captured across a break in the audio stream");
         if ((bits & ShortCapture) != 0)
             parts.Add("completed before its own stimulus could have filled the record");
         if ((bits & ToneMismatch) != 0)
             parts.Add("the fundamental found is not the tone played");
+        if ((bits & Clipped) != 0)
+            parts.Add("the generator clipped");
+        if ((bits & ShortAverage) != 0)
+            parts.Add("fewer averages than asked for");
         return string.Join("; ", parts);
     }
 }

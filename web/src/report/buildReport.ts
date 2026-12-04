@@ -45,7 +45,7 @@ import { reportAccent } from './palette'
 import { blobToBase64 } from './download'
 import type { ReportElementId } from './elements'
 import { renderExtraCharts, renderView, viewIsCombinable, type RenderedChart } from './render'
-import { storedGeneratorTones, storedIntermodulationFrames, storedMetersFrames, storedNoiseFrames, storedSpectrumFrames, storedMultitoneFrames, storedStimulus } from './spectrumFrames'
+import { storedCaptureSuspect, storedGeneratorTones, storedLoadOhms, storedIntermodulationFrames, storedMetersFrames, storedNoiseFrames, storedSpectrumFrames, storedMultitoneFrames, storedStimulus } from './spectrumFrames'
 import type { WeightingSpec } from '../streaming/protocol'
 import { NO_WEIGHTING, weightingFromStored, weightingLabel } from '../weighting'
 import { subjectLabel, type ReportPlan, type ReportSubject, type ReportSubjectData } from './types'
@@ -235,7 +235,10 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
           : [...DEFAULT_SELECTED_METRICS],
       generatorTones: storedGeneratorTones(detail.genJson),
       stimulus: storedStimulus(detail.genJson),
-      loadOhms: useLoadOhms().loadOhms.value,
+      // The load the result was saved with, which its power figures were divided by; one saved
+      // before the load was kept falls back to today's, as it always did.
+      loadOhms: storedLoadOhms(detail.paramsJson) ?? useLoadOhms().loadOhms.value,
+      suspect: storedCaptureSuspect(detail),
       scope: {},
       status: null,
       spectrogram: null,

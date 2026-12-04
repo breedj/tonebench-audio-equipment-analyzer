@@ -6,7 +6,7 @@ import { toSweepPoints } from '../composables/useMeasurements'
 import { toImdSweepPoints } from '../imd/points'
 import { sweepMeasurementSections, type SweepReportData } from '../report/builders/sweep'
 import { defaultSweepDisplay } from './display'
-import { describeSuspect, isSuspect, SWEEP_SUSPECT, suspectSentence } from './suspect'
+import { captureSuspectSentence, describeSuspect, historySuspectTitle, isSuspect, SWEEP_SUSPECT, suspectSentence } from './suspect'
 
 // A sweep point the server retook and still could not trust carries SweepSuspect bits. Every
 // reader of a point has to carry them on: a flag one reader drops is a point that looks clean in
@@ -15,7 +15,7 @@ import { describeSuspect, isSuspect, SWEEP_SUSPECT, suspectSentence } from './su
 describe('suspect', () => {
   it('mirrors the server bits', () => {
     // Tonebench.App.Services.SweepSuspect
-    expect(SWEEP_SUSPECT).toEqual({ streamBreak: 1, shortCapture: 2, toneMismatch: 4 })
+    expect(SWEEP_SUSPECT).toEqual({ streamBreak: 1, shortCapture: 2, toneMismatch: 4, clipped: 8, shortAverage: 16 })
   })
 
   it('reads an absent or zero flag as a clean point', () => {
@@ -100,5 +100,29 @@ describe('the chart', () => {
 
   it('says why under the readout, not only in a tooltip', () => {
     expect(chart).toContain('* {{ row.label }}: {{ row.suspect }}')
+  })
+})
+
+describe('a saved FFT capture', () => {
+  // The save marks a whole capture with the same bits, plus two only a capture can have. The
+  // sentence is worded for an acquisition rather than for a point that was retaken.
+  it('names each reason, and says nothing for a clean capture', () => {
+    expect(captureSuspectSentence(0)).toBe('')
+    expect(captureSuspectSentence(undefined)).toBe('')
+    expect(captureSuspectSentence(SWEEP_SUSPECT.streamBreak | SWEEP_SUSPECT.clipped | SWEEP_SUSPECT.shortAverage)).toBe(
+      'Not fully trustworthy: audio was lost while the acquisition ran; the generator clipped; it was stopped before every average was taken.',
+    )
+  })
+
+  it('the new bits have their own words in the sweep wording too', () => {
+    expect(describeSuspect(SWEEP_SUSPECT.clipped | SWEEP_SUSPECT.shortAverage)).toBe('the generator clipped; fewer averages than asked for')
+  })
+
+  it('the history row says a sweep has flagged points, and a capture is marked as a whole', () => {
+    expect(historySuspectTitle(0, true)).toBe('')
+    expect(historySuspectTitle(SWEEP_SUSPECT.toneMismatch, true)).toBe(
+      'Some points were retaken and still not trustworthy: the fundamental found is not the tone played.',
+    )
+    expect(historySuspectTitle(SWEEP_SUSPECT.clipped, false)).toBe('Not fully trustworthy: the generator clipped.')
   })
 })

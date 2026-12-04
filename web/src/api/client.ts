@@ -4096,6 +4096,11 @@ export interface MeasurementSummary {
    * show, which a fetch per row could not pay for. 0 on a result saved before annotations existed.
    */
   annotationCount: number
+  /**
+   * The suspect bits of every flagged capture or point in the result, OR-ed (sweep/suspect.ts);
+   * 0 for a clean result. Absent from a server older than the mark.
+   */
+  suspect?: number
 }
 
 export const SIMULATION_SOURCE = 'simulation'

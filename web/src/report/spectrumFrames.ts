@@ -70,8 +70,9 @@ export function storedSpectrumFrames(detail: MeasurementDetail): Record<number, 
  * read live — so a report of a stored result prints the same tiles, from the same formulas
  * (channelTiles), as the screen showed when it was saved. MeasurementSaveService writes one row per
  * meter (`thd_percent`, `snr_db`, `fundamental_dbv`, ...) and a `h{n}_hz`/`h{n}_dbc` pair per
- * harmonic; a channel saved without a fundamental has no rows and gets no frame. What a stored
- * result does not keep — the other peaks, the averaging count — is left empty.
+ * harmonic; a channel saved without a fundamental has no rows and gets no frame. The other peaks
+ * (`other_peak_{k}_hz`/`_dbc`, strongest first) and `averages_taken` are read where the result
+ * stored them; one saved before they were kept has an empty table and a count of 0, as it always did.
  */
 export function storedMetersFrames(detail: MeasurementDetail): Record<number, MetersFrame> {
   const frames: Record<number, MetersFrame> = {}
@@ -114,12 +115,40 @@ export function storedMetersFrames(detail: MeasurementDetail): Record<number, Me
       peakDbv: m.peak_dbv ?? 0,
       totalRmsDbv: m.total_rms_dbv ?? 0,
       harmonics,
-      otherPeaks: [],
-      averagesTaken: 0,
+      otherPeaks: storedOtherPeaks(m),
+      averagesTaken: m.averages_taken ?? 0,
       held: true,
     }
   }
   return frames
+}
+
+/** The `other_peak_{k}_hz`/`_dbc` rows, in their stored (strongest-first) order. */
+function storedOtherPeaks(m: Record<string, number>): HarmonicMarker[] {
+  const peaks: HarmonicMarker[] = []
+  for (let k = 1; typeof m[`other_peak_${k}_hz`] === 'number' && typeof m[`other_peak_${k}_dbc`] === 'number'; k++) {
+    peaks.push({ freqHz: m[`other_peak_${k}_hz`], dbc: m[`other_peak_${k}_dbc`] })
+  }
+  return peaks
+}
+
+/** The load a stored FFT result's power figures were divided by (`loadOhms`), or null where it predates storing one. */
+export function storedLoadOhms(paramsJson: string | null | undefined): number | null {
+  try {
+    const parsed = paramsJson ? (JSON.parse(paramsJson) as { loadOhms?: unknown }) : null
+    return typeof parsed?.loadOhms === 'number' && Number.isFinite(parsed.loadOhms) && parsed.loadOhms > 0 ? parsed.loadOhms : null
+  } catch {
+    return null
+  }
+}
+
+/** The suspect bits a stored FFT capture was saved with (every channel carries the same), or 0. */
+export function storedCaptureSuspect(detail: MeasurementDetail): number {
+  for (const channel of detail.channelsData) {
+    const bits = channel.metrics.suspect
+    if (typeof bits === 'number' && bits !== 0) return bits
+  }
+  return 0
 }
 
 /**

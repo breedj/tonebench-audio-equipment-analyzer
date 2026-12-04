@@ -1225,7 +1225,14 @@ public sealed record MeasurementSummary(
     /// <c>MeasurementRepository.ListResultsAsync</c> for why a column that is NULL on every row of
     /// a result set takes the whole list down.</para>
     /// </remarks>
-    long AnnotationCount = 0);
+    long AnnotationCount = 0,
+    /// <summary>
+    /// The <c>SweepSuspect</c> bits of every <c>suspect</c> metric row the result holds, OR-ed
+    /// together: on a saved FFT capture the reasons the whole capture is marked, on a sweep the
+    /// reasons any of its points were kept flagged. 0 for a clean result. On the summary for the
+    /// reason <see cref="Source"/> is -- the history row marks it without a fetch per row.
+    /// </summary>
+    int Suspect = 0);
 
 public sealed record StoredSpectrum(
     int Channel, WindowType Window, double S1, double S2, double EnbwHz, double BinSizeHz,

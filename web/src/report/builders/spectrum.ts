@@ -3,6 +3,7 @@ import { channelTiles, GEN_METRIC_LABEL, NOT_APPLICABLE } from '../../metrics'
 import type { IntermodulationFrame, MetersFrame, MultitoneFrame } from '../../streaming/protocol'
 import { imdProductLabel } from '../../imd/products'
 import { harmonicCombVerdict } from '../../measurements/harmonicComb'
+import { captureSuspectSentence } from '../../sweep/suspect'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
 import { descriptionSections, genericSettingsSection } from './generic'
@@ -84,6 +85,10 @@ export function metricsSections(subject: ReportSubject): ReportSection[] {
       text: Object.keys(meters).length === 0 ? 'No fundamental was found, so there are no metrics.' : 'No metrics are selected.',
     })
   }
+  // A saved capture the save marked: audio lost, a clipped generator, or fewer averages than were
+  // asked for. Every figure above was measured on it, so it is said under them rather than hidden.
+  const suspect = captureSuspectSentence(subject.data.suspect)
+  if (suspect) sections.push({ kind: 'paragraph', title: 'Capture', text: suspect })
   return sections
 }
 

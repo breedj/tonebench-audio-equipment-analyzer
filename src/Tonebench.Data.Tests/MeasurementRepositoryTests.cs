@@ -497,6 +497,44 @@ public class MeasurementRepositoryTests
         return (measurementRepo, typeId, projectRepo);
     }
 
+    /// <summary>
+    /// The history row's suspect mark is every <c>suspect</c> row of the result OR-ed: a capture
+    /// marked on both channels reads its bits once, two reasons on two channels both survive, and a
+    /// clean result reads 0 -- the last also being the all-clean list, which must not trip the
+    /// computed-column typing trap.
+    /// </summary>
+    [Fact]
+    public async Task ListResults_OrsTheSuspectBitsOfEachResult()
+    {
+        string path = TestDb.CreateTempPath();
+        try
+        {
+            var (measurementRepo, typeId, _) = await SetUpAsync(path);
+
+            var clean = BuildSaveRequest(typeId, 2, 10, seed: 1, name: "clean");
+            await measurementRepo.SaveResultAsync(clean, CancellationToken.None);
+            var allClean = await measurementRepo.ListResultsAsync(new MeasurementFilter(MeasurementTypeId: typeId), CancellationToken.None);
+            Assert.Equal(0, allClean.Single().Suspect);
+
+            var marked = BuildSaveRequest(typeId, 2, 10, seed: 2, name: "marked");
+            marked = marked with
+            {
+                Metrics = [.. marked.Metrics,
+                    new MeasurementMetric(0, "suspect", 1, "flags"),
+                    new MeasurementMetric(1, "suspect", 8, "flags")],
+            };
+            await measurementRepo.SaveResultAsync(marked, CancellationToken.None);
+
+            var rows = await measurementRepo.ListResultsAsync(new MeasurementFilter(MeasurementTypeId: typeId), CancellationToken.None);
+            Assert.Equal(0, rows.Single(r => r.Name == "clean").Suspect);
+            Assert.Equal(9, rows.Single(r => r.Name == "marked").Suspect);
+        }
+        finally
+        {
+            TestDb.Cleanup(path);
+        }
+    }
+
     private static MeasurementSaveRequest BuildSaveRequest(
         long typeId, int channels, int binCount, int seed, string name = "result", string? paramsJson = null)
     {

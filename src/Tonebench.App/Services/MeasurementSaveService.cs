@@ -647,6 +647,34 @@ public sealed class MeasurementSaveService(
             ProgrammableLoadKind = LoadKindStamp,
             ProgrammableLoadOhms = LoadOhmsStamp,
         };
+
+        // What the capture was taken under, from the capture rather than from the session: by the
+        // time anything can be saved the app's Stop has closed the stream and silenced the
+        // generator, so the live state is the aftermath -- see CaptureContext. The analysis half is
+        // the snapshot's own for the same reason: an FFT size, window or averaging changed while
+        // stopped has re-analysed nothing. (The band, the harmonics, the weighting and the notch
+        // *are* re-analysed on change -- ReanalyseRetained -- so the live options describe them.)
+        var captured = snapshots[0];
+        parameters = parameters with
+        {
+            SampleRateHz = captured.SampleRateHz,
+            FftSize = captured.FftSize,
+            Window = captured.Window,
+            Averaging = captured.Averaging,
+            AverageCount = captured.AverageCount,
+        };
+        if (captured.Capture is { } capture)
+        {
+            parameters = parameters with
+            {
+                ChannelCount = capture.ChannelCount,
+                BlockFrameCount = capture.BlockFrameCount,
+                InputRangeDbv = capture.InputRangeDbv,
+                OutputRangeDbv = capture.OutputRangeDbv,
+                AutoRangeEnabled = capture.AutoRangeEnabled,
+                Generator = capture.Generator,
+            };
+        }
         // The pipeline knows the tones it measured with but not which template put them there;
         // the type does. Carried over only when the type's stored pair is the one that ran.
         parameters = parameters with { ImdPreset = await ResolveImdPresetNameAsync(measurementTypeId, parameters, ct) };
@@ -670,6 +698,9 @@ public sealed class MeasurementSaveService(
                 ChartUnit = typeParameters.ChartUnit,
                 GeneratorLevelUnit = typeParameters.GeneratorLevelUnit,
                 ChartAnnotations = annotations ?? typeParameters.ChartAnnotations,
+                // The load the Pk/RMS Pwr figures were divided by. Without it a report of this
+                // result recomputed them against whatever load was set the day it was printed.
+                LoadOhms = typeParameters.LoadOhms,
             };
 
         // The weighting a result records is the one the saved trace was produced under -- the
@@ -697,18 +728,22 @@ public sealed class MeasurementSaveService(
                     : parameters.MainsFrequencyHz,
             };
         string paramsJson = JsonSerializer.Serialize(parameters, SerializerOptions);
-        string? genJson = JsonSerializer.Serialize(session.EffectiveGeneratorConfig, SerializerOptions);
+        string? genJson = JsonSerializer.Serialize(parameters.Generator, SerializerOptions);
 
         var spectra = snapshots
             .Select(s => new StoredSpectrumInput(
                 ChannelIndex(s.Channel), s.Window, s.Sums, s.SampleRateHz, s.BinSizeHz, SpectrumNorm.Amplitude, s.Dbv))
             .ToList();
 
+        int suspect = CaptureSuspect(captured);
         var metrics = new List<MeasurementMetric>();
         foreach (var snapshot in snapshots)
         {
-            AppendChannelMetrics(
-                metrics, ChannelIndex(snapshot.Channel), snapshot.Meters, snapshot.Noise, snapshot.BinSizeHz);
+            int channel = ChannelIndex(snapshot.Channel);
+            AppendChannelMetrics(metrics, channel, snapshot.Meters, snapshot.Noise, snapshot.BinSizeHz);
+            metrics.Add(new MeasurementMetric(channel, "averages_taken", snapshot.AveragesTaken, "count"));
+            if (suspect != SweepSuspect.None)
+                metrics.Add(new MeasurementMetric(channel, SuspectMetric, suspect, "flags"));
         }
 
         var info = session.Info;
@@ -716,10 +751,35 @@ public sealed class MeasurementSaveService(
             measurementTypeId, name, notes, paramsJson,
             info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false,
             parameters.SampleRateHz, parameters.FftSize, snapshots.Length,
-            session.InputRangeDbv, session.OutputRangeDbv, genJson,
+            parameters.InputRangeDbv, parameters.OutputRangeDbv, genJson,
             spectra, metrics);
 
         return await measurementRepository.SaveResultAsync(request, ct);
+    }
+
+    /// <summary>
+    /// Why an FFT capture cannot be fully trusted, as <see cref="SweepSuspect"/> bits: audio lost
+    /// during the acquisition, a clipped generator, or fewer averages than were asked for. Zero for a
+    /// clean capture, and for one retained with no session behind it.
+    ///
+    /// <para>The drop counters are the acquisition's, read when the trace was retained, so a drop
+    /// anywhere in a long RUN marks the result even where the final record came after it -- a
+    /// conservative reading, and the one the counters can support: nothing records which record a
+    /// dropped chunk landed in.</para>
+    /// </summary>
+    internal static int CaptureSuspect(SpectrumSnapshot snapshot)
+    {
+        int bits = SweepSuspect.None;
+        if (snapshot.Capture is { } capture)
+        {
+            if (capture.DroppedRxChunks + capture.DroppedBlocks > 0)
+                bits |= SweepSuspect.StreamBreak;
+            if (capture.OutputClipped)
+                bits |= SweepSuspect.Clipped;
+        }
+        if (snapshot.Averaging != AveragingMode.Off && snapshot.AverageCount > 1 && snapshot.AveragesTaken < snapshot.AverageCount)
+            bits |= SweepSuspect.ShortAverage;
+        return bits;
     }
 
     /// <summary>
@@ -760,6 +820,14 @@ public sealed class MeasurementSaveService(
         {
             metrics.Add(new MeasurementMetric(channel, $"h{harmonic.Order}_hz", harmonic.Bin * binSizeHz, "Hz"));
             metrics.Add(new MeasurementMetric(channel, $"h{harmonic.Order}_dbc", harmonic.Dbc, "dBc"));
+        }
+
+        // The Other peaks table, strongest first, numbered from 1 in that order. Stored so a report
+        // of a saved result can print the table the screen showed; it printed an empty one.
+        for (int k = 0; k < m.OtherPeaks.Length; k++)
+        {
+            metrics.Add(new MeasurementMetric(channel, $"other_peak_{k + 1}_hz", m.OtherPeaks[k].FreqHz, "Hz"));
+            metrics.Add(new MeasurementMetric(channel, $"other_peak_{k + 1}_dbc", m.OtherPeaks[k].Dbc, "dBc"));
         }
 
         if (m.Intermodulation is { } imd)

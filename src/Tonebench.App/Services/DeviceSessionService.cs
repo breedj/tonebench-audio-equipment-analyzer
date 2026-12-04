@@ -776,6 +776,27 @@ public sealed class DeviceSessionService(
         DroppedBlocks: DroppedBlocks);
 
     /// <summary>
+    /// The session's state to stamp on a retained trace, read at the instant the trace is retained
+    /// -- see <see cref="CaptureContext"/> for why a save cannot read it afterwards. Field reads only,
+    /// as <see cref="CaptureDiagnosticContext"/>: this runs on the pipeline's DSP thread, inside its
+    /// retention lock, and must not take <see cref="_sessionLock"/>.
+    /// </summary>
+    public CaptureContext CaptureSaveContext()
+    {
+        var stream = _streamConfig;
+        return new CaptureContext(
+            ChannelCount: stream?.ChannelCount ?? 2,
+            BlockFrameCount: stream?.BlockFrameCount ?? MinBlockFrameCount,
+            InputRangeDbv: _device.InputRangeDbv,
+            OutputRangeDbv: _outputRangeDbv,
+            AutoRangeEnabled: AutoRangeEnabled,
+            Generator: _generatorConfig,
+            OutputClipped: _outputClippedDuringAcquisition,
+            DroppedRxChunks: _device.DroppedRxChunks,
+            DroppedBlocks: DroppedBlocks);
+    }
+
+    /// <summary>
     /// Arms the device's stimulus tap and opens a recording for the acquisition that is starting, or
     /// does nothing at all when the recorder is disarmed.
     ///
@@ -2765,6 +2786,11 @@ public sealed class DeviceSessionService(
     {
         EnsureConnected();
         RequireSupportedSampleRate(config.SampleRateHz);
+
+        // Every capture starts here, so this is where the pipeline learns whom to ask what a trace
+        // was taken under. Assigned on every start rather than once in a constructor: the class has
+        // a primary constructor, and an assignment of the same delegate costs nothing.
+        spectrumPipeline.CaptureContextProvider = CaptureSaveContext;
 
         // A config change (sample rate, channel count, block size) while already acquiring restarts
         // the stream in place rather than making the caller Stop then Start — the UI applies these

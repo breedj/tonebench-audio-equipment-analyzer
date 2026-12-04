@@ -79,6 +79,13 @@ public sealed class SpectrumPipeline(
     private readonly RetainedSpectrum[] _retained = [new(), new()];
     private readonly object _retainedLock = new();
 
+    /// <summary>
+    /// Supplies the session's state to stamp on each retained trace -- see <see cref="CaptureContext"/>
+    /// for why a save cannot read it afterwards. Called on the DSP thread, inside the retention lock,
+    /// once per channel per tick: it must only read fields.
+    /// </summary>
+    public Func<CaptureContext?>? CaptureContextProvider { get; set; }
+
     // Which measurement the slot above belongs to, and the slots of the measurements switched away
     // from -- see SwitchRetentionOwner. Both under _retainedLock, which already serialises every
     // read and write of _retained. The key is the client's own "projectId:typeId" string and this
@@ -497,7 +504,8 @@ public sealed class SpectrumPipeline(
                     ch == 0 ? StreamChannel.Left : StreamChannel.Right, retained.Seq, retained.CapturedUtc,
                     retained.SampleRateHz, retained.BinSizeHz, retained.FftSize,
                     retained.Window, retained.Sums, dbv, retained.Meters, retained.PreviewFft, retained.PreviewScope,
-                    retained.Complex, retained.Noise, retained.Weighting));
+                    retained.Complex, retained.Noise, retained.Weighting,
+                    retained.Averaging, retained.AverageCount, retained.AveragesTaken, retained.Capture));
             }
 
             return result?.ToArray() ?? [];
@@ -1626,7 +1634,8 @@ public sealed class SpectrumPipeline(
             UpdateRetainedSnapshot(
                 channelIndex, ampPower, binSizeHz, n, options.Window, window.Sums, meters, noise, options.Weighting,
                 seq, previewFft, previewScope, retainedComplex,
-                peakDbv, totalRmsDbv, averagesTaken, (float)(externalGain?.GainDb(channelIndex) ?? 0.0));
+                peakDbv, totalRmsDbv, averagesTaken, (float)(externalGain?.GainDb(channelIndex) ?? 0.0),
+                options.Averaging, options.AverageCount);
 
             // Only now, once the trace this signal refers to is actually retained. `held` is the
             // "your capture is ready" flag SingleShotComplete exposes, and ThdSweepRunner reads
@@ -2071,11 +2080,15 @@ public sealed class SpectrumPipeline(
         WindowType windowType, WindowSums sums, SpectrumMeters? meters, NoiseFigures noise, WeightingSpec weighting, uint seq,
         SweepPreviewSeries? previewFft, SweepPreviewSeries? previewScope,
         ReadOnlySpan<Complex> complexSpectrum,
-        float peakDbv, float totalRmsDbv, int averagesTaken, float externalGainDb)
+        float peakDbv, float totalRmsDbv, int averagesTaken, float externalGainDb,
+        AveragingMode averaging, int averageCount)
     {
         lock (_retainedLock)
         {
             var retained = _retained[channelIndex];
+            retained.Averaging = averaging;
+            retained.AverageCount = averageCount;
+            retained.Capture = CaptureContextProvider?.Invoke();
             if (retained.AmpPower is null || retained.AmpPower.Length != ampPower.Length)
                 retained.AmpPower = new double[ampPower.Length];
 
@@ -2262,6 +2275,9 @@ public sealed class SpectrumPipeline(
         public float TotalRmsDbv;
         public int AveragesTaken;
         public float ExternalGainDb;
+        public AveragingMode Averaging;
+        public int AverageCount = 1;
+        public CaptureContext? Capture;
         public uint Seq;
         public SweepPreviewSeries? PreviewFft;
         public SweepPreviewSeries? PreviewScope;

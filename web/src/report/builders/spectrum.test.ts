@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MeasurementDetail } from '../../api/client'
 import { createSpectrumDisplaySource } from '../../composables/useChartDisplay'
 import { defaultReportElements, migrateStoredElements, reportElementsForKind } from '../elements'
-import { storedGeneratorTones, storedIntermodulationFrames, storedMetersFrames, storedMultitoneFrames, storedNoiseFrames, storedStimulus } from '../spectrumFrames'
+import { storedCaptureSuspect, storedGeneratorTones, storedIntermodulationFrames, storedLoadOhms, storedMetersFrames, storedMultitoneFrames, storedNoiseFrames, storedStimulus } from '../spectrumFrames'
 import { NO_WEIGHTING } from '../../weighting'
 import type { StimulusSummary } from '../../metrics'
 import type { ReportSubject } from '../types'
@@ -554,11 +554,60 @@ describe('multitone', () => {
   })
 })
 
+describe('a saved capture: its peaks, averages, load and mark', () => {
+  const saved: MeasurementDetail = {
+    ...detail,
+    paramsJson: '{"fftSize":32768,"loadOhms":4}',
+    channelsData: [
+      {
+        ...detail.channelsData[0],
+        metrics: {
+          ...detail.channelsData[0].metrics,
+          averages_taken: 3,
+          other_peak_1_hz: 50,
+          other_peak_1_dbc: -92.5,
+          other_peak_2_hz: 150,
+          other_peak_2_dbc: -99.1,
+          suspect: 16,
+        },
+      },
+      detail.channelsData[1],
+    ],
+  }
+
+  it('reads the other peaks in their stored order and the averages that went into the trace', () => {
+    const frame = storedMetersFrames(saved)[0]
+    expect(frame.otherPeaks).toEqual([
+      { freqHz: 50, dbc: -92.5 },
+      { freqHz: 150, dbc: -99.1 },
+    ])
+    expect(frame.averagesTaken).toBe(3)
+  })
+
+  it('reads the load the power figures were divided by, and nothing where none was stored', () => {
+    expect(storedLoadOhms(saved.paramsJson)).toBe(4)
+    expect(storedLoadOhms('{"fftSize":32768}')).toBeNull()
+    expect(storedLoadOhms('{"loadOhms":0}')).toBeNull()
+    expect(storedLoadOhms('not json')).toBeNull()
+  })
+
+  it('prints the mark under the metrics, and nothing for a clean capture', () => {
+    expect(storedCaptureSuspect(saved)).toBe(16)
+    expect(storedCaptureSuspect(detail)).toBe(0)
+    const subject = subjectOf([])
+    if (subject.data.kind !== 'spectrum') throw new Error('not a spectrum subject')
+    expect(metricsSections(subject).some((s) => s.title === 'Capture')).toBe(false)
+    subject.data.suspect = storedCaptureSuspect(saved)
+    const note = metricsSections(subject).find((s) => s.title === 'Capture')
+    expect(note?.kind === 'paragraph' && note.text).toBe('Not fully trustworthy: it was stopped before every average was taken.')
+  })
+})
+
 describe('otherPeaksSections', () => {
-  it('prints nothing for a stored result, which keeps no peak list', () => {
-    // `storedMetersFrames` hands back `otherPeaks: []` because the rows are not persisted the way
-    // the harmonics are. An empty table would claim the measurement had no interference in it,
-    // which is a different and false statement -- the same rule the noise rows follow.
+  it('prints nothing for a stored result saved before the peaks were kept', () => {
+    // A result saved before `other_peak_k_*` rows existed hands back `otherPeaks: []`. An empty
+    // table would claim the measurement had no interference in it, which is a different and false
+    // statement -- the same rule the noise rows follow.
     const stored = subjectOf([])
     if (stored.data.kind !== 'spectrum') throw new Error('not a spectrum subject')
     expect(stored.data.meters[0].otherPeaks).toEqual([])

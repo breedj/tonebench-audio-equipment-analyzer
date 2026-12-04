@@ -754,11 +754,22 @@ public static class CsvExporter
     {
         WriteComment(sb, "project", detail.ProjectName);
         WriteComment(sb, "measurement_type", detail.MeasurementTypeName);
+        WriteComment(sb, "kind", detail.Kind);
         WriteComment(sb, "name", detail.Name);
         WriteComment(sb, "notes", detail.Notes ?? "");
         WriteComment(sb, "timestamp_utc", TonebenchTimestamp.FormatUtc(detail.TimestampUtc));
         WriteComment(sb, "sample_rate_hz", detail.SampleRateHz.ToString(CultureInfo.InvariantCulture));
         WriteComment(sb, "fft_size", detail.FftSize.ToString(CultureInfo.InvariantCulture));
+        // The SweepSuspect bits a capture was saved with, one figure for the result (every channel
+        // carries the same): absent for a clean capture, as the sweep's column is.
+        foreach (var metrics in detail.MetricsByChannel.Values)
+        {
+            if (metrics.TryGetValue(SuspectMetric, out double suspect) && suspect != 0)
+            {
+                WriteComment(sb, "suspect", ((long)suspect).ToString(CultureInfo.InvariantCulture));
+                break;
+            }
+        }
         WriteComment(sb, "params_json", detail.ParamsJson);
 
         foreach (var spectrum in spectra)

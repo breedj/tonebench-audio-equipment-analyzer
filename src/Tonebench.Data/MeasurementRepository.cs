@@ -1240,6 +1240,21 @@ public sealed class MeasurementRepository(SqliteConnectionFactory connectionFact
             new { resultIds });
         var annotationCounts = annotationRows.ToDictionary(a => a.ResultId, a => a.AnnotationCount);
 
+        // The suspect marks, OR-ed per result in C#: SQLite has no bitwise aggregate, and a sweep
+        // can carry a different reason on each of several points. Plain rows rather than a computed
+        // column, so the all-NULL typing trap above cannot reach it.
+        var suspectRows = await connection.QueryAsync<SuspectRowRaw>(
+            """
+            SELECT c.measurement_result_id AS ResultId, m.value AS Value
+            FROM metric m
+            JOIN capture c ON c.id = m.capture_id
+            WHERE c.measurement_result_id IN @resultIds AND m.name = 'suspect';
+            """,
+            new { resultIds });
+        var suspectBits = new Dictionary<long, int>();
+        foreach (var s in suspectRows)
+            suspectBits[s.ResultId] = suspectBits.GetValueOrDefault(s.ResultId) | (int)s.Value;
+
         var captureRows = await connection.QueryAsync<HeadlineCaptureRowRaw>(
             """
             -- IFNULL, not a bare subquery and not CAST(... AS REAL): SQLite types a column from the
@@ -1298,7 +1313,7 @@ public sealed class MeasurementRepository(SqliteConnectionFactory connectionFact
             return new MeasurementSummary(
                 r.ResultId, r.ProjectName, r.MeasurementTypeName, r.Name, r.Notes,
                 TonebenchTimestamp.Parse(r.TimestampUtc), r.SampleRateHz, (int)r.FftSize, (int)r.Channels, channels,
-                r.Source, annotationCounts.GetValueOrDefault(r.ResultId));
+                r.Source, annotationCounts.GetValueOrDefault(r.ResultId), suspectBits.GetValueOrDefault(r.ResultId));
         }).ToList();
     }
 
@@ -1534,6 +1549,8 @@ public sealed class MeasurementRepository(SqliteConnectionFactory connectionFact
         string? Source);
 
     private sealed record AnnotationCountRowRaw(long ResultId, long AnnotationCount);
+
+    private sealed record SuspectRowRaw(long ResultId, double Value);
 
     private sealed record ResultDetailRowRaw(
         long ResultId, long MeasurementTypeId, string ProjectName, string MeasurementTypeName, string Kind,

@@ -107,7 +107,50 @@ public sealed record SpectrumSnapshot(
     /// rather than read from the options at save time: a weighting changed while acquisition is
     /// stopped must not relabel a trace that was captured under another.
     /// </summary>
-    WeightingSpec? Weighting = null);
+    WeightingSpec? Weighting = null,
+    /// <summary>
+    /// The averaging the trace was produced with. Recorded for the same reason as
+    /// <see cref="Weighting"/>, and with more at stake: an FFT size, window or averaging changed
+    /// while stopped cannot re-analyse the capture (the samples are gone), so a save that read the
+    /// live options would describe a trace taken under different settings.
+    /// </summary>
+    AveragingMode Averaging = AveragingMode.Off,
+    /// <summary>The averages that were asked for -- <see cref="SpectrumPipelineOptions.AverageCount"/> at the time.</summary>
+    int AverageCount = 1,
+    /// <summary>The averages that had actually gone into the trace -- fewer than asked when a run was stopped early.</summary>
+    int AveragesTaken = 0,
+    /// <summary>
+    /// What the session was doing when the trace was retained: the stimulus, the ranges, the
+    /// stream's shape, and whether anything went wrong -- see <see cref="CaptureContext"/>. Null where
+    /// nothing supplied one (a pipeline driven without a session, as some tests do).
+    /// </summary>
+    CaptureContext? Capture = null);
+
+/// <summary>
+/// The session's state at the moment a trace was retained, for a save to record.
+///
+/// <para><b>Why a save cannot simply read the session.</b> A result is saved only once stopped, and
+/// the app's Stop (web/src/deviceControl.ts) stops acquisition and then silences the generator. That
+/// closes the stream and leaves the session holding a silent generator and the output range Auto
+/// derives for silence -- so a save that read the live session recorded a 48 kHz capture as
+/// 192 kHz (the absent stream's fallback), its stimulus as "off" and its output range as the quiet
+/// one. Stamped on the retained snapshot rather than kept by the session, because the snapshot is
+/// parked per measurement (<see cref="SpectrumPipeline.SwitchRetentionOwner"/>) and its record has to
+/// go with it. Read on the pipeline's DSP thread: field reads only, see
+/// <see cref="Services.DeviceSessionService.CaptureSaveContext"/>.</para>
+/// </summary>
+public sealed record CaptureContext(
+    int ChannelCount,
+    int BlockFrameCount,
+    double InputRangeDbv,
+    double OutputRangeDbv,
+    bool? AutoRangeEnabled,
+    Tonebench.Device.GeneratorConfig Generator,
+    /// <summary>The session's sticky "the generator clipped during this acquisition" flag.</summary>
+    bool OutputClipped,
+    /// <summary>The acquisition's drop counters at the moment the trace was retained -- see <see cref="Services.DeviceSessionService.DroppedBlocks"/>.</summary>
+    long DroppedRxChunks,
+    long DroppedBlocks);
 
 /// <summary>
 /// The two noise figures that need no fundamental: the RMS of everything in the measurement band

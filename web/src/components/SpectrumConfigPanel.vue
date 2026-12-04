@@ -4,7 +4,10 @@ import type { AveragingMode, DeviceRanges, WindowType } from '../api/client'
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
 import { useProjects } from '../composables/useProjects'
 import { useStagedSampleRate } from '../composables/useStagedSampleRate'
+import { useCaptureDelay } from '../composables/useCaptureDelay'
+import { formatSingleSeconds, singleCaptureSeconds } from '../measurements/singleCapture'
 import CollapsibleSection from './CollapsibleSection.vue'
+import EstimateBadge from './EstimateBadge.vue'
 
 const props = defineProps<{
   ranges: DeviceRanges | null
@@ -107,6 +110,14 @@ async function apply() {
   }
 }
 
+// How long SINGLE takes with these settings: its averages are paced half a record apart (see
+// measurements/singleCapture.ts), so at a long record it is seconds, and a reader deciding between
+// 8 and 32 averages wants the figure before pressing it. RUN has no end, so it has no estimate.
+const { captureDelayMs } = useCaptureDelay()
+const singleLabel = computed(() =>
+  formatSingleSeconds(singleCaptureSeconds(form.fftSize, sampleRateHz.value, form.averaging, form.averageCount, captureDelayMs.value)),
+)
+
 /** The currently staged sample rate, for App.vue's Run handler and measurement-type save — see App.vue's buildStagedConfig. */
 function getSampleRateHz(): number {
   return sampleRateHz.value
@@ -197,6 +208,14 @@ defineExpose({ getSampleRateHz })
             />
           </label>
         </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <EstimateBadge
+          kind="time"
+          title="Roughly how long SINGLE takes with these settings: the capture delay, then one record and half a record more for each further average."
+        >
+          SINGLE ≈ {{ singleLabel }}
+        </EstimateBadge>
       </div>
     </div>
     <div v-else class="text-xs text-neutral-400 dark:text-neutral-600">Loading…</div>

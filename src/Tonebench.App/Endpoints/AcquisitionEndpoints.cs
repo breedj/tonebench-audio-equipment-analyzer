@@ -36,7 +36,7 @@ public static class AcquisitionEndpoints
                 // discard that had just been booked — so a Single's first record started at the
                 // tone step while Run's started a capture delay later, which on a tube amp's
                 // 12 Hz high-pass ringing read as a bump around 50 Hz that no averaging removed.
-                pipeline.Options = pipeline.Options with { SingleShot = request.SingleShot ?? false };
+                pipeline.Options = OptionsForStart(pipeline.Options, request.SingleShot ?? false);
 
                 var config = new AcquisitionConfig(request.SampleRateHz, request.ChannelCount, request.BlockFrameCount ?? 4096);
                 await session.StartAcquisitionAsync(config, ct);
@@ -134,6 +134,29 @@ public static class AcquisitionEndpoints
     /// measurement switch is refused while a run goes -- which is how it went unnoticed. The FFT
     /// screen's own Run is the session's acquisition, not a runner, and is not refused.</para>
     /// </summary>
+    /// <summary>
+    /// How far apart the FFT screen's SINGLE takes its averages, as a fraction of a record: half a
+    /// record of fresh signal between two, the textbook Welch overlap. web/src/measurements/
+    /// singleCapture.ts mirrors it to say how long a SINGLE will take.
+    ///
+    /// <para>It was 0, so SINGLE averaged once per display tick: at 65536 points and 48 kHz a record
+    /// is 1.37 s and a tick 50 ms, so eight "averages" spanned about 1.6 records of independent
+    /// signal -- a noise floor barely smoother than one record's, for eight averages' worth of
+    /// waiting on the counter. Every runner already paced its averages this way; the FFT screen's
+    /// SINGLE was the one user of the averager that did not. It now takes
+    /// <c>(1 + (N-1)/2)</c> records, 4.5 for eight.</para>
+    /// </summary>
+    internal const double SingleHopFraction = 0.5;
+
+    /// <summary>
+    /// The options a start runs with: SingleShot as asked, and the averaging hop that goes with it --
+    /// <see cref="SingleHopFraction"/> for SINGLE, 0 for RUN, whose redraw is paced by the display
+    /// tick and <c>SpectrumPipeline.DisplayHopFloor</c> instead. Set on every start, so a RUN after a
+    /// SINGLE is not left pacing a free-running display by half a record.
+    /// </summary>
+    internal static SpectrumPipelineOptions OptionsForStart(SpectrumPipelineOptions current, bool singleShot) =>
+        current with { SingleShot = singleShot, AverageHopFraction = singleShot ? SingleHopFraction : 0.0 };
+
     internal static async Task<IResult> ApplySpectrumConfigAsync(
         SpectrumConfigRequest request,
         SpectrumPipeline pipeline,

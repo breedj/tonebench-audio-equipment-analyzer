@@ -12,6 +12,8 @@ import { useMeasurements, type OverlayEntry } from './composables/useMeasurement
 import { curveOverlayScreen, sweepOverlayScreen, type CurveOverlayScreen } from './measurements/overlayScope'
 import { sweepOverlays } from './measurements/sweepOverlayStyles'
 import { nextCaptureTones } from './measurements/captureTones'
+import { singleCaptureSeconds } from './measurements/singleCapture'
+import { formatRemaining, tickingNow } from './sweep/remaining'
 import { spectrumAxisOverlay } from './measurements/spectrumOverlayColors'
 import { useProjects } from './composables/useProjects'
 import { useTrash } from './composables/useTrash'
@@ -523,7 +525,7 @@ watch(
 )
 // Loaded at startup so the sweep panels' time estimates already include it; the value itself is
 // applied server-side (see useCaptureDelay).
-const { load: loadCaptureDelay } = useCaptureDelay()
+const { load: loadCaptureDelay, captureDelayMs } = useCaptureDelay()
 void loadCaptureDelay()
 // Loaded so the status bar's Ext. gain popover opens on the stored figures; the ranging that
 // used to read them here is the session's now (SessionInputRanger), which takes the peak from the
@@ -571,11 +573,11 @@ const fftAverageCount = computed(() =>
  * readings too many for it. The fraction is the one that moves while a capture runs; the mode and
  * the record length are set two panels away in Acquisition and are on the tooltip.</p>
  */
-const fftRunDetail = computed(() =>
-  spectrumConfig.value
-    ? formatAveragingShort(spectrumConfig.value.averaging, spectrumConfig.value.averageCount, fftAveragesTaken.value)
-    : '',
-)
+const fftRunDetail = computed(() => {
+  if (!spectrumConfig.value) return ''
+  const fraction = formatAveragingShort(spectrumConfig.value.averaging, spectrumConfig.value.averageCount, fftAveragesTaken.value)
+  return singleTimeLeft.value ? `${fraction} · ${singleTimeLeft.value}` : fraction
+})
 const fftRunDetailTitle = computed(() => {
   if (!spectrumConfig.value) return null
   return `Averages ${averagesLabel.value} · ${spectrumConfig.value.fftSize} pts`
@@ -3995,6 +3997,18 @@ async function connectDevice() {
 // singleShotArmed: whether the Single button armed the capture this screen is now waiting on — see
 // the autoStopOnceHeld watcher below for why merely seeing `held` is not enough.
 const singleShotArmed = ref(false)
+// Below singleShotArmed, never above it: tickingNow reads its source at once, during setup.
+// A SINGLE's time left, counted down on a one-second clock. Its averages are paced half a record
+// apart (measurements/singleCapture.ts), so at a long record a SINGLE is seconds and the fraction
+// beside it alone does not say how many.
+const singleCaptureEndsAtMs = ref<number | null>(null)
+const singleCounting = computed(() => !!status.value?.acquiring && singleShotArmed.value && singleCaptureEndsAtMs.value !== null)
+const singleNow = tickingNow(singleCounting)
+const singleTimeLeft = computed(() =>
+  singleCounting.value && singleCaptureEndsAtMs.value !== null
+    ? formatRemaining(Math.max(0, singleCaptureEndsAtMs.value - singleNow.value) / 1000)
+    : '',
+)
 function runMeasurement(runConfig: RunConfig, singleShot = false) {
   return withErrorReporting(async () => {
     const { sampleRateHz, channelCount } = runConfig
@@ -4040,6 +4054,13 @@ function runMeasurement(runConfig: RunConfig, singleShot = false) {
     // separate arming call after this one, whose bare flush threw that capture delay away again.
     const newStatus = await api.startAcquisition({ sampleRateHz, channelCount, singleShot })
     status.value = newStatus
+    // When a SINGLE should hold, from the moment its acquisition began: the status bar counts down
+    // to it. Predicted rather than measured, there being one capture and no points to time.
+    const fft = spectrumConfig.value
+    singleCaptureEndsAtMs.value =
+      singleShot && fft
+        ? Date.now() + 1000 * singleCaptureSeconds(fft.fftSize, sampleRateHz, fft.averaging, fft.averageCount, captureDelayMs.value)
+        : null
     // A sample-rate change re-snaps the generator server-side (see DeviceSessionService.StartAcquisitionAsync);
     // newStatus already carries the new frequencies, this just pulls them into the form fields.
     generatorPanel.value?.resyncTones(newStatus)

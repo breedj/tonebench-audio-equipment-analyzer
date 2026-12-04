@@ -1464,7 +1464,10 @@ public sealed class SpectrumPipeline(
     ///
     /// <para>The floor is applied only when <see cref="SpectrumPipelineOptions.SingleShot"/> is
     /// off, and that is what keeps it off every measurement path: <em>every</em> runner sets
-    /// SingleShot, so the only free-running consumer of this pipeline is the live FFT screen. The
+    /// SingleShot, so the only free-running consumer of this pipeline is the live FFT screen's RUN.
+    /// Its SINGLE is SingleShot too and paces its own averages, half a record apart
+    /// (<c>AcquisitionEndpoints.SingleHopFraction</c>) -- until 2026-12-04 it set no hop at all and
+    /// so, being SingleShot, escaped this floor as well, averaging once per tick. The
     /// four runners that pin the hop to 0 (frequency response, impedance twice, impulse response)
     /// also set <c>AverageCount = 1</c>, so they take exactly one record per flush and the
     /// first-analysis rule above already lets it straight through — but gating on SingleShot says

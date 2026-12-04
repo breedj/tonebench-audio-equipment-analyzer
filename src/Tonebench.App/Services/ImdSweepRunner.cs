@@ -11,9 +11,10 @@ namespace Tonebench.App.Services;
 /// <para>Its own runner rather than a third axis on <see cref="ThdSweepRunner"/>: every consumer
 /// of that runner's request, point and status records is pinned (the wire-mapping test, the frame
 /// layout tests, the CSV columns, the client store keyed on its two axes), and an IMD point is not
-/// a THD point with different numbers — it has two tones, no fundamental, no THD+N. The capture
-/// mechanics the two share sit in <see cref="SweepCaptureSupport"/>; the control flow here is the
-/// THD amplitude sweep's, step for step, and deliberately reads like it.</para>
+/// a THD point with different numbers — it has two tones, no fundamental, no THD+N. What the two
+/// share is not copied: the point loop is <see cref="SweepPointEngine"/> and the status and park are
+/// <see cref="SweepRunState{TPoint, TRequest, TExtra}"/>, so this class is the stimulus, the reading
+/// and the point, and nothing else.</para>
 ///
 /// <para>The measurement itself is the pipeline's: <see cref="SpectrumPipelineOptions.Intermodulation"/>
 /// is set for the run, and each point reads <see cref="SpectrumMeters.Intermodulation"/> off the
@@ -30,28 +31,17 @@ public sealed class ImdSweepRunner(
     private const double AverageHopFraction = 0.5;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly object _stateLock = new();
 
     private CancellationTokenSource? _cts;
     private Task? _sweepTask;
 
-    private ThdSweepPhase _phase = ThdSweepPhase.Idle;
-    private int _index;
-    private int _total;
-    private double _currentLevelVolt;
-    private string? _error;
-    private List<ImdSweepPoint> _points = [];
-    private IntermodulationMethod _method = IntermodulationMethod.Smpte;
-    private int _maxOrder = IntermodulationPresets.SmpteDefaultMaxOrder;
-    private string? _stopReason;
-    private int _pointsWithoutReading;
-    private ImdSweepRequest? _lastRequest;
-
-    /// <summary>The sweeps of the measurements switched away from — see <see cref="ThdSweepRunner.SwitchOwner"/> for the whole reasoning.</summary>
-    private readonly RunParking<ParkedSweep> _parking = new(capacity: 4);
+    /// <summary>The status, the points and the park -- shared in shape with the THD sweep's.</summary>
+    private readonly SweepRunState<ImdSweepPoint, ImdSweepRequest, ImdExtra> _state = new(
+        new ImdExtra(0.0, IntermodulationMethod.Smpte, IntermodulationPresets.SmpteDefaultMaxOrder),
+        emptied: extra => extra with { CurrentLevelVolt = 0.0 });
 
     /// <summary>The request the most recent sweep ran with — a save's as-run parameters, not whatever the panel shows by then.</summary>
-    public ImdSweepRequest? LastRequest => _lastRequest;
+    public ImdSweepRequest? LastRequest => _state.LastRequest;
 
     /// <summary>Points the last run retook -- see <see cref="SweepPointTrust"/>. For tests and nothing else.</summary>
     internal int RetakesLastRun { get; private set; }
@@ -59,18 +49,11 @@ public sealed class ImdSweepRunner(
     /// <summary>How many input ranges the last run measured a noise floor for -- see <see cref="RangeNoiseFloors"/>. For tests and nothing else.</summary>
     internal int NoiseFloorRangesLastRun { get; private set; }
 
-    public bool Running => _phase is ThdSweepPhase.DeterminingLevel or ThdSweepPhase.NoiseFloor or ThdSweepPhase.Sweeping;
+    public bool Running => _state.Running;
 
-    public ImdSweepStatus Status
-    {
-        get
-        {
-            lock (_stateLock)
-                return new ImdSweepStatus(
-                    Running, _phase, _index, _total, _currentLevelVolt, _error, [.. _points], _method, _maxOrder, _stopReason,
-                    _pointsWithoutReading);
-        }
-    }
+    public ImdSweepStatus Status => _state.Read(v => new ImdSweepStatus(
+        v.Running, v.Phase, v.Index, v.Total, v.Extra.CurrentLevelVolt, v.Error, v.Points, v.Extra.Method, v.Extra.MaxOrder,
+        v.StopReason, v.PointsWithoutReading));
 
     /// <exception cref="InvalidOperationException">A sweep is already running, or no device is connected.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The request is not something that can be swept.</exception>
@@ -107,21 +90,9 @@ public sealed class ImdSweepRunner(
 
             var steps = BuildSteps(request);
 
-            lock (_stateLock)
-            {
-                _phase = ThdSweepPhase.DeterminingLevel;
-                _index = 0;
-                _total = steps.Length;
-                _currentLevelVolt = 0.0;
-                _error = null;
-                _stopReason = null;
-                _pointsWithoutReading = 0;
-                _points = [];
-                _method = request.Method;
-                _maxOrder = request.MaxOrder;
-            }
-
-            _lastRequest = request;
+            _state.Begin(
+                ThdSweepPhase.DeterminingLevel, steps.Length,
+                new ImdExtra(0.0, request.Method, request.MaxOrder), request);
 
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _cts = cts;
@@ -161,22 +132,8 @@ public sealed class ImdSweepRunner(
     /// <exception cref="InvalidOperationException">A sweep is running.</exception>
     public ImdSweepStatus Clear()
     {
-        lock (_stateLock)
-        {
-            if (Running)
-                throw new InvalidOperationException("Wait for the sweep to finish (or cancel it) before clearing.");
-
-            _points = [];
-            _phase = ThdSweepPhase.Idle;
-            _index = 0;
-            _total = 0;
-            _currentLevelVolt = 0.0;
-            _error = null;
-            _stopReason = null;
-            _pointsWithoutReading = 0;
-
-            return Status;
-        }
+        _state.Clear();
+        return Status;
     }
 
     /// <summary>
@@ -186,108 +143,28 @@ public sealed class ImdSweepRunner(
     /// </summary>
     public ImdSweepStatus SwitchOwner(string? owner)
     {
-        lock (_stateLock)
-        {
-            if (Running)
-                return Status;
-
-            var current = _points.Count == 0
-                ? null
-                : new ParkedSweep(
-                    _phase, _index, _total, _currentLevelVolt, _error, _stopReason, _points, _method, _maxOrder, _lastRequest,
-                    _pointsWithoutReading);
-
-            var outcome = _parking.Switch(owner, current);
-            if (!outcome.Changed)
-                return Status;
-
-            if (outcome.Adopted is { } parked)
-            {
-                _phase = parked.Phase;
-                _index = parked.Index;
-                _total = parked.Total;
-                _currentLevelVolt = parked.CurrentLevelVolt;
-                _error = parked.Error;
-                _stopReason = parked.StopReason;
-                _points = parked.Points;
-                _method = parked.Method;
-                _maxOrder = parked.MaxOrder;
-                _lastRequest = parked.LastRequest;
-                _pointsWithoutReading = parked.PointsWithoutReading;
-            }
-            else if (outcome.Cleared)
-            {
-                ResetLiveState();
-            }
-
-            return Status;
-        }
+        _state.SwitchOwner(owner);
+        return Status;
     }
 
     /// <summary>The measurement the sweep on hand belongs to, or null — see <see cref="SwitchOwner"/>.</summary>
-    public string? Owner
-    {
-        get { lock (_stateLock) return _parking.Owner; }
-    }
+    public string? Owner => _state.Owner;
 
     /// <summary>
     /// Drops everything this runner holds for <paramref name="owner"/>, because that measurement
     /// has stopped existing — the trash's permanent delete and Empty trash. See
-    /// <see cref="RunParking{TState}.Forget"/> for why the live slot is released too and not just
-    /// the parked entry.
-    ///
-    /// <para>A run still going is left alone, owner and all. Nothing is parked under the live
-    /// owner — <see cref="RunParking{TState}.Switch"/> takes the arriving entry out as it installs
-    /// it — so there is nothing to drop, and pulling the state out from under the pass still
-    /// writing it would be worse than an owner the next switch replaces anyway.</para>
+    /// <see cref="RunParking{TState}.Forget"/> and <see cref="SweepRunState{TPoint, TRequest, TExtra}.ForgetOwner"/>.
     /// </summary>
-    public void ForgetOwner(string owner)
-    {
-        lock (_stateLock)
-        {
-            if (Running && _parking.Owner == owner)
-                return;
-
-            if (_parking.Forget(owner))
-                ResetLiveState();
-        }
-    }
-
-    /// <summary>
-    /// Empties the live slot: what <see cref="SwitchOwner"/> leaves behind for a measurement that
-    /// has nothing parked, and what <see cref="ForgetOwner"/> leaves behind for one that has been
-    /// destroyed. Everything the park carries is reset, which is a little more than
-    /// <see cref="Clear"/> empties — a measurement that has never run must not read back the
-    /// previous one's record length on its status line. Call under <c>_stateLock</c>.
-    /// </summary>
-    private void ResetLiveState()
-    {
-        _points = [];
-        _phase = ThdSweepPhase.Idle;
-        _index = 0;
-        _total = 0;
-        _currentLevelVolt = 0.0;
-        _error = null;
-        _stopReason = null;
-        _pointsWithoutReading = 0;
-        _lastRequest = null;
-    }
-
-    /// <summary>Everything a measurement switch has to carry — <see cref="Status"/>'s own fields plus the as-run request.</summary>
-    private sealed record ParkedSweep(
-        ThdSweepPhase Phase, int Index, int Total, double CurrentLevelVolt, string? Error, string? StopReason,
-        List<ImdSweepPoint> Points, IntermodulationMethod Method, int MaxOrder, ImdSweepRequest? LastRequest,
-        int PointsWithoutReading);
+    public void ForgetOwner(string owner) => _state.ForgetOwner(owner);
 
     private async Task RunAsync(ImdSweepRequest request, Step[] steps, CancellationToken ct)
     {
-        var savedOptions = pipeline.Options;
-        bool startedAcquisition = false;
-        bool stepDownSuppressed = false;
-
-        // The THD runner's point checks, shared -- see SweepPointTrust and StopThresholdTracker.
-        var trust = new SweepPointTrust(session, pipeline, logger);
-        var stopTracker = new StopThresholdTracker();
+        // The point loop the THD sweep shares -- see SweepPointEngine. An ascending level ladder, so
+        // the predicted range only ever moves up.
+        var engine = new SweepPointEngine(
+            session, pipeline, logger, "IMD sweep", ratchetRange: true, request.MeasureNoiseFloor,
+            (trust, index, token) => MeasureNoiseFloorAsync(request, trust, index, steps.Length, token),
+            () => _state.SetPhase(ThdSweepPhase.Sweeping));
 
         var terminalPhase = ThdSweepPhase.Failed;
         string? terminalError = null;
@@ -302,80 +179,33 @@ public sealed class ImdSweepRunner(
                 request.StartLevelVolt, request.EndLevelVolt, request.StepsPerOctave, steps.Length,
                 request.SampleRateHz, request.FftSize, request.AverageCount, request.LoadOhms);
 
-            pipeline.Options = BuildOptions(savedOptions, request, steps[0]);
-
-            if (!session.Acquiring)
-            {
-                await session.StartAcquisitionAsync(new AcquisitionConfig(request.SampleRateHz, 2), ct);
-                startedAcquisition = true;
-            }
+            await engine.BeginAsync(
+                BuildOptions(pipeline.Options, request, steps[0]), new AcquisitionConfig(request.SampleRateHz, 2), ct);
 
             // No level probe: the level is the swept variable. The first point seeds the range
             // predictor itself, exactly as the THD amplitude sweep does.
-            double predictorPeakDbv = double.NegativeInfinity;
-            double predictorGenDbv = steps[0].SineEquivalentDbv;
+            await engine.MeasureFloorBeforeTheSweepAsync(ct);
 
-            bool predictionOwnsRange = session.RunnerOwnsInputRange;
-
-            // Monotone on an ascending ladder — never a more sensitive range than one already used
-            // (see ThdSweepRunner.ApplyPredictedInputRangeAsync's remarks).
-            double rangeRatchetDbv = double.NegativeInfinity;
-
-            void TakeOverRangingFromStepDown()
-            {
-                if (stepDownSuppressed || !predictionOwnsRange || session.AutoRangeStepDownEnabled is not true)
-                    return;
-
-                session.SetAutoRangeStepDownEnabled(false);
-                stepDownSuppressed = true;
-                logger.LogInformation(
-                    "Input range is now predicted per point from the measured level; autorange step-down "
-                        + "suppressed for the rest of the sweep (step-up stays live as the clip backstop)");
-            }
-
-            // The noise floor is the input range's, so it is kept per range -- see RangeNoiseFloors.
-            // Taken here only where the device can no longer walk the range down: a ranger with
-            // step-down live answers silence by stepping to its most sensitive rung, which is a floor
-            // no point then runs at. Otherwise each range's floor is taken after the first point that
-            // lands on it, below.
-            var floors = new RangeNoiseFloors();
-            if (request.MeasureNoiseFloor && !RangeNoiseFloors.RangeCanWalkDown(session))
-                floors.Set(session.InputRangeDbv, await MeasureNoiseFloorAsync(request, trust, 0, steps.Length, ct));
-
-            SetPhase(ThdSweepPhase.Sweeping);
+            _state.SetPhase(ThdSweepPhase.Sweeping);
 
             for (int i = 0; i < steps.Length; i++)
             {
                 ct.ThrowIfCancellationRequested();
 
                 var step = steps[i];
-                SetProgress(i, step.LevelVolt);
+                _state.SetProgress(i, extra => extra with { CurrentLevelVolt = step.LevelVolt });
                 BroadcastProgress(i, steps.Length, step.LevelVolt, ThdSweepPhase.Sweeping);
 
-                // Feed-forward ranging from the previous point's measured peak — see the THD runner.
                 // The pair's peak moves with the sine-equivalent level exactly as a single tone's
-                // would, which is the whole point of stepping in that unit.
-                if (predictionOwnsRange && !double.IsNegativeInfinity(predictorPeakDbv))
-                {
-                    var ranges = session.Capabilities.InputRangesDbv;
-                    if (ranges.Count > 0)
-                    {
-                        double selected = Math.Max(
-                            InputRangeSelector.For(ranges, predictorPeakDbv + (step.SineEquivalentDbv - predictorGenDbv)),
-                            rangeRatchetDbv);
-                        rangeRatchetDbv = selected;
-                        if (Math.Abs(selected - session.InputRangeDbv) > 0.01)
-                            await session.SetInputRangeAsync(selected, ct);
-                    }
-                }
-
-                double inputRangeBefore = session.InputRangeDbv;
-
+                // would, which is the whole point of stepping in that unit -- so it is the level the
+                // range predictor steps from.
+                //
                 // A point is judged on the loudest thing the analysis found being one of the two
                 // tones: the IMD analyzer measures the tones at the bins it expects them in, so their
                 // own frequencies say nothing, while a fundamental that is neither tone is a stale
                 // record or something louder than the DUT on that channel.
-                var captured = await trust.CaptureAsync(
+                var point = await engine.MeasurePointAsync(
+                    i, steps.Length, step.SineEquivalentDbv,
                     token => CaptureWithStimulusAsync(TwoToneConfig(step, request), request, token),
                     request.FftSize, request.AverageCount, AverageHopFraction,
                     [request.ProcessLeft, request.ProcessRight],
@@ -385,97 +215,43 @@ public sealed class ImdSweepRunner(
                             || SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, step.HighHz, snapshot.BinSizeHz)
                             ? ChannelReading.Ok
                             : ChannelReading.ToneMismatch,
-                    $"point {i + 1}/{steps.Length} at {step.LevelVolt:0.####} V",
+                    $"{step.LevelVolt:0.####} V",
                     ct);
-                var snapshots = captured.Snapshots;
-                CountPointsWithoutReading(captured, i + 1, steps.Length);
+                CountPointsWithoutReading(point.Captured, i + 1, steps.Length);
 
-                double pointPeakDbv = SweepCaptureSupport.MeasuredPeakDbv(snapshots);
-                if (!double.IsNegativeInfinity(pointPeakDbv))
+                var points = new List<ImdSweepPoint>();
+                foreach (var built in BuildPoints(step, request, point.Snapshots, point.NoiseVrms))
                 {
-                    predictorPeakDbv = pointPeakDbv;
-                    predictorGenDbv = step.SineEquivalentDbv;
-                    TakeOverRangingFromStepDown();
-                }
-
-                double inputRangeAfter = session.InputRangeDbv;
-                if (Math.Abs(inputRangeAfter - inputRangeBefore) > 0.01)
-                {
-                    logger.LogInformation(
-                        "IMD sweep point {Index}/{Total} at {LevelVolt:0.####} V: autoranging stepped the input range "
-                            + "{FromDbv:0.#} -> {ToDbv:0.#} dBV during the capture, so the point was re-measured at the new range",
-                        i + 1, steps.Length, step.LevelVolt, inputRangeBefore, inputRangeAfter);
-                    rangeRatchetDbv = Math.Max(rangeRatchetDbv, inputRangeAfter);
-                }
-
-                // The floor of the range this point was captured on, measured now if this is the first
-                // point on it -- after the capture rather than before, because only then is the range
-                // known (the clip backstop included) and already in force, so the generator-off
-                // capture needs no range write and no relay release. Absent (a gap in the noise trace)
-                // where it cannot be measured yet, never another range's floor.
-                double pointRangeDbv = session.InputRangeDbv;
-                if (request.MeasureNoiseFloor && !floors.Has(pointRangeDbv) && !RangeNoiseFloors.RangeCanWalkDown(session)
-                    && snapshots.Any(s => s.Meters is not null))
-                {
-                    logger.LogInformation(
-                        "Measuring the noise floor of the {RangeDbv:0.#} dBV input range, first used by point {Index}/{Total}",
-                        pointRangeDbv, i + 1, steps.Length);
-                    floors.Set(pointRangeDbv, await MeasureNoiseFloorAsync(request, trust, i, steps.Length, ct));
-                    SetPhase(ThdSweepPhase.Sweeping);
-                }
-
-                var noiseVrms = floors.For(pointRangeDbv);
-
-                ImdSweepPoint? overThreshold = null;
-                ImdSweepPoint? flaggedOverThreshold = null;
-                foreach (var built in BuildPoints(step, request, snapshots, noiseVrms))
-                {
-                    var point = built with { Suspect = captured.SuspectByChannel[built.Channel] };
-                    AddPoint(point);
-                    hub.Broadcast(StreamFrame.EncodeImdSweepPoint(point, (uint)i));
-                    if (request.StopImdPercent is { } stopImd && double.IsFinite(point.ImdPercent) && point.ImdPercent > stopImd)
-                    {
-                        if (point.Suspect != SweepSuspect.None)
-                            flaggedOverThreshold ??= point;
-                        else if (overThreshold is null || point.ImdPercent > overThreshold.ImdPercent)
-                            overThreshold = point;
-                    }
+                    var made = built with { Suspect = point.Captured.SuspectByChannel[built.Channel] };
+                    points.Add(made);
+                    _state.AddPoint(made);
+                    hub.Broadcast(StreamFrame.EncodeImdSweepPoint(made, (uint)i));
                 }
 
                 // The point that crossed the threshold stays -- it is the one that says where the
                 // DUT gave up -- and the sweep ends here as Finished, not as a phase of its own.
                 // ThdSweepRunner's own stop, on the figure this sweep measures.
-                var decision = stopTracker.Observe(overThreshold is not null, flaggedOverThreshold is not null);
+                var (decision, stopPoint) = engine.ObserveStop(points, p => p.ImdPercent, p => p.Suspect, request.StopImdPercent);
                 if (decision != StopDecision.Continue)
                 {
-                    var stopPoint = overThreshold ?? flaggedOverThreshold!;
-                    string channelName = stopPoint.Channel == 0 ? "L" : "R";
-                    lock (_stateLock)
-                    {
-                        _stopReason =
-                            $"Stopped at {step.LevelVolt:0.###} Vrms: IMD {stopPoint.ImdPercent:0.###} % on {channelName} exceeded {request.StopImdPercent:0.###} %."
-                            + (decision == StopDecision.StopOnFlagged
-                                ? " That point and the one before it were both flagged as not fully trustworthy."
-                                : "");
-                    }
+                    string channelName = stopPoint!.Channel == 0 ? "L" : "R";
+                    _state.SetStopReason(
+                        $"Stopped at {step.LevelVolt:0.###} Vrms: IMD {stopPoint.ImdPercent:0.###} % on {channelName} exceeded {request.StopImdPercent:0.###} %."
+                        + (decision == StopDecision.StopOnFlagged
+                            ? " That point and the one before it were both flagged as not fully trustworthy."
+                            : ""));
                     break;
                 }
             }
 
-            NoiseFloorRangesLastRun = floors.Count;
-            SetProgress(steps.Length, 0.0);
+            NoiseFloorRangesLastRun = engine.Floors.Count;
+            _state.SetProgress(steps.Length, extra => extra with { CurrentLevelVolt = 0.0 });
             terminalPhase = ThdSweepPhase.Finished;
 
-            int flagged;
-            int withoutReading;
-            lock (_stateLock)
-            {
-                flagged = _points.Count(p => p.Suspect != SweepSuspect.None);
-                withoutReading = _pointsWithoutReading;
-            }
+            var (flagged, withoutReading) = _state.Tally(p => p.Suspect != SweepSuspect.None);
             logger.LogInformation(
                 "IMD sweep finished: {Retakes} points retaken, {Flagged} readings flagged, {WithoutReading} levels without a reading",
-                trust.Retakes, flagged, withoutReading);
+                engine.Trust.Retakes, flagged, withoutReading);
         }
         catch (OperationCanceledException)
         {
@@ -489,48 +265,14 @@ public sealed class ImdSweepRunner(
         }
         finally
         {
-            RetakesLastRun = trust.Retakes;
+            RetakesLastRun = engine.Trust.Retakes;
 
-            // The THD runner's teardown, in its order: silence first (CancellationToken.None — this
-            // must run when cancelled), restore the ranger, stop what this run started, hand the
-            // pipeline options back, and only then announce the terminal phase.
-            try
-            {
-                await session.ConfigureGeneratorAsync(GeneratorConfig.Off, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Could not silence the generator after the IMD sweep");
-            }
+            await engine.TearDownAsync();
 
-            if (stepDownSuppressed)
-            {
-                try
-                {
-                    session.SetAutoRangeStepDownEnabled(true);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not restore autorange step-down after the IMD sweep");
-                }
-            }
-
-            if (startedAcquisition)
-            {
-                try
-                {
-                    await session.StopAcquisitionAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not stop the acquisition the IMD sweep started");
-                }
-            }
-
-            pipeline.Options = savedOptions;
-
-            SetPhase(terminalPhase, terminalError);
-            BroadcastProgress(_index, _total, 0.0, terminalPhase);
+            // Last, after the teardown -- see SweepPointEngine.TearDownAsync.
+            _state.SetPhase(terminalPhase, terminalError);
+            var (index, total) = _state.Progress;
+            BroadcastProgress(index, total, 0.0, terminalPhase);
         }
     }
 
@@ -599,7 +341,7 @@ public sealed class ImdSweepRunner(
         if (!request.MeasureNoiseFloor)
             return noiseVrms;
 
-        SetPhase(ThdSweepPhase.NoiseFloor);
+        _state.SetPhase(ThdSweepPhase.NoiseFloor);
         BroadcastProgress(index, total, 0.0, ThdSweepPhase.NoiseFloor);
 
         // Checked for the stream and the record only; there is no tone to judge.
@@ -660,8 +402,7 @@ public sealed class ImdSweepRunner(
         if (missing == 0)
             return;
 
-        lock (_stateLock)
-            _pointsWithoutReading += missing;
+        _state.CountPointsWithoutReading(missing);
 
         logger.LogWarning(
             "IMD sweep point {Index}/{Total}: no IMD reading on {Channels} -- no point made",
@@ -712,34 +453,13 @@ public sealed class ImdSweepRunner(
         }
     }
 
-    private void AddPoint(ImdSweepPoint point)
-    {
-        lock (_stateLock)
-            _points.Add(point);
-    }
-
-    private void SetPhase(ThdSweepPhase phase, string? error = null)
-    {
-        lock (_stateLock)
-        {
-            _phase = phase;
-            _error = error;
-        }
-    }
-
-    private void SetProgress(int index, double currentLevelVolt)
-    {
-        lock (_stateLock)
-        {
-            _index = index;
-            _currentLevelVolt = currentLevelVolt;
-        }
-    }
-
     /// <summary>Progress frames carry the <see cref="StreamFlags.IntermodulationSweep"/> flag so the client routes them to this sweep's store, not the THD one's.</summary>
     private void BroadcastProgress(int index, int total, double currentLevelVolt, ThdSweepPhase phase) =>
         hub.Broadcast(StreamFrame.EncodeSweepProgress(index, total, currentLevelVolt, phase, StreamFlags.IntermodulationSweep));
 
     /// <summary>One planned point: the snapped pair and the levels to play it at.</summary>
     private readonly record struct Step(double LowHz, double HighHz, double LevelVolt, double SineEquivalentDbv, double LowDbv, double HighDbv);
+
+    /// <summary>The IMD sweep's own status fields -- see <see cref="SweepRunState{TPoint, TRequest, TExtra}"/>.</summary>
+    private sealed record ImdExtra(double CurrentLevelVolt, IntermodulationMethod Method, int MaxOrder);
 }

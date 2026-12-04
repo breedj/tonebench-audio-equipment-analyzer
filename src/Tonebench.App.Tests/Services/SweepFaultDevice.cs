@@ -41,6 +41,12 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     /// <summary>Whether autorange step-down was live at each silent configure -- a noise-floor pass, or the run's teardown.</summary>
     public List<bool> StepDownAtSilentConfigures { get; } = [];
 
+    /// <summary>
+    /// Every configure in order, as "voiced@range" or "silent@range" with the input range in force --
+    /// the shape of a run, independent of what tone it played.
+    /// </summary>
+    public List<string> ConfigureSequence { get; } = [];
+
     /// <summary>A different bench's ladder and ranges -- a 96 kHz card, say. Null is the simulator's own.</summary>
     public DeviceCapabilities? CapabilitiesOverride { get; set; }
 
@@ -81,6 +87,7 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     public Task ConfigureGeneratorAsync(GeneratorConfig config, CancellationToken ct)
     {
         bool voiced = config.Left.Enabled || config.Right.Enabled;
+        ConfigureSequence.Add($"{(voiced ? "voiced" : "silent")}@{inner.InputRangeDbv:0.#}");
         if (!voiced)
         {
             Volatile.Write(ref _activeVoiced, 0);

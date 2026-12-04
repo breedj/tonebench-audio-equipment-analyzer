@@ -67,40 +67,24 @@ public sealed class ThdSweepRunner(
     private const double RangeEpsilonDb = 0.01;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly object _stateLock = new();
 
     private CancellationTokenSource? _cts;
     private Task? _sweepTask;
 
-    private ThdSweepPhase _phase = ThdSweepPhase.Idle;
-    private SweepAxis _axis = SweepAxis.Frequency;
-    private int _index;
-    private int _total;
-    private double _currentFreqHz;
-    private double _currentAmplitudeVolt;
-    private double _generatorAmpDbv;
-    private string? _error;
-    private string? _stopReason;
-    private int _pointsWithoutReading;
-    private List<ThdSweepPoint> _points = [];
-    private ThdMethod _thdMethod = ThdMethod.Conventional;
-    private ThdSweepRequest? _lastRequest;
-
     /// <summary>
-    /// The sweeps of the measurements switched away from, so clicking one away and back does not
-    /// throw a run away — see <see cref="SwitchOwner"/>. Four rather than all of them, the same
-    /// bound and the same reasoning as the retained spectrum's: a sweep's points carry a decimated
-    /// FFT and oscilloscope preview each, so a long run is megabytes and a project with thirty
-    /// measurements would hold sweeps nobody has asked to see. The fifth measurement back shows an
-    /// empty chart on return, which is what every one of them did before this existed.
+    /// The status, the points and the park -- shared in shape with the IMD sweep's; see
+    /// <see cref="SweepRunState{TPoint, TRequest, TExtra}"/>. The axis survives an emptied slot, which
+    /// is what Clear always did.
     /// </summary>
-    private readonly RunParking<ParkedSweep> _parking = new(capacity: 4);
+    private readonly SweepRunState<ThdSweepPoint, ThdSweepRequest, ThdExtra> _state = new(
+        new ThdExtra(SweepAxis.Frequency, 0.0, 0.0, 0.0, ThdMethod.Conventional),
+        emptied: extra => extra with { CurrentFreqHz = 0.0, CurrentAmplitudeVolt = 0.0, GeneratorAmpDbv = 0.0, ThdMethod = ThdMethod.Conventional });
 
     /// <summary>
     /// The frequency-normalized method's working state: every point's located harmonics, kept
     /// past <see cref="BuildPoints"/>, and each channel's fundamental response as measured so far.
-    /// Only the sweep task touches these — they are not under <see cref="_stateLock"/>, since
-    /// nothing else reads them and <see cref="_points"/> is what carries the result out.
+    /// Only the sweep task touches these — they are not in <see cref="_state"/>, since nothing else
+    /// reads them and the state's points are what carry the result out.
     /// </summary>
     private readonly List<RawPoint> _rawPoints = [];
     private readonly FundamentalResponse[] _fundamentalResponse = [new(), new()];
@@ -110,7 +94,7 @@ public sealed class ThdSweepRunner(
     /// it: the as-run parameters must be the ones the points were actually measured under, not
     /// whatever the config panel happens to show by the time someone presses Save.
     /// </summary>
-    public ThdSweepRequest? LastRequest => _lastRequest;
+    public ThdSweepRequest? LastRequest => _state.LastRequest;
 
     /// <summary>Points the last run retook -- see <see cref="SweepPointTrust"/>. For tests and nothing else.</summary>
     internal int RetakesLastRun { get; private set; }
@@ -118,21 +102,11 @@ public sealed class ThdSweepRunner(
     /// <summary>How many input ranges the last run measured a noise floor for -- see <see cref="RangeNoiseFloors"/>. For tests and nothing else.</summary>
     internal int NoiseFloorRangesLastRun { get; private set; }
 
-    public bool Running => _phase is ThdSweepPhase.DeterminingLevel or ThdSweepPhase.DeterminingRange
-        or ThdSweepPhase.NoiseFloor or ThdSweepPhase.Sweeping;
+    public bool Running => _state.Running;
 
-    public ThdSweepStatus Status
-    {
-        get
-        {
-            lock (_stateLock)
-            {
-                return new ThdSweepStatus(
-                    Running, _phase, _index, _total, _currentFreqHz, _generatorAmpDbv, _error, [.. _points],
-                    _axis, _currentAmplitudeVolt, _thdMethod, _stopReason, _pointsWithoutReading);
-            }
-        }
-    }
+    public ThdSweepStatus Status => _state.Read(v => new ThdSweepStatus(
+        v.Running, v.Phase, v.Index, v.Total, v.Extra.CurrentFreqHz, v.Extra.GeneratorAmpDbv, v.Error, v.Points,
+        v.Extra.Axis, v.Extra.CurrentAmplitudeVolt, v.Extra.ThdMethod, v.StopReason, v.PointsWithoutReading));
 
     /// <summary>
     /// Validates the request, works out the frequency grid, and starts the sweep on a background
@@ -180,29 +154,19 @@ public sealed class ThdSweepRunner(
 
             var steps = BuildSteps(request);
 
-            lock (_stateLock)
-            {
-                _phase = ThdSweepPhase.DeterminingLevel;
-                _axis = request.Axis;
-                _index = 0;
-                _total = steps.Length;
-                _currentFreqHz = 0.0;
-                _currentAmplitudeVolt = 0.0;
-                _generatorAmpDbv = request.Axis == SweepAxis.Amplitude
-                    ? steps[0].GeneratorDbv
-                    : request.LevelMode == ThdSweepLevelMode.GeneratorVoltage ? request.LevelDbv : ProbeStartDbv;
-                _error = null;
-                _stopReason = null;
-                _pointsWithoutReading = 0;
-                _points = [];
-                _thdMethod = request.ThdMethod;
-            }
+            _state.Begin(
+                ThdSweepPhase.DeterminingLevel, steps.Length,
+                new ThdExtra(
+                    request.Axis, 0.0, 0.0,
+                    request.Axis == SweepAxis.Amplitude
+                        ? steps[0].GeneratorDbv
+                        : request.LevelMode == ThdSweepLevelMode.GeneratorVoltage ? request.LevelDbv : ProbeStartDbv,
+                    request.ThdMethod),
+                request);
 
             _rawPoints.Clear();
             foreach (var response in _fundamentalResponse)
                 response.Clear();
-
-            _lastRequest = request;
 
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _cts = cts;
@@ -263,25 +227,8 @@ public sealed class ThdSweepRunner(
     /// <exception cref="InvalidOperationException">A sweep is running — clearing would race the writer still appending to the list.</exception>
     public ThdSweepStatus Clear()
     {
-        lock (_stateLock)
-        {
-            if (Running)
-                throw new InvalidOperationException("Wait for the sweep to finish (or cancel it) before clearing.");
-
-            _points = [];
-            _phase = ThdSweepPhase.Idle;
-            _index = 0;
-            _total = 0;
-            _currentFreqHz = 0;
-            _currentAmplitudeVolt = 0;
-            _generatorAmpDbv = 0;
-            _error = null;
-            _stopReason = null;
-            _pointsWithoutReading = 0;
-            _thdMethod = ThdMethod.Conventional;
-
-            return Status;
-        }
+        _state.Clear();
+        return Status;
     }
 
     /// <summary>
@@ -298,123 +245,33 @@ public sealed class ThdSweepRunner(
     ///
     /// <para>Ignored while a sweep is running, rather than throwing: a measurement switch is
     /// refused client-side while anything runs, and a park that raced the writer appending to
-    /// <see cref="_points"/> would be worse than a no-op.</para>
+    /// the point list would be worse than a no-op.</para>
     /// </summary>
     public ThdSweepStatus SwitchOwner(string? owner)
     {
-        lock (_stateLock)
-        {
-            if (Running)
-                return Status;
-
-            // Null means "nothing worth parking" -- an empty runner, or one just cleared. See
-            // RunParking.Switch: that drops the outgoing owner's entry rather than leaving a stale
-            // one, so a Clear cannot be undone by switching away and back.
-            var current = _points.Count == 0
-                ? null
-                : new ParkedSweep(
-                    _phase, _axis, _index, _total, _currentFreqHz, _currentAmplitudeVolt,
-                    _generatorAmpDbv, _error, _stopReason, _points, _thdMethod, _lastRequest, _pointsWithoutReading);
-
-            var outcome = _parking.Switch(owner, current);
-            if (!outcome.Changed)
-                return Status;
-
-            if (outcome.Adopted is { } parked)
-            {
-                _phase = parked.Phase;
-                _axis = parked.Axis;
-                _index = parked.Index;
-                _total = parked.Total;
-                _currentFreqHz = parked.CurrentFreqHz;
-                _currentAmplitudeVolt = parked.CurrentAmplitudeVolt;
-                _generatorAmpDbv = parked.GeneratorAmpDbv;
-                _error = parked.Error;
-                _stopReason = parked.StopReason;
-                _points = parked.Points;
-                _thdMethod = parked.ThdMethod;
-                _lastRequest = parked.LastRequest;
-                _pointsWithoutReading = parked.PointsWithoutReading;
-            }
-            else if (outcome.Cleared)
-            {
-                ResetLiveState();
-            }
-
-            return Status;
-        }
+        _state.SwitchOwner(owner);
+        return Status;
     }
 
     /// <summary>The measurement the sweep on hand belongs to, or null — see <see cref="SwitchOwner"/>.</summary>
-    public string? Owner
-    {
-        get { lock (_stateLock) return _parking.Owner; }
-    }
+    public string? Owner => _state.Owner;
 
     /// <summary>
     /// Drops everything this runner holds for <paramref name="owner"/>, because that measurement
     /// has stopped existing — the trash's permanent delete and Empty trash. See
-    /// <see cref="RunParking{TState}.Forget"/> for why the live slot is released too and not just
-    /// the parked entry.
-    ///
-    /// <para>A run still going is left alone, owner and all. Nothing is parked under the live
-    /// owner — <see cref="RunParking{TState}.Switch"/> takes the arriving entry out as it installs
-    /// it — so there is nothing to drop, and pulling the state out from under the pass still
-    /// writing it would be worse than an owner the next switch replaces anyway.</para>
+    /// <see cref="RunParking{TState}.Forget"/> and <see cref="SweepRunState{TPoint, TRequest, TExtra}.ForgetOwner"/>.
     /// </summary>
-    public void ForgetOwner(string owner)
-    {
-        lock (_stateLock)
-        {
-            if (Running && _parking.Owner == owner)
-                return;
-
-            if (_parking.Forget(owner))
-                ResetLiveState();
-        }
-    }
-
-    /// <summary>
-    /// Empties the live slot: what <see cref="SwitchOwner"/> leaves behind for a measurement that
-    /// has nothing parked, and what <see cref="ForgetOwner"/> leaves behind for one that has been
-    /// destroyed. Everything the park carries is reset, which is a little more than
-    /// <see cref="Clear"/> empties — a measurement that has never run must not read back the
-    /// previous one's record length on its status line. Call under <c>_stateLock</c>.
-    /// </summary>
-    private void ResetLiveState()
-    {
-        // A fresh list, never the parked one emptied: the park holds this very reference,
-        // and AddPoint mutates in place.
-        _points = [];
-        _phase = ThdSweepPhase.Idle;
-        _index = 0;
-        _total = 0;
-        _currentFreqHz = 0;
-        _currentAmplitudeVolt = 0;
-        _generatorAmpDbv = 0;
-        _error = null;
-        _stopReason = null;
-        _pointsWithoutReading = 0;
-        _thdMethod = ThdMethod.Conventional;
-        _lastRequest = null;
-    }
-
-    /// <summary>Everything a measurement switch has to carry — <see cref="Status"/>'s own fields plus the as-run request.</summary>
-    private sealed record ParkedSweep(
-        ThdSweepPhase Phase, SweepAxis Axis, int Index, int Total, double CurrentFreqHz,
-        double CurrentAmplitudeVolt, double GeneratorAmpDbv, string? Error, string? StopReason,
-        List<ThdSweepPoint> Points, ThdMethod ThdMethod, ThdSweepRequest? LastRequest, int PointsWithoutReading);
+    public void ForgetOwner(string owner) => _state.ForgetOwner(owner);
 
     private async Task RunAsync(ThdSweepRequest request, SweepStepPlan[] steps, CancellationToken ct)
     {
-        var savedOptions = pipeline.Options;
-        bool startedAcquisition = false;
-        bool stepDownSuppressed = false;
-
-        // One per run: it carries the per-channel latch that keeps a channel with a standing fault
-        // from costing a retake on every point -- see SweepPointTrust.
-        var trust = new SweepPointTrust(session, pipeline, logger);
-        var stopTracker = new StopThresholdTracker();
+        // The point loop the IMD sweep shares -- see SweepPointEngine. The range ratchets only on the
+        // amplitude axis: an ascending level ladder needs it, while a frequency sweep's gain is not
+        // monotone and a ratchet would hold every later point at the range one peak needed.
+        var engine = new SweepPointEngine(
+            session, pipeline, logger, "sweep", ratchetRange: request.Axis == SweepAxis.Amplitude, request.MeasureNoiseFloor,
+            (trust, index, token) => MeasureNoiseFloorAsync(request, trust, index, steps.Length, token),
+            () => _state.SetPhase(ThdSweepPhase.Sweeping));
 
         // Set only once everything below has been unwound -- see the end of the finally block.
         var terminalPhase = ThdSweepPhase.Failed;
@@ -451,57 +308,22 @@ public sealed class ThdSweepRunner(
                     request.MeasureNoiseFloor);
             }
 
-            pipeline.Options = BuildSweepOptions(savedOptions, request);
-
-            if (!session.Acquiring)
-            {
-                await session.StartAcquisitionAsync(new AcquisitionConfig(request.EffectiveSampleRateHz, 2), ct);
-                startedAcquisition = true;
-            }
+            await engine.BeginAsync(
+                BuildSweepOptions(pipeline.Options, request), new AcquisitionConfig(request.EffectiveSampleRateHz, 2), ct);
 
             // The level probe means nothing when the level is the thing being stepped -- there is no
             // single amplitude to solve for -- so it is skipped explicitly rather than left to lean
             // on its own early return. The noise-floor pass is axis-independent and runs on both.
             //
-            // The probe's own last reading doubles as the seed for the range prediction below: it is
-            // a measurement of this DUT's output at a known generator level, which is exactly what
-            // the predictor is. Its generator level comes back with it rather than being assumed to
-            // be the returned one -- a probe that runs out of iterations returns a level it has not
+            // The probe's own last reading doubles as the seed for the range prediction: it is a
+            // measurement of this DUT's output at a known generator level, which is exactly what the
+            // predictor is. Its generator level comes back with it rather than being assumed to be
+            // the returned one -- a probe that runs out of iterations returns a level it has not
             // measured at, and pairing that with the earlier peak would offset every prediction.
-            // Manual range control means manual: with the Auto checkbox off the user has picked a
-            // range deliberately, and a sweep quietly reprogramming it would be the same class of
-            // surprise autoranging used to be before that checkbox existed.
-            bool predictionOwnsRange = session.RunnerOwnsInputRange;
-
-            // Never steps back down within one sweep on the amplitude axis -- see
-            // ApplyPredictedInputRangeAsync.
-            double rangeRatchetDbv = double.NegativeInfinity;
-
-            // Suppressing step-down is what makes a programmed range stay programmed; it is deferred
-            // until there is something to predict *from*, so a sweep with no probe still gets a
-            // freely-ranging first point to seed itself off instead of being pinned to whatever
-            // range happened to be left over from the last measurement. An output-referred run has
-            // a probe, so there it is taken over up front instead -- see the call below.
-            void TakeOverRangingFromStepDown()
-            {
-                if (stepDownSuppressed || !predictionOwnsRange || session.AutoRangeStepDownEnabled is not true)
-                    return;
-
-                session.SetAutoRangeStepDownEnabled(false);
-                stepDownSuppressed = true;
-                logger.LogInformation(
-                    "Input range is now predicted per point from the measured level; autorange step-down "
-                        + "suppressed for the rest of the sweep (step-up stays live as the clip backstop)");
-            }
-
             double generatorAmpDbv;
-            double predictorPeakDbv = double.NegativeInfinity;
-            double predictorGenDbv;
-
             if (request.Axis == SweepAxis.Amplitude)
             {
                 generatorAmpDbv = VoltToDbv(request.StartAmplitudeVolt);
-                predictorGenDbv = generatorAmpDbv;
             }
             else
             {
@@ -512,25 +334,16 @@ public sealed class ThdSweepRunner(
                 // prediction said 6, and the range probe's own 42 dBV would be walked down a rung
                 // per second -- which is inside the probe's record at any FFT size past 65536
                 // points, so its capture would be flushed and retaken for no gain in the answer.
-                (generatorAmpDbv, predictorPeakDbv, predictorGenDbv) =
-                    await ResolveGeneratorAmplitudeAsync(request, TakeOverRangingFromStepDown, ct);
+                (generatorAmpDbv, double seedPeakDbv, double seedAtGenDbv) =
+                    await ResolveGeneratorAmplitudeAsync(request, engine.TakeOverRangingFromStepDown, ct);
+                engine.SeedPredictor(seedPeakDbv, seedAtGenDbv);
             }
 
             SetGeneratorAmpDbv(generatorAmpDbv);
 
-            if (!double.IsNegativeInfinity(predictorPeakDbv))
-                TakeOverRangingFromStepDown();
+            await engine.MeasureFloorBeforeTheSweepAsync(ct);
 
-            // The noise floor is the input range's, so it is kept per range -- see RangeNoiseFloors.
-            // Taken here only where the device can no longer walk the range down: a ranger with
-            // step-down live answers silence by stepping to its most sensitive rung, which is a floor
-            // no point then runs at. Otherwise each range's floor is taken after the first point that
-            // lands on it, below.
-            var floors = new RangeNoiseFloors();
-            if (request.MeasureNoiseFloor && !RangeNoiseFloors.RangeCanWalkDown(session))
-                floors.Set(session.InputRangeDbv, await MeasureNoiseFloorAsync(request, trust, 0, steps.Length, ct));
-
-            SetPhase(ThdSweepPhase.Sweeping);
+            _state.SetPhase(ThdSweepPhase.Sweeping);
 
             for (int i = 0; i < steps.Length; i++)
             {
@@ -544,44 +357,12 @@ public sealed class ThdSweepRunner(
                 if (request.Axis == SweepAxis.Amplitude)
                     SetGeneratorAmpDbv(stepAmpDbv);
 
-                SetProgress(i, step.FrequencyHz, DbvToVolt(stepAmpDbv));
+                _state.SetProgress(i, extra => extra with { CurrentFreqHz = step.FrequencyHz, CurrentAmplitudeVolt = DbvToVolt(stepAmpDbv) });
                 BroadcastProgress(i, steps.Length, ProgressX(request, step.FrequencyHz, stepAmpDbv), ThdSweepPhase.Sweeping);
 
-                // Feed-forward ranging. What this point will measure is already known well enough to
-                // range for: the previous point measured this DUT's output, and while it is linear a
-                // generator step of x dB moves that output by x dB. Programming the range from that
-                // *here* puts the change between points, where it rides along with the generator
-                // change's own flush and costs nothing -- rather than leaving it to be discovered
-                // mid-record by the ranger, which costs a ~110 ms hole and a re-captured point.
-                //
-                // Where linearity fails it fails safe: past clipping the real output is lower than
-                // predicted, so the range is coarser than ideal -- a slightly higher floor, never a
-                // clipped record. The opposite direction (a DUT louder than predicted -- a gain peak
-                // between two frequencies, an amp going unstable) is what the ranger's step-up half
-                // is still there for.
-                if (predictionOwnsRange && !double.IsNegativeInfinity(predictorPeakDbv))
-                {
-                    rangeRatchetDbv = await ApplyPredictedInputRangeAsync(
-                        predictorPeakDbv + (stepAmpDbv - predictorGenDbv), request.Axis, rangeRatchetDbv, ct);
-                }
-
-                // Not the same reasoning as the drop counter above: an autorange step is *handled*.
-                // It announces itself in-band on the first block after the step
-                // (PcmBlock.StartsAfterDiscontinuity) and DeviceSessionService.PumpAsync answers with
-                // a bare SpectrumPipeline.Flush, which empties the analysis window and clears the
-                // single-shot hold -- so this point re-captures from scratch at the new range rather
-                // than analysing a record spliced across the ~110 ms hole the quiesce punched. This
-                // is logged because it costs a record of time and moves the analyzer's own residual
-                // (0 dBV range: -161 dB re 1 V/sqrt(Hz); 24 dBV: -126), which is worth being able to
-                // attribute afterwards -- not because the reading is suspect.
-                double inputRangeBefore = session.InputRangeDbv;
-
-                // Through the trust check rather than straight to the capture: a hole in the stream
-                // while the record filled, a capture shorter than its own stimulus, or a reading of some
-                // other tone is retaken once and then kept and flagged -- see SweepPointTrust. The
-                // drop counters used to be bracketed here and only logged.
                 double playedHz = step.FrequencyHz;
-                var captured = await trust.CaptureAsync(
+                var point = await engine.MeasurePointAsync(
+                    i, steps.Length, stepAmpDbv,
                     token => CaptureWithStimulusAsync(ToneConfig(playedHz, stepAmpDbv, request), request, step.FftSize, token),
                     step.FftSize, request.AverageCount, AverageHopFraction,
                     [request.ProcessLeft, request.ProcessRight],
@@ -590,111 +371,45 @@ public sealed class ThdSweepRunner(
                         : SweepCaptureSupport.ToneIsWherePlayed(meters.FundamentalFreqHz, playedHz, snapshot.BinSizeHz)
                             ? ChannelReading.Ok
                             : ChannelReading.ToneMismatch,
-                    $"point {i + 1}/{steps.Length} at {ProgressDescription(request, step)}",
+                    ProgressDescription(request, step),
                     ct);
-                var snapshots = captured.Snapshots;
-                CountPointsWithoutReading(captured, i + 1, steps.Length);
+                CountPointsWithoutReading(point.Captured, i + 1, steps.Length);
 
-                // The predictor is the measured peak, not the fundamental: it is the same
-                // peak-to-RMS-equivalent "Pk dBV" quantity Qa40xAutoRanger evaluates, so prediction
-                // and the backstop that catches its mistakes agree on what "too hot" means.
-                double pointPeakDbv = MeasuredPeakDbv(snapshots);
-                if (!double.IsNegativeInfinity(pointPeakDbv))
+                var points = new List<ThdSweepPoint>();
+                foreach (var built in BuildPoints(step.FrequencyHz, stepAmpDbv, request, point.Snapshots, point.NoiseVrms))
                 {
-                    predictorPeakDbv = pointPeakDbv;
-                    predictorGenDbv = stepAmpDbv;
-                    TakeOverRangingFromStepDown();
-                }
-
-                double inputRangeAfter = session.InputRangeDbv;
-                if (Math.Abs(inputRangeAfter - inputRangeBefore) > 0.01)
-                {
-                    logger.LogInformation(
-                        "Sweep point {Index}/{Total} at {GenDbv:0.##} dBV: autoranging stepped the input range "
-                            + "{FromDbv:0.#} -> {ToDbv:0.#} dBV during the capture, so the point was re-measured at "
-                            + "the new range, and its noise floor is that range's",
-                        i + 1, steps.Length, stepAmpDbv, inputRangeBefore, inputRangeAfter);
-
-                    // With prediction running this is the backstop firing, i.e. the hardware saying
-                    // the prediction was low. The ratchet has to learn from it, or the next point
-                    // predicts its way straight back down onto a range this DUT has already overrun.
-                    if (request.Axis == SweepAxis.Amplitude)
-                        rangeRatchetDbv = Math.Max(rangeRatchetDbv, inputRangeAfter);
-                }
-
-                // The floor of the range this point was captured on, measured now if this is the first
-                // point on it -- after the capture rather than before, because only then is the range
-                // known (the clip backstop included) and already in force, so the generator-off
-                // capture needs no range write and no relay release. Absent (a gap in the noise trace)
-                // where it cannot be measured yet, never another range's floor.
-                double pointRangeDbv = session.InputRangeDbv;
-                if (request.MeasureNoiseFloor && !floors.Has(pointRangeDbv) && !RangeNoiseFloors.RangeCanWalkDown(session)
-                    && snapshots.Any(s => s.Meters is not null))
-                {
-                    logger.LogInformation(
-                        "Measuring the noise floor of the {RangeDbv:0.#} dBV input range, first used by point {Index}/{Total}",
-                        pointRangeDbv, i + 1, steps.Length);
-                    floors.Set(pointRangeDbv, await MeasureNoiseFloorAsync(request, trust, i, steps.Length, ct));
-                    SetPhase(ThdSweepPhase.Sweeping);
-                }
-
-                var noiseVrms = floors.For(pointRangeDbv);
-
-                ThdSweepPoint? overThreshold = null;
-                ThdSweepPoint? flaggedOverThreshold = null;
-                foreach (var built in BuildPoints(step.FrequencyHz, stepAmpDbv, request, snapshots, noiseVrms))
-                {
-                    var point = built with { Suspect = captured.SuspectByChannel[built.Channel] };
-                    AddPoint(point);
-                    hub.Broadcast(StreamFrame.EncodeSweepPoint(point, (uint)i));
-                    if (request.StopThdPercent is { } stopThd && double.IsFinite(point.ThdPercent) && point.ThdPercent > stopThd)
-                    {
-                        // A flagged point is kept apart: its THD may be the splice or the stale tone
-                        // talking rather than the DUT, and ending the run on it would stop a sweep on
-                        // a fault of the capture. See StopThresholdTracker.
-                        if (point.Suspect != SweepSuspect.None)
-                            flaggedOverThreshold ??= point;
-                        else if (overThreshold is null || point.ThdPercent > overThreshold.ThdPercent)
-                            overThreshold = point;
-                    }
+                    var made = built with { Suspect = point.Captured.SuspectByChannel[built.Channel] };
+                    points.Add(made);
+                    _state.AddPoint(made);
+                    hub.Broadcast(StreamFrame.EncodeSweepPoint(made, (uint)i));
                 }
 
                 if (request.ThdMethod == ThdMethod.FrequencyNormalized)
-                    NormalizeNewlyReferencedPoints(step.FrequencyHz, snapshots, i, captured.SuspectByChannel);
+                    NormalizeNewlyReferencedPoints(step.FrequencyHz, point.Snapshots, i, point.Captured.SuspectByChannel);
 
                 // The point that crossed the threshold stays -- it is the one that says where the
                 // DUT gave up -- and the sweep ends here as Finished, not as a phase of its own.
-                var decision = stopTracker.Observe(overThreshold is not null, flaggedOverThreshold is not null);
+                var (decision, stopPoint) = engine.ObserveStop(points, p => p.ThdPercent, p => p.Suspect, request.StopThdPercent);
                 if (decision != StopDecision.Continue)
                 {
-                    var stopPoint = overThreshold ?? flaggedOverThreshold!;
-                    string channelName = stopPoint.Channel == 0 ? "L" : "R";
-                    lock (_stateLock)
-                    {
-                        _stopReason =
-                            $"Stopped at {DbvToVolt(stepAmpDbv):0.###} Vrms: THD {stopPoint.ThdPercent:0.###} % on {channelName} exceeded {request.StopThdPercent:0.###} %."
-                            + (decision == StopDecision.StopOnFlagged
-                                ? " That point and the one before it were both flagged as not fully trustworthy."
-                                : "");
-                    }
+                    string channelName = stopPoint!.Channel == 0 ? "L" : "R";
+                    _state.SetStopReason(
+                        $"Stopped at {DbvToVolt(stepAmpDbv):0.###} Vrms: THD {stopPoint.ThdPercent:0.###} % on {channelName} exceeded {request.StopThdPercent:0.###} %."
+                        + (decision == StopDecision.StopOnFlagged
+                            ? " That point and the one before it were both flagged as not fully trustworthy."
+                            : ""));
                     break;
                 }
             }
 
-            NoiseFloorRangesLastRun = floors.Count;
-            SetProgress(steps.Length, 0.0, 0.0);
+            NoiseFloorRangesLastRun = engine.Floors.Count;
+            _state.SetProgress(steps.Length, extra => extra with { CurrentFreqHz = 0.0, CurrentAmplitudeVolt = 0.0 });
             terminalPhase = ThdSweepPhase.Finished;
 
-            int flagged;
-            int withoutReading;
-            lock (_stateLock)
-            {
-                flagged = _points.Count(p => p.Suspect != SweepSuspect.None);
-                withoutReading = _pointsWithoutReading;
-            }
+            var (flagged, withoutReading) = _state.Tally(p => p.Suspect != SweepSuspect.None);
             logger.LogInformation(
                 "THD sweep finished: {Retakes} points retaken, {Flagged} readings flagged, {WithoutReading} points without a reading",
-                trust.Retakes, flagged, withoutReading);
+                engine.Trust.Retakes, flagged, withoutReading);
         }
         catch (OperationCanceledException)
         {
@@ -708,56 +423,18 @@ public sealed class ThdSweepRunner(
         }
         finally
         {
-            RetakesLastRun = trust.Retakes;
+            RetakesLastRun = engine.Trust.Retakes;
 
-            // Silence the generator before anything else — a sweep that threw must not leave a tone
-            // playing into someone's amplifier. CancellationToken.None because this must run even
-            // (especially) when the sweep was cancelled.
-            try
-            {
-                await session.ConfigureGeneratorAsync(GeneratorConfig.Off, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Could not silence the generator after the sweep");
-            }
-
-            // Before the acquisition stops, and unconditionally: the suppression is scoped to this
-            // sweep, and leaving it set would hand the live view a ranger that can only ever get
-            // less sensitive — indistinguishable from a stuck range, and only fixable by a restart.
-            if (stepDownSuppressed)
-            {
-                try
-                {
-                    session.SetAutoRangeStepDownEnabled(true);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not restore autorange step-down after the sweep");
-                }
-            }
-
-            if (startedAcquisition)
-            {
-                try
-                {
-                    await session.StopAcquisitionAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not stop the acquisition the sweep started");
-                }
-            }
-
-            pipeline.Options = savedOptions;
+            await engine.TearDownAsync();
 
             // The terminal phase lands last, after the generator is silent, the acquisition this
             // sweep started is stopped and the pipeline options are back. `Running` is derived from
             // the phase, so this is what makes "the sweep is no longer running" mean "and it has
             // finished cleaning up" -- announcing Finished first left a window where a caller could
             // save, or read pipeline.Options, and see the sweep's own state instead of its own.
-            SetPhase(terminalPhase, terminalError);
-            BroadcastProgress(_index, _total, 0.0, terminalPhase);
+            _state.SetPhase(terminalPhase, terminalError);
+            var (index, total) = _state.Progress;
+            BroadcastProgress(index, total, 0.0, terminalPhase);
         }
     }
 
@@ -982,7 +659,7 @@ public sealed class ThdSweepRunner(
     private async Task<(double GenDbv, double PeakDbv, double PeakAtGenDbv)> SettleGeneratorLevelAsync(
         ThdSweepRequest request, double probeToneHz, int probeFftSize, double startDbv, CancellationToken ct)
     {
-        SetPhase(ThdSweepPhase.DeterminingLevel);
+        _state.SetPhase(ThdSweepPhase.DeterminingLevel);
         BroadcastProgress(0, 0, ProbeFrequencyHz, ThdSweepPhase.DeterminingLevel);
 
         double wantedOutDbv = request.LevelDbv;
@@ -1073,7 +750,7 @@ public sealed class ThdSweepRunner(
     {
         var ranges = session.Capabilities.InputRangesDbv;
 
-        SetPhase(ThdSweepPhase.DeterminingRange);
+        _state.SetPhase(ThdSweepPhase.DeterminingRange);
         BroadcastProgress(0, 0, ProbeFrequencyHz, ThdSweepPhase.DeterminingRange);
 
         await ApplyInputRangeAsync(ranges.Max(), ct);
@@ -1108,50 +785,6 @@ public sealed class ThdSweepRunner(
             return;
 
         await session.SetInputRangeAsync(rangeDbv, ct);
-    }
-
-    /// <summary>
-    /// Programs the range for a level this sweep has predicted rather than measured, and returns the
-    /// ratchet floor to carry into the next point.
-    ///
-    /// <para>On the amplitude axis the selection is monotone — never a more sensitive range than one
-    /// already used in this sweep, which is the previous WinForms app's
-    /// <c>newAttenuation = Math.Max(predicted, newAttenuation)</c>
-    /// (<c>frmThdAmplitude.cs</c>). An ascending amplitude ladder needs the range to move one way
-    /// only, and pinning that removes the last source of hunting: without it a point that reads low
-    /// (a compressing DUT, a mis-seeded predictor) drops the range, and the next point's step-up
-    /// backstop puts it straight back, at the cost of a hole in the stream each way.</para>
-    ///
-    /// <para>Deliberately not applied on the frequency axis. Gain there is not monotone — a
-    /// transformer resonance or an HF peak is a bump in the middle of the sweep — so a ratchet would
-    /// hold every later point at the range one peak needed and give away sensitivity across the rest
-    /// of the response. Following the previous point's measurement is what tracks that curve.</para>
-    /// </summary>
-    private async Task<double> ApplyPredictedInputRangeAsync(
-        double predictedPeakDbv, SweepAxis axis, double ratchetFloorDbv, CancellationToken ct)
-    {
-        var ranges = session.Capabilities.InputRangesDbv;
-        if (ranges.Count == 0)
-            return ratchetFloorDbv;
-
-        double selected = SelectInputRange(ranges, predictedPeakDbv);
-
-        if (axis == SweepAxis.Amplitude)
-        {
-            selected = Math.Max(selected, ratchetFloorDbv);
-            ratchetFloorDbv = selected;
-        }
-
-        if (Math.Abs(selected - session.InputRangeDbv) > RangeEpsilonDb)
-        {
-            logger.LogDebug(
-                "Predicted peak {PredictedDbv:0.##} dBV for the next point — input range {FromDbv:0.#} -> {ToDbv:0.#} dBV",
-                predictedPeakDbv, session.InputRangeDbv, selected);
-
-            await session.SetInputRangeAsync(selected, ct);
-        }
-
-        return ratchetFloorDbv;
     }
 
     /// <summary>
@@ -1199,7 +832,7 @@ public sealed class ThdSweepRunner(
         if (!request.MeasureNoiseFloor)
             return noiseVrms;
 
-        SetPhase(ThdSweepPhase.NoiseFloor);
+        _state.SetPhase(ThdSweepPhase.NoiseFloor);
         BroadcastProgress(index, total, 0.0, ThdSweepPhase.NoiseFloor);
 
         // Through the trust check for the stream and the record only -- there is no tone to judge.
@@ -1306,12 +939,6 @@ public sealed class ThdSweepRunner(
     private static double MeanBandBinVrms(SpectrumSnapshot snapshot, double loHz, double hiHz) =>
         SweepCaptureSupport.MeanBandBinVrms(snapshot, loHz, hiHz);
 
-    private void AddPoint(ThdSweepPoint point)
-    {
-        lock (_stateLock)
-            _points.Add(point);
-    }
-
     /// <summary>
     /// Counts a measured channel that gave no reading -- no point is made from it, so without this
     /// the only trace of it was a gap in the chart. Logged, since a gap says nothing about why.
@@ -1322,8 +949,7 @@ public sealed class ThdSweepRunner(
         if (missing == 0)
             return;
 
-        lock (_stateLock)
-            _pointsWithoutReading += missing;
+        _state.CountPointsWithoutReading(missing);
 
         logger.LogWarning(
             "Sweep point {Index}/{Total}: no fundamental found on {Channels} -- no point made",
@@ -1372,27 +998,20 @@ public sealed class ThdSweepRunner(
         {
             var normalized = FrequencyNormalizedDistortion.Compute(raw.FreqHz, raw.Harmonics, _fundamentalResponse[raw.Channel]);
 
-            ThdSweepPoint updated;
-            lock (_stateLock)
-            {
-                int slot = _points.FindIndex(p => p.Channel == raw.Channel && p.FreqHz == raw.FreqHz);
-                if (slot < 0)
-                    continue;
-
-                var current = _points[slot];
-                var candidate = current with
+            var updated = _state.ReplacePoint(
+                p => p.Channel == raw.Channel && p.FreqHz == raw.FreqHz,
+                current =>
                 {
-                    NormalizedThdPercent = Percent(normalized.Thd),
-                    NormalizedHarmonicPercent = [.. normalized.HarmonicRatio.Select(Percent)],
-                    NormalizedD6PlusPercent = Percent(normalized.D6Plus),
-                };
-
-                if (SameNormalizedFigures(current, candidate))
-                    continue;
-
-                _points[slot] = candidate;
-                updated = candidate;
-            }
+                    var candidate = current with
+                    {
+                        NormalizedThdPercent = Percent(normalized.Thd),
+                        NormalizedHarmonicPercent = [.. normalized.HarmonicRatio.Select(Percent)],
+                        NormalizedD6PlusPercent = Percent(normalized.D6Plus),
+                    };
+                    return SameNormalizedFigures(current, candidate) ? null : candidate;
+                });
+            if (updated is null)
+                continue;
 
             hub.Broadcast(StreamFrame.EncodeSweepPoint(updated, (uint)raw.Index));
         }
@@ -1421,25 +1040,6 @@ public sealed class ThdSweepRunner(
         return true;
     }
 
-    private void SetPhase(ThdSweepPhase phase, string? error = null)
-    {
-        lock (_stateLock)
-        {
-            _phase = phase;
-            _error = error;
-        }
-    }
-
-    private void SetProgress(int index, double currentFreqHz, double currentAmplitudeVolt)
-    {
-        lock (_stateLock)
-        {
-            _index = index;
-            _currentFreqHz = currentFreqHz;
-            _currentAmplitudeVolt = currentAmplitudeVolt;
-        }
-    }
-
     /// <summary>
     /// The x coordinate a progress frame carries: Hz on the frequency axis, generator volts on the
     /// amplitude one. The frame has one x slot (see <see cref="StreamFrame.EncodeSweepProgress"/>)
@@ -1452,11 +1052,7 @@ public sealed class ThdSweepRunner(
 
     private static double VoltToDbv(double volt) => SweepCaptureSupport.VoltToDbv(volt);
 
-    private void SetGeneratorAmpDbv(double ampDbv)
-    {
-        lock (_stateLock)
-            _generatorAmpDbv = ampDbv;
-    }
+    private void SetGeneratorAmpDbv(double ampDbv) => _state.UpdateExtra(extra => extra with { GeneratorAmpDbv = ampDbv });
 
     private void BroadcastProgress(int index, int total, double currentX, ThdSweepPhase phase) =>
         hub.Broadcast(StreamFrame.EncodeSweepProgress(index, total, currentX, phase));
@@ -1475,4 +1071,7 @@ public sealed class ThdSweepRunner(
     /// normalization needs their absolute amplitudes against a fundamental measured later.
     /// </summary>
     private readonly record struct RawPoint(int Index, int Channel, double FreqHz, Harmonic[] Harmonics);
+
+    /// <summary>The THD sweep's own status fields -- see <see cref="SweepRunState{TPoint, TRequest, TExtra}"/>.</summary>
+    private sealed record ThdExtra(SweepAxis Axis, double CurrentFreqHz, double CurrentAmplitudeVolt, double GeneratorAmpDbv, ThdMethod ThdMethod);
 }

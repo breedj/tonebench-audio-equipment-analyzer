@@ -165,7 +165,13 @@ public sealed class ImdSweepRunner(
         var engine = new SweepPointEngine(
             session, pipeline, logger, "IMD sweep", ratchetRange: true, request.MeasureNoiseFloor,
             (trust, index, token) => MeasureNoiseFloorAsync(request, trust, index, steps.Length, token),
-            () => _state.SetPhase(ThdSweepPhase.Sweeping));
+            () => _state.SetPhase(ThdSweepPhase.Sweeping))
+        {
+            // The DIM comb's output range is chosen from its summed amplitudes, 4.81 dB above its
+            // peak, so an output-referred probe stops that far under the top range.
+            GeneratorHeadroomDb = request.GeneratorHeadroomDb,
+        };
+        Func<SpectrumSnapshot[], double> measuredLevelDbv = snapshots => MeasuredSineEquivalentDbv(snapshots, request);
 
         var terminalPhase = ThdSweepPhase.Failed;
         string? terminalError = null;
@@ -192,7 +198,7 @@ public sealed class ImdSweepRunner(
                 await engine.ResolveOutputLevelAsync(
                     new OutputLevelTarget(steps[0].OutputTargetDbv, request.LevelUnit, request.LoadOhms),
                     (genDbv, token) => CaptureWithStimulusAsync(TwoToneConfig(steps[0].At(genDbv, request), request), request, token),
-                    SweepCaptureSupport.MeasuredSineEquivalentDbv,
+                    measuredLevelDbv,
                     phase =>
                     {
                         _state.SetPhase(phase);
@@ -248,7 +254,7 @@ public sealed class ImdSweepRunner(
                     var levelled = await engine.MeasureAtOutputLevelAsync(
                         i, steps.Length, new OutputLevelTarget(step.OutputTargetDbv, request.LevelUnit, request.LoadOhms),
                         (genDbv, token) => CaptureWithStimulusAsync(TwoToneConfig(step.At(genDbv, request), request), request, token),
-                        SweepCaptureSupport.MeasuredSineEquivalentDbv,
+                        measuredLevelDbv,
                         request.FftSize, request.AverageCount, AverageHopFraction,
                         [request.ProcessLeft, request.ProcessRight], judge, _ => { }, ct);
 
@@ -418,7 +424,7 @@ public sealed class ImdSweepRunner(
             HarmonicMaxFreqHz = request.SampleRateHz / 2.0,
             AverageHopFraction = AverageHopFraction,
             FundamentalMinSearchHz = Math.Min(current.FundamentalMinSearchHz, first.LowHz / 2.0),
-            Intermodulation = new IntermodulationSpec(first.LowHz, first.HighHz, request.Method, request.MaxOrder, request.MaxProductFreqHz),
+            Intermodulation = new IntermodulationSpec(first.LowHz, first.HighHz, request.Method, request.MaxOrder, request.EffectiveMaxProductFreqHz),
         };
 
     private async Task<double[]> MeasureNoiseFloorAsync(ImdSweepRequest request, SweepPointTrust trust, int index, int total, CancellationToken ct)
@@ -462,9 +468,18 @@ public sealed class ImdSweepRunner(
         return pipeline.LatestSnapshots();
     }
 
+    /// <summary>
+    /// The stimulus for one step: the pair, or under DIM the comb -- the square's odd harmonics of the
+    /// snapped low tone at -90 degrees, then the sine -- built by <see cref="DimStimulus"/>, the one
+    /// definition the FFT screen's copy is pinned to.
+    /// </summary>
     private static GeneratorConfig TwoToneConfig(Step step, ImdSweepRequest request)
     {
-        var pair = new ChannelGeneratorConfig(true, [new GeneratorTone(step.LowHz, step.LowDbv), new GeneratorTone(step.HighHz, step.HighDbv)])
+        GeneratorTone[] tones = request.IsDim
+            ? [.. DimStimulus.Tones(step.LowHz, step.HighHz, request.LowToHighRatio, DimStimulus.SquareCornerHz, step.SineEquivalentDbv)
+                .Select(t => new GeneratorTone(t.FrequencyHz, t.AmplitudeDbv, t.PhaseRad))]
+            : [new GeneratorTone(step.LowHz, step.LowDbv), new GeneratorTone(step.HighHz, step.HighDbv)];
+        var pair = new ChannelGeneratorConfig(true, tones)
         {
             Kind = GeneratorKind.Tones,
         };
@@ -505,7 +520,9 @@ public sealed class ImdSweepRunner(
 
             int channel = snapshot.Channel == StreamChannel.Left ? 0 : 1;
 
-            double sineEqVrms = imd.SineEquivalentVrms;
+            // The stimulus's own sine-equivalent level -- the comb's under DIM, not the pair formula's.
+            double measuredSineEqDbv = request.MeasuredSineEquivalentDbv(imd);
+            double sineEqVrms = SweepCaptureSupport.DbvToVolt(measuredSineEqDbv);
             double noisePercent = sineEqVrms > 0.0 ? 100.0 * noiseVrms[channel] / sineEqVrms : 0.0;
             double powerWatt = request.LoadOhms > 0.0 ? sineEqVrms * sineEqVrms / request.LoadOhms : 0.0;
 
@@ -525,9 +542,9 @@ public sealed class ImdSweepRunner(
                 step.SineEquivalentDbv,
                 imd.ToneLowDbv,
                 imd.ToneHighDbv,
-                imd.SineEquivalentDbv,
+                measuredSineEqDbv,
                 imd.CombinedRmsDbv,
-                imd.SineEquivalentDbv - step.SineEquivalentDbv,
+                measuredSineEqDbv - step.SineEquivalentDbv,
                 powerWatt,
                 imd.ImdPercent,
                 orderPercent,
@@ -537,6 +554,23 @@ public sealed class ImdSweepRunner(
                 snapshot.PreviewFft,
                 snapshot.PreviewScope);
         }
+    }
+
+    /// <summary>
+    /// The loudest stimulus any measured channel reported, as its sine-equivalent level -- the
+    /// quantity this sweep's ladder is in, read through the request so a DIM comb is read as a comb --
+    /// or negative infinity when no channel resolved the pair.
+    /// </summary>
+    private static double MeasuredSineEquivalentDbv(SpectrumSnapshot[] snapshots, ImdSweepRequest request)
+    {
+        double best = double.NegativeInfinity;
+        foreach (var snapshot in snapshots)
+        {
+            if (snapshot.Meters?.Intermodulation is { } imd)
+                best = Math.Max(best, request.MeasuredSineEquivalentDbv(imd));
+        }
+
+        return best;
     }
 
     /// <summary>Progress frames carry the <see cref="StreamFlags.IntermodulationSweep"/> flag so the client routes them to this sweep's store, not the THD one's.</summary>

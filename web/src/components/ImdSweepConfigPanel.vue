@@ -28,7 +28,14 @@ import { useNumberDrafts } from '../composables/useNumberDrafts'
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { useProjects } from '../composables/useProjects'
-import { IMD_DEFAULT_MAX_ORDER, IMD_SWEEP_PRESETS, imdPreset, type ImdPresetId } from '../imd/presets'
+import {
+  dimAmplitudeSumFactor,
+  IMD_DEFAULT_MAX_ORDER,
+  IMD_SWEEP_PRESETS,
+  imdPreset,
+  squareHarmonicCount,
+  type ImdPresetId,
+} from '../imd/presets'
 import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
@@ -80,7 +87,6 @@ const MIN_TONE_SPACING_BINS = 8
 
 /** ThdSweepRequest.MinAmplitudeVolt / MaxAmplitudeVolt, applied to the sine-equivalent level. */
 const MIN_LEVEL_VOLT = 0.001
-const maxLevelVolt = computed(() => maxGeneratorVolt(props.outputRangesDbv))
 
 const METHODS: { value: ImdMethodName; label: string }[] = [
   { value: 'Smpte', label: 'SMPTE / DIN (sidebands re carrier)' },
@@ -125,6 +131,24 @@ const form = reactive({
 })
 
 /**
+ * The highest sine-equivalent level this bench can play. Under DIM it is the ceiling divided by the
+ * comb's amplitude sum (4.81 dB): the output range is chosen from the tones' summed amplitudes,
+ * phases unseen, so a comb at the full ceiling would be called clipped. ImdSweepRequest.MaxGeneratorVolt.
+ */
+const maxLevelVolt = computed(() =>
+  form.preset === 'Dim'
+    ? maxGeneratorVolt(props.outputRangesDbv) / dimAmplitudeSumFactor(imdPreset('Dim'))
+    : maxGeneratorVolt(props.outputRangesDbv),
+)
+
+/** The DIM comb's highest tone: the last odd square harmonic under its corner (28.35 kHz), which the rate has to clear. */
+const dimHighestToneHz = computed(() => {
+  const dim = imdPreset('Dim')
+  const corner = dim.squareCornerHz ?? dim.highHz * 2
+  return Math.max(form.toneHighHz, form.toneLowHz * (2 * squareHarmonicCount(form.toneLowHz, corner) - 1))
+})
+
+/**
  * Where the ladder's ends are given, and each output mode's own remembered ends -- see
  * sweep/levelRange.ts. At the DUT's output the target is the pair's sine-equivalent level there,
  * which is what the generator side is in, so "1 W" means the same peak drive as on the THD screen.
@@ -163,10 +187,22 @@ const rangeUnit = computed({
 
 const presetActive = computed(() => form.preset !== 'Custom')
 
-/** Picking a preset writes its pair, ratio, method and order default into the form; Custom leaves whatever is there. */
+/** The preset the form was last set from, so leaving DIM can take its 30 kHz product limit back with it. */
+let appliedPreset: ImdPresetId = form.preset
+
+/**
+ * Picking a preset writes its pair, ratio, method and order default into the form; Custom leaves
+ * whatever is there. DIM also pins its product band limit -- the square's own corner, where the FFT
+ * screen's preset puts it -- and leaving DIM puts the default back, a 30 kHz limit carried over to
+ * SMPTE being a setting nobody chose.
+ */
 function onPresetChange() {
-  if (form.preset === 'Custom') return
+  const leaving = appliedPreset
+  appliedPreset = form.preset
   const p = imdPreset(form.preset)
+  if (p.maxProductFreqHz !== undefined) form.maxProductFreqHz = p.maxProductFreqHz
+  else if (leaving === 'Dim' && form.maxProductFreqHz === imdPreset('Dim').maxProductFreqHz) form.maxProductFreqHz = 20000
+  if (form.preset === 'Custom') return
   form.toneLowHz = p.lowHz
   form.toneHighHz = p.highHz
   form.lowToHighRatio = p.ratio
@@ -195,11 +231,12 @@ function applyStoredParams(paramsJson: string) {
   // generator-referred sweep -- not whatever the previous measurement had selected.
   Object.assign(levelRange, createLevelRangeForm())
   applyStoredLevelRange(levelRange, stored)
-  // A preset the sweep cannot play (DIM, a square plus a sine) restores as Custom: its two
-  // frequencies and ratio come back below, so the pair is kept, but the select is not left on an
-  // option it does not offer -- which would render blank.
+  // A preset the sweep does not offer restores as Custom: its two frequencies and ratio come back
+  // below, so the pair is kept, but the select is not left on an option it does not offer --
+  // which would render blank. Every preset is offered since DIM joined the sweep (2026-12-04).
   if (typeof stored.preset === 'string') {
     form.preset = IMD_SWEEP_PRESETS.some((p) => p.value === stored.preset) ? (stored.preset as ImdPresetId) : 'Custom'
+    appliedPreset = form.preset
   }
   if (typeof stored.toneLowHz === 'number') form.toneLowHz = stored.toneLowHz
   if (typeof stored.toneHighHz === 'number') form.toneHighHz = stored.toneHighHz
@@ -282,6 +319,9 @@ const invalid = computed(() => {
   if (!(form.toneLowHz > 0)) return 'The low tone must be a positive frequency.'
   if (!(form.toneHighHz > form.toneLowHz)) return 'The high tone must be above the low tone.'
   if (!(form.toneHighHz < 0.98 * (analysis.value.sampleRateHz / 2))) return 'The high tone must be below Nyquist.'
+  if (form.preset === 'Dim' && !(dimHighestToneHz.value <= 0.98 * (analysis.value.sampleRateHz / 2))) {
+    return `The DIM square is played to 30 kHz, so its highest harmonic (${Math.round(dimHighestToneHz.value)} Hz) needs a sample rate this bench does not sweep at.`
+  }
   if (form.toneLowHz < minSpacingHz.value) return `The low tone must be at least ${minSpacingHz.value.toFixed(1)} Hz at this resolution.`
   if (form.toneHighHz - form.toneLowHz < minSpacingHz.value) return `The tones must be at least ${minSpacingHz.value.toFixed(1)} Hz apart.`
   if (!(form.lowToHighRatio > 0)) return 'The amplitude ratio must be positive.'
@@ -292,7 +332,11 @@ const invalid = computed(() => {
   } else {
     if (!(form.startLevelVolt >= MIN_LEVEL_VOLT)) return `Start level must be at least ${MIN_LEVEL_VOLT * 1000} mV.`
     if (!(form.endLevelVolt > form.startLevelVolt)) return 'End level must be above the start level.'
-    if (form.endLevelVolt > maxLevelVolt.value) return `End level must be at most ${maxLevelVolt.value.toFixed(2)} V — the ceiling of the widest output range.`
+    if (form.endLevelVolt > maxLevelVolt.value) {
+      return form.preset === 'Dim'
+        ? `End level must be at most ${maxLevelVolt.value.toFixed(2)} V — the ceiling of the widest output range, less the 4.81 dB the DIM comb’s summed amplitudes take.`
+        : `End level must be at most ${maxLevelVolt.value.toFixed(2)} V — the ceiling of the widest output range.`
+    }
   }
   if (!form.processLeft && !form.processRight) return 'Select at least one channel.'
   if (!(loadOhms.value > 0)) return 'A load above 0 Ω is needed to report output power.'

@@ -100,9 +100,19 @@ public sealed record ImdSweepRequest(
 
     public double BinSizeHz => SampleRateHz / FftSize;
 
-    /// <summary>The two tone levels for a sine-equivalent generator level — see <see cref="IntermodulationPresets.ToneLevelsDbv"/>.</summary>
-    public (double LowDbv, double HighDbv) ToneLevelsDbv(double sineEquivalentDbv) =>
-        IntermodulationPresets.ToneLevelsDbv(sineEquivalentDbv, LowToHighRatio);
+    /// <summary>
+    /// The two tone levels for a sine-equivalent generator level — see
+    /// <see cref="IntermodulationPresets.ToneLevelsDbv"/>. Under DIM the low one is the square's
+    /// fundamental, the level the analysis reads back for the low tone.
+    /// </summary>
+    public (double LowDbv, double HighDbv) ToneLevelsDbv(double sineEquivalentDbv)
+    {
+        if (!IsDim)
+            return IntermodulationPresets.ToneLevelsDbv(sineEquivalentDbv, LowToHighRatio);
+
+        var comb = DimStimulus.Tones(ToneLowHz, ToneHighHz, LowToHighRatio, DimStimulus.SquareCornerHz, sineEquivalentDbv);
+        return (comb[0].AmplitudeDbv, comb[^1].AmplitudeDbv);
+    }
 
     /// <summary>The bench's sweep rates, stamped by the runner -- see <see cref="ThdSweepRequest.AvailableSampleRatesHz"/>.</summary>
     public IReadOnlyList<double>? AvailableSampleRatesHz { get; init; }
@@ -110,8 +120,40 @@ public sealed record ImdSweepRequest(
     /// <summary>The analyzer's highest output range in dBV, stamped by the runner -- see <see cref="ThdSweepRequest.MaxGeneratorDbv"/>.</summary>
     public double? MaxGeneratorDbv { get; init; }
 
-    /// <summary>The highest sine-equivalent level this bench can play, in volts.</summary>
-    public double MaxGeneratorVolt => MaxGeneratorDbv is { } dbv ? Math.Pow(10.0, dbv / 20.0) : ThdSweepRequest.MaxAmplitudeVolt;
+    /// <summary>
+    /// The highest sine-equivalent level this bench can play, in volts -- under DIM, the ceiling less
+    /// <see cref="GeneratorHeadroomDb"/>, so the range selector never calls a comb that fits clipped.
+    /// </summary>
+    public double MaxGeneratorVolt =>
+        (MaxGeneratorDbv is { } dbv ? Math.Pow(10.0, dbv / 20.0) : ThdSweepRequest.MaxAmplitudeVolt) / Math.Pow(10.0, GeneratorHeadroomDb / 20.0);
+
+    /// <summary>Whether this sweep plays the DIM comb (<see cref="DimStimulus"/>) rather than a tone pair.</summary>
+    public bool IsDim => Preset == IntermodulationPreset.Dim;
+
+    /// <summary>How many odd square harmonics the DIM comb plays: five under DIM 30's corner.</summary>
+    public int DimHarmonics => DimStimulus.SquareHarmonicCount(ToneLowHz, DimStimulus.SquareCornerHz);
+
+    /// <summary>
+    /// How far under the generator's ceiling the stimulus has to stay: 0 for a pair, 4.81 dB for the
+    /// DIM comb, whose summed amplitudes -- what the output range is chosen from -- sit that far above
+    /// its true peak. See <see cref="DimStimulus.AmplitudeSumFactor"/>.
+    /// </summary>
+    public double GeneratorHeadroomDb => IsDim ? 20.0 * Math.Log10(DimStimulus.AmplitudeSumFactor(LowToHighRatio, DimHarmonics)) : 0.0;
+
+    /// <summary>
+    /// The product band limit the analysis uses: <see cref="MaxProductFreqHz"/>, or under DIM the
+    /// square's own corner when none was given -- the FFT screen's DIM preset pins 30 kHz, and a DIM
+    /// sweep left at the measurement band would omit the upper products the square puts there.
+    /// </summary>
+    public double? EffectiveMaxProductFreqHz => IsDim ? MaxProductFreqHz ?? DimStimulus.SquareCornerHz : MaxProductFreqHz;
+
+    /// <summary>
+    /// The stimulus's sine-equivalent level read off a measurement: the pair's
+    /// <c>20 log10(V1 + V2)</c>, or under DIM the comb's, from its square fundamental and its sine
+    /// (<see cref="DimStimulus.SineEquivalentDbv"/>) -- the two-tone formula reading a DIM comb 0.52 dB high.
+    /// </summary>
+    public double MeasuredSineEquivalentDbv(IntermodulationResult imd) =>
+        IsDim ? DimStimulus.SineEquivalentDbv(imd.ToneLowDbv, imd.ToneHighDbv, DimHarmonics) : imd.SineEquivalentDbv;
 
     /// <summary>
     /// This request with its analysis on the bench's ladder -- 192 kHz / 131072 where the bench has
@@ -126,16 +168,6 @@ public sealed record ImdSweepRequest(
 
     public void Validate()
     {
-        // The DIM test's low tone is a band-limited square, composed client-side as its own
-        // odd-harmonic series (dimTones); this runner plays two plain sines, so a "DIM" sweep would
-        // measure a 3.15 kHz sine + 15 kHz and store it under DIM's name. Refused rather than
-        // played, until the sweep can synthesize the square.
-        if (Preset == IntermodulationPreset.Dim)
-        {
-            throw new ArgumentOutOfRangeException(nameof(Preset), Preset,
-                "The DIM test plays a square wave, which the IMD sweep cannot play yet. Use DIM on the FFT screen, or a two-tone preset here.");
-        }
-
         if (!(ToneLowHz > 0.0) || !double.IsFinite(ToneLowHz))
             throw new ArgumentOutOfRangeException(nameof(ToneLowHz), ToneLowHz, "The low tone must be a positive frequency.");
 
@@ -145,6 +177,22 @@ public sealed record ImdSweepRequest(
         double maxHz = 0.98 * SampleRateHz / 2.0;
         if (ToneHighHz > maxHz)
             throw new ArgumentOutOfRangeException(nameof(ToneHighHz), ToneHighHz, $"The high tone must be below {maxHz:0} Hz at {SampleRateHz:0} Hz.");
+
+        // The DIM comb plays the square's odd harmonics up to its 30 kHz corner (DimStimulus), so
+        // its highest tone is the fifth harmonic, not the sine -- and it is read by the SMPTE rule,
+        // the products sitting around the sine, as the FFT screen's DIM preset reads it.
+        if (IsDim)
+        {
+            if (Method != IntermodulationMethod.Smpte)
+                throw new ArgumentOutOfRangeException(nameof(Method), Method, "The DIM test is read by the SMPTE method: the products around the 15 kHz sine.");
+
+            double highestHz = DimStimulus.HighestToneHz(ToneLowHz, ToneHighHz, DimStimulus.SquareCornerHz);
+            if (highestHz > maxHz)
+            {
+                throw new ArgumentOutOfRangeException(nameof(SampleRateHz), SampleRateHz,
+                    $"The DIM square is played to {DimStimulus.SquareCornerHz / 1000.0:0} kHz, so its highest harmonic ({highestHz:0} Hz) needs a sample rate above {highestHz / 0.49:0} Hz; this bench sweeps at {SampleRateHz:0} Hz.");
+            }
+        }
 
         if (FftSize <= 0 || (FftSize & (FftSize - 1)) != 0)
             throw new ArgumentOutOfRangeException(nameof(FftSize), FftSize, "FFT size must be a power of two.");
@@ -188,7 +236,9 @@ public sealed record ImdSweepRequest(
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(EndLevelVolt), EndLevelVolt,
-                    $"End level must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range.");
+                    IsDim
+                        ? $"End level must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range, less the {GeneratorHeadroomDb:0.##} dB the DIM comb's summed amplitudes take."
+                        : $"End level must be at most {MaxGeneratorVolt:0.##} V ({20.0 * Math.Log10(MaxGeneratorVolt):0.##} dBV) -- the ceiling of the widest output range.");
             }
         }
 

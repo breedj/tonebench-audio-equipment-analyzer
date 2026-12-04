@@ -310,8 +310,19 @@ internal sealed class SweepPointEngine
         _resumeSweeping();
     }
 
-    /// <summary>The highest generator level this bench can play -- the top output range, 18 dBV where the device names none.</summary>
-    public double MaxGeneratorDbv => _session.MaxGeneratorDbv ?? 18.0;
+    /// <summary>
+    /// The highest generator level this bench can play -- the top output range, 18 dBV where the
+    /// device names none -- less <see cref="GeneratorHeadroomDb"/>.
+    /// </summary>
+    public double MaxGeneratorDbv => (_session.MaxGeneratorDbv ?? 18.0) - GeneratorHeadroomDb;
+
+    /// <summary>
+    /// How far under the top output range this run's stimulus has to stay, in the ladder's own level:
+    /// 0 for a tone or a pair, whose summed amplitudes are their peak; the DIM comb's 4.81 dB, the
+    /// range being chosen from the tones' summed amplitudes with their phases unseen
+    /// (<see cref="DimStimulus.AmplitudeSumFactor"/>).
+    /// </summary>
+    public double GeneratorHeadroomDb { get; init; }
 
     /// <summary>
     /// Solves the generator level an output-referred target needs, before the first point, and seeds

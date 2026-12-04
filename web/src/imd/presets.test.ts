@@ -180,14 +180,20 @@ describe('the C# table this one mirrors', () => {
 })
 
 describe('the IMD sweep', () => {
-  // The sweep's runner plays two plain sines at each level, so a square-plus-sine preset would be
-  // measured as something else and stored under its name. ImdSweepRequest.Validate refuses DIM too.
-  it('offers every two-sine preset and no square-plus-sine one', () => {
-    expect(IMD_SWEEP_PRESETS.map((p) => p.value)).toEqual(
-      IMD_PRESETS.filter((p) => p.stimulus !== 'SquarePlusSine').map((p) => p.value),
-    )
-    expect(IMD_SWEEP_PRESETS.some((p) => p.value === 'Dim')).toBe(false)
-    expect(IMD_SWEEP_PRESETS.some((p) => p.value === 'Custom')).toBe(true)
+  // The sweep's runner plays the DIM comb itself (Tonebench.Dsp.DimStimulus, pinned to dimComb by
+  // dim.fixture.json), so the sweep offers every preset the FFT screen does.
+  it('offers every preset, DIM included', () => {
+    expect(IMD_SWEEP_PRESETS.map((p) => p.value)).toEqual(IMD_PRESETS.map((p) => p.value))
+    expect(IMD_SWEEP_PRESETS.some((p) => p.value === 'Dim')).toBe(true)
+  })
+
+  it('caps a DIM level by the comb’s headroom and pins its product limit, as ImdSweepRequest does', () => {
+    // The server refuses a DIM end level within 4.81 dB of the ceiling and counts products to
+    // 30 kHz; a panel that offered either differently would run into a refusal or measure a narrower band.
+    const panel = readFileSync(resolve(import.meta.dirname, '..', 'components', 'ImdSweepConfigPanel.vue'), 'utf8')
+    expect(panel).toContain("dimAmplitudeSumFactor(imdPreset('Dim'))")
+    expect(panel).toContain('form.maxProductFreqHz = p.maxProductFreqHz')
+    expect(imdPreset('Dim').maxProductFreqHz).toBe(30000)
   })
 
   it('is what the sweep panel lists and restores against, not the full table', () => {

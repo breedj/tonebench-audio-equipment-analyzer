@@ -125,8 +125,15 @@ const { showPage } = useManual()
             19.5 kHz (1:1)</strong> — the variant some prefer so the high odd-order products do not
             fall on the even-order ones. A preset fixes the two tones, the ratio, the method and the
             order default (5 for SMPTE, 3 for CCIF, the QA40x's own). <strong>Custom</strong> frees
-            them. The <strong>DIM</strong> test is not offered here: its low tone is a square wave,
-            and this sweep plays two sines. Run DIM on the FFT screen.
+            them. <strong>DIM 3.15 kHz square + 15 kHz (4:1)</strong> is the transient test (IEC
+            60268-3): a square band-limited at 30 kHz — its odd harmonics to 28.35 kHz — plus a sine,
+            the same comb the FFT screen's DIM preset plays, built by one definition both screens
+            share. Its level is the comb's sine-equivalent peak, its products are read by the SMPTE
+            rule around the 15 kHz sine and counted to 30 kHz, and it needs a sweep rate above
+            about 58 kHz for the square's top harmonic. Its end level stops 4.81 dB under the
+            generator's ceiling: the output range is chosen from the tones' summed amplitudes,
+            which for the comb sit that far above its real peak. Only the products around the sine
+            are counted, not the full IEC DIM product set.
           </td>
         </tr>
         <tr>
@@ -271,7 +278,11 @@ const { showPage } = useManual()
       order's own contribution, <strong>IM6+</strong> everything from the sixth order up,
       <strong>Magn</strong> the sine-equivalent output over the generator's, and
       <strong>Noise</strong> the residual. The readings table's first column is the level on the
-      chosen x axis. The spectrum preview in the rail shows the pair and its products at the selected
+      chosen x axis. Its first line also carries <strong>Low tone</strong> and <strong>High
+      tone</strong> — each tone's own measured level, in dBV — and <strong>Pair RMS</strong>, the
+      pair's true RMS; under DIM the low tone is the square's fundamental. With a Max order above 5
+      the second line lists <strong>IM6</strong> up to the highest order measured one by one, where
+      the chart keeps them as the single IM6+ trace. The spectrum preview in the rail shows the pair and its products at the selected
       point — for SMPTE the sidebands fanning out around the carrier, for CCIF the difference tones at
       1 kHz and 18 kHz.
     </p>
@@ -289,7 +300,9 @@ const { showPage } = useManual()
       A saved result stores one capture per level with the IMD figures as metric rows (<code>imd_percent</code>,
       <code>im2_percent</code> … and both level conventions), and the CSV export leads with the
       sine-equivalent generator level in volts, then per channel the output on both conventions, the
-      power, the magnitude, IMD, IM2 to IM5 and the noise. Percentages are written to six
+      power, the magnitude, IMD, IM2 to IM5 and the noise, then <code>im6_percent</code> up to the
+      highest order any point measured — those columns only exist when Max order is above 5, and a
+      point that measured fewer orders leaves its cells empty. Percentages are written to six
       significant figures, so a small one reads like <code>9.12346E-05</code>, which any
       spreadsheet takes. A stored result overlays on this chart from the history list like any
       sweep.

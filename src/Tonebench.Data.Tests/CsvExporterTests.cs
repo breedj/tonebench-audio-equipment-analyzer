@@ -277,6 +277,43 @@ public class CsvExporterTests
     }
 
     /// <summary>
+    /// A Max order above five stores every order up to it, and the file carries one column each,
+    /// up to the highest any point measured -- written only then, so a Max order 5 file keeps the
+    /// header above. A point that stopped short leaves its higher columns empty.
+    /// </summary>
+    [Fact]
+    public void ExportSweep_ImdSweep_WritesEachOrderAboveFiveThatWasMeasured()
+    {
+        var detail = BuildSweepDetail();
+        StoredSweepPoint At(int seq, double generatorVolt, int highestOrder)
+        {
+            var metrics = new Dictionary<string, double>
+            {
+                ["fundamental_hz"] = 60.0,
+                ["generator_volt"] = generatorVolt,
+                ["imd_percent"] = 0.02,
+            };
+            for (int order = 2; order <= highestOrder; order++)
+                metrics[$"im{order}_percent"] = 0.001 * order;
+            return new StoredSweepPoint(seq, 60.0, new Dictionary<int, IReadOnlyDictionary<string, double>> { [0] = metrics });
+        }
+
+        string csv = CsvExporter.ExportSweep(detail, [At(0, 0.1, 9), At(1, 0.2, 7)]);
+        var dataLines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith('#')).ToArray();
+        var header = dataLines[0].Split(',');
+
+        string[] aboveFive = ["ch0_im6_percent", "ch0_im7_percent", "ch0_im8_percent", "ch0_im9_percent"];
+        Assert.Equal(aboveFive, header.Where(aboveFive.Contains));
+        // After the fixed set, in order.
+        Assert.True(Array.IndexOf(header, "ch0_im6_percent") > Array.IndexOf(header, "ch0_noise_percent"));
+        Assert.DoesNotContain("ch0_im10_percent", header);
+
+        int im9 = Array.IndexOf(header, "ch0_im9_percent");
+        Assert.Equal("0.009", dataLines[1].Split(',')[im9]);
+        Assert.Equal("", dataLines[2].Split(',')[im9]);
+    }
+
+    /// <summary>
     /// A distortion figure is written to six significant figures, not six decimals. At this
     /// analyzer's level a loopback THD is 1e-4 % and below: six decimals kept two digits of
     /// 0.000091 %, and wrote anything under 5e-7 % as a zero that is not one. The other columns

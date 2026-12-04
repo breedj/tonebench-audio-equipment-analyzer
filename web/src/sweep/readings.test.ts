@@ -5,6 +5,7 @@ import {
   formatGenerator,
   formatMagnitude,
   formatPower,
+  imdHighestOrder,
   sweepMetricColumns,
   sweepReadoutLines,
   sweepMetricRow,
@@ -120,6 +121,50 @@ describe('sweepReadoutLines', () => {
   })
 })
 
+describe('the IMD table', () => {
+  const imdPoint = (orderPercent: number[]) =>
+    point({ imd: { toneLowDbv: -3.5, toneHighDbv: -15.54, combinedRmsDbv: -3.24, orderPercent } })
+
+  // Stored on every point and on the wire since the IMD sweep existed, and shown nowhere until 2026-12-04.
+  it('reads both tone levels and the pair RMS, on the level line', () => {
+    const columns = sweepMetricColumns('Conventional', 'imd', 'outputVolt')
+    const row = sweepMetricRow(imdPoint([0.1, 0.05]), 'Conventional', 'outputVolt', 'percent', 8, 'imd')
+    expect(row.slice(-3)).toEqual(['-3.50 dBV', '-15.54 dBV', '-3.24 dBV'])
+    const [level] = sweepReadoutLines('Conventional', 'imd', 'outputVolt')
+    expect(level.map((i) => columns[i]).slice(-3)).toEqual(['Low tone', 'High tone', 'Pair RMS'])
+    // A point with nothing to read prints dashes, not a crash or a zero.
+    expect(sweepMetricRow(point(), 'Conventional', 'outputVolt', 'percent', 8, 'imd').slice(-3)).toEqual(['—', '—', '—'])
+  })
+
+  it('shows each order past five on its own when the run measured them, and IM6+ when it did not', () => {
+    const orders = [0.1, 0.05, 0.02, 0.01, 0.004, 0.002, 0.001]
+    const highest = imdHighestOrder([imdPoint(orders), null])
+    expect(highest).toBe(8)
+
+    const columns = sweepMetricColumns('Conventional', 'imd', 'outputVolt', highest)
+    const [, orderLine] = sweepReadoutLines('Conventional', 'imd', 'outputVolt', highest)
+    expect(orderLine.map((i) => columns[i])).toEqual(['IMD', 'IM2', 'IM3', 'IM4', 'IM5', 'IM6', 'IM7', 'IM8'])
+    const row = sweepMetricRow(imdPoint(orders), 'Conventional', 'outputVolt', 'percent', 8, 'imd', highest)
+    expect(row).toHaveLength(columns.length)
+    expect(orderLine.slice(-3).map((i) => row[i])).toEqual(['0.0040%', '0.0020%', '0.0010%'])
+
+    // A channel that measured fewer orders than its neighbour reads dashes in the columns it lacks.
+    const short = sweepMetricRow(imdPoint([0.1, 0.05, 0.02, 0.01, 0.004]), 'Conventional', 'outputVolt', 'percent', 8, 'imd', highest)
+    expect(orderLine.slice(-3).map((i) => short[i])).toEqual(['0.0040%', '—', '—'])
+
+    expect(imdHighestOrder([imdPoint([0.1, 0.05, 0.02]), point()])).toBe(5)
+    expect(sweepMetricColumns('Conventional', 'imd', 'outputVolt', 5)).toContain('IM6+')
+  })
+
+  it('covers every column once on both lines at every order count', () => {
+    for (const highest of [5, 6, 12]) {
+      const columns = sweepMetricColumns('Conventional', 'imd', 'outputVolt', highest)
+      const indices = sweepReadoutLines('Conventional', 'imd', 'outputVolt', highest).flat()
+      expect([...indices].sort((a, b) => a - b)).toEqual(columns.map((_, i) => i))
+    }
+  })
+})
+
 describe('sweepMetricColumns and sweepMetricRow', () => {
   it('lay out the same thirteen columns for a conventional THD sweep against frequency', () => {
     expect(sweepMetricColumns('Conventional', 'thd', 'frequency')).toEqual([
@@ -153,6 +198,7 @@ describe('sweepMetricColumns and sweepMetricRow', () => {
     ])
     expect(sweepMetricColumns('Conventional', 'imd', 'outputVolt')).toEqual([
       'Output voltage', 'Generator', 'IMD', 'Magnitude', 'IM2', 'IM3', 'IM4', 'IM5', 'IM6+', 'Power', 'Noise floor',
+      'Low tone', 'High tone', 'Pair RMS',
     ])
     // A normalized run reads its normalized figures, gaps where it has none.
     expect(sweepMetricRow(point(), 'FrequencyNormalized', 'frequency', 'percent', 8).slice(2, 9)).toEqual([

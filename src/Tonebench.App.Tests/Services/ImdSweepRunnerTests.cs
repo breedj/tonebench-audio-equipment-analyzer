@@ -310,18 +310,165 @@ public class ImdSweepRunnerTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Request(startVolt: 0.5, endVolt: 0.25).Validate());
     }
 
+    // ---- DIM: a 3.15 kHz square plus a 15 kHz sine, played as DimStimulus's comb ----
+
+    private const double DimRateHz = 192_000.0;
+
+    private const int DimFftSize = 16384;
+
+    /// <summary>DIM on the fast grid at 192 kHz: bins 269 and 1281 (3152.3 Hz + 15011.7 Hz), odd so the snap leaves them alone.</summary>
+    private const double DimLowHz = 269 * DimRateHz / DimFftSize;
+
+    private const double DimHighHz = 1281 * DimRateHz / DimFftSize;
+
+    private static ImdSweepRequest DimRequest(double startVolt, double endVolt, int stepsPerOctave = 1) =>
+        new(
+            IntermodulationPreset.Dim, DimLowHz, DimHighHz, 4.0, IntermodulationMethod.Smpte, 5,
+            startVolt, endVolt, stepsPerOctave, LoadOhms: 8.0,
+            ProcessLeft: true, ProcessRight: false, AverageCount: 1, MeasureNoiseFloor: false,
+            FftSize: DimFftSize, SampleRateHz: DimRateHz);
+
+    /// <summary>Records every generator configuration a run writes.</summary>
+    private sealed class GeneratorRecordingDevice : FakeAnalyzerDevice
+    {
+        public List<GeneratorConfig> Configs { get; } = [];
+
+        public override Task ConfigureGeneratorAsync(GeneratorConfig config, CancellationToken ct)
+        {
+            Configs.Add(config);
+            return base.ConfigureGeneratorAsync(config, ct);
+        }
+    }
+
     /// <summary>
-    /// DIM's low tone is a square; this runner plays two sines, so a DIM sweep would measure a
-    /// 3.15 kHz sine + 15 kHz under DIM's name. The panel does not offer it, and this is the refusal
-    /// for a caller that is not the panel.
+    /// The sweep plays the comb <see cref="DimStimulus"/> builds -- the one definition the FFT
+    /// screen's copy is pinned to -- at each sine-equivalent level, and reads the comb back as a comb:
+    /// on a straight wire the measured level is the generator's, where the two-tone formula would
+    /// have read it 0.52 dB high.
     /// </summary>
     [Fact]
-    public void Validate_RejectsTheDimPreset_WhichTheSweepCannotPlay()
+    public async Task ADimSweep_PlaysTheDimStimulusComb_AtEveryLevel_AndReadsItBackAtUnityGain()
     {
-        var dim = Request() with { Preset = IntermodulationPreset.Dim };
+        var device = new GeneratorRecordingDevice();
+        var harness = await CreateAsync(device);
 
-        var ex = Assert.Throws<ArgumentOutOfRangeException>(dim.Validate);
-        Assert.Contains("square wave", ex.Message);
+        var started = await harness.Runner.StartAsync(DimRequest(0.05, 0.2), CancellationToken.None);
+        var status = await AwaitCompletionAsync(harness.Runner);
+
+        AssertFinished(status);
+        Assert.Equal(3, started.PointCount);
+
+        var played = device.Configs.Where(c => c.Left.Enabled).Select(c => c.Left).ToList();
+        Assert.NotEmpty(played);
+        foreach (var channel in played)
+        {
+            Assert.Equal(GeneratorKind.Tones, channel.Kind);
+            double sineEqDbv = DimStimulus.SineEquivalentDbv(channel.Tones[0].AmplitudeDbv, channel.Tones[^1].AmplitudeDbv, 5);
+            var expected = DimStimulus.Tones(DimLowHz, DimHighHz, 4.0, DimStimulus.SquareCornerHz, sineEqDbv);
+            Assert.Equal(expected.Select(t => t.FrequencyHz), channel.Tones.Select(t => t.FrequencyHz));
+            Assert.Equal(expected.Select(t => Math.Round(t.AmplitudeDbv, 9)), channel.Tones.Select(t => Math.Round(t.AmplitudeDbv, 9)));
+            Assert.Equal(expected.Select(t => t.PhaseRad), channel.Tones.Select(t => t.PhaseRad));
+        }
+
+        // Every level of the ladder was played as a comb at that level.
+        foreach (double volt in started.LevelsVolt)
+        {
+            double dbv = 20.0 * Math.Log10(volt);
+            Assert.Contains(played, c => Math.Abs(DimStimulus.SineEquivalentDbv(c.Tones[0].AmplitudeDbv, c.Tones[^1].AmplitudeDbv, 5) - dbv) < 1e-9);
+        }
+
+        Assert.All(status.Points, p => Assert.Equal(0.0, p.GainDb, 1));
+        Assert.All(status.Points, p => Assert.Equal(DimLowHz, p.ToneLowHz, 3));
+        Assert.All(status.Points, p => Assert.Equal(DimHighHz, p.ToneHighHz, 3));
+    }
+
+    /// <summary>
+    /// The DIM figure rises toward clipping: on the simulator's solid-state stage -- clean below its
+    /// 1 V peak rail, a wall above it -- the comb is undistorted while its peak is under the rail and
+    /// the products climb once it reaches it. The comb's peak is the sine-equivalent peak, so the
+    /// rail is at 0.707 V on this ladder.
+    /// </summary>
+    [Fact]
+    public async Task ADimSweep_OnTheClippingModel_ReadsDimRisingTowardTheRail()
+    {
+        var harness = await CreateAsync(ClippingDut());
+
+        await harness.Runner.StartAsync(DimRequest(0.05, 1.6), CancellationToken.None);
+        var status = await AwaitCompletionAsync(harness.Runner);
+
+        AssertFinished(status);
+        Assert.Equal(6, status.Points.Count);
+        var belowRail = status.Points.Where(p => p.GeneratorSineEquivalentDbv < 20.0 * Math.Log10(0.6)).ToList();
+        var pastRail = status.Points[^1];
+        Assert.NotEmpty(belowRail);
+        Assert.All(belowRail, p => Assert.True(p.ImdPercent < 0.01, $"{p.ImdPercent:0.#####} % at {p.GeneratorSineEquivalentDbv:0.#} dBV, under the rail"));
+        Assert.True(pastRail.ImdPercent > 1.0, $"{pastRail.ImdPercent:0.###} % past the rail");
+        Assert.True(status.Points[^1].ImdPercent > status.Points[^2].ImdPercent, "the figure should still be rising at the top");
+    }
+
+    /// <summary>
+    /// On the crossover model the DIM figure moves the way that model's THD does -- down as the level
+    /// rises, the notch being a fixed width a larger signal spends less of its cycle in. The model has
+    /// no rail, so there is no clipping for it to rise toward.
+    /// </summary>
+    [Fact]
+    public async Task ADimSweep_OnTheCrossoverModel_ReadsDimFallingAsTheLevelRises()
+    {
+        var harness = await CreateAsync(SimulatedDutModel.ClassAbCrossover);
+
+        await harness.Runner.StartAsync(DimRequest(0.05, 1.6), CancellationToken.None);
+        var status = await AwaitCompletionAsync(harness.Runner);
+
+        AssertFinished(status);
+        double first = status.Points[0].ImdPercent;
+        double last = status.Points[^1].ImdPercent;
+        Assert.True(first > 0.0 && last > 0.0);
+        Assert.True(20.0 * Math.Log10(first / last) > 6.0, $"expected DIM to fall with level, got {first:0.####} % .. {last:0.####} %");
+    }
+
+    [Fact]
+    public void Validate_ADimSweep_NeedsARateAboveItsHighestSquareHarmonic()
+    {
+        DimRequest(0.05, 1.0).Validate();
+
+        // At 48 kHz the fifth harmonic (5 x 3152 = 15762 Hz is fine, 9 x 3152 = 28371 Hz is not).
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => (DimRequest(0.05, 1.0) with { SampleRateHz = 48_000.0, FftSize = 4096 }).Validate());
+        Assert.Contains("highest harmonic", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_ADimSweep_IsReadByTheSmpteMethod()
+    {
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => (DimRequest(0.05, 1.0) with { Method = IntermodulationMethod.Ccif }).Validate());
+        Assert.Contains("SMPTE", ex.Message);
+    }
+
+    /// <summary>
+    /// The output range is chosen from the tones' summed amplitudes, which for the comb sit 4.81 dB
+    /// above its peak, so a DIM end level stops that far under the ceiling -- or the session would
+    /// call a stimulus that fits clipped.
+    /// </summary>
+    [Fact]
+    public void Validate_ADimEndLevel_StopsTheCombsHeadroomUnderTheCeiling()
+    {
+        var request = DimRequest(0.05, 1.0) with { MaxGeneratorDbv = 18.0 };
+        Assert.Equal(4.81, request.GeneratorHeadroomDb, 2);
+        Assert.Equal(Math.Pow(10.0, (18.0 - 4.81) / 20.0), request.MaxGeneratorVolt, 2);
+
+        (request with { EndLevelVolt = 4.5 }).Validate();
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => (request with { EndLevelVolt = 5.0 }).Validate());
+        Assert.Contains("DIM comb", ex.Message);
+
+        // A pair has no such headroom.
+        Assert.Equal(0.0, (Request() with { MaxGeneratorDbv = 18.0 }).GeneratorHeadroomDb);
+    }
+
+    [Fact]
+    public void ADimSweep_CountsProductsToTheSquaresCorner_UnlessToldOtherwise()
+    {
+        Assert.Equal(DimStimulus.SquareCornerHz, DimRequest(0.05, 1.0).EffectiveMaxProductFreqHz);
+        Assert.Equal(25_000.0, (DimRequest(0.05, 1.0) with { MaxProductFreqHz = 25_000.0 }).EffectiveMaxProductFreqHz);
+        Assert.Null(Request().EffectiveMaxProductFreqHz);
     }
 
     [Fact]

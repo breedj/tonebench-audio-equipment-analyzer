@@ -4865,6 +4865,21 @@ export interface ThdSweepPoint {
    * stored result, a test fixture -- reads as clean.
    */
   suspect?: number
+  /**
+   * What an IMD point carries beyond the slots it is mapped onto (imd/points.ts): both tones'
+   * measured levels, the pair's true RMS, and every order measured -- index 0 = order 2, up to the
+   * run's Max order, where `harmonicPercent` stops at 5. Absent on a THD point and on a point built
+   * before these were read.
+   */
+  imd?: ImdPointExtras | null
+}
+
+/** See ThdSweepPoint.imd. */
+export interface ImdPointExtras {
+  toneLowDbv: number
+  toneHighDbv: number
+  combinedRmsDbv: number
+  orderPercent: number[]
 }
 
 // The IMD-vs-amplitude sweep — mirrors Tonebench.App/Endpoints/ImdSweepEndpoints.cs and

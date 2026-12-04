@@ -110,28 +110,72 @@ interface MetricColumnSpec {
  * on it reads THD/D2…, and the header is the only place that difference is stated; the IMD family
  * renames the total and the orders the same way.</p>
  */
-function sweepMetricColumnSpecs(method: ThdMethodName, family: SweepTraceFamily, xAxis: SweepXAxis): MetricColumnSpec[] {
+function sweepMetricColumnSpecs(
+  method: ThdMethodName,
+  family: SweepTraceFamily,
+  xAxis: SweepXAxis,
+  highestImdOrder: number,
+): MetricColumnSpec[] {
   const t = (key: SweepTraceKey) => sweepTraceLabel(key, method, family)
   const level = (label: string): MetricColumnSpec => ({ label, readoutLine: 0 })
   const order = (label: string): MetricColumnSpec => ({ label, readoutLine: 1 })
+  if (family === 'imd') {
+    return [
+      level(sweepXLabel(xAxis)),
+      ...(showsGeneratorColumn(xAxis) ? [level('Generator')] : []),
+      order(t('thd')), level('Magnitude'),
+      order(t('d2')), order(t('d3')), order(t('d4')), order(t('d5')),
+      ...imdHighOrderLabels(highestImdOrder).map(order),
+      level('Power'), level('Noise floor'),
+      level('Low tone'), level('High tone'), level('Pair RMS'),
+    ]
+  }
   return [
     level(sweepXLabel(xAxis)),
     ...(showsGeneratorColumn(xAxis) ? [level('Generator')] : []),
     order(t('thd')), level('Magnitude'),
     order(t('d2')), order(t('d3')), order(t('d4')), order(t('d5')), order(t('d6plus')),
     level('Power'), level('Noise floor'),
-    // The two band-integrated figures, printed for every sweep that has them -- an IMD run carries
-    // NaN for both and formatDistortion renders that as the table's own dash.
-    ...(family === 'imd' ? [] : [level('THD+N'), level('SNR')]),
+    level('THD+N'), level('SNR'),
   ]
+}
+
+/**
+ * The IMD columns past IM5: one per order measured when the run's Max order is above 5 -- what
+ * `OrderPercent` always carried and nothing showed -- and the folded IM6+ otherwise, which there is
+ * a dash, no order above 5 having been asked for. The chart keeps IM6+ as one trace either way:
+ * twelve traces on one chart are unreadable, twelve cells in a row are not.
+ */
+function imdHighOrderLabels(highestImdOrder: number): string[] {
+  if (highestImdOrder <= 5) return ['IM6+']
+  return Array.from({ length: highestImdOrder - 5 }, (_, i) => `IM${i + 6}`)
+}
+
+/**
+ * The highest IMD order any of these points measured, and never below 5 -- what decides whether a
+ * run's table carries IM6..IMn or the folded IM6+. Taken from the points rather than the run's
+ * settings, so a stored run reads the orders it actually holds.
+ */
+export function imdHighestOrder(points: readonly (ThdSweepPoint | null | undefined)[]): number {
+  let highest = 5
+  for (const point of points) {
+    const measured = point?.imd?.orderPercent.length ?? 0
+    if (measured > 0) highest = Math.max(highest, measured + 1)
+  }
+  return highest
+}
+
+/** A measured tone or pair level in dBV, or the table's dash. */
+function formatDbv(dbv: number | undefined): string {
+  return dbv !== undefined && Number.isFinite(dbv) ? `${dbv.toFixed(2)} dBV` : '—'
 }
 
 /**
  * The metrics table's columns, in order, for one run's method — the flat list, which is the order
  * {@link sweepMetricRow} returns its values in and the order the report's table prints.
  */
-export function sweepMetricColumns(method: ThdMethodName, family: SweepTraceFamily, xAxis: SweepXAxis): string[] {
-  return sweepMetricColumnSpecs(method, family, xAxis).map((c) => c.label)
+export function sweepMetricColumns(method: ThdMethodName, family: SweepTraceFamily, xAxis: SweepXAxis, highestImdOrder = 5): string[] {
+  return sweepMetricColumnSpecs(method, family, xAxis, highestImdOrder).map((c) => c.label)
 }
 
 /**
@@ -153,8 +197,8 @@ export function sweepMetricColumns(method: ThdMethodName, family: SweepTraceFami
  * <p>Nothing here reaches the report: paper has room for one line, and
  * {@link sweepMetricColumns} is unchanged for it.</p>
  */
-export function sweepReadoutLines(method: ThdMethodName, family: SweepTraceFamily, xAxis: SweepXAxis): number[][] {
-  const specs = sweepMetricColumnSpecs(method, family, xAxis)
+export function sweepReadoutLines(method: ThdMethodName, family: SweepTraceFamily, xAxis: SweepXAxis, highestImdOrder = 5): number[][] {
+  const specs = sweepMetricColumnSpecs(method, family, xAxis, highestImdOrder)
   return [0, 1].map((line) =>
     specs.reduce<number[]>((out, spec, i) => (spec.readoutLine === line ? [...out, i] : out), []),
   )
@@ -168,9 +212,36 @@ export function sweepMetricRow(
   unit: SweepUnit,
   loadOhms: number,
   family: SweepTraceFamily = 'thd',
+  highestImdOrder = 5,
 ): string[] {
   const v = (key: SweepTraceKey) => sweepTraceValue(point, key, method)
   const d = (key: SweepTraceKey) => formatDistortion(v(key), unit, point.gainDb)
+  if (family === 'imd') {
+    // Orders past 5 off the point's own list; an order this run did not measure is a dash, as an
+    // absent IM4 or IM5 already is.
+    const highOrders =
+      highestImdOrder <= 5
+        ? [d('d6plus')]
+        : Array.from({ length: highestImdOrder - 5 }, (_, i) =>
+            formatDistortion(point.imd?.orderPercent[i + 4] ?? Number.NaN, unit, point.gainDb),
+          )
+    return [
+      formatSweepX(sweepXValue(point, xAxis), xAxis),
+      ...(showsGeneratorColumn(xAxis) ? [formatGenerator(point.generatorDbv)] : []),
+      d('thd'),
+      formatMagnitude(point.gainDb),
+      d('d2'),
+      d('d3'),
+      d('d4'),
+      d('d5'),
+      ...highOrders,
+      formatPower(point.powerWatt, loadOhms),
+      d('noise'),
+      formatDbv(point.imd?.toneLowDbv),
+      formatDbv(point.imd?.toneHighDbv),
+      formatDbv(point.imd?.combinedRmsDbv),
+    ]
+  }
   return [
     formatSweepX(sweepXValue(point, xAxis), xAxis),
     ...(showsGeneratorColumn(xAxis) ? [formatGenerator(point.generatorDbv)] : []),
@@ -187,7 +258,8 @@ export function sweepMetricRow(
     // room to be unambiguous, where the chart has to share one axis with the distortion traces and
     // draws the noise instead (sweepTraceValue). THD+N follows the unit toggle like every other
     // distortion column.
-    ...(family === 'imd' ? [] : [d('thdn'), formatSnr(point.snrDb)]),
+    d('thdn'),
+    formatSnr(point.snrDb),
   ]
 }
 

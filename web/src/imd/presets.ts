@@ -170,12 +170,11 @@ export function formatPresetHz(hz: number): string {
 }
 
 /**
- * The presets the IMD *sweep* can play: two sines. The sweep's runner synthesizes a plain tone pair
- * at each level, so a `SquarePlusSine` preset (DIM) would be measured as a 3.15 kHz sine + 15 kHz
- * and stored under DIM's name; `ImdSweepRequest.Validate` refuses it on the server too. DIM stays on
- * the FFT screen, which composes the square as a tone list.
+ * The presets the IMD *sweep* offers: all of them. DIM was left out from 2026-12-03 to 2026-12-04,
+ * the sweep's runner then playing a plain tone pair at each level; it now plays the same comb this
+ * file builds (`Tonebench.Dsp.DimStimulus`, pinned to `dimComb` by `dim.fixture.json`).
  */
-export const IMD_SWEEP_PRESETS: readonly ImdPreset[] = IMD_PRESETS.filter((p) => p.stimulus !== 'SquarePlusSine')
+export const IMD_SWEEP_PRESETS: readonly ImdPreset[] = IMD_PRESETS
 
 export function imdPreset(id: ImdPresetId): ImdPreset {
   return IMD_PRESETS.find((p) => p.value === id) ?? IMD_PRESETS[0]!
@@ -248,23 +247,61 @@ export function squareHarmonicCount(lowHz: number, cornerHz: number): number {
  * and -1.29 dB at 4:1 with five harmonics. No run-time peak search is needed anywhere.</p>
  */
 export function dimTones(preset: ImdPreset, sineEquivalentDbvValue: number): GeneratorTone[] {
-  const harmonics = squareHarmonicCount(preset.lowHz, preset.squareCornerHz ?? preset.highHz * 2)
-  const sineShare = 1 / (preset.ratio + 1)
-  const fundamentalShare = (preset.ratio * sineShare) / squarePeakFactor(harmonics)
-  const tones: GeneratorTone[] = []
+  const comb = dimComb(
+    preset.lowHz,
+    preset.highHz,
+    preset.ratio,
+    preset.squareCornerHz ?? preset.highHz * 2,
+    sineEquivalentDbvValue,
+  )
+  return comb.map((tone) =>
+    tone.phaseRad === 0
+      ? { freqHz: tone.freqHz, ampDbv: round(tone.ampDbv) }
+      : { freqHz: tone.freqHz, ampDbv: round(tone.ampDbv), phaseRad: tone.phaseRad },
+  )
+}
+
+/**
+ * The DIM comb unrounded -- the browser's copy of `Tonebench.Dsp.DimStimulus.Tones`, which the IMD
+ * sweep plays. `dim.test.ts` asserts it against `dim.fixture.json`, written by the C# side, so the
+ * FFT screen and the sweep cannot come to play two different DIM stimuli under one name.
+ */
+export function dimComb(
+  lowHz: number,
+  highHz: number,
+  ratio: number,
+  cornerHz: number,
+  sineEquivalentDbvValue: number,
+): { freqHz: number; ampDbv: number; phaseRad: number }[] {
+  const harmonics = squareHarmonicCount(lowHz, cornerHz)
+  const sineShare = 1 / (ratio + 1)
+  const fundamentalShare = (ratio * sineShare) / squarePeakFactor(harmonics)
+  const tones: { freqHz: number; ampDbv: number; phaseRad: number }[] = []
   for (let k = 0; k < harmonics; k++) {
     const n = 2 * k + 1
     tones.push({
-      freqHz: preset.lowHz * n,
-      ampDbv: round(sineEquivalentDbvValue + 20 * Math.log10(fundamentalShare / n)),
+      freqHz: lowHz * n,
+      ampDbv: sineEquivalentDbvValue + 20 * Math.log10(fundamentalShare / n),
       phaseRad: -Math.PI / 2,
     })
   }
-  tones.push({
-    freqHz: preset.highHz,
-    ampDbv: round(sineEquivalentDbvValue + 20 * Math.log10(sineShare)),
-  })
+  tones.push({ freqHz: highHz, ampDbv: sineEquivalentDbvValue + 20 * Math.log10(sineShare), phaseRad: 0 })
   return tones
+}
+
+/**
+ * The comb's summed amplitudes over its sine-equivalent amplitude -- `DimStimulus.AmplitudeSumFactor`.
+ * The output range is chosen from the tones' summed amplitudes, phases unseen, so a DIM level is
+ * capped at the generator's ceiling divided by this (1.7398, 4.81 dB, at 4:1 under 30 kHz) or the
+ * range selector would call a stimulus that fits clipped.
+ */
+export function dimAmplitudeSumFactor(preset: ImdPreset): number {
+  const harmonics = squareHarmonicCount(preset.lowHz, preset.squareCornerHz ?? preset.highHz * 2)
+  const sineShare = 1 / (preset.ratio + 1)
+  const fundamentalShare = (preset.ratio * sineShare) / squarePeakFactor(harmonics)
+  let sum = sineShare
+  for (let k = 0; k < harmonics; k++) sum += fundamentalShare / (2 * k + 1)
+  return sum
 }
 
 /**

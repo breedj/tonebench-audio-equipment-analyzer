@@ -590,6 +590,20 @@ public static class CsvExporter
         if (normalized)
             columns = [.. columns, .. NormalizedSweepColumns];
 
+        // IMD orders past five, one column each up to the highest any point measured -- a Max order
+        // above 5 has always stored them, and the fixed set stopped at im5. Only when measured, so a
+        // Max order 5 file keeps the header it had.
+        if (imd)
+        {
+            int highestOrder = points
+                .SelectMany(p => p.MetricsByChannel.Values)
+                .Select(HighestImdOrder)
+                .DefaultIfEmpty(0)
+                .Max();
+            for (int order = 6; order <= highestOrder; order++)
+                columns = [.. columns, ($"im{order}_percent", $"im{order}_percent")];
+        }
+
         // A flagged point's reasons, as the SweepSuspect bits -- appended, like the normalized
         // columns, only when some point has any, so a clean sweep's file keeps the header it had.
         // Empty on a clean point rather than 0, the row being absent there.
@@ -641,6 +655,15 @@ public static class CsvExporter
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>The highest <c>im{k}_percent</c> one channel of one point carries, contiguous from 2; 0 for none.</summary>
+    private static int HighestImdOrder(IReadOnlyDictionary<string, double> metrics)
+    {
+        int order = 1;
+        while (metrics.ContainsKey($"im{order + 1}_percent"))
+            order++;
+        return order == 1 ? 0 : order;
     }
 
     /// <summary>The metric whose value moving from point to point marks a sweep as level-stepped rather than frequency-stepped.</summary>

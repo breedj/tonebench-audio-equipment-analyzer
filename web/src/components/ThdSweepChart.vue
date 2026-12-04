@@ -42,7 +42,7 @@ import {
   type SweepTraceKey,
 } from '../sweep/points'
 import { SWEEP_TRACE_COLORS } from '../sweep/traceColors'
-import { sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepReadoutLines } from '../sweep/readings'
+import { imdHighestOrder, sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepReadoutLines } from '../sweep/readings'
 import { isSuspect, suspectSentence } from '../sweep/suspect'
 import {
   decadeOrFallbackSplits,
@@ -823,13 +823,13 @@ function formatYTick(v: number): string {
  * report's sweep chapter tabulates every point with, so a figure on paper is the figure on screen.
  * The load a Power cell is quoted against is the shared one SweepConfigPanel's own load input edits.
  */
-function metricColumns(method: ThdMethodName, traceFamily: SweepTraceFamily = family.value): string[] {
-  return sweepMetricColumns(method, traceFamily, props.xAxis)
+function metricColumns(method: ThdMethodName, traceFamily: SweepTraceFamily, highestImdOrder: number): string[] {
+  return sweepMetricColumns(method, traceFamily, props.xAxis, highestImdOrder)
 }
 
 /** Which columns go on each of the readout's two lines — see sweepReadoutLines for why there are two. */
-function metricLines(method: ThdMethodName, traceFamily: SweepTraceFamily = family.value): number[][] {
-  return sweepReadoutLines(method, traceFamily, props.xAxis)
+function metricLines(method: ThdMethodName, traceFamily: SweepTraceFamily, highestImdOrder: number): number[][] {
+  return sweepReadoutLines(method, traceFamily, props.xAxis, highestImdOrder)
 }
 
 /**
@@ -837,8 +837,14 @@ function metricLines(method: ThdMethodName, traceFamily: SweepTraceFamily = fami
  * and against its run's load: a stored run's power was worked out against the load it ran into, so
  * its "(n Ω)" has to name that one and not the live panel's.
  */
-function metricsFor(point: ThdSweepPoint, method: ThdMethodName, runLoadOhms: number, traceFamily: SweepTraceFamily): string[] {
-  return sweepMetricRow(point, method, props.xAxis, props.unit, runLoadOhms, traceFamily)
+function metricsFor(
+  point: ThdSweepPoint,
+  method: ThdMethodName,
+  runLoadOhms: number,
+  traceFamily: SweepTraceFamily,
+  highestImdOrder: number,
+): string[] {
+  return sweepMetricRow(point, method, props.xAxis, props.unit, runLoadOhms, traceFamily, highestImdOrder)
 }
 
 /**
@@ -866,6 +872,8 @@ const metricGroups = computed(() => {
     traceFamily: SweepTraceFamily,
     runLoadOhms: number,
   ) {
+    // One header per run, so both channels' rows share one set of IMD order columns.
+    const highestOrder = imdHighestOrder([left, right])
     const rows = [
       // "Left", not "Left channel": the column the dot sits in is the channel column (its header
       // says so to a screen reader), and the word was 40 px of a readout that already does not fit.
@@ -877,12 +885,18 @@ const metricGroups = computed(() => {
         key: r.key,
         label: r.label,
         colorClass: r.colorClass,
-        values: metricsFor(r.point!, method, runLoadOhms, traceFamily),
+        values: metricsFor(r.point!, method, runLoadOhms, traceFamily, highestOrder),
         // Empty for a clean point. The figures stay as measured; this is what says not to lean on them.
         suspect: suspectSentence(r.point!.suspect),
       }))
     if (rows.length > 0)
-      groups.push({ key, name, columns: metricColumns(method, traceFamily), lines: metricLines(method, traceFamily), rows })
+      groups.push({
+        key,
+        name,
+        columns: metricColumns(method, traceFamily, highestOrder),
+        lines: metricLines(method, traceFamily, highestOrder),
+        rows,
+      })
   }
 
   add('live', null, thdMethod.value, props.selectedLeft, props.selectedRight, family.value, loadOhms.value)

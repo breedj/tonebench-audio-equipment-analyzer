@@ -58,7 +58,7 @@ internal class FakeAnalyzerDevice : IAnalyzerDevice
     public Task SetOutputRangeAsync(double dbv, CancellationToken ct) =>
         Unplugged ? FailAsLost("output range write") : _inner.SetOutputRangeAsync(dbv, ct);
 
-    public Task ConfigureGeneratorAsync(GeneratorConfig config, CancellationToken ct) =>
+    public virtual Task ConfigureGeneratorAsync(GeneratorConfig config, CancellationToken ct) =>
         Unplugged ? FailAsLost("generator config") : _inner.ConfigureGeneratorAsync(config, ct);
 
     /// <summary>

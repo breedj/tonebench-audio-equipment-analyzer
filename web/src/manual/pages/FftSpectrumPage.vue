@@ -71,6 +71,12 @@ const { showPage } = useManual()
             Captures one settled spectrum — the configured number of averages, or one record if
             averaging is off or the count is 1 — and stops by itself. This is what you want before
             saving a result. It measures exactly what RUN measures, capture delay included.
+            Each average after the first waits for half a record of new signal, so eight averages
+            take four and a half records rather than eight records' worth of nearly the same
+            samples: at 65536 points that is about 1.9 s at 192 kHz and 6.5 s at 48 kHz, capture
+            delay included. The FFT settings panel shows that figure as
+            <strong>SINGLE ≈ …</strong> before you press it, and the header strip counts down
+            while it runs. RUN is not paced that way: it redraws as fast as the display allows.
           </td>
         </tr>
         <tr>
@@ -975,6 +981,12 @@ const { showPage } = useManual()
       is not necessarily the one the dialog shows now — and a report states it once per channel.
     </p>
     <p>
+      A band can also hold nothing to integrate: a Custom band that lies wholly inside the
+      fundamental's notch, or one above Nyquist at the sample rate in use (30 – 40 kHz at 48 kHz).
+      THD+N, SNR and the other noise chips then read <code>n/a</code> with that reason on the
+      tooltip, rather than an SNR of +∞, and a saved result simply has no row for them.
+    </p>
+    <p>
       Those same chips read <code>n/a</code> whenever the stimulus is more than one tone — an IMD
       preset, any Sine tones stimulus with two or more tones, or a Multitone comb — and for a square
       or a triangle, whose own harmonic series fills the noise band. Every one of them
@@ -1169,7 +1181,11 @@ const { showPage } = useManual()
       small to separate the tones (they need to be at least 8 bins apart), the table says so
       instead of showing a number.
       <strong>Other peaks</strong> lists everything that is neither — mains hum and its harmonics,
-      intermodulation products, spurs — largest first, as many as you ask for. Both tables need a
+      intermodulation products, spurs — largest first, as many as you ask for. A peak there is a
+      local maximum of the spectrum, and each one claims the window's main lobe around it, so a
+      single spur is one line whatever the window: under Flat Top or Kaiser 7, whose lobes are
+      several bins wide, it used to come back as the spur and its own shoulders, and the slope just
+      past a harmonic could be listed as a peak of its own. Both tables need a
       single fundamental to refer to, so neither appears for Multitone or White noise. A square or
       triangle keeps them both: those shapes have one unmistakable fundamental, and the harmonics
       table against their known series is most of what the measurement is for. Both tables open
@@ -1394,12 +1410,40 @@ const { showPage } = useManual()
       is what gets stored, together with the metrics, the settings that produced it and a preview.
       <strong>Clear</strong> empties the chart, scope and meters without touching anything saved.
     </p>
+    <p>
+      The settings stored are the ones the capture was <em>taken</em> with, not the bench as it is
+      when you press Save. STOP silences the generator and closes the stream, so a save that read
+      the bench afterwards would record a silent generator, the output range a silent generator
+      gets and the default sample rate — and a result taken at 48 kHz would then be reported, and
+      its bins labelled, as 192 kHz. The sample rate, FFT size and averaging, the generator and its
+      filter, both ranges and the drop counters are stamped on the capture as it is analysed and
+      saved from there. The load, the averages actually taken and the Other peaks are stored too,
+      so a report of the result prints the same power figures and the same tables as the screen.
+    </p>
+    <p>
+      A capture that cannot be fully trusted is <strong>marked</strong> when it is saved: one that
+      had dropped audio while it filled, a generator that clipped, fewer averages than were asked
+      for, or an input that reached its range's full scale. The history list shows a
+      <strong>suspect</strong> chip on such a result, with the reasons on its tooltip; the CSV
+      carries them in its header and the report prints them as a line of their own. The capture is
+      kept as it is — the mark says what to doubt about it.
+    </p>
 
     <div class="manual-note">
       <p>
         If the status bar shows <strong>dropped</strong> chunks or blocks, the noise floor and THD+N
         on screen are not trustworthy — a dropped chunk splices the sample stream, which smears
         tones and lifts the floor. Re-run the measurement rather than reading through it.
+      </p>
+      <p>
+        A red <strong>input over range</strong> badge in the status bar means the capture on screen
+        reached within half a decibel of the input range's full scale, so the analyzer's own input
+        may have clipped it — and the distortion of a clipped input lands on exactly the harmonics
+        being measured. It is judged on the capture, not the live signal, so it stays while you
+        read a stopped capture and goes with the next one that fits. With Ranging on Auto a QA40x
+        steps the range up and throws that record away, so it is seen mostly under Manual ranging
+        and on a sound card, which has no range to step. It sits beside the
+        <strong>generator clipped</strong> badge, which is about the output side.
       </p>
     </div>
   </div>

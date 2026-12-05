@@ -2,8 +2,19 @@ import { ref } from 'vue'
 import { useProjects } from './useProjects'
 import { GEN_METRIC_LABEL } from '../metrics'
 
-/** What a brand-new measurement type (or one saved before this feature existed) shows. */
-export const DEFAULT_SELECTED_METRICS = [GEN_METRIC_LABEL, 'THD %', 'Pk dBV']
+/**
+ * What a brand-new measurement type (or one saved before this feature existed) shows.
+ *
+ * Freq Hz is in it because it is the tile that carries `fundamentalDisplacementTitle` -- the one
+ * warning the app has for "the line every harmonic figure was measured against is not the tone you
+ * asked for". Without it the strip showed THD % and Pk dBV only, so that warning was attached to a
+ * tile nobody had on screen and reached nobody: a 150 Hz tone read THD 5 % against a fundamental
+ * found at 298.8 Hz, and the sole visible clue was the Harmonics table's own "Fundamental" row.
+ *
+ * Note this reaches new measurements only, per the changed-defaults rule -- a type that has been
+ * saved once carries its own list and keeps it.
+ */
+export const DEFAULT_SELECTED_METRICS = [GEN_METRIC_LABEL, 'Freq Hz', 'THD %', 'Pk dBV']
 
 // Module-level singleton, same pattern as useChartDisplay.ts / useSpectrumConfig.ts — MetricsPanel
 // (both channel instances), MetricPickerDialog and App.vue's save/load flow all need to see the

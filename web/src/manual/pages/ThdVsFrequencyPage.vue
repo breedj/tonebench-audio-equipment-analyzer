@@ -61,10 +61,11 @@ const { showPage } = useManual()
     <h3>Measuring one tone</h3>
     <p>
       Each point is one averaged record, Hann-windowed. The analyzer locates the fundamental as the
-      largest bin above the <strong>Fundamental min search</strong> frequency — 200 Hz on the FFT
-      screen, so mains hum is never mistaken for the tone, which a sweep lowers to half its own
-      start frequency, or a run from 20 Hz would fail to find its own tone for the whole bottom
-      decade — then looks for each harmonic at an integer multiple of that bin. The fundamental and
+      largest bin above the <strong>Fundamental min search</strong> frequency — 200 Hz, so that
+      mains hum is never mistaken for the tone — then looks for each harmonic at an integer
+      multiple of that bin. That floor is lowered automatically to half of whatever tone is being
+      played, here and on the FFT screen alike, so a tone below 200 Hz is still found; without
+      that, a sweep from 20 Hz would fail to locate its own tone for the whole bottom decade. The fundamental and
       every harmonic are measured by exactly the same three steps:
     </p>
     <ol>

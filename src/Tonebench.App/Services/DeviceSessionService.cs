@@ -2102,6 +2102,48 @@ public sealed class DeviceSessionService(
     }
 
     /// <summary>
+    /// The one writer of <see cref="SpectrumPipelineOptions.StimulusLowestToneHz"/>: the lowest
+    /// tone of the enabled channels' <em>snapped</em> effective tone lists, or null when nothing
+    /// tonal plays. Called on every configure and re-snap beside <see cref="SetMultitoneSpec"/>,
+    /// and for the same reason — this is the one place that knows what is really being played.
+    ///
+    /// <para>It lowers the fundamental peak search's floor so a tone below the configured 200 Hz
+    /// can be found at all; see that option's remarks for what it cost before it existed. The
+    /// three sweep runners lower the floor themselves, from the tone they are about to play, and
+    /// keep doing so: this writes a separate field, so their <c>Options with</c> is untouched and
+    /// neither can clobber the other — whichever asks for the lower floor wins.</para>
+    ///
+    /// <para>A comb is deliberately left out — a multitone has no one fundamental. The wave kinds
+    /// and the tone burst are deliberately in: <see cref="ResolveWaves"/> has already put the line
+    /// the analyzer will read on their tone list, and a 50 Hz square had exactly the same fault as
+    /// a 50 Hz sine. A chirp, noise, DC, an arbitrary file and silence all carry no tone list, so
+    /// they leave the configured floor alone.</para>
+    /// </summary>
+    private void SetStimulusLowestTone(GeneratorConfig snapped)
+    {
+        double? lowest = null;
+        foreach (var channel in new[] { snapped.Left, snapped.Right })
+        {
+            if (channel is not { Enabled: true } || channel.Kind == GeneratorKind.Multitone)
+                continue;
+
+            foreach (var tone in channel.Tones)
+            {
+                // A non-positive frequency is not a line anything can be searched for, and letting
+                // one through would take the floor to zero and hand the search the DC bin's skirt.
+                if (tone.FrequencyHz > 0.0 && (lowest is null || tone.FrequencyHz < lowest))
+                    lowest = tone.FrequencyHz;
+            }
+        }
+
+        var current = spectrumPipeline.Options;
+        if (Nullable.Equals(current.StimulusLowestToneHz, lowest))
+            return;
+
+        spectrumPipeline.Options = current with { StimulusLowestToneHz = lowest };
+    }
+
+    /// <summary>
     /// Fills in what a hard-switched shape or a tone burst really plays: its frequency quantised to
     /// a whole even sample period, and the level of its fundamental, as a one-entry effective tone
     /// list.
@@ -2642,6 +2684,7 @@ public sealed class DeviceSessionService(
         // leaks a tone across its neighbours.
         config = SnapTones(config);
         SetMultitoneSpec(config);
+        SetStimulusLowestTone(config);
         WarmPeriodicNoise(config, generatorRateHz);
 
         // After the two above, and before the output range below, and both halves of that matter.

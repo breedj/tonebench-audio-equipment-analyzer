@@ -1258,7 +1258,8 @@ const { showPage } = useManual()
     <p>
       The same question one level up, and it is marked the same way. The analyzer does not take the
       fundamental from the generator: it looks for <em>the loudest thing in the spectrum above
-      200 Hz</em> and calls that the fundamental. That is the right default, because the analyzer
+      200 Hz</em> — or above half the tone being played, whichever is lower, so that a tone under
+      200 Hz is still found — and calls that the fundamental. That is the right default, because the analyzer
       also has to measure signals it did not produce — a noise floor with the generator off, a CD
       player, someone else's DAC, a DUT that is oscillating — and because a measured frequency that
       is free to disagree with the one you asked for is a useful fault detector in its own right.
@@ -1267,8 +1268,8 @@ const { showPage } = useManual()
       But it can pick the wrong peak. When the <strong>Freq Hz</strong> reading is more than about a
       per cent from the frequency the generator is set to, it turns amber and gains a
       <strong>*</strong>, and hovering it names both frequencies. Three things cause it: mains hum
-      above 200 Hz against a very quiet signal, a strong interferer, or a fundamental that has been
-      removed ahead of the analyzer by an external notch filter or a distortion magnifier.
+      beating a very quiet signal, a strong interferer, or a fundamental that has been removed
+      ahead of the analyzer by an external notch filter or a distortion magnifier.
     </p>
     <p>
       <strong>It matters more than it looks</strong>, because everything else on the screen is

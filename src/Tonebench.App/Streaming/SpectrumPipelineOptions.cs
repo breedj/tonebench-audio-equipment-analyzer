@@ -1,4 +1,4 @@
-using Tonebench.Dsp;
+﻿using Tonebench.Dsp;
 
 namespace Tonebench.App.Streaming;
 
@@ -138,8 +138,46 @@ public sealed record SpectrumPipelineOptions
     /// <summary>
     /// Lower bound, in Hz, for locating the fundamental by peak search. Excludes DC and mains
     /// hum (50/60 Hz and its low harmonics) from being mistaken for the fundamental.
+    ///
+    /// <para>This is the <em>configured</em> floor and nothing derived ever overwrites it. The
+    /// floor actually used is <see cref="EffectiveFundamentalMinSearchHz"/>, which lowers it under
+    /// whatever the generator is playing — see <see cref="StimulusLowestToneHz"/>.</para>
     /// </summary>
     public double FundamentalMinSearchHz { get; init; } = 200.0;
+
+    /// <summary>
+    /// The lowest tone the generator is actually playing, or null when it plays no tone list (a
+    /// chirp, noise, DC, silence) or plays a comb. Written only by
+    /// <c>DeviceSessionService.SetStimulusLowestTone</c>, from the <em>snapped</em> config and on
+    /// every configure and re-snap, exactly as <see cref="Multitone"/> is — only the session knows
+    /// what is really being played.
+    ///
+    /// <para>It exists because <see cref="FundamentalMinSearchHz"/> defaults to 200 Hz, so the
+    /// peak search could not see a tone below that at all: it locked onto the loudest bin that
+    /// <em>was</em> above 200 Hz — a harmonic of the tone, or on a clean loopback a noise bin —
+    /// and every harmonic-derived figure was then computed against that line. Measured on the
+    /// simulator through a straight wire, a 149.41 Hz tone reported "Fundamental 298.8 Hz" and
+    /// THD 5.02 % where the true figure is 0.51 %, and the reading jumped record to record as the
+    /// picked bin moved. The three sweep runners had each already lowered the floor for their own
+    /// tone (see <c>ThdSweepRunner</c>); the live FFT screen was the one path left on the bare
+    /// default.</para>
+    ///
+    /// <para><b>A floor, never a pin.</b> The fundamental is still <em>searched for</em> rather
+    /// than taken from the generator — that is what lets the analyzer measure a signal it did not
+    /// produce, and what has twice surfaced a real fault by disagreeing with the stimulus. All
+    /// this does is stop the search from excluding the tone the user asked for. A comb is left
+    /// out: a multitone has no single fundamental, and the noise-integrated tiles already read
+    /// n/a for it.</para>
+    /// </summary>
+    public double? StimulusLowestToneHz { get; init; }
+
+    /// <summary>
+    /// The floor the peak search actually uses: <see cref="FundamentalMinSearchHz"/>, lowered to
+    /// half the lowest tone being played when that is lower. A method rather than a property so
+    /// it is not serialized into the status and the issue report as if it were a setting.
+    /// </summary>
+    public double EffectiveFundamentalMinSearchHz() =>
+        StimulusLowestToneHz is { } toneHz ? Math.Min(FundamentalMinSearchHz, toneHz / 2.0) : FundamentalMinSearchHz;
 
     /// <summary>
     /// Non-harmonic peaks (mains hum, IMD/mixing products, other spurs) reported per meters frame,

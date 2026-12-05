@@ -172,7 +172,7 @@ internal static class SpectrumRecordAnalyzer
         PsdSpectrum psd, PsdSpectrum psdWeighted, float peakDbv, float totalRmsDbv, SpectrumPipelineOptions options, int averagesTaken,
         float externalGainDb = 0f)
     {
-        int minSearchBin = Math.Max(1, (int)Math.Round(options.FundamentalMinSearchHz / psd.BinSizeHz));
+        int minSearchBin = Math.Max(1, (int)Math.Round(options.EffectiveFundamentalMinSearchHz() / psd.BinSizeHz));
         int fundamentalBin = FindGlobalPeakBin(psd.ValuesV2PerHz, minSearchBin);
         if (fundamentalBin <= 0)
             return null;

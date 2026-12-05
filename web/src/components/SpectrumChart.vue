@@ -1532,7 +1532,14 @@ function resetToPanelWindow() {
 defineExpose({ exportPng, resetToPanelWindow })
 
 watch(() => props.spectrum, update)
-watch(() => props.overlays, update, { deep: true })
+// What this chart reads off an overlay, and nothing more: its id, whether it is shown, and its
+// detail -- which useMeasurements always *replaces* (a zoom re-fetch, a rename) and never edits in
+// place. It was `{ deep: true }`, which walks every column of every overlay on each run: two
+// channels of 1600 column objects each, so with three overlays about 10 000 reactive objects, and
+// measured at 100-160 ms of main thread per run (0.02-0.8 ms now) -- on every visibility toggle and
+// every re-fetch a drag-zoom asks for. A fresh array every time is deliberate: the getter only
+// re-runs when one of those reads changes, and then the chart has to redraw.
+watch(() => props.overlays.map((o) => [o.id, o.visible, o.detail]), update)
 watch(visibleL, update)
 watch(visibleR, update)
 watch(showMinMax, update)

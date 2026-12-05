@@ -56,6 +56,17 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     /// </summary>
     public List<string> ConfigureSequence { get; } = [];
 
+    /// <summary>
+    /// Everything the run asked of the device, in order: each generator configure with the tones it
+    /// asked for (not what was played), each input-range write and each change to autorange
+    /// step-down -- the whole of what a runner drives, for the tests that pin one refactor's
+    /// behaviour to the code it replaced.
+    /// </summary>
+    public List<string> DriveLog { get; } = [];
+
+    private static string Tones(ChannelGeneratorConfig channel) =>
+        channel.Enabled ? string.Join("+", channel.Tones.Select(t => $"{t.FrequencyHz:0.##}Hz@{t.AmplitudeDbv:0.0}")) : "off";
+
     /// <summary>A different bench's ladder and ranges -- a 96 kHz card, say. Null is the simulator's own.</summary>
     public DeviceCapabilities? CapabilitiesOverride { get; set; }
 
@@ -79,7 +90,18 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
 
     public bool AutoRangeEnabled { get; set; } = true;
 
-    public bool AutoRangeStepDownEnabled { get; set; } = true;
+    public bool AutoRangeStepDownEnabled
+    {
+        get => _autoRangeStepDownEnabled;
+        set
+        {
+            if (value != _autoRangeStepDownEnabled)
+                DriveLog.Add($"step-down {(value ? "on" : "off")}");
+            _autoRangeStepDownEnabled = value;
+        }
+    }
+
+    private bool _autoRangeStepDownEnabled = true;
 
     public double AutoRangeStepDownDelayMs
     {
@@ -99,7 +121,11 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
 
     public int StimulusLatencyFrames(double sampleRateHz) => inner.StimulusLatencyFrames(sampleRateHz);
 
-    public Task SetInputRangeAsync(double dbv, CancellationToken ct) => inner.SetInputRangeAsync(dbv, ct);
+    public Task SetInputRangeAsync(double dbv, CancellationToken ct)
+    {
+        DriveLog.Add($"range {dbv:0.#}");
+        return inner.SetInputRangeAsync(dbv, ct);
+    }
 
     public Task SetOutputRangeAsync(double dbv, CancellationToken ct) => inner.SetOutputRangeAsync(dbv, ct);
 
@@ -107,6 +133,7 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     {
         bool voiced = config.Left.Enabled || config.Right.Enabled;
         ConfigureSequence.Add($"{(voiced ? "voiced" : "silent")}@{inner.InputRangeDbv:0.#}");
+        DriveLog.Add(voiced ? $"play L {Tones(config.Left)} R {Tones(config.Right)}" : "silence");
         if (!voiced)
         {
             Volatile.Write(ref _activeVoiced, 0);

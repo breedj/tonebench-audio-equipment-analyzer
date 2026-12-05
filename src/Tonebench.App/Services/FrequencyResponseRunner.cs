@@ -941,8 +941,9 @@ public sealed class FrequencyResponseRunner(
         await ApplyInputRangeAsync(ranges.Max(), ct);
 
         pipeline.Options = pipeline.Options with { FftSize = probeFftSize };
-        await session.ConfigureGeneratorAsync(ResponseCaptureSupport.BuildGenerator(request, generatorAmpDbv, probeFftSize), ct);
-        await WaitForCaptureAsync(request, probeFftSize, ct);
+        await ResponseCaptureSupport.ConfigureAndCaptureProbeAsync(
+            session, pipeline, ResponseCaptureSupport.BuildGenerator(request, generatorAmpDbv, probeFftSize),
+            () => WaitForCaptureAsync(request, probeFftSize, ct), ct);
 
         double peakDbv = ResponseCaptureSupport.PeakDbv(pipeline.LatestSnapshots());
 
@@ -1040,8 +1041,9 @@ public sealed class FrequencyResponseRunner(
             BroadcastProgress(pass, MaxProbeIterations, FrequencyResponsePhase.DeterminingLevel);
 
             pipeline.Options = pipeline.Options with { FftSize = probeFftSize };
-            await session.ConfigureGeneratorAsync(ResponseCaptureSupport.BuildGenerator(request, amplitude, probeFftSize), ct);
-            await WaitForCaptureAsync(request, probeFftSize, ct);
+            await ResponseCaptureSupport.ConfigureAndCaptureProbeAsync(
+                session, pipeline, ResponseCaptureSupport.BuildGenerator(request, amplitude, probeFftSize),
+                () => WaitForCaptureAsync(request, probeFftSize, ct), ct);
 
             var probeReference = ResponseCaptureSupport.BuildReferenceSpectrum(_fft, request, amplitude, probeFftSize);
             var (probeLeft, _) = ResponseCaptureSupport.RequireBothChannels(pipeline.LatestSnapshots(), probeFftSize, "frequency-response");

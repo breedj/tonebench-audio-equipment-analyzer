@@ -1298,9 +1298,9 @@ public sealed class ImpulseResponseRunner(
         await ApplyInputRangeAsync(ranges.Max(), ct);
 
         pipeline.Options = pipeline.Options with { FftSize = probeFftSize };
-        await session.ConfigureGeneratorAsync(
-            ResponseCaptureSupport.BuildGenerator(acquisition, generatorAmpDbv, probeFftSize), ct);
-        await WaitForCaptureAsync(request, probeFftSize, ct);
+        await ResponseCaptureSupport.ConfigureAndCaptureProbeAsync(
+            session, pipeline, ResponseCaptureSupport.BuildGenerator(acquisition, generatorAmpDbv, probeFftSize),
+            () => WaitForCaptureAsync(request, probeFftSize, ct), ct);
 
         double peakDbv = ResponseCaptureSupport.PeakDbv(pipeline.LatestSnapshots());
 
@@ -1388,9 +1388,9 @@ public sealed class ImpulseResponseRunner(
             SetGeneratorAmpDbv(amplitude);
 
             pipeline.Options = pipeline.Options with { FftSize = probeFftSize };
-            await session.ConfigureGeneratorAsync(
-                ResponseCaptureSupport.BuildGenerator(acquisition, amplitude, probeFftSize), ct);
-            await WaitForCaptureAsync(request, probeFftSize, ct);
+            await ResponseCaptureSupport.ConfigureAndCaptureProbeAsync(
+                session, pipeline, ResponseCaptureSupport.BuildGenerator(acquisition, amplitude, probeFftSize),
+                () => WaitForCaptureAsync(request, probeFftSize, ct), ct);
 
             var probeReference = ResponseCaptureSupport.BuildReferenceSpectrum(_fft, acquisition, amplitude, probeFftSize);
             var (probeLeft, _) = ResponseCaptureSupport.RequireBothChannels(

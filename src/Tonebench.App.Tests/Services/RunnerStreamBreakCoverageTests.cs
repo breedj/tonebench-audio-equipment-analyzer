@@ -66,6 +66,28 @@ public class RunnerStreamBreakCoverageTests
                 + "Take the record through ResponseCaptureSupport.FlushAndCaptureAsync (or a checked capture) instead.");
     }
 
+    /// <summary>
+    /// The probes too: a level or range probe reads one short record and corrects the generator or
+    /// picks the range from it, so a splice there is a wrong level or a wrong range for the whole
+    /// run. Each broadband runner's probes go through
+    /// <c>ResponseCaptureSupport.ConfigureAndCaptureProbeAsync</c>; a probe that configures and
+    /// waits on its own is the shape this audit exists to find.
+    /// </summary>
+    [Theory]
+    [InlineData("FrequencyResponseRunner")]
+    [InlineData("ImpulseResponseRunner")]
+    [InlineData("ImpedanceRunner")]
+    public void NoBroadbandProbe_TakesItsRecordWithoutNoticingABreak(string runner)
+    {
+        var bare = File.ReadAllLines(Path.Combine(ServicesPath(), runner + ".cs"))
+            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal))
+            .Where(l => l.Contains("await WaitForCaptureAsync(request, probeFftSize", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.True(bare.Count == 0, $"{runner} takes a probe record bare: {string.Join(" | ", bare.Select(l => l.Trim()))}");
+        Assert.Contains("ConfigureAndCaptureProbeAsync", File.ReadAllText(Path.Combine(ServicesPath(), runner + ".cs")));
+    }
+
     [Fact]
     public void TheSharedHelpers_BracketTheMeasuredRecord()
     {

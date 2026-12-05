@@ -128,6 +128,29 @@ internal static class ResponseCaptureSupport
     }
 
     /// <summary>
+    /// A probe's record: plays <paramref name="stimulus"/>, waits for the record that change armed,
+    /// and takes it once more through <see cref="FlushAndCaptureAsync"/> if audio was lost while it
+    /// filled.
+    ///
+    /// <para>A level or range probe reads one short record, and a splice in it is not noise: it is a
+    /// wrong peak, or a wrong passband gain that the probe then corrects the generator by. The
+    /// measured records have had this check since 2026-12-03; the probes that decide the level and
+    /// the range they are measured at had not. One retake, as for a measured record -- the probe
+    /// loop's own next pass, or the range's clip backstop, is what covers a second break.</para>
+    /// </summary>
+    public static async Task ConfigureAndCaptureProbeAsync(
+        DeviceSessionService session, SpectrumPipeline pipeline, GeneratorConfig stimulus, Func<Task> waitForCapture, CancellationToken ct)
+    {
+        var before = (session.DroppedRxChunks, session.DroppedBlocks);
+
+        await session.ConfigureGeneratorAsync(stimulus, ct).ConfigureAwait(false);
+        await waitForCapture().ConfigureAwait(false);
+
+        if ((session.DroppedRxChunks, session.DroppedBlocks) != before)
+            await FlushAndCaptureAsync(session, pipeline, waitForCapture).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// The warning line for records that broke on their retake too and were used anyway -- "record 3
     /// of 8". Null for none. A curve stores no per-record flag, so this is where it is said.
     /// </summary>

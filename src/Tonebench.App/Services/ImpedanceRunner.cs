@@ -1299,8 +1299,9 @@ public sealed class ImpedanceRunner(
         await ApplyInputRangeAsync(ranges.Max(), ct);
 
         pipeline.Options = pipeline.Options with { FftSize = probeFftSize };
-        await session.ConfigureGeneratorAsync(ToneConfig(probeTone.FrequencyHz, generatorAmpDbv), ct);
-        await WaitForCaptureAsync(request, probeFftSize, ct);
+        await ResponseCaptureSupport.ConfigureAndCaptureProbeAsync(
+            session, pipeline, ToneConfig(probeTone.FrequencyHz, generatorAmpDbv),
+            () => WaitForCaptureAsync(request, probeFftSize, ct), ct);
 
         double peakDbv = ResponseCaptureSupport.PeakDbv(pipeline.LatestSnapshots());
 
@@ -1441,8 +1442,9 @@ public sealed class ImpedanceRunner(
         await ApplyInputRangeAsync(ranges.Max(), ct);
 
         pipeline.Options = pipeline.Options with { FftSize = probeFftSize };
-        await session.ConfigureGeneratorAsync(BuildStimulus(request, generatorAmpDbv, probeFftSize), ct);
-        await WaitForCaptureAsync(request, probeFftSize, ct);
+        await ResponseCaptureSupport.ConfigureAndCaptureProbeAsync(
+            session, pipeline, BuildStimulus(request, generatorAmpDbv, probeFftSize),
+            () => WaitForCaptureAsync(request, probeFftSize, ct), ct);
 
         double peakDbv = ResponseCaptureSupport.PeakDbv(pipeline.LatestSnapshots());
 

@@ -174,8 +174,9 @@ const { showPage } = useManual()
           <td>
             Plays the staged stimulus, reads what the DUT puts out, and shifts every level box until
             it reaches the target — then reports the level it settled on and what the DUT actually
-            read. Greyed out, with the reason on it, while a measurement is running and for a
-            stimulus that has no level to measure.
+            read. Greyed out, with the reason on its tooltip, while a measurement is running and for
+            a stimulus that has no level to measure. While a measurement runs, the line under it
+            keeps showing the last result — the level being played — rather than the reason.
           </td>
         </tr>
         <tr>

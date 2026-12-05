@@ -379,6 +379,24 @@ const settleDisabledReason = computed<string | null>(() => {
   if (props.acquiring) {
     return 'Stop the measurement first — setting the level plays its own stimulus and takes the input range over.'
   }
+  return settleSetupReason.value
+})
+
+/**
+ * The line under the button: every reason Set level is unavailable *except* a measurement running.
+ *
+ * <p>That one stays on the button's tooltip only. Printed in amber under the button it replaced the
+ * last probe's result the moment RUN was pressed, so it read as RUN being refused -- reported
+ * 2026-12-05 as "I get a message saying that I have to stop the measurement first" after a Set
+ * level followed by RUN, when the run had started perfectly well. While a run goes on, the result
+ * line is the thing worth reading: it is the level being played.</p>
+ */
+const settleNotice = computed<string | null>(() =>
+  settling.value ? 'Setting the level…' : props.acquiring ? null : settleSetupReason.value,
+)
+
+/** The reasons that are about the stimulus and the form rather than about what the analyzer is doing. */
+const settleSetupReason = computed<string | null>(() => {
   if (!generatorUsable.value) return rateCeilingNotice.value
   if (stagedReading.value === null) {
     return props.stimulus.kind.value === 'DcLevel'
@@ -539,8 +557,8 @@ const probeSummary = computed(() => {
              hide: a refusal with nowhere to be seen is a button that looks as though it did nothing. -->
         <template v-if="solvesLevel">
           <p v-if="probeError" class="text-red-700 dark:text-red-400">{{ probeError }}</p>
-          <p v-else-if="settleDisabledReason" class="text-amber-700 dark:text-amber-400">
-            {{ settleDisabledReason }}
+          <p v-else-if="settleNotice" class="text-amber-700 dark:text-amber-400">
+            {{ settleNotice }}
           </p>
           <p v-else-if="probeSummary" class="text-neutral-600 dark:text-neutral-400">{{ probeSummary }}</p>
           <p v-else-if="readingLabel" class="text-neutral-600 dark:text-neutral-400">

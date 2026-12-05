@@ -1015,34 +1015,6 @@ internal static class ResponseCaptureSupport
     }
 
     /// <summary>
-    /// How far under the band's own middle a bin may sit and still be fitted. Generous of the
-    /// signal and strict about the noise: the estimator holds the phase below 120 dB under the
-    /// trace's peak, so this cannot admit a held bin, while 40 dB of signal-to-noise is well under
-    /// a degree of phase error and so costs the fit nothing.
-    /// </summary>
-    private const double ResidualWeightFloorDb = 40.0;
-
-    /// <summary>1 where the bin is worth fitting and 0 where it is not, or null when too few are.</summary>
-    private static double[]? BuildResidualWeights(double[] magnitude, int firstBin, int lastBin)
-    {
-        double median = Median(Enumerable.Range(firstBin, lastBin - firstBin + 1).Select(k => magnitude[k]));
-        if (!double.IsFinite(median) || median <= 0) return null;
-
-        double floor = median * Math.Pow(10.0, -ResidualWeightFloorDb / 20.0);
-        var weight = new double[magnitude.Length];
-        int usable = 0;
-
-        for (int k = firstBin; k <= lastBin; k++)
-        {
-            if (!double.IsFinite(magnitude[k]) || magnitude[k] < floor) continue;
-            weight[k] = 1.0;
-            usable++;
-        }
-
-        return usable >= ChirpDriftResidual.MinBins ? weight : null;
-    }
-
-    /// <summary>
     /// Turns the accumulated estimates into the curves the chart draws. Order matters: smooth the
     /// linear magnitudes, convert to dB, then find corners on the full-resolution smoothed trace,
     /// and only then decimate for display.

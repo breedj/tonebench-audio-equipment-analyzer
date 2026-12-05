@@ -44,14 +44,16 @@ public enum ImpedanceStimulus
     SteppedSine = 1,
 
     /// <summary>
-    /// Continuous 1/f noise, accumulated as a Welch cross-spectrum over whole records.
+    /// Periodic pink noise -- ARTA's "PN Pink", a random-phase multisine whose period is the
+    /// analysis record -- accumulated as a cross-spectrum over whole records.
     ///
     /// <para>Between the other two in every respect. It excites the whole band at once like the
-    /// chirp, so a pass costs the same handful of records — but nothing about it is periodic in the
-    /// record, so the analysis window is <b>Hann</b> rather than Rectangular and there is no
-    /// impulse response to gate. What it buys over the chirp is that averaging keeps improving the
-    /// estimate: successive records are independent draws rather than repeats of one deterministic
-    /// sweep, so the noise in H falls with the count while a chirp's harmonic comb does not.</para>
+    /// chirp, so a pass costs the same handful of records, and like the chirp it is periodic in the
+    /// record, so the window is Rectangular and every bin is excited at its set level in every
+    /// record. What it buys over the chirp is that it makes no harmonic packets to comb the curve
+    /// and puts its distortion where averaging can see it: the noise and interference on the two
+    /// channels differ from record to record, so they fall with the count while a chirp's
+    /// harmonic comb does not.</para>
     ///
     /// <para>Pink rather than white because a divider measurement is noise-limited at the bottom of
     /// the band, which is exactly where a white stimulus puts the least energy per octave.</para>
@@ -830,10 +832,11 @@ public sealed record ImpedanceStatus(
     int? PointsMeasured = null,
     int? PointCount = null,
     /// <summary>
-    /// Something about the last measurement that is almost certainly a setup mistake rather than a
-    /// property of the DUT, or null. Distinct from <see cref="Error"/>: the run finished and its
-    /// curve is on screen, it just should not be believed. Today the one case is a negative real
-    /// impedance over most of the band — see <c>ImpedanceMath.NegativeRealFraction</c>.
+    /// Something about the last measurement the reader should know before believing it, or null.
+    /// Distinct from <see cref="Error"/>: the run finished and its curve is on screen. A negative
+    /// real impedance over most of the band (<c>ImpedanceMath.NegativeRealFraction</c>), a standard
+    /// that reads as the other one, a raised start, records or points that broke on their retake,
+    /// a stepped point that reached full scale -- joined into one line, and kept by a saved result.
     /// </summary>
     string? Warning = null);
 

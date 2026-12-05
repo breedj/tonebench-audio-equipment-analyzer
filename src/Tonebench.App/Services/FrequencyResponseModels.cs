@@ -616,8 +616,9 @@ public sealed record FrequencyResponseRequest(
         // A power target is otherwise nothing special here: it converts to a target voltage up
         // front (see LevelDbv) and the run then solves for the generator exactly as OutputVoltage
         // does. What it deliberately does *not* claim is that the DUT delivers that power across
-        // the whole sweep — the level is solved once, from the sweep's median gain, so the power is
-        // the band-average one, not a per-frequency guarantee.
+        // the whole sweep — the level is solved once, from the DUT's gain at the bandwidth
+        // reference (the passband median by default, see ResponseCaptureSupport.ProbeGainDb), so
+        // the power is the one at that reference, not a per-frequency guarantee.
         if (LevelUnit.IsPower() && LevelMode != ThdSweepLevelMode.OutputPower)
         {
             throw new ArgumentOutOfRangeException(
@@ -797,8 +798,10 @@ public sealed record FrequencyResponseStatus(
     bool RightChannelIsReference = false,
     /// <summary>
     /// Something the run needs to say that is not an error: it produced a measurement, and there is
-    /// a caveat on reading it. Today that is a chirp start raised to the analyzer's own floor — see
-    /// <see cref="StimulusFloor"/>. Null when there is nothing to say.
+    /// a caveat on reading it -- a start raised to the analyzer's own floor (see
+    /// <see cref="StimulusFloor"/>), records that broke on their retake too, a drifting clock. Several
+    /// are joined into one line by <see cref="ResponseCaptureSupport.JoinWarnings"/>; a saved result
+    /// keeps it. Null when there is nothing to say.
     /// </summary>
     string? Warning = null,
     /// <summary>

@@ -28,11 +28,13 @@ namespace Tonebench.App.Services;
 ///
 /// <para><b>The pink-noise stimulus excites the whole band at once like the chirp</b>, and the same
 /// two-channels-from-one-record argument carries it: a noise record has no phase reference of its
-/// own, and does not need one. What it changes is the analysis. Nothing about noise is periodic in
-/// the record, so the window is <b>Hann</b> and there is no deconvolved impulse response to gate;
-/// and because successive records are independent draws rather than repeats of one deterministic
-/// sweep, averaging keeps improving the estimate instead of merely confirming it -- which is why a
-/// noise pass publishes a curve after <i>every</i> record rather than only at the end.</para>
+/// own, and does not need one. It is ARTA's periodic "PN Pink" -- a multisine whose period is the
+/// analysis record -- so the window is <b>Rectangular</b> for it as for the chirp, a whole period
+/// transforming exactly, and there is no harmonic packet to gate. What averaging buys differs:
+/// each record holds the same deterministic sequence, so the average does not reduce the
+/// stimulus's own spread (there is none, every bin being excited at its set level) but the noise
+/// and interference on the two channels, which are independent from record to record -- which is
+/// why a noise pass publishes a curve after <i>every</i> record rather than only at the end.</para>
 ///
 /// <para><b>Calibration runs go through this same runner</b> with a
 /// <see cref="ImpedanceCalTarget"/> set. A standard is captured exactly like a measurement and then
@@ -529,8 +531,9 @@ public sealed class ImpedanceRunner(
 
             // A continuous noise run keeps one estimator for its whole life, as a sliding window of
             // AverageCount records: every record after the first pass replaces the oldest rather
-            // than starting the average over. Records of noise are independent draws, so the
-            // curve after record N+1 is as good as after record N -- and this path publishes after
+            // than starting the average over. Every record of the periodic sequence is the same
+            // stimulus with fresh channel noise on it, so the curve after record N+1 is as good as
+            // after record N -- and this path publishes after
             // *every* record, so restarting per pass put the single-record curve, the worst of the
             // run, on screen once every pass. A chirp's passes stay independent: its records are
             // repeats of one sweep, nothing is published mid-pass, and a fresh estimator per pass

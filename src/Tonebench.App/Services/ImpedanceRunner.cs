@@ -459,10 +459,13 @@ public sealed class ImpedanceRunner(
 
     private async Task RunAsync(ImpedanceRequest request, ImpedanceStepPlan[]? steps, CancellationToken ct)
     {
-        var savedOptions = pipeline.Options;
-        bool startedAcquisition = false;
-        bool stepDownSuppressed = false;
-        bool ownsInputRange = false;
+        // The run's hold on the session -- the pipeline, the acquisition, step-down -- and its
+        // teardown, shared with the other stepped kinds. A chirp or noise run takes it too: none of
+        // it is about how the run excites the fixture. The stepped points' capture is this runner's
+        // own (CaptureStepAsync), a per-record complex cross-spectrum rather than a tone's level.
+        var engine = new SteppedPointEngine(
+            session, pipeline, logger, "impedance", request.SampleRateHz, request.AverageCount,
+            phase => SetPhase(phase), BroadcastProgress, _ => { });
 
         var terminalPhase = FrequencyResponsePhase.Failed;
         string? terminalError = null;
@@ -482,24 +485,16 @@ public sealed class ImpedanceRunner(
                 request.SmoothingDenominator == 0 ? "none" : $"1/{request.SmoothingDenominator} octave",
                 request.CableMode);
 
-            pipeline.Options = steps is null
-                ? BuildOptions(savedOptions, request)
-                : BuildSteppedOptions(savedOptions, steps[0].FftSize);
-
-            if (!session.Acquiring)
-            {
-                await session.StartAcquisitionAsync(new AcquisitionConfig(request.SampleRateHz, 2), ct);
-                startedAcquisition = true;
-            }
+            await engine.BeginAsync(
+                steps is null
+                    ? BuildOptions(pipeline.Options, request)
+                    : BuildSteppedOptions(pipeline.Options, steps[0].FftSize),
+                ct);
 
             // Manual range control means manual, exactly as the chirp runner treats it.
-            ownsInputRange = session.RunnerOwnsInputRange;
-
-            if (ownsInputRange && session.AutoRangeStepDownEnabled is true)
-            {
-                session.SetAutoRangeStepDownEnabled(false);
-                stepDownSuppressed = true;
-            }
+            bool ownsInputRange = engine.OwnsInputRange;
+            if (ownsInputRange)
+                engine.SuppressStepDown();
 
             double generatorAmpDbv = request.GeneratorDbv;
 
@@ -618,42 +613,8 @@ public sealed class ImpedanceRunner(
         }
         finally
         {
-            // Silence the generator first and unconditionally, with CancellationToken.None, because
-            // this has to run especially when the run was cancelled.
-            try
-            {
-                await session.ConfigureGeneratorAsync(GeneratorConfig.Off, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Could not silence the generator after the impedance run");
-            }
-
-            if (stepDownSuppressed)
-            {
-                try
-                {
-                    session.SetAutoRangeStepDownEnabled(true);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not restore autorange step-down after the impedance run");
-                }
-            }
-
-            if (startedAcquisition)
-            {
-                try
-                {
-                    await session.StopAcquisitionAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not stop the acquisition the impedance run started");
-                }
-            }
-
-            pipeline.Options = savedOptions;
+            // Silence first and unconditionally, then step-down, the acquisition and the options.
+            await engine.EndAsync();
 
             lock (_stateLock)
                 _continuous = false;

@@ -477,9 +477,9 @@ public sealed class OutputImpedanceRunner(
 
     private async Task RunAsync(OutputImpedanceRequest request, SteppedStepPlan[] steps, CancellationToken ct)
     {
-        var savedOptions = pipeline.Options;
-        bool startedAcquisition = false;
-        bool stepDownSuppressed = false;
+        var engine = new SteppedPointEngine(
+            session, pipeline, logger, "output-impedance", request.EffectiveSampleRateHz, request.AverageCount,
+            phase => SetPhase(phase), BroadcastProgress, SetGeneratorAmpDbv);
 
         var terminalPhase = FrequencyResponsePhase.Failed;
         string? terminalError = null;
@@ -503,37 +503,35 @@ public sealed class OutputImpedanceRunner(
                 request.LoadOhms, request.SecondLoadOhms is { } sl ? $"{sl:0.##} ohm" : "open", request.NominalOhms,
                 request.RightChannelIsReference ? "complex (right channel is the reference)" : "magnitude only");
 
-            pipeline.Options = SteppedCaptureSupport.BuildSteppedOptions(
-                savedOptions, request.FftSize, request.Window, request.AverageCount, request.StartFreqHz, request.EffectiveSampleRateHz);
+            await engine.BeginAsync(
+                SteppedCaptureSupport.BuildSteppedOptions(
+                    pipeline.Options, request.FftSize, request.Window, request.AverageCount, request.StartFreqHz, request.EffectiveSampleRateHz),
+                ct);
 
-            if (!session.Acquiring)
-            {
-                await session.StartAcquisitionAsync(new AcquisitionConfig(request.EffectiveSampleRateHz, 2), ct);
-                startedAcquisition = true;
-            }
-
-            bool ownsRange = WillOwnInputRange();
+            var plan = new SteppedProbePlan(
+                request.StartFreqHz, request.EndFreqHz, request.MaxFrequencyHz, request.FftSizeAt,
+                request.SolvesGeneratorLevel, request.LevelDbv, request.LevelUnit, request.LoadOhms);
 
             // The level is solved in the first pass, where the target is defined, and reused for the
-            // second — the ratio between the passes is the measurement, so the drive must not move.
-            var (generatorAmpDbv, probedPeakDbv, _) = await ResolveGeneratorAmplitudeAsync(request, ct);
+            // second -- the ratio between the passes is the measurement, so the drive must not move.
+            // Read on the left input, the amplifier's loaded output.
+            var (generatorAmpDbv, probedPeakDbv, _) = await engine.ResolveLevelAsync(
+                plan, StreamChannel.Left, generateLeft: true, generateRight: request.RightChannelIsReference, AddRunNote, ct);
             SetGeneratorAmpDbv(generatorAmpDbv);
 
-            if (ownsRange)
+            // One range for both passes, chosen once with headroom for the lighter load and held: a
+            // range step between the passes would read as three times the answer. Not the engine's
+            // per-point prediction, which is what the other stepped kinds use.
+            if (engine.OwnsInputRange)
             {
                 if (double.IsNegativeInfinity(probedPeakDbv))
-                    probedPeakDbv = await ProbeInputRangeAsync(request, generatorAmpDbv, ct);
+                    probedPeakDbv = await engine.ProbeRangeAsync(plan, generatorAmpDbv, true, request.RightChannelIsReference, ct);
 
                 if (!double.IsNegativeInfinity(probedPeakDbv))
                 {
                     double rangeDbv = InputRangeSelector.For(session.Capabilities.InputRangesDbv, probedPeakDbv + OpenHeadroomDb);
                     await SteppedCaptureSupport.ApplyInputRangeAsync(session, rangeDbv, ct);
-
-                    if (session.AutoRangeStepDownEnabled is true)
-                    {
-                        session.SetAutoRangeStepDownEnabled(false);
-                        stepDownSuppressed = true;
-                    }
+                    engine.SuppressStepDown();
 
                     lock (_stateLock)
                         _inputRangeDbv = session.InputRangeDbv;
@@ -546,7 +544,7 @@ public sealed class OutputImpedanceRunner(
             }
 
             SetPhase(FrequencyResponsePhase.Sweeping);
-            await MeasurePassAsync(request, steps, generatorAmpDbv, first, "first-load", pointBase: 0, publishZout: null, ct);
+            await MeasurePassAsync(engine, request, steps, generatorAmpDbv, first, "first-load", pointBase: 0, publishZout: null, ct);
 
             lock (_stateLock)
                 _passesCompleted = 1;
@@ -568,7 +566,7 @@ public sealed class OutputImpedanceRunner(
 
             SetPhase(FrequencyResponsePhase.Sweeping);
             await MeasurePassAsync(
-                request, steps, generatorAmpDbv, second, "second-load", pointBase: steps.Length,
+                engine, request, steps, generatorAmpDbv, second, "second-load", pointBase: steps.Length,
                 publishZout: () => PublishZout(request, first, second, final: false), ct);
 
             lock (_stateLock)
@@ -596,40 +594,7 @@ public sealed class OutputImpedanceRunner(
             lock (_stateLock)
                 _continue = null;
 
-            try
-            {
-                await session.ConfigureGeneratorAsync(GeneratorConfig.Off, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Could not silence the generator after the output-impedance run");
-            }
-
-            if (stepDownSuppressed)
-            {
-                try
-                {
-                    session.SetAutoRangeStepDownEnabled(true);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not restore autorange step-down after the output-impedance run");
-                }
-            }
-
-            if (startedAcquisition)
-            {
-                try
-                {
-                    await session.StopAcquisitionAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not stop the acquisition the output-impedance run started");
-                }
-            }
-
-            pipeline.Options = savedOptions;
+            await engine.EndAsync();
 
             SetPhase(terminalPhase, terminalError);
             BroadcastProgress(_pointsMeasured, _pointCount, terminalPhase);
@@ -638,6 +603,7 @@ public sealed class OutputImpedanceRunner(
 
     /// <summary>One pass over the grid at a fixed generator level, at whatever input range is set.</summary>
     private async Task MeasurePassAsync(
+        SteppedPointEngine engine,
         OutputImpedanceRequest request,
         SteppedStepPlan[] steps,
         double generatorAmpDbv,
@@ -661,15 +627,12 @@ public sealed class OutputImpedanceRunner(
             SetProgress(pointBase + i);
             BroadcastProgress(pointBase + i, _pointCount, FrequencyResponsePhase.Sweeping);
 
-            double inputRangeBefore = session.InputRangeDbv;
-
-            // The checked capture -- see SteppedResponseRunner's own note on the same call. Matters
-            // more here than anywhere: Zout is a difference of two nearly equal gains, about a
-            // millidecibel per milliohm, so a spliced record on either pass is the answer.
-            var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
-                session, pipeline,
+            // The checked capture matters more here than anywhere: Zout is a difference of two nearly
+            // equal gains, about a millidecibel per milliohm, so a spliced record on either pass is
+            // the answer.
+            var captured = await engine.MeasurePointAsync(
                 SteppedCaptureSupport.ToneConfig(step.FrequencyHz, generatorAmpDbv, left: true, right: request.RightChannelIsReference),
-                step.FftSize, CaptureTimeout(request, step.FftSize), ct, logger, tone: toneWatch.At(step.Bin));
+                step, toneWatch.At(step.Bin), ct);
             var snapshots = captured.Snapshots;
             if (captured.Suspect != SweepSuspect.None)
             {
@@ -682,18 +645,17 @@ public sealed class OutputImpedanceRunner(
 
             toneWatch.Record(step.FrequencyHz, captured.Suspect);
 
-            double inputRangeAfter = session.InputRangeDbv;
-            if (Math.Abs(inputRangeAfter - inputRangeBefore) > SteppedCaptureSupport.RangeEpsilonDb)
+            if (captured.RangeMoved)
             {
                 // Only the step-up backstop can do this, and it means the two passes no longer share
                 // a range from here on — which is what the whole measurement rests on.
                 logger.LogWarning(
                     "Output impedance {Pass} point {Index}/{Total} at {FreqHz:0.##} Hz: the input range moved "
                         + "{FromDbv:0.#} -> {ToDbv:0.#} dBV during the capture; the passes no longer share one range",
-                    passLabel, i + 1, steps.Length, step.FrequencyHz, inputRangeBefore, inputRangeAfter);
+                    passLabel, i + 1, steps.Length, step.FrequencyHz, captured.RangeBeforeDbv, captured.RangeAfterDbv);
             }
 
-            points.Add(ReadPoint(step, snapshots, generatorAmpDbv, request, unwrapper, inputRangeAfter));
+            points.Add(ReadPoint(step, snapshots, generatorAmpDbv, request, unwrapper, captured.RangeAfterDbv));
             SetProgress(pointBase + i + 1);
             publishZout?.Invoke();
         }
@@ -707,55 +669,6 @@ public sealed class OutputImpedanceRunner(
         SteppedCaptureSupport.BuildSteps(
             request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave, request.EffectiveSampleRateHz,
             request.MaxFrequencyHz, request.AdaptiveResolution, request.FftSize, request.FftSizeAt);
-
-    private async Task<(double GenDbv, double PeakDbv, double PeakAtGenDbv)> ResolveGeneratorAmplitudeAsync(
-        OutputImpedanceRequest request, CancellationToken ct)
-    {
-        if (!request.SolvesGeneratorLevel)
-            return (request.LevelDbv, double.NegativeInfinity, request.LevelDbv);
-
-        SetPhase(FrequencyResponsePhase.DeterminingLevel);
-
-        // Capped like the range probe: a level is one tone's bin, which 16384 points resolve at every
-        // rate, and the fixed mode's 131072 at 192 kHz made each of the probe's passes two 0.68 s
-        // records for nothing.
-        int probeFftSize = Math.Min(request.FftSizeAt(SteppedCaptureSupport.ProbeFrequencyHz), SteppedCaptureSupport.MaxProbeFftSize);
-        var result = await SteppedCaptureSupport.ProbeGeneratorLevelAsync(
-            session, pipeline, StreamChannel.Left, request.LevelDbv, request.LevelUnit, request.LoadOhms, request.EffectiveSampleRateHz, probeFftSize,
-            generateLeft: true, generateRight: request.RightChannelIsReference, CaptureTimeout(request, probeFftSize),
-            (phase, done, total, genDbv) =>
-            {
-                SetGeneratorAmpDbv(genDbv);
-                BroadcastProgress(done, total, phase);
-            },
-            ct,
-            settledShort: AddRunNote);
-
-        SetGeneratorAmpDbv(result.GenDbv);
-        return result;
-    }
-
-    private async Task<double> ProbeInputRangeAsync(OutputImpedanceRequest request, double generatorAmpDbv, CancellationToken ct)
-    {
-        if (session.Capabilities.InputRangesDbv.Count == 0)
-            return double.NegativeInfinity;
-
-        SetPhase(FrequencyResponsePhase.DeterminingRange);
-        BroadcastProgress(0, 1, FrequencyResponsePhase.DeterminingRange);
-
-        double probeFreqHz = Math.Clamp(
-            SteppedCaptureSupport.ProbeFrequencyHz, request.StartFreqHz, Math.Min(request.EndFreqHz, request.MaxFrequencyHz));
-        int probeFftSize = Math.Min(request.FftSizeAt(probeFreqHz), SteppedCaptureSupport.MaxProbeFftSize);
-        var probeTone = CoherentFrequency.Nearest(probeFreqHz, request.EffectiveSampleRateHz, probeFftSize);
-
-        return await SteppedCaptureSupport.ProbeInputRangeAsync(
-            session, pipeline,
-            SteppedCaptureSupport.ToneConfig(probeTone.FrequencyHz, generatorAmpDbv, left: true, right: request.RightChannelIsReference),
-            probeTone.FrequencyHz, generatorAmpDbv, probeFftSize, CaptureTimeout(request, probeFftSize), logger, ct);
-    }
-
-    private TimeSpan CaptureTimeout(OutputImpedanceRequest request, int fftSize) =>
-        SteppedCaptureSupport.CaptureTimeout(fftSize, request.EffectiveSampleRateHz, request.AverageCount, session.CaptureDelayMs / 1000.0, session.StreamSettleMs);
 
     private double EstimateSeconds(OutputImpedanceRequest request, SteppedStepPlan[] steps) =>
         steps.Sum(s => SteppedCaptureSupport.PointSeconds(s.FftSize, request.EffectiveSampleRateHz, request.AverageCount, session.CaptureDelayMs / 1000.0));

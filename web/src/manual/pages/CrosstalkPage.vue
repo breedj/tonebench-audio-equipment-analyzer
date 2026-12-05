@@ -67,6 +67,38 @@ const { showPage } = useManual()
       somebody should not lean on says which one.
     </p>
 
+    <h3>A tone that is not there</h3>
+    <p>
+      Every point also checks that the tone came back on the <em>driven</em> channel — its bin has to
+      stand 10 dB clear of the bins beside it. A quiet victim is the measurement and is never judged;
+      a silent aggressor means the amplifier channel is not connected or not on, and a run read
+      against it would be two floors divided by each other. A point with no tone is measured once
+      more and named on the amber line. Once three points have had none, and they outnumber the
+      points that had one, the run stops and says which input and which frequencies. Not simply "the
+      first three": an unplugged input still carries hum, and a test point on a mains harmonic reads
+      that hum as the tone.
+    </p>
+
+    <h3>Points read at the floor</h3>
+    <p>
+      A good amplifier's crosstalk is below the analyzer's own floor across much of the band, and a
+      point read there is the floor, not the amplifier. A point whose victim reading is within 10 dB
+      of that input's own floor around the tone is marked: the curve keeps the value, the
+      Measurements panel and the report print it as <strong>≤ −112.0 dB (floor)</strong> — the
+      crosstalk is no worse than that, and may be much better — and <strong>Worst</strong> is taken
+      only from the points above the floor. The amber line says which points they are. One thing it
+      cannot tell apart: a hum line on the victim at a test frequency sits above the floor and reads
+      as crosstalk.
+    </p>
+
+    <h3>The amber line</h3>
+    <p>
+      The line under the chart appears the moment something is worth saying, not when the run ends,
+      and it is saved with the result — on the CSV's <code># warning:</code> line and in the report.
+      Under <strong>Both</strong> each sentence names its direction. Besides the points above it says
+      when an output-level probe could not reach the level asked for, and when the generator clipped.
+    </p>
+
     <h2>Crosstalk sweep settings</h2>
     <table>
       <thead>
@@ -99,7 +131,8 @@ const { showPage } = useManual()
             at 1 kHz first and solve for the generator level that reaches the target at the
             <em>driven</em> channel's output — under Both, once per direction, so each pass drives
             its own channel to the same target and the two curves are comparable. The tutorial
-            figure is taken at about 1 W.
+            figure is taken at about 1 W. A generator level above what your bench can play is
+            refused before the run starts.
           </td>
         </tr>
         <tr>
@@ -118,7 +151,8 @@ const { showPage } = useManual()
           <td>
             Sizes the FFT per point and picks the sample rate from the top of the range, as the
             stepped sine response does. Only the tone bin is read, so a 20 kHz run needs 48 kHz
-            rather than 192 kHz. Turn it off for a fixed 192 kHz / 131072-point run.
+            rather than 192 kHz. Turn it off for a fixed record: 192 kHz and 131072 points where your
+            bench has 192 kHz, otherwise the same 1.465 Hz bin at a rate it does have.
           </td>
         </tr>
       </tbody>
@@ -137,7 +171,8 @@ const { showPage } = useManual()
     <p>
       The <strong>Measurements</strong> panel quotes each direction four ways: the point nearest
       <strong>1 kHz</strong>, which is the figure a specification sheet gives; the
-      <strong>worst</strong> point and where it is; and the two ends of the band. Under it is the
+      <strong>worst</strong> point above the floor and where it is; and the two ends of the band. A
+      figure read at the floor carries the <strong>≤ … (floor)</strong> mark described above. Under it is the
       generator level the run used — under Both in an output-referred mode, the most recent pass's.
     </p>
     <p>

@@ -67,6 +67,27 @@ const { showPage } = useManual()
       somebody should not lean on says which one.
     </p>
 
+    <h3>A tone that is not there</h3>
+    <p>
+      Every point also checks that the tone it played came back on the left input, the DUT's output:
+      its bin has to stand 10 dB clear of the bins beside it. Without that check a DUT that is not
+      connected draws a smooth, believable curve of the analyzer's own noise floor. A point with no
+      tone is measured once more, and not again while the tone stays missing, then kept and named on
+      the amber line — the reading there is the floor, so either nothing is connected or the DUT's
+      response is below the floor at that frequency. This measurement never stops on it: a high-pass
+      swept from inside its stopband reads the floor at its first points exactly as an unplugged DUT
+      does.
+    </p>
+
+    <h3>The amber line</h3>
+    <p>
+      The line under the chart appears the moment something is worth saying, not when the run ends,
+      and it is saved with the result — so it is on the CSV's <code># warning:</code> line and in the
+      report too. Besides the points named above it says when the output-level probe could not reach
+      the level asked for (out of passes, or with the generator at its ceiling), and when the
+      generator clipped at any point of the run.
+    </p>
+
     <h2>Stepped sweep settings</h2>
     <table>
       <thead>
@@ -95,7 +116,7 @@ const { showPage } = useManual()
           <td>
             <strong>Generator voltage</strong> holds the drive constant. The two output modes probe
             at 1 kHz first and solve for the generator level that reaches the target at the DUT's
-            output.
+            output. A generator level above what your bench can play is refused before the run starts.
           </td>
         </tr>
         <tr>
@@ -136,7 +157,8 @@ const { showPage } = useManual()
             split reaching 384 kHz sweeps up to 188 kHz where one stopping at 192 kHz stops at
             94 kHz. Note it is both halves that decide — a QA403 captures at 384 kHz but only plays
             to 192, so on its own it keeps the lower ceiling however it is configured. Turn it off
-            for a fixed 192 kHz / 131072-point reference comparable with a THD sweep. The line
+            for a fixed record comparable with a THD sweep: 192 kHz and 131072 points where your
+            bench has 192 kHz, otherwise the same 1.465 Hz bin at a rate it does have. The line
             underneath states what will be used, and <strong>End (Hz)</strong> warns when it is
             above what the bench can reach.
           </td>

@@ -87,6 +87,39 @@ const { showPage } = useManual()
       somebody should not lean on says which one.
     </p>
 
+    <h3>A tone that is not there</h3>
+    <p>
+      Every point also checks that the tone came back on the left input, the amplifier's loaded
+      output — its bin has to stand 10 dB clear of the bins beside it. With nothing there the two
+      passes are two readings of the floor, and a Zout solved from their difference is noise that
+      looks like a measurement. A point with no tone is measured once more and named on the amber
+      line; once three points have had none, and they outnumber the points that had one, the run
+      stops and says so.
+    </p>
+
+    <h3>Below what the measurement can resolve</h3>
+    <p>
+      Zout comes from the difference between two nearly equal gains, about a millidecibel per
+      milliohm, and a difference smaller than <strong>0.005 dB</strong> is noise rather than a
+      reading. What that difference solves to for your two loads is the smallest Zout the run can
+      tell from zero — <strong>4.61 mΩ</strong> for 8 Ω then 4 Ω, a damping factor of 1736 against
+      8 Ω. A point that solves below it is quoted as a bound: <strong>&lt; 4.61 mΩ</strong> and
+      <strong>&gt; 1736</strong> in the Measurements panel and the report, and the amber line counts
+      them. An excellent solid-state amplifier can be below it everywhere, and that is the right
+      answer: its damping factor is too high for this method to put a number on. A point that solves
+      to an impedance no source can have — the output read as if nothing were driving it — gets its
+      own sentence; that is a dead or disconnected output, not a stiff one.
+    </p>
+
+    <h3>The amber line</h3>
+    <p>
+      The line under the chart appears the moment something is worth saying — the resolution count
+      grows during the second pass — and it is shown before the curve exists. It is saved with the
+      result, so it is on the CSV's <code># warning:</code> line and in the report. Besides the
+      points above it says when the output-level probe could not reach the level asked for, and when
+      the generator clipped.
+    </p>
+
     <h2>Sweep settings</h2>
     <table>
       <thead>
@@ -110,7 +143,8 @@ const { showPage } = useManual()
             <strong>Generator voltage</strong> holds the drive constant. The two output modes probe
             at 1 kHz first, in the first pass, and solve for the generator level that reaches the
             target at the amplifier's output into Load 1; the second pass reuses that level. The
-            tutorial measures at 1 W into 8 Ω (2.83 V), which is the default.
+            tutorial measures at 1 W into 8 Ω (2.83 V), which is the default. A generator level above
+            what your bench can play is refused before the run starts.
           </td>
         </tr>
         <tr>
@@ -165,7 +199,8 @@ const { showPage } = useManual()
           <td>
             Sizes the FFT per point and picks the sample rate from the top of the range, as the
             stepped sine response does. Only the tone bin is read, so a 20 kHz run needs 48 kHz
-            rather than 192 kHz. Turn it off for a fixed 192 kHz / 131072-point run.
+            rather than 192 kHz. Turn it off for a fixed record: 192 kHz and 131072 points where your
+            bench has 192 kHz, otherwise the same 1.465 Hz bin at a rate it does have.
           </td>
         </tr>
       </tbody>
@@ -259,7 +294,8 @@ const { showPage } = useManual()
     <p>
       The <strong>Measurements</strong> panel quotes Zout and DF at the points nearest
       <strong>20 Hz, 1 kHz and 20 kHz</strong> — the three a specification gives — the worst point
-      (the highest impedance, the lowest damping factor) and the median, then the two gains the 1 kHz
+      (the highest impedance, the lowest damping factor) and the median, a point below the resolution
+      quoted as the bound described above, then the two gains the 1 kHz
       reading came from, the two loads, the generator level, the input range both passes were read at, and the
       method. A saved result keeps the Zout curve and both gain passes, exports as CSV with the Zout in
       ohms and the gains in dB, overlays on the chart like any other, and reports with this table.

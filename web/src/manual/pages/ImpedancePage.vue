@@ -239,10 +239,21 @@ const { showPage } = useManual()
       level rather than a noisy one.
     </p>
 
+    <h3>A stepped tone that is not there</h3>
+    <p>
+      A stepped point also checks that its tone came back on the reference side of the fixture —
+      the input that carries the generator's tone whatever the fixture holds, open, short or DUT. Its
+      bin has to stand 10 dB clear of the bins beside it; with nothing there the analyzer's output is
+      not reaching the fixture at all. A point with no tone is measured once more and named on the
+      amber line, and once three points have had none, and they outnumber the points that had one,
+      the run stops and says so. Not simply "the first three": an unplugged input still carries hum,
+      and the default grid's first point, 100 Hz, is a mains harmonic.
+    </p>
+
     <h3>The amber line under the chart</h3>
     <p>
       Anything the run needs you to know before believing it is one amber line under the chart —
-      a start frequency raised to the analyzer's own floor, a record that broke on its retake, a standard that reads as the other one, or a stepped point where the input reached its range's full scale, which names the frequencies.
+      a start frequency raised to the analyzer's own floor, a record that broke on its retake, a standard that reads as the other one, a stepped point with no tone, or a stepped point where the input reached its range's full scale, which names the frequencies.
       It appears while the run is still going, not only after STOP, and it belongs to that run: a new
       run clears it. <strong>Saving keeps it.</strong> A stored result carries its run's line, the
       CSV writes it as a <code># warning:</code> line at the top, and a report prints it as a

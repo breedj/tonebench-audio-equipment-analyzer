@@ -32,6 +32,9 @@ public static class ProjectsEndpoints
             long id, SaveMeasurementTypeRequest request, ProjectRepository repo, MeasurementSaveService saveService,
             ConfigRepository config, CancellationToken ct) =>
         {
+            if (MeasurementSaveService.UnknownKindMessage(request.Kind) is { } unknownKind)
+                return Results.BadRequest(unknownKind);
+
             try
             {
                 // A new impedance measurement starts on the global fixture calibration when there is

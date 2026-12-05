@@ -161,6 +161,32 @@ public sealed class MeasurementSaveService(
         || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind);
 
     /// <summary>
+    /// Every kind this build has a screen for, i.e. every <c>*Kind</c> constant above -- the same set
+    /// as web/src/measurements/kinds.ts, which <c>MeasurementKindTests</c> reads to keep the two
+    /// lists one.
+    /// </summary>
+    public static readonly IReadOnlyList<string> KnownKinds =
+    [
+        FftSpectrumKind, ThdVsFrequencyKind, ThdVsAmplitudeKind, ImdVsAmplitudeKind, FrequencyResponseKind,
+        SteppedResponseKind, CrosstalkKind, OutputImpedanceKind, OscilloscopeKind, ImpulseResponseKind, ImpedanceKind,
+    ];
+
+    /// <summary>
+    /// Why a new measurement may not be created with <paramref name="kind"/>, or null when it may.
+    ///
+    /// <para>The create endpoint stored any string it was given, so <c>FftSpectrum</c> -- one
+    /// letter's case away from <c>FFTSpectrum</c> -- became a measurement every screen ignored: its
+    /// results saved, listed and drew nothing, with nothing to say why (found 2026-12-05, building
+    /// test data through the API). Compared exactly, the kind being a key and not a name. Only
+    /// creating is checked: an import copies a project's kinds verbatim, a file written by a newer
+    /// build being allowed to hold one this build does not know.</para>
+    /// </summary>
+    public static string? UnknownKindMessage(string? kind) =>
+        kind is not null && KnownKinds.Contains(kind, StringComparer.Ordinal)
+            ? null
+            : $"'{kind}' is not a measurement kind. The kinds are: {string.Join(", ", KnownKinds)}.";
+
+    /// <summary>
     /// A brand-new sweep type's <c>params_json</c>. Unlike an FFT type there is nothing live to
     /// snapshot — a configured sweep exists only as SweepConfigPanel's form — so a new one starts
     /// from that panel's own defaults, kept in step with it. The fixed analysis settings

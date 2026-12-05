@@ -25,7 +25,9 @@ import {
 } from '../../response/measurements'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection, runWarningSections } from './generic'
+import { descriptionSections, genericSettingsSection, runWarningSections, stimulusRows } from './generic'
+import { isNoiseStimulus } from '../../measurements/responseStimulus'
+import type { ResponseStimulusName } from '../../api/client'
 
 /**
  * The frequency-response chapter: the chirp's and the stepped sine's, since the two produce the same
@@ -148,11 +150,7 @@ function acSimulationSettingsRows(params: Record<string, unknown>): ReportRow[] 
 }
 
 function chirpSettingsRows(params: Partial<FrequencyResponseParameters & { captureDelayMs?: number | null }>): ReportRow[] {
-  const rows: ReportRow[] = []
-  if (typeof params.frequencySpanHz === 'number') {
-    const start = typeof params.chirpStartHz === 'number' ? formatHz(params.chirpStartHz) : null
-    rows.push({ label: 'Sweep', value: start ? `${start} – ${formatHz(params.frequencySpanHz)}` : `to ${formatHz(params.frequencySpanHz)}` })
-  }
+  const rows: ReportRow[] = [...stimulusRows(params)]
   if (typeof params.resolutionMultiplier === 'number') {
     const option = RESPONSE_RESOLUTIONS.find((r) => r.multiplier === params.resolutionMultiplier)
     rows.push({ label: 'Resolution', value: option ? `${option.label} Hz` : `×${params.resolutionMultiplier}` })
@@ -161,7 +159,9 @@ function chirpSettingsRows(params: Partial<FrequencyResponseParameters & { captu
   if (typeof params.rightChannelIsReference === 'boolean') {
     rows.push({
       label: 'Reference',
-      value: params.rightChannelIsReference ? 'Right input (left measured relative to it)' : 'Generated sweep',
+      value: params.rightChannelIsReference
+        ? 'Right input (left measured relative to it)'
+        : isNoiseStimulus((params.stimulus ?? 'Chirp') as ResponseStimulusName) ? 'Generated sequence' : 'Generated sweep',
     })
   }
   if (typeof params.smoothingDenominator === 'number') {

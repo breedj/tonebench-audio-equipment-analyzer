@@ -770,6 +770,28 @@ public class CsvExporterTests
         Assert.Throws<ArgumentException>(() => CsvExporter.ExportImpulseHarmonics(BuildImpulseDetail(), empty));
     }
 
+    [Fact]
+    public void ExportImpulse_WritesTheDecayToNineSignificantFigures_NotNineDecimals()
+    {
+        // A decay's tail is microvolts and below. As F9 these two samples were written as
+        // 0.000000123 and 0.000000000 -- the second a decay reaching the floor, read back as zero.
+        var result = BuildImpulseResult() with
+        {
+            Impulses =
+            [
+                BuildImpulseResult().Impulses[0] with { Ir = [-0.01f, 0.25f, 1.0f, 1.23456e-7f, 4.5e-11f] },
+            ],
+        };
+
+        string csv = CsvExporter.ExportImpulse(BuildImpulseDetail(), result);
+        string[] data = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith('#')).ToArray();
+
+        double tail1 = double.Parse(data[4].Split(',')[1], CultureInfo.InvariantCulture);
+        double tail2 = double.Parse(data[5].Split(',')[1], CultureInfo.InvariantCulture);
+        Assert.Equal(1.23456e-7, tail1, 1e-7 * 1e-5);
+        Assert.Equal(4.5e-11, tail2, 1e-11 * 1e-5);
+    }
+
     private static MeasurementDetail BuildImpulseDetail() => BuildDetail() with
     {
         Kind = "ImpulseResponse",

@@ -503,8 +503,11 @@ public static class CsvExporter
         {
             double timeMs = (i - reference.PeakIndex) / sampleRateHz * 1000.0;
             sb.Append(timeMs.ToString("F6", CultureInfo.InvariantCulture));
+            // Nine significant figures, not nine decimals: an impulse response's tail is microvolts
+            // and below, and F9 wrote most of a decay as 0.000000000 -- the part a decay analysis
+            // or a re-gate exists to read.
             foreach (var trace in impulses)
-                sb.Append(',').Append(trace.Ir[i].ToString("F9", CultureInfo.InvariantCulture));
+                sb.Append(',').Append(trace.Ir[i].ToString("G9", CultureInfo.InvariantCulture));
 
             sb.Append('\n');
         }

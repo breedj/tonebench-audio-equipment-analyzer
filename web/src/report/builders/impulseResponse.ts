@@ -12,10 +12,11 @@ import {
   type SweepLevelUnit,
 } from '../../api/client'
 import { harmonicRows, impulseReadingRows, type ImpulseRunFacts } from '../../measurements/impulseReadings'
-import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection, runWarningSections } from './generic'
+import { descriptionSections, genericSettingsSection, runWarningSections, stimulusRows } from './generic'
+import { isNoiseStimulus } from '../../measurements/responseStimulus'
+import type { ResponseStimulusName } from '../../api/client'
 
 /**
  * The impulse-response chapter. The charts are PNGs the orchestrator renders (the impulse, the
@@ -65,11 +66,7 @@ export function impulseResponseSettingsRows(paramsJson: string): ReportRow[] {
   }
   if (!params || typeof params !== 'object') return []
 
-  const rows: ReportRow[] = []
-  if (typeof params.frequencySpanHz === 'number') {
-    const start = typeof params.chirpStartHz === 'number' ? formatHz(params.chirpStartHz) : null
-    rows.push({ label: 'Sweep', value: start ? `${start} – ${formatHz(params.frequencySpanHz)}` : `to ${formatHz(params.frequencySpanHz)}` })
-  }
+  const rows: ReportRow[] = [...stimulusRows(params)]
   if (typeof params.resolutionMultiplier === 'number') {
     const option = RESPONSE_RESOLUTIONS.find((r) => r.multiplier === params.resolutionMultiplier)
     rows.push({ label: 'Resolution', value: option ? `${option.label} Hz` : `×${params.resolutionMultiplier}` })
@@ -95,7 +92,9 @@ export function impulseResponseSettingsRows(paramsJson: string): ReportRow[] {
   if (params.referenceMode) {
     rows.push({ label: 'Reference', value: IMPULSE_REFERENCE_MODES.find((m) => m.value === params.referenceMode)?.label ?? params.referenceMode })
   }
-  if (typeof params.extractHarmonics === 'boolean') {
+  // Only of a sweep: noise has no harmonic packets, the box is not offered against it, and a stored
+  // noise run carrying it set extracted nothing.
+  if (typeof params.extractHarmonics === 'boolean' && !isNoiseStimulus((params.stimulus ?? 'Chirp') as ResponseStimulusName)) {
     rows.push({
       label: 'Harmonics',
       value: params.extractHarmonics ? `Extracted up to H${params.maxHarmonicOrder ?? '?'}` : 'Not extracted',

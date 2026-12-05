@@ -245,15 +245,22 @@ public sealed record ImpulseResponseRequest(
             throw new ArgumentOutOfRangeException(nameof(GatePostMs), GatePostMs, "The gate must keep something after the impulse.");
 
         // A display gate wider than the sweep gate would keep the harmonic packets the sweep gate
-        // exists to delete, and the result would be combed by the DUT's own distortion.
-        var (maxPreMs, maxPostMs) = ImpulseWindow.Bounds(FftSize, SampleRateHz, ChirpStartHz, ChirpEndHz);
+        // exists to delete, and the result would be combed by the DUT's own distortion. The bounds
+        // are SweepGate's, which for a noise stimulus is the whole period -- there are no packets
+        // to stay clear of -- where they were the chirp's for every stimulus, so a noise run was
+        // refused a gate it could have had, quoting packets it does not make.
+        var gate = SweepGate;
+        double maxPreMs = gate.PreSamples * 1000.0 / SampleRateHz;
+        double maxPostMs = gate.PostSamples * 1000.0 / SampleRateHz;
 
         if (GatePreMs > maxPreMs)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(GatePreMs), GatePreMs,
-                $"At this resolution the gate can keep at most {maxPreMs:0.###} ms before the impulse, "
-                + "or it would keep the harmonic distortion packets with it.");
+                Stimulus == ResponseStimulus.Chirp
+                    ? $"At this resolution the gate can keep at most {maxPreMs:0.###} ms before the impulse, "
+                        + "or it would keep the harmonic distortion packets with it."
+                    : $"At this resolution the gate can keep at most {maxPreMs:0.###} ms before the impulse, half the record.");
         }
 
         if (GatePostMs > maxPostMs)
@@ -280,7 +287,9 @@ public sealed record ImpulseResponseRequest(
         // The k-th harmonic can only be observed for fundamentals up to f2/k, so a sweep short enough
         // that even the second harmonic has no band left would produce an empty curve rather than an
         // error the user could act on.
-        if (ExtractHarmonics && ChirpEndHz / MinHarmonicOrder <= AnalysisLowHz)
+        // ExtractsHarmonics, not the box: against a noise stimulus the box is not offered and a
+        // stored one reads as off, so it must not refuse a run that will not extract anything.
+        if (ExtractsHarmonics && ChirpEndHz / MinHarmonicOrder <= AnalysisLowHz)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(ExtractHarmonics),

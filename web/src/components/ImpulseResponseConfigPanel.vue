@@ -54,6 +54,7 @@ import { sampleRateForSpan, spanFallback, supportedSpans } from '../supportedSpa
 import { STEPPED_SINE_ALTERNATIVE, mixedRatePairNotice } from '../measurements/ratePairing'
 import { chirpEndHz as sweepEndHz } from '../measurements/stimulusCeiling'
 import { stimulusFloorNotice } from '../stimulusFloor'
+import { impulseGateBoundsMs } from '../measurements/impulseGate'
 import { useProjects } from '../composables/useProjects'
 import CollapsibleSection from './CollapsibleSection.vue'
 import { MAX_AVERAGE_COUNT, averageCountError } from '../measurements/averaging'
@@ -342,20 +343,21 @@ const chirpEndHz = computed(() => sweepEndHz(sampleRateHz.value, props.generator
 const harmonicCeilingHz = computed(() => Math.min(chirpEndHz.value, 0.45 * sampleRateHz.value))
 
 /**
- * The widest gate the sweep geometry allows — half way back to the second-harmonic packet, and
- * forward to half the period. Mirrors `ImpulseWindow.Bounds`, which is derived from
- * `ImpulseGate.ForSweep` so the two cannot drift.
+ * The widest gate the stimulus allows — for a sweep half way back to the second-harmonic packet,
+ * for noise (which makes no packets) the whole period less a sample, and forward to half the period
+ * either way. Mirrors the server's `ImpulseResponseRequest.SweepGate` through `impulseGateBoundsMs`.
  *
  * This is the *other* gate: it exists to delete the DUT's harmonic distortion packets, and the gate
  * below is always a subset of it. Exceeding it would keep the distortion the sweep gate is there to
  * remove, which is why the server refuses rather than clamping.
  */
-const maxGatePreMs = computed(() => {
-  const secondHarmonicSamples = (fftSize.value * Math.LN2) / Math.log(chirpEndHz.value / form.chirpStartHz)
-  return (Math.max(1, Math.floor(secondHarmonicSamples / 2)) * 1000) / sampleRateHz.value
-})
+const maxGatePreMs = computed(
+  () => impulseGateBoundsMs(form.stimulus, fftSize.value, sampleRateHz.value, form.chirpStartHz, chirpEndHz.value).preMs,
+)
 
-const maxGatePostMs = computed(() => ((fftSize.value / 2) * 1000) / sampleRateHz.value)
+const maxGatePostMs = computed(
+  () => impulseGateBoundsMs(form.stimulus, fftSize.value, sampleRateHz.value, form.chirpStartHz, chirpEndHz.value).postMs,
+)
 
 /**
  * What the gate's length means for the gated magnitude. The single most important number on this

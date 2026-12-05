@@ -1,4 +1,6 @@
-import type { ReportRow, ReportSection, SweepLevelUnit } from '../../api/client'
+import type { ReportRow, ReportSection, ResponseStimulusName, SweepLevelUnit } from '../../api/client'
+import { isNoiseStimulus, stimulusLabel, usesNoiseCutoff } from '../../measurements/responseStimulus'
+import { formatHz } from '../../response/format'
 import { levelUnitLabel } from '../../measurements/levelMode'
 import type { ReportSubject } from '../types'
 
@@ -29,6 +31,32 @@ export function runWarningOf(subject: Pick<ReportSubject, 'runWarning' | 'params
 export function runWarningSections(subject: Pick<ReportSubject, 'runWarning' | 'paramsJson'>): ReportSection[] {
   const text = runWarningOf(subject)
   return text ? [{ kind: 'callout', title: 'Run warning.', text }] : []
+}
+
+/**
+ * The first rows of a broadband chapter: what was played, and over what band. "Sweep" is the
+ * chirp's word, and printed over a noise run it named a stimulus that never played -- so a noise
+ * run gets its own name, its band and the pink cut-off where it has one.
+ */
+export function stimulusRows(params: {
+  stimulus?: string | null
+  frequencySpanHz?: number
+  chirpStartHz?: number
+  noiseCutoffHz?: number | null
+}): ReportRow[] {
+  const rows: ReportRow[] = []
+  const stimulus = (params.stimulus ?? 'Chirp') as ResponseStimulusName
+  const noise = isNoiseStimulus(stimulus)
+  if (params.stimulus) rows.push({ label: 'Stimulus', value: stimulusLabel(stimulus) })
+  if (typeof params.frequencySpanHz === 'number') {
+    const start = typeof params.chirpStartHz === 'number' ? formatHz(params.chirpStartHz) : null
+    const band = start ? `${start} – ${formatHz(params.frequencySpanHz)}` : `to ${formatHz(params.frequencySpanHz)}`
+    rows.push({ label: noise ? 'Band' : 'Sweep', value: band })
+  }
+  if (noise && usesNoiseCutoff(stimulus) && typeof params.noiseCutoffHz === 'number') {
+    rows.push({ label: 'Noise cut-off', value: formatHz(params.noiseCutoffHz) })
+  }
+  return rows
 }
 
 export function descriptionSections(subject: ReportSubject): ReportSection[] {

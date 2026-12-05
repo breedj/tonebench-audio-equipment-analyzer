@@ -233,12 +233,13 @@ export function estimateDurationSeconds(
   hopFraction = 0.5,
   stimulusLatencySeconds = 0.065,
   recordsBeforeAverages = 0,
+  analysisTicks = 1,
 ): number {
   if (!(pointCount > 0) || !(sampleRateHz > 0)) return 0
   const recordSeconds = fftSize / sampleRateHz
   return (
     pointCount *
-    perPointSeconds(recordSeconds, averageCount, hopFraction, stimulusLatencySeconds, recordsBeforeAverages)
+    perPointSeconds(recordSeconds, averageCount, hopFraction, stimulusLatencySeconds, recordsBeforeAverages, analysisTicks)
   )
 }
 
@@ -261,6 +262,7 @@ export function estimateAdaptiveDurationSeconds(
     const recordSeconds = adaptiveFftSize(freqHz, sampleRateHz, options.maxFftSize) / sampleRateHz
     total += perPointSeconds(
       recordSeconds, averageCount, hopFraction, stimulusLatencySeconds, options.recordsBeforeAverages,
+      options.analysisTicks,
     )
   }
   return total
@@ -277,6 +279,11 @@ export interface AdaptiveDurationOptions {
    * record cancels. See SteppedResponseRunner.CaptureWithStimulusAsync.
    */
   recordsBeforeAverages?: number
+  /**
+   * Analysis ticks a point waits for -- see `ANALYSIS_TICK_SECONDS`. 1 for a THD or IMD point; 2 for
+   * a stepped kind, which waits for its throwaway record's analysis before it waits for the averages'.
+   */
+  analysisTicks?: number
 }
 
 /**
@@ -293,10 +300,13 @@ function perPointSeconds(
   hopFraction: number,
   stimulusLatencySeconds: number,
   recordsBeforeAverages = 0,
+  analysisTicks = 1,
 ): number {
   const averages = Math.max(1, averageCount)
   const averageSeconds = (1 + (averages - 1) * hopFraction) * recordSeconds
-  return recordsBeforeAverages * recordSeconds + averageSeconds + stimulusLatencySeconds + ANALYSIS_TICK_SECONDS
+  return (
+    recordsBeforeAverages * recordSeconds + averageSeconds + stimulusLatencySeconds + analysisTicks * ANALYSIS_TICK_SECONDS
+  )
 }
 
 /** "2 m 30 s" / "45 s" — for the config panel's duration hint. */

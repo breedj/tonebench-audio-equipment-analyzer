@@ -541,10 +541,20 @@ internal static class SteppedCaptureSupport
         TimeSpan.FromSeconds((PointSeconds(fftSize, sampleRateHz, averageCount, settleSeconds) * 3.0) + 2.0 + (streamSettleMs / 1000.0));
 
     /// <summary>
+    /// A capture's result is read off the analysis worker, which ticks at the 20 Hz display rate, so
+    /// each wait for one costs up to a tick -- the client's <c>ANALYSIS_TICK_SECONDS</c>.
+    /// </summary>
+    public const double AnalysisTickSeconds = 0.05;
+
+    /// <summary>
     /// How long one point is expected to take: the in-flight audio the flush discards, the throwaway
-    /// record that follows the stimulus change (see <see cref="CaptureWithStimulusAsync"/>), one
-    /// record to refill the window after its flush, then <c>averageCount</c> averages at
-    /// <see cref="AverageHopFraction"/> — <c>1 + (n-1)·hop</c> records rather than <c>n</c>.
+    /// record that follows the stimulus change (see <see cref="CaptureWithStimulusAsync"/>), then
+    /// <c>averageCount</c> averages at <see cref="AverageHopFraction"/> — <c>1 + (n-1)·hop</c>
+    /// records, the first of them <i>being</i> the record that refills the window after the flush —
+    /// and the two analysis ticks the point waits for, the throwaway's and the averages'.
+    /// <para>It counted a separate refill record until 2026-12-05, two before the averages where
+    /// there is one, which put a ten-point fixed run at 24.6 s against the 19.1 s it took on the
+    /// simulator. The client's <c>steppedPassSeconds</c> is the same arithmetic.</para>
     /// </summary>
     public static double PointSeconds(int fftSize, double sampleRateHz, int averageCount, double settleSeconds)
     {
@@ -556,7 +566,7 @@ internal static class SteppedCaptureSupport
 
         double recordSeconds = fftSize / sampleRateHz;
         double averageSeconds = (1.0 + ((Math.Max(1, averageCount) - 1) * AverageHopFraction)) * recordSeconds;
-        return (2.0 * recordSeconds) + StimulusLatencySeconds + settleSeconds + averageSeconds;
+        return recordSeconds + StimulusLatencySeconds + settleSeconds + averageSeconds + (2.0 * AnalysisTickSeconds);
     }
 
     /// <summary>What the probe and the sweep report while they run: the phase and the generator level to broadcast.</summary>

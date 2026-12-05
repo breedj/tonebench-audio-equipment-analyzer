@@ -13,6 +13,12 @@
  * the generator. The status bar's "about 2 min left" is the measured figure once points arrive.
  */
 
+import {
+  adaptiveFftSize,
+  estimateAdaptiveDurationSeconds,
+  estimateDurationSeconds,
+} from './points'
+
 /** The input-range ladder where the analyzer has not reported one: the QA403's, which the simulator shares. */
 export const DEFAULT_INPUT_RANGES_DBV = [0, 6, 12, 18, 24, 30, 36, 42]
 
@@ -79,4 +85,102 @@ export function levelDbvOf(value: number, isPower: boolean, loadOhms: number): n
  */
 export function ladderOutputDbv(ladder: readonly number[], isPower: boolean, loadOhms: number): number[] {
   return ladder.map((value) => levelDbvOf(value, isPower, loadOhms))
+}
+
+/**
+ * A stepped point (the stepped sine, crosstalk, output impedance) spends one record before its
+ * averages: the record the stimulus change armed, thrown away because it holds part of the previous
+ * tone (SteppedCaptureSupport.CaptureOnceAsync). It was counted as two until 2026-12-05, which put
+ * a 10-point fixed run at 24.6 s against the 19.1 s it took.
+ */
+export const STEPPED_RECORDS_BEFORE_AVERAGES = 1
+
+/**
+ * And it waits for two analyses rather than one -- the throwaway's and the averages' -- each read
+ * off the 20 Hz analysis worker. See ANALYSIS_TICK_SECONDS.
+ */
+export const STEPPED_ANALYSIS_TICKS = 2
+
+/** A probe capture's ceiling -- SteppedCaptureSupport.MaxProbeFftSize. */
+export const STEPPED_PROBE_MAX_FFT_SIZE = 16384
+
+/** The tone a stepped run probes at, clamped into its band -- SteppedCaptureSupport.ProbeFrequencyHz. */
+export const STEPPED_PROBE_FREQUENCY_HZ = 1000
+
+/**
+ * Captures the level probe usually takes: one at the first guess and one at the correction. A DUT
+ * with a gain far from the guess takes more; this is an estimate, and the status bar's time left is
+ * measured.
+ */
+export const STEPPED_LEVEL_PROBE_CAPTURES = 2
+
+export interface SteppedRunInput {
+  /** The pre-snap log grid -- steppedGridHz. */
+  gridHz: readonly number[]
+  adaptive: boolean
+  /** The rate the run streams at: the effective rate when adaptive, the fixed analysis's otherwise. */
+  sampleRateHz: number
+  /** The fixed analysis's FFT size; unused when adaptive. */
+  fixedFftSize: number
+  /** The adaptive ceiling -- the panel's fftCeiling. */
+  maxFftSize?: number
+  averageCount: number
+  /** Discarded at the front of every capture: the stimulus latency plus the capture delay. */
+  settleSeconds: number
+  startHz: number
+  endHz: number
+}
+
+/** One pass over the grid, points only. */
+export function steppedPassSeconds(o: SteppedRunInput): number {
+  return o.adaptive
+    ? estimateAdaptiveDurationSeconds([...o.gridHz], o.sampleRateHz, o.averageCount, 0.5, o.settleSeconds, {
+        maxFftSize: o.maxFftSize,
+        recordsBeforeAverages: STEPPED_RECORDS_BEFORE_AVERAGES,
+        analysisTicks: STEPPED_ANALYSIS_TICKS,
+      })
+    : estimateDurationSeconds(
+        o.gridHz.length, o.fixedFftSize, o.sampleRateHz, o.averageCount, 0.5, o.settleSeconds,
+        STEPPED_RECORDS_BEFORE_AVERAGES, STEPPED_ANALYSIS_TICKS,
+      )
+}
+
+/**
+ * One probe before the points: the level probe where the level is output-referred, the input-range
+ * probe where it is set at the generator (SteppedPointEngine.ResolveLevelAsync / ProbeRangeAsync).
+ * Each capture is a stepped point at the probe's own record -- the 1 kHz tone, capped at 16384
+ * points. Measured on the simulator, 2026-12-05: the range probe 0.73 s fixed and 0.94 s adaptive,
+ * the level probe 1.19 and 1.81 s.
+ */
+export function steppedProbeSeconds(o: SteppedRunInput, outputReferred: boolean): number {
+  if (!(o.sampleRateHz > 0) || o.gridHz.length === 0) return 0
+  const probeHz = Math.min(Math.max(STEPPED_PROBE_FREQUENCY_HZ, o.startHz), o.endHz)
+  const fftSize = Math.min(
+    o.adaptive ? adaptiveFftSize(probeHz, o.sampleRateHz, o.maxFftSize) : o.fixedFftSize,
+    STEPPED_PROBE_MAX_FFT_SIZE,
+  )
+  const captures = outputReferred ? STEPPED_LEVEL_PROBE_CAPTURES : 1
+  return estimateDurationSeconds(
+    captures, fftSize, o.sampleRateHz, o.averageCount, 0.5, o.settleSeconds,
+    STEPPED_RECORDS_BEFORE_AVERAGES, STEPPED_ANALYSIS_TICKS,
+  )
+}
+
+/**
+ * The stepped impedance's points are a different shape: a throwaway record after the stimulus
+ * change, then every average a whole record behind its own flush, each waiting for its own analysis
+ * (ImpedanceRunner.CaptureStepAsync) -- n + 1 records and n + 1 ticks, where the other stepped kinds
+ * overlap their averages by half. Its range probe is one stepped capture at one average, the
+ * averaging there being the runner's own, in the complex domain.
+ */
+export function steppedImpedanceSeconds(o: SteppedRunInput): number {
+  const averages = Math.max(1, o.averageCount)
+  const pass = o.adaptive
+    ? estimateAdaptiveDurationSeconds([...o.gridHz], o.sampleRateHz, averages, 1.0, o.settleSeconds, {
+        maxFftSize: o.maxFftSize,
+        recordsBeforeAverages: 1,
+        analysisTicks: averages + 1,
+      })
+    : estimateDurationSeconds(o.gridHz.length, o.fixedFftSize, o.sampleRateHz, averages, 1.0, o.settleSeconds, 1, averages + 1)
+  return pass + steppedProbeSeconds({ ...o, averageCount: 1 }, false)
 }

@@ -16,12 +16,11 @@ import {
   adaptiveFftBounds,
   adaptiveFftSize,
   adaptiveSampleRateHz,
-  estimateAdaptiveDurationSeconds,
-  estimateDurationSeconds,
   fixedSweepAnalysis,
   formatDuration,
   steppedGridHz as steppedGridOf,
 } from '../sweep/points'
+import { steppedImpedanceSeconds } from '../sweep/estimate'
 import { useProjects } from '../composables/useProjects'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import {
@@ -487,39 +486,25 @@ const steppedFftRange = computed(() => {
   return { max: Math.max(...sizes), min: Math.min(...sizes) }
 })
 
-/**
- * One throwaway record after each stimulus change, then one whole record per average.
- *
- * <p>A hop fraction of 1 rather than the sweeps' 0.5, and that is not a copying slip: every average
- * here sits behind its own `Flush(0)`, so the records are independent — which is the only thing that
- * makes the measured coherence mean anything. See ImpedanceRunner.CaptureStepAsync.</p>
- */
-// Discarded at the front of every point on top of the stimulus latency -- see useCaptureDelay --
-// so it belongs in the estimate the same way the latency does. 0.1 rather than 0.065 for the
-// latency: this panel rounds the same way ImpedanceRunner.PointSeconds does.
+// Discarded at the front of every point on top of the ~65 ms stimulus latency -- see useCaptureDelay.
+// The point arithmetic, and why it is n + 1 whole records rather than the sweeps' half-overlapped
+// averages, is steppedImpedanceSeconds in sweep/estimate.ts.
 const { captureDelayMs } = useCaptureDelay()
-const steppedPerPointDiscardSeconds = computed(() => 0.1 + captureDelayMs.value / 1000)
+const steppedPerPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 1000)
 
 const steppedDurationLabel = computed(() =>
   formatDuration(
-    form.adaptiveResolution
-      ? estimateAdaptiveDurationSeconds(
-          steppedGridHz.value,
-          steppedSampleRateHz.value,
-          form.averageCount,
-          1.0,
-          steppedPerPointDiscardSeconds.value,
-          { maxFftSize: steppedFftCeiling.value, recordsBeforeAverages: 1 },
-        )
-      : estimateDurationSeconds(
-          steppedPointCount.value,
-          steppedFixedAnalysis.value.fftSize,
-          steppedFixedAnalysis.value.sampleRateHz,
-          form.averageCount,
-          1.0,
-          steppedPerPointDiscardSeconds.value,
-          1,
-        ),
+    steppedImpedanceSeconds({
+      gridHz: steppedGridHz.value,
+      adaptive: form.adaptiveResolution,
+      sampleRateHz: steppedSampleRateHz.value,
+      fixedFftSize: steppedFixedAnalysis.value.fftSize,
+      maxFftSize: steppedFftCeiling.value,
+      averageCount: form.averageCount,
+      settleSeconds: steppedPerPointDiscardSeconds.value,
+      startHz: form.startFreqHz,
+      endHz: form.endFreqHz,
+    }),
   ),
 )
 

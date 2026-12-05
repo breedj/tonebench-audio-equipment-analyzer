@@ -1401,7 +1401,9 @@ public sealed class ImpedanceRunner(
 
     /// <summary>
     /// How long one point is expected to take: the in-flight audio the flush discards, the throwaway
-    /// record after the stimulus change, then one whole record per average.
+    /// record after the stimulus change, then one whole record per average, each behind its own
+    /// flush and so each waiting for its own analysis tick. The client's
+    /// <c>steppedImpedanceSeconds</c> is the same arithmetic.
     /// </summary>
     private static double PointSeconds(ImpedanceRequest request, int fftSize, double settleSeconds)
     {
@@ -1411,7 +1413,9 @@ public sealed class ImpedanceRunner(
         const double StimulusLatencySeconds = 0.1;
 
         double recordSeconds = fftSize / request.SampleRateHz;
-        return ((1 + Math.Max(1, request.AverageCount)) * recordSeconds) + StimulusLatencySeconds + settleSeconds;
+        int records = 1 + Math.Max(1, request.AverageCount);
+        return (records * recordSeconds) + StimulusLatencySeconds + settleSeconds
+            + (records * SteppedCaptureSupport.AnalysisTickSeconds);
     }
 
     /// <summary>What the whole sweep should take, for the UI's estimate. The range probe is one short capture and is not counted.</summary>

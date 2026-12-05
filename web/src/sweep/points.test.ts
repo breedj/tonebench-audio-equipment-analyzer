@@ -20,7 +20,13 @@ import {
   sweepTraceValue,
 } from './points'
 import type { ThdSweepPoint } from '../api/client'
-import { sweepOverheadSeconds } from './estimate'
+import {
+  steppedImpedanceSeconds,
+  steppedPassSeconds,
+  steppedProbeSeconds,
+  sweepOverheadSeconds,
+  type SteppedRunInput,
+} from './estimate'
 
 describe('logPerOctave', () => {
   it('returns stepsPerOctave*octaves + 1 points across a whole number of octaves', () => {
@@ -374,6 +380,55 @@ describe('estimateDurationSeconds', () => {
         averageCount: 4, hopFraction: 0.5, settleSeconds: 0.365,
       })
     expect(Math.abs(adaptive - 37.5)).toBeLessThan(1.5)
+  })
+
+  // The four stepped kinds, timed on the simulator through the preview with the same 365 ms settle
+  // (StraightWire, noise on, 20 Hz - 20 kHz). Counting two records before the averages, as all four
+  // panels did, read the ten-point fixed run 24.6 s against 19.1. What is left is about 5 % low on
+  // the adaptive runs at 48 kHz, where the simulator's stimulus latency is one 4096-frame block
+  // rather than the QA403's 65 ms.
+  describe('agrees with how long the simulator took on the stepped kinds, 2026-12-05', () => {
+    const settle = 0.365
+    const fixed1: SteppedRunInput = {
+      gridHz: steppedGridHz(20, 20000, 1, 192000), adaptive: false, sampleRateHz: 192000, fixedFftSize: 131072,
+      averageCount: 1, settleSeconds: settle, startHz: 20, endHz: 20000,
+    }
+    const rate = adaptiveSampleRateHz(20000, 1)
+    const adaptive4: SteppedRunInput = {
+      gridHz: steppedGridHz(20, 20000, 3, rate), adaptive: true, sampleRateHz: rate, fixedFftSize: 131072,
+      averageCount: 4, settleSeconds: settle, startHz: 20, endHz: 20000,
+    }
+    const within = (estimate: number, measured: number) =>
+      expect(Math.abs(estimate - measured) / measured).toBeLessThan(0.06)
+
+    it('stepped sine: one pass and the range or level probe', () => {
+      within(steppedPassSeconds(fixed1) + steppedProbeSeconds(fixed1, false), 19.1)
+      within(steppedPassSeconds(fixed1) + steppedProbeSeconds(fixed1, true), 19.0)
+      within(steppedPassSeconds(adaptive4) + steppedProbeSeconds(adaptive4, false), 48.1)
+      within(steppedPassSeconds(adaptive4) + steppedProbeSeconds(adaptive4, true), 49.1)
+    })
+
+    it('crosstalk Both: two passes, one range probe or a level probe per pass', () => {
+      within(2 * steppedPassSeconds(fixed1) + steppedProbeSeconds(fixed1, false), 36.3)
+      within(2 * steppedPassSeconds(adaptive4) + steppedProbeSeconds(adaptive4, false), 95.4)
+      within(2 * steppedPassSeconds(adaptive4) + 2 * steppedProbeSeconds(adaptive4, true), 97.8)
+    })
+
+    it('output impedance: two passes and one probe, the load change not counted', () => {
+      within(2 * steppedPassSeconds(fixed1) + steppedProbeSeconds(fixed1, false), 18.3 + 17.6)
+      within(2 * steppedPassSeconds(adaptive4) + steppedProbeSeconds(adaptive4, false), 48.1 + 47.2)
+    })
+
+    it('stepped impedance: n + 1 whole records a point', () => {
+      // 3 per octave, 2 averages, at -30 dBV into the 8 ohm fixture: 41.6 to 42.1 s.
+      const run: SteppedRunInput = { ...adaptive4, averageCount: 2 }
+      within(steppedImpedanceSeconds(run), 41.9)
+    })
+
+    it('a probe capture is capped at 16384 points', () => {
+      // The fixed run's 131072 points would make the range probe 1.8 s; it took 0.73.
+      expect(steppedProbeSeconds(fixed1, false)).toBeLessThan(0.8)
+    })
   })
 })
 

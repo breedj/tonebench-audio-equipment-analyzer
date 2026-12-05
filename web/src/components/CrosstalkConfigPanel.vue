@@ -29,12 +29,11 @@ import {
   adaptiveFftBounds,
   adaptiveFftSize,
   adaptiveSampleRateHz,
-  estimateAdaptiveDurationSeconds,
-  estimateDurationSeconds,
   fixedSweepAnalysis,
   formatDuration,
   steppedGridHz,
 } from '../sweep/points'
+import { steppedPassSeconds, steppedProbeSeconds, type SteppedRunInput } from '../sweep/estimate'
 
 /**
  * Everything a crosstalk run needs, staged locally and only sent on Run — the stepped-sine
@@ -236,29 +235,29 @@ const adaptiveFftRange = computed(() => {
   return { max: Math.max(...sizes), min: Math.min(...sizes) }
 })
 
-// Two records before the averages, not one: the record armed by each stimulus change is thrown
-// away because it holds part of the previous tone — see SteppedCaptureSupport.CaptureWithStimulusAsync.
-const RECORDS_BEFORE_AVERAGES = 2
-
 // Discarded at the front of every point on top of the ~65 ms stimulus latency -- see
 // useCaptureDelay -- so it belongs in the estimate the same way the latency does.
 const { captureDelayMs } = useCaptureDelay()
 const perPointDiscardSeconds = computed(() => 0.065 + captureDelayMs.value / 1000)
 
-const durationLabel = computed(() =>
-  formatDuration(
-    passCount.value *
-    (form.adaptiveResolution
-      ? estimateAdaptiveDurationSeconds(
-          gridHz.value, effectiveSampleRateHz.value, form.averageCount, 0.5, perPointDiscardSeconds.value,
-          { maxFftSize: fftCeiling.value, recordsBeforeAverages: RECORDS_BEFORE_AVERAGES },
-        )
-      : estimateDurationSeconds(
-          pointCount.value, fixedAnalysis.value.fftSize, fixedAnalysis.value.sampleRateHz, form.averageCount, 0.5, perPointDiscardSeconds.value,
-          RECORDS_BEFORE_AVERAGES,
-        )),
-  ),
-)
+// The point and probe arithmetic is shared by the three stepped panels -- sweep/estimate.ts.
+const steppedRun = computed<SteppedRunInput>(() => ({
+  gridHz: gridHz.value,
+  adaptive: form.adaptiveResolution,
+  sampleRateHz: form.adaptiveResolution ? effectiveSampleRateHz.value : fixedAnalysis.value.sampleRateHz,
+  fixedFftSize: fixedAnalysis.value.fftSize,
+  maxFftSize: fftCeiling.value,
+  averageCount: form.averageCount,
+  settleSeconds: perPointDiscardSeconds.value,
+  startHz: form.startFreqHz,
+  endHz: form.endFreqHz,
+}))
+const outputReferred = computed(() => form.level.mode !== 'GeneratorVoltage')
+
+const durationLabel = computed(() => formatDuration(
+  passCount.value * steppedPassSeconds(steppedRun.value) +
+    (outputReferred.value ? passCount.value : 1) * steppedProbeSeconds(steppedRun.value, outputReferred.value),
+))
 
 /** The highest frequency the run can actually reach — points above it are dropped server-side. */
 const maxFreqHz = computed(() => Math.round(0.98 * (effectiveSampleRateHz.value / 2)))

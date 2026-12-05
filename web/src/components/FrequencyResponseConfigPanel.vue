@@ -48,6 +48,7 @@ import { referenceChannelNote, referenceChannelWarning } from '../measurements/r
 import { stimulusFloorNotice } from '../stimulusFloor'
 import { sampleRateForSpan, spanFallback, supportedSpans } from '../supportedSpans'
 import { STEPPED_SINE_ALTERNATIVE, mixedRatePairNotice } from '../measurements/ratePairing'
+import { chirpEndHz } from '../measurements/stimulusCeiling'
 import CollapsibleSection from './CollapsibleSection.vue'
 import { MAX_AVERAGE_COUNT, MIN_AVERAGE_COUNT, averageCountError } from '../measurements/averaging'
 import EstimateBadge from './EstimateBadge.vue'
@@ -401,8 +402,8 @@ const invalid = computed<string | null>(() => {
   if (usesChirpStart(form.stimulus)) {
     if (!Number.isFinite(form.chirpStartHz) || form.chirpStartHz < 0.5 || form.chirpStartHz > 1000)
       return 'Chirp start must be between 0.5 and 1000 Hz.'
-    if (form.chirpStartHz >= (form.frequencySpanHz * 0.98) / 10)
-      return 'Chirp start must be at least a decade below the span.'
+    if (form.chirpStartHz >= chirpEndHz(sampleRateForSpan(form.frequencySpanHz), props.generatorRateOverrideHz) / 10)
+      return 'Chirp start must be at least a decade below where the sweep ends.'
   }
   if (usesNoiseCutoff(form.stimulus) && (!Number.isFinite(form.noiseCutoffHz) || form.noiseCutoffHz < 1 || form.noiseCutoffHz > 1000))
     return 'The noise cut-off must be between 1 and 1000 Hz.'

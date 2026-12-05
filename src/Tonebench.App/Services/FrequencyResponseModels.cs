@@ -494,9 +494,25 @@ public sealed record FrequencyResponseRequest(
     /// <para>Infinity when the generator is not the slower half, so a one-rate bench is untouched —
     /// which is the whole point, and is pinned by its own test.</para>
     /// </summary>
-    public double StimulusCeilingHz => GeneratorIsSlower
-        ? (UsesNoise ? AnalysisHighNyquistFraction : SweepGeneratorNyquistFraction) * GeneratorRateHz / 2.0
-        : double.PositiveInfinity;
+    public double StimulusCeilingHz => StimulusCeilingFor(SampleRateHz, GeneratorRateHz, UsesNoise);
+
+    /// <summary>
+    /// <see cref="StimulusCeilingHz"/> for any capture and generator rate -- the one rule, which the
+    /// impedance request and a stored impulse result's gate also read, so the three cannot drift.
+    /// </summary>
+    public static double StimulusCeilingFor(double sampleRateHz, double generatorRateHz, bool noise) =>
+        generatorRateHz < sampleRateHz - 1e-6
+            ? (noise ? AnalysisHighNyquistFraction : SweepGeneratorNyquistFraction) * generatorRateHz / 2.0
+            : double.PositiveInfinity;
+
+    /// <summary>
+    /// Where a chirp captured at <paramref name="sampleRateHz"/> ends when its generator runs at
+    /// <paramref name="generatorSampleRateHz"/> (0: the capture rate) -- <see cref="ChirpEndHz"/>
+    /// for a caller holding the two rates rather than a request.
+    /// </summary>
+    public static double ChirpEndFor(double sampleRateHz, double generatorSampleRateHz) => Math.Min(
+        ChirpEndNyquistFraction * sampleRateHz / 2.0,
+        StimulusCeilingFor(sampleRateHz, generatorSampleRateHz > 0 ? generatorSampleRateHz : sampleRateHz, noise: false));
 
     /// <summary>
     /// How far up its own Nyquist a sweep may run on a generator that is not the capturing device.

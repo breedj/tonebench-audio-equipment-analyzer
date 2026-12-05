@@ -52,6 +52,7 @@ import { referenceChannelNote, referenceChannelWarning } from '../measurements/r
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { sampleRateForSpan, spanFallback, supportedSpans } from '../supportedSpans'
 import { STEPPED_SINE_ALTERNATIVE, mixedRatePairNotice } from '../measurements/ratePairing'
+import { chirpEndHz as sweepEndHz } from '../measurements/stimulusCeiling'
 import { useProjects } from '../composables/useProjects'
 import CollapsibleSection from './CollapsibleSection.vue'
 import { MAX_AVERAGE_COUNT, averageCountError } from '../measurements/averaging'
@@ -320,7 +321,8 @@ const referenceWarning = computed(() => referenceChannelWarning(props.reference)
 /** And the quiet confirmation, so a reader learns what good looks like before it goes bad. */
 const referenceNote = computed(() => referenceChannelNote(props.reference))
 
-const chirpEndHz = computed(() => 0.98 * sampleRateHz.value * 0.5)
+/** Where the sweep ends: 0.98 of Nyquist, or lower on a split bench whose generator is the slower half. */
+const chirpEndHz = computed(() => sweepEndHz(sampleRateHz.value, props.generatorRateOverrideHz))
 
 /**
  * The highest output frequency a harmonic can be read at, which is <b>not</b> simply the sweep's
@@ -424,7 +426,7 @@ const measurementProblem = computed<string | null>(() => {
   if (usesChirpStart(form.stimulus)) {
     if (!Number.isFinite(form.chirpStartHz) || form.chirpStartHz < 0.5 || form.chirpStartHz > 1000)
       return 'Chirp start must be between 0.5 and 1000 Hz.'
-    if (form.chirpStartHz >= chirpEndHz.value / 10) return 'Chirp start must be at least a decade below the span.'
+    if (form.chirpStartHz >= chirpEndHz.value / 10) return 'Chirp start must be at least a decade below where the sweep ends.'
   }
 
   if (usesNoiseCutoff(form.stimulus) && (!Number.isFinite(form.noiseCutoffHz) || form.noiseCutoffHz < 1 || form.noiseCutoffHz > 1000))

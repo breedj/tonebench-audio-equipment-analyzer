@@ -382,7 +382,19 @@ public sealed record ImpedanceRequest(
 
     public int BinCount => (FftSize / 2) + 1;
 
-    public double ChirpEndHz => FrequencyResponseRequest.ChirpEndNyquistFraction * SampleRateHz / 2.0;
+    /// <summary>
+    /// How high a broadband stimulus reaches -- the frequency response's own rule
+    /// (<see cref="FrequencyResponseRequest.StimulusCeilingFor"/>): on a split bench whose generator
+    /// is the slower half, 0.8 of the generator's Nyquist for a sweep and its analysis fraction for
+    /// noise; unbounded otherwise. Until 2026-12-05 this request ignored it, so a chirp ran to 0.98 of
+    /// the <i>capture's</i> Nyquist through a generator that cannot play above its own -- aliasing
+    /// at the top -- and the analysed band reached into frequencies nothing had excited.
+    /// </summary>
+    public double StimulusCeilingHz =>
+        FrequencyResponseRequest.StimulusCeilingFor(SampleRateHz, GeneratorRateHz, IsNoise);
+
+    public double ChirpEndHz => Math.Min(
+        FrequencyResponseRequest.ChirpEndNyquistFraction * SampleRateHz / 2.0, StimulusCeilingHz);
 
     /// <summary>The highest tone a stepped run will play, given the rate it settles on.</summary>
     public double MaxFrequencyHz => MaxFrequencyNyquistFraction * SampleRateHz / 2.0;
@@ -402,7 +414,9 @@ public sealed record ImpedanceRequest(
 
     public double AnalysisHighHz => IsStepped
         ? Math.Min(EndFreqHz, MaxFrequencyHz)
-        : FrequencyResponseRequest.AnalysisHighNyquistFraction * SampleRateHz / 2.0;
+        : Math.Min(
+            FrequencyResponseRequest.AnalysisHighNyquistFraction * SampleRateHz / 2.0,
+            IsNoise ? StimulusCeilingHz : ChirpEndHz);
 
     /// <summary>The FFT ceiling the sweeps use at this run's rate — a record-time bound, so 1.465 Hz bins at every rate.</summary>
     public int StandardFftCeiling => SweepResolution.BoundsFor(SampleRateHz).Ceiling;
@@ -667,8 +681,9 @@ public sealed record ImpedanceRequest(
 
         // Quoted against the chirp's own sample rate rather than the run's: with a stepped
         // measurement paired to a chirp calibration, ChirpEndHz would follow the stepped rate and
-        // reject a perfectly good sweep start.
-        double chirpEndHz = FrequencyResponseRequest.ChirpEndNyquistFraction * FrequencySpanHz;
+        // reject a perfectly good sweep start. And through the same ceiling the run applies, or a
+        // start a split bench's generator cannot sweep a decade above would pass here.
+        double chirpEndHz = FrequencyResponseRequest.ChirpEndFor(2.0 * FrequencySpanHz, GeneratorSampleRateHz);
         if (ChirpStartHz >= chirpEndHz / 10.0)
         {
             throw new ArgumentOutOfRangeException(

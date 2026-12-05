@@ -38,6 +38,7 @@ import { formatOhms } from '../impedance/equivalent'
 import { matchesStoredFixture } from '../impedance/fixture'
 import { sampleRateForSpan, spanFallback, supportedSpans } from '../supportedSpans'
 import { IMPEDANCE_STEPPED_ALTERNATIVE, mixedRatePairNotice } from '../measurements/ratePairing'
+import { chirpEndHz } from '../measurements/stimulusCeiling'
 import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 
@@ -609,8 +610,8 @@ const invalid = computed<string | null>(() => {
   if (usesChirp.value) {
     if (!Number.isFinite(form.chirpStartHz) || form.chirpStartHz < 0.5 || form.chirpStartHz > 1000)
       return 'Chirp start must be between 0.5 and 1000 Hz.'
-    if (form.chirpStartHz >= (form.frequencySpanHz * 0.98) / 10)
-      return 'Chirp start must be at least a decade below the span.'
+    if (form.chirpStartHz >= chirpEndHz(sampleRateForSpan(form.frequencySpanHz), props.generatorRateOverrideHz) / 10)
+      return 'Chirp start must be at least a decade below where the sweep ends.'
   }
   if (usesStepped.value) {
     if (!Number.isFinite(form.startFreqHz) || form.startFreqHz <= 0)

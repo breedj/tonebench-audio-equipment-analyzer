@@ -215,7 +215,7 @@ public sealed class ImpulseResponseRunner(
         return Math.Min(Math.Max(0, gate.PreSamples - gate.TaperSamples), Math.Max(0, stored.PeakIndex));
     }
 
-    private static ImpulseGate StoredSweepGate(ImpulseResponseParameters parameters)
+    internal static ImpulseGate StoredSweepGate(ImpulseResponseParameters parameters)
     {
         double sampleRateHz = parameters.FrequencySpanHz * 2.0;
         int fftSize = (int)Math.Round(sampleRateHz / FrequencyResponseRequest.BaseBinHz) * Math.Max(1, parameters.ResolutionMultiplier);
@@ -228,7 +228,9 @@ public sealed class ImpulseResponseRunner(
             return ImpulseGate.ForNoise(fftSize);
         }
 
-        double chirpEndHz = FrequencyResponseRequest.ChirpEndNyquistFraction * sampleRateHz / 2.0;
+        // Through the split bench's ceiling, as the run's own gate was: on a bench whose generator
+        // is the slower half the sweep ended lower, which moves the harmonic packets and so the gate.
+        double chirpEndHz = FrequencyResponseRequest.ChirpEndFor(sampleRateHz, parameters.GeneratorSampleRateHz ?? 0.0);
         return ImpulseGate.ForSweep(fftSize, Math.Max(parameters.ChirpStartHz, 0.1), chirpEndHz);
     }
 

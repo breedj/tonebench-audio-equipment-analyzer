@@ -237,6 +237,14 @@ public enum StreamFlags : ushort
     /// share the same encoder and have no use for it.</para>
     /// </summary>
     ColumnMeans = 1 << 14,
+
+    /// <summary>
+    /// Progress-frame-only: the run's warning line has changed since the last progress frame, so
+    /// the client reads it from the status. A progress frame is header-only and a warning is text,
+    /// so the frame says <i>that</i> and the status says <i>what</i>; before this a continuous run's
+    /// warning reached the screen only after STOP, the one status read a run otherwise gets.
+    /// </summary>
+    WarningChanged = 1 << 15,
 }
 
 /// <summary>
@@ -956,13 +964,14 @@ public static class StreamFrame
     /// the previous run had settled on.</para>
     /// </summary>
     public static byte[] EncodeFrequencyResponseProgress(
-        int taken, int total, FrequencyResponsePhase phase, double generatorAmpDbv, StreamFlags origin = StreamFlags.None)
+        int taken, int total, FrequencyResponsePhase phase, double generatorAmpDbv, StreamFlags origin = StreamFlags.None,
+        bool warningChanged = false)
     {
         RequireOriginFlag(origin);
         byte[] buffer = new byte[HeaderLength];
         WriteHeader(
             buffer, StreamMsgType.FrequencyResponseProgress, (byte)StreamChannel.Left,
-            origin,
+            origin | (warningChanged ? StreamFlags.WarningChanged : StreamFlags.None),
             (uint)phase, (float)generatorAmpDbv, total, (uint)Math.Max(0, taken));
 
         return buffer;
@@ -1067,12 +1076,14 @@ public static class StreamFrame
 
     /// <summary>Where a running impedance measurement has got. Header only, laid out exactly as the frequency response's.</summary>
     public static byte[] EncodeImpedanceProgress(
-        int taken, int total, FrequencyResponsePhase phase, double generatorAmpDbv, StreamFlags origin = StreamFlags.None)
+        int taken, int total, FrequencyResponsePhase phase, double generatorAmpDbv, StreamFlags origin = StreamFlags.None,
+        bool warningChanged = false)
     {
         RequireOriginFlag(origin);
         byte[] buffer = new byte[HeaderLength];
         WriteHeader(
-            buffer, StreamMsgType.ImpedanceProgress, (byte)StreamChannel.Left, origin,
+            buffer, StreamMsgType.ImpedanceProgress, (byte)StreamChannel.Left,
+            origin | (warningChanged ? StreamFlags.WarningChanged : StreamFlags.None),
             (uint)phase, (float)generatorAmpDbv, total, (uint)Math.Max(0, taken));
 
         return buffer;

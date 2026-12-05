@@ -64,9 +64,40 @@ internal static class ResponseCaptureSupport
             : $"Records {which} of {averageCount} were captured across a break in the audio stream, and so were their retakes; the curve includes them.";
     }
 
-    /// <summary>Two warning lines as one, either of which may be absent.</summary>
-    public static string? JoinWarnings(string? first, string? second) =>
-        first is null ? second : second is null ? first : $"{first} {second}";
+    /// <summary>
+    /// Two warning lines as one, either of which may be absent or blank. The one copy: the impedance
+    /// runner and <see cref="StimulusFloor"/> each had their own until 2026-12-05.
+    /// </summary>
+    public static string? JoinWarnings(string? first, string? second)
+    {
+        if (string.IsNullOrWhiteSpace(first))
+            return string.IsNullOrWhiteSpace(second) ? null : second;
+
+        return string.IsNullOrWhiteSpace(second) ? first : $"{first} {second}";
+    }
+
+    /// <summary>
+    /// Whether a progress frame should say the run's warning line changed since the last one it
+    /// sent -- the client then reads it from the status, so a warning a continuous run raises is on
+    /// screen while it runs rather than after STOP. Call under the runner's state lock.
+    /// </summary>
+    public sealed class WarningBroadcast
+    {
+        private string? _sent;
+
+        /// <summary>True once per change, and the first time a non-null line appears.</summary>
+        public bool Changed(string? current)
+        {
+            if (string.Equals(current, _sent, StringComparison.Ordinal))
+                return false;
+
+            _sent = current;
+            return true;
+        }
+
+        /// <summary>A new run starts from nothing sent.</summary>
+        public void Reset() => _sent = null;
+    }
 
     /// <summary>What the level probe should do with one iteration's correction.</summary>
     public enum ProbeCorrection

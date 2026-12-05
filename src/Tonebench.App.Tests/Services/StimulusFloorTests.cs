@@ -63,14 +63,4 @@ public class StimulusFloorTests
         Assert.Equal((2.0, null), StimulusFloor.Clamp(2.0, double.NaN));
         Assert.Equal((2.0, null), StimulusFloor.Clamp(2.0, -5.0));
     }
-
-    [Fact]
-    public void Join_KeepsBothMessages_AndDropsTheEmptyOnes()
-    {
-        Assert.Equal("a b", StimulusFloor.Join("a", "b"));
-        Assert.Equal("a", StimulusFloor.Join("a", null));
-        Assert.Equal("b", StimulusFloor.Join(null, "b"));
-        Assert.Null(StimulusFloor.Join(null, null));
-        Assert.Equal("a", StimulusFloor.Join("a", "   "));
-    }
 }

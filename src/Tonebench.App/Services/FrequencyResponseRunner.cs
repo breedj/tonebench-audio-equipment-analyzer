@@ -87,6 +87,8 @@ public sealed class FrequencyResponseRunner(
     // The start's own warning, which every pass's line begins with -- see MeasureOnceAsync's end.
     private string? _floorWarning;
 
+    private readonly ResponseCaptureSupport.WarningBroadcast _warningBroadcast = new();
+
     /// <summary>
     /// The full-resolution estimates behind <see cref="_traces"/>, kept so the bandwidth reference
     /// can be changed after the run without re-measuring. The corners are found on the
@@ -199,15 +201,16 @@ public sealed class FrequencyResponseRunner(
         // Before the gate and before anything derives from the start frequency: AnalysisLowHz, the
         // stimulus, the time estimate and the saved parameters all read it, so a value clamped later
         // would leave some of them describing a sweep that was never played.
-        (double clampedStartHz, string? floorWarning) =
-            StimulusFloor.Clamp(request.ChirpStartHz, session.MinStimulusFrequencyHz);
+        (double clampedStartHz, string? floorWarning) = StimulusFloor.Clamp(
+            request.ChirpStartHz, session.MinStimulusFrequencyHz, sweep: request.Stimulus == ResponseStimulus.Chirp);
 
         if (floorWarning is not null)
         {
-            request = request with { ChirpStartHz = clampedStartHz };
+            // Logged before the request is replaced, or "raised from" quotes the raised figure.
             logger.LogInformation(
-                "Frequency response: chirp start raised from {Requested:0.#} Hz to the analyzer's floor of {Floor:0.#} Hz",
+                "Frequency response: start raised from {Requested:0.#} Hz to the analyzer's floor of {Floor:0.#} Hz",
                 request.ChirpStartHz, clampedStartHz);
+            request = request with { ChirpStartHz = clampedStartHz };
         }
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -242,6 +245,8 @@ public sealed class FrequencyResponseRunner(
             _lastRequest = request;
             _warning = floorWarning;
             _floorWarning = floorWarning;
+            lock (_stateLock)
+                _warningBroadcast.Reset();
 
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _cts = cts;
@@ -304,6 +309,10 @@ public sealed class FrequencyResponseRunner(
             _generatorAmpDbv = 0.0;
             _latencySamples = null;
             _error = null;
+            // Cleared with the traces it describes: a "records were captured across a break" line
+            // left under an empty chart describes a run nobody can see any more.
+            _warning = null;
+            _floorWarning = null;
 
             return Status;
         }
@@ -1161,10 +1170,15 @@ public sealed class FrequencyResponseRunner(
     private void BroadcastProgress(int taken, int total, FrequencyResponsePhase phase)
     {
         double generatorAmpDbv;
+        bool warningChanged;
         lock (_stateLock)
+        {
             generatorAmpDbv = _generatorAmpDbv;
+            warningChanged = _warningBroadcast.Changed(_warning);
+        }
 
-        hub.Broadcast(StreamFrame.EncodeFrequencyResponseProgress(taken, total, phase, generatorAmpDbv));
+        hub.Broadcast(StreamFrame.EncodeFrequencyResponseProgress(
+            taken, total, phase, generatorAmpDbv, warningChanged: warningChanged));
     }
 
     private void SetPhase(FrequencyResponsePhase phase, string? error = null)

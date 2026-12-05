@@ -39,11 +39,14 @@ import { matchesStoredFixture } from '../impedance/fixture'
 import { sampleRateForSpan, spanFallback, supportedSpans } from '../supportedSpans'
 import { IMPEDANCE_STEPPED_ALTERNATIVE, mixedRatePairNotice } from '../measurements/ratePairing'
 import { chirpEndHz } from '../measurements/stimulusCeiling'
+import { stimulusFloorNotice } from '../stimulusFloor'
 import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 
 const props = defineProps<{
   running: boolean
+  /** The connected analyzer's lowest usable stimulus frequency, in Hz; 0 on one with no floor. */
+  minStimulusFrequencyHz?: number
   /**
    * The analyzer's output ranges in dBV, whose widest is the highest level its generator can play
    * -- the bench's own ceiling, refused here as the server refuses it (GeneratorCeiling).
@@ -565,6 +568,14 @@ const ratePairProblem = computed(() =>
 )
 
 /**
+ * The frequency response's notice, where a chirp is played -- the measurement's or a calibration's.
+ * Noise and the stepped sine never read the chirp start, and the server leaves it alone for them.
+ */
+const floorNotice = computed(() =>
+  usesChirp.value ? stimulusFloorNotice(form.chirpStartHz, props.minStimulusFrequencyHz) : null,
+)
+
+/**
  * A calibration level louder than this bench can play. Said rather than enforced, like the rate
  * pair below: it refuses the calibration buttons and not RUN, which plays the drive level, and the
  * server refuses the capture with the same words (GeneratorCeiling).
@@ -916,6 +927,15 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
         </option>
       </select>
     </label>
+
+    <!-- Said before the run as well as after it: the server raises the start and says so on the
+         run's warning line. See stimulusFloor.ts. -->
+    <p
+      v-if="floorNotice"
+      class="rounded-lg border border-amber-300 px-2 py-1.5 text-[12px] text-amber-900 dark:border-amber-700/60 dark:text-amber-200"
+    >
+      {{ floorNotice }}
+    </p>
 
     <label
       v-if="usesChirp"

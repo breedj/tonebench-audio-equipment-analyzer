@@ -12,6 +12,7 @@ import {
 import {
   ImpedanceTraceKind,
   ResponsePhase,
+  STREAM_FLAG_WARNING_CHANGED,
   type ImpedanceFrame,
   type ImpedanceProgressFrame,
 } from '../streaming/protocol'
@@ -278,6 +279,17 @@ function ingestProgress(frame: ImpedanceProgressFrame) {
     frame.phase === ResponsePhase.Calibrating ||
     frame.phase === ResponsePhase.DeterminingRange
 
+  // The warning line while a run is going, read only when the frame says it changed -- a continuous
+  // run otherwise kept it to itself until STOP.
+  if (running.value && (frame.header.flags & STREAM_FLAG_WARNING_CHANGED) !== 0) {
+    void api
+      .getImpedanceStatus()
+      .then((status) => {
+        warning.value = status.warning ?? null
+      })
+      .catch(() => undefined)
+  }
+
   // A run that has just ended has to be read back from the status, because the things it produced
   // are not in any frame: the captured calibration curve, the median impedance and the drive
   // current all live on the status alone. Curves arrive over the socket, so without this the screen
@@ -348,6 +360,8 @@ export function useImpedance() {
      */
     async start(req: ImpedanceStartRequest) {
       error.value = null
+      // The previous run's line, cleared with its curve: it described a run no longer on screen.
+      warning.value = null
       traces.value = []
       capturedCalibration.value = null
       continuous.value = req.continuous

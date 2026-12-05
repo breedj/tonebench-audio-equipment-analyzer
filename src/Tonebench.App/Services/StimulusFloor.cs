@@ -25,23 +25,21 @@ public static class StimulusFloor
     /// The chirp start this device can actually deliver, and a note when that is not the one asked
     /// for. The message names both frequencies, because "the sweep started higher than you asked"
     /// is only actionable if it says where.
+    ///
+    /// <para><paramref name="sweep"/> is false for a noise stimulus, which has no start of its own:
+    /// the start it was given only sets where the reported band begins, and saying "the sweep starts
+    /// there" of a run that played no sweep, quoting a frequency from a control that is not on
+    /// screen, was the message this replaced.</para>
     /// </summary>
-    public static (double StartHz, string? Warning) Clamp(double requestedHz, double deviceFloorHz)
+    public static (double StartHz, string? Warning) Clamp(double requestedHz, double deviceFloorHz, bool sweep = true)
     {
         if (!double.IsFinite(deviceFloorHz) || deviceFloorHz <= 0.0 || requestedHz >= deviceFloorHz)
             return (requestedHz, null);
 
-        return (
-            deviceFloorHz,
-            $"This analyzer cannot produce a usable stimulus below {deviceFloorHz:0.#} Hz — it is AC-coupled at both ends — so the sweep starts there rather than at the {requestedHz:0.#} Hz asked for. Below that corner the card's own high-pass is measured and reported as the DUT's.");
-    }
+        string warning = sweep
+            ? $"This analyzer cannot produce a usable stimulus below {deviceFloorHz:0.#} Hz — it is AC-coupled at both ends — so the sweep starts there rather than at the {requestedHz:0.#} Hz asked for. Below that corner the card's own high-pass is measured and reported as the DUT's."
+            : $"This analyzer cannot produce a usable stimulus below {deviceFloorHz:0.#} Hz — it is AC-coupled at both ends — so nothing below it is reported: there the card's own high-pass would be measured and reported as the DUT's.";
 
-    /// <summary>Joins a floor warning with whatever else a run has to say, so neither is lost.</summary>
-    public static string? Join(string? first, string? second)
-    {
-        if (string.IsNullOrWhiteSpace(first))
-            return string.IsNullOrWhiteSpace(second) ? null : second;
-
-        return string.IsNullOrWhiteSpace(second) ? first : $"{first} {second}";
+        return (deviceFloorHz, warning);
     }
 }

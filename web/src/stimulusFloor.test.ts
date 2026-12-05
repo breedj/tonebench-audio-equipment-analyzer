@@ -35,3 +35,17 @@ describe('stimulusFloorNotice', () => {
     expect(stimulusFloorNotice(2, 20)).toContain("its own high-pass")
   })
 })
+
+describe('stimulusFloorNotice for a noise stimulus', () => {
+  // A noise run plays no sweep and shows no start control, so the notice may name neither.
+  it('says what is not reported, and quotes no start', () => {
+    const notice = stimulusFloorNotice(2, 20, false)
+    expect(notice).toContain('20 Hz')
+    expect(notice).not.toContain('sweep')
+    expect(notice).not.toContain('2 Hz')
+  })
+
+  it('is silent on an analyzer with no floor, as the sweep notice is', () => {
+    expect(stimulusFloorNotice(2, 0, false)).toBeNull()
+  })
+})

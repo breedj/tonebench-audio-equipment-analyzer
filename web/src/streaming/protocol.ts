@@ -145,6 +145,13 @@ export const STREAM_FLAG_SCOPE_RESIDUAL = 1 << 9
  */
 export const STREAM_FLAG_COLUMN_MEANS = 1 << 14
 
+/**
+ * Progress-frame-only: the run's warning line changed since the last progress frame, so the
+ * client reads it from the status. Mirrors StreamFlags.WarningChanged -- a header-only frame can
+ * say that it changed, the status says what it now is.
+ */
+export const STREAM_FLAG_WARNING_CHANGED = 1 << 15
+
 /** Client -> server control message kinds. Everything else is REST. */
 export const ClientControlType = {
   SetViewport: 1,

@@ -99,6 +99,8 @@ public sealed class ImpedanceRunner(
     /// <see cref="StoredStandardWarning"/>, which is a property of the request, not of a capture.
     /// </summary>
     private string? _standingWarning;
+
+    private readonly ResponseCaptureSupport.WarningBroadcast _warningBroadcast = new();
     private double? _driveCurrentAmps;
     private string? _error;
     private List<ImpedanceTrace> _traces = [];
@@ -188,14 +190,18 @@ public sealed class ImpedanceRunner(
         // Raised to the analyzer's own floor if it has one -- see StimulusFloor. Before anything
         // derives from the start frequency, so the gate, the stimulus and the saved parameters all
         // describe the sweep that was actually played.
-        (double clampedStartHz, string? floorWarning) =
-            StimulusFloor.Clamp(request.ChirpStartHz, session.MinStimulusFrequencyHz);
+        // Only where a chirp is played: noise and the stepped sine never read the chirp start, so
+        // raising it would change nothing and the warning would describe a sweep nobody ran.
+        (double clampedStartHz, string? floorWarning) = request.EffectiveStimulus == ImpedanceStimulus.Chirp
+            ? StimulusFloor.Clamp(request.ChirpStartHz, session.MinStimulusFrequencyHz)
+            : (request.ChirpStartHz, null);
 
         if (floorWarning is not null)
         {
-            request = request with { ChirpStartHz = clampedStartHz };
             logger.LogInformation(
-                "{Measurement}: chirp start raised to the analyzer's floor of {Floor:0.#} Hz", "Impedance", clampedStartHz);
+                "{Measurement}: chirp start raised from {Requested:0.#} Hz to the analyzer's floor of {Floor:0.#} Hz",
+                "Impedance", request.ChirpStartHz, clampedStartHz);
+            request = request with { ChirpStartHz = clampedStartHz };
         }
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -229,8 +235,10 @@ public sealed class ImpedanceRunner(
                 _capturedCalibration = null;
                 _medianOhms = null;
                 _driveCurrentAmps = null;
-                _standingWarning = StoredStandardWarning(request);
+                // The raised start joins the standing line, which every later write begins with.
+                _standingWarning = ResponseCaptureSupport.JoinWarnings(floorWarning, StoredStandardWarning(request));
                 _warning = _standingWarning;
+                _warningBroadcast.Reset();
                 _error = null;
                 _traces = [];
             }
@@ -925,12 +933,6 @@ public sealed class ImpedanceRunner(
         return null;
     }
 
-    /// <summary>Both warnings when both fired, since a bad standard also makes the impedance go negative.</summary>
-    private static string? JoinWarnings(string? first, string? second) =>
-        first is null ? second
-        : second is null ? first
-        : $"{first} {second}";
-
     private static string? SwappedChannelWarning(ImpedanceRequest request, double negativeRealFraction)
     {
         if (!(negativeRealFraction > 0.5))
@@ -951,7 +953,7 @@ public sealed class ImpedanceRunner(
             _capturedCalibration = pass.Calibration;
             _medianOhms = pass.MedianOhms;
             _driveCurrentAmps = pass.DriveCurrentAmps;
-            _warning = JoinWarnings(_standingWarning, pass.Warning);
+            _warning = ResponseCaptureSupport.JoinWarnings(_standingWarning, pass.Warning);
         }
 
         foreach (var trace in pass.Traces)
@@ -1033,7 +1035,7 @@ public sealed class ImpedanceRunner(
             {
                 flagged.Add((step.FrequencyHz, pointSuspect));
                 lock (_stateLock)
-                    _warning = JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged));
+                    _warning = ResponseCaptureSupport.JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged));
             }
 
             freqHz[measured] = step.FrequencyHz;
@@ -1099,7 +1101,7 @@ public sealed class ImpedanceRunner(
             _capturedCalibration = calibration;
             _medianOhms = medianOhms;
             _driveCurrentAmps = driveCurrentAmps;
-            _warning = JoinWarnings(JoinWarnings(_standingWarning, warning), SteppedCaptureSupport.FlaggedPointsWarning(flagged));
+            _warning = ResponseCaptureSupport.JoinWarnings(ResponseCaptureSupport.JoinWarnings(_standingWarning, warning), SteppedCaptureSupport.FlaggedPointsWarning(flagged));
         }
 
         hub.Broadcast(StreamFrame.EncodeImpedance(trace, StreamFlags.None));
@@ -1519,10 +1521,15 @@ public sealed class ImpedanceRunner(
     private void BroadcastProgress(int taken, int total, FrequencyResponsePhase phase)
     {
         double generatorAmpDbv;
+        bool warningChanged;
         lock (_stateLock)
+        {
             generatorAmpDbv = _generatorAmpDbv;
+            warningChanged = _warningBroadcast.Changed(_warning);
+        }
 
-        hub.Broadcast(StreamFrame.EncodeImpedanceProgress(taken, total, phase, generatorAmpDbv, StreamFlags.None));
+        hub.Broadcast(StreamFrame.EncodeImpedanceProgress(
+            taken, total, phase, generatorAmpDbv, StreamFlags.None, warningChanged));
     }
 
     private void SetPhase(FrequencyResponsePhase phase, string? error = null)

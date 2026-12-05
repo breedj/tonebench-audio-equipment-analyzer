@@ -98,6 +98,10 @@ public sealed class ImpulseResponseRunner(
     private double? _latencySamples;
     private string? _error;
     private string? _warning;
+
+    // The start's own warning, which every pass's line begins with -- the frequency response's
+    // field of the same name. Until 2026-12-05 a raised start was only logged here.
+    private string? _floorWarning;
     private ImpulseReferenceMode _referenceMode;
     private string? _referenceName;
     private double _gatePreMs;
@@ -335,14 +339,15 @@ public sealed class ImpulseResponseRunner(
         // Raised to the analyzer's own floor if it has one -- see StimulusFloor. Before anything
         // derives from the start frequency, so the gate, the stimulus and the saved parameters all
         // describe the sweep that was actually played.
-        (double clampedStartHz, string? floorWarning) =
-            StimulusFloor.Clamp(request.ChirpStartHz, session.MinStimulusFrequencyHz);
+        (double clampedStartHz, string? floorWarning) = StimulusFloor.Clamp(
+            request.ChirpStartHz, session.MinStimulusFrequencyHz, sweep: request.Stimulus == ResponseStimulus.Chirp);
 
         if (floorWarning is not null)
         {
-            request = request with { ChirpStartHz = clampedStartHz };
             logger.LogInformation(
-                "{Measurement}: chirp start raised to the analyzer's floor of {Floor:0.#} Hz", "Impulse response", clampedStartHz);
+                "{Measurement}: start raised from {Requested:0.#} Hz to the analyzer's floor of {Floor:0.#} Hz",
+                "Impulse response", request.ChirpStartHz, clampedStartHz);
+            request = request with { ChirpStartHz = clampedStartHz };
         }
 
         // Resolved before anything is started, so a missing or mismatched calibration is a 400 on the
@@ -382,7 +387,8 @@ public sealed class ImpulseResponseRunner(
                 _fftSize = request.FftSize;
                 _latencySamples = null;
                 _error = null;
-                _warning = null;
+                _warning = floorWarning;
+                _floorWarning = floorWarning;
                 _referenceMode = request.ReferenceMode;
                 _referenceName = loopbackName;
                 _gatePreMs = request.GatePreMs;
@@ -460,6 +466,7 @@ public sealed class ImpulseResponseRunner(
             _latencySamples = null;
             _error = null;
             _warning = null;
+            _floorWarning = null;
 
             return Status;
         }
@@ -1077,7 +1084,10 @@ public sealed class ImpulseResponseRunner(
 
         // Rebuilt every pass, the line describing the pass on screen.
         lock (_stateLock)
-            _warning = ResponseCaptureSupport.BrokenRecordsWarning(brokenRecords, request.AverageCount);
+        {
+            _warning = ResponseCaptureSupport.JoinWarnings(
+                _floorWarning, ResponseCaptureSupport.BrokenRecordsWarning(brokenRecords, request.AverageCount));
+        }
 
         SetPhase(FrequencyResponsePhase.Analyzing);
 

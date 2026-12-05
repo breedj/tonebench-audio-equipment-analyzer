@@ -16,10 +16,19 @@
  * Its own module because nothing in a `.vue` is testable under the node environment vitest runs in,
  * and because three panels ask the same question.
  */
-export function stimulusFloorNotice(requestedHz: number, deviceFloorHz: number | null | undefined): string | null {
+export function stimulusFloorNotice(
+  requestedHz: number,
+  deviceFloorHz: number | null | undefined,
+  sweep = true,
+): string | null {
   if (!Number.isFinite(requestedHz)) return null
   if (deviceFloorHz == null || !Number.isFinite(deviceFloorHz) || deviceFloorHz <= 0) return null
   if (requestedHz >= deviceFloorHz) return null
+
+  // A noise run has no start of its own -- the hidden start only sets where the reported band
+  // begins -- so it is told what is not reported rather than where a sweep it never plays starts.
+  if (!sweep)
+    return `This analyzer cannot produce a usable stimulus below ${format(deviceFloorHz)} Hz — it is AC-coupled at both ends — so nothing below it will be reported: there it would measure its own high-pass and report it as the DUT's.`
 
   return `This analyzer cannot produce a usable stimulus below ${format(deviceFloorHz)} Hz — it is AC-coupled at both ends — so the sweep will start there rather than at ${format(requestedHz)} Hz. Below that corner it measures its own high-pass and reports it as the DUT's.`
 }

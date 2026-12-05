@@ -164,9 +164,13 @@ const form = reactive({
 
 // Edited in the Measurements panel next to the corners they define, saved and sent from here —
 // see useBandwidthReference. Watched with the form below, since they are part of the stored type.
-/** Warns before the run that the sweep will start higher than asked. See stimulusFloor.ts. */
+/**
+ * Warns before the run that the sweep will start higher than asked -- or, for noise, that the band
+ * below the floor will not be reported, the server raising the hidden start for both. See
+ * stimulusFloor.ts.
+ */
 const floorNotice = computed(() =>
-  usesChirpStart(form.stimulus) ? stimulusFloorNotice(form.chirpStartHz, props.minStimulusFrequencyHz) : null,
+  stimulusFloorNotice(form.chirpStartHz, props.minStimulusFrequencyHz, usesChirpStart(form.stimulus)),
 )
 
 /** The one line under the dropdown, naming what the choice costs. See responseStimulus.ts. */

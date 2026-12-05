@@ -59,6 +59,9 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
 
     public DeviceCapabilities Capabilities => CapabilitiesOverride ?? inner.Capabilities;
 
+    /// <summary>A sound card's AC-coupling corner, for the stimulus-floor tests. 0 is the simulator's: none.</summary>
+    public double MinStimulusFrequencyHz { get; set; }
+
     public double InputRangeDbv => inner.InputRangeDbv;
 
     public long DroppedRxChunks => inner.DroppedRxChunks + Interlocked.Read(ref _extraDroppedChunks);

@@ -20,6 +20,7 @@ import {
   ResponseTraceKind,
   STREAM_FLAG_CROSSTALK,
   STREAM_FLAG_STEPPED_RESPONSE,
+  STREAM_FLAG_WARNING_CHANGED,
   type FrequencyResponseFrame,
   type FrequencyResponseProgressFrame,
   type ResponsePreviewFrame,
@@ -486,6 +487,15 @@ function ingestProgress(frame: FrequencyResponseProgressFrame) {
 
   // The one status fetch a run gets, on the edge where it stops — see refreshAfterRun.
   refreshAfterRun(frame.header.flags, wasRunning, state.running.value)
+
+  // And the warning line while it runs, read only when the frame says it changed.
+  if (state.running.value && (frame.header.flags & STREAM_FLAG_WARNING_CHANGED) !== 0) {
+    void statusFor(targetForFrame(frame.header.flags))
+      .then((status) => {
+        state.warning.value = status.warning ?? null
+      })
+      .catch(() => {})
+  }
 
   // Both probes reuse this frame with their own pass counts, which are neither records nor points —
   // taking their total would rewrite the readout with a probe's numbers and leave it wrong for the

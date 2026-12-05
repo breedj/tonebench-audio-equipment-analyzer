@@ -53,6 +53,7 @@ import { useLoadOhms } from '../composables/useLoadOhms'
 import { sampleRateForSpan, spanFallback, supportedSpans } from '../supportedSpans'
 import { STEPPED_SINE_ALTERNATIVE, mixedRatePairNotice } from '../measurements/ratePairing'
 import { chirpEndHz as sweepEndHz } from '../measurements/stimulusCeiling'
+import { stimulusFloorNotice } from '../stimulusFloor'
 import { useProjects } from '../composables/useProjects'
 import CollapsibleSection from './CollapsibleSection.vue'
 import { MAX_AVERAGE_COUNT, averageCountError } from '../measurements/averaging'
@@ -60,6 +61,8 @@ import EstimateBadge from './EstimateBadge.vue'
 
 const props = defineProps<{
   running: boolean
+  /** The connected analyzer's lowest usable stimulus frequency, in Hz; 0 on one with no floor. */
+  minStimulusFrequencyHz?: number
   /**
    * The analyzer's output ranges in dBV, whose widest is the highest level its generator can play
    * -- the bench's own ceiling, refused here as the server refuses it (GeneratorCeiling).
@@ -320,6 +323,11 @@ const referenceWarning = computed(() => referenceChannelWarning(props.reference)
 
 /** And the quiet confirmation, so a reader learns what good looks like before it goes bad. */
 const referenceNote = computed(() => referenceChannelNote(props.reference))
+
+/** The frequency response's notice: the server raises the start on an AC-coupled analyzer. See stimulusFloor.ts. */
+const floorNotice = computed(() =>
+  stimulusFloorNotice(form.chirpStartHz, props.minStimulusFrequencyHz, usesChirpStart(form.stimulus)),
+)
 
 /** Where the sweep ends: 0.98 of Nyquist, or lower on a split bench whose generator is the slower half. */
 const chirpEndHz = computed(() => sweepEndHz(sampleRateHz.value, props.generatorRateOverrideHz))
@@ -641,6 +649,15 @@ defineExpose({ buildRequest, invalid, buildParamsJson, referenceCaptureDefaults,
       </select>
       <span v-if="stimulusHint" class="text-[10px] text-neutral-500 dark:text-neutral-400">{{ stimulusHint }}</span>
     </label>
+
+    <!-- Said before the run as well as after it: the server raises the start and says so on the
+         run's warning line. See stimulusFloor.ts. -->
+    <p
+      v-if="floorNotice"
+      class="rounded-lg border border-amber-300 px-2 py-1.5 text-[12px] text-amber-900 dark:border-amber-700/60 dark:text-amber-200"
+    >
+      {{ floorNotice }}
+    </p>
 
     <label
       v-if="usesChirpStart(form.stimulus)"

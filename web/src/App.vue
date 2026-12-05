@@ -6581,6 +6581,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 <ImpulseResponseConfigPanel
                   ref="impulseConfigPanel"
                   :running="impulseRunning"
+                  :min-stimulus-frequency-hz="ranges?.minStimulusFrequencyHz ?? 0"
                   :clock-drift-ppm="ranges?.clockDriftPpm ?? null"
                   :clock-drift-measured-utc="ranges?.clockDriftMeasuredUtc ?? null"
                   :bench-has-two-clocks="ranges?.benchHasTwoClocks ?? false"
@@ -7894,6 +7895,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 <ImpedanceConfigPanel
                   ref="impedanceConfigPanel"
                   :running="impedanceRunning"
+                  :min-stimulus-frequency-hz="ranges?.minStimulusFrequencyHz ?? 0"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
                   :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"

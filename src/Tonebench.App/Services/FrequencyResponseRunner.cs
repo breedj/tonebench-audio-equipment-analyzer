@@ -52,7 +52,6 @@ public sealed class FrequencyResponseRunner(
     private static readonly TimeSpan CapturePollInterval = TimeSpan.FromMilliseconds(20);
 
     /// <summary>Ranges closer than this count as the same one — the ladder is 6 dB apart, so this only absorbs float noise.</summary>
-    private const double RangeEpsilonDb = 0.01;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _stateLock = new();
@@ -589,38 +588,23 @@ public sealed class FrequencyResponseRunner(
             if (request.SolvesGeneratorLevel)
             {
                 // The target is the DUT's level on the left input; the ladder is the analyzer's.
-                double predictedRangeDbv = InputRangeSelector.For(
-                    session.Capabilities.InputRangesDbv, session.ToAnalyzerDbv(request.LevelDbv, StreamChannel.Left));
-                if (ownsInputRange)
-                    await ApplyInputRangeAsync(predictedRangeDbv, ct);
-
-                generatorAmpDbv = await ResolveGeneratorAmplitudeAsync(request, ct);
-                SetGeneratorAmpDbv(generatorAmpDbv);
-
-                if (ownsInputRange)
-                {
-                    double measuredRangeDbv = await ProbeInputRangeAsync(request, generatorAmpDbv, ct);
-
-                    // A DUT whose peak needs more range than its median was predicted to means the
-                    // level probe's own captures were clipped, and its answer is suspect. Settle it
-                    // again on the range the DUT actually needs, then range once more at the level
-                    // that produces — a flat DUT never enters here, so it costs the common case
-                    // nothing.
-                    if (measuredRangeDbv > predictedRangeDbv + RangeEpsilonDb)
+                // See ResponseCaptureSupport.SettleOutputReferredAsync, which the impulse response
+                // shares: a DUT whose peak needs more range than its median predicted clipped the
+                // level probe's own captures, so the level is settled again on the wider range.
+                generatorAmpDbv = await ResponseCaptureSupport.SettleOutputReferredAsync(
+                    ownsInputRange,
+                    InputRangeSelector.For(
+                        session.Capabilities.InputRangesDbv, session.ToAnalyzerDbv(request.LevelDbv, StreamChannel.Left)),
+                    ProbeStartDbv,
+                    ApplyInputRangeAsync,
+                    async (startDbv, token) =>
                     {
-                        logger.LogInformation(
-                            "The DUT's peak needs a {Measured:0.#} dBV input range where its median predicted {Predicted:0.#} dBV; "
-                                + "settling the generator level again on the wider range",
-                            measuredRangeDbv, predictedRangeDbv);
-
-                        await ApplyInputRangeAsync(measuredRangeDbv, ct);
-                        generatorAmpDbv = await ResolveGeneratorAmplitudeAsync(request, ct, startDbv: generatorAmpDbv);
-                        SetGeneratorAmpDbv(generatorAmpDbv);
-                        measuredRangeDbv = await ProbeInputRangeAsync(request, generatorAmpDbv, ct);
-                    }
-
-                    await ApplyInputRangeAsync(measuredRangeDbv, ct);
-                }
+                        double level = await ResolveGeneratorAmplitudeAsync(request, token, startDbv);
+                        SetGeneratorAmpDbv(level);
+                        return level;
+                    },
+                    (level, token) => ProbeInputRangeAsync(request, level, token),
+                    logger, ct);
             }
             else
             {
@@ -664,16 +648,15 @@ public sealed class FrequencyResponseRunner(
                 // stimulus change needs.
                 if (request.Continuous && ownsInputRange)
                 {
-                    double wantedRangeDbv = InputRangeSelector.For(session.Capabilities.InputRangesDbv, peakDbv);
-                    if (wantedRangeDbv > session.InputRangeDbv + RangeEpsilonDb)
+                    if (ResponseCaptureSupport.NextContinuousRange(session.Capabilities.InputRangesDbv, session.InputRangeDbv, peakDbv) is { } rangeDbv)
+                    {
+                        await ApplyInputRangeAsync(rangeDbv, ct);
+                    }
+                    else
                     {
                         await ApplyInputRangeAsync(await ProbeInputRangeAsync(request, generatorAmpDbv, ct), ct);
                         SetPhase(FrequencyResponsePhase.Measuring);
                         generatorConfigured = false;
-                    }
-                    else
-                    {
-                        await ApplyInputRangeAsync(wantedRangeDbv, ct);
                     }
                 }
 
@@ -975,7 +958,7 @@ public sealed class FrequencyResponseRunner(
 
     private async Task ApplyInputRangeAsync(double rangeDbv, CancellationToken ct)
     {
-        if (Math.Abs(rangeDbv - session.InputRangeDbv) <= RangeEpsilonDb)
+        if (Math.Abs(rangeDbv - session.InputRangeDbv) <= ResponseCaptureSupport.RangeEpsilonDb)
             return;
 
         await session.SetInputRangeAsync(rangeDbv, ct);

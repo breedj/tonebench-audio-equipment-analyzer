@@ -61,8 +61,6 @@ public sealed class ImpulseResponseRunner(
 
     private static readonly TimeSpan CapturePollInterval = TimeSpan.FromMilliseconds(20);
 
-    /// <summary>Ranges closer than this count as the same one — the ladder is 6 dB apart, so this only absorbs float noise.</summary>
-    private const double RangeEpsilonDb = 0.01;
 
     /// <summary>How far a loopback calibration's median in-band gain may sit from unity before it is refused.</summary>
     private const double ReferenceUnityToleranceDb = 3.0;
@@ -829,21 +827,36 @@ public sealed class ImpulseResponseRunner(
                 stepDownSuppressed = true;
             }
 
-            // Output-referred modes range from the target before probing the level, input-referred
-            // modes probe the range after. The ordering is load-bearing and the reasoning is
-            // FrequencyResponseRunner's — a range left too sensitive for the target clips the level
-            // probe's own captures, which reads as missing gain and drives the generator up.
-            if (ownsInputRange && request.SolvesGeneratorLevel)
+            // Output-referred modes range from the target before probing the level, and measure the
+            // range afterwards; input-referred modes only measure it. The frequency response's order
+            // exactly, through the one copy of it -- this runner predicted the range and never
+            // measured it, so a DUT whose peak sits above its passband level (a phono stage) ran
+            // its first pass clipped. See ResponseCaptureSupport.SettleOutputReferredAsync.
+            double generatorAmpDbv;
+            if (request.SolvesGeneratorLevel)
             {
-                await ApplyInputRangeAsync(
-                    InputRangeSelector.For(session.Capabilities.InputRangesDbv, session.ToAnalyzerDbv(request.LevelDbv, StreamChannel.Left)), ct);
+                generatorAmpDbv = await ResponseCaptureSupport.SettleOutputReferredAsync(
+                    ownsInputRange,
+                    InputRangeSelector.For(
+                        session.Capabilities.InputRangesDbv, session.ToAnalyzerDbv(request.LevelDbv, StreamChannel.Left)),
+                    ProbeStartDbv,
+                    ApplyInputRangeAsync,
+                    async (startDbv, token) =>
+                    {
+                        double level = await ResolveGeneratorAmplitudeAsync(request, token, startDbv);
+                        SetGeneratorAmpDbv(level);
+                        return level;
+                    },
+                    (level, token) => ProbeInputRangeAsync(request, level, token),
+                    logger, ct);
             }
-
-            double generatorAmpDbv = await ResolveGeneratorAmplitudeAsync(request, ct);
-            SetGeneratorAmpDbv(generatorAmpDbv);
-
-            if (ownsInputRange && !request.SolvesGeneratorLevel)
-                await ApplyInputRangeAsync(await ProbeInputRangeAsync(request, generatorAmpDbv, ct), ct);
+            else
+            {
+                generatorAmpDbv = request.LevelDbv;
+                SetGeneratorAmpDbv(generatorAmpDbv);
+                if (ownsInputRange)
+                    await ApplyInputRangeAsync(await ProbeInputRangeAsync(request, generatorAmpDbv, ct), ct);
+            }
 
             SetPhase(FrequencyResponsePhase.Measuring);
 
@@ -877,8 +890,22 @@ public sealed class ImpulseResponseRunner(
                 generatorConfigured = true;
                 passes++;
 
+                // Down on the pass's own peak, up only by probing again -- see
+                // ResponseCaptureSupport.NextContinuousRange. Stepping up from a clipped peak walked
+                // one rung per pass.
                 if (request.Continuous && ownsInputRange)
-                    await ApplyInputRangeAsync(InputRangeSelector.For(session.Capabilities.InputRangesDbv, pass.PeakDbv), ct);
+                {
+                    if (ResponseCaptureSupport.NextContinuousRange(session.Capabilities.InputRangesDbv, session.InputRangeDbv, pass.PeakDbv) is { } rangeDbv)
+                    {
+                        await ApplyInputRangeAsync(rangeDbv, ct);
+                    }
+                    else
+                    {
+                        await ApplyInputRangeAsync(await ProbeInputRangeAsync(request, generatorAmpDbv, ct), ct);
+                        SetPhase(FrequencyResponsePhase.Measuring);
+                        generatorConfigured = false;
+                    }
+                }
 
                 lock (_stateLock)
                 {
@@ -1289,7 +1316,7 @@ public sealed class ImpulseResponseRunner(
 
     private async Task ApplyInputRangeAsync(double rangeDbv, CancellationToken ct)
     {
-        if (Math.Abs(rangeDbv - session.InputRangeDbv) <= RangeEpsilonDb)
+        if (Math.Abs(rangeDbv - session.InputRangeDbv) <= ResponseCaptureSupport.RangeEpsilonDb)
             return;
 
         await session.SetInputRangeAsync(rangeDbv, ct);
@@ -1338,7 +1365,8 @@ public sealed class ImpulseResponseRunner(
         };
 
     /// <summary>The generator level to measure at — identical in intent and arithmetic to the frequency response's.</summary>
-    private async Task<double> ResolveGeneratorAmplitudeAsync(ImpulseResponseRequest request, CancellationToken ct)
+    private async Task<double> ResolveGeneratorAmplitudeAsync(
+        ImpulseResponseRequest request, CancellationToken ct, double startDbv = ProbeStartDbv)
     {
         if (!request.SolvesGeneratorLevel)
             return request.LevelDbv;
@@ -1348,7 +1376,7 @@ public sealed class ImpulseResponseRunner(
         SetPhase(FrequencyResponsePhase.DeterminingLevel);
 
         double target = request.LevelDbv;
-        double amplitude = ProbeStartDbv;
+        double amplitude = startDbv;
 
         int probeFftSize = Math.Min(ProbeFftSize, request.FftSize);
 

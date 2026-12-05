@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Microsoft.Extensions.Logging;
 using Tonebench.App.Streaming;
 using Tonebench.Device;
 using Tonebench.Dsp;
@@ -24,9 +25,86 @@ namespace Tonebench.App.Services;
 /// mean one measurement's edit could silence a different measurement's generator. Each also keeps
 /// its own <c>BuildOptions</c>, which looks identical today and must be free to stop being so
 /// without acquiring a boolean that reads as a mode switch.</para>
+///
+/// <para>The one exception is the order the input range is decided in
+/// (<see cref="SettleOutputReferredAsync"/>, <see cref="NextContinuousRange"/>): an order rather
+/// than a body, taking each runner's own probes as delegates. It is here because the frequency
+/// response had it right and the impulse response and the impedance did not -- each copy of a rule
+/// like that is one that can be left behind.</para>
 /// </summary>
 internal static class ResponseCaptureSupport
 {
+    /// <summary>Two input ranges this close are the same rung.</summary>
+    public const double RangeEpsilonDb = 0.01;
+
+    /// <summary>
+    /// The input range and generator level for an output-referred run, in the order that gets
+    /// both right on the first pass. Returns the settled generator level.
+    ///
+    /// <para><b>Predict, settle, measure, and settle again only if the measurement says so.</b>
+    /// The range is predicted from the target and applied before the level probe, because a range
+    /// left too sensitive clips the probe's own captures, the probe reads that as missing gain and
+    /// drives the generator up -- measured, a 10.7 dB overshoot against a plain loopback. But the
+    /// target names the DUT's level at the bandwidth reference, and a range predicted from it
+    /// assumes the DUT's <i>peak</i> sits there too, which is true of a flat DUT and nothing else:
+    /// so the range the run uses is measured afterwards from the widest rung, and where that lands
+    /// wider than the prediction the probe's own captures were clipped and the level is settled
+    /// again. Against the simulator's RIAA stage the prediction alone took four continuous passes
+    /// to reach the right range and a SINGLE run never got there.</para>
+    ///
+    /// <para>Without the range (<paramref name="ownsInputRange"/> false: Manual ranging, or a
+    /// device that ranges itself) only the level is settled.</para>
+    /// </summary>
+    public static async Task<double> SettleOutputReferredAsync(
+        bool ownsInputRange,
+        double predictedRangeDbv,
+        double probeStartDbv,
+        Func<double, CancellationToken, Task> applyRangeAsync,
+        Func<double, CancellationToken, Task<double>> resolveLevelAsync,
+        Func<double, CancellationToken, Task<double>> probeRangeAsync,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        if (!ownsInputRange)
+            return await resolveLevelAsync(probeStartDbv, ct).ConfigureAwait(false);
+
+        await applyRangeAsync(predictedRangeDbv, ct).ConfigureAwait(false);
+        double levelDbv = await resolveLevelAsync(probeStartDbv, ct).ConfigureAwait(false);
+        double measuredRangeDbv = await probeRangeAsync(levelDbv, ct).ConfigureAwait(false);
+
+        // A flat DUT never enters here, so it costs the common case nothing.
+        if (measuredRangeDbv > predictedRangeDbv + RangeEpsilonDb)
+        {
+            logger.LogInformation(
+                "The DUT's peak needs a {Measured:0.#} dBV input range where its level predicted {Predicted:0.#} dBV; "
+                    + "settling the generator level again on the wider range",
+                measuredRangeDbv, predictedRangeDbv);
+
+            await applyRangeAsync(measuredRangeDbv, ct).ConfigureAwait(false);
+            levelDbv = await resolveLevelAsync(levelDbv, ct).ConfigureAwait(false);
+            measuredRangeDbv = await probeRangeAsync(levelDbv, ct).ConfigureAwait(false);
+        }
+
+        await applyRangeAsync(measuredRangeDbv, ct).ConfigureAwait(false);
+        return levelDbv;
+    }
+
+    /// <summary>
+    /// What a continuous run does with its input range between passes, from the peak the pass
+    /// just saw. Null means "probe again from the widest rung"; otherwise the range to apply.
+    ///
+    /// <para><b>Downwards the peak is trusted, upwards it is not.</b> A level that fits inside the
+    /// range is the signal's; a peak that wants a wider range may be the range's own clip level,
+    /// and stepping from it walks up one rung per pass, where one short capture from the widest
+    /// range lands on the answer directly. The probe reconfigures the generator, so the caller
+    /// re-arms the next pass with the throwaway record a stimulus change needs.</para>
+    /// </summary>
+    public static double? NextContinuousRange(IReadOnlyList<double> rangesDbv, double currentRangeDbv, double peakDbv)
+    {
+        double wantedDbv = InputRangeSelector.For(rangesDbv, peakDbv);
+        return wantedDbv > currentRangeDbv + RangeEpsilonDb ? null : wantedDbv;
+    }
+
     /// <summary>
     /// Empties the window, waits for the next record and says whether audio was lost while it
     /// filled: a dropped RX chunk or assembled block, the two holes nothing flushes.

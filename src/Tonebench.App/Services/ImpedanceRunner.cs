@@ -548,8 +548,22 @@ public sealed class ImpedanceRunner(
                 generatorConfigured = true;
                 passes++;
 
+                // Down on the pass's own peak, up only by probing again -- see
+                // ResponseCaptureSupport.NextContinuousRange. Stepping up from a clipped peak walked
+                // one rung per pass, which a load swapped mid-run (a larger fixture) is exactly.
                 if (request.Continuous && ownsInputRange)
-                    await ApplyInputRangeAsync(InputRangeSelector.For(session.Capabilities.InputRangesDbv, pass.PeakDbv), ct);
+                {
+                    if (ResponseCaptureSupport.NextContinuousRange(session.Capabilities.InputRangesDbv, session.InputRangeDbv, pass.PeakDbv) is { } rangeDbv)
+                    {
+                        await ApplyInputRangeAsync(rangeDbv, ct);
+                    }
+                    else
+                    {
+                        await ApplyInputRangeAsync(await ProbeInputRangeAsync(request, generatorAmpDbv, ct), ct);
+                        SetPhase(request.IsCalibration ? FrequencyResponsePhase.Calibrating : FrequencyResponsePhase.Measuring);
+                        generatorConfigured = false;
+                    }
+                }
 
                 PublishPass(pass);
 

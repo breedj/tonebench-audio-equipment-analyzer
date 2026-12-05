@@ -26,6 +26,9 @@ import {
   type FrequencyResponseProgressFrame,
   type ResponsePreviewFrame,
 } from '../streaming/protocol'
+import { createRemainingTracker, formatRemaining, tickingNow, type RemainingTracker } from '../sweep/remaining'
+import { settleSecondsFor, steppedPointWeights } from '../sweep/estimate'
+import { useCaptureDelay } from './useCaptureDelay'
 
 /**
  * The frequency-response measurements' client-side state.
@@ -149,6 +152,12 @@ interface ResponseState {
   passCount: Ref<number>
   /** Crosstalk only: the points each direction read at its victim's floor, where the figure is an upper bound. */
   floored: Ref<CrosstalkFloorPointsJson[]>
+  /**
+   * Times the run's progress for the status bar's "about 2 min left" -- points for a stepped run,
+   * records for a chirp. Per target like everything else, so a crosstalk run's rate is never read
+   * against a stepped run's point count. See sweep/remaining.ts.
+   */
+  remaining: RemainingTracker
 }
 
 function createResponseState(): ResponseState {
@@ -188,6 +197,7 @@ function createResponseState(): ResponseState {
     reference: ref<ReferenceChannelJson | null>(null),
     passCount: ref(1),
     floored: shallowRef<CrosstalkFloorPointsJson[]>([]),
+    remaining: createRemainingTracker(),
   }
 }
 
@@ -228,6 +238,21 @@ const rightChannelIsReference = computed(() => active.value.rightChannelIsRefere
 const driftResidual = computed(() => active.value.driftResidual.value)
 const reference = computed(() => active.value.reference.value)
 const floored = computed(() => active.value.floored.value)
+
+/** A clock that moves once a second while the run on screen is going -- see tickingNow. */
+const now = tickingNow(running)
+
+/**
+ * "about 2 min left" while a single run goes, from how long its points (or, for a chirp, its
+ * records) have actually taken. Empty for a continuous run, which has no end, and until two have
+ * been timed.
+ */
+const remainingLabel = computed(() => {
+  const state = active.value
+  if (!state.running.value || state.continuous.value) return ''
+  const total = state === states.Chirp ? state.averageCount.value : state.pointCount.value
+  return formatRemaining(state.remaining.estimate(now.value, total))
+})
 
 /**
  * Whether the measurement on screen has a phase to offer at all — the one rule behind the toggle,
@@ -523,6 +548,11 @@ function ingestProgress(frame: FrequencyResponseProgressFrame) {
     state.averagesTaken.value = frame.taken
     state.averageCount.value = frame.total
   }
+
+  // A chirp's first frame (0 taken) is sent before the record its stimulus change throws away, so
+  // timing from it would charge that record to the first average; its rate starts at record 1. A
+  // stepped run's 0 is sent once the probes are done, at the first point, and is a fair start.
+  if (stepped || frame.taken >= 1) state.remaining.point(frame.taken)
 }
 
 export function useFrequencyResponse() {
@@ -545,6 +575,7 @@ export function useFrequencyResponse() {
     traces,
     previews,
     progressLabel,
+    remainingLabel,
     pointsMeasured,
     pointCount,
     phaseKind,
@@ -582,6 +613,7 @@ export function useFrequencyResponse() {
      */
     async start(req: FrequencyResponseStartRequest) {
       const state = states.Chirp
+      state.remaining.reset()
       state.error.value = null
       state.warning.value = null
       state.traces.value = []
@@ -618,6 +650,7 @@ export function useFrequencyResponse() {
      */
     async startStepped(req: SteppedResponseStartRequest) {
       const state = states.Stepped
+      state.remaining.reset()
       state.error.value = null
       state.warning.value = null
       state.traces.value = []
@@ -646,6 +679,11 @@ export function useFrequencyResponse() {
         state.sampleRateHz.value = started.sampleRateHz
         state.averageCount.value = started.averageCount
         state.pointCount.value = started.pointCount
+        // An adaptive run's points differ by hundreds of times in cost -- see RemainingTracker.setWeights.
+        state.remaining.setWeights(steppedPointWeights(
+          started.frequenciesHz, started.sampleRateHz, started.averageCount,
+          settleSecondsFor(useCaptureDelay().captureDelayMs.value), req.adaptiveResolution,
+        ))
         return started
       } catch (e) {
         state.running.value = false
@@ -661,6 +699,7 @@ export function useFrequencyResponse() {
      */
     async startCrosstalk(req: CrosstalkStartRequest) {
       const state = states.Crosstalk
+      state.remaining.reset()
       state.error.value = null
       state.warning.value = null
       state.floored.value = []
@@ -681,6 +720,10 @@ export function useFrequencyResponse() {
         state.averageCount.value = started.averageCount
         state.passCount.value = started.passCount
         state.pointCount.value = started.pointCount * started.passCount
+        state.remaining.setWeights(steppedPointWeights(
+          started.frequenciesHz, started.sampleRateHz, started.averageCount,
+          settleSecondsFor(useCaptureDelay().captureDelayMs.value), req.adaptiveResolution, 'stepped', started.passCount,
+        ))
         return started
       } catch (e) {
         state.running.value = false

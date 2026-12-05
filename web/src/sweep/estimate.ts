@@ -233,3 +233,39 @@ export function broadbandRunSeconds(o: BroadbandRunInput): number {
   const probes = (o.outputReferred ? BROADBAND_LEVEL_PROBE_CAPTURES : 0) + 1
   return pass + probes * probeCapture
 }
+
+/**
+ * Each point's predicted seconds, for the status bar's time left (RemainingTracker.setWeights): the
+ * same arithmetic as the panel's estimate, per point. Null when every point is alike, which is a
+ * fixed-resolution run -- there the plain point rate is already right. The record is the standard
+ * adaptive one; a run whose start asked for the extended ceiling is underweighted at its lowest few
+ * points, which costs the first minute's figure some accuracy and nothing after.
+ *
+ * `repeat` is the passes over the one grid: two for crosstalk Both and for output impedance.
+ */
+export function steppedPointWeights(
+  frequenciesHz: readonly number[] | null,
+  sampleRateHz: number,
+  averageCount: number,
+  settleSeconds: number,
+  adaptive: boolean,
+  shape: 'stepped' | 'impedance' = 'stepped',
+  repeat = 1,
+): number[] | null {
+  if (!adaptive || frequenciesHz === null || frequenciesHz.length === 0 || !(sampleRateHz > 0)) return null
+  const n = Math.max(1, averageCount)
+  const pass = frequenciesHz.map((freqHz) => {
+    const fftSize = adaptiveFftSize(freqHz, sampleRateHz)
+    return shape === 'impedance'
+      ? estimateDurationSeconds(1, fftSize, sampleRateHz, n, 1.0, settleSeconds, 1, n + 1)
+      : estimateDurationSeconds(
+          1, fftSize, sampleRateHz, n, 0.5, settleSeconds, STEPPED_RECORDS_BEFORE_AVERAGES, STEPPED_ANALYSIS_TICKS,
+        )
+  })
+  return Array.from({ length: Math.max(1, repeat) }, () => pass).flat()
+}
+
+/** What a stimulus change discards on the analyzer, for a capture delay in ms: the ~65 ms latency plus the delay. */
+export function settleSecondsFor(captureDelayMs: number): number {
+  return 0.065 + Math.max(0, captureDelayMs) / 1000
+}

@@ -1,4 +1,5 @@
 import { computed, ref, shallowRef } from 'vue'
+import { createRemainingTracker, formatRemaining, tickingNow } from '../sweep/remaining'
 import {
   api,
   type DecaySurface,
@@ -70,6 +71,16 @@ let decayToken = 0
 
 let pollHandle: ReturnType<typeof setInterval> | null = null
 
+/**
+ * Times the records for the status bar's "about 30 s left" -- see sweep/remaining.ts. Fed from the
+ * poll rather than from a frame, this screen having none: a mark is late by up to a poll interval,
+ * which on a rate taken over several records is well inside the figure's own rounding. Timed from
+ * record 1, the record the stimulus change throws away coming before it.
+ */
+const remaining = createRemainingTracker()
+const pollRunning = computed(() => status.value?.running ?? false)
+const now = tickingNow(pollRunning)
+
 function stopPolling() {
   if (pollHandle !== null) {
     clearInterval(pollHandle)
@@ -80,6 +91,7 @@ function stopPolling() {
 async function refresh(): Promise<void> {
   const next = await api.getImpulseResponseStatus()
   status.value = next
+  if (next.running && next.phase === 'Measuring' && next.averagesTaken >= 1) remaining.point(next.averagesTaken)
   if (!next.running) stopPolling()
 }
 
@@ -121,6 +133,7 @@ export function useImpulseResponse() {
   async function start(request: ImpulseResponseStartRequest): Promise<void> {
     error.value = null
     invalidateDecay()
+    remaining.reset()
     await api.startImpulseResponse(request)
     // Poll immediately so the phase label changes on the click rather than a quarter second later.
     await refresh()
@@ -349,11 +362,19 @@ export function useImpulseResponse() {
     return s.phase
   })
 
+  /** "about 30 s left" while a single run measures; empty for a continuous one, which has no end. */
+  const remainingLabel = computed(() => {
+    const s = status.value
+    if (!s?.running || s.continuous) return ''
+    return formatRemaining(remaining.estimate(now.value, s.averageCount))
+  })
+
   return {
     status,
     running,
     phase,
     progressLabel,
+    remainingLabel,
     averagesTaken: computed(() => status.value?.averagesTaken ?? 0),
     averageCount: computed(() => status.value?.averageCount ?? 0),
     generatorAmpDbv: computed(() => status.value?.generatorAmpDbv ?? Number.NaN),

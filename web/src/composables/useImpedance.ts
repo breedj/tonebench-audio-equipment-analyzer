@@ -1,4 +1,7 @@
 import { computed, ref, shallowRef } from 'vue'
+import { createRemainingTracker, formatRemaining, tickingNow } from '../sweep/remaining'
+import { settleSecondsFor, steppedPointWeights } from '../sweep/estimate'
+import { useCaptureDelay } from './useCaptureDelay'
 import {
   api,
   type ImpedanceCalibrationJson,
@@ -266,6 +269,19 @@ function ingestTrace(frame: ImpedanceFrame) {
     passesCompleted.value = Math.max(passesCompleted.value, frame.header.seq)
 }
 
+/**
+ * Times the run for the status bar's "about 2 min left" -- points for a stepped run, records for a
+ * chirp or noise. Single runs only: a continuous one has no end. See sweep/remaining.ts.
+ */
+const remaining = createRemainingTracker()
+const now = tickingNow(running)
+
+const remainingLabel = computed(() => {
+  if (!running.value || continuous.value) return ''
+  const total = pointCount.value !== null ? pointCount.value : averageCount.value
+  return formatRemaining(remaining.estimate(now.value, total ?? 0))
+})
+
 async function refreshStatus() {
   applyStatus(await api.getImpedanceStatus())
 }
@@ -313,11 +329,15 @@ function ingestProgress(frame: ImpedanceProgressFrame) {
   if (pointCount.value !== null) {
     pointsMeasured.value = frame.taken
     pointCount.value = frame.total
+    remaining.point(frame.taken)
     return
   }
 
   averagesTaken.value = frame.taken
   averageCount.value = frame.total
+  // The 0 is sent before the record the stimulus change throws away -- timed from it, that record
+  // would be charged to the first average.
+  if (frame.taken >= 1) remaining.point(frame.taken)
 }
 
 export function useImpedance() {
@@ -349,6 +369,7 @@ export function useImpedance() {
     pointCount,
     selectedStimulus,
     progressLabel,
+    remainingLabel,
 
     ingestTrace,
     ingestProgress,
@@ -361,6 +382,7 @@ export function useImpedance() {
      * nothing is happening.
      */
     async start(req: ImpedanceStartRequest) {
+      remaining.reset()
       error.value = null
       // The previous run's line, cleared with its curve: it described a run no longer on screen.
       warning.value = null
@@ -392,6 +414,12 @@ export function useImpedance() {
         stimulus.value = started.stimulus ?? stimulus.value
         pointCount.value = started.pointCount ?? null
         pointsMeasured.value = started.pointCount === null ? null : 0
+        // A stepped run's adaptive points differ by hundreds of times in cost -- see
+        // RemainingTracker.setWeights. Null for a chirp or noise, whose records are all alike.
+        remaining.setWeights(steppedPointWeights(
+          started.frequenciesHz, started.sampleRateHz, started.averageCount,
+          settleSecondsFor(useCaptureDelay().captureDelayMs.value), req.adaptiveResolution, 'impedance',
+        ))
 
         // A stepped run reports Sweeping, not Measuring — set here so the progress line is right
         // before the first frame arrives rather than a record later.

@@ -7,6 +7,13 @@
  * PC's own speed. So the rate is points done over time spent doing them, and what is left is that
  * rate times the points still to go. Nothing is shown until two points have been timed: one point
  * says nothing about a rate, and the first one also carries the level probe and the range search.
+ *
+ * Points are not all alike, though. Under adaptive resolution a 20 Hz point's record is several
+ * hundred times a 20 kHz one's, so a rate taken over the slow bottom of a sweep read a 48 s stepped
+ * run at "about 60 s left" with twenty seconds to go. `setWeights` gives each point its predicted
+ * cost -- the panel estimate's own arithmetic -- and the rate is then measured in predicted seconds
+ * rather than in points: the measurement still sets the pace, the prediction only says how the
+ * points differ from one another.
  */
 import { ref, shallowRef, watch, type Ref } from 'vue'
 
@@ -14,6 +21,8 @@ interface Mark {
   atMs: number
   /** Points done when the mark was taken. */
   done: number
+  /** The predicted work those points stand for -- `done` itself when the points are unweighted. */
+  work: number
 }
 
 /** Points that have to be timed before a rate is believed. */
@@ -24,23 +33,47 @@ export function createRemainingTracker(clock: () => number = () => Date.now()) {
   const last = shallowRef<Mark | null>(null)
   const passBeganAtMs = ref(clock())
   const lastPassSeconds = ref<number | null>(null)
+  /** Cumulative predicted work after each point: `cumulative[k]` is points 0..k-1. Null = all alike. */
+  let cumulative: number[] | null = null
 
-  /** A run is starting: nothing timed yet, and no pass before it. */
+  /** The predicted work of the first `done` points; past the weights, each further point counts as their mean. */
+  function workAt(done: number): number {
+    if (cumulative === null) return done
+    const n = cumulative.length - 1
+    if (done <= n) return cumulative[Math.max(0, done)]
+    return cumulative[n] + (done - n) * (n > 0 ? cumulative[n] / n : 1)
+  }
+
+  /** A run is starting: nothing timed yet, no pass before it, and the points all alike until told otherwise. */
   function reset() {
     first.value = null
     last.value = null
     passBeganAtMs.value = clock()
     lastPassSeconds.value = null
+    cumulative = null
+  }
+
+  /**
+   * Each point's predicted cost, in any unit -- only the ratios between them are used. Null, or a
+   * list with anything not positive and finite in it, leaves the points all alike.
+   */
+  function setWeights(weights: readonly number[] | null) {
+    if (weights === null || weights.length === 0 || !weights.every((w) => w > 0 && Number.isFinite(w))) {
+      cumulative = null
+      return
+    }
+    cumulative = [0]
+    for (const w of weights) cumulative.push(cumulative[cumulative.length - 1] + w)
   }
 
   /** The run reports `done` points finished. A count that went backwards is a new pass. */
   function point(done: number) {
     const at = clock()
     if (first.value === null || done < (last.value?.done ?? 0)) {
-      first.value = { atMs: at, done }
+      first.value = { atMs: at, done, work: workAt(done) }
       last.value = first.value
     } else if (done > (last.value?.done ?? 0)) {
-      last.value = { atMs: at, done }
+      last.value = { atMs: at, done, work: workAt(done) }
     }
   }
 
@@ -62,15 +95,15 @@ export function createRemainingTracker(clock: () => number = () => Date.now()) {
     const a = first.value
     const b = last.value
     if (a === null || b === null || b.done - a.done < MIN_TIMED_POINTS || !(total > 0)) return null
-    const perPointMs = (b.atMs - a.atMs) / (b.done - a.done)
-    const thisPassMs = Math.max(0, perPointMs * (total - b.done) - (nowMs - b.atMs))
+    const perWorkMs = (b.atMs - a.atMs) / (b.work - a.work)
+    const thisPassMs = Math.max(0, perWorkMs * (workAt(total) - b.work) - (nowMs - b.atMs))
     const passMs = lastPassSeconds.value !== null
       ? lastPassSeconds.value * 1000
       : nowMs - passBeganAtMs.value + thisPassMs
     return (thisPassMs + Math.max(0, passesLeft) * passMs) / 1000
   }
 
-  return { reset, point, nextPass, estimate }
+  return { reset, setWeights, point, nextPass, estimate }
 }
 
 export type RemainingTracker = ReturnType<typeof createRemainingTracker>

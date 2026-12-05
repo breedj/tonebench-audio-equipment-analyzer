@@ -2,6 +2,9 @@ import { computed, ref, shallowRef } from 'vue'
 import { api, type ImpedanceTraceJson, type OutputImpedanceStartRequest, type OutputImpedanceStatus } from '../api/client'
 import { ResponsePhase, STREAM_FLAG_WARNING_CHANGED, type ImpedanceFrame, type ImpedanceProgressFrame } from '../streaming/protocol'
 import type { ImpedanceTrace } from './useImpedance'
+import { createRemainingTracker, formatRemaining, tickingNow } from '../sweep/remaining'
+import { settleSecondsFor, steppedPointWeights } from '../sweep/estimate'
+import { useCaptureDelay } from './useCaptureDelay'
 
 /**
  * The output-impedance (damping factor) measurement's client-side state — the same stand-in for a
@@ -76,6 +79,20 @@ function passOf(points: number, total: number): { pass: 1 | 2; index: number; pe
   const perPass = Math.max(1, Math.floor(total / 2))
   return points < perPass ? { pass: 1, index: points, perPass } : { pass: 2, index: points - perPass, perPass }
 }
+
+/**
+ * Times the points for the status bar's "about 2 min left" -- see sweep/remaining.ts. The marks are
+ * restarted when the second pass begins, so the minutes the load change took are not charged to the
+ * points, and nothing is shown while the run waits for it: how long a person takes is not something
+ * the run can measure.
+ */
+const remaining = createRemainingTracker()
+const now = tickingNow(running)
+
+const remainingLabel = computed(() => {
+  if (!running.value || waiting.value) return ''
+  return formatRemaining(remaining.estimate(now.value, pointCount.value))
+})
 
 const progressLabel = computed(() => {
   if (phase.value === ResponsePhase.DeterminingLevel) return 'Determining generator level'
@@ -171,6 +188,7 @@ async function refresh() {
 
 function ingestProgress(frame: ImpedanceProgressFrame) {
   const wasRunning = running.value
+  if (phase.value === ResponsePhase.WaitingForLoadChange && frame.phase === ResponsePhase.Sweeping) remaining.reset()
 
   phase.value = frame.phase
   generatorAmpDbv.value = frame.generatorAmpDbv
@@ -199,6 +217,7 @@ function ingestProgress(frame: ImpedanceProgressFrame) {
   pointsMeasured.value = frame.taken
   pointCount.value = frame.total
   if (frame.phase === ResponsePhase.WaitingForLoadChange) passesCompleted.value = Math.max(passesCompleted.value, 1)
+  if (frame.phase === ResponsePhase.Sweeping) remaining.point(frame.taken)
 }
 
 export function useOutputImpedance() {
@@ -230,11 +249,13 @@ export function useOutputImpedance() {
     resolutionOhms,
     unresolvedHz,
     progressLabel,
+    remainingLabel,
     ingestTrace,
     ingestProgress,
     refresh,
 
     async start(req: OutputImpedanceStartRequest) {
+      remaining.reset()
       error.value = null
       warning.value = null
       trace.value = null
@@ -260,6 +281,11 @@ export function useOutputImpedance() {
         const started = await api.startOutputImpedance(req)
         sampleRateHz.value = started.sampleRateHz
         pointCount.value = started.pointCount * started.passCount
+        // An adaptive run's points differ by hundreds of times in cost -- see RemainingTracker.setWeights.
+        remaining.setWeights(steppedPointWeights(
+          started.frequenciesHz, started.sampleRateHz, started.averageCount,
+          settleSecondsFor(useCaptureDelay().captureDelayMs.value), req.adaptiveResolution, 'stepped', started.passCount,
+        ))
         return started
       } catch (e) {
         running.value = false

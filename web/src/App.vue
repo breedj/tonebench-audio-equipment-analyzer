@@ -965,6 +965,7 @@ const {
   error: responseError,
   warning: responseWarning,
   progressLabel: responseProgressLabel,
+  remainingLabel: responseRemainingLabel,
   floored: responseFloored,
   generatorAmpDbv: responseGeneratorAmpDbv,
   binHz: responseBinHz,
@@ -1058,6 +1059,7 @@ const {
   error: impedanceError,
   warning: impedanceWarning,
   progressLabel: impedanceProgressLabel,
+  remainingLabel: impedanceRemainingLabel,
   generatorAmpDbv: impedanceGeneratorAmpDbv,
   binHz: impedanceBinHz,
   referenceOhms: impedanceReferenceOhms,
@@ -1078,6 +1080,7 @@ const {
   status: impulseStatus,
   phase: impulsePhase,
   progressLabel: impulseProgressLabel,
+  remainingLabel: impulseRemainingLabel,
   averagesTaken: impulseAveragesTaken,
   averageCount: impulseAverageCount,
   generatorAmpDbv: impulseGeneratorAmpDbv,
@@ -1275,6 +1278,7 @@ const {
   resolutionOhms: outputImpedanceResolutionOhms,
   unresolvedHz: outputImpedanceUnresolvedHz,
   progressLabel: outputImpedanceProgressLabel,
+  remainingLabel: outputImpedanceRemainingLabel,
   start: startOutputImpedance,
   continueRun: continueOutputImpedanceRun,
   cancel: cancelOutputImpedanceRun,
@@ -6619,6 +6623,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :caption="impulseAverageCount > 0 ? `Record ${Math.min(Math.max(impulseAveragesTaken, 1), impulseAverageCount)} of ${impulseAverageCount}` : impulseStatusDetail"
                   :caption-right="impulseBinHz ? `${impulseBinHz.toFixed(2)} Hz/bin` : ''"
                 >
+                  <!-- "about 30 s left" while a single run goes -- see sweep/remaining.ts. -->
+                  <span v-if="impulseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ impulseRemainingLabel }}</span>
                   <span v-if="Number.isFinite(impulseGeneratorAmpDbv) && impulseTraces.length">
                     gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impulseGeneratorAmpDbv.toFixed(2) }} dBV</span>
                   </span>
@@ -7069,6 +7075,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :caption="responseCaption"
                   :caption-right="responseCaptionRight"
                 >
+                  <span v-if="responseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ responseRemainingLabel }}</span>
                   <!-- Number.isFinite, not truthiness: 0 dBV is a perfectly ordinary drive level
                        and a plain v-if hides it, which is exactly what a loopback measurement shows. -->
                   <span v-if="Number.isFinite(responseGeneratorAmpDbv) && responseTraces.length">
@@ -7641,6 +7648,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :caption="responseCaption"
                   :caption-right="responseCaptionRight"
                 >
+                  <span v-if="responseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ responseRemainingLabel }}</span>
                   <span v-if="Number.isFinite(responseGeneratorAmpDbv) && responseTraces.length">
                     gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ responseGeneratorAmpDbv.toFixed(2) }} dBV</span>
                   </span>
@@ -7783,6 +7791,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     {{ outputImpedancePointCount }}
                   </span>
                   <span v-if="outputImpedanceStatusDetail">{{ outputImpedanceStatusDetail }}</span>
+                  <span v-if="outputImpedanceRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ outputImpedanceRemainingLabel }}</span>
                   <span v-if="Number.isFinite(outputImpedanceGeneratorAmpDbv) && outputImpedanceTrace">
                     gen
                     <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ outputImpedanceGeneratorAmpDbv.toFixed(2) }} dBV</span>
@@ -7937,6 +7946,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     {{ impedanceProgress.done }} / {{ impedanceProgress.total }}
                   </span>
                   <span v-if="impedanceStatusDetail">{{ impedanceStatusDetail }}</span>
+                  <span v-if="impedanceRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ impedanceRemainingLabel }}</span>
                   <!-- Number.isFinite, not truthiness: 0 dBV is an ordinary drive level. -->
                   <span v-if="Number.isFinite(impedanceGeneratorAmpDbv) && impedanceTraces.length">
                     gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impedanceGeneratorAmpDbv.toFixed(2) }} dBV</span>

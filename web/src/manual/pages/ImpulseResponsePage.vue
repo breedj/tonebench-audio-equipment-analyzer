@@ -78,6 +78,11 @@ const { showPage } = useManual()
       allowed are printed beside the fields, and a run asking for more is refused rather than
       quietly clamped, because a clamped run would report settings you did not choose.
     </p>
+    <p>
+      A <strong>noise</strong> stimulus makes no packets, so there is nothing for that gate to delete
+      and your gate may reach back as far as half the record — at the usual settings more than ten
+      times what a sweep allows. The widest values beside the fields follow the stimulus you pick.
+    </p>
 
     <h2>Reference</h2>
     <p><strong>None</strong> measures against the generated sweep. The result includes the analyzer's own converters and filters.</p>
@@ -104,7 +109,9 @@ const { showPage } = useManual()
       band edges, where the analyzer's anti-alias filter would otherwise read as DUT roll-off. A
       calibration is tied to the sample rate it was taken at and cannot be used at another one, and
       the app refuses to store one that does not look like a straight wire — a calibration captured
-      through the DUT would divide the DUT out of every later measurement.
+      through the DUT would divide the DUT out of every later measurement. Capturing one leaves the
+      measurement on screen where it was: the loopback is stored as a calibration, never as this
+      measurement's result.
     </p>
 
     <h2>Harmonic distortion</h2>
@@ -139,6 +146,20 @@ const { showPage } = useManual()
       that broke is measured again, once, which costs nothing when nothing breaks. If the retake
       breaks too it is kept, and the amber line under the chart names it, so a curve with a point
       somebody should not lean on says which one.
+      The short captures made before the run to choose the input range — and the generator
+      level, where the run solves one — are checked the same way, a spliced one being a wrong
+      level rather than a noisy one.
+    </p>
+
+    <h3>The amber line under the chart</h3>
+    <p>
+      Anything the run needs you to know before believing it is one amber line under the chart —
+      a start frequency raised to the analyzer's own floor, a record that broke on its retake.
+      It appears while the run is still going, not only after STOP, and it belongs to that run: a new
+      run clears it. <strong>Saving keeps it.</strong> A stored result carries its run's line, the
+      CSV writes it as a <code># warning:</code> line at the top, and a report prints it as a
+      <em>Run warning</em> callout between the settings and the readings, so a curve measured with a
+      caveat does not print or export as a clean one.
     </p>
 
     <h2>Views</h2>

@@ -132,6 +132,20 @@ const { showPage } = useManual()
       that broke is measured again, once, which costs nothing when nothing breaks. If the retake
       breaks too it is kept, and the amber line under the chart names it, so a curve with a point
       somebody should not lean on says which one.
+      The short captures made before the run to choose the input range — and the generator
+      level, where the run solves one — are checked the same way, a spliced one being a wrong
+      level rather than a noisy one.
+    </p>
+
+    <h3>The amber line under the chart</h3>
+    <p>
+      Anything the run needs you to know before believing it is one amber line under the chart —
+      a start frequency raised to the analyzer's own floor, a record that broke on its retake.
+      It appears while the run is still going, not only after STOP, and it belongs to that run: a new
+      run clears it. <strong>Saving keeps it.</strong> A stored result carries its run's line, the
+      CSV writes it as a <code># warning:</code> line at the top, and a report prints it as a
+      <em>Run warning</em> callout between the settings and the readings, so a curve measured with a
+      caveat does not print or export as a clean one.
     </p>
 
     <h2>Measurement settings</h2>

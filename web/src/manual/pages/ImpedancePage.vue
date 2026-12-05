@@ -179,6 +179,11 @@ const { showPage } = useManual()
       <strong>stepped</strong> calibration walks its own grid instead, so there it is <em>Sweep
       from</em> and <em>To</em> that decide the band.
     </p>
+    <p>
+      A standard on the chart is not a result: <strong>Save</strong> is greyed while only a standard
+      is on screen, and a calibration is kept with the measurement instead. Measure the DUT, then
+      save that.
+    </p>
 
     <h3>Open</h3>
     <p>
@@ -229,6 +234,20 @@ const { showPage } = useManual()
       that broke is measured again, once, which costs nothing when nothing breaks. If the retake
       breaks too it is kept, and the amber line under the chart names it, so a curve with a point
       somebody should not lean on says which one.
+      The short captures made before the run to choose the input range — and the generator
+      level, where the run solves one — are checked the same way, a spliced one being a wrong
+      level rather than a noisy one.
+    </p>
+
+    <h3>The amber line under the chart</h3>
+    <p>
+      Anything the run needs you to know before believing it is one amber line under the chart —
+      a start frequency raised to the analyzer's own floor, a record that broke on its retake, a standard that reads as the other one, or a stepped point where the input reached its range's full scale, which names the frequencies.
+      It appears while the run is still going, not only after STOP, and it belongs to that run: a new
+      run clears it. <strong>Saving keeps it.</strong> A stored result carries its run's line, the
+      CSV writes it as a <code># warning:</code> line at the top, and a report prints it as a
+      <em>Run warning</em> callout between the settings and the readings, so a curve measured with a
+      caveat does not print or export as a clean one.
     </p>
 
     <h2>Reading the result</h2>

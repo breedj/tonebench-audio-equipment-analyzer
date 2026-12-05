@@ -1123,7 +1123,9 @@ public sealed class MeasurementSaveService(
                 ClockDriftPpm: request.ClockDriftPpm == 0 ? null : request.ClockDriftPpm,
                 // And null on a bench with one clock, so a figure here means the two halves really
                 // were running at different rates -- which is what the curve's top end reflects.
-                GeneratorSampleRateHz: request.GeneratorSampleRateHz == 0 ? null : request.GeneratorSampleRateHz),
+                GeneratorSampleRateHz: request.GeneratorSampleRateHz == 0 ? null : request.GeneratorSampleRateHz,
+                // What the run said about itself, kept with the curve it qualifies.
+                Warning: string.IsNullOrWhiteSpace(status.Warning) ? null : status.Warning),
             SerializerOptions);
 
         var info = session.Info;
@@ -1466,7 +1468,8 @@ public sealed class MeasurementSaveService(
                 // Null on a bench with one clock, for the same reason: a figure here means the two
                 // halves really were running at different rates, which is what the curve's own top
                 // end then reflects.
-                GeneratorSampleRateHz: request.GeneratorSampleRateHz == 0 ? null : request.GeneratorSampleRateHz),
+                GeneratorSampleRateHz: request.GeneratorSampleRateHz == 0 ? null : request.GeneratorSampleRateHz,
+                Warning: string.IsNullOrWhiteSpace(status.Warning) ? null : status.Warning),
             SerializerOptions);
 
         var info = session.Info;
@@ -1577,7 +1580,8 @@ public sealed class MeasurementSaveService(
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
-                ChartAnnotations: annotations),
+                ChartAnnotations: annotations,
+                Warning: string.IsNullOrWhiteSpace(status.Warning) ? null : status.Warning),
             SerializerOptions);
 
         var info = session.Info;

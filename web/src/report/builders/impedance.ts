@@ -15,7 +15,7 @@ import { componentReading, equivalentAt, equivalentRows, impedanceReadings } fro
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection } from './generic'
+import { descriptionSections, genericSettingsSection, runWarningSections } from './generic'
 
 /**
  * The impedance chapter. The chart is a PNG the orchestrator renders (the Bode and/or Nyquist
@@ -301,6 +301,9 @@ export function impedanceSections(subject: ReportSubject, elements: readonly Rep
 
   const data = subject.data
   const traces = data.kind === 'impedance' ? data.traces : []
+
+  // Beside the readings it qualifies, and printed whichever of the two is chosen.
+  if (elements.includes('settings') || elements.includes('measurements')) sections.push(...runWarningSections(subject))
 
   if (elements.includes('measurements')) {
     sections.push(

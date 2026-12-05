@@ -15,7 +15,7 @@ import { harmonicRows, impulseReadingRows, type ImpulseRunFacts } from '../../me
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection } from './generic'
+import { descriptionSections, genericSettingsSection, runWarningSections } from './generic'
 
 /**
  * The impulse-response chapter. The charts are PNGs the orchestrator renders (the impulse, the
@@ -142,6 +142,9 @@ export function impulseResponseSections(subject: ReportSubject, elements: readon
     const rows = impulseResponseSettingsRows(subject.paramsJson)
     sections.push(rows.length > 0 ? { kind: 'keyValues', title: 'Settings', rows } : genericSettingsSection(subject.paramsJson))
   }
+
+  // Beside the readings it qualifies, and printed whichever of the two is chosen.
+  if (elements.includes('settings') || elements.includes('measurements')) sections.push(...runWarningSections(subject))
 
   if (elements.includes('measurements')) {
     const data = subject.data

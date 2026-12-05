@@ -1216,6 +1216,8 @@ export interface ImpedanceParameters {
    * null on a type stored before it existed — the screen then starts at 1 kHz.
    */
   chartEquivalentHz?: number | null
+  /** The run's warning line as it stood when the result was saved; absent on a clean run and on a type. */
+  warning?: string | null
 }
 
 /** Which chart the impedance screen is showing. */
@@ -1472,6 +1474,8 @@ export interface FrequencyResponseParameters {
    * corrected measurement that cannot say which figure corrected it cannot be checked afterwards.
    */
   clockDriftPpm?: number | null
+  /** The run's warning line as it stood when the result was saved; absent on a clean run and on a type. */
+  warning?: string | null
 }
 
 /** Which y quantity the chart is showing — the old app's "FR (dBV)" / "Gain (dB)" buttons. */
@@ -2888,6 +2892,8 @@ export interface ImpulseResponseParameters {
   correctClockDrift?: boolean | null
   /** On a stored result: the ppm it was corrected by. Provenance, never restored into the form. */
   clockDriftPpm?: number | null
+  /** The run's warning line as it stood when the result was saved; absent on a clean run and on a type. */
+  warning?: string | null
 }
 
 /** Stacked curves in oblique projection, or the same surface as a flat colour map. */

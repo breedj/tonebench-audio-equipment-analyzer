@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 
 namespace Tonebench.Data;
 
@@ -156,6 +157,7 @@ public static class CsvExporter
 
         var sb = new StringBuilder();
         WriteResultComments(sb, detail);
+        WriteRunWarning(sb, detail);
         WriteComment(sb, "params_json", detail.ParamsJson);
 
         // The Measurements table's numbers, as comments: they are properties of a whole curve, not
@@ -257,6 +259,7 @@ public static class CsvExporter
 
         var sb = new StringBuilder();
         WriteResultComments(sb, detail);
+        WriteRunWarning(sb, detail);
 
         // Carries the reference resistor and both calibrations, without which none of these numbers
         // can be reproduced.
@@ -440,6 +443,7 @@ public static class CsvExporter
         var impulses = impulse.Impulses;
         var sb = new StringBuilder();
         WriteResultComments(sb, detail);
+        WriteRunWarning(sb, detail);
 
         foreach (var trace in impulses)
         {
@@ -800,6 +804,44 @@ public static class CsvExporter
         WriteComment(sb, "timestamp_utc", TonebenchTimestamp.FormatUtc(detail.TimestampUtc));
         WriteComment(sb, "sample_rate_hz", detail.SampleRateHz.ToString(CultureInfo.InvariantCulture));
         WriteComment(sb, "fft_size", detail.FftSize.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// The run's warning line, where the result was saved with one, as a header line of its own:
+    /// it is inside <c>params_json</c> too, but a reader opening the file in a spreadsheet does not
+    /// read a JSON line, and a warning nobody sees is no warning. Omitted, rather than written
+    /// empty, for a clean run and a result saved before it was recorded -- the reference_db policy.
+    /// </summary>
+    internal static string? RunWarningOf(string? paramsJson)
+    {
+        if (string.IsNullOrWhiteSpace(paramsJson))
+            return null;
+        try
+        {
+            using var document = JsonDocument.Parse(paramsJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                // camelCase as the app writes it, but read without caring: the file is the user's.
+                if (string.Equals(property.Name, "warning", StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind == JsonValueKind.String
+                    && property.Value.GetString() is { } text
+                    && !string.IsNullOrWhiteSpace(text))
+                    return text;
+            }
+        }
+        catch (JsonException)
+        {
+            // A params document that does not parse still exports; it simply has no warning line.
+        }
+        return null;
+    }
+
+    private static void WriteRunWarning(StringBuilder sb, MeasurementDetail detail)
+    {
+        if (RunWarningOf(detail.ParamsJson) is { } warning)
+            WriteComment(sb, "warning", warning);
     }
 
     private static void WriteComment(StringBuilder sb, string key, string value)

@@ -1996,7 +1996,18 @@ public sealed record ImpedanceParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>
+    /// The run's warning line as it stood when the result was saved -- a raised start, a record
+    /// that broke and was retaken, a standard that reads as the wrong one. Null on a clean run, on
+    /// a type's own params and on a result saved before it was recorded.
+    ///
+    /// <para>Stored because it qualifies the curve: on screen it is a line under the chart that
+    /// goes the moment the next run starts, and a saved result that has lost it reads as a clean
+    /// measurement. The CSV writes it as its own header line and a report prints it beside the
+    /// readings.</para>
+    /// </summary>
+    string? Warning = null)
 {
 
     /// <summary>
@@ -2355,7 +2366,18 @@ public sealed record FrequencyResponseParameters(
     /// see <see cref="ImpulseResponseParameters.GeneratorSampleRateHz"/>. Null on every bench with
     /// one clock, which is all of them but a split.
     /// </summary>
-    double? GeneratorSampleRateHz = null)
+    double? GeneratorSampleRateHz = null,
+    /// <summary>
+    /// The run's warning line -- see <see cref="ImpedanceParameters.Warning"/>. The run's warning line as it stood when the result was saved -- a raised start, a record
+    /// that broke and was retaken, a standard that reads as the wrong one. Null on a clean run, on
+    /// a type's own params and on a result saved before it was recorded.
+    ///
+    /// <para>Stored because it qualifies the curve: on screen it is a line under the chart that
+    /// goes the moment the next run starts, and a saved result that has lost it reads as a clean
+    /// measurement. The CSV writes it as its own header line and a report prints it beside the
+    /// readings.</para>
+    /// </summary>
+    string? Warning = null)
 {
     /// <summary>
     /// Set only on a result imported from a simulator's <c>.ac</c> run — the frequency-domain
@@ -3039,7 +3061,12 @@ public sealed record ImpulseResponseParameters(
     /// capture stops where the generator's own Nyquist does, and a stored result that cannot say so
     /// looks like a DUT that rolls off.</para>
     /// </summary>
-    double? GeneratorSampleRateHz = null);
+    double? GeneratorSampleRateHz = null,
+    /// <summary>
+    /// The run's warning line as it stood when the result was saved -- see
+    /// <see cref="ImpedanceParameters.Warning"/>.
+    /// </summary>
+    string? Warning = null);
 
 /// <summary>
 /// The values <c>measurement_result.source</c> takes. Null in the database means a measured run --

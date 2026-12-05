@@ -65,6 +65,11 @@ export interface ReportSubject {
   /** The stored result's detail — what a history overlay entry is built from; null for the live one. */
   detail: MeasurementDetail | null
   data: ReportSubjectData
+  /**
+   * The warning line on screen, for the live subject. A stored result's is read from its own
+   * `paramsJson` instead (`warning`), so this is unset there. See runWarningSections.
+   */
+  runWarning?: string | null
 }
 
 export type ReportSubjectData =

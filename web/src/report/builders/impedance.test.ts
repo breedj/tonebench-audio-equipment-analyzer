@@ -278,6 +278,18 @@ describe('impedanceSections', () => {
     ])
   })
 
+  it('prints the run warning between the settings and the readings it qualifies', () => {
+    const warned = { ...subject, runWarning: 'The sweep starts at 10 Hz.' }
+    expect(impedanceSections(warned, ['settings', 'measurements']).map((s) => `${s.kind}:${s.title ?? ''}`)).toEqual([
+      'keyValues:Settings',
+      'callout:Run warning.',
+      'keyValues:Measurements',
+    ])
+    // A stored result carries it in its own params instead.
+    const stored = { ...subject, paramsJson: JSON.stringify({ ...JSON.parse(chirpParams), warning: 'Stored.' }) }
+    expect(impedanceSections(stored, ['measurements']).find((s) => s.kind === 'callout')?.text).toBe('Stored.')
+  })
+
   it('leaves out the blocks whose boxes are unticked', () => {
     expect(impedanceSections(subject, ['measurements']).map((s) => s.title)).toEqual(['Measurements'])
     expect(impedanceSections(subject, ['component']).map((s) => s.title)).toEqual(['Loudspeaker', null])

@@ -25,7 +25,7 @@ import {
 } from '../../response/measurements'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection } from './generic'
+import { descriptionSections, genericSettingsSection, runWarningSections } from './generic'
 
 /**
  * The frequency-response chapter: the chirp's and the stepped sine's, since the two produce the same
@@ -340,6 +340,9 @@ export function frequencyResponseSections(subject: ReportSubject, elements: read
     const rows = frequencyResponseSettingsRows(subject.kind, subject.paramsJson)
     sections.push(rows.length > 0 ? { kind: 'keyValues', title: 'Settings', rows } : genericSettingsSection(subject.paramsJson))
   }
+
+  // Beside the readings it qualifies, and printed whichever of the two is chosen.
+  if (elements.includes('settings') || elements.includes('measurements')) sections.push(...runWarningSections(subject))
 
   if (elements.includes('measurements')) {
     if (subject.data.kind === 'response') {

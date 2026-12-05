@@ -124,6 +124,102 @@ public class RunWarningTests
             Assert.Null(warning);
     }
 
+    /// <summary>
+    /// A saved result keeps the warning line its run ended with: on screen it is a line under the
+    /// chart that goes with the next run, and a saved curve that has lost it reads as a clean one.
+    /// </summary>
+    [Theory]
+    [InlineData(MeasurementSaveService.FrequencyResponseKind)]
+    [InlineData(MeasurementSaveService.ImpulseResponseKind)]
+    [InlineData(MeasurementSaveService.ImpedanceKind)]
+    public async Task ASavedResult_KeepsTheWarningItsRunEndedWith(string kind)
+    {
+        var (session, pipeline, hub) = await SessionAsync();
+        var response = new FrequencyResponseRunner(session, pipeline, hub, NullLogger<FrequencyResponseRunner>.Instance);
+        var impulse = new ImpulseResponseRunner(session, pipeline, new InMemoryLoopbackReferenceStore(), NullLogger<ImpulseResponseRunner>.Instance);
+        var impedance = new ImpedanceRunner(session, pipeline, hub, NullLogger<ImpedanceRunner>.Instance);
+
+        switch (kind)
+        {
+            case MeasurementSaveService.FrequencyResponseKind:
+                await response.StartAsync(
+                    new FrequencyResponseRequest(24_000.0, 1, ThdSweepLevelMode.GeneratorVoltage, -20.0, ThdSweepLevelUnit.Dbv,
+                        RightChannelIsReference: false, SmoothingDenominator: 0, AverageCount: 1, ChirpStartHz: 2.0),
+                    CancellationToken.None);
+                await AwaitAsync(() => response.Running);
+                break;
+            case MeasurementSaveService.ImpulseResponseKind:
+                await impulse.StartAsync(
+                    new ImpulseResponseRequest(24_000.0, 1, ThdSweepLevelMode.GeneratorVoltage, -20.0, ThdSweepLevelUnit.Dbv, 0, 1,
+                        ImpulseReferenceMode.None, null, ImpulseResponseRequest.DefaultGatePreMs, ImpulseResponseRequest.DefaultGatePostMs,
+                        WindowType.Rectangular, ExtractHarmonics: false, MaxHarmonicOrder: 5, Continuous: false, ChirpStartHz: 2.0),
+                    CancellationToken.None);
+                await AwaitAsync(() => impulse.Running);
+                break;
+            default:
+                await impedance.StartAsync(Impedance(ImpedanceStimulus.Chirp), CancellationToken.None);
+                await AwaitAsync(() => impedance.Running);
+                break;
+        }
+
+        string path = Path.Combine(Path.GetTempPath(), $"tonebench-test-{Guid.NewGuid():N}.db");
+        try
+        {
+            var factory = new Tonebench.Data.SqliteConnectionFactory(new Tonebench.Data.TonebenchDatabaseOptions { Path = path });
+            await using (var connection = await factory.OpenAsync(CancellationToken.None))
+                await new Tonebench.Data.MigrationRunner().RunAsync(connection, CancellationToken.None);
+
+            var projects = new Tonebench.Data.ProjectRepository(factory);
+            var measurements = new Tonebench.Data.MeasurementRepository(factory);
+            var jsonOptions = new Microsoft.AspNetCore.Http.Json.JsonOptions();
+            jsonOptions.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+            var saveService = new MeasurementSaveService(
+                session, pipeline,
+                new ThdSweepRunner(session, pipeline, hub, NullLogger<ThdSweepRunner>.Instance),
+                new ImdSweepRunner(session, pipeline, hub, NullLogger<ImdSweepRunner>.Instance),
+                response,
+                new SteppedResponseRunner(session, pipeline, hub, NullLogger<SteppedResponseRunner>.Instance),
+                new CrosstalkRunner(session, pipeline, hub, NullLogger<CrosstalkRunner>.Instance),
+                new OutputImpedanceRunner(session, pipeline, hub, NullLogger<OutputImpedanceRunner>.Instance),
+                impulse, impedance,
+                projects, measurements, Microsoft.Extensions.Options.Options.Create(jsonOptions));
+
+            long projectId = await projects.CreateProjectAsync("warnings", null, CancellationToken.None);
+            long typeId = await projects.CreateTypeAsync(projectId, kind, kind, null, "{}", CancellationToken.None);
+            long resultId = kind switch
+            {
+                MeasurementSaveService.FrequencyResponseKind => await saveService.SaveFrequencyResponseAsync(typeId, "r", null, null, CancellationToken.None),
+                MeasurementSaveService.ImpulseResponseKind => await saveService.SaveImpulseResponseAsync(typeId, "r", null, null, CancellationToken.None),
+                _ => await saveService.SaveImpedanceAsync(typeId, "r", null, null, CancellationToken.None),
+            };
+
+            var detail = await measurements.GetResultAsync(resultId, CancellationToken.None);
+            Assert.NotNull(detail);
+            using var stored = System.Text.Json.JsonDocument.Parse(detail.ParamsJson);
+            string? warning = stored.RootElement.GetProperty("warning").GetString();
+            Assert.Contains("10 Hz", warning, StringComparison.Ordinal);
+
+            // And on its own header line of the CSV, where a spreadsheet reader will see it.
+            if (kind != MeasurementSaveService.ImpulseResponseKind)
+            {
+                var traces = await measurements.GetResponseTracesAsync(resultId, CancellationToken.None);
+                string csv = kind == MeasurementSaveService.ImpedanceKind
+                    ? Tonebench.Data.CsvExporter.ExportImpedance(detail, traces)
+                    : Tonebench.Data.CsvExporter.ExportResponse(detail, traces);
+                Assert.Contains("# warning: " + warning, csv, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
+            {
+                if (File.Exists(candidate))
+                    File.Delete(candidate);
+            }
+        }
+    }
+
     [Fact]
     public void TheWarningBroadcast_SaysChangedOncePerChange()
     {

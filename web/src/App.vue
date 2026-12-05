@@ -4724,6 +4724,7 @@ function buildLiveSubject(): ReportSubject | null {
     if (responseSampleRateHz.value > 0) facts.push({ label: 'Sample rate', value: `${responseSampleRateHz.value} Hz` })
     if (responseBinHz.value > 0) facts.push({ label: 'Resolution', value: `${responseBinHz.value.toFixed(3)} Hz per bin` })
     if (responseTraces.value.length > 0) facts.push({ label: 'Generator level', value: `${responseGeneratorAmpDbv.value.toFixed(2)} dBV` })
+    subject.runWarning = responseWarning.value
     subject.data = {
       kind: 'response',
       traces: responseTraces.value,
@@ -4788,6 +4789,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.sampleRateHz = impulseStatus.value?.sampleRateHz ?? 0
     if (subject.sampleRateHz > 0) facts.push({ label: 'Sample rate', value: `${subject.sampleRateHz} Hz` })
     const impulse = impulseStatus.value
+    subject.runWarning = impulseWarning.value
     subject.data = {
       kind: 'impulse',
       impulse: impulseTrace.value,
@@ -4806,6 +4808,7 @@ function buildLiveSubject(): ReportSubject | null {
   } else if (isImpedance.value) {
     facts.push({ label: 'Reference resistor', value: `${impedanceReferenceOhms.value} Ω` })
     if (impedanceTraces.value.length > 0) facts.push({ label: 'Generator level', value: `${impedanceGeneratorAmpDbv.value.toFixed(2)} dBV` })
+    subject.runWarning = impedanceWarning.value
     subject.data = {
       kind: 'impedance',
       traces: impedanceTraces.value,

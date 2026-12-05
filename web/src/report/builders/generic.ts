@@ -8,6 +8,29 @@ import type { ReportSubject } from '../types'
  * honest about what ran.
  */
 
+/**
+ * The run's warning line, from what is on screen for the live subject and from the stored params
+ * for a saved result — a raised start, a broken record retaken, a standard that reads as the wrong
+ * one. On paper there is no line under the chart, so without this a qualified curve prints as a
+ * clean one.
+ */
+export function runWarningOf(subject: Pick<ReportSubject, 'runWarning' | 'paramsJson'>): string | null {
+  const live = subject.runWarning?.trim()
+  if (live) return live
+  try {
+    const parsed = subject.paramsJson ? (JSON.parse(subject.paramsJson) as { warning?: unknown }) : null
+    const stored = parsed && typeof parsed.warning === 'string' ? parsed.warning.trim() : ''
+    return stored || null
+  } catch {
+    return null
+  }
+}
+
+export function runWarningSections(subject: Pick<ReportSubject, 'runWarning' | 'paramsJson'>): ReportSection[] {
+  const text = runWarningOf(subject)
+  return text ? [{ kind: 'callout', title: 'Run warning.', text }] : []
+}
+
 export function descriptionSections(subject: ReportSubject): ReportSection[] {
   const sections: ReportSection[] = []
   if (subject.resultNotes?.trim()) {

@@ -555,6 +555,38 @@ public class CsvExporterTests
         Assert.DoesNotContain("z_open_resistance_ohms", header);
     }
 
+    /// <summary>
+    /// A run's warning line is kept with its result, and the CSV gives it a header line of its own:
+    /// inside params_json is somewhere a spreadsheet reader never looks.
+    /// </summary>
+    [Fact]
+    public void ExportImpedance_WritesTheRunWarningOnItsOwnLine_AndNothingForACleanRun()
+    {
+        var warned = BuildImpedanceDetail() with
+        {
+            ParamsJson = """{"referenceOhms":100,"warning":"The sweep starts at 10 Hz rather than 2 Hz."}""",
+        };
+
+        Assert.Contains("# warning: The sweep starts at 10 Hz rather than 2 Hz.\n",
+            CsvExporter.ExportImpedance(warned, [BuildImpedanceTrace()]));
+        Assert.DoesNotContain("# warning:", CsvExporter.ExportImpedance(BuildImpedanceDetail(), [BuildImpedanceTrace()]));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("[1,2]")]
+    [InlineData("""{"warning":null}""")]
+    [InlineData("""{"warning":"   "}""")]
+    [InlineData("""{"warning":3}""")]
+    public void RunWarningOf_IsNullForAnythingThatIsNotAWarning(string? paramsJson) =>
+        Assert.Null(CsvExporter.RunWarningOf(paramsJson));
+
+    [Fact]
+    public void RunWarningOf_ReadsTheKeyWhateverItsCase() =>
+        Assert.Equal("w", CsvExporter.RunWarningOf("""{"Warning":"w"}"""));
+
     [Fact]
     public void ExportImpedance_NoTraces_Throws() =>
         Assert.Throws<ArgumentException>(() => CsvExporter.ExportImpedance(BuildImpedanceDetail(), []));

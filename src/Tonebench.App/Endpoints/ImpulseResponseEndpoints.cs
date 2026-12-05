@@ -173,7 +173,7 @@ public static class ImpulseResponseEndpoints
                 // which is what the capture's own sanity check throws.
                 return Results.Conflict(ex.Message);
             }
-        });
+        }).AddEndpointFilter<MeasurementRunGuard>();
 
         group.MapDelete("/reference/{id:long}", async (long id, ILoopbackReferenceStore store, CancellationToken ct) =>
             await store.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound());

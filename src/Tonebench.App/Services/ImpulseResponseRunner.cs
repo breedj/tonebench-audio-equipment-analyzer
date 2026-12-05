@@ -481,54 +481,65 @@ public sealed class ImpulseResponseRunner(
             if (Running)
                 return Status;
 
-            var current = _traces.Count == 0 && _impulses.Count == 0
-                ? null
-                : new ParkedRun(
-                    _phase, _continuous, _passesCompleted, _averagesTaken, _averageCount,
-                    _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize, _latencySamples, _error,
-                    _referenceMode, _referenceName, _gatePreMs, _gatePostMs, _gateResolutionHz,
-                    _traces, _impulses, _harmonics, _lastLeftResult, _lastLeftImpulse, _lastRequest,
-                    _driftResidual, _reference, _warning);
-
-            var outcome = _parking.Switch(owner, current);
+            var outcome = _parking.Switch(owner, SnapshotLiveState());
             if (!outcome.Changed)
                 return Status;
 
             if (outcome.Adopted is { } parked)
-            {
-                _phase = parked.Phase;
-                _continuous = parked.Continuous;
-                _passesCompleted = parked.PassesCompleted;
-                _averagesTaken = parked.AveragesTaken;
-                _averageCount = parked.AverageCount;
-                _generatorAmpDbv = parked.GeneratorAmpDbv;
-                _binHz = parked.BinHz;
-                _sampleRateHz = parked.SampleRateHz;
-                _fftSize = parked.FftSize;
-                _latencySamples = parked.LatencySamples;
-                _error = parked.Error;
-                _warning = parked.Warning;
-                _referenceMode = parked.ReferenceMode;
-                _referenceName = parked.ReferenceName;
-                _gatePreMs = parked.GatePreMs;
-                _gatePostMs = parked.GatePostMs;
-                _gateResolutionHz = parked.GateResolutionHz;
-                _traces = parked.Traces;
-                _impulses = parked.Impulses;
-                _harmonics = parked.Harmonics;
-                _lastLeftResult = parked.LastLeftResult;
-                _lastLeftImpulse = parked.LastLeftImpulse;
-                _lastRequest = parked.LastRequest;
-                _driftResidual = parked.DriftResidual;
-                _reference = parked.Reference;
-            }
+                InstallLiveState(parked);
             else if (outcome.Cleared)
-            {
                 ResetLiveState();
-            }
 
             return Status;
         }
+    }
+
+    /// <summary>
+    /// The live slot as a <see cref="ParkedRun"/>, or null when nothing is on screen — the half of
+    /// <see cref="SwitchOwner"/> that parks, shared with <see cref="CaptureReferenceAsync"/>. Call
+    /// under <c>_stateLock</c>.
+    /// </summary>
+    private ParkedRun? SnapshotLiveState() =>
+        _traces.Count == 0 && _impulses.Count == 0
+            ? null
+            : new ParkedRun(
+                _phase, _continuous, _passesCompleted, _averagesTaken, _averageCount,
+                _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize, _latencySamples, _error,
+                _referenceMode, _referenceName, _gatePreMs, _gatePostMs, _gateResolutionHz,
+                _traces, _impulses, _harmonics, _lastLeftResult, _lastLeftImpulse, _lastRequest,
+                _driftResidual, _reference, _warning);
+
+    /// <summary>
+    /// Puts a parked run back in the live slot — the half of <see cref="SwitchOwner"/> that adopts.
+    /// Call under <c>_stateLock</c>.
+    /// </summary>
+    private void InstallLiveState(ParkedRun parked)
+    {
+        _phase = parked.Phase;
+        _continuous = parked.Continuous;
+        _passesCompleted = parked.PassesCompleted;
+        _averagesTaken = parked.AveragesTaken;
+        _averageCount = parked.AverageCount;
+        _generatorAmpDbv = parked.GeneratorAmpDbv;
+        _binHz = parked.BinHz;
+        _sampleRateHz = parked.SampleRateHz;
+        _fftSize = parked.FftSize;
+        _latencySamples = parked.LatencySamples;
+        _error = parked.Error;
+        _warning = parked.Warning;
+        _referenceMode = parked.ReferenceMode;
+        _referenceName = parked.ReferenceName;
+        _gatePreMs = parked.GatePreMs;
+        _gatePostMs = parked.GatePostMs;
+        _gateResolutionHz = parked.GateResolutionHz;
+        _traces = parked.Traces;
+        _impulses = parked.Impulses;
+        _harmonics = parked.Harmonics;
+        _lastLeftResult = parked.LastLeftResult;
+        _lastLeftImpulse = parked.LastLeftImpulse;
+        _lastRequest = parked.LastRequest;
+        _driftResidual = parked.DriftResidual;
+        _reference = parked.Reference;
     }
 
     /// <summary>The measurement the run on hand belongs to, or null — see <see cref="SwitchOwner"/>.</summary>
@@ -617,6 +628,12 @@ public sealed class ImpulseResponseRunner(
     /// analyzer input. That precondition is also why it sanity-checks what it captured before
     /// storing it: a calibration taken by accident through the DUT would divide the DUT out of every
     /// subsequent measurement, silently and plausibly.</para>
+    ///
+    /// <para><b>It runs through <see cref="StartAsync"/> all the same, which empties the live slot
+    /// and writes its own traces, impulse and as-run request into it</b> — so the run on screen is
+    /// snapshotted first and put back afterwards, whether the capture succeeded, was refused or
+    /// was cancelled. Until 2026-12-05 it was not: the chart then showed the loopback in place of
+    /// the measurement, and Save stored the calibration as that measurement's result.</para>
     /// </summary>
     public async Task<LoopbackReferenceInfo> CaptureReferenceAsync(
         ImpulseReferenceCaptureRequest request, CancellationToken ct)
@@ -649,22 +666,49 @@ public sealed class ImpulseResponseRunner(
             Continuous: false,
             ChirpStartHz: referenceStartHz);
 
-        await StartAsync(measurement, ct);
+        ParkedRun? onScreen;
+        lock (_stateLock)
+        {
+            if (Running)
+                throw new InvalidOperationException("A measurement is already running.");
 
-        var runTask = _runTask;
-        if (runTask is not null)
-            await runTask.ConfigureAwait(false);
+            onScreen = SnapshotLiveState();
+        }
 
         FrequencyResponseResult? result;
         ImpulseResponseResult? impulse;
         FrequencyResponsePhase phase;
         string? error;
-        lock (_stateLock)
+
+        // Set only once StartAsync has accepted the capture: a start refused because another run
+        // got in first has replaced nothing, and restoring then would write over that run's slot.
+        bool started = false;
+        try
         {
-            result = _lastLeftResult;
-            impulse = _lastLeftImpulse;
-            phase = _phase;
-            error = _error;
+            await StartAsync(measurement, ct);
+            started = true;
+
+            var runTask = _runTask;
+            if (runTask is not null)
+                await runTask.ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_stateLock)
+            {
+                result = _lastLeftResult;
+                impulse = _lastLeftImpulse;
+                phase = _phase;
+                error = _error;
+
+                if (started && !Running)
+                {
+                    if (onScreen is not null)
+                        InstallLiveState(onScreen);
+                    else
+                        ResetLiveState();
+                }
+            }
         }
 
         if (phase != FrequencyResponsePhase.Finished || result is null || impulse is null)

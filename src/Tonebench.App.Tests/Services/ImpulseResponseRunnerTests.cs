@@ -283,6 +283,87 @@ public class ImpulseResponseRunnerTests
     }
 
     [Fact]
+    public async Task CaptureReference_LeavesTheResultOnScreenAsItWas()
+    {
+        // The capture runs through StartAsync, which empties the live slot and writes its own
+        // traces, impulse and as-run request into it. Left there, the chart showed the loopback
+        // instead of the measurement, and Save stored the calibration as that measurement's result.
+        var harness = await CreateAsync(new KnownImpulseResponseDevice(CleanDevice(), ReflectionTaps()));
+        harness.Runner.SwitchOwner("1:1");
+
+        await harness.Runner.StartAsync(Request(averages: 2), CancellationToken.None);
+        var measured = await AwaitCompletionAsync(harness.Runner);
+        AssertFinished(measured);
+        var request = harness.Runner.LastRequest;
+        var impulse = harness.Runner.LastImpulse;
+        Assert.NotNull(impulse);
+
+        await harness.Runner.CaptureReferenceAsync(
+            new ImpulseReferenceCaptureRequest("bench loopback", SpanHz, 1, GeneratorLevelDbv: -20.0),
+            CancellationToken.None);
+
+        Assert.Equal(1, harness.References.Count);
+        AssertStillTheMeasurement(harness.Runner, measured, request, impulse);
+    }
+
+    [Fact]
+    public async Task ARefusedReferenceCapture_LeavesTheResultOnScreenAsItWas()
+    {
+        // The failure path restores as well: a capture refused as "not a loopback" has already
+        // written its traces by the time the check runs.
+        var harness = await CreateAsync(new KnownImpulseResponseDevice(CleanDevice(), [0.5]));
+        harness.Runner.SwitchOwner("1:1");
+
+        await harness.Runner.StartAsync(Request(averages: 2), CancellationToken.None);
+        var measured = await AwaitCompletionAsync(harness.Runner);
+        AssertFinished(measured);
+        var request = harness.Runner.LastRequest;
+        var impulse = harness.Runner.LastImpulse;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Runner.CaptureReferenceAsync(
+                new ImpulseReferenceCaptureRequest("not a loopback", SpanHz, 1, GeneratorLevelDbv: -20.0),
+                CancellationToken.None));
+
+        AssertStillTheMeasurement(harness.Runner, measured, request, impulse);
+    }
+
+    [Fact]
+    public async Task AReferenceCaptureWithNothingOnScreen_LeavesNothingOnScreen()
+    {
+        var harness = await CreateAsync();
+        harness.Runner.SwitchOwner("1:1");
+
+        await harness.Runner.CaptureReferenceAsync(
+            new ImpulseReferenceCaptureRequest("bench loopback", SpanHz, 1, GeneratorLevelDbv: -20.0),
+            CancellationToken.None);
+
+        var status = harness.Runner.Status;
+        Assert.Equal(FrequencyResponsePhase.Idle, status.Phase);
+        Assert.Empty(status.Traces);
+        Assert.Empty(status.Impulses);
+        Assert.Null(harness.Runner.LastRequest);
+        Assert.Null(harness.Runner.LastImpulse);
+    }
+
+    private static void AssertStillTheMeasurement(
+        ImpulseResponseRunner runner, ImpulseResponseStatus measured,
+        ImpulseResponseRequest? request, ImpulseResponseResult? impulse)
+    {
+        var after = runner.Status;
+        Assert.Same(request, runner.LastRequest);
+        Assert.Same(impulse, runner.LastImpulse);
+        Assert.Equal(measured.Phase, after.Phase);
+        Assert.Equal(measured.AveragesTaken, after.AveragesTaken);
+        Assert.Equal(2, after.AverageCount);
+        Assert.Equal(measured.Traces.Count, after.Traces.Count);
+        Assert.Equal(measured.Impulses.Count, after.Impulses.Count);
+        Assert.Equal(measured.Harmonics.Count, after.Harmonics.Count);
+        Assert.Equal(measured.ReferenceMode, after.ReferenceMode);
+        Assert.Null(after.ReferenceCalibrationName);
+    }
+
+    [Fact]
     public async Task Start_WithAReferenceIdThatDoesNotExist_IsRejectedBeforeAnythingRuns()
     {
         var harness = await CreateAsync();

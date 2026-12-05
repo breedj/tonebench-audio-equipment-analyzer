@@ -287,7 +287,8 @@ export function useImpulseResponse() {
       return info
     } finally {
       capturingReference.value = false
-      // The capture runs through the same runner, so its terminal phase is what the screen shows.
+      // The capture runs through the same runner and draws its own progress while it runs; the
+      // server puts the measurement that was on screen back when it ends, and this picks that up.
       await refresh().catch(() => undefined)
     }
   }

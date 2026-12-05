@@ -1729,7 +1729,10 @@ public sealed class SpectrumPipeline(
             double fundamentalFreqHz = meters?.FundamentalFreqHz ?? 0.0;
             SineFitResult? residualFit = null;
             int residualFitCount = 0;
-            if (options.ScopeResidual && fundamentalFreqHz > 0.0 && fundamentalFreqHz < _sampleRateHz / 2.0)
+            // Only while some client draws the oscilloscope: a fit nobody will see was the costliest
+            // thing a tick did with the box left ticked and the chart hidden (review of 2026-12-05).
+            if (options.ScopeResidual && hub.AnyClientShowsScope
+                && fundamentalFreqHz > 0.0 && fundamentalFreqHz < _sampleRateHz / 2.0)
             {
                 residualFitCount = ResidualFitCount(n, _sampleRateHz, fundamentalFreqHz);
                 residualFit = SineFit.Fit(timeBuf.AsSpan(n - residualFitCount, residualFitCount), _sampleRateHz, fundamentalFreqHz);

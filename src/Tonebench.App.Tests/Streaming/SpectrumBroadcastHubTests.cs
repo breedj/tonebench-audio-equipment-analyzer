@@ -166,6 +166,32 @@ public class SpectrumBroadcastHubTests
         Assert.Null(exception);
     }
 
+    [Fact]
+    public void TheOscilloscope_CountsAsShownUntilEveryClientSaysOtherwise()
+    {
+        var hub = new SpectrumBroadcastHub();
+        Assert.False(hub.AnyClientShowsScope); // nobody connected, nobody to show it to
+
+        var (a, _) = hub.Subscribe();
+        var (b, _) = hub.Subscribe();
+        Assert.True(hub.AnyClientShowsScope); // a client that never said is served as before
+
+        hub.SetScopeShown(a, false);
+        Assert.True(hub.AnyClientShowsScope);
+
+        hub.SetScopeShown(b, false);
+        Assert.False(hub.AnyClientShowsScope);
+
+        hub.SetScopeShown(b, true);
+        Assert.True(hub.AnyClientShowsScope);
+
+        hub.Unsubscribe(b);
+        Assert.False(hub.AnyClientShowsScope);
+
+        hub.SetScopeShown(Guid.NewGuid(), true); // an id that has gone is ignored
+        Assert.False(hub.AnyClientShowsScope);
+    }
+
     private static List<byte[]> DrainAll(System.Threading.Channels.ChannelReader<byte[]> reader)
     {
         var result = new List<byte[]>();

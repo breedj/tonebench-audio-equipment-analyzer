@@ -301,8 +301,10 @@ const {
   noise,
   scope,
   scopeResidual,
+  scopeResidualWithheld,
   captureTones,
   setViewport,
+  setScopeShown,
   captureFftDisplay,
   restoreFftDisplay,
 } = useSpectrumStream()
@@ -1255,6 +1257,15 @@ const isCrosstalk = computed(() => isCrosstalkKind(currentType.value?.kind))
 // impedance and crosstalk, it keys off its own flag.
 const isOutputImpedance = computed(() => isOutputImpedanceKind(currentType.value?.kind))
 const isOscilloscope = computed(() => isOscilloscopeKind(currentType.value?.kind))
+
+// Whether the FFT screen's oscilloscope is on screen, told to the server: it takes the THD
+// residual's sine fit -- 6-19 ms a tick for two channels -- only while some client shows the chart,
+// so a Residual box left ticked under a hidden oscilloscope, or on another screen, costs nothing.
+watch(
+  () => currentType.value?.kind === FFT_SPECTRUM_KIND && chartShowOscilloscope.value,
+  (shown) => setScopeShown(shown),
+  { immediate: true },
+)
 
 const {
   running: outputImpedanceRunning,
@@ -8397,6 +8408,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 class="mt-3"
                 :scope="scope"
                 :residual="scopeResidual"
+                :residual-withheld="scopeResidualWithheld"
                 :status="status"
               />
 

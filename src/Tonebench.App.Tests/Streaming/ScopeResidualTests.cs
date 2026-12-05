@@ -81,6 +81,33 @@ public class ScopeResidualTests
     }
 
     /// <summary>
+    /// The fit is the costliest thing a tick does -- 6-19 ms for two channels, measured 2026-12-05 --
+    /// so it is taken only while some client draws the oscilloscope. The raw frame is sent whatever
+    /// the clients show, being what the chart triggers on when it is shown again.
+    /// </summary>
+    [Fact]
+    public async Task WithTheOscilloscopeHiddenOnTheOnlyClient_NoFitIsTakenButTheRawFrameStillGoes()
+    {
+        var groups = await CaptureAsync(groupCount: 2, harmonics: true, residual: true, scopeShown: false);
+
+        foreach (var (seq, frames) in groups)
+        {
+            Assert.True(frames.ContainsKey((StreamChannel.Left, false)), $"seq {seq}: no raw left frame");
+            Assert.DoesNotContain(frames.Keys, k => k.Residual);
+        }
+    }
+
+    [Fact]
+    public async Task WhenAnyClientShowsTheOscilloscope_EveryClientGetsTheResidual()
+    {
+        var groups = await CaptureAsync(
+            groupCount: 2, harmonics: true, residual: true, scopeShown: false, secondClientShowsScope: true);
+
+        foreach (var (seq, frames) in groups)
+            Assert.True(frames.ContainsKey((StreamChannel.Left, true)), $"seq {seq}: no residual left frame");
+    }
+
+    /// <summary>
     /// The fit window is bounded, and the bound is what keeps the residual on the same tick as the
     /// raw frame it belongs to. Fitting the whole record took 2.65 s per channel at 1,048,576
     /// points -- against a 50 ms tick and the client's 40 ms scope-group deadline -- so the
@@ -165,7 +192,7 @@ public class ScopeResidualTests
     /// (channel, residual flag); only groups closed by a later seq are returned.
     /// </summary>
     private static async Task<List<(uint Seq, Dictionary<(StreamChannel Channel, bool Residual), float[]> Frames)>> CaptureAsync(
-        int groupCount, bool harmonics, bool residual, int fftSize = 4096)
+        int groupCount, bool harmonics, bool residual, int fftSize = 4096, bool scopeShown = true, bool? secondClientShowsScope = null)
     {
         var device = new SimulatedDevice(randomSeed: 1);
         device.SignalProfile = device.SignalProfile with { HarmonicsEnabled = harmonics, NoiseEnabled = false, HumEnabled = false };
@@ -185,7 +212,14 @@ public class ScopeResidualTests
             },
         };
 
-        var (_, reader) = hub.Subscribe();
+        var (readerId, reader) = hub.Subscribe();
+        hub.SetScopeShown(readerId, scopeShown);
+        if (secondClientShowsScope is { } second)
+        {
+            // Never read: DropOldest, so its queue filling up costs the test nothing.
+            var (otherId, _) = hub.Subscribe();
+            hub.SetScopeShown(otherId, second);
+        }
         pipeline.Start(SampleRateHz, channelCount: 2);
 
         var config = new AcquisitionConfig(SampleRateHz: SampleRateHz, ChannelCount: 2, BlockFrameCount: 512);

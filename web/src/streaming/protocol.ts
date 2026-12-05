@@ -155,6 +155,7 @@ export const STREAM_FLAG_WARNING_CHANGED = 1 << 15
 /** Client -> server control message kinds. Everything else is REST. */
 export const ClientControlType = {
   SetViewport: 1,
+  SetScopeShown: 2,
 } as const
 
 /**
@@ -167,6 +168,19 @@ export function encodeSetViewport(loFreqHz: number, hiFreqHz: number): ArrayBuff
   view.setUint8(0, ClientControlType.SetViewport)
   view.setFloat32(1, loFreqHz, true)
   view.setFloat32(5, hiFreqHz, true)
+  return buffer
+}
+
+/**
+ * Encodes whether this client has the FFT screen's oscilloscope on screen: `u8 type, u8 shown`.
+ * The server takes the THD residual's sine fit -- the costliest thing a tick does -- only while some
+ * client says yes, and counts a client that never says as yes. See SpectrumBroadcastHub.AnyClientShowsScope.
+ */
+export function encodeSetScopeShown(shown: boolean): ArrayBuffer {
+  const buffer = new ArrayBuffer(2)
+  const view = new DataView(buffer)
+  view.setUint8(0, ClientControlType.SetScopeShown)
+  view.setUint8(1, shown ? 1 : 0)
   return buffer
 }
 

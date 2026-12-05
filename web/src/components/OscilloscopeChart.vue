@@ -54,6 +54,12 @@ const props = withDefaults(defineProps<{
    * has no fundamental crossings to trigger on.
    */
   residual?: Record<number, ScopeFrame>
+  /**
+   * The residual is missing because this oscilloscope was hidden when the capture was taken -- the
+   * server skips the fit then -- rather than because the tick found no fundamental. See
+   * useSpectrumStream's `scopeResidualWithheld`.
+   */
+  residualWithheld?: boolean
   status: DeviceStatus | null
 }>(), { annotationNumbers: true })
 
@@ -573,7 +579,12 @@ onBeforeUnmount(() => {
         <input type="checkbox" :checked="residualMode" @change="onResidualChange" />
         Residual
       </label>
-      <span v-if="residualMissing" class="text-amber-600 dark:text-amber-500">no fundamental to remove</span>
+      <span
+        v-if="residualMissing && residualWithheld"
+        class="text-amber-600 dark:text-amber-500"
+        title="The residual is only computed while the oscilloscope is on screen, and this capture was taken while it was hidden. Run again to see it."
+      >not computed while hidden — run again</span>
+      <span v-else-if="residualMissing" class="text-amber-600 dark:text-amber-500">no fundamental to remove</span>
       <span class="flex-1"></span>
       <span v-if="!scope[0] && !scope[1]">Waiting for data…</span>
     </div>

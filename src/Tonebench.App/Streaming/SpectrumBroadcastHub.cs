@@ -93,6 +93,13 @@ public sealed class SpectrumBroadcastHub(int capacityPerClient = SpectrumBroadca
 
         /// <summary>Null means "not zoomed" — this client takes the shared overview frame.</summary>
         public volatile SpectrumViewport? Viewport;
+
+        /// <summary>
+        /// Whether this client has the FFT screen's oscilloscope on screen. <c>true</c> until it says
+        /// otherwise, so a client that never sends the message is served exactly as before it
+        /// existed. See <see cref="AnyClientShowsScope"/>.
+        /// </summary>
+        public volatile bool ScopeShown = true;
     }
 
     private readonly ConcurrentDictionary<Guid, Client> _clients = new();
@@ -170,6 +177,33 @@ public sealed class SpectrumBroadcastHub(int capacityPerClient = SpectrumBroadca
     {
         if (_clients.TryGetValue(id, out var client))
             client.Viewport = viewport;
+    }
+
+    /// <summary>
+    /// Records whether the client has the FFT screen's oscilloscope on screen. Unknown ids are
+    /// ignored, as for <see cref="SetViewport"/>.
+    /// </summary>
+    public void SetScopeShown(Guid id, bool shown)
+    {
+        if (_clients.TryGetValue(id, out var client))
+            client.ScopeShown = shown;
+    }
+
+    /// <summary>
+    /// Whether any connected client draws the FFT screen's oscilloscope -- what decides whether the
+    /// pipeline takes the THD residual's sine fit, the costliest thing a tick does (6-19 ms for two
+    /// channels, see SpectrumPipeline.ResidualFitMaxSamples). Only that: the raw scope frame is
+    /// 2048 floats and is sent regardless, being what every client triggers on.
+    /// </summary>
+    public bool AnyClientShowsScope
+    {
+        get
+        {
+            foreach (var (_, client) in _clients)
+                if (client.ScopeShown)
+                    return true;
+            return false;
+        }
     }
 
     /// <summary>

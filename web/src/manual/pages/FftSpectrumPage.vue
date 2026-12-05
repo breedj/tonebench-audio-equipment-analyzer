@@ -1154,8 +1154,9 @@ const { showPage } = useManual()
       generator periods you ask for. Both channels are drawn from the same instant, so a phase
       difference between them is real. If the captured record is too short for the requested number
       of periods, it shows fewer and says so. <strong>Residual</strong> shows the same window with
-      the fundamental removed: a sine is fitted to the whole captured record (frequency, amplitude,
-      phase and offset — the frequency refined, so an unsnapped tone cancels too) and subtracted,
+      the fundamental removed: a sine is fitted to the end of the captured record (frequency,
+      amplitude, phase and offset — the frequency refined, so an unsnapped tone cancels too) and
+      subtracted,
       leaving the DUT's distortion in the time domain. Crossover distortion shows as spikes at the
       zero crossings, a soft clip as bumps at the peaks, and a harmonic residue as a periodic ripple
       whose order you can count against the raw trace. The trigger still comes from the raw left
@@ -1163,6 +1164,14 @@ const { showPage } = useManual()
       residual, which is typically tens of dB below the tone. It needs a fundamental — with a
       multitone or noise stimulus the box says so and shows nothing. The setting is saved with the
       measurement type and follows the FFT screen's report.
+    </p>
+    <p>
+      The fit is the most expensive thing the analyzer does for each update, so it is only done
+      while the oscilloscope is on screen — in this window or any other one open on the app. Hide
+      the oscilloscope with the box ticked and the fit stops; show it again during a run and the
+      residual is back on the next update. Show it again <em>after</em> stopping, and the capture
+      on screen has no residual: the box then says <em>not computed while hidden</em>, and running
+      again brings it back.
     </p>
 
     <h3>Harmonics, Intermodulation and Other peaks</h3>

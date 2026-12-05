@@ -60,7 +60,7 @@ public static class StreamingEndpoints
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(
                 context.RequestAborted, lifetime.ApplicationStopping);
 
-            var receiveTask = ReceiveClientMessagesAsync(socket, hub, pipeline, id, cts);
+            var receiveTask = ReceiveClientMessagesAsync(socket, hub, pipeline, id, cts, logger);
             try
             {
                 await PumpFramesAsync(socket, reader, cts.Token);
@@ -107,19 +107,28 @@ public static class StreamingEndpoints
         /// on the shared overview frame. See <see cref="SpectrumBroadcastHub.SetViewport"/>.
         /// </summary>
         SetViewport = 1,
+
+        /// <summary>
+        /// <c>u8 type, u8 shown</c> (2 bytes) — whether this client has the FFT screen's
+        /// oscilloscope on screen. Until a client says no, it is taken to; see
+        /// <see cref="SpectrumBroadcastHub.AnyClientShowsScope"/> for what it decides.
+        /// </summary>
+        SetScopeShown = 2,
     }
 
     private const int SetViewportMessageLength = 9;
+    private const int SetScopeShownMessageLength = 2;
 
     /// <summary>
-    /// Handles the one control message this stream accepts (viewport updates — see
-    /// <see cref="ClientControlType"/>; everything else is REST), ignores anything unrecognized,
+    /// Handles the two control messages this stream accepts (viewport updates and whether the
+    /// oscilloscope is shown — see <see cref="ClientControlType"/>; everything else is REST),
+    /// ignores anything unrecognized,
     /// and notices a client-initiated close so <see cref="PumpFramesAsync"/> stops promptly
     /// instead of blocking on a dead connection.
     /// </summary>
     private static async Task ReceiveClientMessagesAsync(
         WebSocket socket, SpectrumBroadcastHub hub, SpectrumPipeline pipeline, Guid clientId,
-        CancellationTokenSource cts)
+        CancellationTokenSource cts, ILogger logger)
     {
         var buffer = new byte[256];
         while (!cts.IsCancellationRequested)
@@ -134,13 +143,25 @@ public static class StreamingEndpoints
             // Deliberately lenient: an unknown or malformed control message is dropped rather than
             // killing the stream. This socket carries the live display; a client sending junk
             // should lose its zoom, not its data.
-            if (result.MessageType != WebSocketMessageType.Binary
-                || !result.EndOfMessage
-                || result.Count != SetViewportMessageLength
-                || buffer[0] != (byte)ClientControlType.SetViewport)
+            if (result.MessageType != WebSocketMessageType.Binary || !result.EndOfMessage)
+                continue;
+
+            if (result.Count == SetScopeShownMessageLength && buffer[0] == (byte)ClientControlType.SetScopeShown)
             {
+                bool shown = buffer[1] != 0;
+                hub.SetScopeShown(clientId, shown);
+                // Once per toggle, not per tick. What it says decides whether a tick takes the THD
+                // residual's fit, and another client still showing the chart is otherwise invisible
+                // -- measured on 2026-12-05, a second browser's tab kept the fit running.
+                logger.LogDebug(
+                    "Stream client {Id}: oscilloscope {State}; residual fit {Fit}",
+                    clientId.ToString(), shown ? "shown" : "hidden",
+                    hub.AnyClientShowsScope ? "taken (a client shows the scope)" : "skipped (no client shows the scope)");
                 continue;
             }
+
+            if (result.Count != SetViewportMessageLength || buffer[0] != (byte)ClientControlType.SetViewport)
+                continue;
 
             float loFreqHz = BinaryPrimitives.ReadSingleLittleEndian(buffer.AsSpan(1, 4));
             float hiFreqHz = BinaryPrimitives.ReadSingleLittleEndian(buffer.AsSpan(5, 4));

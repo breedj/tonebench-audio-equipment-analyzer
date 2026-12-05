@@ -15,6 +15,7 @@ import {
   decodeImpedanceFrame,
   decodeImpedanceProgressFrame,
   decodeMultitoneFrame,
+  encodeSetScopeShown,
   encodeSetViewport,
   STREAM_FLAG_IMD_SWEEP,
   STREAM_FLAG_IMD_UNRESOLVED,
@@ -29,6 +30,7 @@ import {
   type ScopeFrame,
   type SpectrumFrame,
 } from '../streaming/protocol'
+import { groupOpenedWhileHidden, residualWithheld } from '../streaming/residualWithheld'
 import type { CaptureTones } from '../measurements/captureTones'
 import { useFrequencyResponse } from './useFrequencyResponse'
 import { useImdSweep } from './useImdSweep'
@@ -49,6 +51,8 @@ export interface FftDisplayState {
   noise: Record<number, NoiseFiguresFrame>
   scope: Record<number, ScopeFrame>
   scopeResidual: Record<number, ScopeFrame>
+  /** See useSpectrumStream's `scopeResidualWithheld`. Optional so a state built before it reads as false. */
+  scopeResidualWithheld?: boolean
   /** The tones the generator played while this capture was taken -- see measurements/captureTones.ts. */
   captureTones: CaptureTones
 }
@@ -99,6 +103,11 @@ export function useSpectrumStream() {
   // unless the pipeline's ScopeResidual option is on and a fundamental was found. Published as one
   // group with `scope` so the chart can trigger on the raw left and slice these at the same offset.
   const scopeResidual = shallowRef<Record<number, ScopeFrame>>({})
+  // True when the scope group on screen has no residual because this client had the oscilloscope
+  // hidden while it was taken: the server skips the residual's sine fit while no client shows the
+  // scope (SpectrumBroadcastHub.AnyClientShowsScope). Without it the chart, shown again on a stopped
+  // capture, would say "no fundamental to remove" about a tone that has one.
+  const scopeResidualWithheld = ref(false)
   const connected = ref(false)
   const sweep = useSweep()
   const imdSweep = useImdSweep()
@@ -113,6 +122,13 @@ const outputImpedance = useOutputImpedance()
   // Last zoom window reported to the server, kept so a reconnect can restore it — otherwise a
   // dropped connection would silently demote a zoomed-in view back to the coarse overview.
   let viewport: { loFreqHz: number; hiFreqHz: number } | null = null
+
+  // Whether the FFT screen's oscilloscope is on screen, as last reported -- kept, like the viewport,
+  // so a reconnect can say it again. `scopeShownAtMs` is when it was last shown; see
+  // streaming/residualWithheld.ts for what the two decide.
+  let scopeShown = true
+  let scopeShownAtMs = -Infinity
+  let pendingGroupWhileHidden = false
 
   // Scope frames are published a whole tick at a time, never channel by channel. The server sends
   // L and R as two separate WebSocket messages, so assigning each straight into `scope.value` (what
@@ -155,6 +171,7 @@ const outputImpedance = useOutputImpedance()
     if (pendingScopeSeq === null) return
     scope.value = pendingScope
     scopeResidual.value = pendingScopeResidual
+    scopeResidualWithheld.value = residualWithheld(pendingGroupWhileHidden, Object.keys(pendingScopeResidual).length)
     publishedScopeSeq = pendingScopeSeq
     pendingScope = {}
     pendingScopeResidual = {}
@@ -173,9 +190,12 @@ const outputImpedance = useOutputImpedance()
     // still falls through to be dropped as stale.
     if (residual && pendingScopeSeq === null && seq === publishedScopeSeq) {
       scopeResidual.value = { ...scopeResidual.value, [channel]: frame }
+      scopeResidualWithheld.value = false
       return
     }
     if (pendingScopeSeq !== null && seq !== pendingScopeSeq) publishPendingScope()
+    if (pendingScopeSeq === null)
+      pendingGroupWhileHidden = groupOpenedWhileHidden(scopeShown, scopeShownAtMs, performance.now())
     pendingScopeSeq = seq
     if (residual) pendingScopeResidual = { ...pendingScopeResidual, [channel]: frame }
     else pendingScope = { ...pendingScope, [channel]: frame }
@@ -203,6 +223,7 @@ const outputImpedance = useOutputImpedance()
     publishedScopeSeq = null
     scope.value = {}
     scopeResidual.value = {}
+    scopeResidualWithheld.value = false
   }
 
   function sendViewport() {
@@ -221,6 +242,22 @@ const outputImpedance = useOutputImpedance()
     sendViewport()
   }
 
+  function sendScopeShown() {
+    if (socket?.readyState !== WebSocket.OPEN) return
+    socket.send(encodeSetScopeShown(scopeShown))
+  }
+
+  /**
+   * Tells the server whether the FFT screen's oscilloscope is on screen. It takes the THD
+   * residual's sine fit only while some client shows it, so a box left ticked under a hidden chart
+   * costs nothing; the raw scope frame keeps coming either way.
+   */
+  function setScopeShown(shown: boolean) {
+    if (shown && !scopeShown) scopeShownAtMs = performance.now()
+    scopeShown = shown
+    sendScopeShown()
+  }
+
   function connect() {
     if (stopped) return
 
@@ -236,6 +273,8 @@ const outputImpedance = useOutputImpedance()
       pendingScopeSeq = null
       publishedScopeSeq = null
       if (viewport) sendViewport()
+      // Only a "no" needs saying: a client that never says is taken to show it.
+      if (!scopeShown) sendScopeShown()
     }
 
     socket.onmessage = (event: MessageEvent<ArrayBuffer>) => {
@@ -346,6 +385,7 @@ const outputImpedance = useOutputImpedance()
       noise: noise.value,
       scope: scope.value,
       scopeResidual: scopeResidual.value,
+      scopeResidualWithheld: scopeResidualWithheld.value,
       captureTones: captureTones.value,
     }
   }
@@ -364,6 +404,7 @@ const outputImpedance = useOutputImpedance()
     noise.value = state?.noise ?? {}
     scope.value = state?.scope ?? {}
     scopeResidual.value = state?.scopeResidual ?? {}
+    scopeResidualWithheld.value = state?.scopeResidualWithheld ?? false
     captureTones.value = state?.captureTones ?? {}
   }
 
@@ -377,9 +418,11 @@ const outputImpedance = useOutputImpedance()
     noise,
     scope,
     scopeResidual,
+    scopeResidualWithheld,
     captureTones,
     connected,
     setViewport,
+    setScopeShown,
     clearScope,
     captureFftDisplay,
     restoreFftDisplay,

@@ -1471,7 +1471,22 @@ public sealed record CrosstalkParameters(
     /// had ranged to since. Null as above.
     /// </summary>
     public double? InputRangeDbv { get; init; }
+
+    /// <summary>
+    /// The points of each direction whose victim reading sat within 6 dB of that input's own floor
+    /// around the tone, where the figure is an upper bound rather than a reading -- see
+    /// <see cref="CrosstalkFloorPoints"/>. Null where no point was, on a type's own params_json, and
+    /// on results saved before 2026-12-05.
+    /// </summary>
+    public IReadOnlyList<CrosstalkFloorPoints>? Floored { get; init; }
 }
+
+/// <summary>
+/// The frequencies of one crosstalk direction at which the victim input read its own floor. The
+/// kind is the trace's (<c>CrosstalkLeftToRight</c>, <c>CrosstalkRightToLeft</c>), a string because
+/// that enum lives in Tonebench.App, which this assembly does not reference.
+/// </summary>
+public sealed record CrosstalkFloorPoints(string Kind, IReadOnlyList<double> FreqHz);
 
 /// <summary>
 /// An oscilloscope measurement's <c>params_json</c>: the timebase and trigger the record was taken

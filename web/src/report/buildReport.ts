@@ -24,6 +24,7 @@ import { DEFAULT_SELECTED_METRICS } from '../composables/useMetricSelection'
 import { isDutType, type DutType } from '../impedance/component'
 import { impedanceDisplayFromParams } from '../impedance/display'
 import { crosstalkDisplayFromParams } from '../crosstalk/display'
+import { crosstalkFlooredFromParams } from '../crosstalk/readings'
 import { outputImpedanceDisplayFromParams } from '../outputImpedance/display'
 import { defaultImpulseDisplay, impulseDisplayFromParams } from '../measurements/impulseDisplay'
 import {
@@ -307,6 +308,8 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       kind: 'crosstalk',
       traces: toResponseTraces((await api.getStoredResponse(detail.resultId)).traces),
       display: withResultAnnotations(crosstalkDisplayFromParams(displayParams), detail),
+      // The run's own marks, from the result -- never the type's, which has none.
+      floored: crosstalkFlooredFromParams(detail.paramsJson),
     }
   }
 

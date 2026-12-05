@@ -13,6 +13,7 @@ import {
   type SteppedResponseStartRequest,
   type SweepPreviewSeries,
   type CrosstalkStartRequest,
+  type CrosstalkFloorPointsJson,
 } from '../api/client'
 import {
   ResponsePhase,
@@ -146,6 +147,8 @@ interface ResponseState {
   reference: Ref<ReferenceChannelJson | null>
   /** Crosstalk only: how many passes the run makes (1 or 2), for the progress line. */
   passCount: Ref<number>
+  /** Crosstalk only: the points each direction read at its victim's floor, where the figure is an upper bound. */
+  floored: Ref<CrosstalkFloorPointsJson[]>
 }
 
 function createResponseState(): ResponseState {
@@ -184,6 +187,7 @@ function createResponseState(): ResponseState {
     driftResidual: ref<DriftResidualJson | null>(null),
     reference: ref<ReferenceChannelJson | null>(null),
     passCount: ref(1),
+    floored: shallowRef<CrosstalkFloorPointsJson[]>([]),
   }
 }
 
@@ -223,6 +227,7 @@ const phaseKind = computed(() => active.value.phaseKind.value)
 const rightChannelIsReference = computed(() => active.value.rightChannelIsReference.value)
 const driftResidual = computed(() => active.value.driftResidual.value)
 const reference = computed(() => active.value.reference.value)
+const floored = computed(() => active.value.floored.value)
 
 /**
  * Whether the measurement on screen has a phase to offer at all — the one rule behind the toggle,
@@ -432,6 +437,7 @@ function applyStatus(state: ResponseState, status: FrequencyResponseStatus) {
   // replaced the previous ones, so one kept from before would describe a different measurement.
   state.driftResidual.value = status.driftResidual ?? null
   state.reference.value = status.reference ?? null
+  state.floored.value = status.floored ?? []
 }
 
 /**
@@ -533,6 +539,7 @@ export function useFrequencyResponse() {
     latencySamples,
     error,
     warning,
+    floored,
     traces,
     previews,
     progressLabel,
@@ -654,6 +661,7 @@ export function useFrequencyResponse() {
       const state = states.Crosstalk
       state.error.value = null
       state.warning.value = null
+      state.floored.value = []
       state.traces.value = []
       state.continuous.value = false
       state.passesCompleted.value = 0

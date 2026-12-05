@@ -195,6 +195,73 @@ public class CrosstalkRunnerTests
         Assert.True(l2r.MagnitudeMaxDb[^1] - l2r.MagnitudeMaxDb[0] > 6.0);
     }
 
+    /// <summary>The simulator with its noise and hum on, and the coupling as asked: the victim then has a real floor to be judged against.</summary>
+    private static SimulatedDevice NoisyDevice(bool coupled)
+    {
+        var device = new SimulatedDevice(randomSeed: 1);
+        device.SignalProfile = device.SignalProfile with
+        {
+            HarmonicsEnabled = false,
+            NoiseEnabled = true,
+            HumEnabled = true,
+            CrosstalkEnabled = coupled,
+        };
+        return device;
+    }
+
+    /// <summary>
+    /// A good amplifier's crosstalk is below the analyzer's floor at most frequencies, and a curve
+    /// read there is the floor: a "worst" figure taken off it quotes the analyzer, not the DUT. Every
+    /// point of a run whose victim hears nothing but its own floor is marked, on the status, on the
+    /// warning line, and in the saved parameters.
+    /// </summary>
+    [Fact]
+    public async Task ARunWhoseVictimHearsOnlyItsOwnFloor_MarksEveryPointAsTheFloor()
+    {
+        var harness = await CreateAsync(NoisyDevice(coupled: false));
+        var started = await harness.Runner.StartAsync(Request(direction: CrosstalkDirection.Both), CancellationToken.None);
+        var status = await AwaitCompletionAsync(harness.Runner);
+
+        AssertFinished(status);
+        Assert.NotNull(status.Floored);
+        Assert.Equal(["CrosstalkLeftToRight", "CrosstalkRightToLeft"], status.Floored.Select(f => f.Kind));
+        Assert.All(status.Floored, f => Assert.Equal(started.FrequenciesHz, f.FreqHz));
+        Assert.NotNull(status.Warning);
+        Assert.Contains("In the L→R pass, the points at", status.Warning);
+        Assert.Contains("read within 6 dB of the right input's own floor, so the crosstalk there is no more than shown.", status.Warning);
+        Assert.Contains("In the R→L pass, the points at", status.Warning);
+        Assert.Contains("of the left input's own floor", status.Warning);
+
+        // It has to survive the wire: a status that does not serialise is no status at all.
+        string json = System.Text.Json.JsonSerializer.Serialize(status);
+        Assert.Contains("\"Floored\":[{\"Kind\":\"CrosstalkLeftToRight\"", json);
+    }
+
+    [Fact]
+    public async Task ARunWithRealCouplingAboveTheFloor_MarksNothing()
+    {
+        var harness = await CreateAsync(NoisyDevice(coupled: true));
+        await harness.Runner.StartAsync(Request(startFreqHz: 2000.0, endFreqHz: 16_000.0), CancellationToken.None);
+        var status = await AwaitCompletionAsync(harness.Runner);
+
+        AssertFinished(status);
+        Assert.Null(status.Floored);
+        Assert.Null(status.Warning);
+    }
+
+    [Fact]
+    public void FloorWarning_NamesTheVictimInput_AndThePassOnlyWhenThereAreTwo()
+    {
+        var one = Request(direction: CrosstalkDirection.RightToLeft);
+        Assert.Null(CrosstalkRunner.FloorWarning(one, new Dictionary<FrequencyResponseTraceKind, List<double>>()));
+        Assert.Equal(
+            "The point at 1.26 kHz read within 6 dB of the left input's own floor, so the crosstalk there is no more than shown.",
+            CrosstalkRunner.FloorWarning(one, new Dictionary<FrequencyResponseTraceKind, List<double>>
+            {
+                [FrequencyResponseTraceKind.CrosstalkRightToLeft] = [1260.0],
+            }));
+    }
+
     [Fact]
     public async Task OutputVoltageMode_ProbesTheDrivenChannel()
     {
@@ -438,6 +505,9 @@ public class CrosstalkRunnerTests
             Assert.Equal(steps.Max(s => s.FftSize), parameters.FftSizeMax);
             Assert.NotNull(parameters.InputRangeDbv);
             Assert.Equal(harness.Runner.AsRunInputRangeDbv, parameters.InputRangeDbv);
+
+            // A coupling well above a silent floor marks nothing, and a result with none says so by absence.
+            Assert.Null(parameters.Floored);
         }
         finally
         {

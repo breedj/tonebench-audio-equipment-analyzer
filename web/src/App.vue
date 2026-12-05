@@ -965,6 +965,7 @@ const {
   error: responseError,
   warning: responseWarning,
   progressLabel: responseProgressLabel,
+  floored: responseFloored,
   generatorAmpDbv: responseGeneratorAmpDbv,
   binHz: responseBinHz,
   latencySamples: responseLatencySamples,
@@ -4768,7 +4769,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.sampleRateHz = responseSampleRateHz.value
     if (responseSampleRateHz.value > 0) facts.push({ label: 'Sample rate', value: `${responseSampleRateHz.value} Hz` })
     if (responseTraces.value.length > 0) facts.push({ label: 'Generator level', value: `${responseGeneratorAmpDbv.value.toFixed(2)} dBV` })
-    subject.data = { kind: 'crosstalk', traces: responseTraces.value, display: currentCrosstalkDisplay() }
+    subject.data = { kind: 'crosstalk', traces: responseTraces.value, display: currentCrosstalkDisplay(), floored: responseFloored.value }
   } else if (isOutputImpedance.value) {
     subject.sampleRateHz = outputImpedanceSampleRateHz.value
     if (outputImpedanceSampleRateHz.value > 0) facts.push({ label: 'Sample rate', value: `${outputImpedanceSampleRateHz.value} Hz` })
@@ -7622,6 +7623,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 <CrosstalkMeasurementsPanel
                   :traces="responseTraces"
                   :generator-amp-dbv="responseGeneratorAmpDbv"
+                  :floored="responseFloored"
                 />
               </template>
 

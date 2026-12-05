@@ -2359,7 +2359,18 @@ export interface OscilloscopeParameters {
 }
 
 /** A crosstalk type's stored settings — see CrosstalkParameters server-side. */
+/**
+ * The frequencies of one crosstalk direction at which the victim input read within 6 dB of its own
+ * floor -- where the figure is an upper bound rather than a reading. Tonebench.Data.CrosstalkFloorPoints.
+ */
+export interface CrosstalkFloorPointsJson {
+  kind: string
+  freqHz: number[]
+}
+
 export interface CrosstalkParameters {
+  /** The points each direction read at its victim's floor; absent where there were none. */
+  floored?: CrosstalkFloorPointsJson[] | null
   startFreqHz: number
   endFreqHz: number
   stepsPerOctave: number
@@ -2641,6 +2652,8 @@ export interface FrequencyResponseStatus {
   driftResidual?: DriftResidualJson | null
   /** What the reference input was carrying, on a run that had one. See `ReferenceChannelJson`. */
   reference?: ReferenceChannelJson | null
+  /** Crosstalk only: the points each direction read at its victim's floor. Null for none. */
+  floored?: CrosstalkFloorPointsJson[] | null
   /**
    * What the run on screen could not trust, in a line: points or records captured across a break
    * in the audio stream and not cured by their retake, and anything else the runner says. Absent on

@@ -825,7 +825,13 @@ public sealed record FrequencyResponseStatus(
     /// What the reference input was carrying, on a run that had one. Null where the run measured
     /// against the synthetic stimulus instead, which has nothing to check.
     /// </summary>
-    ReferenceChannelReading? Reference = null);
+    ReferenceChannelReading? Reference = null,
+    /// <summary>
+    /// Crosstalk only: the points of each direction whose victim reading sat within
+    /// <see cref="CrosstalkRunner.FloorMarginDb"/> of that input's own floor, where the figure is
+    /// an upper bound. Null for every other runner and for a crosstalk run with none.
+    /// </summary>
+    IReadOnlyList<Tonebench.Data.CrosstalkFloorPoints>? Floored = null);
 
 /// <summary>
 /// One measured point's decimated spectrum and waveform, on one input — what the two small preview

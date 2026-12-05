@@ -67,6 +67,17 @@ describe('crosstalkMeasurementSections', () => {
     ])
   })
 
+  it('prints a floored figure as an upper bound, and says once what that means', () => {
+    const sections = crosstalkMeasurementSections([l2r], [{ kind: 'CrosstalkLeftToRight', freqHz: [20, 1000] }])
+    expect(sections[0]).toMatchObject({
+      cells: [['L→R', '≤ -69.9 dB (floor) (1.00 kHz)', '-59.0 dB at 20.0 kHz', '≤ -70.0 dB (floor) at 20.00 Hz', '-59.0 dB at 20.0 kHz']],
+    })
+    expect(sections[1]).toMatchObject({ kind: 'paragraph' })
+    expect((sections[1] as { text: string }).text).toContain("within 6 dB of the victim input's own noise floor")
+    // No marks, no paragraph.
+    expect(crosstalkMeasurementSections([l2r], [])).toHaveLength(1)
+  })
+
   it('says so when nothing was measured, and ignores non-crosstalk traces', () => {
     expect(crosstalkMeasurementSections([makeTrace({ freqHz: [1], magnitudeMaxDb: [0], phaseDeg: [0] })])).toEqual([
       { kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' },

@@ -1306,6 +1306,7 @@ public sealed class MeasurementSaveService(
                 FftSizeMin = sizes.Min,
                 FftSizeMax = sizes.Max,
                 InputRangeDbv = inputRangeDbv,
+                Floored = status.Floored,
             },
             SerializerOptions);
 

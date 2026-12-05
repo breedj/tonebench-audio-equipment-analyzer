@@ -1,6 +1,7 @@
 import type { CrosstalkParameters, ReportRow, ReportSection, SweepLevelMode, SweepLevelUnit } from '../../api/client'
 import type { ResponseTrace } from '../../composables/useFrequencyResponse'
-import { crosstalkDirectionLabel, crosstalkReadings } from '../../crosstalk/readings'
+import type { CrosstalkFloorPointsJson } from '../../api/client'
+import { crosstalkDirectionLabel, crosstalkReadings, flooredHzFor, formatCrosstalkDb } from '../../crosstalk/readings'
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
@@ -85,28 +86,39 @@ export function crosstalkSettingsRows(paramsJson: string): ReportRow[] {
 }
 
 /** The Measurements panel as one table: a row per direction, the figures the panel quotes. */
-export function crosstalkMeasurementSections(traces: ResponseTrace[]): ReportSection[] {
+export function crosstalkMeasurementSections(traces: ResponseTrace[], floored: readonly CrosstalkFloorPointsJson[] = []): ReportSection[] {
   const rows = traces
     .filter((t) => t.kind === 'CrosstalkLeftToRight' || t.kind === 'CrosstalkRightToLeft')
-    .map((t) => ({ label: crosstalkDirectionLabel(t.kind), readings: crosstalkReadings(t) }))
+    .map((t) => ({ label: crosstalkDirectionLabel(t.kind), readings: crosstalkReadings(t, { flooredHz: flooredHzFor(t.kind, floored) }) }))
     .filter((r): r is { label: string; readings: NonNullable<ReturnType<typeof crosstalkReadings>> } => r.readings !== null)
   if (rows.length === 0) return [{ kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' }]
 
-  const db = (v: number) => `${v.toFixed(1)} dB`
-  return [
+  const sections: ReportSection[] = [
     {
       kind: 'table',
       title: 'Measurements',
       headers: ['Direction', 'At 1 kHz', 'Worst', 'Low end', 'High end'],
       cells: rows.map((r) => [
         r.label,
-        `${db(r.readings.at.db)} (${formatHz(r.readings.at.freqHz)})`,
-        `${db(r.readings.worst.db)} at ${formatHz(r.readings.worst.freqHz)}`,
-        `${db(r.readings.low.db)} at ${formatHz(r.readings.low.freqHz)}`,
-        `${db(r.readings.high.db)} at ${formatHz(r.readings.high.freqHz)}`,
+        `${formatCrosstalkDb(r.readings.at)} (${formatHz(r.readings.at.freqHz)})`,
+        `${formatCrosstalkDb(r.readings.worst)} at ${formatHz(r.readings.worst.freqHz)}`,
+        `${formatCrosstalkDb(r.readings.low)} at ${formatHz(r.readings.low.freqHz)}`,
+        `${formatCrosstalkDb(r.readings.high)} at ${formatHz(r.readings.high.freqHz)}`,
       ]),
     },
   ]
+
+  // Paper has no tooltip, so what "(floor)" means is said once under the table.
+  if (floored.some((f) => f.freqHz.length > 0)) {
+    sections.push({
+      kind: 'paragraph',
+      text:
+        'A figure marked (floor) was read within 6 dB of the victim input\'s own noise floor: the crosstalk there is no more '
+        + 'than shown, and may be far less. The worst figure is taken from the points above the floor.',
+    })
+  }
+
+  return sections
 }
 
 /** Every section of a crosstalk chapter except the chart, in report order, for the chosen elements. */
@@ -121,7 +133,11 @@ export function crosstalkSections(subject: ReportSubject, elements: readonly Rep
   }
 
   if (elements.includes('measurements')) {
-    sections.push(...crosstalkMeasurementSections(subject.data.kind === 'crosstalk' ? subject.data.traces : []))
+    sections.push(
+      ...(subject.data.kind === 'crosstalk'
+        ? crosstalkMeasurementSections(subject.data.traces, subject.data.floored ?? [])
+        : crosstalkMeasurementSections([])),
+    )
   }
 
   return sections

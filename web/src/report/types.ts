@@ -1,4 +1,5 @@
 import type {
+  CrosstalkFloorPointsJson,
   DeviceStatus,
   GeneratorTone,
   HarmonicCurveJson,
@@ -202,6 +203,8 @@ export type ReportSubjectData =
       /** The crosstalk trace(s), one per direction measured — response traces of the crosstalk kinds. */
       traces: ResponseTrace[]
       display: CrosstalkDisplay
+      /** The points each direction read at its victim's floor -- the run's, or the stored result's. Absent is none. */
+      floored?: CrosstalkFloorPointsJson[]
     }
   | { kind: 'none' }
 

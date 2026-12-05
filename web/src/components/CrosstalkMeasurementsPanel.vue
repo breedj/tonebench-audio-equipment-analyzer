@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ResponseTrace } from '../composables/useFrequencyResponse'
-import { crosstalkDirectionLabel, crosstalkReadings, formatHz, type CrosstalkReadings } from '../crosstalk/readings'
+import type { CrosstalkFloorPointsJson } from '../api/client'
+import {
+  crosstalkDirectionLabel,
+  crosstalkReadings,
+  flooredHzFor,
+  formatCrosstalkDb,
+  formatHz,
+  type CrosstalkReadings,
+} from '../crosstalk/readings'
 import CollapsibleSection from './CollapsibleSection.vue'
 
 /**
@@ -13,18 +21,21 @@ const props = defineProps<{
   traces: ResponseTrace[]
   /** The generator level the run used (the last pass's, while running), in dBV. */
   generatorAmpDbv: number
+  /** The points each direction read at its victim's floor: printed as an upper bound, and never the worst. */
+  floored: readonly CrosstalkFloorPointsJson[]
 }>()
 
 const blocks = computed(() =>
   props.traces
     .filter((t) => t.kind === 'CrosstalkLeftToRight' || t.kind === 'CrosstalkRightToLeft')
-    .map((t) => ({ kind: t.kind, label: crosstalkDirectionLabel(t.kind), readings: crosstalkReadings(t) }))
+    .map((t) => ({
+      kind: t.kind,
+      label: crosstalkDirectionLabel(t.kind),
+      readings: crosstalkReadings(t, { flooredHz: flooredHzFor(t.kind, props.floored) }),
+    }))
     .filter((b): b is { kind: ResponseTrace['kind']; label: string; readings: CrosstalkReadings } => b.readings !== null),
 )
 
-function fmtDb(db: number): string {
-  return `${db.toFixed(1)} dB`
-}
 </script>
 
 <template>
@@ -36,19 +47,24 @@ function fmtDb(db: number): string {
           <tbody class="font-mono">
             <tr>
               <td class="pr-2 font-sans" title="The measured point nearest 1 kHz — the figure a specification quotes.">At {{ formatHz(block.readings.at.freqHz) }}</td>
-              <td>{{ fmtDb(block.readings.at.db) }}</td>
+              <td>{{ formatCrosstalkDb(block.readings.at) }}</td>
             </tr>
             <tr>
-              <td class="pr-2 font-sans" title="The highest (least negative) point on the curve, and where it is.">Worst</td>
-              <td>{{ fmtDb(block.readings.worst.db) }} <span class="text-neutral-500">at {{ formatHz(block.readings.worst.freqHz) }}</span></td>
+              <td
+                class="pr-2 font-sans"
+                title="The highest (least negative) point on the curve that is not the floor, and where it is. A point read within 6 dB of the victim input's own floor is an upper bound and is never the worst."
+              >
+                Worst
+              </td>
+              <td>{{ formatCrosstalkDb(block.readings.worst) }} <span class="text-neutral-500">at {{ formatHz(block.readings.worst.freqHz) }}</span></td>
             </tr>
             <tr>
               <td class="pr-2 font-sans">At {{ formatHz(block.readings.low.freqHz) }}</td>
-              <td>{{ fmtDb(block.readings.low.db) }}</td>
+              <td>{{ formatCrosstalkDb(block.readings.low) }}</td>
             </tr>
             <tr>
               <td class="pr-2 font-sans">At {{ formatHz(block.readings.high.freqHz) }}</td>
-              <td>{{ fmtDb(block.readings.high.db) }}</td>
+              <td>{{ formatCrosstalkDb(block.readings.high) }}</td>
             </tr>
           </tbody>
         </table>

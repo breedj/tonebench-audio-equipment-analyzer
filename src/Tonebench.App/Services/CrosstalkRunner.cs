@@ -58,6 +58,9 @@ public sealed class CrosstalkRunner(
     /// The widest input range a point of the run on hand was read at -- see <see cref="AsRunInputRangeDbv"/>.
     /// </summary>
     private double? _inputRangeDbv;
+
+    /// <summary>The frequencies of each pass whose victim read its own floor -- see <see cref="FloorMarginDb"/>.</summary>
+    private Dictionary<FrequencyResponseTraceKind, List<double>> _floored = [];
     private List<FrequencyResponseTrace> _traces = [];
     private Dictionary<FrequencyResponseTraceKind, double> _generatorAmpDbvByKind = [];
     private CrosstalkRequest? _lastRequest;
@@ -114,9 +117,22 @@ public sealed class CrosstalkRunner(
                     _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize,
                     LatencySamples: null, _error, [.. _traces],
                     PointsMeasured: _pointsMeasured, PointCount: _pointCount,
-                    PhaseKind: ResponsePhaseKind.None, RightChannelIsReference: false, Warning: _warning);
+                    PhaseKind: ResponsePhaseKind.None, RightChannelIsReference: false, Warning: _warning,
+                    Floored: FlooredPoints(_floored));
             }
         }
+    }
+
+    /// <summary>The floor marks as the status and a saved result carry them: one entry per direction that has any, null for none.</summary>
+    internal static IReadOnlyList<Tonebench.Data.CrosstalkFloorPoints>? FlooredPoints(
+        IReadOnlyDictionary<FrequencyResponseTraceKind, List<double>> floored)
+    {
+        var points = floored
+            .Where(p => p.Value.Count > 0)
+            .OrderBy(p => p.Key)
+            .Select(p => new Tonebench.Data.CrosstalkFloorPoints(p.Key.ToString(), [.. p.Value]))
+            .ToList();
+        return points.Count == 0 ? null : points;
     }
 
     /// <exception cref="InvalidOperationException">A run is already going, or no device is connected.</exception>
@@ -175,6 +191,7 @@ public sealed class CrosstalkRunner(
                 _error = null;
                 _warning = null;
                 _inputRangeDbv = null;
+                _floored = [];
                 _traces = [];
                 _generatorAmpDbvByKind = [];
             }
@@ -240,6 +257,7 @@ public sealed class CrosstalkRunner(
             _error = null;
             _warning = null;
             _inputRangeDbv = null;
+            _floored = [];
 
             return Status;
         }
@@ -265,7 +283,7 @@ public sealed class CrosstalkRunner(
                 : new ParkedRun(
                     _phase, _passesCompleted, _pointsMeasured, _pointCount, _averageCount,
                     _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize, _error, _traces,
-                    _generatorAmpDbvByKind, _lastRequest, _warning, _inputRangeDbv);
+                    _generatorAmpDbvByKind, _lastRequest, _warning, _inputRangeDbv, _floored);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -288,6 +306,7 @@ public sealed class CrosstalkRunner(
                 _lastRequest = parked.LastRequest;
                 _warning = parked.Warning;
                 _inputRangeDbv = parked.InputRangeDbv;
+                _floored = parked.Floored;
             }
             else if (outcome.Cleared)
             {
@@ -352,6 +371,7 @@ public sealed class CrosstalkRunner(
         _error = null;
         _warning = null;
         _inputRangeDbv = null;
+        _floored = [];
         _lastRequest = null;
     }
 
@@ -363,7 +383,8 @@ public sealed class CrosstalkRunner(
         Dictionary<FrequencyResponseTraceKind, double> GeneratorAmpDbvByKind,
         CrosstalkRequest? LastRequest,
         string? Warning,
-        double? InputRangeDbv);
+        double? InputRangeDbv,
+        Dictionary<FrequencyResponseTraceKind, List<double>> Floored);
 
     private bool WillOwnInputRange() =>
         session.RunnerOwnsInputRange;
@@ -488,7 +509,7 @@ public sealed class CrosstalkRunner(
                     {
                         flagged.Add((pass, step.FrequencyHz, captured.Suspect));
                         lock (_stateLock)
-                            _warning = FlaggedPointsWarning(request, flagged);
+                            _warning = ResponseCaptureSupport.JoinWarnings(FlaggedPointsWarning(request, flagged), FloorWarning(request, _floored));
                     }
 
                     toneWatch.Record(step.FrequencyHz, captured.Suspect);
@@ -505,7 +526,18 @@ public sealed class CrosstalkRunner(
                         rangeRatchetDbv = Math.Max(rangeRatchetDbv, inputRangeAfter);
                     }
 
-                    points.Add(ReadPoint(step, snapshots, pass));
+                    var point = ReadPoint(step, snapshots, pass);
+                    points.Add(point);
+                    if (point.Floored)
+                    {
+                        lock (_stateLock)
+                        {
+                            if (!_floored.TryGetValue(pass.Kind, out var list))
+                                _floored[pass.Kind] = list = [];
+                            list.Add(step.FrequencyHz);
+                            _warning = ResponseCaptureSupport.JoinWarnings(FlaggedPointsWarning(request, flagged), FloorWarning(request, _floored));
+                        }
+                    }
 
                     double pointPeakDbv = SweepCaptureSupport.MeasuredPeakDbv(snapshots);
                     if (!double.IsNegativeInfinity(pointPeakDbv))
@@ -683,11 +715,67 @@ public sealed class CrosstalkRunner(
         // autofit and the CSV somewhere absurd. −200 dB is below what any converter could report,
         // so clamping there loses nothing real; a real analyzer's floor is ~100 dB above it.
         double crosstalkDb = Math.Max(FloorDb, victimDbv - aggressorDbv);
-        return new CrosstalkPoint(step.FrequencyHz, aggressorDbv, victimDbv, crosstalkDb);
+        return new CrosstalkPoint(step.FrequencyHz, aggressorDbv, victimDbv, crosstalkDb, IsAtTheFloor(snapshots, pass.Victim, step.Bin));
     }
 
     /// <summary>The lowest crosstalk a point can report; see <see cref="ReadPoint"/>.</summary>
     public const double FloorDb = -200;
+
+    /// <summary>
+    /// How close to its own floor a victim reading has to be to count as the floor rather than as
+    /// crosstalk. Six decibels: within that the floor's own power is at least a quarter of what was
+    /// read, so the figure is the floor plus whatever crosstalk there is -- an upper bound, and the
+    /// curve's lowest points on a good amplifier are exactly these.
+    /// </summary>
+    public const double FloorMarginDb = 6.0;
+
+    /// <summary>
+    /// Whether the victim's reading at the tone's bin is within <see cref="FloorMarginDb"/> of the
+    /// floor around it (<see cref="SteppedCaptureSupport.LocalFloorDbv"/>). A curve's worst figure
+    /// read off such points would be quoting the analyzer, not the DUT. A reading of digital silence
+    /// is the floor; a point whose floor cannot be judged is not marked.
+    /// </summary>
+    internal static bool IsAtTheFloor(SpectrumSnapshot[] snapshots, StreamChannel victim, int bin)
+    {
+        var snapshot = snapshots.FirstOrDefault(s => s.Channel == victim);
+        if (snapshot is null || bin <= 0 || bin >= snapshot.Dbv.Length)
+            return false;
+
+        double victimDbv = snapshot.Dbv[bin];
+        if (double.IsNegativeInfinity(victimDbv))
+            return true;
+
+        return SteppedCaptureSupport.LocalFloorDbv(snapshot, bin) is { } floorDbv && victimDbv < floorDbv + FloorMarginDb;
+    }
+
+    /// <summary>
+    /// The floor marks in words, a sentence per pass that has any -- named by direction whenever the
+    /// run has two, as the flagged points are. Null for none.
+    /// </summary>
+    internal static string? FloorWarning(
+        CrosstalkRequest request, IReadOnlyDictionary<FrequencyResponseTraceKind, List<double>> floored)
+    {
+        string? warning = null;
+        foreach (var pass in request.Passes)
+        {
+            if (!floored.TryGetValue(pass.Kind, out var freqsHz) || freqsHz.Count == 0)
+                continue;
+
+            string where = string.Join(", ", freqsHz.Take(6).Select(f => f >= 1000.0 ? $"{f / 1000.0:0.##} kHz" : $"{f:0.#} Hz"));
+            if (freqsHz.Count > 6)
+                where += $" and {freqsHz.Count - 6} more";
+
+            string points = freqsHz.Count == 1 ? "point at" : "points at";
+            string subject = request.Passes.Count > 1 ? $"In the {pass.DisplayLabel} pass, the {points}" : $"The {points}";
+            string victim = pass.Victim == StreamChannel.Right ? "right" : "left";
+            warning = ResponseCaptureSupport.JoinWarnings(
+                warning,
+                $"{subject} {where} read within {FloorMarginDb:0} dB of the {victim} input's own floor, so the crosstalk there "
+                    + "is no more than shown.");
+        }
+
+        return warning;
+    }
 
     /// <summary>Rebuilds every pass's trace from what has been measured and pushes them out — per point, so a minutes-long run is visibly alive.</summary>
     private void PublishTraces(List<(CrosstalkPass Pass, List<CrosstalkPoint> Points)> pointsByPass)
@@ -751,5 +839,5 @@ public sealed class CrosstalkRunner(
     }
 
     /// <summary>One measured point of one pass.</summary>
-    private readonly record struct CrosstalkPoint(double FreqHz, double AggressorDbv, double VictimDbv, double CrosstalkDb);
+    private readonly record struct CrosstalkPoint(double FreqHz, double AggressorDbv, double VictimDbv, double CrosstalkDb, bool Floored);
 }

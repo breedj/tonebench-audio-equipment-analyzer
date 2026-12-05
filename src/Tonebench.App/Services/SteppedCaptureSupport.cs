@@ -254,7 +254,12 @@ internal static class SteppedCaptureSupport
     /// frequencies and the reasons, in one sentence. A curve stores no per-point flag (a
     /// <c>response_trace</c> row is a whole curve), so this line is where a flagged point is said.
     /// </summary>
-    public static string? FlaggedPointsWarning(IReadOnlyList<(double FreqHz, int Suspect)> flagged)
+    /// <param name="pass">
+    /// Which pass the points belong to, for a run that walks the grid more than once -- crosstalk's
+    /// "L→R". Without it a Both run's "the point at 1 kHz" names two points and says which of
+    /// neither.
+    /// </param>
+    public static string? FlaggedPointsWarning(IReadOnlyList<(double FreqHz, int Suspect)> flagged, string? pass = null)
     {
         if (flagged.Count == 0)
             return null;
@@ -264,9 +269,21 @@ internal static class SteppedCaptureSupport
         if (flagged.Count > 6)
             where += $" and {flagged.Count - 6} more";
 
-        return $"{(flagged.Count == 1 ? "The point at" : "The points at")} {where} {(flagged.Count == 1 ? "was" : "were")} retaken and "
+        string points = flagged.Count == 1 ? "point at" : "points at";
+        string subject = pass is null ? $"The {points}" : $"In the {pass} pass, the {points}";
+        return $"{subject} {where} {(flagged.Count == 1 ? "was" : "were")} retaken and "
             + $"{(flagged.Count == 1 ? "is" : "are")} still not trustworthy: {SweepSuspect.Describe(bits)}.";
     }
+
+    /// <summary>
+    /// The peak a point played at <paramref name="generatorDbv"/> is expected to read, from the last
+    /// peak measured and the generator level it was measured <i>at</i> -- which a level probe that
+    /// ran out of passes leaves different from the level it returns. The stepped runners predicted
+    /// from the bare peak and so offset every point of such a run by the probe's last correction;
+    /// <see cref="SweepPointEngine"/> has always carried the difference.
+    /// </summary>
+    public static double PredictedPeakDbv(double peakDbv, double peakAtGenDbv, double generatorDbv) =>
+        peakDbv + (generatorDbv - peakAtGenDbv);
 
     /// <summary>
     /// How many times a capture that cannot have held its own stimulus is taken again before its

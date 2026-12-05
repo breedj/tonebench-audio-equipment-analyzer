@@ -2183,6 +2183,11 @@ export interface OutputImpedanceParameters {
   averageCount: number
   sampleRateHz: number
   adaptiveResolution: boolean
+  /** The rate the run actually used -- under adaptive resolution not `sampleRateHz`, the fixed-mode setting. Absent before 2026-12-05. */
+  effectiveSampleRateHz?: number | null
+  /** The smallest and largest FFT the run's points used: equal in fixed mode, a range under adaptive resolution. */
+  fftSizeMin?: number | null
+  fftSizeMax?: number | null
   generatorAmpDbv?: number | null
   inputRangeDbv?: number | null
   chartZTopOhms?: number | null
@@ -2374,6 +2379,13 @@ export interface CrosstalkParameters {
   averageCount: number
   sampleRateHz: number
   adaptiveResolution: boolean
+  /** The rate the run actually used -- under adaptive resolution not `sampleRateHz`, the fixed-mode setting. Absent before 2026-12-05. */
+  effectiveSampleRateHz?: number | null
+  /** The smallest and largest FFT the run's points used: equal in fixed mode, a range under adaptive resolution. */
+  fftSizeMin?: number | null
+  fftSizeMax?: number | null
+  /** The widest input range any point was read at, in dBV. Absent before 2026-12-05. */
+  inputRangeDbv?: number | null
   /** The generator level each pass ran at — solved by probing in the output-referred modes, so only known after the fact. */
   generatorAmpDbvLeftToRight?: number | null
   generatorAmpDbvRightToLeft?: number | null
@@ -2415,6 +2427,13 @@ export interface SteppedResponseParameters {
   averageCount: number
   sampleRateHz: number
   adaptiveResolution: boolean
+  /** The rate the run actually used -- under adaptive resolution not `sampleRateHz`, the fixed-mode setting. Absent before 2026-12-05. */
+  effectiveSampleRateHz?: number | null
+  /** The smallest and largest FFT the run's points used: equal in fixed mode, a range under adaptive resolution. */
+  fftSizeMin?: number | null
+  fftSizeMax?: number | null
+  /** The widest input range any point was read at, in dBV. Absent before 2026-12-05. */
+  inputRangeDbv?: number | null
   rightChannelIsReference: boolean
   generatorAmpDbv?: number | null
   chartView?: ResponseView | null

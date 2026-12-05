@@ -1444,7 +1444,34 @@ public sealed record CrosstalkParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null);
+    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+{
+    /// <summary>
+    /// The sample rate the run actually used. Under adaptive resolution that is not
+    /// <see cref="SampleRateHz"/>, which is the panel's fixed-mode setting and is ignored, so a
+    /// result read back by that field alone quoted a rate the run never played at. Null on a type's
+    /// own params_json and on results saved before 2026-12-05.
+    /// </summary>
+    public double? EffectiveSampleRateHz { get; init; }
+
+    /// <summary>
+    /// The smallest and the largest FFT the run's points were analysed at: equal in fixed mode, a
+    /// range under adaptive resolution, where <see cref="FftSize"/> is again the fixed-mode setting.
+    /// The CSV's <c>fft_size</c> line reads "adaptive min-max" from these. Null as above.
+    /// </summary>
+    public int? FftSizeMin { get; init; }
+
+    /// <inheritdoc cref="FftSizeMin"/>
+    public int? FftSizeMax { get; init; }
+
+    /// <summary>
+    /// The widest input range any point of the run was read at, in dBV -- the range ratchets
+    /// upward within a run and never back, so this is also where it ended. The result row's own
+    /// input-range column was the session's at <i>save</i> time, which is whatever the live view
+    /// had ranged to since. Null as above.
+    /// </summary>
+    public double? InputRangeDbv { get; init; }
+}
 
 /// <summary>
 /// An oscilloscope measurement's <c>params_json</c>: the timebase and trigger the record was taken
@@ -1820,7 +1847,26 @@ public sealed record OutputImpedanceParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null);
+    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+{
+    /// <summary>
+    /// The sample rate the run actually used. Under adaptive resolution that is not
+    /// <see cref="SampleRateHz"/>, which is the panel's fixed-mode setting and is ignored, so a
+    /// result read back by that field alone quoted a rate the run never played at. Null on a type's
+    /// own params_json and on results saved before 2026-12-05.
+    /// </summary>
+    public double? EffectiveSampleRateHz { get; init; }
+
+    /// <summary>
+    /// The smallest and the largest FFT the run's points were analysed at: equal in fixed mode, a
+    /// range under adaptive resolution, where <see cref="FftSize"/> is again the fixed-mode setting.
+    /// The CSV's <c>fft_size</c> line reads "adaptive min-max" from these. Null as above.
+    /// </summary>
+    public int? FftSizeMin { get; init; }
+
+    /// <inheritdoc cref="FftSizeMin"/>
+    public int? FftSizeMax { get; init; }
+}
 
 /// <summary>
 /// An impedance measurement type's <c>params_json</c>.
@@ -2015,6 +2061,16 @@ public sealed record ImpedanceParameters(
     /// </summary>
     string? Warning = null)
 {
+    /// <summary>
+    /// The smallest and the largest FFT a <b>stepped</b> run's points were analysed at: equal in
+    /// fixed mode, a range under adaptive resolution. The CSV's <c>fft_size</c> line reads
+    /// "adaptive min-max" from these. Null for a chirp or noise run, which is one record at one
+    /// size, on a type's own params_json and on results saved before 2026-12-05.
+    /// </summary>
+    public int? FftSizeMin { get; init; }
+
+    /// <inheritdoc cref="FftSizeMin"/>
+    public int? FftSizeMax { get; init; }
 
     /// <summary>
     /// Averaging and smoothing remembered per stimulus, so switching the dropdown does not carry a
@@ -2692,7 +2748,34 @@ public sealed record SteppedResponseParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null);
+    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+{
+    /// <summary>
+    /// The sample rate the run actually used. Under adaptive resolution that is not
+    /// <see cref="SampleRateHz"/>, which is the panel's fixed-mode setting and is ignored, so a
+    /// result read back by that field alone quoted a rate the run never played at. Null on a type's
+    /// own params_json and on results saved before 2026-12-05.
+    /// </summary>
+    public double? EffectiveSampleRateHz { get; init; }
+
+    /// <summary>
+    /// The smallest and the largest FFT the run's points were analysed at: equal in fixed mode, a
+    /// range under adaptive resolution, where <see cref="FftSize"/> is again the fixed-mode setting.
+    /// The CSV's <c>fft_size</c> line reads "adaptive min-max" from these. Null as above.
+    /// </summary>
+    public int? FftSizeMin { get; init; }
+
+    /// <inheritdoc cref="FftSizeMin"/>
+    public int? FftSizeMax { get; init; }
+
+    /// <summary>
+    /// The widest input range any point of the run was read at, in dBV -- the range ratchets
+    /// upward within a run and never back, so this is also where it ended. The result row's own
+    /// input-range column was the session's at <i>save</i> time, which is whatever the live view
+    /// had ranged to since. Null as above.
+    /// </summary>
+    public double? InputRangeDbv { get; init; }
+}
 
 /// <summary>The <c>impulse_result.kind</c> values — mirrors the subset of FrequencyResponseTraceKind an impulse response has.</summary>
 public static class ImpulseTraceKind

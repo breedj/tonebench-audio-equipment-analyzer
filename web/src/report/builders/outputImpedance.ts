@@ -5,7 +5,7 @@ import { formatDampingFactor, MIN_MEASURABLE_OHMS, zoutReadings } from '../../ou
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection } from './generic'
+import { descriptionSections, genericSettingsSection, steppedResolutionRow } from './generic'
 
 /**
  * The output-impedance chapter. The chart is a PNG the orchestrator renders (the impedance chart
@@ -73,16 +73,8 @@ export function outputImpedanceSettingsRows(paramsJson: string): ReportRow[] {
     rows.push({ label: 'Loads', value: `${formatNumber(params.loadOhms)} Ω, then ${second}` })
   }
   if (typeof params.nominalOhms === 'number') rows.push({ label: 'Damping factor against', value: `${formatNumber(params.nominalOhms)} Ω` })
-  if (params.adaptiveResolution === true) {
-    rows.push({ label: 'Resolution', value: 'Adaptive per point' })
-  } else if (typeof params.fftSize === 'number' || typeof params.sampleRateHz === 'number' || params.window) {
-    const parts = [
-      typeof params.fftSize === 'number' ? `${params.fftSize}-point` : null,
-      params.window ?? null,
-      typeof params.sampleRateHz === 'number' ? `at ${formatHz(params.sampleRateHz)}` : null,
-    ].filter(Boolean)
-    rows.push({ label: 'Resolution', value: parts.join(' ') })
-  }
+  const resolution = steppedResolutionRow(params)
+  if (resolution) rows.push(resolution)
   if (typeof params.averageCount === 'number') rows.push({ label: 'Averages', value: String(params.averageCount) })
   if (typeof params.generatorAmpDbv === 'number') rows.push({ label: 'Generator level', value: `${params.generatorAmpDbv.toFixed(2)} dBV` })
   if (typeof params.inputRangeDbv === 'number') rows.push({ label: 'Input range (both passes)', value: `${params.inputRangeDbv.toFixed(0)} dBV` })

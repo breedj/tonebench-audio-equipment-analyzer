@@ -6999,6 +6999,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="steppedResponseConfigPanel"
                   :running="responseRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
                   @run="runSteppedResponse"
                 />
 
@@ -7614,6 +7615,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="crosstalkConfigPanel"
                   :running="responseRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
                   @run="runCrosstalk"
                 />
 
@@ -7742,6 +7744,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="outputImpedanceConfigPanel"
                   :running="outputImpedanceRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
                   @run="runOutputImpedance"
                 />
 

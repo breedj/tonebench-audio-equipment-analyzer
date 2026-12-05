@@ -4,7 +4,7 @@ import { crosstalkDirectionLabel, crosstalkReadings } from '../../crosstalk/read
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection } from './generic'
+import { descriptionSections, genericSettingsSection, inputRangeRow, steppedResolutionRow } from './generic'
 
 /**
  * The crosstalk chapter. The chart is a PNG the orchestrator renders (the response chart in its
@@ -66,17 +66,11 @@ export function crosstalkSettingsRows(paramsJson: string): ReportRow[] {
     if (params.levelMode === 'OutputPower' && typeof params.loadOhms === 'number') value += ` into ${formatNumber(params.loadOhms)} Ω`
     rows.push({ label: 'Level', value })
   }
-  if (params.adaptiveResolution === true) {
-    rows.push({ label: 'Resolution', value: 'Adaptive per point' })
-  } else if (typeof params.fftSize === 'number' || typeof params.sampleRateHz === 'number' || params.window) {
-    const parts = [
-      typeof params.fftSize === 'number' ? `${params.fftSize}-point` : null,
-      params.window ?? null,
-      typeof params.sampleRateHz === 'number' ? `at ${formatHz(params.sampleRateHz)}` : null,
-    ].filter(Boolean)
-    rows.push({ label: 'Resolution', value: parts.join(' ') })
-  }
+  const resolution = steppedResolutionRow(params)
+  if (resolution) rows.push(resolution)
   if (typeof params.averageCount === 'number') rows.push({ label: 'Averages', value: String(params.averageCount) })
+  const range = inputRangeRow(params.inputRangeDbv)
+  if (range) rows.push(range)
   // One generator level per direction run: the output-referred modes solve each pass's own.
   if (typeof params.generatorAmpDbvLeftToRight === 'number') {
     rows.push({ label: 'Generator level L→R', value: `${params.generatorAmpDbvLeftToRight.toFixed(2)} dBV` })

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -806,7 +806,46 @@ public static class CsvExporter
         WriteComment(sb, "notes", detail.Notes ?? "");
         WriteComment(sb, "timestamp_utc", TonebenchTimestamp.FormatUtc(detail.TimestampUtc));
         WriteComment(sb, "sample_rate_hz", detail.SampleRateHz.ToString(CultureInfo.InvariantCulture));
-        WriteComment(sb, "fft_size", detail.FftSize.ToString(CultureInfo.InvariantCulture));
+        WriteComment(sb, "fft_size", FftSizeText(detail.FftSize, detail.ParamsJson));
+    }
+
+    /// <summary>
+    /// The <c>fft_size</c> line: the result row's size, or "adaptive 2048-131072" where the stored
+    /// parameters say a stepped run's points were analysed across a range. The row holds one size
+    /// -- the first point's -- so under adaptive resolution the bare figure named one point of the
+    /// run as though it were all of them.
+    /// </summary>
+    internal static string FftSizeText(int fftSize, string? paramsJson)
+    {
+        string plain = fftSize.ToString(CultureInfo.InvariantCulture);
+        if (string.IsNullOrWhiteSpace(paramsJson))
+            return plain;
+        try
+        {
+            using var document = JsonDocument.Parse(paramsJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return plain;
+
+            int? min = null;
+            int? max = null;
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out int value))
+                    continue;
+                if (string.Equals(property.Name, "fftSizeMin", StringComparison.OrdinalIgnoreCase))
+                    min = value;
+                else if (string.Equals(property.Name, "fftSizeMax", StringComparison.OrdinalIgnoreCase))
+                    max = value;
+            }
+
+            return min is { } lo && max is { } hi && hi > lo
+                ? string.Create(CultureInfo.InvariantCulture, $"adaptive {lo}-{hi}")
+                : plain;
+        }
+        catch (JsonException)
+        {
+            return plain;
+        }
     }
 
     /// <summary>

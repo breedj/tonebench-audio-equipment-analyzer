@@ -140,7 +140,7 @@ public sealed class OutputImpedanceRunner(
         // is stamped on here -- before Validate(), which reads MaxFrequencyHz and would otherwise
         // check the run against one ladder and perform it on another. In the runner rather than in
         // the endpoint because every start goes through here, so a new endpoint cannot forget it.
-        request = (request with { AvailableSampleRatesHz = session.SweepSampleRatesHz }).ResolveFixedAnalysis();
+        request = (request with { AvailableSampleRatesHz = session.SweepSampleRatesHz, MaxGeneratorDbv = session.MaxGeneratorDbv }).ResolveFixedAnalysis();
 
         request.Validate();
 
@@ -663,7 +663,7 @@ public sealed class OutputImpedanceRunner(
             passLabel, points.Count, generatorAmpDbv, session.InputRangeDbv);
     }
 
-    private static SteppedStepPlan[] BuildSteps(OutputImpedanceRequest request) =>
+    internal static SteppedStepPlan[] BuildSteps(OutputImpedanceRequest request) =>
         SteppedCaptureSupport.BuildSteps(
             request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave, request.EffectiveSampleRateHz,
             request.MaxFrequencyHz, request.AdaptiveResolution, request.FftSize, request.FftSizeAt);
@@ -829,20 +829,24 @@ public sealed class OutputImpedanceRunner(
                 _firstGainTrace = BuildGainTrace(FrequencyResponseTraceKind.GainLoad1, first);
                 _secondGainTrace = BuildGainTrace(FrequencyResponseTraceKind.GainLoad2, second);
 
-                double median = ImpedanceMath.MedianOhms(zout, 0, n - 1);
-                _medianOhms = double.IsNaN(median) ? null : median;
+                // Every reading through Finite: absent is null, never NaN or an infinity, which
+                // System.Text.Json refuses part way through the body -- see OutputImpedanceStatus.
+                // A pass that read exact silence has a gain of minus infinity.
+                _medianOhms = Finite(ImpedanceMath.MedianOhms(zout, 0, n - 1));
 
                 int at1k = NearestInLogFrequency(freqHz, 1000.0);
                 double z1k = zout[at1k].Magnitude;
-                _zoutAt1kOhms = z1k;
-                _dampingFactorAt1k = z1k > 0.0 ? request.NominalOhms / z1k : null;
-                _firstGainAt1kDb = first[at1k].GainDb;
-                _secondGainAt1kDb = second[at1k].GainDb;
+                _zoutAt1kOhms = Finite(z1k);
+                _dampingFactorAt1k = z1k > 0.0 ? Finite(request.NominalOhms / z1k) : null;
+                _firstGainAt1kDb = Finite(first[at1k].GainDb);
+                _secondGainAt1kDb = Finite(second[at1k].GainDb);
             }
         }
 
         hub.Broadcast(StreamFrame.EncodeImpedance(trace, StreamFlags.OutputImpedance));
     }
+
+    private static double? Finite(double value) => double.IsFinite(value) ? value : null;
 
     private static FrequencyResponseTrace BuildGainTrace(FrequencyResponseTraceKind kind, List<GainPoint> points)
     {

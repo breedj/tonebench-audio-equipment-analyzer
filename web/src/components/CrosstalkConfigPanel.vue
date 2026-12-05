@@ -13,6 +13,7 @@ import {
   isPowerMode as modeIsPower,
   LEVEL_MODES,
   levelByModeOf,
+  levelAboveCeiling,
   levelInvalid,
   levelUnitsFor,
   setLevelUnit,
@@ -32,7 +33,7 @@ import {
   estimateDurationSeconds,
   fixedSweepAnalysis,
   formatDuration,
-  logPerOctave,
+  steppedGridHz,
 } from '../sweep/points'
 
 /**
@@ -49,6 +50,11 @@ const props = defineProps<{
    * until the analyzer has reported, which the helpers read as "use the built-in ladder".
    */
   sweepSampleRatesHz?: number[] | null
+  /**
+   * The analyzer's output ranges in dBV, whose widest is the highest level its generator can play
+   * -- the bench's own ceiling, refused here as the server refuses it (GeneratorCeiling).
+   */
+  outputRangesDbv?: readonly number[] | null
 }>()
 
 const emit = defineEmits<{
@@ -218,9 +224,7 @@ const effectiveSampleRateHz = computed(() =>
 
 /** The pre-snap log grid, shared by the point count and the duration estimate. */
 const gridHz = computed(() =>
-  logPerOctave(form.startFreqHz, form.endFreqHz, form.stepsPerOctave).filter(
-    (hz) => hz > 0 && hz <= 0.98 * (effectiveSampleRateHz.value / 2),
-  ),
+  steppedGridHz(form.startFreqHz, form.endFreqHz, form.stepsPerOctave, effectiveSampleRateHz.value),
 )
 
 const pointCount = computed(() => gridHz.value.length)
@@ -295,7 +299,7 @@ const invalid = computed(() => {
     return `Start frequency must be at least ${minFreqHz.value.toFixed(1)} Hz — below that the tone is too few bins up to read a level from.`
   if (pointCount.value < 2) return 'A crosstalk curve needs at least two points below Nyquist.'
   if (form.level.mode !== 'GeneratorVoltage' && !(loadOhms.value > 0)) return 'An output-referred level needs a load above 0 Ω.'
-  return levelInvalid(form.level, loadOhms.value)
+  return levelInvalid(form.level, loadOhms.value) ?? levelAboveCeiling(form.level, props.outputRangesDbv)
 })
 
 defineExpose({ run, invalid, buildParamsJson })

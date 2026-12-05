@@ -53,6 +53,11 @@ public sealed class CrosstalkRunner(
     private int _fftSize;
     private string? _error;
     private string? _warning;
+
+    /// <summary>
+    /// The widest input range a point of the run on hand was read at -- see <see cref="AsRunInputRangeDbv"/>.
+    /// </summary>
+    private double? _inputRangeDbv;
     private List<FrequencyResponseTrace> _traces = [];
     private Dictionary<FrequencyResponseTraceKind, double> _generatorAmpDbvByKind = [];
     private CrosstalkRequest? _lastRequest;
@@ -66,6 +71,17 @@ public sealed class CrosstalkRunner(
 
     /// <summary>The request the most recent run used — saving needs the as-run configuration.</summary>
     public CrosstalkRequest? LastRequest => _lastRequest;
+
+    /// <summary>
+    /// The widest input range any point of the run on hand was read at, in dBV, or null before one
+    /// was. The range only ratchets upward within a run, so this is also where it ended; the save
+    /// stores it, the session's own figure at save time being whatever the live view has ranged to
+    /// since.
+    /// </summary>
+    public double? AsRunInputRangeDbv
+    {
+        get { lock (_stateLock) return _inputRangeDbv; }
+    }
 
     /// <summary>
     /// The generator level each pass ran at, by the trace it produced. In the output-referred modes
@@ -111,7 +127,7 @@ public sealed class CrosstalkRunner(
         // is stamped on here -- before Validate(), which reads MaxFrequencyHz and would otherwise
         // check the run against one ladder and perform it on another. In the runner rather than in
         // the endpoint because every start goes through here, so a new endpoint cannot forget it.
-        request = (request with { AvailableSampleRatesHz = session.SweepSampleRatesHz }).ResolveFixedAnalysis();
+        request = (request with { AvailableSampleRatesHz = session.SweepSampleRatesHz, MaxGeneratorDbv = session.MaxGeneratorDbv }).ResolveFixedAnalysis();
 
         request.Validate();
 
@@ -158,6 +174,7 @@ public sealed class CrosstalkRunner(
                 _binHz = request.EffectiveSampleRateHz / steps[0].FftSize;
                 _error = null;
                 _warning = null;
+                _inputRangeDbv = null;
                 _traces = [];
                 _generatorAmpDbvByKind = [];
             }
@@ -222,6 +239,7 @@ public sealed class CrosstalkRunner(
             _generatorAmpDbv = 0.0;
             _error = null;
             _warning = null;
+            _inputRangeDbv = null;
 
             return Status;
         }
@@ -247,7 +265,7 @@ public sealed class CrosstalkRunner(
                 : new ParkedRun(
                     _phase, _passesCompleted, _pointsMeasured, _pointCount, _averageCount,
                     _generatorAmpDbv, _binHz, _sampleRateHz, _fftSize, _error, _traces,
-                    _generatorAmpDbvByKind, _lastRequest, _warning);
+                    _generatorAmpDbvByKind, _lastRequest, _warning, _inputRangeDbv);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -269,6 +287,7 @@ public sealed class CrosstalkRunner(
                 _generatorAmpDbvByKind = parked.GeneratorAmpDbvByKind;
                 _lastRequest = parked.LastRequest;
                 _warning = parked.Warning;
+                _inputRangeDbv = parked.InputRangeDbv;
             }
             else if (outcome.Cleared)
             {
@@ -332,6 +351,7 @@ public sealed class CrosstalkRunner(
         _fftSize = 0;
         _error = null;
         _warning = null;
+        _inputRangeDbv = null;
         _lastRequest = null;
     }
 
@@ -342,7 +362,8 @@ public sealed class CrosstalkRunner(
         string? Error, List<FrequencyResponseTrace> Traces,
         Dictionary<FrequencyResponseTraceKind, double> GeneratorAmpDbvByKind,
         CrosstalkRequest? LastRequest,
-        string? Warning);
+        string? Warning,
+        double? InputRangeDbv);
 
     private bool WillOwnInputRange() =>
         session.RunnerOwnsInputRange;
@@ -357,7 +378,7 @@ public sealed class CrosstalkRunner(
         string? terminalError = null;
 
         var passes = request.Passes;
-        var flagged = new List<(double FreqHz, int Suspect)>();
+        var flagged = new List<(CrosstalkPass Pass, double FreqHz, int Suspect)>();
         // Every pass's points, in pass order; finished passes stay when a later one is cancelled.
         var pointsByPass = new List<(CrosstalkPass Pass, List<CrosstalkPoint> Points)>(passes.Count);
 
@@ -443,7 +464,9 @@ public sealed class CrosstalkRunner(
                     // peak, because one range serves both inputs and the louder one decides.
                     if (predictionOwnsRange && !double.IsNegativeInfinity(predictorPeakDbv))
                     {
-                        double predicted = InputRangeSelector.For(session.Capabilities.InputRangesDbv, predictorPeakDbv);
+                        double predicted = InputRangeSelector.For(
+                            session.Capabilities.InputRangesDbv,
+                            SteppedCaptureSupport.PredictedPeakDbv(predictorPeakDbv, predictorGenDbv, generatorAmpDbv));
                         rangeRatchetDbv = Math.Max(predicted, rangeRatchetDbv);
                         await SteppedCaptureSupport.ApplyInputRangeAsync(session, rangeRatchetDbv, ct);
                     }
@@ -458,12 +481,14 @@ public sealed class CrosstalkRunner(
                     var snapshots = captured.Snapshots;
                     if (captured.Suspect != SweepSuspect.None)
                     {
-                        flagged.Add((step.FrequencyHz, captured.Suspect));
+                        flagged.Add((pass, step.FrequencyHz, captured.Suspect));
                         lock (_stateLock)
-                            _warning = SteppedCaptureSupport.FlaggedPointsWarning(flagged);
+                            _warning = FlaggedPointsWarning(request, flagged);
                     }
 
                     double inputRangeAfter = session.InputRangeDbv;
+                    lock (_stateLock)
+                        _inputRangeDbv = Math.Max(_inputRangeDbv ?? double.NegativeInfinity, inputRangeAfter);
                     if (Math.Abs(inputRangeAfter - inputRangeBefore) > SteppedCaptureSupport.RangeEpsilonDb)
                     {
                         logger.LogInformation(
@@ -554,7 +579,25 @@ public sealed class CrosstalkRunner(
         }
     }
 
-    private static SteppedStepPlan[] BuildSteps(CrosstalkRequest request) =>
+    /// <summary>
+    /// The flagged points, a sentence per pass. Named by direction whenever the run has two: both
+    /// passes walk the same grid, so "the point at 1 kHz" alone names two points.
+    /// </summary>
+    internal static string? FlaggedPointsWarning(
+        CrosstalkRequest request, IReadOnlyList<(CrosstalkPass Pass, double FreqHz, int Suspect)> flagged)
+    {
+        string? warning = null;
+        foreach (var pass in request.Passes)
+        {
+            var mine = flagged.Where(f => f.Pass == pass).Select(f => (f.FreqHz, f.Suspect)).ToList();
+            warning = ResponseCaptureSupport.JoinWarnings(
+                warning, SteppedCaptureSupport.FlaggedPointsWarning(mine, request.Passes.Count > 1 ? pass.DisplayLabel : null));
+        }
+
+        return warning;
+    }
+
+    internal static SteppedStepPlan[] BuildSteps(CrosstalkRequest request) =>
         SteppedCaptureSupport.BuildSteps(
             request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave, request.EffectiveSampleRateHz,
             request.MaxFrequencyHz, request.AdaptiveResolution, request.FftSize, request.FftSizeAt);

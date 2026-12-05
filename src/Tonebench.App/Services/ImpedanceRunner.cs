@@ -1386,7 +1386,7 @@ public sealed class ImpedanceRunner(
     }
 
     /// <summary>The measured grid: log-spaced, snapped onto coherent bins, de-duplicated.</summary>
-    private static ImpedanceStepPlan[] BuildSteps(ImpedanceRequest request)
+    internal static ImpedanceStepPlan[] BuildSteps(ImpedanceRequest request)
     {
         double sampleRateHz = request.SampleRateHz;
         double maxHz = request.MaxFrequencyHz;
@@ -1613,5 +1613,5 @@ public sealed class ImpedanceRunner(
     }
 
     /// <summary>One planned point: the coherent tone to play, the bin it lands on, and the size it is coherent for.</summary>
-    private readonly record struct ImpedanceStepPlan(double FrequencyHz, int Bin, int FftSize);
+    internal readonly record struct ImpedanceStepPlan(double FrequencyHz, int Bin, int FftSize);
 }

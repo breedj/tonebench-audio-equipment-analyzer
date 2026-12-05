@@ -1239,6 +1239,10 @@ public sealed class MeasurementSaveService(
     /// runner fault; it is dropped rather than failing the save, since the previews are an aid to
     /// reading the result and the curves are the result.</para>
     /// </summary>
+    /// <summary>The smallest and largest FFT a stepped grid's points use -- equal unless the run was adaptive.</summary>
+    private static (int Min, int Max) FftSizeRange(SteppedStepPlan[] steps) =>
+        (steps.Min(s => s.FftSize), steps.Max(s => s.FftSize));
+
     private static List<ResponsePreviewCaptureInput> BuildResponsePointPreviews(
         IReadOnlyList<ResponsePointPreview>? previews)
     {
@@ -1280,6 +1284,8 @@ public sealed class MeasurementSaveService(
         var request = crosstalkRunner.LastRequest
             ?? throw new InvalidOperationException("No crosstalk has been measured yet.");
         var levels = crosstalkRunner.GeneratorAmpDbvByKind;
+        var sizes = FftSizeRange(CrosstalkRunner.BuildSteps(request));
+        double? inputRangeDbv = crosstalkRunner.AsRunInputRangeDbv;
 
         string paramsJson = JsonSerializer.Serialize(
             new CrosstalkParameters(
@@ -1294,7 +1300,13 @@ public sealed class MeasurementSaveService(
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
-                ChartAnnotations: annotations),
+                ChartAnnotations: annotations)
+            {
+                EffectiveSampleRateHz = request.EffectiveSampleRateHz,
+                FftSizeMin = sizes.Min,
+                FftSizeMax = sizes.Max,
+                InputRangeDbv = inputRangeDbv,
+            },
             SerializerOptions);
 
         var info = session.Info;
@@ -1304,7 +1316,7 @@ public sealed class MeasurementSaveService(
             info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false,
             status.SampleRateHz, status.FftSize,
             Channels: 2,
-            session.InputRangeDbv, session.OutputRangeDbv,
+            inputRangeDbv ?? session.InputRangeDbv, session.OutputRangeDbv,
             [.. status.Traces.Select(ToTraceInput)]);
 
         return await measurementRepository.SaveResponseResultAsync(saveRequest, ct);
@@ -1327,6 +1339,7 @@ public sealed class MeasurementSaveService(
         var request = outputImpedanceRunner.LastRequest
             ?? throw new InvalidOperationException("No output impedance has been measured yet.");
         var (firstGain, secondGain) = outputImpedanceRunner.GainTraces;
+        var sizes = FftSizeRange(OutputImpedanceRunner.BuildSteps(request));
 
         string paramsJson = JsonSerializer.Serialize(
             new OutputImpedanceParameters(
@@ -1340,7 +1353,12 @@ public sealed class MeasurementSaveService(
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
-                ChartAnnotations: annotations),
+                ChartAnnotations: annotations)
+            {
+                EffectiveSampleRateHz = request.EffectiveSampleRateHz,
+                FftSizeMin = sizes.Min,
+                FftSizeMax = sizes.Max,
+            },
             SerializerOptions);
 
         var traces = new List<ResponseTraceInput> { ToImpedanceTraceInput(status.Trace, ResponseTraceKind.OutputImpedance) };
@@ -1356,7 +1374,7 @@ public sealed class MeasurementSaveService(
             info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false,
             status.SampleRateHz, status.FftSize,
             Channels: 2,
-            session.InputRangeDbv, session.OutputRangeDbv,
+            status.InputRangeDbv ?? session.InputRangeDbv, session.OutputRangeDbv,
             traces);
 
         return await measurementRepository.SaveResponseResultAsync(saveRequest, ct);
@@ -1384,6 +1402,8 @@ public sealed class MeasurementSaveService(
 
         var request = steppedResponseRunner.LastRequest
             ?? throw new InvalidOperationException("No stepped response has been measured yet.");
+        var sizes = FftSizeRange(SteppedResponseRunner.BuildSteps(request));
+        double? inputRangeDbv = steppedResponseRunner.AsRunInputRangeDbv;
 
         string paramsJson = JsonSerializer.Serialize(
             new SteppedResponseParameters(
@@ -1399,7 +1419,13 @@ public sealed class MeasurementSaveService(
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
-                ChartAnnotations: annotations),
+                ChartAnnotations: annotations)
+            {
+                EffectiveSampleRateHz = request.EffectiveSampleRateHz,
+                FftSizeMin = sizes.Min,
+                FftSizeMax = sizes.Max,
+                InputRangeDbv = inputRangeDbv,
+            },
             SerializerOptions);
 
         var info = session.Info;
@@ -1411,7 +1437,7 @@ public sealed class MeasurementSaveService(
             // ones -- and the size is the one the *first* point used, since it varies across the run.
             status.SampleRateHz, status.FftSize,
             Channels: 2,
-            session.InputRangeDbv, session.OutputRangeDbv,
+            inputRangeDbv ?? session.InputRangeDbv, session.OutputRangeDbv,
             [.. status.Traces.Select(ToTraceInput)],
             // The only measurement that takes these: a chirp has no points, and the two stepped
             // runners that are not this one (crosstalk, output impedance) do not capture them.
@@ -1596,6 +1622,8 @@ public sealed class MeasurementSaveService(
                 // curve below its cut-off is the stimulus's own roll-off, so a result has to say
                 // where it was. Null for a run that played no noise.
                 NoiseCutoffHz = request.IsNoise ? request.NoiseCutoffHz : null,
+                FftSizeMin = request.IsStepped ? ImpedanceRunner.BuildSteps(request).Min(s => s.FftSize) : null,
+                FftSizeMax = request.IsStepped ? ImpedanceRunner.BuildSteps(request).Max(s => s.FftSize) : null,
             },
             SerializerOptions);
 

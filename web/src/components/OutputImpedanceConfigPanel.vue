@@ -12,6 +12,7 @@ import {
   isPowerMode as modeIsPower,
   LEVEL_MODES,
   levelByModeOf,
+  levelAboveCeiling,
   levelInvalid,
   levelUnitsFor,
   setLevelUnit,
@@ -31,7 +32,7 @@ import {
   estimateDurationSeconds,
   fixedSweepAnalysis,
   formatDuration,
-  logPerOctave,
+  steppedGridHz,
 } from '../sweep/points'
 
 /**
@@ -53,6 +54,11 @@ const props = defineProps<{
    * until the analyzer has reported, which the helpers read as "use the built-in ladder".
    */
   sweepSampleRatesHz?: number[] | null
+  /**
+   * The analyzer's output ranges in dBV, whose widest is the highest level its generator can play
+   * -- the bench's own ceiling, refused here as the server refuses it (GeneratorCeiling).
+   */
+  outputRangesDbv?: readonly number[] | null
 }>()
 
 const emit = defineEmits<{
@@ -239,9 +245,7 @@ const effectiveSampleRateHz = computed(() =>
 
 /** The pre-snap log grid, shared by the point count and the duration estimate. */
 const gridHz = computed(() =>
-  logPerOctave(form.startFreqHz, form.endFreqHz, form.stepsPerOctave).filter(
-    (hz) => hz > 0 && hz <= 0.98 * (effectiveSampleRateHz.value / 2),
-  ),
+  steppedGridHz(form.startFreqHz, form.endFreqHz, form.stepsPerOctave, effectiveSampleRateHz.value),
 )
 
 const pointCount = computed(() => gridHz.value.length)
@@ -320,7 +324,7 @@ const invalid = computed(() => {
   if (!form.secondPassOpen && Math.abs(form.secondLoadOhms - loadOhms.value) < 1e-6 * Math.max(1, loadOhms.value))
     return 'The two loads must differ — two passes into the same load say nothing about the output impedance.'
   if (!(form.nominalOhms > 0)) return 'The nominal impedance the damping factor is quoted against must be above 0 Ω.'
-  return levelInvalid(form.level, loadOhms.value)
+  return levelInvalid(form.level, loadOhms.value) ?? levelAboveCeiling(form.level, props.outputRangesDbv)
 })
 
 defineExpose({ run, invalid, buildParamsJson })

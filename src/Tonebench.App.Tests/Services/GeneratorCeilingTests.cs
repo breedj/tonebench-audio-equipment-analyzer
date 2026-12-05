@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
+﻿using Microsoft.Extensions.Logging.Abstractions;
 using Tonebench.App.Services;
 using Tonebench.App.Streaming;
 using Tonebench.Device;
@@ -8,7 +8,7 @@ using Tonebench.Dsp;
 namespace Tonebench.App.Tests.Services;
 
 /// <summary>
-/// The three broadband runners refuse a generator level above the bench's own ceiling, which they
+/// The broadband and stepped runners refuse a generator level above the bench's own ceiling, which they
 /// read from the session rather than from the QA403's 18 dBV written as a constant -- see
 /// <see cref="GeneratorCeiling"/>.
 /// </summary>
@@ -144,5 +144,48 @@ public class GeneratorCeilingTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
             () => runner.StartAsync(Impedance(10.0), CancellationToken.None));
         Assert.False(runner.Running);
+    }
+
+    private static SteppedResponseRequest Stepped(double levelDbv, ThdSweepLevelMode mode = ThdSweepLevelMode.GeneratorVoltage) =>
+        new(1000.0, 4000.0, 2, mode, levelDbv, ThdSweepLevelUnit.Dbv, 8.0, GenerateLeft: true, GenerateRight: true,
+            16384, WindowType.Hann, 1, 48_000.0, AdaptiveResolution: true, RightChannelIsReference: false);
+
+    private static CrosstalkRequest Crosstalk(double levelDbv) =>
+        new(1000.0, 4000.0, 2, CrosstalkDirection.LeftToRight, ThdSweepLevelMode.GeneratorVoltage, levelDbv,
+            ThdSweepLevelUnit.Dbv, 8.0, 16384, WindowType.Hann, 1, 48_000.0, AdaptiveResolution: true);
+
+    private static OutputImpedanceRequest OutputImpedance(double levelDbv) =>
+        new(1000.0, 4000.0, 2, ThdSweepLevelMode.GeneratorVoltage, levelDbv, ThdSweepLevelUnit.Dbv, 8.0, 4.0, 8.0,
+            RightChannelIsReference: false, 16384, WindowType.Hann, 1, 48_000.0, AdaptiveResolution: true);
+
+    [Fact]
+    public void TheSteppedRequests_RefuseAGeneratorLevelAboveTheirCeiling_AndNotAnOutputTarget()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>((Stepped(10.0) with { MaxGeneratorDbv = 8.0 }).Validate);
+        Assert.Throws<ArgumentOutOfRangeException>((Crosstalk(10.0) with { MaxGeneratorDbv = 8.0 }).Validate);
+        Assert.Throws<ArgumentOutOfRangeException>((OutputImpedance(10.0) with { MaxGeneratorDbv = 8.0 }).Validate);
+
+        (Stepped(10.0, ThdSweepLevelMode.OutputVoltage) with { MaxGeneratorDbv = 8.0 }).Validate();
+        (Stepped(8.0) with { MaxGeneratorDbv = 8.0 }).Validate();
+    }
+
+    [Fact]
+    public async Task TheSteppedRunners_ReadTheCeilingFromTheBench()
+    {
+        // 10 dBV is under the QA403's 18, and until 2026-12-05 nothing on these three paths judged
+        // a level against the bench at all: a sound card played it clipped.
+        var (session, pipeline, hub) = await SessionAsync();
+
+        var stepped = new SteppedResponseRunner(session, pipeline, hub, NullLogger<SteppedResponseRunner>.Instance);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => stepped.StartAsync(Stepped(10.0), CancellationToken.None));
+        Assert.False(stepped.Running);
+
+        var crosstalk = new CrosstalkRunner(session, pipeline, hub, NullLogger<CrosstalkRunner>.Instance);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => crosstalk.StartAsync(Crosstalk(10.0), CancellationToken.None));
+        Assert.False(crosstalk.Running);
+
+        var outputImpedance = new OutputImpedanceRunner(session, pipeline, hub, NullLogger<OutputImpedanceRunner>.Instance);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => outputImpedance.StartAsync(OutputImpedance(10.0), CancellationToken.None));
+        Assert.False(outputImpedance.Running);
     }
 }

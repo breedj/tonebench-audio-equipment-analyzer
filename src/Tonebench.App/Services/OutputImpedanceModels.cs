@@ -84,6 +84,12 @@ public sealed record OutputImpedanceRequest(
     public IReadOnlyList<double>? AvailableSampleRatesHz { get; init; }
 
     /// <summary>
+    /// The bench's generator ceiling in dBV, stamped by the runner before <c>Validate()</c> reads it --
+    /// see <see cref="GeneratorCeiling"/>. Null where it is not known, which refuses nothing.
+    /// </summary>
+    public double? MaxGeneratorDbv { get; init; }
+
+    /// <summary>
     /// This request with its fixed analysis on the bench's ladder: unchanged under adaptive
     /// resolution and wherever the preferred rate is available; otherwise the same bin width at a
     /// rate the bench has -- see <see cref="SweepResolution.FixedAnalysisFor"/>. Called by the runner
@@ -183,6 +189,11 @@ public sealed record OutputImpedanceRequest(
                 LevelUnit.IsPower() ? "A target power must be positive." : "A voltage amplitude must be positive.");
         }
 
+        // A generator voltage is what will be played, so it is judged against what this bench can
+        // play. An output-referred target is the probe's to reach and is not -- see GeneratorCeiling.
+        if (LevelMode == ThdSweepLevelMode.GeneratorVoltage)
+            GeneratorCeiling.Require(LevelDbv, MaxGeneratorDbv, nameof(LevelValue), "The generator level");
+
         RequireResolvableTone();
     }
 
@@ -231,15 +242,26 @@ public static class OutputImpedanceMath
     {
         var q = ratioSecondOverFirst;
         if (secondLoadOhms is not { } r2)
-            return firstLoadOhms * (q - Complex.One);
+            return Bounded(firstLoadOhms * (q - Complex.One));
 
         var denominator = r2 - (firstLoadOhms * q);
         if (!(denominator.Real * (r2 - firstLoadOhms) > 0.0) && Math.Abs(denominator.Imaginary) < 1e-12)
             return new Complex(ImpedanceMath.MaxOhms, 0.0);
 
-        var z = firstLoadOhms * r2 * (q - Complex.One) / denominator;
-        return z.Magnitude > ImpedanceMath.MaxOhms ? new Complex(ImpedanceMath.MaxOhms, 0.0) : z;
+        return Bounded(firstLoadOhms * r2 * (q - Complex.One) / denominator);
     }
+
+    /// <summary>
+    /// <paramref name="z"/>, or <see cref="ImpedanceMath.MaxOhms"/> where it is past it or not a
+    /// number at all. Both forms of the solve go through it: the open one returned its arithmetic as
+    /// it came until 2026-12-05, so a first pass that read nothing -- an output shorted, a cable
+    /// in the wrong socket -- solved to 3.6e161 ohm, and an exactly silent one to infinity, which
+    /// truncates the status's JSON part way through.
+    /// </summary>
+    private static Complex Bounded(Complex z) =>
+        double.IsFinite(z.Real) && double.IsFinite(z.Imaginary) && z.Magnitude <= ImpedanceMath.MaxOhms
+            ? z
+            : new Complex(ImpedanceMath.MaxOhms, 0.0);
 }
 
 /// <summary>

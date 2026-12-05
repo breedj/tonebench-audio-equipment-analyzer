@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Tonebench.Dsp;
 
 namespace Tonebench.Data.Tests;
@@ -586,6 +586,16 @@ public class CsvExporterTests
     [Fact]
     public void RunWarningOf_ReadsTheKeyWhateverItsCase() =>
         Assert.Equal("w", CsvExporter.RunWarningOf("""{"Warning":"w"}"""));
+
+    [Theory]
+    [InlineData(null, "16384")]
+    [InlineData("not json", "16384")]
+    [InlineData("""{"fftSizeMin":16384,"fftSizeMax":16384}""", "16384")]
+    [InlineData("""{"fftSizeMin":2048}""", "16384")]
+    [InlineData("""{"fftSizeMin":2048,"fftSizeMax":131072}""", "adaptive 2048-131072")]
+    [InlineData("""{"FftSizeMin":2048,"FftSizeMax":131072}""", "adaptive 2048-131072")]
+    public void FftSizeText_ReadsAnAdaptiveRunsRange_AndOtherwiseTheRowsSize(string? paramsJson, string expected) =>
+        Assert.Equal(expected, CsvExporter.FftSizeText(16384, paramsJson));
 
     [Fact]
     public void ExportImpedance_NoTraces_Throws() =>

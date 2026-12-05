@@ -59,6 +59,44 @@ export function stimulusRows(params: {
   return rows
 }
 
+/**
+ * The Resolution row of a stepped run. Fixed: size, window and rate. Adaptive: what the run
+ * actually used where the result says -- the rate it picked and the record sizes across the grid
+ * -- since `sampleRateHz` and `fftSize` there are the fixed-mode settings and were ignored. A
+ * result saved before 2026-12-05 carries neither and still reads "Adaptive per point".
+ */
+export function steppedResolutionRow(params: {
+  adaptiveResolution?: boolean
+  fftSize?: number
+  window?: string | null
+  sampleRateHz?: number
+  effectiveSampleRateHz?: number | null
+  fftSizeMin?: number | null
+  fftSizeMax?: number | null
+}): ReportRow | null {
+  if (params.adaptiveResolution === true) {
+    const { fftSizeMin: lo, fftSizeMax: hi, effectiveSampleRateHz: rate } = params
+    let value = 'Adaptive per point'
+    if (typeof lo === 'number' && typeof hi === 'number') value += `: ${lo === hi ? hi : `${hi}–${lo}`}-point records`
+    if (typeof rate === 'number') value += ` at ${formatHz(rate)}`
+    return { label: 'Resolution', value }
+  }
+  if (typeof params.fftSize === 'number' || typeof params.sampleRateHz === 'number' || params.window) {
+    const parts = [
+      typeof params.fftSize === 'number' ? `${params.fftSize}-point` : null,
+      params.window ?? null,
+      typeof params.sampleRateHz === 'number' ? `at ${formatHz(params.sampleRateHz)}` : null,
+    ].filter(Boolean)
+    return { label: 'Resolution', value: parts.join(' ') }
+  }
+  return null
+}
+
+/** The input range a stepped run was read at, where the result recorded it. */
+export function inputRangeRow(inputRangeDbv: number | null | undefined, label = 'Input range'): ReportRow | null {
+  return typeof inputRangeDbv === 'number' ? { label, value: `${inputRangeDbv.toFixed(0)} dBV` } : null
+}
+
 export function descriptionSections(subject: ReportSubject): ReportSection[] {
   const sections: ReportSection[] = []
   if (subject.resultNotes?.trim()) {

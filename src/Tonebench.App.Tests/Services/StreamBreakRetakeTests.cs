@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
+﻿using Microsoft.Extensions.Logging.Abstractions;
 using Tonebench.App.Services;
 using Tonebench.App.Streaming;
 using Tonebench.Device;
@@ -155,6 +155,39 @@ public class StreamBreakRetakeTests
 
         var many = Enumerable.Range(1, 8).Select(i => (100.0 * i, SweepSuspect.ShortCapture)).ToList();
         Assert.Contains("and 2 more", SteppedCaptureSupport.FlaggedPointsWarning(many));
+    }
+
+    [Fact]
+    public void ACrosstalkRunOfBothDirections_NamesThePassOfEachFlaggedPoint()
+    {
+        // Both passes walk one grid, so "the point at 1 kHz" alone names two points.
+        var both = new CrosstalkRequest(
+            1000.0, 4000.0, 2, CrosstalkDirection.Both, ThdSweepLevelMode.GeneratorVoltage, -20.0,
+            ThdSweepLevelUnit.Dbv, 8.0, 16384, Tonebench.Dsp.WindowType.Hann, 1, 48_000.0, AdaptiveResolution: true);
+        var passes = both.Passes;
+
+        string warning = CrosstalkRunner.FlaggedPointsWarning(
+            both, [(passes[1], 2000.0, SweepSuspect.StreamBreak), (passes[0], 1000.0, SweepSuspect.StreamBreak)])!;
+
+        Assert.Equal(
+            "In the L→R pass, the point at 1 kHz was retaken and is still not trustworthy: "
+                + $"{SweepSuspect.Describe(SweepSuspect.StreamBreak)}. In the R→L pass, the point at 2 kHz was retaken "
+                + $"and is still not trustworthy: {SweepSuspect.Describe(SweepSuspect.StreamBreak)}.",
+            warning);
+
+        // One direction needs no name: there is only one point at each frequency.
+        var one = both with { Direction = CrosstalkDirection.LeftToRight };
+        Assert.StartsWith(
+            "The point at 1 kHz",
+            CrosstalkRunner.FlaggedPointsWarning(one, [(passes[0], 1000.0, SweepSuspect.StreamBreak)]));
+    }
+
+    [Fact]
+    public void ThePredictedPeak_CarriesTheGeneratorLevelThePeakWasMeasuredAt()
+    {
+        // A probe that ran out of passes returns a level 4 dB above the one its last peak was read at.
+        Assert.Equal(-6.0, SteppedCaptureSupport.PredictedPeakDbv(peakDbv: -10.0, peakAtGenDbv: -24.0, generatorDbv: -20.0), 9);
+        Assert.Equal(-10.0, SteppedCaptureSupport.PredictedPeakDbv(-10.0, -20.0, -20.0), 9);
     }
 
     private static async Task<T> AwaitAsync<T>(Func<bool> running, Func<T> status)

@@ -17,9 +17,10 @@ import {
   adaptiveFftSize,
   adaptiveSampleRateHz,
   estimateAdaptiveDurationSeconds,
+  estimateDurationSeconds,
   fixedSweepAnalysis,
   formatDuration,
-  logPerOctave,
+  steppedGridHz as steppedGridOf,
 } from '../sweep/points'
 import { useProjects } from '../composables/useProjects'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
@@ -431,19 +432,23 @@ watch(
 
 // ---- the stepped grid, mirroring ImpedanceRequest's derived members ----
 
+/**
+ * 192 kHz / 131072 where the bench has it, else the same bin at a rate it does have -- the
+ * server's ImpedanceRequest.ResolveFixedAnalysis, on the stepped pair. What every point uses with
+ * Adaptive resolution off, which until 2026-12-05 changed only the rate here: the FFT range, the
+ * lowest frequency and the time estimate all went on describing an adaptive run.
+ */
+const steppedFixedAnalysis = computed(() => fixedSweepAnalysis(props.sweepSampleRatesHz))
+
 const steppedSampleRateHz = computed(() =>
   form.adaptiveResolution
     ? adaptiveSampleRateHz(form.endFreqHz, HARMONIC_ORDER, props.sweepSampleRatesHz)
-    // 192 kHz where the bench has it, else the same bin at a rate it does have -- the server's
-    // ImpedanceRequest.ResolveFixedAnalysis, on the stepped pair.
-    : fixedSweepAnalysis(props.sweepSampleRatesHz).sampleRateHz,
+    : steppedFixedAnalysis.value.sampleRateHz,
 )
 
 /** The pre-snap log grid, shared by the point count and the duration estimate. */
 const steppedGridHz = computed(() =>
-  logPerOctave(form.startFreqHz, form.endFreqHz, form.stepsPerOctave).filter(
-    (hz) => hz > 0 && hz <= 0.98 * (steppedSampleRateHz.value / 2),
-  ),
+  steppedGridOf(form.startFreqHz, form.endFreqHz, form.stepsPerOctave, steppedSampleRateHz.value),
 )
 
 const steppedPointCount = computed(() => steppedGridHz.value.length)
@@ -465,7 +470,9 @@ const steppedFftCeiling = computed(() =>
 )
 
 const steppedMinFreqHz = computed(
-  () => (MIN_FUNDAMENTAL_BINS * steppedSampleRateHz.value) / steppedFftCeiling.value,
+  () =>
+    (MIN_FUNDAMENTAL_BINS * steppedSampleRateHz.value) /
+    (form.adaptiveResolution ? steppedFftCeiling.value : steppedFixedAnalysis.value.fftSize),
 )
 
 const steppedMaxFreqHz = computed(() => Math.round(0.98 * (steppedSampleRateHz.value / 2)))
@@ -473,7 +480,9 @@ const steppedMaxFreqHz = computed(() => Math.round(0.98 * (steppedSampleRateHz.v
 const steppedFftRange = computed(() => {
   if (steppedGridHz.value.length === 0) return null
   const sizes = steppedGridHz.value.map((hz) =>
-    adaptiveFftSize(hz, steppedSampleRateHz.value, steppedFftCeiling.value),
+    form.adaptiveResolution
+      ? adaptiveFftSize(hz, steppedSampleRateHz.value, steppedFftCeiling.value)
+      : steppedFixedAnalysis.value.fftSize,
   )
   return { max: Math.max(...sizes), min: Math.min(...sizes) }
 })
@@ -493,14 +502,24 @@ const steppedPerPointDiscardSeconds = computed(() => 0.1 + captureDelayMs.value 
 
 const steppedDurationLabel = computed(() =>
   formatDuration(
-    estimateAdaptiveDurationSeconds(
-      steppedGridHz.value,
-      steppedSampleRateHz.value,
-      form.averageCount,
-      1.0,
-      steppedPerPointDiscardSeconds.value,
-      { maxFftSize: steppedFftCeiling.value, recordsBeforeAverages: 1 },
-    ),
+    form.adaptiveResolution
+      ? estimateAdaptiveDurationSeconds(
+          steppedGridHz.value,
+          steppedSampleRateHz.value,
+          form.averageCount,
+          1.0,
+          steppedPerPointDiscardSeconds.value,
+          { maxFftSize: steppedFftCeiling.value, recordsBeforeAverages: 1 },
+        )
+      : estimateDurationSeconds(
+          steppedPointCount.value,
+          steppedFixedAnalysis.value.fftSize,
+          steppedFixedAnalysis.value.sampleRateHz,
+          form.averageCount,
+          1.0,
+          steppedPerPointDiscardSeconds.value,
+          1,
+        ),
   ),
 )
 
@@ -1048,7 +1067,8 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
       <template v-else>
         <span class="leading-snug">
           Analysis {{ steppedSampleRateHz / 1000 }} kHz<template v-if="steppedFftRange">
-            · {{ steppedFftRange.max }}–{{ steppedFftRange.min }} point records</template
+            · <template v-if="steppedFftRange.max === steppedFftRange.min">{{ steppedFftRange.max }}</template
+            ><template v-else>{{ steppedFftRange.max }}–{{ steppedFftRange.min }}</template> point records</template
           >
         </span>
         <div class="flex flex-wrap items-center gap-2">

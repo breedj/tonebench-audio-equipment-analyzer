@@ -11,6 +11,7 @@ import {
   levelLadder,
   maxGeneratorVolt,
   logPerOctave,
+  steppedGridHz,
   mergePreviewSeries,
   nearestSweepPoint,
   percentToDb,
@@ -48,6 +49,24 @@ describe('logPerOctave', () => {
     expect(logPerOctave(0, 1000, 5)).toEqual([])
     expect(logPerOctave(1000, 100, 5)).toEqual([])
     expect(logPerOctave(20, 20000, 0)).toEqual([])
+  })
+})
+
+describe('steppedGridHz', () => {
+  it('counts a frequency a sub-octave span clamps onto its end once, as the server measures it', () => {
+    // logPerOctave(1000, 1200, 3) is 1000, 1200, 1200, 1200: the server's SnapAndDedupe runs two.
+    expect(logPerOctave(1000, 1200, 3)).toHaveLength(4)
+    expect(steppedGridHz(1000, 1200, 3, 48000)).toEqual([1000, 1200])
+  })
+
+  it('drops what the rate cannot play, at 0.98 of Nyquist', () => {
+    const grid = steppedGridHz(20, 40000, 1, 48000)
+    expect(Math.max(...grid)).toBeLessThanOrEqual(0.98 * 24000)
+    expect(grid[0]).toBe(20)
+  })
+
+  it('is the plain grid wherever nothing repeats', () => {
+    expect(steppedGridHz(20, 20000, 3, 192000)).toEqual(logPerOctave(20, 20000, 3))
   })
 })
 

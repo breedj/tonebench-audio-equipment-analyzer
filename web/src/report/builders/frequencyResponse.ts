@@ -25,7 +25,14 @@ import {
 } from '../../response/measurements'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection, runWarningSections, stimulusRows } from './generic'
+import {
+  descriptionSections,
+  genericSettingsSection,
+  inputRangeRow,
+  runWarningSections,
+  steppedResolutionRow,
+  stimulusRows,
+} from './generic'
 import { isNoiseStimulus } from '../../measurements/responseStimulus'
 import type { ResponseStimulusName } from '../../api/client'
 
@@ -195,17 +202,10 @@ function steppedSettingsRows(params: Partial<SteppedResponseParameters & { captu
       value: params.rightChannelIsReference ? 'Right input (left measured relative to it)' : 'None (channel difference)',
     })
   }
-  if (params.adaptiveResolution === true) {
-    rows.push({ label: 'Resolution', value: 'Adaptive per point' })
-  } else if (typeof params.fftSize === 'number' || typeof params.sampleRateHz === 'number' || params.window) {
-    const parts = [
-      typeof params.fftSize === 'number' ? `${params.fftSize}-point` : null,
-      params.window ?? null,
-      typeof params.sampleRateHz === 'number' ? `at ${formatHz(params.sampleRateHz)}` : null,
-    ].filter(Boolean)
-    rows.push({ label: 'Resolution', value: parts.join(' ') })
-  }
+  const resolution = steppedResolutionRow(params)
+  if (resolution) rows.push(resolution)
   if (typeof params.averageCount === 'number') rows.push({ label: 'Averages', value: String(params.averageCount) })
+  push(rows, inputRangeRow(params.inputRangeDbv))
   push(rows, generatorRow(params))
   push(rows, bandwidthReferenceRow(params))
   push(rows, captureDelayRow(params))

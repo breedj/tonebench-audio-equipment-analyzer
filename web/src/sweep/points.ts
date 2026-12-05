@@ -30,6 +30,19 @@ export function logPerOctave(startHz: number, endHz: number, stepsPerOctave: num
   return values
 }
 
+/**
+ * A stepped run's pre-snap grid as the panels count it: {@link logPerOctave} below the highest
+ * frequency the rate can play (0.98 of Nyquist), **each frequency once**. A sub-octave span clamps
+ * its steps onto the end, so `logPerOctave(1000, 1200, 3)` is 1000, 1200, 1200, 1200 -- and the
+ * server's `SnapAndDedupe` measures two points where the panel counted four, estimated four and
+ * passed a "two points" check the server then failed. Snapping can still merge more on the server
+ * side, so the count stays an upper bound; it is no longer one by construction.
+ */
+export function steppedGridHz(startHz: number, endHz: number, stepsPerOctave: number, sampleRateHz: number): number[] {
+  const maxHz = 0.98 * (sampleRateHz / 2)
+  return [...new Set(logPerOctave(startHz, endHz, stepsPerOctave))].filter((hz) => hz > 0 && hz <= maxHz)
+}
+
 /** The fixed analysis a level sweep prefers -- ThdSweepRequest.AmplitudeSweepSampleRateHz / FftSize. */
 export const FIXED_SWEEP_SAMPLE_RATE_HZ = 192000
 export const FIXED_SWEEP_FFT_SIZE = 131072

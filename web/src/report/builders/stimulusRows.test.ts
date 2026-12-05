@@ -1,6 +1,6 @@
 ﻿import { describe, expect, it } from 'vitest'
 import { frequencyResponseSettingsRows } from './frequencyResponse'
-import { stimulusRows } from './generic'
+import { inputRangeRow, steppedResolutionRow, stimulusRows } from './generic'
 import { impulseResponseSettingsRows } from './impulseResponse'
 
 /**
@@ -51,5 +51,34 @@ describe('a noise run in the report', () => {
     expect(rows.Reference).toBe('Generated sequence')
     expect(rows.Band).toBe('to 24.0 kHz')
     expect(rows.Sweep).toBeUndefined()
+  })
+})
+
+describe('steppedResolutionRow', () => {
+  it('says what an adaptive run used, where the result recorded it', () => {
+    expect(
+      steppedResolutionRow({ adaptiveResolution: true, fftSize: 131072, sampleRateHz: 192000, effectiveSampleRateHz: 48000, fftSizeMin: 2048, fftSizeMax: 32768 }),
+    ).toEqual({ label: 'Resolution', value: 'Adaptive per point: 32768–2048-point records at 48.0 kHz' })
+  })
+
+  it('reads as it did on a result saved before the run was recorded', () => {
+    expect(steppedResolutionRow({ adaptiveResolution: true, fftSize: 131072, sampleRateHz: 192000 })).toEqual({
+      label: 'Resolution',
+      value: 'Adaptive per point',
+    })
+  })
+
+  it('keeps the fixed run its size, window and rate', () => {
+    expect(steppedResolutionRow({ adaptiveResolution: false, fftSize: 131072, window: 'Hann', sampleRateHz: 192000 })?.value).toBe(
+      '131072-point Hann at 192.0 kHz',
+    )
+  })
+})
+
+describe('inputRangeRow', () => {
+  it('prints a recorded range and nothing for an absent one', () => {
+    expect(inputRangeRow(18)).toEqual({ label: 'Input range', value: '18 dBV' })
+    expect(inputRangeRow(null)).toBeNull()
+    expect(inputRangeRow(undefined)).toBeNull()
   })
 })

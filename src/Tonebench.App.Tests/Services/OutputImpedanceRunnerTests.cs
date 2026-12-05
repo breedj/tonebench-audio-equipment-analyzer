@@ -200,6 +200,50 @@ public class OutputImpedanceRunnerTests
     }
 
     [Fact]
+    public void Solve_WithTheSecondPassOpen_IsBoundedTheWayTheLoadedSolveIs()
+    {
+        // A first pass that read nothing makes the ratio unbounded. The loaded formula has always
+        // clamped at MaxOhms; the open one returned R1*(q - 1) as it came, an infinity included.
+        foreach (var q in new[] { new Complex(1e15, 0.0), new Complex(double.PositiveInfinity, 0.0), new Complex(double.NaN, 0.0) })
+        {
+            var z = OutputImpedanceMath.Solve(q, 8.0, null);
+            Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary), $"q = {q} solved to {z}");
+            Assert.True(z.Magnitude <= ImpedanceMath.MaxOhms, $"q = {q} solved to {z}");
+        }
+    }
+
+    [Fact]
+    public async Task APassThatReadNothing_LeavesNoNonFiniteFigureOnTheStatus()
+    {
+        // The amplifier's output shorted in the first pass: the left input reads exact silence, its
+        // gain is minus infinity and every Zout is unbounded. A NaN or an infinity on the status
+        // truncates the HTTP response part way through -- see ImpedanceStatusJsonTests.
+        var device = new OutputStageDevice(CleanDevice(), outputOhms: 0.5) { LoadOhms = 0.0 };
+        var harness = await CreateAsync(device);
+
+        var status = await RunBothPassesAsync(harness, Request(), () => device.LoadOhms = null);
+
+        foreach (var (name, value) in new (string, double?)[]
+        {
+            (nameof(status.MedianOhms), status.MedianOhms),
+            (nameof(status.ZoutAt1kOhms), status.ZoutAt1kOhms),
+            (nameof(status.DampingFactorAt1k), status.DampingFactorAt1k),
+            (nameof(status.FirstGainAt1kDb), status.FirstGainAt1kDb),
+            (nameof(status.SecondGainAt1kDb), status.SecondGainAt1kDb),
+        })
+        {
+            Assert.True(value is null || double.IsFinite(value.Value), $"{name} is {value}");
+        }
+
+        // Measured before the fix: 3.6e161 ohm at 1 kHz, from a gain of -3213 dB -- finite, so the
+        // JSON survived, and still a figure no impedance can be.
+        Assert.True(status.ZoutAt1kOhms is null || status.ZoutAt1kOhms <= ImpedanceMath.MaxOhms, $"Zout at 1 kHz is {status.ZoutAt1kOhms}");
+        Assert.True(status.MedianOhms is null || status.MedianOhms <= ImpedanceMath.MaxOhms, $"the median is {status.MedianOhms}");
+
+        System.Text.Json.JsonSerializer.Serialize(status, new System.Text.Json.JsonSerializerOptions());
+    }
+
+    [Fact]
     public void Validate_RejectsTwoEqualLoads() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => Request(loadOhms: 8.0, secondLoadOhms: 8.0).Validate());
 
@@ -527,6 +571,12 @@ public class OutputImpedanceRunnerTests
             Assert.Equal(8.0, parameters.NominalOhms);
             Assert.Equal(-20.0, parameters.GeneratorAmpDbv);
             Assert.NotNull(parameters.InputRangeDbv);
+
+            var request = harness.Runner.LastRequest!;
+            var steps = OutputImpedanceRunner.BuildSteps(request);
+            Assert.Equal(request.EffectiveSampleRateHz, parameters.EffectiveSampleRateHz);
+            Assert.Equal(steps.Min(s => s.FftSize), parameters.FftSizeMin);
+            Assert.Equal(steps.Max(s => s.FftSize), parameters.FftSizeMax);
         }
         finally
         {

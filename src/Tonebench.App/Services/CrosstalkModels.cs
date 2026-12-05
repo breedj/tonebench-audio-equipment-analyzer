@@ -27,6 +27,9 @@ public readonly record struct CrosstalkPass(StreamChannel Aggressor, FrequencyRe
 
     /// <summary>"L→R" / "R→L", for logs and the progress line.</summary>
     public string Label => Aggressor == StreamChannel.Left ? "L->R" : "R->L";
+
+    /// <summary>"L→R" / "R→L" as the screen writes it, for text a reader sees -- the warning line.</summary>
+    public string DisplayLabel => Aggressor == StreamChannel.Left ? "L→R" : "R→L";
 }
 
 public static class CrosstalkDirectionExtensions
@@ -108,6 +111,12 @@ public sealed record CrosstalkRequest(
     /// against one ladder and perform it on another.</para>
     /// </summary>
     public IReadOnlyList<double>? AvailableSampleRatesHz { get; init; }
+
+    /// <summary>
+    /// The bench's generator ceiling in dBV, stamped by the runner before <c>Validate()</c> reads it --
+    /// see <see cref="GeneratorCeiling"/>. Null where it is not known, which refuses nothing.
+    /// </summary>
+    public double? MaxGeneratorDbv { get; init; }
 
     /// <summary>
     /// This request with its fixed analysis on the bench's ladder: unchanged under adaptive
@@ -206,6 +215,11 @@ public sealed record CrosstalkRequest(
                 nameof(LevelValue), LevelValue,
                 LevelUnit.IsPower() ? "A target power must be positive." : "A voltage amplitude must be positive.");
         }
+
+        // A generator voltage is what will be played, so it is judged against what this bench can
+        // play. An output-referred target is the probe's to reach and is not -- see GeneratorCeiling.
+        if (LevelMode == ThdSweepLevelMode.GeneratorVoltage)
+            GeneratorCeiling.Require(LevelDbv, MaxGeneratorDbv, nameof(LevelValue), "The generator level");
 
         RequireResolvableTone();
     }

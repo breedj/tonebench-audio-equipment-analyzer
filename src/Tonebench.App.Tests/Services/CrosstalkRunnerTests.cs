@@ -428,6 +428,16 @@ public class CrosstalkRunnerTests
             Assert.Equal("Both", parameters.Direction);
             Assert.Equal(-20.0, parameters.GeneratorAmpDbvLeftToRight);
             Assert.Equal(-20.0, parameters.GeneratorAmpDbvRightToLeft);
+
+            // What the run did rather than what the panel was set to: under adaptive resolution the
+            // request's rate and size are the fixed-mode settings and were ignored.
+            var request = harness.Runner.LastRequest!;
+            var steps = CrosstalkRunner.BuildSteps(request);
+            Assert.Equal(request.EffectiveSampleRateHz, parameters.EffectiveSampleRateHz);
+            Assert.Equal(steps.Min(s => s.FftSize), parameters.FftSizeMin);
+            Assert.Equal(steps.Max(s => s.FftSize), parameters.FftSizeMax);
+            Assert.NotNull(parameters.InputRangeDbv);
+            Assert.Equal(harness.Runner.AsRunInputRangeDbv, parameters.InputRangeDbv);
         }
         finally
         {

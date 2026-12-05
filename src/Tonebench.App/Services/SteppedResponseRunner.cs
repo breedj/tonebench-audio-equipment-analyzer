@@ -47,6 +47,11 @@ public sealed class SteppedResponseRunner(
     private int _fftSize;
     private string? _error;
     private string? _warning;
+
+    /// <summary>
+    /// The widest input range a point of the run on hand was read at -- see <see cref="AsRunInputRangeDbv"/>.
+    /// </summary>
+    private double? _inputRangeDbv;
     private ResponsePhaseKind _phaseKind = ResponsePhaseKind.None;
     private bool _rightChannelIsReference;
     private List<FrequencyResponseTrace> _traces = [];
@@ -86,6 +91,17 @@ public sealed class SteppedResponseRunner(
     /// panel happens to show by the time Save is pressed.
     /// </summary>
     public SteppedResponseRequest? LastRequest => _lastRequest;
+
+    /// <summary>
+    /// The widest input range any point of the run on hand was read at, in dBV, or null before one
+    /// was. The range only ratchets upward within a run, so this is also where it ended; the save
+    /// stores it, the session's own figure at save time being whatever the live view has ranged to
+    /// since.
+    /// </summary>
+    public double? AsRunInputRangeDbv
+    {
+        get { lock (_stateLock) return _inputRangeDbv; }
+    }
 
     /// <summary>
     /// Every phase in which the device is busy on this measurement's behalf. This is what rejects a
@@ -132,7 +148,7 @@ public sealed class SteppedResponseRunner(
         // is stamped on here -- before Validate(), which reads MaxFrequencyHz and would otherwise
         // check the run against one ladder and perform it on another. In the runner rather than in
         // the endpoint because every start goes through here, so a new endpoint cannot forget it.
-        request = (request with { AvailableSampleRatesHz = session.SweepSampleRatesHz }).ResolveFixedAnalysis();
+        request = (request with { AvailableSampleRatesHz = session.SweepSampleRatesHz, MaxGeneratorDbv = session.MaxGeneratorDbv }).ResolveFixedAnalysis();
 
         request.Validate();
 
@@ -181,6 +197,7 @@ public sealed class SteppedResponseRunner(
                 _binHz = request.EffectiveSampleRateHz / steps[0].FftSize;
                 _error = null;
                 _warning = null;
+                _inputRangeDbv = null;
                 _phaseKind = request.PhaseKind;
                 _rightChannelIsReference = request.RightChannelIsReference;
                 _traces = [];
@@ -256,6 +273,7 @@ public sealed class SteppedResponseRunner(
             _generatorAmpDbv = 0.0;
             _error = null;
             _warning = null;
+            _inputRangeDbv = null;
 
             return Status;
         }
@@ -280,7 +298,7 @@ public sealed class SteppedResponseRunner(
                 : new ParkedRun(
                     _phase, _pointsMeasured, _pointCount, _averageCount, _generatorAmpDbv, _binHz,
                     _sampleRateHz, _fftSize, _error, _phaseKind, _rightChannelIsReference, _traces,
-                    _pointPreviews, _lastRequest, _lastPoints, _bandwidthOverride, _warning);
+                    _pointPreviews, _lastRequest, _lastPoints, _bandwidthOverride, _warning, _inputRangeDbv);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -305,6 +323,7 @@ public sealed class SteppedResponseRunner(
                 _lastPoints = parked.LastPoints;
                 _bandwidthOverride = parked.BandwidthOverride;
                 _warning = parked.Warning;
+                _inputRangeDbv = parked.InputRangeDbv;
             }
             else if (outcome.Cleared)
             {
@@ -368,6 +387,7 @@ public sealed class SteppedResponseRunner(
         _fftSize = 0;
         _error = null;
         _warning = null;
+        _inputRangeDbv = null;
         _phaseKind = ResponsePhaseKind.None;
         _rightChannelIsReference = false;
         _lastRequest = null;
@@ -382,7 +402,8 @@ public sealed class SteppedResponseRunner(
         SteppedResponseRequest? LastRequest,
         (double GeneratorAmpDbv, List<SteppedPoint> Points)? LastPoints,
         BandwidthReferenceSpec? BandwidthOverride,
-        string? Warning);
+        string? Warning,
+        double? InputRangeDbv);
 
     /// <summary>
     /// Re-finds the bandwidth corners of the traces on screen against a new reference, without
@@ -563,7 +584,9 @@ public sealed class SteppedResponseRunner(
                 // this was the only remaining thing that could lower the range.
                 if (predictionOwnsRange && !double.IsNegativeInfinity(predictorPeakDbv))
                 {
-                    double predicted = InputRangeSelector.For(session.Capabilities.InputRangesDbv, predictorPeakDbv);
+                    double predicted = InputRangeSelector.For(
+                        session.Capabilities.InputRangesDbv,
+                        SteppedCaptureSupport.PredictedPeakDbv(predictorPeakDbv, predictorGenDbv, generatorAmpDbv));
                     rangeRatchetDbv = Math.Max(predicted, rangeRatchetDbv);
                     await SteppedCaptureSupport.ApplyInputRangeAsync(session, rangeRatchetDbv, ct);
                 }
@@ -593,6 +616,8 @@ public sealed class SteppedResponseRunner(
                 }
 
                 double inputRangeAfter = session.InputRangeDbv;
+                lock (_stateLock)
+                    _inputRangeDbv = Math.Max(_inputRangeDbv ?? double.NegativeInfinity, inputRangeAfter);
                 if (Math.Abs(inputRangeAfter - inputRangeBefore) > SteppedCaptureSupport.RangeEpsilonDb)
                 {
                     logger.LogInformation(
@@ -698,7 +723,7 @@ public sealed class SteppedResponseRunner(
     }
 
     /// <summary>The run's grid — see <see cref="SteppedCaptureSupport.BuildSteps"/>.</summary>
-    private static SteppedStepPlan[] BuildSteps(SteppedResponseRequest request) =>
+    internal static SteppedStepPlan[] BuildSteps(SteppedResponseRequest request) =>
         SteppedCaptureSupport.BuildSteps(
             request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave, request.EffectiveSampleRateHz,
             request.MaxFrequencyHz, request.AdaptiveResolution, request.FftSize, request.FftSizeAt);

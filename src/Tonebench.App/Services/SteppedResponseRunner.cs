@@ -48,6 +48,15 @@ public sealed class SteppedResponseRunner(
     private string? _error;
     private string? _warning;
 
+    // Sentences about the run as a whole -- a level probe that settled short, a generator that
+    // clipped -- kept ahead of the per-point ones the warning line is recomposed from. Not parked:
+    // the parked _warning is the composed line.
+    private string? _runNotes;
+
+    // What the last progress frame told the client about the warning line -- see
+    // ResponseCaptureSupport.WarningBroadcast.
+    private readonly ResponseCaptureSupport.WarningBroadcast _warningBroadcast = new();
+
     /// <summary>
     /// The widest input range a point of the run on hand was read at -- see <see cref="AsRunInputRangeDbv"/>.
     /// </summary>
@@ -197,6 +206,8 @@ public sealed class SteppedResponseRunner(
                 _binHz = request.EffectiveSampleRateHz / steps[0].FftSize;
                 _error = null;
                 _warning = null;
+                _runNotes = null;
+                _warningBroadcast.Reset();
                 _inputRangeDbv = null;
                 _phaseKind = request.PhaseKind;
                 _rightChannelIsReference = request.RightChannelIsReference;
@@ -273,6 +284,8 @@ public sealed class SteppedResponseRunner(
             _generatorAmpDbv = 0.0;
             _error = null;
             _warning = null;
+            _runNotes = null;
+            _warningBroadcast.Reset();
             _inputRangeDbv = null;
 
             return Status;
@@ -387,6 +400,8 @@ public sealed class SteppedResponseRunner(
         _fftSize = 0;
         _error = null;
         _warning = null;
+        _runNotes = null;
+        _warningBroadcast.Reset();
         _inputRangeDbv = null;
         _phaseKind = ResponsePhaseKind.None;
         _rightChannelIsReference = false;
@@ -617,7 +632,8 @@ public sealed class SteppedResponseRunner(
                 {
                     flagged.Add((step.FrequencyHz, captured.Suspect));
                     lock (_stateLock)
-                        _warning = SteppedCaptureSupport.FlaggedPointsWarning(flagged, toneChannel: toneWatch.Channel);
+                        _warning = ResponseCaptureSupport.JoinWarnings(
+                            _runNotes, SteppedCaptureSupport.FlaggedPointsWarning(flagged, toneChannel: toneWatch.Channel));
                 }
 
                 toneWatch.Record(step.FrequencyHz, captured.Suspect);
@@ -658,6 +674,9 @@ public sealed class SteppedResponseRunner(
                 PublishTraces(request, generatorAmpDbv, points);
                 SetProgress(i + 1);
             }
+
+            if (session.OutputClippedDuringAcquisition)
+                AddRunNote(SteppedCaptureSupport.GeneratorClippedNote);
 
             BroadcastProgress(steps.Length, steps.Length, FrequencyResponsePhase.Sweeping);
             terminalPhase = FrequencyResponsePhase.Finished;
@@ -762,7 +781,8 @@ public sealed class SteppedResponseRunner(
                 SetGeneratorAmpDbv(genDbv);
                 BroadcastProgress(done, total, phase);
             },
-            ct);
+            ct,
+            settledShort: AddRunNote);
 
         SetGeneratorAmpDbv(result.GenDbv);
         return result;
@@ -983,10 +1003,29 @@ public sealed class SteppedResponseRunner(
     private void BroadcastProgress(int done, int total, FrequencyResponsePhase phase)
     {
         double generatorAmpDbv;
+        bool warningChanged;
         lock (_stateLock)
+        {
             generatorAmpDbv = _generatorAmpDbv;
+            warningChanged = _warningBroadcast.Changed(_warning);
+        }
 
-        hub.Broadcast(StreamFrame.EncodeFrequencyResponseProgress(done, total, phase, generatorAmpDbv, StreamFlags.SteppedResponse));
+        hub.Broadcast(StreamFrame.EncodeFrequencyResponseProgress(
+            done, total, phase, generatorAmpDbv, StreamFlags.SteppedResponse, warningChanged));
+    }
+
+    /// <summary>
+    /// A sentence about the run as a whole -- a level probe that settled short, a generator that
+    /// clipped -- added to the warning line and kept ahead of the per-point sentences, which are
+    /// recomposed on every flagged point.
+    /// </summary>
+    private void AddRunNote(string note)
+    {
+        lock (_stateLock)
+        {
+            _runNotes = ResponseCaptureSupport.JoinWarnings(_runNotes, note);
+            _warning = ResponseCaptureSupport.JoinWarnings(_warning, note);
+        }
     }
 
     /// <summary>One measured point, before it becomes three parallel curves.</summary>

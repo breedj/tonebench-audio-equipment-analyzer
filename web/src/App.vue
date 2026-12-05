@@ -4771,12 +4771,14 @@ function buildLiveSubject(): ReportSubject | null {
     subject.sampleRateHz = responseSampleRateHz.value
     if (responseSampleRateHz.value > 0) facts.push({ label: 'Sample rate', value: `${responseSampleRateHz.value} Hz` })
     if (responseTraces.value.length > 0) facts.push({ label: 'Generator level', value: `${responseGeneratorAmpDbv.value.toFixed(2)} dBV` })
+    subject.runWarning = responseWarning.value
     subject.data = { kind: 'crosstalk', traces: responseTraces.value, display: currentCrosstalkDisplay(), floored: responseFloored.value }
   } else if (isOutputImpedance.value) {
     subject.sampleRateHz = outputImpedanceSampleRateHz.value
     if (outputImpedanceSampleRateHz.value > 0) facts.push({ label: 'Sample rate', value: `${outputImpedanceSampleRateHz.value} Hz` })
     facts.push({ label: 'Load', value: `${outputImpedanceLoadOhms.value} Ω` })
     if (outputImpedanceTrace.value) facts.push({ label: 'Generator level', value: `${outputImpedanceGeneratorAmpDbv.value.toFixed(2)} dBV` })
+    subject.runWarning = outputImpedanceWarning.value
     subject.data = {
       kind: 'outputImpedance',
       trace: outputImpedanceTrace.value,

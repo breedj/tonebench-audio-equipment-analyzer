@@ -595,7 +595,8 @@ internal static class SteppedCaptureSupport
         bool generateRight,
         TimeSpan timeout,
         ProbeReport report,
-        CancellationToken ct)
+        CancellationToken ct,
+        Action<string>? settledShort = null)
     {
         var probeTone = CoherentFrequency.Nearest(ProbeFrequencyHz, sampleRateHz, probeFftSize);
 
@@ -613,10 +614,51 @@ internal static class SteppedCaptureSupport
             report,
             ct);
 
-        // The three sweep callers want the triple they always wanted; the verified reading is the
-        // FFT screen's business, since it is the only one that prints it.
+        // The three sweep callers want the triple they always wanted. The verified reading used to
+        // stop here; a probe that settled short of the target now says so on the run's warning
+        // line, the run otherwise going on to measure a whole curve at a level nobody asked for.
+        if (settledShort is not null && ProbeShortfall(probed, wantedOutDbv, MaxGeneratorDbvOf(session)) is { } note)
+            settledShort(note);
+
         return (probed.GenDbv, probed.PeakDbv, probed.PeakAtGenDbv);
     }
+
+    /// <summary>The generator's ceiling as the probe sees it -- the bench's top output range.</summary>
+    private static double MaxGeneratorDbvOf(DeviceSessionService session) =>
+        session.Capabilities.OutputRangesDbv.Count > 0 ? session.Capabilities.OutputRangesDbv.Max() : 18.0;
+
+    /// <summary>
+    /// The sentence for a level probe that ended without the DUT at the level asked for: it ran out
+    /// of passes before measuring the level it returns, or it stopped at the generator's ceiling
+    /// with the DUT short of the target but inside <see cref="OutputLevelReach"/>'s 80 %. Null when
+    /// the probe verified the target within <see cref="ProbeToleranceDb"/>. Every figure in dBV,
+    /// the quantity the probe works in -- the run's own unit is on the settings beside it.
+    /// </summary>
+    internal static string? ProbeShortfall(ProbedLevel probed, double wantedOutDbv, double maxGenDbv)
+    {
+        if (probed.MeasuredDbv is not { } measured)
+        {
+            return $"The level probe ran out of passes before it measured the DUT at the generator level it settled on "
+                + $"({probed.GenDbv:0.##} dBV), so the output level asked for ({wantedOutDbv:0.##} dBV) was never verified.";
+        }
+
+        double offDb = measured - wantedOutDbv;
+        if (Math.Abs(offDb) <= ProbeToleranceDb)
+            return null;
+
+        string why = probed.GenDbv >= maxGenDbv - 1e-9 ? " with the generator at its ceiling" : string.Empty;
+        return $"The level probe settled{why} with the DUT at {measured:0.##} dBV against the {wantedOutDbv:0.##} dBV asked for "
+            + $"({offDb:+0.##;-0.##} dB), and the run measured at that level.";
+    }
+
+    /// <summary>
+    /// The sentence for a run whose generator clipped at some point -- the session's per-acquisition
+    /// flag, read as the run ends. Clipping adds harmonics of the tone to the stimulus itself, and a
+    /// curve read through it has nothing else to say so.
+    /// </summary>
+    internal const string GeneratorClippedNote =
+        "The generator clipped at some point during the run: a level above its output range's full scale reached the DAC, "
+        + "so some points were measured through a clipped stimulus.";
 
     /// <summary>
     /// What a level probe settled on.

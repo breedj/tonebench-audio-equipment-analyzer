@@ -71,6 +71,15 @@ public sealed class OutputImpedanceRunner(
     private string? _error;
     private string? _warning;
 
+    // Sentences about the run as a whole -- a level probe that settled short, a generator that
+    // clipped -- kept ahead of the per-point ones the warning line is recomposed from. Not parked:
+    // the parked _warning is the composed line.
+    private string? _runNotes;
+
+    // What the last progress frame told the client about the warning line -- see
+    // ResponseCaptureSupport.WarningBroadcast.
+    private readonly ResponseCaptureSupport.WarningBroadcast _warningBroadcast = new();
+
     // The two halves _warning is composed of -- see ComposeWarning. Not parked: they only feed the
     // line while a run is going, and the parked _warning is the composed result.
     private string? _solveWarning;
@@ -197,6 +206,8 @@ public sealed class OutputImpedanceRunner(
                 _rightChannelIsReference = request.RightChannelIsReference;
                 _error = null;
                 _warning = null;
+                _runNotes = null;
+                _warningBroadcast.Reset();
                 _solveWarning = null;
                 _flaggedPoints = [];
                 _resolutionOhms = null;
@@ -291,6 +302,8 @@ public sealed class OutputImpedanceRunner(
             _inputRangeDbv = null;
             _error = null;
             _warning = null;
+            _runNotes = null;
+            _warningBroadcast.Reset();
             _solveWarning = null;
             _flaggedPoints = [];
             _resolutionOhms = null;
@@ -434,6 +447,8 @@ public sealed class OutputImpedanceRunner(
         _rightChannelIsReference = false;
         _error = null;
         _warning = null;
+        _runNotes = null;
+        _warningBroadcast.Reset();
         _solveWarning = null;
         _flaggedPoints = [];
         _resolutionOhms = null;
@@ -560,6 +575,9 @@ public sealed class OutputImpedanceRunner(
                 _passesCompleted = 2;
 
             PublishZout(request, first, second, final: true);
+            if (session.OutputClippedDuringAcquisition)
+                AddRunNote(SteppedCaptureSupport.GeneratorClippedNote);
+
             BroadcastProgress(_pointCount, _pointCount, FrequencyResponsePhase.Sweeping);
             terminalPhase = FrequencyResponsePhase.Finished;
         }
@@ -707,7 +725,8 @@ public sealed class OutputImpedanceRunner(
                 SetGeneratorAmpDbv(genDbv);
                 BroadcastProgress(done, total, phase);
             },
-            ct);
+            ct,
+            settledShort: AddRunNote);
 
         SetGeneratorAmpDbv(result.GenDbv);
         return result;
@@ -789,7 +808,19 @@ public sealed class OutputImpedanceRunner(
     /// the checked capture, whichever there are. Call under <c>_stateLock</c>.
     /// </summary>
     private string? ComposeWarning() =>
-        ResponseCaptureSupport.JoinWarnings(_solveWarning, SteppedCaptureSupport.FlaggedPointsWarning(_flaggedPoints));
+        ResponseCaptureSupport.JoinWarnings(
+            _runNotes,
+            ResponseCaptureSupport.JoinWarnings(_solveWarning, SteppedCaptureSupport.FlaggedPointsWarning(_flaggedPoints)));
+
+    /// <summary>See <c>SteppedResponseRunner.AddRunNote</c>.</summary>
+    private void AddRunNote(string note)
+    {
+        lock (_stateLock)
+        {
+            _runNotes = ResponseCaptureSupport.JoinWarnings(_runNotes, note);
+            _warning = ComposeWarning();
+        }
+    }
 
     private void PublishZout(OutputImpedanceRequest request, List<GainPoint> first, List<GainPoint> second, bool final)
     {
@@ -974,10 +1005,15 @@ public sealed class OutputImpedanceRunner(
     private void BroadcastProgress(int done, int total, FrequencyResponsePhase phase)
     {
         double generatorAmpDbv;
+        bool warningChanged;
         lock (_stateLock)
+        {
             generatorAmpDbv = _generatorAmpDbv;
+            warningChanged = _warningBroadcast.Changed(_warning);
+        }
 
-        hub.Broadcast(StreamFrame.EncodeImpedanceProgress(done, total, phase, generatorAmpDbv, StreamFlags.OutputImpedance));
+        hub.Broadcast(StreamFrame.EncodeImpedanceProgress(
+            done, total, phase, generatorAmpDbv, StreamFlags.OutputImpedance, warningChanged));
     }
 
     /// <summary>One measured point of one pass: the DUT's gain, and the range it was read at.</summary>

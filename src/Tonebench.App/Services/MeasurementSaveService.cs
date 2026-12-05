@@ -1307,6 +1307,7 @@ public sealed class MeasurementSaveService(
                 FftSizeMax = sizes.Max,
                 InputRangeDbv = inputRangeDbv,
                 Floored = status.Floored,
+                Warning = status.Warning,
             },
             SerializerOptions);
 
@@ -1361,6 +1362,7 @@ public sealed class MeasurementSaveService(
                 FftSizeMax = sizes.Max,
                 ResolutionOhms = status.ResolutionOhms,
                 UnresolvedHz = status.UnresolvedHz,
+                Warning = status.Warning,
             },
             SerializerOptions);
 
@@ -1428,6 +1430,7 @@ public sealed class MeasurementSaveService(
                 FftSizeMin = sizes.Min,
                 FftSizeMax = sizes.Max,
                 InputRangeDbv = inputRangeDbv,
+                Warning = status.Warning,
             },
             SerializerOptions);
 

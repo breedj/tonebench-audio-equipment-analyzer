@@ -13,7 +13,7 @@ import {
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
-import { descriptionSections, genericSettingsSection, steppedResolutionRow } from './generic'
+import { descriptionSections, genericSettingsSection, runWarningSections, steppedResolutionRow } from './generic'
 
 /**
  * The output-impedance chapter. The chart is a PNG the orchestrator renders (the impedance chart
@@ -155,6 +155,9 @@ export function outputImpedanceSections(subject: ReportSubject, elements: readon
     const rows = outputImpedanceSettingsRows(subject.paramsJson)
     sections.push(rows.length > 0 ? { kind: 'keyValues', title: 'Settings', rows } : genericSettingsSection(subject.paramsJson))
   }
+
+  // Beside the readings it qualifies, and printed whichever of the two is chosen.
+  if (elements.includes('settings') || elements.includes('measurements')) sections.push(...runWarningSections(subject))
 
   if (elements.includes('measurements')) {
     const data = subject.data

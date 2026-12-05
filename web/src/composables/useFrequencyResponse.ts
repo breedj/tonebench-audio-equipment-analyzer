@@ -499,6 +499,8 @@ function ingestProgress(frame: FrequencyResponseProgressFrame) {
     void statusFor(targetForFrame(frame.header.flags))
       .then((status) => {
         state.warning.value = status.warning ?? null
+        // Crosstalk's floor marks are recomposed with the line, so they travel with it.
+        state.floored.value = status.floored ?? []
       })
       .catch(() => {})
   }

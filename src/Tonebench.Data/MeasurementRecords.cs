@@ -1465,6 +1465,14 @@ public sealed record CrosstalkParameters(
     public int? FftSizeMax { get; init; }
 
     /// <summary>
+    /// The run's warning line as it stood when the result was saved -- see
+    /// <see cref="ImpedanceParameters.Warning"/>: the flagged points, a level probe that settled
+    /// short, a generator that clipped. Null on a clean run, on a type's own params and on a result
+    /// saved before 2026-12-05.
+    /// </summary>
+    public string? Warning { get; init; }
+
+    /// <summary>
     /// The widest input range any point of the run was read at, in dBV -- the range ratchets
     /// upward within a run and never back, so this is also where it ended. The result row's own
     /// input-range column was the session's at <i>save</i> time, which is whatever the live view
@@ -1881,6 +1889,14 @@ public sealed record OutputImpedanceParameters(
 
     /// <inheritdoc cref="FftSizeMin"/>
     public int? FftSizeMax { get; init; }
+
+    /// <summary>
+    /// The run's warning line as it stood when the result was saved -- see
+    /// <see cref="ImpedanceParameters.Warning"/>: the flagged points, a level probe that settled
+    /// short, a generator that clipped. Null on a clean run, on a type's own params and on a result
+    /// saved before 2026-12-05.
+    /// </summary>
+    public string? Warning { get; init; }
 
     /// <summary>
     /// The output impedance a gain difference of the measurement's resolution (0.005 dB) solves to
@@ -2795,6 +2811,14 @@ public sealed record SteppedResponseParameters(
 
     /// <inheritdoc cref="FftSizeMin"/>
     public int? FftSizeMax { get; init; }
+
+    /// <summary>
+    /// The run's warning line as it stood when the result was saved -- see
+    /// <see cref="ImpedanceParameters.Warning"/>: the flagged points, a level probe that settled
+    /// short, a generator that clipped. Null on a clean run, on a type's own params and on a result
+    /// saved before 2026-12-05.
+    /// </summary>
+    public string? Warning { get; init; }
 
     /// <summary>
     /// The widest input range any point of the run was read at, in dBV -- the range ratchets

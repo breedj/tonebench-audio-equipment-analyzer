@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef } from 'vue'
 import { api, type ImpedanceTraceJson, type OutputImpedanceStartRequest, type OutputImpedanceStatus } from '../api/client'
-import { ResponsePhase, type ImpedanceFrame, type ImpedanceProgressFrame } from '../streaming/protocol'
+import { ResponsePhase, STREAM_FLAG_WARNING_CHANGED, type ImpedanceFrame, type ImpedanceProgressFrame } from '../streaming/protocol'
 import type { ImpedanceTrace } from './useImpedance'
 
 /**
@@ -180,6 +180,17 @@ function ingestProgress(frame: ImpedanceProgressFrame) {
   // just ended — or just paused, since the range it chose is a status field too — is read back.
   if ((wasRunning && !running.value) || frame.phase === ResponsePhase.WaitingForLoadChange) {
     void refresh().catch(() => undefined)
+  } else if (running.value && (frame.header.flags & STREAM_FLAG_WARNING_CHANGED) !== 0) {
+    // The warning line while the run goes on, read only when the frame says it changed -- with the
+    // resolution marks, which change on the same points and qualify the same readout.
+    void api
+      .getOutputImpedanceStatus()
+      .then((status) => {
+        warning.value = status.warning
+        resolutionOhms.value = status.resolutionOhms ?? null
+        unresolvedHz.value = status.unresolvedHz ?? []
+      })
+      .catch(() => undefined)
   }
 
   // The level and range probes reuse this frame with counts of their own.

@@ -109,4 +109,9 @@ describe('crosstalkSections', () => {
     expect(sections).toEqual(crosstalkSections(subject, ['chart', 'settings', 'measurements']))
     expect(sections.map((s) => `${s.kind}:${s.title ?? ''}`)).toEqual(['keyValues:Settings', 'table:Measurements'])
   })
+
+  it('prints the run warning beside the readings', () => {
+    const sections = crosstalkSections({ ...subject, runWarning: 'No tone was found.' }, ['measurements'])
+    expect(sections[0]).toEqual({ kind: 'callout', title: 'Run warning.', text: 'No tone was found.' })
+  })
 })

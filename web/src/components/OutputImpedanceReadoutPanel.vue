@@ -92,12 +92,14 @@ function hz(f: number): string {
         <div>{{ rightChannelIsReference ? 'Complex — right channel is the reference' : 'Magnitude only — assumes Zout in phase with the load' }}</div>
       </div>
 
-      <p v-if="warning" class="mt-2 text-[11px] text-amber-600 dark:text-amber-500">{{ warning }}</p>
       <p v-if="readings.worst.ohms <= MIN_MEASURABLE_OHMS" class="mt-2 text-[11px] text-amber-600 dark:text-amber-500">
         Every point read no output impedance at all — an ideal source, so there is no curve to draw. On the
         simulator that is the status bar's Zout dropdown at None; pick one of its two impedances and a load.
       </p>
     </template>
     <p v-else class="text-xs text-neutral-400 dark:text-neutral-600">No output impedance measured yet.</p>
+    <!-- Outside the readings: the Zout curve needs two points of the second pass, and a probe that
+         settled short or a point flagged in the first pass is said while the run is still on it. -->
+    <p v-if="warning" class="mt-2 text-[11px] text-amber-600 dark:text-amber-500">{{ warning }}</p>
   </CollapsibleSection>
 </template>

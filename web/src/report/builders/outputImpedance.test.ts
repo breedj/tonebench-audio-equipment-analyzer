@@ -124,4 +124,11 @@ describe('outputImpedanceSections', () => {
     expect(sections).toEqual(outputImpedanceSections(subject, ['chart', 'settings', 'measurements']))
     expect(sections.map((s) => `${s.kind}:${s.title ?? ''}`)).toEqual(['keyValues:Settings', 'table:Measurements', 'keyValues:'])
   })
+
+  it('prints the run warning beside the readings -- the live line, or the one a stored result kept', () => {
+    const live = outputImpedanceSections({ ...subject, runWarning: 'The level probe settled short.' }, ['measurements'])
+    expect(live[0]).toEqual({ kind: 'callout', title: 'Run warning.', text: 'The level probe settled short.' })
+    const stored = outputImpedanceSections({ ...subject, paramsJson: JSON.stringify({ warning: 'At every point...' }) }, ['settings'])
+    expect(stored.map((s) => s.kind)).toContain('callout')
+  })
 })

@@ -54,6 +54,15 @@ public sealed class CrosstalkRunner(
     private string? _error;
     private string? _warning;
 
+    // Sentences about the run as a whole -- a level probe that settled short, a generator that
+    // clipped -- kept ahead of the per-point ones the warning line is recomposed from. Not parked:
+    // the parked _warning is the composed line.
+    private string? _runNotes;
+
+    // What the last progress frame told the client about the warning line -- see
+    // ResponseCaptureSupport.WarningBroadcast.
+    private readonly ResponseCaptureSupport.WarningBroadcast _warningBroadcast = new();
+
     /// <summary>
     /// The widest input range a point of the run on hand was read at -- see <see cref="AsRunInputRangeDbv"/>.
     /// </summary>
@@ -190,6 +199,8 @@ public sealed class CrosstalkRunner(
                 _binHz = request.EffectiveSampleRateHz / steps[0].FftSize;
                 _error = null;
                 _warning = null;
+                _runNotes = null;
+                _warningBroadcast.Reset();
                 _inputRangeDbv = null;
                 _floored = [];
                 _traces = [];
@@ -256,6 +267,8 @@ public sealed class CrosstalkRunner(
             _generatorAmpDbv = 0.0;
             _error = null;
             _warning = null;
+            _runNotes = null;
+            _warningBroadcast.Reset();
             _inputRangeDbv = null;
             _floored = [];
 
@@ -370,6 +383,8 @@ public sealed class CrosstalkRunner(
         _fftSize = 0;
         _error = null;
         _warning = null;
+        _runNotes = null;
+        _warningBroadcast.Reset();
         _inputRangeDbv = null;
         _floored = [];
         _lastRequest = null;
@@ -509,7 +524,7 @@ public sealed class CrosstalkRunner(
                     {
                         flagged.Add((pass, step.FrequencyHz, captured.Suspect));
                         lock (_stateLock)
-                            _warning = ResponseCaptureSupport.JoinWarnings(FlaggedPointsWarning(request, flagged), FloorWarning(request, _floored));
+                            _warning = ComposeWarning(request, flagged);
                     }
 
                     toneWatch.Record(step.FrequencyHz, captured.Suspect);
@@ -535,7 +550,7 @@ public sealed class CrosstalkRunner(
                             if (!_floored.TryGetValue(pass.Kind, out var list))
                                 _floored[pass.Kind] = list = [];
                             list.Add(step.FrequencyHz);
-                            _warning = ResponseCaptureSupport.JoinWarnings(FlaggedPointsWarning(request, flagged), FloorWarning(request, _floored));
+                            _warning = ComposeWarning(request, flagged);
                         }
                     }
 
@@ -559,6 +574,9 @@ public sealed class CrosstalkRunner(
                         + "{PeakDbv:0.##} dBV at {PredictorGenDbv:0.##} dBV",
                     pass.Label, points.Count, generatorAmpDbv, predictorPeakDbv, predictorGenDbv);
             }
+
+            if (session.OutputClippedDuringAcquisition)
+                AddRunNote(SteppedCaptureSupport.GeneratorClippedNote);
 
             BroadcastProgress(_pointCount, _pointCount, FrequencyResponsePhase.Sweeping);
             terminalPhase = FrequencyResponsePhase.Finished;
@@ -663,7 +681,8 @@ public sealed class CrosstalkRunner(
                 SetGeneratorAmpDbv(genDbv);
                 BroadcastProgress(done, total, phase);
             },
-            ct);
+            ct,
+            settledShort: note => AddRunNote(request.Passes.Count > 1 ? $"In the {pass.DisplayLabel} pass: {note}" : note));
 
         SetGeneratorAmpDbv(result.GenDbv);
         return result;
@@ -832,10 +851,33 @@ public sealed class CrosstalkRunner(
     private void BroadcastProgress(int done, int total, FrequencyResponsePhase phase)
     {
         double generatorAmpDbv;
+        bool warningChanged;
         lock (_stateLock)
+        {
             generatorAmpDbv = _generatorAmpDbv;
+            warningChanged = _warningBroadcast.Changed(_warning);
+        }
 
-        hub.Broadcast(StreamFrame.EncodeFrequencyResponseProgress(done, total, phase, generatorAmpDbv, StreamFlags.Crosstalk));
+        hub.Broadcast(StreamFrame.EncodeFrequencyResponseProgress(
+            done, total, phase, generatorAmpDbv, StreamFlags.Crosstalk, warningChanged));
+    }
+
+    /// <summary>
+    /// The run's warning line: the notes about the run as a whole first, then the flagged points
+    /// and the floor marks. Call under <c>_stateLock</c>.
+    /// </summary>
+    private string? ComposeWarning(CrosstalkRequest request, IReadOnlyList<(CrosstalkPass Pass, double FreqHz, int Suspect)> flagged) =>
+        ResponseCaptureSupport.JoinWarnings(
+            _runNotes, ResponseCaptureSupport.JoinWarnings(FlaggedPointsWarning(request, flagged), FloorWarning(request, _floored)));
+
+    /// <summary>See <c>SteppedResponseRunner.AddRunNote</c>.</summary>
+    private void AddRunNote(string note)
+    {
+        lock (_stateLock)
+        {
+            _runNotes = ResponseCaptureSupport.JoinWarnings(_runNotes, note);
+            _warning = ResponseCaptureSupport.JoinWarnings(_warning, note);
+        }
     }
 
     /// <summary>One measured point of one pass.</summary>

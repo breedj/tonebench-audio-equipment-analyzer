@@ -9,7 +9,7 @@ export interface CrosstalkReading {
   freqHz: number
   db: number
   /**
-   * The victim read within 6 dB of its own floor here, so the figure is an upper bound: the
+   * The victim read within 10 dB of its own floor here, so the figure is an upper bound: the
    * crosstalk is no more than this, and may be far less.
    */
   floor: boolean

@@ -213,7 +213,8 @@ public class CrosstalkRunnerTests
     /// A good amplifier's crosstalk is below the analyzer's floor at most frequencies, and a curve
     /// read there is the floor: a "worst" figure taken off it quotes the analyzer, not the DUT. Every
     /// point of a run whose victim hears nothing but its own floor is marked, on the status, on the
-    /// warning line, and in the saved parameters.
+    /// warning line, and in the saved parameters. Every point, not most: at a 6 dB margin about one
+    /// point in sixteen escaped on its own noise, which is how this test came to fail one run in a few.
     /// </summary>
     [Fact]
     public async Task ARunWhoseVictimHearsOnlyItsOwnFloor_MarksEveryPointAsTheFloor()
@@ -228,7 +229,7 @@ public class CrosstalkRunnerTests
         Assert.All(status.Floored, f => Assert.Equal(started.FrequenciesHz, f.FreqHz));
         Assert.NotNull(status.Warning);
         Assert.Contains("In the L→R pass, the points at", status.Warning);
-        Assert.Contains("read within 6 dB of the right input's own floor, so the crosstalk there is no more than shown.", status.Warning);
+        Assert.Contains("read within 10 dB of the right input's own floor, so the crosstalk there is no more than shown.", status.Warning);
         Assert.Contains("In the R→L pass, the points at", status.Warning);
         Assert.Contains("of the left input's own floor", status.Warning);
 
@@ -255,7 +256,7 @@ public class CrosstalkRunnerTests
         var one = Request(direction: CrosstalkDirection.RightToLeft);
         Assert.Null(CrosstalkRunner.FloorWarning(one, new Dictionary<FrequencyResponseTraceKind, List<double>>()));
         Assert.Equal(
-            "The point at 1.26 kHz read within 6 dB of the left input's own floor, so the crosstalk there is no more than shown.",
+            "The point at 1.26 kHz read within 10 dB of the left input's own floor, so the crosstalk there is no more than shown.",
             CrosstalkRunner.FloorWarning(one, new Dictionary<FrequencyResponseTraceKind, List<double>>
             {
                 [FrequencyResponseTraceKind.CrosstalkRightToLeft] = [1260.0],

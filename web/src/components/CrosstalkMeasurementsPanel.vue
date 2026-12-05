@@ -52,7 +52,7 @@ const blocks = computed(() =>
             <tr>
               <td
                 class="pr-2 font-sans"
-                title="The highest (least negative) point on the curve that is not the floor, and where it is. A point read within 6 dB of the victim input's own floor is an upper bound and is never the worst."
+                title="The highest (least negative) point on the curve that is not the floor, and where it is. A point read within 10 dB of the victim input's own floor is an upper bound and is never the worst."
               >
                 Worst
               </td>

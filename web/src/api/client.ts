@@ -2367,7 +2367,7 @@ export interface OscilloscopeParameters {
 
 /** A crosstalk type's stored settings — see CrosstalkParameters server-side. */
 /**
- * The frequencies of one crosstalk direction at which the victim input read within 6 dB of its own
+ * The frequencies of one crosstalk direction at which the victim input read within 10 dB of its own
  * floor -- where the figure is an upper bound rather than a reading. Tonebench.Data.CrosstalkFloorPoints.
  */
 export interface CrosstalkFloorPointsJson {

@@ -742,11 +742,15 @@ public sealed class CrosstalkRunner(
 
     /// <summary>
     /// How close to its own floor a victim reading has to be to count as the floor rather than as
-    /// crosstalk. Six decibels: within that the floor's own power is at least a quarter of what was
+    /// crosstalk. Ten decibels: within that the floor's own power is at least a tenth of what was
     /// read, so the figure is the floor plus whatever crosstalk there is -- an upper bound, and the
-    /// curve's lowest points on a good amplifier are exactly these.
+    /// curve's lowest points on a good amplifier are exactly these. It was six, which a single
+    /// record's noise bin clears on its own about one point in sixteen (a Rayleigh-distributed bin
+    /// exceeds its median by 6 dB with probability e^(-4 ln 2)), so a victim hearing nothing but its
+    /// floor left points unmarked at random; at ten that is about one in a thousand. A wider margin
+    /// cannot make a mark false, the mark claiming only that the crosstalk is no more than shown.
     /// </summary>
-    public const double FloorMarginDb = 6.0;
+    public const double FloorMarginDb = 10.0;
 
     /// <summary>
     /// Whether the victim's reading at the tone's bin is within <see cref="FloorMarginDb"/> of the

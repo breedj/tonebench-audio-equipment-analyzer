@@ -113,7 +113,7 @@ export function crosstalkMeasurementSections(traces: ResponseTrace[], floored: r
     sections.push({
       kind: 'paragraph',
       text:
-        'A figure marked (floor) was read within 6 dB of the victim input\'s own noise floor: the crosstalk there is no more '
+        'A figure marked (floor) was read within 10 dB of the victim input\'s own noise floor: the crosstalk there is no more '
         + 'than shown, and may be far less. The worst figure is taken from the points above the floor.',
     })
   }

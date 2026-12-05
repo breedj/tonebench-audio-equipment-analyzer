@@ -32,7 +32,7 @@ import {
 } from '../impedance/stimulusSettings'
 import { useImpedance } from '../composables/useImpedance'
 import { useImpedanceFixture } from '../composables/useImpedanceFixture'
-import { isPowerUnit } from '../measurements/levelMode'
+import { generatorCeilingProblem, isPowerUnit, voltageLevelDbv } from '../measurements/levelMode'
 import { formatHz } from '../response/format'
 import { formatOhms } from '../impedance/equivalent'
 import { matchesStoredFixture } from '../impedance/fixture'
@@ -43,6 +43,11 @@ import EstimateBadge from './EstimateBadge.vue'
 
 const props = defineProps<{
   running: boolean
+  /**
+   * The analyzer's output ranges in dBV, whose widest is the highest level its generator can play
+   * -- the bench's own ceiling, refused here as the server refuses it (GeneratorCeiling).
+   */
+  outputRangesDbv?: readonly number[] | null
   /**
    * The rates this bench can both capture and *play a stimulus at*, which is what decides the
    * spans below: a span is analysed to Nyquist, so it names a sample rate, and this measurement
@@ -559,6 +564,16 @@ const ratePairProblem = computed(() =>
 )
 
 /**
+ * A calibration level louder than this bench can play. Said rather than enforced, like the rate
+ * pair below: it refuses the calibration buttons and not RUN, which plays the drive level, and the
+ * server refuses the capture with the same words (GeneratorCeiling).
+ */
+const calibrationCeilingProblem = computed(() =>
+  generatorCeilingProblem(
+    voltageLevelDbv(form.calibrationLevelValue, form.levelUnit), props.outputRangesDbv, 'The calibration level'),
+)
+
+/**
  * The same thing for a <i>calibration</i> capture, which is a separate button reading the separate
  * calibration selector. Said rather than enforced: the capture is refused server-side with a
  * message of its own, and these buttons are gated only on <c>running</c>.
@@ -586,6 +601,9 @@ const invalid = computed<string | null>(() => {
   if (!Number.isFinite(form.calibrationLevelValue)) return 'The calibration level must be a number.'
   if (form.levelUnit !== 'Dbv' && form.calibrationLevelValue <= 0)
     return 'A calibration voltage must be positive.'
+  const ceiling = generatorCeilingProblem(
+    voltageLevelDbv(form.levelValue, form.levelUnit), props.outputRangesDbv, 'The drive level')
+  if (ceiling) return ceiling
   if (form.averageCount < 1 || form.averageCount > MAX_AVERAGES)
     return `Averages must be between 1 and ${MAX_AVERAGES}.`
   if (usesChirp.value) {
@@ -1305,5 +1323,8 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
        different button: this one does not block RUN, which plays the measurement stimulus. -->
   <p v-if="calibrationRatePairProblem" class="text-xs text-amber-600 dark:text-amber-400">
     {{ calibrationRatePairProblem }}
+  </p>
+  <p v-if="calibrationCeilingProblem" class="text-xs text-amber-600 dark:text-amber-400">
+    {{ calibrationCeilingProblem }}
   </p>
 </template>

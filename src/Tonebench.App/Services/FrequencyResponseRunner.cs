@@ -36,10 +36,8 @@ public sealed class FrequencyResponseRunner(
     /// <summary>Columns sent to the chart per trace. Roughly 2x a wide display, per the project's decimation rule.</summary>
     public const int DisplayColumns = 1600;
 
-    /// <summary>Where the output-referred level probe starts, and the ceiling it will not exceed. Both from the previous app.</summary>
+    /// <summary>Where the output-referred level probe starts. From the previous app; its ceiling is the bench's own, <see cref="FrequencyResponseRequest.GeneratorCeilingDbv"/>.</summary>
     private const double ProbeStartDbv = -40.0;
-
-    private const double MaxGeneratorDbv = 18.0;
 
     private const double MinGeneratorDbv = -60.0;
 
@@ -173,6 +171,8 @@ public sealed class FrequencyResponseRunner(
     /// <exception cref="ArgumentOutOfRangeException">The request is not measurable.</exception>
     public async Task<FrequencyResponseStarted> StartAsync(FrequencyResponseRequest request, CancellationToken ct)
     {
+        // The bench's generator ceiling, before Validate() reads it -- see GeneratorCeiling.
+        request = request with { MaxGeneratorDbv = session.MaxGeneratorDbv };
         request.Validate();
 
         if (!session.Connected)
@@ -1091,7 +1091,7 @@ public sealed class FrequencyResponseRunner(
             // maximum and running the whole measurement at full output off a single bad record. See
             // ResponseCaptureSupport.CorrectProbeAmplitude.
             var (corrected, outcome) = ResponseCaptureSupport.CorrectProbeAmplitude(
-                amplitude, shortfall, ceilingAsked, MaxGeneratorDbv, MinGeneratorDbv);
+                amplitude, shortfall, ceilingAsked, request.GeneratorCeilingDbv, MinGeneratorDbv);
             amplitude = corrected;
 
             if (outcome == ResponseCaptureSupport.ProbeCorrection.BelowFloor)
@@ -1113,13 +1113,13 @@ public sealed class FrequencyResponseRunner(
                 if (!OutputLevelReach.Reached(target, measuredDbv, request.LevelUnit))
                 {
                     throw new InvalidOperationException(
-                        OutputLevelReach.Message(target, measuredDbv, request.LevelUnit, request.LoadOhms, MaxGeneratorDbv));
+                        OutputLevelReach.Message(target, measuredDbv, request.LevelUnit, request.LoadOhms, request.GeneratorCeilingDbv));
                 }
 
                 logger.LogWarning(
                     "The requested output level of {Target:0.##} dBV needs more than the {Max:0.##} dBV the generator can produce; "
                         + "measuring at {Max:0.##} dBV instead",
-                    target, MaxGeneratorDbv, MaxGeneratorDbv);
+                    target, request.GeneratorCeilingDbv, request.GeneratorCeilingDbv);
                 break;
             }
 

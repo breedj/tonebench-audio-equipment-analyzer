@@ -6588,6 +6588,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :reference="impulseReference"
                   :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
                   @capture-reference="loopbackDialogOpen = true"
                 />
               </template>
@@ -6975,6 +6976,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :min-stimulus-frequency-hz="ranges?.minStimulusFrequencyHz ?? 0"
                   :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
                   :clock-drift-ppm="ranges?.clockDriftPpm ?? null"
                   :clock-drift-measured-utc="ranges?.clockDriftMeasuredUtc ?? null"
                   :bench-has-two-clocks="ranges?.benchHasTwoClocks ?? false"
@@ -7895,6 +7897,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
                   :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
                   @calibrate="calibrateImpedance"
                 />
               </template>

@@ -1062,7 +1062,10 @@ public class FrequencyResponseRunnerTests
         await harness.Runner.StartAsync(request, CancellationToken.None);
         AssertFinished(await AwaitCompletionAsync(harness.Runner));
 
-        Assert.Equal(request, harness.Runner.LastRequest);
+        // The runner stamps the bench's generator ceiling on before it validates -- see
+        // GeneratorCeiling -- so the as-run request is the one asked for plus that figure.
+        Assert.Equal(request with { MaxGeneratorDbv = harness.Session.MaxGeneratorDbv }, harness.Runner.LastRequest);
+        Assert.Equal(18.0, harness.Runner.LastRequest!.MaxGeneratorDbv);
     }
 
     [Theory]

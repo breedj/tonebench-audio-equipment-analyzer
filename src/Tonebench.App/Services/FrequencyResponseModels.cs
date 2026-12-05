@@ -551,6 +551,15 @@ public sealed record FrequencyResponseRequest(
     /// </summary>
     public bool SolvesGeneratorLevel => LevelMode != ThdSweepLevelMode.GeneratorVoltage;
 
+    /// <summary>
+    /// The bench's generator ceiling in dBV, stamped by the runner before <see cref="Validate"/> --
+    /// see <see cref="GeneratorCeiling"/>. Null where it is not known, which refuses nothing.
+    /// </summary>
+    public double? MaxGeneratorDbv { get; init; }
+
+    /// <summary>The ceiling an output-referred level probe may climb to.</summary>
+    public double GeneratorCeilingDbv => GeneratorCeiling.Of(MaxGeneratorDbv);
+
     public void Validate()
     {
         // Only where something reads it: a cut-off left at any value by a chirp run must not refuse
@@ -655,6 +664,11 @@ public sealed record FrequencyResponseRequest(
                 nameof(LevelValue), LevelValue,
                 LevelUnit.IsPower() ? "A target power must be positive." : "A voltage amplitude must be positive.");
         }
+
+        // A generator-referred level is played as typed, so one the bench cannot play is refused
+        // here; an output-referred target is the probe's to reach, and OutputLevelReach judges it.
+        if (LevelMode == ThdSweepLevelMode.GeneratorVoltage)
+            GeneratorCeiling.Require(LevelDbv, MaxGeneratorDbv, nameof(LevelValue), "The generator level");
     }
 }
 

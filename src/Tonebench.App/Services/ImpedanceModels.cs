@@ -305,6 +305,12 @@ public sealed record ImpedanceRequest(
     public IReadOnlyList<double>? AvailableSampleRatesHz { get; init; }
 
     /// <summary>
+    /// The bench's generator ceiling in dBV, stamped by the runner before <see cref="Validate"/> --
+    /// see <see cref="GeneratorCeiling"/>. Null where it is not known, which refuses nothing.
+    /// </summary>
+    public double? MaxGeneratorDbv { get; init; }
+
+    /// <summary>
     /// This request with a fixed-resolution stepped run's analysis on the bench's ladder -- the
     /// stepped response's own rule, on this record's stepped pair. A broadband run, or an adaptive
     /// one, is left alone.
@@ -558,6 +564,14 @@ public sealed record ImpedanceRequest(
             throw new ArgumentOutOfRangeException(
                 nameof(CalibrationLevelValue), CalibrationLevelValue, "A calibration voltage must be positive.");
         }
+
+        // Only the level this run plays, unlike the two checks above: a calibration level louder
+        // than this bench can play is a fact about the bench, not an unusable value, and must not
+        // refuse a measurement that never plays it.
+        GeneratorCeiling.Require(
+            GeneratorDbv, MaxGeneratorDbv,
+            IsCalibration ? nameof(CalibrationLevelValue) : nameof(LevelValue),
+            IsCalibration ? "The calibration level" : "The drive level");
 
         // Only where a run would read it, the same rule the two settings groups follow: an untouched
         // default must not block a measurement that never looks at it.

@@ -1,12 +1,16 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   activeLevel,
   applyStoredLevel,
   createLevelForm,
   DEFAULT_LEVEL_BY_MODE,
+  generatorCeilingProblem,
   isPowerMode,
   isPowerUnit,
   LEVEL_MODES,
+  levelAboveCeiling,
   levelByModeOf,
   levelInvalid,
   levelTargetVolt,
@@ -18,6 +22,7 @@ import {
   setLevelValue,
   solvesGeneratorLevel,
   VOLTAGE_LEVEL_UNITS,
+  voltageLevelDbv,
 } from './levelMode'
 
 describe('the unit lists', () => {
@@ -226,5 +231,67 @@ describe('levelInvalid', () => {
     const form = createLevelForm({ mode: 'GeneratorVoltage' })
     setLevelValue(form, Number.NaN)
     expect(levelInvalid(form, 8)).toBe('The level must be a number.')
+  })
+})
+
+describe('the generator ceiling', () => {
+  const qa403 = [-12, -2, 8, 18]
+  const card = [-12, -2, 8]
+
+  it('refuses a generator level above the bench\'s widest output range, naming it', () => {
+    const form = createLevelForm({ mode: 'GeneratorVoltage' })
+    setLevelValue(form, 10)
+    expect(levelAboveCeiling(form, card)).toContain('above the 8 dBV (2.512 V)')
+    expect(levelAboveCeiling(form, qa403)).toBeNull()
+  })
+
+  it('accepts a level typed at the ceiling in volts, whose dBV is a hair above it', () => {
+    const form = createLevelForm({ mode: 'GeneratorVoltage' })
+    setLevelUnit(form, 'Volt')
+    setLevelValue(form, 2.512)
+    expect(voltageLevelDbv(2.512, 'Volt')).toBeGreaterThan(8)
+    expect(levelAboveCeiling(form, card)).toBeNull()
+  })
+
+  it('refuses nothing where the ladder is not known, as the server does', () => {
+    const form = createLevelForm({ mode: 'GeneratorVoltage' })
+    setLevelValue(form, 30)
+    expect(levelAboveCeiling(form, null)).toBeNull()
+    expect(levelAboveCeiling(form, [])).toBeNull()
+  })
+
+  it('leaves an output-referred target to the level probe', () => {
+    const form = createLevelForm({ mode: 'OutputVoltage' })
+    setLevelValue(form, 20)
+    expect(levelAboveCeiling(form, card)).toBeNull()
+  })
+
+  it('converts each voltage unit, and refuses to convert a power', () => {
+    expect(voltageLevelDbv(-6, 'Dbv')).toBe(-6)
+    expect(voltageLevelDbv(1, 'Volt')).toBeCloseTo(0, 12)
+    expect(voltageLevelDbv(100, 'MilliVolt')).toBeCloseTo(-20, 12)
+    expect(voltageLevelDbv(1, 'Watt')).toBeNaN()
+    expect(voltageLevelDbv(0, 'Volt')).toBeNaN()
+  })
+
+  it('names what the level is', () => {
+    expect(generatorCeilingProblem(12, card, 'The drive level')).toMatch(/^The drive level of 12 dBV/)
+  })
+})
+
+describe('the generator ceiling reaches the three broadband panels', () => {
+  const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
+  const app = read('../App.vue')
+
+  // A check that a panel computes and App.vue never feeds is a check against an empty ladder,
+  // which refuses nothing -- the panel passes its own test and the bench never sees it.
+  it.each([
+    ['FrequencyResponseConfigPanel', 'levelAboveCeiling(form.level, props.outputRangesDbv)'],
+    ['ImpulseResponseConfigPanel', 'levelAboveCeiling(form.level, props.outputRangesDbv)'],
+    ['ImpedanceConfigPanel', 'props.outputRangesDbv'],
+  ])('%s reads the ranges and App.vue hands them over', (panel, use) => {
+    expect(read(`../components/${panel}.vue`)).toContain(use)
+    const mount = app.slice(app.indexOf(`<${panel}`))
+    expect(mount.slice(0, mount.indexOf('/>'))).toContain(':output-ranges-dbv="ranges?.outputRangesDbv"')
   })
 })

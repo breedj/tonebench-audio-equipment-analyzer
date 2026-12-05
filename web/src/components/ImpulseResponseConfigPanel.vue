@@ -22,6 +22,7 @@ import {
   applyStoredLevel,
   createLevelForm,
   isPowerMode as modeIsPower,
+  levelAboveCeiling,
   levelByModeOf,
   levelInvalid,
   levelTargetVolt,
@@ -58,6 +59,11 @@ import EstimateBadge from './EstimateBadge.vue'
 
 const props = defineProps<{
   running: boolean
+  /**
+   * The analyzer's output ranges in dBV, whose widest is the highest level its generator can play
+   * -- the bench's own ceiling, refused here as the server refuses it (GeneratorCeiling).
+   */
+  outputRangesDbv?: readonly number[] | null
   /**
    * The bench's measured clock drift in ppm, or null when no measurement here can be corrected for
    * it — the frequency-response panel takes the same pair, from the same place, and the two read
@@ -408,7 +414,7 @@ const ratePairProblem = computed(() =>
 
 const measurementProblem = computed<string | null>(() => {
   if (ratePairProblem.value) return ratePairProblem.value
-  const levelProblem = levelInvalid(form.level, loadOhms.value)
+  const levelProblem = levelInvalid(form.level, loadOhms.value) ?? levelAboveCeiling(form.level, props.outputRangesDbv)
   if (levelProblem) return levelProblem
   const averages = averageCountError(form.averageCount)
   if (averages) return averages

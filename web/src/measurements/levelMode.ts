@@ -240,3 +240,47 @@ export function levelInvalid(form: LevelForm, loadOhms: number): string | null {
   if (unit !== 'Dbv' && !(value > 0)) return `A level in ${levelUnitLabel(unit)} must be above 0.`
   return null
 }
+
+/** GeneratorCeiling.ToleranceDb: a level typed at the ceiling in volts comes back a hair above it in dBV. */
+export const GENERATOR_CEILING_TOLERANCE_DB = 0.01
+
+/** A voltage level in dBV, whichever voltage unit it was typed in. NaN for a power unit or a figure a voltage cannot be. */
+export function voltageLevelDbv(value: number, unit: SweepLevelUnit): number {
+  if (unit === 'Dbv') return value
+  if (!(value > 0)) return Number.NaN
+  if (unit === 'Volt') return 20 * Math.log10(value)
+  if (unit === 'MilliVolt') return 20 * Math.log10(value / 1000)
+  return Number.NaN
+}
+
+const trim = (value: number, digits: number): string => String(Number(value.toFixed(digits)))
+
+/**
+ * Why a generator level cannot be played on this bench, or null -- the client's copy of
+ * `GeneratorCeiling.Require`, so a panel refuses what the server would refuse rather than turning
+ * RUN into a 400. The ceiling is the bench's widest output range: 18 dBV on a QA403, a sound
+ * card's own full scale elsewhere. Null where the ladder is not known, as the server's is.
+ */
+export function generatorCeilingProblem(
+  levelDbv: number,
+  outputRangesDbv: readonly number[] | null | undefined,
+  what = 'The generator level',
+): string | null {
+  if (!outputRangesDbv || outputRangesDbv.length === 0 || !Number.isFinite(levelDbv)) return null
+  const max = Math.max(...outputRangesDbv)
+  if (!(levelDbv > max + GENERATOR_CEILING_TOLERANCE_DB)) return null
+  return (
+    `${what} of ${trim(levelDbv, 2)} dBV (${trim(Math.pow(10, levelDbv / 20), 3)} V) is above the ` +
+    `${trim(max, 2)} dBV (${trim(Math.pow(10, max / 20), 3)} V) this bench's generator can play.`
+  )
+}
+
+/**
+ * The level form's half of that: only in Generator voltage mode, where the level is played as
+ * typed. An output-referred target is the level probe's to reach, and the server judges it there.
+ */
+export function levelAboveCeiling(form: LevelForm, outputRangesDbv: readonly number[] | null | undefined): string | null {
+  if (solvesGeneratorLevel(form.mode)) return null
+  const { value, unit } = activeLevel(form)
+  return generatorCeilingProblem(voltageLevelDbv(value, unit), outputRangesDbv)
+}

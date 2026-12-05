@@ -17,6 +17,7 @@ import {
   applyStoredLevel,
   createLevelForm,
   isPowerMode as modeIsPower,
+  levelAboveCeiling,
   levelByModeOf,
   levelInvalid,
   levelTargetVolt,
@@ -53,6 +54,11 @@ import EstimateBadge from './EstimateBadge.vue'
 
 const props = defineProps<{
   running: boolean
+  /**
+   * The analyzer's output ranges in dBV, whose widest is the highest level its generator can play
+   * -- the bench's own ceiling, refused here as the server refuses it (GeneratorCeiling).
+   */
+  outputRangesDbv?: readonly number[] | null
   /** The connected analyzer's lowest usable stimulus frequency, in Hz; 0 on one with no floor. */
   minStimulusFrequencyHz?: number
   /**
@@ -386,7 +392,7 @@ const ratePairProblem = computed(() =>
 
 const invalid = computed<string | null>(() => {
   if (ratePairProblem.value) return ratePairProblem.value
-  const levelProblem = levelInvalid(form.level, loadOhms.value)
+  const levelProblem = levelInvalid(form.level, loadOhms.value) ?? levelAboveCeiling(form.level, props.outputRangesDbv)
   if (levelProblem) return levelProblem
   const averages = averageCountError(form.averageCount)
   if (averages) return averages

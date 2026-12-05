@@ -168,7 +168,20 @@ public sealed record ImpulseResponseRequest(
             Stimulus: Stimulus,
             NoiseCutoffHz: NoiseCutoffHz,
             ClockDriftPpm: ClockDriftPpm,
-            GeneratorSampleRateHz: GeneratorSampleRateHz);
+            GeneratorSampleRateHz: GeneratorSampleRateHz)
+        {
+            MaxGeneratorDbv = MaxGeneratorDbv,
+        };
+
+    /// <summary>
+    /// The bench's generator ceiling in dBV, stamped by the runner before <see cref="Validate"/> and
+    /// handed to <see cref="AsAcquisition"/>, whose validation refuses a level above it -- see
+    /// <see cref="GeneratorCeiling"/>.
+    /// </summary>
+    public double? MaxGeneratorDbv { get; init; }
+
+    /// <summary>The ceiling an output-referred level probe may climb to.</summary>
+    public double GeneratorCeilingDbv => GeneratorCeiling.Of(MaxGeneratorDbv);
 
     public double SampleRateHz => AsAcquisition().SampleRateHz;
 

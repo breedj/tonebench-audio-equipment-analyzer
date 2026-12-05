@@ -565,7 +565,7 @@ public sealed class ImpedanceRunner(
                     }
                 }
 
-                PublishPass(pass);
+                PublishPass(pass, passes);
 
                 lock (_stateLock)
                     _passesCompleted = passes;
@@ -777,7 +777,14 @@ public sealed class ImpedanceRunner(
             // redraw the same curve at more expense. Complete() re-derives H from the accumulators
             // on every call, so this costs a solve and nothing else.
             if (request.IsNoise && !request.IsCalibration && record + 1 < request.AverageCount)
-                PublishPass(BuildPass(request, estimator.Complete(), peakDbv));
+            {
+                int completed;
+                lock (_stateLock)
+                    completed = _passesCompleted;
+
+                // A mid-pass curve, published with the passes already done rather than this one.
+                PublishPass(BuildPass(request, estimator.Complete(), peakDbv), completed);
+            }
         }
 
         var result = estimator.Complete();
@@ -959,7 +966,7 @@ public sealed class ImpedanceRunner(
     }
 
     /// <summary>Puts a pass -- finished, or partway through a noise average -- on the status and on the wire.</summary>
-    private void PublishPass(PassResult pass)
+    private void PublishPass(PassResult pass, int passesCompleted)
     {
         lock (_stateLock)
         {
@@ -971,7 +978,7 @@ public sealed class ImpedanceRunner(
         }
 
         foreach (var trace in pass.Traces)
-            hub.Broadcast(StreamFrame.EncodeImpedance(trace, StreamFlags.None));
+            hub.Broadcast(StreamFrame.EncodeImpedance(trace, StreamFlags.None, passesCompleted));
     }
 
     /// <summary>
@@ -1036,6 +1043,11 @@ public sealed class ImpedanceRunner(
         // per-point flag. See CaptureStepAsync.
         var flagged = new List<(double FreqHz, int Suspect)>();
 
+        // Points whose record reached the input range's full scale. The range is probed once and
+        // held, so a run whose fixture's level rises across the band (a resonance on the reference
+        // side, a load that is not what the probe saw) clips there -- and was only logged.
+        var overRange = new List<double>();
+
         for (int i = 0; i < steps.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -1049,7 +1061,9 @@ public sealed class ImpedanceRunner(
             {
                 flagged.Add((step.FrequencyHz, pointSuspect));
                 lock (_stateLock)
-                    _warning = ResponseCaptureSupport.JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged));
+                    _warning = ResponseCaptureSupport.JoinWarnings(
+                        ResponseCaptureSupport.JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged)),
+                        OverRangeWarning(overRange, session.InputRangeDbv));
             }
 
             freqHz[measured] = step.FrequencyHz;
@@ -1057,7 +1071,17 @@ public sealed class ImpedanceRunner(
             coherence[measured] = accumulator.Coherence;
             measured++;
             if (!double.IsNaN(pointPeakDbv))
+            {
                 worstPeakDbv = Math.Max(worstPeakDbv, pointPeakDbv);
+                if (pointPeakDbv >= session.InputRangeDbv - SpectrumPipeline.InputOverRangeMarginDb)
+                {
+                    overRange.Add(step.FrequencyHz);
+                    lock (_stateLock)
+                        _warning = ResponseCaptureSupport.JoinWarnings(
+                            ResponseCaptureSupport.JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged)),
+                            OverRangeWarning(overRange, session.InputRangeDbv));
+                }
+            }
 
             lock (_stateLock)
                 _pointsMeasured = measured;
@@ -1115,7 +1139,10 @@ public sealed class ImpedanceRunner(
             _capturedCalibration = calibration;
             _medianOhms = medianOhms;
             _driveCurrentAmps = driveCurrentAmps;
-            _warning = ResponseCaptureSupport.JoinWarnings(ResponseCaptureSupport.JoinWarnings(_standingWarning, warning), SteppedCaptureSupport.FlaggedPointsWarning(flagged));
+            _warning = ResponseCaptureSupport.JoinWarnings(
+                ResponseCaptureSupport.JoinWarnings(
+                    ResponseCaptureSupport.JoinWarnings(_standingWarning, warning), SteppedCaptureSupport.FlaggedPointsWarning(flagged)),
+                OverRangeWarning(overRange, session.InputRangeDbv));
         }
 
         hub.Broadcast(StreamFrame.EncodeImpedance(trace, StreamFlags.None));
@@ -1298,12 +1325,16 @@ public sealed class ImpedanceRunner(
 
         await ApplyInputRangeAsync(ranges.Max(), ct);
 
-        pipeline.Options = pipeline.Options with { FftSize = probeFftSize };
-        await ResponseCaptureSupport.ConfigureAndCaptureProbeAsync(
-            session, pipeline, ToneConfig(probeTone.FrequencyHz, generatorAmpDbv),
-            () => WaitForCaptureAsync(request, probeFftSize, ct), ct);
+        // A tone into a fixture, so through the stepped capture: a throwaway record first, then a
+        // checked one. The record the stimulus change armed can still hold the tone's onset and the
+        // fixture settling, which a peak read off it would range for -- the stepped points have
+        // never been read that way, and the probe that decides their range should not be either.
+        var snapshots = await SteppedCaptureSupport.CaptureWithStimulusAsync(
+            session, pipeline, ToneConfig(probeTone.FrequencyHz, generatorAmpDbv), probeFftSize,
+            ResponseCaptureSupport.CaptureTimeout(request.SampleRateHz, probeFftSize, session.CaptureDelayMs, session.StreamSettleMs),
+            ct, logger);
 
-        double peakDbv = ResponseCaptureSupport.PeakDbv(pipeline.LatestSnapshots());
+        double peakDbv = ResponseCaptureSupport.PeakDbv(snapshots);
 
         double selected = InputRangeSelector.For(ranges, peakDbv);
         logger.LogInformation(
@@ -1312,6 +1343,27 @@ public sealed class ImpedanceRunner(
             peakDbv, generatorAmpDbv, probeTone.FrequencyHz, selected);
 
         return selected;
+    }
+
+    /// <summary>
+    /// The warning line for stepped points whose record reached the input range's full scale; null
+    /// for none. Named by frequency, as the flagged points are, and by the range, which is the
+    /// lever: Manual ranging one rung wider, or a quieter drive.
+    /// </summary>
+    internal static string? OverRangeWarning(IReadOnlyList<double> freqHz, double rangeDbv)
+    {
+        if (freqHz.Count == 0)
+            return null;
+
+        static string Hz(double f) => f >= 1000.0
+            ? (f / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " kHz"
+            : f.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " Hz";
+
+        string which = freqHz.Count <= 4
+            ? string.Join(", ", freqHz.Select(Hz))
+            : $"{freqHz.Count} points from {Hz(freqHz[0])} to {Hz(freqHz[^1])}";
+        string range = rangeDbv.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        return $"The input reached the {range} dBV range's full scale at {which}; the impedance there may be read from a clipped record.";
     }
 
     /// <summary>

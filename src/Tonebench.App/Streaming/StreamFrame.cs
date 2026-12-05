@@ -1037,7 +1037,12 @@ public static class StreamFrame
     /// than a response maximum.</para>
     /// </summary>
     /// <param name="origin">None for the impedance runner, <see cref="StreamFlags.OutputImpedance"/> for the output-impedance runner's curve.</param>
-    public static byte[] EncodeImpedance(ImpedanceTrace trace, StreamFlags origin = StreamFlags.None)
+    /// <param name="passesCompleted">
+    /// The passes the run had completed when this curve was published, carried in the header's
+    /// otherwise unused <c>seq</c>. A continuous noise run publishes a curve after every record, so
+    /// counting curves counted records; the client reads the figure instead. 0 where nobody counts.
+    /// </param>
+    public static byte[] EncodeImpedance(ImpedanceTrace trace, StreamFlags origin = StreamFlags.None, int passesCompleted = 0)
     {
         RequireOriginFlag(origin);
         int columns = trace.FreqHz.Length;
@@ -1054,7 +1059,7 @@ public static class StreamFrame
         WriteHeader(
             buffer, StreamMsgType.Impedance, (byte)trace.Kind,
             StreamFlags.Decimated | StreamFlags.LogSpaced | origin,
-            seq: 0,
+            seq: (uint)Math.Max(0, passesCompleted),
             (float)trace.StartFreqHz, (float)trace.EndFreqHz, (uint)columns);
 
         int offset = HeaderLength;

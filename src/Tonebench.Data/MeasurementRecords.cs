@@ -1998,6 +1998,12 @@ public sealed record ImpedanceParameters(
     /// </remarks>
     IReadOnlyList<JsonElement>? ChartAnnotations = null,
     /// <summary>
+    /// The rate this run's generator was driven at where that was not the capture rate -- see
+    /// <see cref="ImpulseResponseParameters.GeneratorSampleRateHz"/>. Null on every bench with one
+    /// clock.
+    /// </summary>
+    double? GeneratorSampleRateHz = null,
+    /// <summary>
     /// The run's warning line as it stood when the result was saved -- a raised start, a record
     /// that broke and was retaken, a standard that reads as the wrong one. Null on a clean run, on
     /// a type's own params and on a result saved before it was recorded.

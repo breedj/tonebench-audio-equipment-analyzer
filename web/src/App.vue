@@ -1068,6 +1068,11 @@ const {
   switchOwner: switchImpedanceOwner,
 } = useImpedance()
 
+/** A calibration capture leaves its standard on screen; it is not a result. The server refuses it too. */
+const impedanceShowsAStandard = computed(
+  () => impedanceTraces.value.length > 0 && impedanceTraces.value.every((t) => t.kind === 'OpenCal' || t.kind === 'ShortCal'),
+)
+
 const {
   status: impulseStatus,
   phase: impulsePhase,
@@ -6398,8 +6403,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
               v-if="isImpedance"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
-              :disabled="impedanceRunning || impedanceTraces.length === 0"
-              title="Saves the impedance curve on screen as a new measurement result, together with the fixture calibration that produced it."
+              :disabled="impedanceRunning || impedanceTraces.length === 0 || impedanceShowsAStandard"
+              :title="impedanceShowsAStandard
+                ? 'The curve on screen is a calibration standard, which is kept with the measurement rather than saved as a result. Measure the DUT, then save that.'
+                : 'Saves the impedance curve on screen as a new measurement result, together with the fixture calibration that produced it.'"
               @click="openSaveDialog"
             >
               <ToolbarIcon name="save-result" tone="green" />

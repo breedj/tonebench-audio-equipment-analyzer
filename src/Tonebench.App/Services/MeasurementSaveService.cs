@@ -1546,6 +1546,14 @@ public sealed class MeasurementSaveService(
         var request = impedanceRunner.LastRequest
             ?? throw new InvalidOperationException("No impedance has been measured yet.");
 
+        // A captured standard is a ratio, not an impedance: it is kept with the measurement as its
+        // calibration, and saved as a result it would sit in History as a curve in dB that the
+        // impedance chart, the readings and the report all take for ohms.
+        if (request.IsCalibration)
+            throw new InvalidOperationException(
+                "The curve on screen is a calibration standard, which is kept with the measurement rather than saved as a result. "
+                    + "Measure the DUT, then save that.");
+
         // The calibrations are stored with the result too, not just on the type: a saved measurement
         // that cannot say which fixture calibration produced it is not reproducible.
         string paramsJson = JsonSerializer.Serialize(
@@ -1581,7 +1589,14 @@ public sealed class MeasurementSaveService(
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
                 ChartAnnotations: annotations,
-                Warning: string.IsNullOrWhiteSpace(status.Warning) ? null : status.Warning),
+                GeneratorSampleRateHz: request.GeneratorSampleRateHz == 0 ? null : request.GeneratorSampleRateHz,
+                Warning: string.IsNullOrWhiteSpace(status.Warning) ? null : status.Warning)
+            {
+                // The init-only member the record already had, and the save never set: a noise
+                // curve below its cut-off is the stimulus's own roll-off, so a result has to say
+                // where it was. Null for a run that played no noise.
+                NoiseCutoffHz = request.IsNoise ? request.NoiseCutoffHz : null,
+            },
             SerializerOptions);
 
         var info = session.Info;

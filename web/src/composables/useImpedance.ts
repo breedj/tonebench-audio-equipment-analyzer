@@ -259,9 +259,11 @@ function ingestTrace(frame: ImpedanceFrame) {
   const rest = traces.value.filter((t) => t.kind !== trace.kind)
   traces.value = [...rest, trace]
 
-  // A continuous run sends one curve per pass, so counting them is what advances the pass number
-  // without needing a frame of its own.
-  if (continuous.value && trace.kind === 'Impedance') passesCompleted.value += 1
+  // The pass number rides on the curve's own frame (header.seq). It was counted, one per curve --
+  // and a continuous noise run publishes a curve after every record, so a ten-average run read
+  // "pass 10" at the end of its first. A mid-pass curve carries the passes already done.
+  if (continuous.value && trace.kind === 'Impedance')
+    passesCompleted.value = Math.max(passesCompleted.value, frame.header.seq)
 }
 
 async function refreshStatus() {

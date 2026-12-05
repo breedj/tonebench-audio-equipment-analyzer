@@ -417,6 +417,8 @@ public sealed class CrosstalkRunner(
         var flagged = new List<(CrosstalkPass Pass, double FreqHz, int Suspect)>();
         // Every pass's points, in pass order; finished passes stay when a later one is cancelled.
         var pointsByPass = new List<(CrosstalkPass Pass, List<CrosstalkPoint> Points)>(passes.Count);
+        // The first pass's range probe, which the second reuses -- see below.
+        (double PeakDbv, double GenDbv)? firstRangeProbe = null;
 
         try
         {
@@ -472,7 +474,25 @@ public sealed class CrosstalkRunner(
 
                 if (predictionOwnsRange && double.IsNegativeInfinity(predictorPeakDbv))
                 {
-                    predictorPeakDbv = await ProbeInputRangeAsync(request, pass, generatorAmpDbv, ct);
+                    if (firstRangeProbe is { } first && first.GenDbv.Equals(generatorAmpDbv))
+                    {
+                        // The second pass at the same generator level starts from the first pass's
+                        // probe rather than probing again from the widest rung: two relay steps and
+                        // a capture saved. The other channel's gain is its own, so this is a seed and
+                        // no more -- the per-point predictor re-ranges from the first point's own
+                        // peak, and step-up stays live as the clip backstop.
+                        predictorPeakDbv = first.PeakDbv;
+                        logger.LogInformation(
+                            "Crosstalk {Pass}: input range seeded from the first pass's probe ({PeakDbv:0.##} dBV peak) rather than probed again",
+                            pass.Label, first.PeakDbv);
+                    }
+                    else
+                    {
+                        predictorPeakDbv = await ProbeInputRangeAsync(request, pass, generatorAmpDbv, ct);
+                        if (!double.IsNegativeInfinity(predictorPeakDbv))
+                            firstRangeProbe = (predictorPeakDbv, generatorAmpDbv);
+                    }
+
                     predictorGenDbv = generatorAmpDbv;
                 }
 
@@ -672,7 +692,10 @@ public sealed class CrosstalkRunner(
 
         SetPhase(FrequencyResponsePhase.DeterminingLevel);
 
-        int probeFftSize = request.FftSizeAt(SteppedCaptureSupport.ProbeFrequencyHz);
+        // Capped like the range probe: a level is one tone's bin, which 16384 points resolve at every
+        // rate, and the fixed mode's 131072 at 192 kHz made each of the probe's passes two 0.68 s
+        // records for nothing.
+        int probeFftSize = Math.Min(request.FftSizeAt(SteppedCaptureSupport.ProbeFrequencyHz), SteppedCaptureSupport.MaxProbeFftSize);
         var result = await SteppedCaptureSupport.ProbeGeneratorLevelAsync(
             session, pipeline, pass.Aggressor, request.LevelDbv, request.LevelUnit, request.LoadOhms, request.EffectiveSampleRateHz, probeFftSize,
             pass.GenerateLeft, pass.GenerateRight, CaptureTimeout(request, probeFftSize),

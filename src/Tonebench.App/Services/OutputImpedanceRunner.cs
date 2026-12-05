@@ -716,7 +716,10 @@ public sealed class OutputImpedanceRunner(
 
         SetPhase(FrequencyResponsePhase.DeterminingLevel);
 
-        int probeFftSize = request.FftSizeAt(SteppedCaptureSupport.ProbeFrequencyHz);
+        // Capped like the range probe: a level is one tone's bin, which 16384 points resolve at every
+        // rate, and the fixed mode's 131072 at 192 kHz made each of the probe's passes two 0.68 s
+        // records for nothing.
+        int probeFftSize = Math.Min(request.FftSizeAt(SteppedCaptureSupport.ProbeFrequencyHz), SteppedCaptureSupport.MaxProbeFftSize);
         var result = await SteppedCaptureSupport.ProbeGeneratorLevelAsync(
             session, pipeline, StreamChannel.Left, request.LevelDbv, request.LevelUnit, request.LoadOhms, request.EffectiveSampleRateHz, probeFftSize,
             generateLeft: true, generateRight: request.RightChannelIsReference, CaptureTimeout(request, probeFftSize),

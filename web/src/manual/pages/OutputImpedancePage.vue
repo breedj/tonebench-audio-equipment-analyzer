@@ -97,6 +97,15 @@ const { showPage } = useManual()
       stops and says so.
     </p>
 
+    <h3>How long it takes</h3>
+    <p>
+      The estimate under the settings is both passes and the one probe before the first; the load
+      change between them is yours and is not in it. The status bar's "about 2 min left" is measured
+      from the points as they land. While the run waits for <strong>CONTINUE</strong> it shows
+      nothing, and the timing starts again when the second pass does, so the minutes spent changing
+      the load are never taken for slow points.
+    </p>
+
     <h3>Below what the measurement can resolve</h3>
     <p>
       Zout comes from the difference between two nearly equal gains, about a millidecibel per

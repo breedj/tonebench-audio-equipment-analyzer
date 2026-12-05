@@ -79,6 +79,16 @@ const { showPage } = useManual()
       that hum as the tone.
     </p>
 
+    <h3>How long it takes</h3>
+    <p>
+      <strong>Both</strong> is two passes over the grid, and the estimate under the settings counts
+      both, with one range probe before the first (the second pass starts from it) or, in an
+      output-referred mode, a level probe per direction — the two channels need not have the same
+      gain. The status bar's "about 2 min left" is measured from the points as they land and covers
+      both passes; with <strong>Adaptive resolution</strong> on, each point is weighed by its own
+      record length, the bottom of the band being far slower than the top.
+    </p>
+
     <h3>Points read at the floor</h3>
     <p>
       A good amplifier's crosstalk is below the analyzer's own floor across much of the band, and a

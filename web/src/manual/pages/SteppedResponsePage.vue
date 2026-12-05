@@ -79,6 +79,19 @@ const { showPage } = useManual()
       does.
     </p>
 
+    <h3>How long it takes</h3>
+    <p>
+      The estimate under the settings counts what a point does: the capture delay and the audio
+      still queued for the DAC, the record the tone change arms (thrown away, because it still holds
+      part of the previous tone), the averages, and the probe at 1 kHz before the first point. Once
+      two points have been measured, the status bar adds how long is left — "about 2 min left" —
+      from how long the points so far have actually taken. With <strong>Adaptive resolution</strong>
+      on, a point at 20 Hz takes many times as long as one at 20 kHz, so the points are weighed by
+      their own predicted length rather than counted alike: otherwise the slow bottom of the band
+      would make the rest of the run look twice as long as it is. On the simulator a ten-point
+      run took 19.1 s against an estimate of 18.9 s.
+    </p>
+
     <h3>The amber line</h3>
     <p>
       The line under the chart appears the moment something is worth saying, not when the run ends,

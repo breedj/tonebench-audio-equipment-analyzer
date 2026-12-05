@@ -124,6 +124,13 @@ const { showPage } = useManual()
       is part old chirp and part new one is a period of nothing. The cost is one record per run, and
       the time estimate in the panel already includes it.
     </p>
+    <p>
+      That estimate also counts the capture delay, paid every time the stimulus changes, and the
+      probes before the first record: the input range at the generator level, and in an
+      output-referred mode the level search too. Once a single run has taken two records, the status
+      bar adds how long is left, measured from how long the records have actually taken; a
+      continuous run has no end and shows none.
+    </p>
 
     <h3>A break in the audio stream</h3>
     <p>

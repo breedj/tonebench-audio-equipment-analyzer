@@ -24,6 +24,13 @@ const { showPage } = useManual()
       recomputed, and what each pass replaces is the picture you were reading.
     </p>
 
+    <p>
+      The estimate under the settings counts the capture delay, the probes before the first record,
+      the record thrown away after the stimulus change and one record per average. Once two records
+      have been taken the status bar adds how long is left, measured from how long they actually
+      took.
+    </p>
+
     <p class="manual-wiring-links">
       <strong>How to wire it:</strong>
       <button type="button" class="manual-link" @click="showPage('wiring-line-level')">

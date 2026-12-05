@@ -99,6 +99,14 @@ const { showPage } = useManual()
       the points as they are.
     </p>
     <p>
+      That estimate counts the record thrown away after each tone change and one whole record per
+      average — every average sits behind its own flush, which is what makes the coherence mean
+      anything — plus the range probe. A chirp or noise run's estimate counts the capture delay, the
+      range probe, the thrown-away record and the averages. Either way, once a run is under way the
+      status bar adds how long is left, measured from the points or records as they land; a
+      continuous run has no end and shows none.
+    </p>
+    <p>
       Coherence means something here that it does not on a stepped Bode plot: each point takes
       <em>Averages</em> independent records and reports how much of the measured channel the stimulus
       actually explains. With one average there is nothing to compare and it reads 1. With two or

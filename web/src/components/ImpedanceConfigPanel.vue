@@ -20,7 +20,7 @@ import {
   formatDuration,
   steppedGridHz as steppedGridOf,
 } from '../sweep/points'
-import { steppedImpedanceSeconds } from '../sweep/estimate'
+import { broadbandRunSeconds, steppedImpedanceSeconds } from '../sweep/estimate'
 import { useProjects } from '../composables/useProjects'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import {
@@ -524,15 +524,20 @@ const binHz = computed(() => sampleRateHz.value / fftSize.value)
 const recordSeconds = computed(() => fftSize.value / sampleRateHz.value)
 
 /**
- * One record per average, plus one thrown away after the stimulus change, plus a short capture for
- * the input-range probe. The same for a chirp and for noise: they differ in what is played, not in
- * how many records it takes.
+ * Roughly how long one pass takes -- broadbandRunSeconds in sweep/estimate.ts, which counts the
+ * probes, the record thrown away after the stimulus change and the capture delay paid at it.
+ * The same for a chirp and for noise: they differ in what is played, not in how many records it
+ * takes. The level is always given at the generator here, so the one probe is the range's.
  */
-const estimatedSeconds = computed(() => {
-  const perRecord = recordSeconds.value + 0.15
-  const probe = 16384 / sampleRateHz.value + 0.15
-  return (form.averageCount + 1) * perRecord + probe
-})
+const estimatedSeconds = computed(() =>
+  broadbandRunSeconds({
+    sampleRateHz: sampleRateHz.value,
+    fftSize: fftSize.value,
+    averageCount: form.averageCount,
+    settleSeconds: 0.065 + captureDelayMs.value / 1000,
+    outputReferred: false,
+  }),
+)
 
 /**
  * How far the measurement node sits below the drive for a nominal 8 ohm load, which is what says

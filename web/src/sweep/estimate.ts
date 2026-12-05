@@ -15,6 +15,7 @@
 
 import {
   adaptiveFftSize,
+  ANALYSIS_TICK_SECONDS,
   estimateAdaptiveDurationSeconds,
   estimateDurationSeconds,
 } from './points'
@@ -183,4 +184,52 @@ export function steppedImpedanceSeconds(o: SteppedRunInput): number {
       })
     : estimateDurationSeconds(o.gridHz.length, o.fixedFftSize, o.sampleRateHz, averages, 1.0, o.settleSeconds, 1, averages + 1)
   return pass + steppedProbeSeconds({ ...o, averageCount: 1 }, false)
+}
+
+/**
+ * A broadband probe's record: the level and range probes of the frequency response, the impulse
+ * response and the impedance measurement play their stimulus at this length or the measurement's,
+ * whichever is shorter (ProbeFftSize in each runner).
+ */
+export const BROADBAND_PROBE_FFT_SIZE = 16384
+
+/**
+ * Captures an output-referred level probe usually takes before it settles. It starts 40 dB under
+ * the generator's ceiling and corrects on the measured gain, so a DUT of any gain takes two; the
+ * runner allows four.
+ */
+export const BROADBAND_LEVEL_PROBE_CAPTURES = 2
+
+export interface BroadbandRunInput {
+  sampleRateHz: number
+  fftSize: number
+  averageCount: number
+  /** Discarded at the stimulus change: the stimulus latency plus the capture delay. */
+  settleSeconds: number
+  /** The level is solved for -- an output-referred run. */
+  outputReferred: boolean
+}
+
+/**
+ * One pass of a chirp or noise measurement (FrequencyResponseRunner.MeasureOnceAsync and its two
+ * siblings): the stimulus change, a record thrown away because it holds part of whatever played
+ * before, then one whole record per average, each behind its own flush -- so N + 1 records and
+ * N + 1 waits on the analysis worker. Before it, one probe capture per level-probe pass and one for
+ * the range, each a stimulus change of its own at the probe's record.
+ *
+ * Until 2026-12-05 each panel had its own `(N + 1) x (record + 0.15) + 2 probes`, which left out
+ * the capture delay -- 300 ms by default, paid at every stimulus change -- and counted the level
+ * probe where the generator was set directly, where the run probes the range instead.
+ */
+export function broadbandRunSeconds(o: BroadbandRunInput): number {
+  if (!(o.sampleRateHz > 0) || !(o.fftSize > 0)) return 0
+  const averages = Math.max(1, o.averageCount)
+  const record = o.fftSize / o.sampleRateHz
+  const pass = o.settleSeconds + (averages + 1) * (record + ANALYSIS_TICK_SECONDS)
+  const probeRecord = Math.min(BROADBAND_PROBE_FFT_SIZE, o.fftSize) / o.sampleRateHz
+  const probeCapture = o.settleSeconds + probeRecord + ANALYSIS_TICK_SECONDS
+  // The range probe runs in either mode, after the level where there is one; a bench with a single
+  // input range skips it, which this leaves in -- a fraction of a second.
+  const probes = (o.outputReferred ? BROADBAND_LEVEL_PROBE_CAPTURES : 0) + 1
+  return pass + probes * probeCapture
 }

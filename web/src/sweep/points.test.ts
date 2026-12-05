@@ -21,6 +21,7 @@ import {
 } from './points'
 import type { ThdSweepPoint } from '../api/client'
 import {
+  broadbandRunSeconds,
   steppedImpedanceSeconds,
   steppedPassSeconds,
   steppedProbeSeconds,
@@ -428,6 +429,42 @@ describe('estimateDurationSeconds', () => {
     it('a probe capture is capped at 16384 points', () => {
       // The fixed run's 131072 points would make the range probe 1.8 s; it took 0.73.
       expect(steppedProbeSeconds(fixed1, false)).toBeLessThan(0.8)
+    })
+  })
+
+  // The three broadband kinds, timed the same way (StraightWire, or the 8 ohm resistive fixture for
+  // the impedance, noise on). What is left is about 5 % low: the estimators' own work on each
+  // record, which grows with the record. The panels' old `(N + 1) x (record + 0.15)` read the first
+  // run 4.2 s against 4.8, leaving out the capture delay and the range probe.
+  describe('agrees with how long the simulator took on the broadband kinds, 2026-12-05', () => {
+    const run = (spanHz: number, multiplier: number, averageCount: number, outputReferred: boolean) => {
+      const sampleRateHz = spanHz * 2
+      return broadbandRunSeconds({
+        sampleRateHz,
+        fftSize: Math.round(sampleRateHz / (48000 / 32768)) * multiplier,
+        averageCount,
+        settleSeconds: 0.365,
+        outputReferred,
+      })
+    }
+    const within = (estimate: number, measured: number) =>
+      expect(Math.abs(estimate - measured) / measured).toBeLessThan(0.08)
+
+    it('frequency response, chirp and pink noise, at the generator and output-referred', () => {
+      within(run(96000, 1, 4, false), 4.77)
+      within(run(96000, 1, 4, true), 5.64)
+      within(run(24000, 4, 1, false), 6.99)
+      within(run(96000, 1, 8, false), 7.83) // the chirp and the pink noise alike
+    })
+
+    it('impulse response', () => {
+      within(run(96000, 1, 4, false), 4.67)
+      within(run(96000, 1, 4, true), 5.65)
+    })
+
+    it('impedance, chirp and pink noise', () => {
+      within(run(24000, 1, 4, false), 4.69)
+      within(run(24000, 1, 10, false), 9.03)
     })
   })
 })

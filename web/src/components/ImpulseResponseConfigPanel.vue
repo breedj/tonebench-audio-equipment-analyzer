@@ -59,6 +59,8 @@ import { useProjects } from '../composables/useProjects'
 import CollapsibleSection from './CollapsibleSection.vue'
 import { MAX_AVERAGE_COUNT, averageCountError } from '../measurements/averaging'
 import EstimateBadge from './EstimateBadge.vue'
+import { useCaptureDelay } from '../composables/useCaptureDelay'
+import { broadbandRunSeconds } from '../sweep/estimate'
 
 const props = defineProps<{
   running: boolean
@@ -368,11 +370,20 @@ const gateResolutionHz = computed(() => 1000 / (form.gatePreMs + form.gatePostMs
 /** How far a reflection can be from the impulse and still fall inside the gate. */
 const gateReachMetres = computed(() => (form.gatePostMs / 1000) * 343)
 
-const estimatedSeconds = computed(() => {
-  const perRecord = recordSeconds.value + 0.15
-  const probe = solvesLevel.value ? 2 * (16384 / sampleRateHz.value + 0.15) : 0
-  return (form.averageCount + 1) * perRecord + probe
-})
+/**
+ * Roughly how long one pass takes -- broadbandRunSeconds in sweep/estimate.ts, which counts the
+ * probes, the record thrown away after the stimulus change and the capture delay paid at it.
+ */
+const { captureDelayMs } = useCaptureDelay()
+const estimatedSeconds = computed(() =>
+  broadbandRunSeconds({
+    sampleRateHz: sampleRateHz.value,
+    fftSize: fftSize.value,
+    averageCount: form.averageCount,
+    settleSeconds: 0.065 + captureDelayMs.value / 1000,
+    outputReferred: solvesLevel.value,
+  }),
+)
 
 const targetVolt = computed(() => levelTargetVolt(form.level, loadOhms.value))
 const targetDbv = computed(() => (targetVolt.value > 0 ? 20 * Math.log10(targetVolt.value) : Number.NaN))

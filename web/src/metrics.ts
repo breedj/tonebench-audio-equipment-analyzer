@@ -13,6 +13,7 @@ import {
 } from './periodicWave'
 import { fundamentalDisplacementTitle } from './measurements/harmonicComb'
 import { bandwidthLabel, noiseFigureQualifier } from './weighting'
+import { sinadDb } from './sweep/points'
 
 export interface MetricTile {
   label: string
@@ -126,6 +127,7 @@ export const AVAILABLE_METRIC_LABELS = [
   'THD+N dB',
   'THD+N dBr',
   'THD+N dBV',
+  'SINAD dB',
   'N+D dBr',
   'N+D dBV',
   'N-D dBr',
@@ -434,6 +436,12 @@ export function noteName(freqHz: number): string {
  * calculation here; the generator summary shown to the user is a single tile independent of
  * channel, see generatorTile() below.
  */
+/** SINAD in dB from a THD+N in percent, or a dash where there is none to turn over (a THD+N of 0). */
+export function formatSinadDb(thdNPercent: number): string {
+  const db = sinadDb(thdNPercent)
+  return Number.isFinite(db) ? `${db.toFixed(2)} dB` : '—'
+}
+
 export function channelTiles(
   meters: MetersFrame | null,
   generatorTones: GeneratorTone[],
@@ -544,6 +552,9 @@ export function channelTiles(
     noiseFigure({ label: 'THD+N dB', value: `${thdNDb.toFixed(2)} dB` }),
     noiseFigure({ label: 'THD+N dBr', value: `${thdNDbv.toFixed(2)} dBr` }),
     noiseFigure({ label: 'THD+N dBV', value: `${thdNDbv.toFixed(2)} dBV` }),
+    // SINAD is THD+N turned over, the same arithmetic the THD sweeps' SINAD axis uses -- one
+    // integral, so it is a noise figure like THD+N and reads n/a wherever THD+N does.
+    noiseFigure({ label: 'SINAD dB', value: formatSinadDb(m.thdNPercent) }),
     noiseFigure({ label: 'N+D dBr', value: `${thdNDbv.toFixed(2)} dBr` }),
     noiseFigure({ label: 'N+D dBV', value: `${thdNDbv.toFixed(2)} dBV` }),
 

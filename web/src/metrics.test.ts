@@ -190,6 +190,20 @@ describe('channelTiles', () => {
     expect(tiles.find((t) => t.label === 'SNR dBr')?.value).toBe('-78.30 dBr')
   })
 
+  // SINAD is THD+N turned over, the THD sweeps' arithmetic: 0.0988 % is 60.10 dB, and the THD+N dB
+  // tile beside it reads the same figure with its sign flipped.
+  it('reads SINAD as THD+N turned over, and a dash where THD+N is zero', () => {
+    const tiles = channelTiles(meters, [], 8)
+    expect(tiles.find((t) => t.label === 'SINAD dB')?.value).toBe('60.10 dB')
+    expect(tiles.find((t) => t.label === 'THD+N dB')?.value).toBe('-60.10 dB')
+    expect(channelTiles({ ...meters, thdNPercent: 0 }, [], 8).find((t) => t.label === 'SINAD dB')?.value).toBe('—')
+  })
+
+  it('offers SINAD in the tile picker, beside THD+N', () => {
+    const labels: readonly string[] = AVAILABLE_METRIC_LABELS
+    expect(labels.indexOf('SINAD dB')).toBe(labels.indexOf('THD+N dBV') + 1)
+  })
+
   it('computes Gain dB against the channel\'s own first generator tone', () => {
     const tones: GeneratorTone[] = [{ freqHz: 1000, ampDbv: -17.58 }]
     const tiles = channelTiles(meters, tones, 8)
@@ -294,7 +308,7 @@ describe('channelTiles', () => {
     const tiles = channelTiles(meters, [], 8, null, false, weighted, 0)
     const qualified = tiles.filter((t) => t.qualifier).map((t) => t.label)
     expect(qualified).toEqual([
-      'THD+N %', 'THD+N dB', 'THD+N dBr', 'THD+N dBV', 'N+D dBr', 'N+D dBV', 'N-D dBr', 'N-D dBV', 'SNR dB', 'SNR dBr',
+      'THD+N %', 'THD+N dB', 'THD+N dBr', 'THD+N dBV', 'SINAD dB', 'N+D dBr', 'N+D dBV', 'N-D dBr', 'N-D dBV', 'SNR dB', 'SNR dBr',
       'RMS dBV(bw)', 'Noise dBV/√Hz', 'Noise in nV/√Hz',
     ])
     expect(tiles.find((t) => t.label === 'SNR dB')?.qualifier).toBe('A+U1')
@@ -334,7 +348,7 @@ describe('channelTiles', () => {
     const tiles = channelTiles(meters, [], 8, imd, false, noise, 0, null, twoTone)
     const na = tiles.filter((t) => t.value === NOT_APPLICABLE).map((t) => t.label)
     expect(na).toEqual([
-      'THD+N %', 'THD+N dB', 'THD+N dBr', 'THD+N dBV', 'N+D dBr', 'N+D dBV', 'N-D dBr', 'N-D dBV', 'SNR dB', 'SNR dBr',
+      'THD+N %', 'THD+N dB', 'THD+N dBr', 'THD+N dBV', 'SINAD dB', 'N+D dBr', 'N+D dBV', 'N-D dBr', 'N-D dBV', 'SNR dB', 'SNR dBr',
       'RMS dBV(bw)', 'Noise dBV/√Hz', 'Noise in nV/√Hz',
     ])
     expect(tiles.find((t) => t.label === 'SNR dB')?.caveat).toMatch(/two-tone pair/)

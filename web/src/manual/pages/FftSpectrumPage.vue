@@ -954,6 +954,12 @@ const { showPage } = useManual()
       comb's own RMS (see the Multitone table below).
     </p>
     <p>
+      <strong>SINAD dB</strong> is THD+N turned over, <code>−20·log10(THD+N)</code>: signal over
+      noise and distortion, counting upward, so 0.1 % THD+N reads 60 dB. It is the same integral as
+      THD+N, so it carries the same weighting tag and reads <code>n/a</code> wherever THD+N does,
+      and it is the same arithmetic as the SINAD unit on the THD sweep screens.
+    </p>
+    <p>
       Three chips are for noise work. <strong>RMS dBV(bw)</strong> is the RMS of everything inside
       the measurement band (the plain <strong>RMS dBV</strong> is the whole record, time domain, no
       band and no weighting). <strong>Noise dBV/√Hz</strong> is the noise density: the mean over the
@@ -962,7 +968,7 @@ const { showPage } = useManual()
       <strong>Noise in nV/√Hz</strong> is the same density referred to the DUT's input through the
       DUT gain in the display panel: −150 dBV/√Hz is 31.6 nV/√Hz at 0 dB and 3.16 nV/√Hz through
       20 dB. All three exist with the generator off, when there is no fundamental to report. When a
-      weighting is selected, the chips it applies to — THD+N, N+D, N-D, SNR and these three — carry
+      weighting is selected, the chips it applies to — THD+N, SINAD, N+D, N-D, SNR and these three — carry
       an amber tag naming it (<code>A</code>, <code>468</code>, <code>A+U1</code>); the fundamental,
       THD, gain, peak and RMS chips never do, because nothing weights them.
     </p>

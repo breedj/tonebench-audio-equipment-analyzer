@@ -615,6 +615,10 @@ public sealed class OutputImpedanceRunner(
     {
         var unwrapper = new PhaseUnwrapper();
 
+        // Judged on the left input, the amplifier's loaded output -- with nothing there the two
+        // passes are two readings of the floor, and Zout solved from their difference is noise.
+        var toneWatch = new ToneWatch(StreamChannel.Left, stopsTheRun: true);
+
         for (int i = 0; i < steps.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -631,7 +635,7 @@ public sealed class OutputImpedanceRunner(
             var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
                 session, pipeline,
                 SteppedCaptureSupport.ToneConfig(step.FrequencyHz, generatorAmpDbv, left: true, right: request.RightChannelIsReference),
-                step.FftSize, CaptureTimeout(request, step.FftSize), ct, logger);
+                step.FftSize, CaptureTimeout(request, step.FftSize), ct, logger, tone: toneWatch.At(step.Bin));
             var snapshots = captured.Snapshots;
             if (captured.Suspect != SweepSuspect.None)
             {
@@ -641,6 +645,8 @@ public sealed class OutputImpedanceRunner(
                     _warning = ComposeWarning();
                 }
             }
+
+            toneWatch.Record(step.FrequencyHz, captured.Suspect);
 
             double inputRangeAfter = session.InputRangeDbv;
             if (Math.Abs(inputRangeAfter - inputRangeBefore) > SteppedCaptureSupport.RangeEpsilonDb)

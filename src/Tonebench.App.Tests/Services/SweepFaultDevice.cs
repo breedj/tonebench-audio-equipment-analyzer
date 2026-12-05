@@ -33,6 +33,15 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     /// <summary>Silences the right output on every configure: the right input then reads no tone at all.</summary>
     public bool SilenceRight { get; set; }
 
+    /// <summary>
+    /// Silences the left output on the voiced configures it holds -- all of them when it is
+    /// <see cref="SilenceLeftOnAll"/>: the left input then reads no tone, as with a DUT unplugged.
+    /// </summary>
+    public HashSet<int> SilenceLeftOnConfigures { get; } = [];
+
+    /// <summary>Silences the left output on every voiced configure.</summary>
+    public bool SilenceLeftOnAll { get; set; }
+
     public int VoicedConfigures { get; private set; }
 
     /// <summary>The input range in force at each voiced configure -- the range each point and probe was captured on.</summary>
@@ -119,6 +128,9 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
 
         if (SilenceRight)
             played = played with { Right = ChannelGeneratorConfig.Off };
+
+        if (SilenceLeftOnAll || SilenceLeftOnConfigures.Contains(k))
+            played = played with { Left = ChannelGeneratorConfig.Off };
 
         return inner.ConfigureGeneratorAsync(played, ct);
     }

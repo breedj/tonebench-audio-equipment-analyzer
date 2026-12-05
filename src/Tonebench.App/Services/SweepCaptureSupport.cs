@@ -269,6 +269,13 @@ public static class SweepSuspect
     /// </summary>
     public const int InputOverRange = 32;
 
+    /// <summary>
+    /// The tone played was not found above the noise floor around its own bin on the channel the
+    /// point is judged on -- a DUT unplugged or switched off, or a filter's stopband. A stepped
+    /// kind's bit (<see cref="SteppedCaptureSupport.ToneIsPresent"/>): its reading is the floor.
+    /// </summary>
+    public const int NoTone = 64;
+
     /// <summary>The reasons, in words, for a log line or a report footnote.</summary>
     public static string Describe(int bits)
     {
@@ -285,6 +292,8 @@ public static class SweepSuspect
             parts.Add("the input was at or over its range's full scale");
         if ((bits & ShortAverage) != 0)
             parts.Add("fewer averages than asked for");
+        if ((bits & NoTone) != 0)
+            parts.Add("no tone found above the noise floor");
         return string.Join("; ", parts);
     }
 }

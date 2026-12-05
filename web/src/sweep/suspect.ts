@@ -20,6 +20,8 @@ export const SWEEP_SUSPECT = {
   shortAverage: 16,
   /** The capture's peak reached the input range's full scale, so the ADC may have clipped. An FFT result's bit. */
   inputOverRange: 32,
+  /** No tone above the noise floor around the played tone's bin. A stepped kind's bit: the reading is the floor. */
+  noTone: 64,
 } as const
 
 /** Whether a point carries any reason not to be trusted. */
@@ -37,6 +39,7 @@ export function describeSuspect(bits: number | undefined): string {
   if (b & SWEEP_SUSPECT.clipped) parts.push('the generator clipped')
   if (b & SWEEP_SUSPECT.shortAverage) parts.push('fewer averages than asked for')
   if (b & SWEEP_SUSPECT.inputOverRange) parts.push("the input was at or over its range's full scale")
+  if (b & SWEEP_SUSPECT.noTone) parts.push('no tone found above the noise floor')
   return parts.join('; ')
 }
 

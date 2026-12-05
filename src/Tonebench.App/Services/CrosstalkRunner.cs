@@ -451,6 +451,11 @@ public sealed class CrosstalkRunner(
 
                 SetPhase(FrequencyResponsePhase.Sweeping);
 
+                // Judged on the driven channel, which carries the DUT's own output of the tone; a
+                // victim near the floor is the measurement, not a fault. Per pass: the second drives
+                // the other channel, which can be the one that is not connected.
+                var toneWatch = new ToneWatch(pass.Aggressor, stopsTheRun: true);
+
                 for (int i = 0; i < steps.Length; i++)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -477,7 +482,7 @@ public sealed class CrosstalkRunner(
                     var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
                         session, pipeline,
                         SteppedCaptureSupport.ToneConfig(step.FrequencyHz, generatorAmpDbv, pass.GenerateLeft, pass.GenerateRight),
-                        step.FftSize, CaptureTimeout(request, step.FftSize), ct, logger);
+                        step.FftSize, CaptureTimeout(request, step.FftSize), ct, logger, tone: toneWatch.At(step.Bin));
                     var snapshots = captured.Snapshots;
                     if (captured.Suspect != SweepSuspect.None)
                     {
@@ -485,6 +490,8 @@ public sealed class CrosstalkRunner(
                         lock (_stateLock)
                             _warning = FlaggedPointsWarning(request, flagged);
                     }
+
+                    toneWatch.Record(step.FrequencyHz, captured.Suspect);
 
                     double inputRangeAfter = session.InputRangeDbv;
                     lock (_stateLock)
@@ -591,7 +598,8 @@ public sealed class CrosstalkRunner(
         {
             var mine = flagged.Where(f => f.Pass == pass).Select(f => (f.FreqHz, f.Suspect)).ToList();
             warning = ResponseCaptureSupport.JoinWarnings(
-                warning, SteppedCaptureSupport.FlaggedPointsWarning(mine, request.Passes.Count > 1 ? pass.DisplayLabel : null));
+                warning, SteppedCaptureSupport.FlaggedPointsWarning(
+                    mine, request.Passes.Count > 1 ? pass.DisplayLabel : null, toneChannel: pass.Aggressor));
         }
 
         return warning;

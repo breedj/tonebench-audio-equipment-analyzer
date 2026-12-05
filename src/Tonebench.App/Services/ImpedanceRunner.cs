@@ -1046,6 +1046,11 @@ public sealed class ImpedanceRunner(
         // per-point flag. See CaptureStepAsync.
         var flagged = new List<(double FreqHz, int Suspect)>();
 
+        // Judged on the reference side of the divider, which carries the generator's tone whatever
+        // the fixture holds -- an open, a short or the DUT. With nothing there the analyzer's output
+        // is not reaching the fixture at all.
+        var toneWatch = new ToneWatch(request.RightChannelIsReference ? StreamChannel.Right : StreamChannel.Left, stopsTheRun: true);
+
         // Points whose record reached the input range's full scale. The range is probed once and
         // held, so a run whose fixture's level rises across the band (a resonance on the reference
         // side, a load that is not what the probe saw) clips there -- and was only logged.
@@ -1059,13 +1064,23 @@ public sealed class ImpedanceRunner(
             var step = steps[i];
             double rangeBefore = session.InputRangeDbv;
 
-            var (accumulator, pointPeakDbv, pointSuspect) = await CaptureStepAsync(request, step, generatorAmpDbv, ct);
+            var judge = toneWatch.At(step.Bin);
+            var (accumulator, pointPeakDbv, pointSuspect) = await CaptureStepAsync(request, step, generatorAmpDbv, judge.Channel, ct);
+            if ((pointSuspect & SweepSuspect.NoTone) != 0 && judge.Retake)
+            {
+                logger.LogWarning(
+                    "Impedance point at {FreqHz:0.##} Hz: no tone above the noise floor on the reference input - retaking the point",
+                    step.FrequencyHz);
+                (accumulator, pointPeakDbv, pointSuspect) = await CaptureStepAsync(request, step, generatorAmpDbv, judge.Channel, ct);
+            }
+
+            toneWatch.Record(step.FrequencyHz, pointSuspect);
             if (pointSuspect != SweepSuspect.None)
             {
                 flagged.Add((step.FrequencyHz, pointSuspect));
                 lock (_stateLock)
                     _warning = ResponseCaptureSupport.JoinWarnings(
-                        ResponseCaptureSupport.JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged)),
+                        ResponseCaptureSupport.JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged, toneChannel: toneWatch.Channel)),
                         OverRangeWarning(overRange, session.InputRangeDbv));
             }
 
@@ -1081,7 +1096,7 @@ public sealed class ImpedanceRunner(
                     overRange.Add(step.FrequencyHz);
                     lock (_stateLock)
                         _warning = ResponseCaptureSupport.JoinWarnings(
-                            ResponseCaptureSupport.JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged)),
+                            ResponseCaptureSupport.JoinWarnings(_standingWarning, SteppedCaptureSupport.FlaggedPointsWarning(flagged, toneChannel: toneWatch.Channel)),
                             OverRangeWarning(overRange, session.InputRangeDbv));
                 }
             }
@@ -1144,7 +1159,7 @@ public sealed class ImpedanceRunner(
             _driveCurrentAmps = driveCurrentAmps;
             _warning = ResponseCaptureSupport.JoinWarnings(
                 ResponseCaptureSupport.JoinWarnings(
-                    ResponseCaptureSupport.JoinWarnings(_standingWarning, warning), SteppedCaptureSupport.FlaggedPointsWarning(flagged)),
+                    ResponseCaptureSupport.JoinWarnings(_standingWarning, warning), SteppedCaptureSupport.FlaggedPointsWarning(flagged, toneChannel: toneWatch.Channel)),
                 OverRangeWarning(overRange, session.InputRangeDbv));
         }
 
@@ -1192,7 +1207,7 @@ public sealed class ImpedanceRunner(
     /// itself.</para>
     /// </summary>
     private async Task<(CrossSpectrumAccumulator Accumulator, double PeakDbv, int Suspect)> CaptureStepAsync(
-        ImpedanceRequest request, ImpedanceStepPlan step, double generatorAmpDbv, CancellationToken ct)
+        ImpedanceRequest request, ImpedanceStepPlan step, double generatorAmpDbv, StreamChannel toneChannel, CancellationToken ct)
     {
         // Strictly before ConfigureGeneratorAsync, which is what flushes: changing FftSize makes the
         // acquisition thread allocate replacement ring buffers, and doing that afterwards would
@@ -1230,6 +1245,7 @@ public sealed class ImpedanceRunner(
         var accumulator = new CrossSpectrumAccumulator();
         double peakDbv = double.NaN;
         bool recordRetaken = false;
+        SpectrumSnapshot[] lastSnapshots = [];
 
         for (int record = 0; record < request.AverageCount; record++)
         {
@@ -1257,6 +1273,7 @@ public sealed class ImpedanceRunner(
             }
 
             var snapshots = pipeline.LatestSnapshots();
+            lastSnapshots = snapshots;
             peakDbv = ResponseCaptureSupport.PeakDbv(snapshots);
 
             var left = ResponseCaptureSupport.ComplexAt(snapshots, StreamChannel.Left, step.Bin);
@@ -1276,6 +1293,10 @@ public sealed class ImpedanceRunner(
             lock (_stateLock)
                 _averagesTaken = record + 1;
         }
+
+        // The last record stands for all of them: they are the same tone behind the same flush.
+        if (!SteppedCaptureSupport.ToneIsPresent(lastSnapshots, toneChannel, step.Bin))
+            suspect |= SweepSuspect.NoTone;
 
         return (accumulator, peakDbv, suspect);
     }

@@ -470,6 +470,11 @@ public sealed class SteppedResponseRunner(
         var points = new List<SteppedPoint>(steps.Length);
         var flagged = new List<(double FreqHz, int Suspect)>();
 
+        // The tone is judged on the left input, the DUT's output, and a run with none at its first
+        // points goes on: a high-pass whose sweep starts in its stopband reads the floor there as
+        // legitimately as an unplugged DUT does. See ToneWatch.
+        var toneWatch = new ToneWatch(StreamChannel.Left, stopsTheRun: false);
+
         // The previous run's rail goes the moment this one starts, not when its first point lands:
         // a preview sitting there from a run that is being replaced is a capture of a DUT that may
         // since have been rewired.
@@ -606,14 +611,16 @@ public sealed class SteppedResponseRunner(
                 // kept flagged is named on the run's warning line -- see FlaggedPointsWarning.
                 var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
                     session, pipeline, ToneConfig(step.FrequencyHz, generatorAmpDbv, request), step.FftSize,
-                    CaptureTimeout(request, step.FftSize), ct, logger);
+                    CaptureTimeout(request, step.FftSize), ct, logger, tone: toneWatch.At(step.Bin));
                 var snapshots = captured.Snapshots;
                 if (captured.Suspect != SweepSuspect.None)
                 {
                     flagged.Add((step.FrequencyHz, captured.Suspect));
                     lock (_stateLock)
-                        _warning = SteppedCaptureSupport.FlaggedPointsWarning(flagged);
+                        _warning = SteppedCaptureSupport.FlaggedPointsWarning(flagged, toneChannel: toneWatch.Channel);
                 }
+
+                toneWatch.Record(step.FrequencyHz, captured.Suspect);
 
                 double inputRangeAfter = session.InputRangeDbv;
                 lock (_stateLock)

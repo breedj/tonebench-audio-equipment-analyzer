@@ -15,7 +15,7 @@ import { captureSuspectSentence, describeSuspect, historySuspectTitle, isSuspect
 describe('suspect', () => {
   it('mirrors the server bits', () => {
     // Tonebench.App.Services.SweepSuspect
-    expect(SWEEP_SUSPECT).toEqual({ streamBreak: 1, shortCapture: 2, toneMismatch: 4, clipped: 8, shortAverage: 16, inputOverRange: 32 })
+    expect(SWEEP_SUSPECT).toEqual({ streamBreak: 1, shortCapture: 2, toneMismatch: 4, clipped: 8, shortAverage: 16, inputOverRange: 32, noTone: 64 })
   })
 
   it('reads an absent or zero flag as a clean point', () => {
@@ -24,6 +24,10 @@ describe('suspect', () => {
     expect(isSuspect({ suspect: 4 })).toBe(true)
     expect(suspectSentence(0)).toBe('')
     expect(suspectSentence(undefined)).toBe('')
+  })
+
+  it('names a missing tone', () => {
+    expect(describeSuspect(64)).toBe('no tone found above the noise floor')
   })
 
   it('names every reason', () => {

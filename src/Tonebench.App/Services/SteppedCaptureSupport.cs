@@ -220,16 +220,30 @@ internal static class SteppedCaptureSupport
     /// bracket is around the <i>measured</i> record alone -- a hole in the throwaway is thrown away
     /// with it.</para>
     /// </summary>
+    /// <param name="tone">
+    /// Where the tone played should be found, and whether a point that has none is worth retaking --
+    /// see <see cref="ToneIsPresent"/> and <see cref="ToneWatch"/>. Null judges nothing, which is
+    /// what the probes and the FFT screen's level probe pass.
+    /// </param>
     public static async Task<SteppedCapture> CaptureWithStimulusCheckedAsync(
         DeviceSessionService session, SpectrumPipeline pipeline, GeneratorConfig generator, int fftSize,
-        TimeSpan timeout, CancellationToken ct, ILogger? logger = null, ChannelFilterSpec? generatorFilter = null)
+        TimeSpan timeout, CancellationToken ct, ILogger? logger = null, ChannelFilterSpec? generatorFilter = null,
+        ToneJudge? tone = null)
     {
         for (int attempt = 1; ; attempt++)
         {
             var capture = await CaptureOnceAsync(session, pipeline, generator, fftSize, timeout, ct, generatorFilter);
             int suspect = (capture.Honest ? 0 : SweepSuspect.ShortCapture) | (capture.Broke ? SweepSuspect.StreamBreak : 0);
+            if (tone is { } judge && !ToneIsPresent(capture.Snapshots, judge.Channel, judge.Bin))
+                suspect |= SweepSuspect.NoTone;
 
-            if (suspect == SweepSuspect.None || attempt > RetakesOfADishonestCapture)
+            // A missing tone is retaken only when the judge says it is worth it: a stopband, or a DUT
+            // that is not connected, reads the floor however often it is asked, and a run of them
+            // retaken would double the sweep for nothing. The other reasons are transients.
+            bool retakeable = (suspect & ~SweepSuspect.NoTone) != 0
+                || ((suspect & SweepSuspect.NoTone) != 0 && tone is { Retake: true });
+
+            if (!retakeable || attempt > RetakesOfADishonestCapture)
             {
                 if (suspect != SweepSuspect.None)
                 {
@@ -259,20 +273,123 @@ internal static class SteppedCaptureSupport
     /// "L→R". Without it a Both run's "the point at 1 kHz" names two points and says which of
     /// neither.
     /// </param>
-    public static string? FlaggedPointsWarning(IReadOnlyList<(double FreqHz, int Suspect)> flagged, string? pass = null)
+    /// <param name="toneChannel">
+    /// The input the tone was judged on, named in the sentence for the points that had none. Those get
+    /// a sentence of their own: they were not necessarily retaken, and what they need is a different
+    /// action from a spliced record's.
+    /// </param>
+    public static string? FlaggedPointsWarning(
+        IReadOnlyList<(double FreqHz, int Suspect)> flagged, string? pass = null, StreamChannel toneChannel = StreamChannel.Left)
     {
         if (flagged.Count == 0)
             return null;
 
-        int bits = flagged.Aggregate(0, (acc, f) => acc | f.Suspect);
-        string where = string.Join(", ", flagged.Take(6).Select(f => f.FreqHz >= 1000.0 ? $"{f.FreqHz / 1000.0:0.##} kHz" : $"{f.FreqHz:0.#} Hz"));
-        if (flagged.Count > 6)
-            where += $" and {flagged.Count - 6} more";
+        var spoiled = flagged
+            .Where(f => (f.Suspect & ~SweepSuspect.NoTone) != 0)
+            .Select(f => (f.FreqHz, Suspect: f.Suspect & ~SweepSuspect.NoTone))
+            .ToList();
+        var toneless = flagged.Where(f => (f.Suspect & SweepSuspect.NoTone) != 0).Select(f => f.FreqHz).ToList();
 
-        string points = flagged.Count == 1 ? "point at" : "points at";
-        string subject = pass is null ? $"The {points}" : $"In the {pass} pass, the {points}";
-        return $"{subject} {where} {(flagged.Count == 1 ? "was" : "were")} retaken and "
-            + $"{(flagged.Count == 1 ? "is" : "are")} still not trustworthy: {SweepSuspect.Describe(bits)}.";
+        string? retaken = null;
+        if (spoiled.Count > 0)
+        {
+            int bits = spoiled.Aggregate(0, (acc, f) => acc | f.Suspect);
+            string points = spoiled.Count == 1 ? "point at" : "points at";
+            string subject = pass is null ? $"The {points}" : $"In the {pass} pass, the {points}";
+            retaken = $"{subject} {Where(spoiled.Select(f => f.FreqHz).ToList())} {(spoiled.Count == 1 ? "was" : "were")} retaken and "
+                + $"{(spoiled.Count == 1 ? "is" : "are")} still not trustworthy: {SweepSuspect.Describe(bits)}.";
+        }
+
+        string? silent = null;
+        if (toneless.Count > 0)
+        {
+            string lead = pass is null ? "No tone" : $"In the {pass} pass, no tone";
+            silent = $"{lead} was found above the noise floor on the {InputName(toneChannel)} input at {Where(toneless)}, "
+                + $"so {(toneless.Count == 1 ? "that reading is" : "those readings are")} the floor rather than the DUT's output: "
+                + "either the DUT is not connected, or its response there is below the floor.";
+        }
+
+        return ResponseCaptureSupport.JoinWarnings(retaken, silent);
+    }
+
+    /// <summary>Up to six frequencies and a count of the rest, for a warning line.</summary>
+    private static string Where(IReadOnlyList<double> freqsHz)
+    {
+        string where = string.Join(", ", freqsHz.Take(6).Select(FormatFreq));
+        return freqsHz.Count > 6 ? $"{where} and {freqsHz.Count - 6} more" : where;
+    }
+
+    private static string FormatFreq(double freqHz) =>
+        freqHz >= 1000.0 ? $"{freqHz / 1000.0:0.##} kHz" : $"{freqHz:0.#} Hz";
+
+    private static string InputName(StreamChannel channel) => channel == StreamChannel.Right ? "right" : "left";
+
+    /// <summary>
+    /// How far above the floor around it a tone's own bin has to sit to count as there. Ten decibels
+    /// is far below any tone a stepped run plays into a connected DUT -- the generator is tens of dB
+    /// above any floor -- and far above what a bin of noise reaches over its neighbours' median.
+    /// </summary>
+    public const double ToneMarginDb = 10.0;
+
+    /// <summary>How many bins either side of the tone's main lobe the floor is the median of.</summary>
+    public const int ToneFloorSpanBins = 32;
+
+    /// <summary>How many points with no tone, at the start of a run, stop a run that stops on them.</summary>
+    public const int TonelessPointsBeforeStop = 3;
+
+    /// <summary>
+    /// Whether the tone a stepped point played is in <paramref name="channel"/>'s spectrum at all:
+    /// its bin against the median of the bins around it, outside the window's main lobe, by
+    /// <see cref="ToneMarginDb"/>.
+    ///
+    /// <para>No stepped kind checked this, so with the DUT unplugged a run in Generator voltage mode
+    /// drew a smooth, plausible curve of the analyzer's own noise floor -- every point reading
+    /// something, and nothing on screen to say it was nothing. A median rather than a mean, so a hum
+    /// line or a harmonic inside the span cannot lift the floor; the main lobe excluded, so the tone
+    /// is never compared against its own skirt.</para>
+    ///
+    /// <para>True wherever it cannot judge -- no spectrum for that channel, a bin off the end, too few
+    /// bins either side -- a check that cannot be made must not stop a run.</para>
+    /// </summary>
+    public static bool ToneIsPresent(SpectrumSnapshot[] snapshots, StreamChannel channel, int bin)
+    {
+        var snapshot = snapshots.FirstOrDefault(s => s.Channel == channel);
+        if (snapshot is null || LocalFloorDbv(snapshot, bin) is not { } floorDbv)
+            return true;
+
+        double toneDbv = snapshot.Dbv[bin];
+        // A tone bin of digital silence is no tone, whatever the floor beside it.
+        return double.IsFinite(toneDbv) && toneDbv >= floorDbv + ToneMarginDb;
+    }
+
+    /// <summary>
+    /// The median level of the bins around <paramref name="bin"/>, outside the window's main lobe,
+    /// <see cref="ToneFloorSpanBins"/> either side -- the floor a tone at that bin stands on. Null
+    /// where there are not enough bins to call it one.
+    /// </summary>
+    public static double? LocalFloorDbv(SpectrumSnapshot snapshot, int bin)
+    {
+        var dbv = snapshot.Dbv;
+        if (bin <= 0 || bin >= dbv.Length)
+            return null;
+
+        int lobe = PeakFinder.ClaimHalfWidthBins(snapshot.Sums, 1);
+        var values = new List<double>(2 * ToneFloorSpanBins);
+        for (int k = bin - lobe - ToneFloorSpanBins; k <= bin + lobe + ToneFloorSpanBins; k++)
+        {
+            // Bin 0 is DC, which on an AC-coupled input is the front end's own offset.
+            if (Math.Abs(k - bin) <= lobe || k < 1 || k >= dbv.Length || double.IsNaN(dbv[k]))
+                continue;
+
+            values.Add(dbv[k]);
+        }
+
+        if (values.Count < 8)
+            return null;
+
+        values.Sort();
+        int mid = values.Count / 2;
+        return values.Count % 2 == 1 ? values[mid] : 0.5 * (values[mid - 1] + values[mid]);
     }
 
     /// <summary>
@@ -841,3 +958,63 @@ internal static class SteppedCaptureSupport
 
 /// <summary>A stepped capture and its <see cref="SweepSuspect"/> bits -- 0 for one that could be trusted.</summary>
 internal sealed record SteppedCapture(SpectrumSnapshot[] Snapshots, int Suspect);
+
+/// <summary>Where a stepped point's tone should be, and whether a point with none is worth retaking.</summary>
+internal readonly record struct ToneJudge(StreamChannel Channel, int Bin, bool Retake);
+
+/// <summary>
+/// The tone check across one pass of a stepped run: which input is judged, whether the next point's
+/// missing tone is worth retaking, and whether the run stops.
+///
+/// <para><b>Retaken once, and not again while it stays missing</b> -- the distortion sweeps' latch
+/// (<see cref="SweepPointTrust"/>) brought here: a stopband or an unplugged DUT reads the floor
+/// however often it is asked, so a point is retaken only when the one before it had a tone.</para>
+///
+/// <para><b>Stops once <see cref="SteppedCaptureSupport.TonelessPointsBeforeStop"/> points have had
+/// none and they outnumber the points that had one</b>, and only where <paramref name="stopsTheRun"/>.
+/// Not "the first three", which is what it was written as: an unplugged input still carries hum, and
+/// a test frequency on a mains harmonic -- 100 Hz on a 50 Hz bench, the first point of the impedance
+/// screen's default grid -- reads that hum as the tone. One such point kept an unplugged run going
+/// to the end. Only the kinds whose judged input is never a filter's output stop: crosstalk's driven
+/// channel, the output impedance's loaded output and the impedance fixture's reference side. Not the
+/// stepped sine response: there the judged input is the DUT's own output, and a high-pass whose
+/// sweep starts in its stopband reads the floor at its first points as legitimately as an unplugged
+/// one does. That run names the points and goes on.</para>
+/// </summary>
+internal sealed class ToneWatch(StreamChannel channel, bool stopsTheRun)
+{
+    private readonly List<double> _tonelessHz = [];
+    private bool _previousToneless;
+    private int _pointsWithATone;
+
+    public StreamChannel Channel => channel;
+
+    /// <summary>The judge for a point at <paramref name="bin"/>.</summary>
+    public ToneJudge At(int bin) => new(channel, bin, Retake: !_previousToneless);
+
+    /// <summary>
+    /// Records a point's outcome. Throws -- with the message the run fails on -- when this watch stops
+    /// its run and most of its points have come back with no tone.
+    /// </summary>
+    public void Record(double freqHz, int suspect)
+    {
+        bool toneless = (suspect & SweepSuspect.NoTone) != 0;
+        _previousToneless = toneless;
+        if (!toneless)
+        {
+            _pointsWithATone++;
+            return;
+        }
+
+        _tonelessHz.Add(freqHz);
+        if (!stopsTheRun || _tonelessHz.Count < SteppedCaptureSupport.TonelessPointsBeforeStop || _tonelessHz.Count <= _pointsWithATone)
+            return;
+
+        int points = _tonelessHz.Count + _pointsWithATone;
+        string where = string.Join(", ", _tonelessHz.Take(6).Select(f => f >= 1000.0 ? $"{f / 1000.0:0.##} kHz" : $"{f:0.#} Hz"));
+        string which = _pointsWithATone == 0 ? $"the first {points} points" : $"{_tonelessHz.Count} of the first {points} points";
+        throw new InvalidOperationException(
+            $"No tone was found above the noise floor on the {(channel == StreamChannel.Right ? "right" : "left")} input at "
+                + $"{which} ({where}). Is the DUT connected and switched on?");
+    }
+}

@@ -213,15 +213,20 @@ public class OutputImpedanceRunnerTests
     }
 
     [Fact]
-    public async Task APassThatReadNothing_LeavesNoNonFiniteFigureOnTheStatus()
+    public async Task APassThatReadNothing_StopsTheRun_AndLeavesNoNonFiniteFigureOnTheStatus()
     {
         // The amplifier's output shorted in the first pass: the left input reads exact silence, its
         // gain is minus infinity and every Zout is unbounded. A NaN or an infinity on the status
-        // truncates the HTTP response part way through -- see ImpedanceStatusJsonTests.
+        // truncates the HTTP response part way through -- see ImpedanceStatusJsonTests. Since the
+        // tone check the run stops on it rather than reaching the load change, and the status it
+        // stops with is what has to serialise.
         var device = new OutputStageDevice(CleanDevice(), outputOhms: 0.5) { LoadOhms = 0.0 };
         var harness = await CreateAsync(device);
 
-        var status = await RunBothPassesAsync(harness, Request(), () => device.LoadOhms = null);
+        await harness.Runner.StartAsync(Request(), CancellationToken.None);
+        var status = await AwaitCompletionAsync(harness.Runner);
+        Assert.Equal(FrequencyResponsePhase.Failed, status.Phase);
+        Assert.StartsWith("No tone was found above the noise floor on the left input", status.Error);
 
         foreach (var (name, value) in new (string, double?)[]
         {

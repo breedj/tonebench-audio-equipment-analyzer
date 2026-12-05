@@ -1930,7 +1930,7 @@ public sealed class SpectrumPipeline(
         return LogSpan(loBin, hiBin) * ZoomedFrameMinFactor <= fullDecades;
     }
 
-    private static byte[] BuildSpectrumFrame(
+    internal static byte[] BuildSpectrumFrame(
         StreamChannel channel, uint seq, ReadOnlySpan<double> ampPower, double binSizeHz,
         int loBin, int hiBin, int maxColumns, bool zoomed)
     {
@@ -1938,49 +1938,71 @@ public sealed class SpectrumPipeline(
         // repeat single bins and cost bandwidth for nothing.
         int columnCount = Math.Clamp(hiBin - loBin + 1, 1, maxColumns);
 
-        var columns = new MinMax[columnCount];
-        var centerBins = new double[columnCount];
-        // The per-column mean, taken in the same linear power as the min/max and converted to dBV
-        // with them below. THIS is the one place it can be computed correctly: a mean does not
-        // commute with a logarithm the way min and max do, so the stored path -- which decimates
-        // dBV -- has to undo its own first. See SpectrumDecimator's remarks.
-        var columnMeans = new double[columnCount];
-        // DecimateLogWithCenters (not the plain DecimateLog + a client-side reconstruction
-        // formula) because the column-to-bin mapping is only a smooth log curve when there are
-        // many more source bins than columns; for a small FFT decimated to ~1600 columns, most
-        // low-frequency columns collapse to single adjacent bins and a formula-based frequency
-        // would be wrong by orders of magnitude. The actual center bin this call used is the only
-        // thing safe to send as "this column's frequency".
-        //
-        // Slicing at hiBin is what makes a zoomed frame work: the decimator spreads its columns
-        // across [loBin, end-of-span], so a shorter span is a denser one for the same budget.
-        SpectrumDecimator.DecimateLogWithCenters(ampPower[..(hiBin + 1)], columns, centerBins, loBin, columnMeans);
-
-        var columnFreqsHz = new float[columnCount];
-        var columnMeansDbv = new float[columnCount];
-
-        // ampPower is the square of AmplitudeSpectrum.PeakVoltsPerBin, i.e. volts *peak* squared —
-        // so dBV = 10*log10(power / 2), the /2 being (Vpk/sqrt2)^2. Dropping it put every value on
-        // this chart, trace and noise floor alike, exactly 3.01 dB high, and disagreeing by that
-        // much with the meters frame (which reaches dBV through PsdSpectrum/HarmonicAnalyzer and
-        // was the only path the tests checked). See AmplitudeSpectrum.VrmsAt/DbvAt, and the
-        // golden-test convention in CLAUDE.md: 1 kHz at 1.0 V peak, Hann, reads -3.01 dBV.
-        //
-        // Converting only the ~2*columnCount decimated values, not all specLen bins, is why
-        // decimation runs before this conversion rather than after.
-        for (int i = 0; i < columns.Length; i++)
+        // Pooled, all five, because they are scratch: the only thing that leaves this method is the
+        // encoded frame, which is copied out of them. Allocated fresh they were 62 kB per channel
+        // per tick -- with a browser attached, about 60 % of everything this process allocated
+        // (4.05 MB/s at 4096 points, measured 2026-12-05; see docs/rules/performance-and-
+        // diagnostics.md). Every element in range is written before it is read: the decimator
+        // fills every column, and the loop below every frequency and mean.
+        MinMax[] columnsBuf = ArrayPool<MinMax>.Shared.Rent(columnCount);
+        double[] centerBinsBuf = ArrayPool<double>.Shared.Rent(columnCount);
+        double[] columnMeansBuf = ArrayPool<double>.Shared.Rent(columnCount);
+        float[] columnFreqsBuf = ArrayPool<float>.Shared.Rent(columnCount);
+        float[] columnMeansDbvBuf = ArrayPool<float>.Shared.Rent(columnCount);
+        try
         {
-            columns[i] = new MinMax(
-                SpectrumRecordAnalyzer.PowerToDbv(columns[i].Min),
-                SpectrumRecordAnalyzer.PowerToDbv(columns[i].Max));
-            columnFreqsHz[i] = (float)(centerBins[i] * binSizeHz);
-            columnMeansDbv[i] = (float)SpectrumRecordAnalyzer.PowerToDbv(columnMeans[i]);
-        }
+            var columns = columnsBuf.AsSpan(0, columnCount);
+            var centerBins = centerBinsBuf.AsSpan(0, columnCount);
+            // The per-column mean, taken in the same linear power as the min/max and converted to dBV
+            // with them below. THIS is the one place it can be computed correctly: a mean does not
+            // commute with a logarithm the way min and max do, so the stored path -- which decimates
+            // dBV -- has to undo its own first. See SpectrumDecimator's remarks.
+            var columnMeans = columnMeansBuf.AsSpan(0, columnCount);
+            // DecimateLogWithCenters (not the plain DecimateLog + a client-side reconstruction
+            // formula) because the column-to-bin mapping is only a smooth log curve when there are
+            // many more source bins than columns; for a small FFT decimated to ~1600 columns, most
+            // low-frequency columns collapse to single adjacent bins and a formula-based frequency
+            // would be wrong by orders of magnitude. The actual center bin this call used is the only
+            // thing safe to send as "this column's frequency".
+            //
+            // Slicing at hiBin is what makes a zoomed frame work: the decimator spreads its columns
+            // across [loBin, end-of-span], so a shorter span is a denser one for the same budget.
+            SpectrumDecimator.DecimateLogWithCenters(ampPower[..(hiBin + 1)], columns, centerBins, loBin, columnMeans);
 
-        return StreamFrame.EncodeSpectrum(
-            channel, seq, (float)(loBin * binSizeHz), (float)(hiBin * binSizeHz),
-            columnFreqsHz, columns, StreamMsgType.Spectrum, logSpaced: true, zoomed: zoomed,
-            columnMeans: columnMeansDbv);
+            var columnFreqsHz = columnFreqsBuf.AsSpan(0, columnCount);
+            var columnMeansDbv = columnMeansDbvBuf.AsSpan(0, columnCount);
+
+            // ampPower is the square of AmplitudeSpectrum.PeakVoltsPerBin, i.e. volts *peak* squared —
+            // so dBV = 10*log10(power / 2), the /2 being (Vpk/sqrt2)^2. Dropping it put every value on
+            // this chart, trace and noise floor alike, exactly 3.01 dB high, and disagreeing by that
+            // much with the meters frame (which reaches dBV through PsdSpectrum/HarmonicAnalyzer and
+            // was the only path the tests checked). See AmplitudeSpectrum.VrmsAt/DbvAt, and the
+            // golden-test convention in CLAUDE.md: 1 kHz at 1.0 V peak, Hann, reads -3.01 dBV.
+            //
+            // Converting only the ~2*columnCount decimated values, not all specLen bins, is why
+            // decimation runs before this conversion rather than after.
+            for (int i = 0; i < columns.Length; i++)
+            {
+                columns[i] = new MinMax(
+                    SpectrumRecordAnalyzer.PowerToDbv(columns[i].Min),
+                    SpectrumRecordAnalyzer.PowerToDbv(columns[i].Max));
+                columnFreqsHz[i] = (float)(centerBins[i] * binSizeHz);
+                columnMeansDbv[i] = (float)SpectrumRecordAnalyzer.PowerToDbv(columnMeans[i]);
+            }
+
+            return StreamFrame.EncodeSpectrum(
+                channel, seq, (float)(loBin * binSizeHz), (float)(hiBin * binSizeHz),
+                columnFreqsHz, columns, StreamMsgType.Spectrum, logSpaced: true, zoomed: zoomed,
+                columnMeans: columnMeansDbv);
+        }
+        finally
+        {
+            ArrayPool<MinMax>.Shared.Return(columnsBuf);
+            ArrayPool<double>.Shared.Return(centerBinsBuf);
+            ArrayPool<double>.Shared.Return(columnMeansBuf);
+            ArrayPool<float>.Shared.Return(columnFreqsBuf);
+            ArrayPool<float>.Shared.Return(columnMeansDbvBuf);
+        }
     }
 
     /// <summary>

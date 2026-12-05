@@ -406,9 +406,9 @@ public sealed class CrosstalkRunner(
 
     private async Task RunAsync(CrosstalkRequest request, SteppedStepPlan[] steps, CancellationToken ct)
     {
-        var savedOptions = pipeline.Options;
-        bool startedAcquisition = false;
-        bool stepDownSuppressed = false;
+        var engine = new SteppedPointEngine(
+            session, pipeline, logger, "crosstalk", request.EffectiveSampleRateHz, request.AverageCount,
+            phase => SetPhase(phase), BroadcastProgress, SetGeneratorAmpDbv);
 
         var terminalPhase = FrequencyResponsePhase.Failed;
         string? terminalError = null;
@@ -433,28 +433,14 @@ public sealed class CrosstalkRunner(
                     : $"fixed {request.FftSize} points",
                 request.AverageCount, request.LevelValue, request.LevelUnit, request.LevelMode);
 
-            pipeline.Options = SteppedCaptureSupport.BuildSteppedOptions(
-                savedOptions, request.FftSize, request.Window, request.AverageCount, request.StartFreqHz, request.EffectiveSampleRateHz);
+            await engine.BeginAsync(
+                SteppedCaptureSupport.BuildSteppedOptions(
+                    pipeline.Options, request.FftSize, request.Window, request.AverageCount, request.StartFreqHz, request.EffectiveSampleRateHz),
+                ct);
 
-            if (!session.Acquiring)
-            {
-                await session.StartAcquisitionAsync(new AcquisitionConfig(request.EffectiveSampleRateHz, 2), ct);
-                startedAcquisition = true;
-            }
-
-            bool predictionOwnsRange = WillOwnInputRange();
-
-            void TakeOverRangingFromStepDown()
-            {
-                if (stepDownSuppressed || !predictionOwnsRange || session.AutoRangeStepDownEnabled is not true)
-                    return;
-
-                session.SetAutoRangeStepDownEnabled(false);
-                stepDownSuppressed = true;
-                logger.LogInformation(
-                    "Input range is now predicted per point from the measured level; autorange step-down "
-                        + "suppressed for the rest of the run (step-up stays live as the clip backstop)");
-            }
+            var plan = new SteppedProbePlan(
+                request.StartFreqHz, request.EndFreqHz, request.MaxFrequencyHz, request.FftSizeAt,
+                request.SolvesGeneratorLevel, request.LevelDbv, request.LevelUnit, request.LoadOhms);
 
             for (int passIndex = 0; passIndex < passes.Count; passIndex++)
             {
@@ -464,15 +450,17 @@ public sealed class CrosstalkRunner(
                 pointsByPass.Add((pass, points));
                 int pointBase = passIndex * steps.Length;
 
-                // The level is solved per pass: the aggressor is a different amplifier channel each
-                // time, and nothing says the two have the same gain. Its last reading seeds the
-                // range predictor, as on the stepped response.
-                var (generatorAmpDbv, predictorPeakDbv, predictorGenDbv) = await ResolveGeneratorAmplitudeAsync(request, pass, ct);
+                // The level is solved per pass, on the *aggressor* input: the driven channel is a
+                // different amplifier channel each time, and nothing says the two have the same gain.
+                // Its last reading seeds the range predictor, as on the stepped response.
+                var (generatorAmpDbv, predictorPeakDbv, predictorGenDbv) = await engine.ResolveLevelAsync(
+                    plan, pass.Aggressor, pass.GenerateLeft, pass.GenerateRight,
+                    note => AddRunNote(request.Passes.Count > 1 ? $"In the {pass.DisplayLabel} pass: {note}" : note), ct);
                 SetGeneratorAmpDbv(generatorAmpDbv);
                 lock (_stateLock)
                     _generatorAmpDbvByKind[pass.Kind] = generatorAmpDbv;
 
-                if (predictionOwnsRange && double.IsNegativeInfinity(predictorPeakDbv))
+                if (engine.OwnsInputRange && double.IsNegativeInfinity(predictorPeakDbv))
                 {
                     if (firstRangeProbe is { } first && first.GenDbv.Equals(generatorAmpDbv))
                     {
@@ -488,7 +476,7 @@ public sealed class CrosstalkRunner(
                     }
                     else
                     {
-                        predictorPeakDbv = await ProbeInputRangeAsync(request, pass, generatorAmpDbv, ct);
+                        predictorPeakDbv = await engine.ProbeRangeAsync(plan, generatorAmpDbv, pass.GenerateLeft, pass.GenerateRight, ct);
                         if (!double.IsNegativeInfinity(predictorPeakDbv))
                             firstRangeProbe = (predictorPeakDbv, generatorAmpDbv);
                     }
@@ -496,14 +484,8 @@ public sealed class CrosstalkRunner(
                     predictorGenDbv = generatorAmpDbv;
                 }
 
-                if (!double.IsNegativeInfinity(predictorPeakDbv))
-                    TakeOverRangingFromStepDown();
-
-                // Never more sensitive than a range already used in this pass. Re-seeded per pass:
-                // the second pass drives the other channel, whose level is its own.
-                double rangeRatchetDbv = predictionOwnsRange && !double.IsNegativeInfinity(predictorPeakDbv)
-                    ? session.InputRangeDbv
-                    : double.NegativeInfinity;
+                // Re-seeded per pass: the second pass drives the other channel, whose level is its own.
+                engine.StartPass(predictorPeakDbv, predictorGenDbv);
 
                 SetPhase(FrequencyResponsePhase.Sweeping);
 
@@ -520,25 +502,13 @@ public sealed class CrosstalkRunner(
                     SetProgress(pointBase + i);
                     BroadcastProgress(pointBase + i, _pointCount, FrequencyResponsePhase.Sweeping);
 
-                    // Feed-forward, monotone ranging — see SteppedResponseRunner.RunAsync for why the
-                    // range never steps back down within a pass. The predictor is the aggressor's
-                    // peak, because one range serves both inputs and the louder one decides.
-                    if (predictionOwnsRange && !double.IsNegativeInfinity(predictorPeakDbv))
-                    {
-                        double predicted = InputRangeSelector.For(
-                            session.Capabilities.InputRangesDbv,
-                            SteppedCaptureSupport.PredictedPeakDbv(predictorPeakDbv, predictorGenDbv, generatorAmpDbv));
-                        rangeRatchetDbv = Math.Max(predicted, rangeRatchetDbv);
-                        await SteppedCaptureSupport.ApplyInputRangeAsync(session, rangeRatchetDbv, ct);
-                    }
+                    // Feed-forward, monotone ranging -- see SteppedPointEngine.ProgramPredictedRangeAsync.
+                    // The predictor is the louder input's peak, the aggressor's, one range serving both.
+                    await engine.ProgramPredictedRangeAsync(generatorAmpDbv, ct);
 
-                    double inputRangeBefore = session.InputRangeDbv;
-
-                    // The checked capture -- see SteppedResponseRunner's own note on the same call.
-                    var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
-                        session, pipeline,
+                    var captured = await engine.MeasurePointAsync(
                         SteppedCaptureSupport.ToneConfig(step.FrequencyHz, generatorAmpDbv, pass.GenerateLeft, pass.GenerateRight),
-                        step.FftSize, CaptureTimeout(request, step.FftSize), ct, logger, tone: toneWatch.At(step.Bin));
+                        step, toneWatch.At(step.Bin), ct);
                     var snapshots = captured.Snapshots;
                     if (captured.Suspect != SweepSuspect.None)
                     {
@@ -549,16 +519,14 @@ public sealed class CrosstalkRunner(
 
                     toneWatch.Record(step.FrequencyHz, captured.Suspect);
 
-                    double inputRangeAfter = session.InputRangeDbv;
                     lock (_stateLock)
-                        _inputRangeDbv = Math.Max(_inputRangeDbv ?? double.NegativeInfinity, inputRangeAfter);
-                    if (Math.Abs(inputRangeAfter - inputRangeBefore) > SteppedCaptureSupport.RangeEpsilonDb)
+                        _inputRangeDbv = Math.Max(_inputRangeDbv ?? double.NegativeInfinity, captured.RangeAfterDbv);
+                    if (captured.RangeMoved)
                     {
                         logger.LogInformation(
                             "Crosstalk {Pass} point {Index}/{Total} at {FreqHz:0.##} Hz: the input range moved "
                                 + "{FromDbv:0.#} -> {ToDbv:0.#} dBV during the capture, so the point was re-measured at the new range",
-                            pass.Label, i + 1, steps.Length, step.FrequencyHz, inputRangeBefore, inputRangeAfter);
-                        rangeRatchetDbv = Math.Max(rangeRatchetDbv, inputRangeAfter);
+                            pass.Label, i + 1, steps.Length, step.FrequencyHz, captured.RangeBeforeDbv, captured.RangeAfterDbv);
                     }
 
                     var point = ReadPoint(step, snapshots, pass);
@@ -574,13 +542,7 @@ public sealed class CrosstalkRunner(
                         }
                     }
 
-                    double pointPeakDbv = SweepCaptureSupport.MeasuredPeakDbv(snapshots);
-                    if (!double.IsNegativeInfinity(pointPeakDbv))
-                    {
-                        predictorPeakDbv = pointPeakDbv;
-                        predictorGenDbv = generatorAmpDbv;
-                        TakeOverRangingFromStepDown();
-                    }
+                    engine.LearnFrom(snapshots, generatorAmpDbv);
 
                     PublishTraces(pointsByPass);
                     SetProgress(pointBase + i + 1);
@@ -592,7 +554,7 @@ public sealed class CrosstalkRunner(
                 logger.LogInformation(
                     "Crosstalk {Pass} measured: {Points} points at {GenDbv:0.##} dBV generator, predictor last saw "
                         + "{PeakDbv:0.##} dBV at {PredictorGenDbv:0.##} dBV",
-                    pass.Label, points.Count, generatorAmpDbv, predictorPeakDbv, predictorGenDbv);
+                    pass.Label, points.Count, generatorAmpDbv, engine.Predictor.PeakDbv, engine.Predictor.AtGeneratorDbv);
             }
 
             if (session.OutputClippedDuringAcquisition)
@@ -613,43 +575,7 @@ public sealed class CrosstalkRunner(
         }
         finally
         {
-            // The same unwind as the stepped response, in the same order and for the same reasons:
-            // silence first, restore step-down, stop what this run started, restore the options,
-            // and only then declare the run over.
-            try
-            {
-                await session.ConfigureGeneratorAsync(GeneratorConfig.Off, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Could not silence the generator after the crosstalk run");
-            }
-
-            if (stepDownSuppressed)
-            {
-                try
-                {
-                    session.SetAutoRangeStepDownEnabled(true);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not restore autorange step-down after the crosstalk run");
-                }
-            }
-
-            if (startedAcquisition)
-            {
-                try
-                {
-                    await session.StopAcquisitionAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not stop the acquisition the crosstalk run started");
-                }
-            }
-
-            pipeline.Options = savedOptions;
+            await engine.EndAsync();
 
             SetPhase(terminalPhase, terminalError);
             BroadcastProgress(_pointsMeasured, _pointCount, terminalPhase);
@@ -679,59 +605,6 @@ public sealed class CrosstalkRunner(
         SteppedCaptureSupport.BuildSteps(
             request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave, request.EffectiveSampleRateHz,
             request.MaxFrequencyHz, request.AdaptiveResolution, request.FftSize, request.FftSizeAt);
-
-    /// <summary>
-    /// The generator amplitude for one pass: direct, or solved by probing the <b>aggressor</b> input
-    /// at 1 kHz — the channel that is driven, whichever it is. See <see cref="SteppedCaptureSupport.ProbeGeneratorLevelAsync"/>.
-    /// </summary>
-    private async Task<(double GenDbv, double PeakDbv, double PeakAtGenDbv)> ResolveGeneratorAmplitudeAsync(
-        CrosstalkRequest request, CrosstalkPass pass, CancellationToken ct)
-    {
-        if (!request.SolvesGeneratorLevel)
-            return (request.LevelDbv, double.NegativeInfinity, request.LevelDbv);
-
-        SetPhase(FrequencyResponsePhase.DeterminingLevel);
-
-        // Capped like the range probe: a level is one tone's bin, which 16384 points resolve at every
-        // rate, and the fixed mode's 131072 at 192 kHz made each of the probe's passes two 0.68 s
-        // records for nothing.
-        int probeFftSize = Math.Min(request.FftSizeAt(SteppedCaptureSupport.ProbeFrequencyHz), SteppedCaptureSupport.MaxProbeFftSize);
-        var result = await SteppedCaptureSupport.ProbeGeneratorLevelAsync(
-            session, pipeline, pass.Aggressor, request.LevelDbv, request.LevelUnit, request.LoadOhms, request.EffectiveSampleRateHz, probeFftSize,
-            pass.GenerateLeft, pass.GenerateRight, CaptureTimeout(request, probeFftSize),
-            (phase, done, total, genDbv) =>
-            {
-                SetGeneratorAmpDbv(genDbv);
-                BroadcastProgress(done, total, phase);
-            },
-            ct,
-            settledShort: note => AddRunNote(request.Passes.Count > 1 ? $"In the {pass.DisplayLabel} pass: {note}" : note));
-
-        SetGeneratorAmpDbv(result.GenDbv);
-        return result;
-    }
-
-    private async Task<double> ProbeInputRangeAsync(CrosstalkRequest request, CrosstalkPass pass, double generatorAmpDbv, CancellationToken ct)
-    {
-        if (session.Capabilities.InputRangesDbv.Count == 0)
-            return double.NegativeInfinity;
-
-        SetPhase(FrequencyResponsePhase.DeterminingRange);
-        BroadcastProgress(0, 1, FrequencyResponsePhase.DeterminingRange);
-
-        double probeFreqHz = Math.Clamp(
-            SteppedCaptureSupport.ProbeFrequencyHz, request.StartFreqHz, Math.Min(request.EndFreqHz, request.MaxFrequencyHz));
-        int probeFftSize = Math.Min(request.FftSizeAt(probeFreqHz), SteppedCaptureSupport.MaxProbeFftSize);
-        var probeTone = CoherentFrequency.Nearest(probeFreqHz, request.EffectiveSampleRateHz, probeFftSize);
-
-        return await SteppedCaptureSupport.ProbeInputRangeAsync(
-            session, pipeline,
-            SteppedCaptureSupport.ToneConfig(probeTone.FrequencyHz, generatorAmpDbv, pass.GenerateLeft, pass.GenerateRight),
-            probeTone.FrequencyHz, generatorAmpDbv, probeFftSize, CaptureTimeout(request, probeFftSize), logger, ct);
-    }
-
-    private TimeSpan CaptureTimeout(CrosstalkRequest request, int fftSize) =>
-        SteppedCaptureSupport.CaptureTimeout(fftSize, request.EffectiveSampleRateHz, request.AverageCount, session.CaptureDelayMs / 1000.0, session.StreamSettleMs);
 
     private double EstimateSeconds(CrosstalkRequest request, SteppedStepPlan[] steps) =>
         steps.Sum(s => SteppedCaptureSupport.PointSeconds(s.FftSize, request.EffectiveSampleRateHz, request.AverageCount, session.CaptureDelayMs / 1000.0));

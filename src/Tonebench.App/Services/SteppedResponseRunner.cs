@@ -474,9 +474,9 @@ public sealed class SteppedResponseRunner(
 
     private async Task RunAsync(SteppedResponseRequest request, SteppedStepPlan[] steps, CancellationToken ct)
     {
-        var savedOptions = pipeline.Options;
-        bool startedAcquisition = false;
-        bool stepDownSuppressed = false;
+        var engine = new SteppedPointEngine(
+            session, pipeline, logger, "stepped response", request.EffectiveSampleRateHz, request.AverageCount,
+            phase => SetPhase(phase), BroadcastProgress, SetGeneratorAmpDbv);
 
         // Set only once everything below has been unwound — see the end of the finally block.
         var terminalPhase = FrequencyResponsePhase.Failed;
@@ -510,61 +510,34 @@ public sealed class SteppedResponseRunner(
                 request.AverageCount, request.LevelValue, request.LevelUnit, request.LevelMode,
                 request.RightChannelIsReference);
 
-            pipeline.Options = SteppedCaptureSupport.BuildSteppedOptions(
-                savedOptions, request.FftSize, request.Window, request.AverageCount, request.StartFreqHz, request.EffectiveSampleRateHz,
-                // The rail's two preview charts are this capture, and nothing else can produce it
-                // afterwards: the ring buffer moves on to the next tone as soon as the point is read.
-                capturePreview: true);
+            await engine.BeginAsync(
+                SteppedCaptureSupport.BuildSteppedOptions(
+                    pipeline.Options, request.FftSize, request.Window, request.AverageCount, request.StartFreqHz, request.EffectiveSampleRateHz,
+                    // The rail's two preview charts are this capture, and nothing else can produce it
+                    // afterwards: the ring buffer moves on to the next tone as soon as the point is read.
+                    capturePreview: true),
+                ct);
 
-            if (!session.Acquiring)
-            {
-                await session.StartAcquisitionAsync(new AcquisitionConfig(request.EffectiveSampleRateHz, 2), ct);
-                startedAcquisition = true;
-            }
+            var plan = ProbePlan(request);
 
-            bool predictionOwnsRange = WillOwnInputRange();
-
-            // The probe's own last reading doubles as the seed for the range prediction below: it is
-            // a measurement of this DUT's output at a known generator level, which is exactly what
-            // the predictor is. Its generator level comes back with it rather than being assumed —
-            // a probe that runs out of iterations returns a level it has not measured at, and
-            // pairing that with the earlier peak would offset every prediction.
-            var (generatorAmpDbv, predictorPeakDbv, predictorGenDbv) = await ResolveGeneratorAmplitudeAsync(request, ct);
+            // The probe's own last reading doubles as the seed for the range prediction: it is a
+            // measurement of this DUT's output at a known generator level, which is exactly what the
+            // predictor is. Read on the left input -- the right is (usually) the reference, carrying
+            // the stimulus at the generator's own level.
+            var (generatorAmpDbv, predictorPeakDbv, predictorGenDbv) = await engine.ResolveLevelAsync(
+                plan, StreamChannel.Left, request.GenerateLeft, request.GenerateRight, AddRunNote, ct);
             SetGeneratorAmpDbv(generatorAmpDbv);
 
-            // Suppressing step-down is what makes a programmed range stay programmed; deferred until
-            // there is something to predict *from*, so a run with no probe still gets a freely-ranging
-            // first point to seed itself off instead of being pinned to a leftover range.
-            void TakeOverRangingFromStepDown()
-            {
-                if (stepDownSuppressed || !predictionOwnsRange || session.AutoRangeStepDownEnabled is not true)
-                    return;
-
-                session.SetAutoRangeStepDownEnabled(false);
-                stepDownSuppressed = true;
-                logger.LogInformation(
-                    "Input range is now predicted per point from the measured level; autorange step-down "
-                        + "suppressed for the rest of the run (step-up stays live as the clip backstop)");
-            }
-
             // Nothing has measured the DUT yet, which is the case whenever the generator level is
-            // given directly and no level probe runs. Measure one tone for it rather than letting the
-            // first sweep point discover the range -- see ProbeInputRangeAsync.
-            if (predictionOwnsRange && double.IsNegativeInfinity(predictorPeakDbv))
+            // given directly. Measure one tone for it rather than letting the first sweep point
+            // discover the range.
+            if (engine.OwnsInputRange && double.IsNegativeInfinity(predictorPeakDbv))
             {
-                predictorPeakDbv = await ProbeInputRangeAsync(request, generatorAmpDbv, ct);
+                predictorPeakDbv = await engine.ProbeRangeAsync(plan, generatorAmpDbv, request.GenerateLeft, request.GenerateRight, ct);
                 predictorGenDbv = generatorAmpDbv;
             }
 
-            if (!double.IsNegativeInfinity(predictorPeakDbv))
-                TakeOverRangingFromStepDown();
-
-            // Never more sensitive than a range already used in this run -- see the per-point
-            // prediction below. Seeded from whatever a probe settled on, so the sweep starts at the
-            // range that was measured for and can only ever leave it upward.
-            double rangeRatchetDbv = predictionOwnsRange && !double.IsNegativeInfinity(predictorPeakDbv)
-                ? session.InputRangeDbv
-                : double.NegativeInfinity;
+            engine.StartPass(predictorPeakDbv, predictorGenDbv);
 
             SetPhase(FrequencyResponsePhase.Sweeping);
 
@@ -578,55 +551,12 @@ public sealed class SteppedResponseRunner(
                 SetProgress(i);
                 BroadcastProgress(i, steps.Length, FrequencyResponsePhase.Sweeping);
 
-                // Feed-forward ranging: the previous point measured this DUT's output, and while it
-                // is linear the level at the next frequency is close to it. Programming the range
-                // here puts the change between points, where it rides along with the generator
-                // change's own flush — rather than leaving it to be discovered mid-record by the
-                // ranger, which costs a ~110 ms hole and a re-captured point.
-                //
-                // Monotone: the range may step up when the DUT turns out louder than predicted, and
-                // never back down within one run.
-                //
-                // Deliberately unlike ThdSweepRunner's frequency axis, which follows the measured
-                // level in both directions -- the trade-off is genuinely different here and the
-                // reasoning does not transfer. A THD sweep measures harmonics 80-100 dB below the
-                // fundamental, so a range one step too coarse costs real resolution and is worth a
-                // change per point to avoid. This measures the *tone*, 20-30 dB above any floor,
-                // where sensitivity is a non-issue -- and it compares levels **across frequency**, so
-                // what a range change costs here is comparability: whatever the attenuator's
-                // range-to-range calibration error is, a change mid-sweep writes it straight into the
-                // response curve as a step, at exactly the frequency it happened. A slightly higher
-                // floor everywhere is a far better trade than a discontinuity in the middle of the
-                // trace.
-                //
-                // It also removes the last source of hunting, since the step-down half of the
-                // device's own ranger is already suppressed (see TakeOverRangingFromStepDown) and
-                // this was the only remaining thing that could lower the range.
-                if (predictionOwnsRange && !double.IsNegativeInfinity(predictorPeakDbv))
-                {
-                    double predicted = InputRangeSelector.For(
-                        session.Capabilities.InputRangesDbv,
-                        SteppedCaptureSupport.PredictedPeakDbv(predictorPeakDbv, predictorGenDbv, generatorAmpDbv));
-                    rangeRatchetDbv = Math.Max(predicted, rangeRatchetDbv);
-                    await SteppedCaptureSupport.ApplyInputRangeAsync(session, rangeRatchetDbv, ct);
-                }
+                await engine.ProgramPredictedRangeAsync(generatorAmpDbv, ct);
 
-                // Not the same reasoning as the drop counter: an autorange step is *handled*. It
-                // announces itself in-band on the first block after the step
-                // (PcmBlock.StartsAfterDiscontinuity) and DeviceSessionService.PumpAsync answers with
-                // a bare flush, so this point re-captures at the new range rather than analysing
-                // across the ~110 ms hole. Logged because it costs a record of time and moves the
-                // analyzer's own residual -- and because a run full of these is the symptom of a
-                // predictor that is not tracking, which is worth being able to see afterwards.
-                double inputRangeBefore = session.InputRangeDbv;
-
-                // Through the checked capture: a short throwaway or a hole in the stream while the
-                // measured record filled is retaken once, then kept and flagged. The drop counter used
-                // to be bracketed here and only logged. A curve stores no per-point flag, so a point
-                // kept flagged is named on the run's warning line -- see FlaggedPointsWarning.
-                var captured = await SteppedCaptureSupport.CaptureWithStimulusCheckedAsync(
-                    session, pipeline, ToneConfig(step.FrequencyHz, generatorAmpDbv, request), step.FftSize,
-                    CaptureTimeout(request, step.FftSize), ct, logger, tone: toneWatch.At(step.Bin));
+                // A curve stores no per-point flag, so a point kept flagged is named on the run's
+                // warning line -- see FlaggedPointsWarning.
+                var captured = await engine.MeasurePointAsync(
+                    ToneConfig(step.FrequencyHz, generatorAmpDbv, request), step, toneWatch.At(step.Bin), ct);
                 var snapshots = captured.Snapshots;
                 if (captured.Suspect != SweepSuspect.None)
                 {
@@ -638,38 +568,24 @@ public sealed class SteppedResponseRunner(
 
                 toneWatch.Record(step.FrequencyHz, captured.Suspect);
 
-                double inputRangeAfter = session.InputRangeDbv;
                 lock (_stateLock)
-                    _inputRangeDbv = Math.Max(_inputRangeDbv ?? double.NegativeInfinity, inputRangeAfter);
-                if (Math.Abs(inputRangeAfter - inputRangeBefore) > SteppedCaptureSupport.RangeEpsilonDb)
+                    _inputRangeDbv = Math.Max(_inputRangeDbv ?? double.NegativeInfinity, captured.RangeAfterDbv);
+
+                // Logged because a range step costs a record of time and moves the analyzer's own
+                // residual -- and a run full of these is the symptom of a predictor that is not
+                // tracking, which is worth being able to see afterwards.
+                if (captured.RangeMoved)
                 {
                     logger.LogInformation(
                         "Stepped response point {Index}/{Total} at {FreqHz:0.##} Hz: the input range moved "
                             + "{FromDbv:0.#} -> {ToDbv:0.#} dBV during the capture, so the point was re-measured "
                             + "at the new range",
-                        i + 1, steps.Length, step.FrequencyHz, inputRangeBefore, inputRangeAfter);
-
-                    // The clip backstop firing is the hardware saying the prediction was low. The
-                    // ratchet has to learn from it, or the next point predicts its way straight back
-                    // down onto a range this DUT has already overrun -- and then the backstop fires
-                    // again, which is hunting with extra steps.
-                    rangeRatchetDbv = Math.Max(rangeRatchetDbv, inputRangeAfter);
+                        i + 1, steps.Length, step.FrequencyHz, captured.RangeBeforeDbv, captured.RangeAfterDbv);
                 }
 
                 points.Add(ReadPoint(step, snapshots, generatorAmpDbv, request, unwrapper));
                 PublishPointPreviews(step.FrequencyHz, i, snapshots);
-
-                // The predictor is the measured peak, not the level: it is the same
-                // peak-to-RMS-equivalent "Pk dBV" quantity Qa40xAutoRanger evaluates, so prediction
-                // and the backstop that catches its mistakes agree on what "too hot" means. Both
-                // channels, because one input range serves both and the louder one decides.
-                double pointPeakDbv = SweepCaptureSupport.MeasuredPeakDbv(snapshots);
-                if (!double.IsNegativeInfinity(pointPeakDbv))
-                {
-                    predictorPeakDbv = pointPeakDbv;
-                    predictorGenDbv = generatorAmpDbv;
-                    TakeOverRangingFromStepDown();
-                }
+                engine.LearnFrom(snapshots, generatorAmpDbv);
 
                 PublishTraces(request, generatorAmpDbv, points);
                 SetProgress(i + 1);
@@ -684,7 +600,7 @@ public sealed class SteppedResponseRunner(
             logger.LogInformation(
                 "Stepped response measured: {Points} points at {GenDbv:0.##} dBV generator, predictor last saw "
                     + "{PeakDbv:0.##} dBV at {PredictorGenDbv:0.##} dBV",
-                points.Count, generatorAmpDbv, predictorPeakDbv, predictorGenDbv);
+                points.Count, generatorAmpDbv, engine.Predictor.PeakDbv, engine.Predictor.AtGeneratorDbv);
         }
         catch (OperationCanceledException)
         {
@@ -700,46 +616,7 @@ public sealed class SteppedResponseRunner(
         }
         finally
         {
-            // Silence the generator before anything else — a run that threw must not leave a tone
-            // playing into someone's amplifier. CancellationToken.None because this must run even
-            // (especially) when the run was cancelled.
-            try
-            {
-                await session.ConfigureGeneratorAsync(GeneratorConfig.Off, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Could not silence the generator after the stepped response run");
-            }
-
-            // Before the acquisition stops, and unconditionally: the suppression is scoped to this
-            // run, and leaving it set would hand the live view a ranger that can only ever get less
-            // sensitive — indistinguishable from a stuck range, and only fixable by a restart.
-            if (stepDownSuppressed)
-            {
-                try
-                {
-                    session.SetAutoRangeStepDownEnabled(true);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not restore autorange step-down after the stepped response run");
-                }
-            }
-
-            if (startedAcquisition)
-            {
-                try
-                {
-                    await session.StopAcquisitionAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Could not stop the acquisition the stepped response run started");
-                }
-            }
-
-            pipeline.Options = savedOptions;
+            await engine.EndAsync();
 
             // Last, once everything above has unwound: `Running` is derived from the phase, so this
             // is what makes "no longer running" also mean "and has finished cleaning up".
@@ -754,72 +631,9 @@ public sealed class SteppedResponseRunner(
             request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave, request.EffectiveSampleRateHz,
             request.MaxFrequencyHz, request.AdaptiveResolution, request.FftSize, request.FftSizeAt);
 
-    /// <summary>
-    /// The generator amplitude to measure at. Direct for <see cref="ThdSweepLevelMode.GeneratorVoltage"/>;
-    /// for the output-referred modes it is solved by probing at 1 kHz — see
-    /// <see cref="SteppedCaptureSupport.ProbeGeneratorLevelAsync"/>, which reads the <b>left</b>
-    /// channel here: the right input is (usually) the reference, carrying the stimulus at the
-    /// generator's own level, and solving against it would turn "1 W into 8 Ω" into "the generator
-    /// at 2.83 V". The crosstalk runner passes its aggressor channel instead.
-    /// </summary>
-    private async Task<(double GenDbv, double PeakDbv, double PeakAtGenDbv)> ResolveGeneratorAmplitudeAsync(
-        SteppedResponseRequest request, CancellationToken ct)
-    {
-        // Nothing was measured, so there is nothing to seed the range predictor with — the first
-        // point measures at whatever range is set and seeds it itself.
-        if (!request.SolvesGeneratorLevel)
-            return (request.LevelDbv, double.NegativeInfinity, request.LevelDbv);
-
-        SetPhase(FrequencyResponsePhase.DeterminingLevel);
-
-        // Capped like the range probe: a level is one tone's bin, which 16384 points resolve at every
-        // rate, and the fixed mode's 131072 at 192 kHz made each of the probe's passes two 0.68 s
-        // records for nothing.
-        int probeFftSize = Math.Min(request.FftSizeAt(SteppedCaptureSupport.ProbeFrequencyHz), SteppedCaptureSupport.MaxProbeFftSize);
-        var result = await SteppedCaptureSupport.ProbeGeneratorLevelAsync(
-            session, pipeline, StreamChannel.Left, request.LevelDbv, request.LevelUnit, request.LoadOhms, request.EffectiveSampleRateHz, probeFftSize,
-            request.GenerateLeft, request.GenerateRight, CaptureTimeout(request, probeFftSize),
-            (phase, done, total, genDbv) =>
-            {
-                SetGeneratorAmpDbv(genDbv);
-                BroadcastProgress(done, total, phase);
-            },
-            ct,
-            settledShort: AddRunNote);
-
-        SetGeneratorAmpDbv(result.GenDbv);
-        return result;
-    }
-
-    /// <summary>
-    /// Measures the input range this DUT needs before the sweep starts, for the directly-specified
-    /// generator level where nothing else has measured it — see
-    /// <see cref="SteppedCaptureSupport.ProbeInputRangeAsync"/>. The probe tone is 1 kHz
-    /// <b>clamped into the swept band</b>: ranging at a frequency the sweep never visits would range
-    /// for a level the run never sees, which on a DUT with any response at all is a different level.
-    /// </summary>
-    private async Task<double> ProbeInputRangeAsync(
-        SteppedResponseRequest request, double generatorAmpDbv, CancellationToken ct)
-    {
-        if (session.Capabilities.InputRangesDbv.Count == 0)
-            return double.NegativeInfinity;
-
-        SetPhase(FrequencyResponsePhase.DeterminingRange);
-        BroadcastProgress(0, 1, FrequencyResponsePhase.DeterminingRange);
-
-        double probeFreqHz = Math.Clamp(
-            SteppedCaptureSupport.ProbeFrequencyHz, request.StartFreqHz, Math.Min(request.EndFreqHz, request.MaxFrequencyHz));
-        int probeFftSize = Math.Min(request.FftSizeAt(probeFreqHz), SteppedCaptureSupport.MaxProbeFftSize);
-        var probeTone = CoherentFrequency.Nearest(probeFreqHz, request.EffectiveSampleRateHz, probeFftSize);
-
-        return await SteppedCaptureSupport.ProbeInputRangeAsync(
-            session, pipeline, ToneConfig(probeTone.FrequencyHz, generatorAmpDbv, request), probeTone.FrequencyHz,
-            generatorAmpDbv, probeFftSize, CaptureTimeout(request, probeFftSize), logger, ct);
-    }
-
-    /// <summary>How long one point may take — see <see cref="SteppedCaptureSupport.CaptureTimeout"/>.</summary>
-    private TimeSpan CaptureTimeout(SteppedResponseRequest request, int fftSize) =>
-        SteppedCaptureSupport.CaptureTimeout(fftSize, request.EffectiveSampleRateHz, request.AverageCount, session.CaptureDelayMs / 1000.0, session.StreamSettleMs);
+    private static SteppedProbePlan ProbePlan(SteppedResponseRequest request) =>
+        new(request.StartFreqHz, request.EndFreqHz, request.MaxFrequencyHz, request.FftSizeAt,
+            request.SolvesGeneratorLevel, request.LevelDbv, request.LevelUnit, request.LoadOhms);
 
     /// <summary>
     /// What the whole run should take, for the UI's estimate. The level probe is not counted: it is

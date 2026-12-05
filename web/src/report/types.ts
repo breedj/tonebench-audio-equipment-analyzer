@@ -19,6 +19,7 @@ import type { DutType } from '../impedance/component'
 import type { ImpedanceDisplay } from '../impedance/display'
 import type { CrosstalkDisplay } from '../crosstalk/display'
 import type { OutputImpedanceDisplay } from '../outputImpedance/display'
+import type { ZoutResolution } from '../outputImpedance/readings'
 import type { ImpulseDisplay } from '../measurements/impulseDisplay'
 import type { ImpulseRunFacts } from '../measurements/impulseReadings'
 import type { ResponseDisplay } from '../response/display'
@@ -159,6 +160,8 @@ export type ReportSubjectData =
       /** What the damping factor is quoted against. */
       nominalOhms: number
       rightChannelIsReference: boolean
+      /** The run's resolution bound and the points below it -- the run's, or the stored result's. Absent is none. */
+      resolution?: ZoutResolution
     }
   | {
       kind: 'scope'

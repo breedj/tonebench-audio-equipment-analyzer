@@ -1359,6 +1359,8 @@ public sealed class MeasurementSaveService(
                 EffectiveSampleRateHz = request.EffectiveSampleRateHz,
                 FftSizeMin = sizes.Min,
                 FftSizeMax = sizes.Max,
+                ResolutionOhms = status.ResolutionOhms,
+                UnresolvedHz = status.UnresolvedHz,
             },
             SerializerOptions);
 

@@ -1,7 +1,15 @@
 import type { OutputImpedanceParameters, ReportRow, ReportSection, SweepLevelMode, SweepLevelUnit } from '../../api/client'
 import type { ImpedanceTrace } from '../../composables/useImpedance'
 import { formatInductance, formatOhms } from '../../impedance/equivalent'
-import { formatDampingFactor, MIN_MEASURABLE_OHMS, zoutReadings } from '../../outputImpedance/readings'
+import {
+  formatMedianDampingFactor,
+  formatZoutDampingFactor,
+  formatZoutOhms,
+  NO_RESOLUTION_MARKS,
+  zoutReadings,
+  type ZoutReading,
+  type ZoutResolution,
+} from '../../outputImpedance/readings'
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
@@ -89,9 +97,13 @@ export function outputImpedanceMeasurementSections(
   trace: ImpedanceTrace | null,
   nominalOhms: number,
   referenced: boolean,
+  resolution: ZoutResolution = NO_RESOLUTION_MARKS,
 ): ReportSection[] {
-  const readings = trace ? zoutReadings(trace, nominalOhms, referenced) : null
+  const readings = trace ? zoutReadings(trace, nominalOhms, referenced, resolution) : null
   if (!readings) return [{ kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' }]
+
+  const ohms = (r: ZoutReading) => formatZoutOhms(r.ohms, r.belowResolution, readings.resolutionOhms)
+  const df = (r: ZoutReading) => formatZoutDampingFactor(r.dampingFactor, r.belowResolution, nominalOhms, readings.resolutionOhms)
 
   const sections: ReportSection[] = [
     {
@@ -99,18 +111,24 @@ export function outputImpedanceMeasurementSections(
       title: 'Measurements',
       headers: ['', 'Zout', `Damping factor (${formatNumber(nominalOhms)} Ω)`],
       cells: [
-        [formatHz(readings.low.freqHz), formatOhms(readings.low.ohms), formatDampingFactor(readings.low.dampingFactor)],
-        [formatHz(readings.at1k.freqHz), formatOhms(readings.at1k.ohms), formatDampingFactor(readings.at1k.dampingFactor)],
-        [formatHz(readings.high.freqHz), formatOhms(readings.high.ohms), formatDampingFactor(readings.high.dampingFactor)],
-        [
-          `Worst, at ${formatHz(readings.worst.freqHz)}`,
-          formatOhms(readings.worst.ohms),
-          formatDampingFactor(readings.worst.dampingFactor),
-        ],
-        ['Median', formatOhms(readings.medianOhms), formatDampingFactor(readings.medianOhms > MIN_MEASURABLE_OHMS ? nominalOhms / readings.medianOhms : null)],
+        [formatHz(readings.low.freqHz), ohms(readings.low), df(readings.low)],
+        [formatHz(readings.at1k.freqHz), ohms(readings.at1k), df(readings.at1k)],
+        [formatHz(readings.high.freqHz), ohms(readings.high), df(readings.high)],
+        [`Worst, at ${formatHz(readings.worst.freqHz)}`, ohms(readings.worst), df(readings.worst)],
+        ['Median', formatZoutOhms(readings.medianOhms, readings.medianBelowResolution, readings.resolutionOhms), formatMedianDampingFactor(readings, nominalOhms)],
       ],
     },
   ]
+
+  // Paper has no tooltip, so what the marks mean is said once, under the table that carries them.
+  if (resolution.unresolvedHz.length > 0 && readings.resolutionOhms !== null) {
+    sections.push({
+      kind: 'paragraph',
+      text:
+        'A figure marked < (and its damping factor >) is a point whose two passes differed by less than 0.005 dB, ' +
+        'the finest difference this measurement resolves: the output impedance there is below the figure shown, not equal to it.',
+    })
+  }
 
   if (readings.topEquivalent) {
     sections.push({
@@ -142,7 +160,7 @@ export function outputImpedanceSections(subject: ReportSubject, elements: readon
     const data = subject.data
     sections.push(
       ...(data.kind === 'outputImpedance'
-        ? outputImpedanceMeasurementSections(data.trace, data.nominalOhms, data.rightChannelIsReference)
+        ? outputImpedanceMeasurementSections(data.trace, data.nominalOhms, data.rightChannelIsReference, data.resolution)
         : outputImpedanceMeasurementSections(null, 8, false)),
     )
   }

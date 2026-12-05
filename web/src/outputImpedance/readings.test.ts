@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { ImpedanceTrace } from '../composables/useImpedance'
 import { ohmsToDbOhms } from '../impedance/equivalent'
-import { formatDampingFactor, nearestInLogFrequency, zoutReadings } from './readings'
+import {
+  formatDampingFactor,
+  formatMedianDampingFactor,
+  formatZoutDampingFactor,
+  formatZoutOhms,
+  nearestInLogFrequency,
+  zoutReadings,
+  zoutResolutionFromParams,
+} from './readings'
 
 function trace(freqHz: number[], ohms: number[], phaseDeg?: number[]): ImpedanceTrace {
   const db = ohms.map(ohmsToDbOhms)
@@ -50,6 +58,42 @@ describe('zoutReadings', () => {
     expect(r.low.dampingFactor).toBeNull()
     expect(r.at1k.dampingFactor).toBe(16)
     expect(zoutReadings(trace([], []), 8, false)).toBeNull()
+  })
+
+  it('marks the points the run said were below its resolution, and only those', () => {
+    const t = trace([20, 1000, 20000], [0.001, 0.0021, 0.066])
+    const r = zoutReadings(t, 8, false, { resolutionOhms: 0.0046, unresolvedHz: [20, 1000.0000001] })!
+    expect(r.low.belowResolution).toBe(true)
+    expect(r.at1k.belowResolution).toBe(true)
+    expect(r.high.belowResolution).toBe(false)
+    expect(r.worst.belowResolution).toBe(false)
+    expect(r.medianBelowResolution).toBe(true)
+    expect(r.resolutionOhms).toBe(0.0046)
+    // Without marks nothing is a bound, whatever the figure -- the list is the server's decision.
+    const plain = zoutReadings(t, 8, false)!
+    expect(plain.low.belowResolution).toBe(false)
+    expect(plain.medianBelowResolution).toBe(false)
+  })
+
+  it('prints a bound as a bound, on both columns', () => {
+    expect(formatZoutOhms(0.001, true, 0.0046)).toBe('< 4.6 mΩ')
+    expect(formatZoutOhms(0.028, false, 0.0046)).toBe('28.0 mΩ')
+    expect(formatZoutDampingFactor(8000, true, 8, 0.0046)).toBe('> 1739')
+    expect(formatZoutDampingFactor(286, false, 8, 0.0046)).toBe('286')
+    // A run that recorded no bound prints the figure, mark or not.
+    expect(formatZoutOhms(0.001, true, null)).toBe('1.0 mΩ')
+    const r = zoutReadings(trace([20, 1000], [0.001, 0.002]), 8, false, { resolutionOhms: 0.0046, unresolvedHz: [20, 1000] })!
+    expect(formatMedianDampingFactor(r, 8)).toBe('> 1739')
+  })
+
+  it('reads the marks out of a stored result', () => {
+    expect(zoutResolutionFromParams(JSON.stringify({ resolutionOhms: 0.0046, unresolvedHz: [20, 1000] }))).toEqual({
+      resolutionOhms: 0.0046,
+      unresolvedHz: [20, 1000],
+    })
+    expect(zoutResolutionFromParams(JSON.stringify({ nominalOhms: 8 }))).toEqual({ resolutionOhms: null, unresolvedHz: [] })
+    expect(zoutResolutionFromParams('not json')).toEqual({ resolutionOhms: null, unresolvedHz: [] })
+    expect(zoutResolutionFromParams(null)).toEqual({ resolutionOhms: null, unresolvedHz: [] })
   })
 
   it('formats a damping factor with the precision its size deserves', () => {

@@ -127,6 +127,59 @@ public class OutputImpedanceRunnerTests
         Assert.InRange(status.MedianOhms!.Value, 0.49, 0.51);
         Assert.InRange(status.DampingFactorAt1k!.Value, 15.7, 16.3);
         Assert.Null(status.Warning);
+        // Half an ohm is a hundred times what the measurement resolves: nothing is a bound.
+        Assert.Null(status.UnresolvedHz);
+        Assert.Equal(OutputImpedanceMath.ResolutionOhms(8.0, null), status.ResolutionOhms);
+    }
+
+    [Fact]
+    public void ResolutionOhms_IsWhatAGainDifferenceOfTheResolutionSolvesTo()
+    {
+        double q = Math.Pow(10.0, OutputImpedanceMath.ResolutionDb / 20.0);
+        // Open: R1 * (q - 1), 4.6 milliohm behind 8 ohm.
+        Assert.Equal(8.0 * (q - 1.0), OutputImpedanceMath.ResolutionOhms(8.0, null), 12);
+        Assert.InRange(OutputImpedanceMath.ResolutionOhms(8.0, null), 0.0046, 0.0047);
+        // 8 then 4: the gain falls into the heavier load, so the ratio is taken below one, and the
+        // bound comes out positive rather than as the wrong side of the solve.
+        double down = 1.0 / q;
+        Assert.Equal(8.0 * 4.0 * (down - 1.0) / (4.0 - 8.0 * down), OutputImpedanceMath.ResolutionOhms(8.0, 4.0), 12);
+        // 4 then 8: the gain rises.
+        Assert.Equal(4.0 * 8.0 * (q - 1.0) / (8.0 - 4.0 * q), OutputImpedanceMath.ResolutionOhms(4.0, 8.0), 12);
+        Assert.All(
+            new[] { OutputImpedanceMath.ResolutionOhms(8.0, 4.0), OutputImpedanceMath.ResolutionOhms(4.0, 8.0) },
+            z => Assert.InRange(z, 0.004, 0.01));
+    }
+
+    /// <summary>
+    /// An ideal source: the two passes read the same gain to the last digit, and what the solve
+    /// returns is the scatter between them. Every point is quoted as a bound, the warning says what
+    /// the bound is, and the curve on screen is kept -- it is still the reading, only not a figure.
+    /// </summary>
+    [Fact]
+    public async Task AnOutputImpedanceBelowTheResolution_MarksEveryPoint_AndSaysWhatTheBoundIs()
+    {
+        var device = new OutputStageDevice(CleanDevice(), outputOhms: 0.0) { LoadOhms = 8.0 };
+        var harness = await CreateAsync(device);
+
+        var status = await RunBothPassesAsync(harness, Request(secondLoadOhms: 4.0), () => device.LoadOhms = 4.0);
+
+        AssertFinished(status);
+        var trace = Assert.IsType<ImpedanceTrace>(status.Trace);
+        Assert.Equal(trace.FreqHz.Length, status.UnresolvedHz!.Count);
+        Assert.InRange(status.ResolutionOhms!.Value, 0.0046, 0.0047);
+        Assert.StartsWith("At every point the two passes' gains differed by less than 0.005 dB", status.Warning);
+        Assert.Contains("Zout there is below 4.61 mΩ and the damping factor above 1736 against 8 Ω", status.Warning);
+    }
+
+    [Fact]
+    public void ResolutionWarning_NamesThePointsWhenNotAllOfThemAreBelow()
+    {
+        Assert.Null(OutputImpedanceRunner.ResolutionWarning([], 5, 0.0046, 8.0));
+        Assert.StartsWith(
+            "At 2 of 5 points (20 Hz, 1 kHz) the two passes' gains differed",
+            OutputImpedanceRunner.ResolutionWarning([20.0, 1000.0], 5, 0.0046, 8.0));
+        Assert.StartsWith("At 1 kHz the two gains solve to no impedance a source can have, so that point is", OutputImpedanceRunner.UnsolvableWarning([1000.0]));
+        Assert.Null(OutputImpedanceRunner.UnsolvableWarning([]));
     }
 
     /// <summary>
@@ -582,6 +635,9 @@ public class OutputImpedanceRunnerTests
             Assert.Equal(request.EffectiveSampleRateHz, parameters.EffectiveSampleRateHz);
             Assert.Equal(steps.Min(s => s.FftSize), parameters.FftSizeMin);
             Assert.Equal(steps.Max(s => s.FftSize), parameters.FftSizeMax);
+            // The bound the readout quotes a point against, and which points it applies to: none here.
+            Assert.Equal(OutputImpedanceMath.ResolutionOhms(8.0, 4.0), parameters.ResolutionOhms);
+            Assert.Null(parameters.UnresolvedHz);
         }
         finally
         {

@@ -26,6 +26,7 @@ import { impedanceDisplayFromParams } from '../impedance/display'
 import { crosstalkDisplayFromParams } from '../crosstalk/display'
 import { crosstalkFlooredFromParams } from '../crosstalk/readings'
 import { outputImpedanceDisplayFromParams } from '../outputImpedance/display'
+import { zoutResolutionFromParams } from '../outputImpedance/readings'
 import { defaultImpulseDisplay, impulseDisplayFromParams } from '../measurements/impulseDisplay'
 import {
   FFT_SPECTRUM_KIND,
@@ -323,6 +324,8 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       display: withResultAnnotations(outputImpedanceDisplayFromParams(displayParams), detail),
       nominalOhms: run.nominalOhms,
       rightChannelIsReference: run.rightChannelIsReference,
+      // The run's own marks, from the result -- never the type's, which has none.
+      resolution: zoutResolutionFromParams(detail.paramsJson),
     }
   }
 

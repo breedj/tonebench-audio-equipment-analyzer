@@ -37,6 +37,9 @@ const zoutAt1kOhms = ref<number | null>(null)
 const dampingFactorAt1k = ref<number | null>(null)
 const firstGainAt1kDb = ref<number | null>(null)
 const secondGainAt1kDb = ref<number | null>(null)
+/** The Zout the run resolves down to, and the points that solved below it -- quoted as bounds. */
+const resolutionOhms = ref<number | null>(null)
+const unresolvedHz = ref<number[]>([])
 
 // shallowRef + whole-object replacement: a curve is immutable once measured.
 const trace = shallowRef<ImpedanceTrace | null>(null)
@@ -153,6 +156,8 @@ function applyStatus(status: OutputImpedanceStatus) {
   dampingFactorAt1k.value = status.dampingFactorAt1k
   firstGainAt1kDb.value = status.firstGainAt1kDb
   secondGainAt1kDb.value = status.secondGainAt1kDb
+  resolutionOhms.value = status.resolutionOhms ?? null
+  unresolvedHz.value = status.unresolvedHz ?? []
   trace.value = status.trace ? fromJson(status.trace) : null
 }
 
@@ -211,6 +216,8 @@ export function useOutputImpedance() {
     dampingFactorAt1k,
     firstGainAt1kDb,
     secondGainAt1kDb,
+    resolutionOhms,
+    unresolvedHz,
     progressLabel,
     ingestTrace,
     ingestProgress,
@@ -228,6 +235,8 @@ export function useOutputImpedance() {
       dampingFactorAt1k.value = null
       firstGainAt1kDb.value = null
       secondGainAt1kDb.value = null
+      resolutionOhms.value = null
+      unresolvedHz.value = []
       inputRangeDbv.value = null
       loadOhms.value = req.loadOhms
       secondLoadOhms.value = req.secondLoadOhms

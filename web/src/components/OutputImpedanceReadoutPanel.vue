@@ -2,7 +2,13 @@
 import { computed } from 'vue'
 import type { ImpedanceTrace } from '../composables/useImpedance'
 import { formatInductance, formatOhms } from '../impedance/equivalent'
-import { formatDampingFactor, MIN_MEASURABLE_OHMS, zoutReadings } from '../outputImpedance/readings'
+import {
+  formatMedianDampingFactor,
+  formatZoutDampingFactor,
+  formatZoutOhms,
+  MIN_MEASURABLE_OHMS,
+  zoutReadings,
+} from '../outputImpedance/readings'
 import CollapsibleSection from './CollapsibleSection.vue'
 
 /**
@@ -22,9 +28,19 @@ const props = defineProps<{
   firstGainAt1kDb: number | null
   secondGainAt1kDb: number | null
   warning: string | null
+  /** The run's resolution bound and the points below it -- quoted as "<" and ">" rather than as figures. */
+  resolutionOhms?: number | null
+  unresolvedHz?: readonly number[]
 }>()
 
-const readings = computed(() => (props.trace ? zoutReadings(props.trace, props.nominalOhms, props.rightChannelIsReference) : null))
+const readings = computed(() =>
+  props.trace
+    ? zoutReadings(props.trace, props.nominalOhms, props.rightChannelIsReference, {
+        resolutionOhms: props.resolutionOhms ?? null,
+        unresolvedHz: props.unresolvedHz ?? [],
+      })
+    : null,
+)
 
 function hz(f: number): string {
   return f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 1 : 2)} kHz` : `${f.toFixed(f < 100 ? 1 : 0)} Hz`
@@ -45,18 +61,18 @@ function hz(f: number): string {
         <tbody class="font-mono">
           <tr v-for="row in [readings.low, readings.at1k, readings.high]" :key="row.freqHz">
             <td class="pr-2 font-sans">{{ hz(row.freqHz) }}</td>
-            <td class="pr-2">{{ formatOhms(row.ohms) }}</td>
-            <td>{{ formatDampingFactor(row.dampingFactor) }}</td>
+            <td class="pr-2">{{ formatZoutOhms(row.ohms, row.belowResolution, readings.resolutionOhms) }}</td>
+            <td>{{ formatZoutDampingFactor(row.dampingFactor, row.belowResolution, nominalOhms, readings.resolutionOhms) }}</td>
           </tr>
           <tr>
             <td class="pr-2 font-sans" title="The highest impedance on the curve — the lowest damping factor — and where it is.">Worst</td>
-            <td class="pr-2">{{ formatOhms(readings.worst.ohms) }}</td>
-            <td>{{ formatDampingFactor(readings.worst.dampingFactor) }} <span class="text-neutral-500">at {{ hz(readings.worst.freqHz) }}</span></td>
+            <td class="pr-2">{{ formatZoutOhms(readings.worst.ohms, readings.worst.belowResolution, readings.resolutionOhms) }}</td>
+            <td>{{ formatZoutDampingFactor(readings.worst.dampingFactor, readings.worst.belowResolution, nominalOhms, readings.resolutionOhms) }} <span class="text-neutral-500">at {{ hz(readings.worst.freqHz) }}</span></td>
           </tr>
           <tr>
             <td class="pr-2 font-sans">Median</td>
-            <td class="pr-2">{{ formatOhms(readings.medianOhms) }}</td>
-            <td>{{ formatDampingFactor(readings.medianOhms > MIN_MEASURABLE_OHMS ? nominalOhms / readings.medianOhms : null) }}</td>
+            <td class="pr-2">{{ formatZoutOhms(readings.medianOhms, readings.medianBelowResolution, readings.resolutionOhms) }}</td>
+            <td>{{ formatMedianDampingFactor(readings, nominalOhms) }}</td>
           </tr>
         </tbody>
       </table>

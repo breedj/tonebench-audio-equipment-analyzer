@@ -313,7 +313,7 @@ internal static class SteppedCaptureSupport
     }
 
     /// <summary>Up to six frequencies and a count of the rest, for a warning line.</summary>
-    private static string Where(IReadOnlyList<double> freqsHz)
+    internal static string Where(IReadOnlyList<double> freqsHz)
     {
         string where = string.Join(", ", freqsHz.Take(6).Select(FormatFreq));
         return freqsHz.Count > 6 ? $"{where} and {freqsHz.Count - 6} more" : where;

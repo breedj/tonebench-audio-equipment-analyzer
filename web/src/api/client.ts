@@ -2158,6 +2158,10 @@ export interface OutputImpedanceStatus {
   dampingFactorAt1k: number | null
   firstGainAt1kDb: number | null
   secondGainAt1kDb: number | null
+  /** The Zout a gain difference of 0.005 dB solves to for these loads -- the bound a point below it is quoted against. Null until the curve exists. */
+  resolutionOhms?: number | null
+  /** The points whose Zout solved below `resolutionOhms`. Null when there are none. */
+  unresolvedHz?: number[] | null
 }
 
 /** An output-impedance type's stored settings — see OutputImpedanceParameters server-side. */
@@ -2188,6 +2192,9 @@ export interface OutputImpedanceParameters {
   /** The smallest and largest FFT the run's points used: equal in fixed mode, a range under adaptive resolution. */
   fftSizeMin?: number | null
   fftSizeMax?: number | null
+  /** The run's resolution bound and the points below it -- see OutputImpedanceStatus. Absent before 2026-12-05. */
+  resolutionOhms?: number | null
+  unresolvedHz?: number[] | null
   generatorAmpDbv?: number | null
   inputRangeDbv?: number | null
   chartZTopOhms?: number | null

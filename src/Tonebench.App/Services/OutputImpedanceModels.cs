@@ -252,6 +252,29 @@ public static class OutputImpedanceMath
     }
 
     /// <summary>
+    /// The smallest difference between the two passes' gains this measurement claims to resolve. A
+    /// point whose gains differ by less is noise on top of an output impedance too small to read: an
+    /// amplifier with a damping factor of 286 into 8 Ω moves its level by 0.03 dB between 8 Ω and
+    /// 4 Ω, so a few thousandths of a decibel is already well past what a datasheet quotes, and below
+    /// it the solve is reading the two passes' own scatter.
+    /// </summary>
+    public const double ResolutionDb = 0.005;
+
+    /// <summary>
+    /// The output impedance a gain difference of exactly <see cref="ResolutionDb"/> solves to for
+    /// these two loads -- the floor under every Zout this run can report. A point that solves below
+    /// it is quoted as "below" this figure and its damping factor as "above" the one it implies,
+    /// rather than as the figure the noise happened to give. The ratio is taken the way a real
+    /// source moves it: up into a lighter second load (or an open one), down into a heavier.
+    /// </summary>
+    public static double ResolutionOhms(double firstLoadOhms, double? secondLoadOhms)
+    {
+        double step = Math.Pow(10.0, ResolutionDb / 20.0);
+        double q = secondLoadOhms is { } r2 && r2 < firstLoadOhms ? 1.0 / step : step;
+        return Solve(new Complex(q, 0.0), firstLoadOhms, secondLoadOhms).Magnitude;
+    }
+
+    /// <summary>
     /// <paramref name="z"/>, or <see cref="ImpedanceMath.MaxOhms"/> where it is past it or not a
     /// number at all. Both forms of the solve go through it: the open one returned its arithmetic as
     /// it came until 2026-12-05, so a first pass that read nothing -- an output shorted, a cable
@@ -289,7 +312,9 @@ public sealed record OutputImpedanceStarted(
 /// </summary>
 /// <param name="InputRangeDbv">The one input range both passes were read at — the first pass picks it and the second holds it.</param>
 /// <param name="SecondLoadOhms">The second pass's load; null when it was taken open.</param>
-/// <param name="Warning">Set when the range moved between the passes at some point (a step-up firing as the clip backstop), which puts that point's ratio in doubt.</param>
+/// <param name="Warning">Set when the range moved between the passes at some point (a step-up firing as the clip backstop), which puts that point's ratio in doubt; when points fell below <paramref name="ResolutionOhms"/> or solved to no impedance a source can have; and for the checked capture's flagged points.</param>
+/// <param name="ResolutionOhms">The Zout a gain difference of <see cref="OutputImpedanceMath.ResolutionDb"/> solves to for these loads; null until the curve exists.</param>
+/// <param name="UnresolvedHz">The points whose Zout solved below <paramref name="ResolutionOhms"/> — quoted as "below" it, and their damping factor as "above". Null when there are none.</param>
 public sealed record OutputImpedanceStatus(
     bool Running,
     FrequencyResponsePhase Phase,
@@ -312,4 +337,6 @@ public sealed record OutputImpedanceStatus(
     double? ZoutAt1kOhms,
     double? DampingFactorAt1k,
     double? FirstGainAt1kDb,
-    double? SecondGainAt1kDb);
+    double? SecondGainAt1kDb,
+    double? ResolutionOhms = null,
+    IReadOnlyList<double>? UnresolvedHz = null);

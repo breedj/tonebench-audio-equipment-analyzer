@@ -73,6 +73,26 @@ describe('outputImpedanceMeasurementSections', () => {
     expect(sections[1].rows![0].value).toMatch(/^R 28\.\d mΩ · L 1\.5\d? µH$/)
   })
 
+  it('quotes a point below the resolution as a bound, and says once what the marks mean', () => {
+    // An amplifier whose 20 Hz and 1 kHz points read the passes' own scatter: 4.6 mohm is the bound.
+    const fine = trace([20, 1000, 20000], [0.001, 0.002, 0.19], [0, 0, 81.5])
+    const sections = outputImpedanceMeasurementSections(fine, 8, true, { resolutionOhms: 0.0046, unresolvedHz: [20, 1000] })
+    expect(sections[0]).toMatchObject({
+      cells: [
+        ['20.00 Hz', '< 4.6 mΩ', '> 1739'],
+        ['1.00 kHz', '< 4.6 mΩ', '> 1739'],
+        ['20.0 kHz', '190.0 mΩ', '42.1'],
+        ['Worst, at 20.0 kHz', '190.0 mΩ', '42.1'],
+        // Three points, median 2 mohm: below the bound, so a bound too.
+        ['Median', '< 4.6 mΩ', '> 1739'],
+      ],
+    })
+    expect(sections[1]).toMatchObject({ kind: 'paragraph' })
+    expect((sections[1] as { text: string }).text).toContain('differed by less than 0.005 dB')
+    // No marks, no paragraph: the table and the coil.
+    expect(outputImpedanceMeasurementSections(fine, 8, true)).toHaveLength(2)
+  })
+
   it('says so when nothing was measured', () => {
     expect(outputImpedanceMeasurementSections(null, 8, false)).toEqual([
       { kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' },

@@ -73,8 +73,14 @@ public sealed class OutputImpedanceRunner(
 
     // The two halves _warning is composed of -- see ComposeWarning. Not parked: they only feed the
     // line while a run is going, and the parked _warning is the composed result.
-    private string? _rangeWarning;
+    private string? _solveWarning;
     private List<(double FreqHz, int Suspect)> _flaggedPoints = [];
+
+    // Which points solved below what the measurement resolves, and what that is -- see
+    // OutputImpedanceMath.ResolutionOhms. Parked and saved: a reading quoted without them reads a
+    // damping factor of noise as a figure.
+    private double? _resolutionOhms;
+    private List<double> _unresolvedHz = [];
     private ImpedanceTrace? _trace;
     private FrequencyResponseTrace? _firstGainTrace;
     private FrequencyResponseTrace? _secondGainTrace;
@@ -127,7 +133,8 @@ public sealed class OutputImpedanceRunner(
                     _generatorAmpDbv, _inputRangeDbv, _binHz, _sampleRateHz, _fftSize,
                     _loadOhms, _secondLoadOhms, _nominalOhms, _rightChannelIsReference,
                     _error, _warning, _trace,
-                    _medianOhms, _zoutAt1kOhms, _dampingFactorAt1k, _firstGainAt1kDb, _secondGainAt1kDb);
+                    _medianOhms, _zoutAt1kOhms, _dampingFactorAt1k, _firstGainAt1kDb, _secondGainAt1kDb,
+                    _resolutionOhms, _unresolvedHz.Count == 0 ? null : _unresolvedHz.ToArray());
             }
         }
     }
@@ -190,8 +197,10 @@ public sealed class OutputImpedanceRunner(
                 _rightChannelIsReference = request.RightChannelIsReference;
                 _error = null;
                 _warning = null;
-                _rangeWarning = null;
+                _solveWarning = null;
                 _flaggedPoints = [];
+                _resolutionOhms = null;
+                _unresolvedHz = [];
                 _trace = null;
                 _firstGainTrace = null;
                 _secondGainTrace = null;
@@ -282,8 +291,10 @@ public sealed class OutputImpedanceRunner(
             _inputRangeDbv = null;
             _error = null;
             _warning = null;
-            _rangeWarning = null;
+            _solveWarning = null;
             _flaggedPoints = [];
+            _resolutionOhms = null;
+            _unresolvedHz = [];
             _medianOhms = null;
             _zoutAt1kOhms = null;
             _dampingFactorAt1k = null;
@@ -320,7 +331,8 @@ public sealed class OutputImpedanceRunner(
                     _generatorAmpDbv, _inputRangeDbv, _binHz, _sampleRateHz, _fftSize, _loadOhms,
                     _secondLoadOhms, _nominalOhms, _rightChannelIsReference, _error, _warning,
                     _trace, _firstGainTrace, _secondGainTrace, _medianOhms, _zoutAt1kOhms,
-                    _dampingFactorAt1k, _firstGainAt1kDb, _secondGainAt1kDb, _lastRequest);
+                    _dampingFactorAt1k, _firstGainAt1kDb, _secondGainAt1kDb, _lastRequest,
+                    _resolutionOhms, [.. _unresolvedHz]);
 
             var outcome = _parking.Switch(owner, current);
             if (!outcome.Changed)
@@ -353,6 +365,8 @@ public sealed class OutputImpedanceRunner(
                 _firstGainAt1kDb = parked.FirstGainAt1kDb;
                 _secondGainAt1kDb = parked.SecondGainAt1kDb;
                 _lastRequest = parked.LastRequest;
+                _resolutionOhms = parked.ResolutionOhms;
+                _unresolvedHz = [.. parked.UnresolvedHz];
             }
             else if (outcome.Cleared)
             {
@@ -420,8 +434,10 @@ public sealed class OutputImpedanceRunner(
         _rightChannelIsReference = false;
         _error = null;
         _warning = null;
-        _rangeWarning = null;
+        _solveWarning = null;
         _flaggedPoints = [];
+        _resolutionOhms = null;
+        _unresolvedHz = [];
         _medianOhms = null;
         _zoutAt1kOhms = null;
         _dampingFactorAt1k = null;
@@ -439,7 +455,7 @@ public sealed class OutputImpedanceRunner(
         ImpedanceTrace? Trace, FrequencyResponseTrace? FirstGainTrace,
         FrequencyResponseTrace? SecondGainTrace, double? MedianOhms, double? ZoutAt1kOhms,
         double? DampingFactorAt1k, double? FirstGainAt1kDb, double? SecondGainAt1kDb,
-        OutputImpedanceRequest? LastRequest);
+        OutputImpedanceRequest? LastRequest, double? ResolutionOhms, List<double> UnresolvedHz);
 
     private bool WillOwnInputRange() =>
         session.RunnerOwnsInputRange;
@@ -768,14 +784,12 @@ public sealed class OutputImpedanceRunner(
     /// gain traces and the readings are recorded too.
     /// </summary>
     /// <summary>
-    /// The run's warning line: the range that moved between the passes, and the points kept flagged
-    /// by the checked capture, whichever there are. Call under <c>_stateLock</c>.
+    /// The run's warning line: what the solve found (the range that moved between the passes, points
+    /// below the resolution, points that solved to no source at all), and the points kept flagged by
+    /// the checked capture, whichever there are. Call under <c>_stateLock</c>.
     /// </summary>
-    private string? ComposeWarning()
-    {
-        string? flagged = SteppedCaptureSupport.FlaggedPointsWarning(_flaggedPoints);
-        return _rangeWarning is null ? flagged : flagged is null ? _rangeWarning : $"{_rangeWarning} {flagged}";
-    }
+    private string? ComposeWarning() =>
+        ResponseCaptureSupport.JoinWarnings(_solveWarning, SteppedCaptureSupport.FlaggedPointsWarning(_flaggedPoints));
 
     private void PublishZout(OutputImpedanceRequest request, List<GainPoint> first, List<GainPoint> second, bool final)
     {
@@ -788,6 +802,9 @@ public sealed class OutputImpedanceRunner(
         var zout = new Complex[n];
         var coherence = new double[n];
         var rangeMoved = new List<string>();
+        double resolutionOhms = OutputImpedanceMath.ResolutionOhms(request.LoadOhms, request.SecondLoadOhms);
+        var unresolvedHz = new List<double>();
+        var unsolvableHz = new List<double>();
 
         for (int i = 0; i < n; i++)
         {
@@ -815,6 +832,12 @@ public sealed class OutputImpedanceRunner(
 
             if (Math.Abs(a.InputRangeDbv - b.InputRangeDbv) > SteppedCaptureSupport.RangeEpsilonDb)
                 rangeMoved.Add($"{a.FreqHz:0.##} Hz ({a.InputRangeDbv:0.#} vs {b.InputRangeDbv:0.#} dBV)");
+
+            double magnitude = zout[i].Magnitude;
+            if (magnitude >= ImpedanceMath.MaxOhms)
+                unsolvableHz.Add(a.FreqHz);
+            else if (magnitude < resolutionOhms)
+                unresolvedHz.Add(a.FreqHz);
         }
 
         var trace = ImpedanceTraceBuilder.BuildPoints(ImpedanceTraceKind.Impedance, freqHz, zout, coherence);
@@ -823,12 +846,16 @@ public sealed class OutputImpedanceRunner(
             ? null
             : "The input range differed between the two passes at " + string.Join(", ", rangeMoved)
                 + " — those points compare levels read at different ranges, and their Zout is not trustworthy.";
+        warning = ResponseCaptureSupport.JoinWarnings(warning, ResolutionWarning(unresolvedHz, n, resolutionOhms, request.NominalOhms));
+        warning = ResponseCaptureSupport.JoinWarnings(warning, UnsolvableWarning(unsolvableHz));
 
         lock (_stateLock)
         {
             _trace = trace;
-            _rangeWarning = warning;
+            _solveWarning = warning;
             _warning = ComposeWarning();
+            _resolutionOhms = resolutionOhms;
+            _unresolvedHz = unresolvedHz;
 
             if (final)
             {
@@ -853,6 +880,40 @@ public sealed class OutputImpedanceRunner(
     }
 
     private static double? Finite(double value) => double.IsFinite(value) ? value : null;
+
+    /// <summary>
+    /// The sentence for the points whose two gains differed by less than the measurement resolves:
+    /// what was drawn there is the passes' own scatter, so the readout quotes a bound instead. Null
+    /// when there are none.
+    /// </summary>
+    internal static string? ResolutionWarning(IReadOnlyList<double> unresolvedHz, int pointCount, double resolutionOhms, double nominalOhms)
+    {
+        if (unresolvedHz.Count == 0)
+            return null;
+
+        string where = unresolvedHz.Count == pointCount
+            ? "every point"
+            : $"{unresolvedHz.Count} of {pointCount} points ({SteppedCaptureSupport.Where(unresolvedHz)})";
+        return $"At {where} the two passes' gains differed by less than {OutputImpedanceMath.ResolutionDb:0.###} dB, "
+            + $"the finest difference this measurement resolves: Zout there is below {FormatOhms(resolutionOhms)} and the "
+            + $"damping factor above {nominalOhms / resolutionOhms:0} against {nominalOhms:0.##} Ω, rather than the figure drawn.";
+    }
+
+    /// <summary>
+    /// The sentence for the points that solved to no impedance a source can have -- the second pass's
+    /// gain fell as far as a source with nothing behind it would let it, or a pass read nothing. Null
+    /// when there are none.
+    /// </summary>
+    internal static string? UnsolvableWarning(IReadOnlyList<double> unsolvableHz) =>
+        unsolvableHz.Count == 0
+            ? null
+            : $"At {SteppedCaptureSupport.Where(unsolvableHz)} the two gains solve to no impedance a source can have, so "
+                + $"{(unsolvableHz.Count == 1 ? "that point is" : "those points are")} not a measurement: check that the load "
+                + "was changed as asked and that the output is connected.";
+
+    /// <summary>"4.61 mΩ" / "0.12 Ω" -- an impedance at the precision a resolution figure needs.</summary>
+    internal static string FormatOhms(double ohms) =>
+        ohms < 1.0 ? $"{ohms * 1000.0:0.##} mΩ" : $"{ohms:0.###} Ω";
 
     private static FrequencyResponseTrace BuildGainTrace(FrequencyResponseTraceKind kind, List<GainPoint> points)
     {

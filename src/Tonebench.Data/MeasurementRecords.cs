@@ -1881,6 +1881,19 @@ public sealed record OutputImpedanceParameters(
 
     /// <inheritdoc cref="FftSizeMin"/>
     public int? FftSizeMax { get; init; }
+
+    /// <summary>
+    /// The output impedance a gain difference of the measurement's resolution (0.005 dB) solves to
+    /// for this run's two loads: what the readout quotes a point below it as "below". Null on a
+    /// type's own params_json and on results saved before 2026-12-05.
+    /// </summary>
+    public double? ResolutionOhms { get; init; }
+
+    /// <summary>
+    /// The points whose Zout solved below <see cref="ResolutionOhms"/>, in hertz -- quoted as a bound
+    /// rather than as the figure drawn. Null when there were none, and as above.
+    /// </summary>
+    public IReadOnlyList<double>? UnresolvedHz { get; init; }
 }
 
 /// <summary>

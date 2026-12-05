@@ -1272,6 +1272,8 @@ const {
   rightChannelIsReference: outputImpedanceReferenced,
   firstGainAt1kDb: outputImpedanceFirstGainAt1kDb,
   secondGainAt1kDb: outputImpedanceSecondGainAt1kDb,
+  resolutionOhms: outputImpedanceResolutionOhms,
+  unresolvedHz: outputImpedanceUnresolvedHz,
   progressLabel: outputImpedanceProgressLabel,
   start: startOutputImpedance,
   continueRun: continueOutputImpedanceRun,
@@ -4781,6 +4783,7 @@ function buildLiveSubject(): ReportSubject | null {
       display: currentOutputImpedanceDisplay(),
       nominalOhms: outputImpedanceNominalOhms.value,
       rightChannelIsReference: outputImpedanceReferenced.value,
+      resolution: { resolutionOhms: outputImpedanceResolutionOhms.value, unresolvedHz: outputImpedanceUnresolvedHz.value },
     }
   } else if (isSweepKind.value) {
     if (sweepPoints.value.length > 0) facts.push({ label: 'Points', value: String(sweepPoints.value.length) })
@@ -7761,6 +7764,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :first-gain-at1k-db="outputImpedanceFirstGainAt1kDb"
                   :second-gain-at1k-db="outputImpedanceSecondGainAt1kDb"
                   :warning="outputImpedanceWarning"
+                  :resolution-ohms="outputImpedanceResolutionOhms"
+                  :unresolved-hz="outputImpedanceUnresolvedHz"
                 />
               </template>
 

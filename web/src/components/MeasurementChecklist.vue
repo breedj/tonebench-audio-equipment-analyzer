@@ -2,10 +2,12 @@
 import { computed } from 'vue'
 import type { MeasurementSummary } from '../api/client'
 import { useProjects } from '../composables/useProjects'
-import { MAX_VISIBLE_OVERLAYS, useMeasurements } from '../composables/useMeasurements'
+import { useMeasurements } from '../composables/useMeasurements'
 import { useSweep } from '../composables/useSweep'
 import { dashAttr, sweepOverlayDash } from '../measurements/sweepOverlayStyles'
-import { sweepOverlayScreen } from '../measurements/overlayScope'
+import { curveOverlayScreen, sweepOverlayScreen, type CurveOverlayScreen } from '../measurements/overlayScope'
+import { responseHistoryColor, visibleCurveOverlays } from '../measurements/responseOverlayColors'
+import { useAppTheme } from '../composables/useAppTheme'
 import {
   isSweepKind,
   isFrequencyResponseKind,
@@ -26,7 +28,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 const emit = defineEmits<{ error: [message: string] }>()
 
 const { currentTypeId, types } = useProjects()
-const { items, overlays, addOverlay, setOverlayVisible, visibleOverlayCount, canShowMoreOverlays } =
+const { items, overlays, addOverlay, setOverlayVisible, visibleOverlayCount } =
   useMeasurements()
 
 // The chart gives run 0 — the solid line — to the live sweep when there is one, and to the first
@@ -39,9 +41,9 @@ const { points: sweepPoints } = useSweep()
 const { source: annotationSource, show: showAnnotations } = useAnnotations()
 
 // The open type's kind — every item in `items` is server-filtered to currentTypeId, so they all
-// share this same kind. Needed to scope the MAX_VISIBLE_OVERLAYS cap per kind (see the constant's
-// own doc): this checklist is reused on both the sweep and FFT screens, and a result loaded on one
-// screen stays loaded, just hidden, when the other is open.
+// share this same kind. The plotted count in the header is per kind for that reason: this checklist
+// is reused on every screen, and a result loaded on one screen stays loaded, just hidden, when
+// another is open.
 const currentKind = computed(() => types.value.find((t) => t.id === currentTypeId.value)?.kind ?? null)
 
 // Measured runs and imported simulations are both results of this same measurement (migration
@@ -106,16 +108,27 @@ function sweepDashFor(resultId: number): string | undefined {
   )
 }
 
-// At most MAX_VISIBLE_OVERLAYS of the open type's kind may be plotted at once (see the constant for
-// why). The remaining boxes are disabled rather than left clickable-and-rejected, so the ceiling is
-// visible before the click instead of arriving as an error afterwards; the checked ones stay live
-// so a slot can always be freed.
-//
-// Simulations share that one budget with measured runs, deliberately: the cap is about how many
-// traces a chart can carry legibly, which does not depend on where a trace came from — and
-// splitting it would stop someone comparing three simulations against the measurement itself.
-function isDisabled(resultId: number): boolean {
-  return currentKind.value !== null && !canShowMoreOverlays(currentKind.value) && !isChecked(resultId)
+/**
+ * The curve screens whose chart draws each history item in a colour of its own (see
+ * measurements/responseOverlayColors.ts): the frequency response, the stepped sine and the impulse
+ * screen's gated response. Null elsewhere -- the crosstalk chart colours by direction, and the
+ * impedance charts by quantity with a dash per run.
+ */
+const runColourScreen = computed<CurveOverlayScreen | null>(() => {
+  const screen = curveOverlayScreen(currentKind.value)
+  return screen === 'Response' || screen === 'SteppedResponse' || screen === 'ImpulseResponse' ? screen : null
+})
+
+const { isDark } = useAppTheme()
+
+/** The colour a checked item is drawn in on that chart, by its position in the chart's own list. */
+function runColourFor(resultId: number): string | undefined {
+  const screen = runColourScreen.value
+  if (screen === null) return undefined
+  const index = visibleCurveOverlays(overlays.value, screen).findIndex((o) => o.id === resultId)
+  if (index < 0) return undefined
+  const pair = responseHistoryColor(index)
+  return isDark.value ? pair[1] : pair[0]
 }
 
 /**
@@ -143,7 +156,7 @@ async function onToggle(resultId: number, event: Event) {
   const checked = input.checked
   try {
     if (checked && currentKind.value !== null) {
-      await addOverlay(resultId, currentKind.value)
+      await addOverlay(resultId)
     } else if (!checked) {
       setOverlayVisible(resultId, false)
     }
@@ -175,9 +188,9 @@ async function onToggle(resultId: number, event: Event) {
         <span
           v-if="currentKind !== null && items.length > 0"
           class="font-mono text-[10px] text-neutral-400 dark:text-neutral-600"
-          :title="`At most ${MAX_VISIBLE_OVERLAYS} history items can be plotted at once.`"
+          :title="`${visibleOverlayCount(currentKind)} of ${items.length} history items plotted.`"
         >
-          {{ visibleOverlayCount(currentKind) }}/{{ MAX_VISIBLE_OVERLAYS }}
+          {{ visibleOverlayCount(currentKind) }}/{{ items.length }}
         </span>
       </div>
     </template>
@@ -197,9 +210,7 @@ async function onToggle(resultId: number, event: Event) {
             <input
               type="checkbox"
               :checked="isChecked(item.resultId)"
-              :disabled="isDisabled(item.resultId)"
-              class="h-4 w-4 shrink-0 rounded border-neutral-400 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-600"
-              :title="isDisabled(item.resultId) ? `Uncheck one of the ${MAX_VISIBLE_OVERLAYS} plotted items first.` : undefined"
+              class="h-4 w-4 shrink-0 rounded border-neutral-400 dark:border-neutral-600"
               @change="onToggle(item.resultId, $event)"
             />
             <!-- Reserved even when unchecked (the <line> is simply omitted), so ticking a box doesn't
@@ -223,10 +234,27 @@ async function onToggle(resultId: number, event: Event) {
                 :stroke-dasharray="sweepDashFor(item.resultId)"
               />
             </svg>
-            <span
-              class="min-w-0 truncate"
-              :class="{ 'text-neutral-400 dark:text-neutral-600': isDisabled(item.resultId) }"
+            <!-- The run's colour on the response chart, reserved like the dash above. -->
+            <svg
+              v-else-if="runColourScreen !== null"
+              width="22"
+              height="6"
+              viewBox="0 0 22 6"
+              aria-hidden="true"
+              class="shrink-0 overflow-visible"
             >
+              <line
+                v-if="runColourFor(item.resultId)"
+                x1="0"
+                y1="3"
+                x2="22"
+                y2="3"
+                :stroke="runColourFor(item.resultId)"
+                stroke-width="2.5"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span class="min-w-0 truncate">
               {{ item.name }}
             </span>
             <!-- Colour identifies the run and dash identifies the channel, both already spoken

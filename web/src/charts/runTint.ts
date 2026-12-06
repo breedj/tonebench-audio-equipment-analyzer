@@ -15,11 +15,12 @@
  * The hue each run after the first is pulled toward. Run 0 -- the curve you are meant to read -- is
  * never tinted, exactly as it is never dashed.
  *
- * <p>One entry per overlay slot, and they are chosen to stay apart under both themes and under the
- * two bases they are mixed into (a near-black/near-white magnitude and a violet phase): blue, green
- * and amber are roughly equally spaced in hue and none of them is violet.</p>
+ * <p>Eight, matching the eight dash patterns, chosen to stay apart under both themes and under the
+ * two bases they are mixed into (a near-black/near-white magnitude and a violet phase). The first
+ * three -- blue, green, amber -- are roughly equally spaced in hue and are what a comparison of a
+ * few runs uses; none of the eight is violet.</p>
  */
-export const RUN_TINTS = ['#2563eb', '#16a34a', '#d97706'] as const
+export const RUN_TINTS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#0d9488', '#db2777', '#65a30d', '#92400e'] as const
 
 /** How far a tinted run is pulled toward its hue. Enough to tell apart, not enough to re-label the curve. */
 export const RUN_TINT_AMOUNT = 0.42

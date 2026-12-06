@@ -21,6 +21,12 @@ import type { ResponseDelayView, ResponsePhaseKindName } from '../api/client'
 import type { ResponseTrace } from '../composables/useFrequencyResponse'
 import { DELAY_INCREMENTS, chooseDelayUnit, delayLabel, delayScale, delayValuesOf, usToUnit } from '../response/delayAxis'
 import { sweepOverlayDash } from '../measurements/sweepOverlayStyles'
+import {
+  RESPONSE_HISTORY_DELAY_DASH,
+  RESPONSE_HISTORY_PHASE_DASH,
+  RESPONSE_HISTORY_WIDTH,
+  responseHistoryColor,
+} from '../measurements/responseOverlayColors'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import {
   CHART_EXPORT_HEADER_PX,
@@ -302,6 +308,20 @@ const overlayCurves = computed(() => {
     })
     .filter((entry): entry is { id: number; name: string; trace: ResponseTrace } => entry !== null)
 })
+
+/**
+ * A history item's own colour for one quantity -- see measurements/responseOverlayColors.ts. Its
+ * slot is its position among the drawn overlays, which is the order the History rail's swatches
+ * use (both come from `visibleCurveOverlays`). The crosstalk view keeps `fallback`: there a colour
+ * says which channel was driving.
+ */
+function historyColor(p: Palette, id: number, fallback: readonly string[]): string {
+  if (props.view === 'Crosstalk') return p.color(fallback)
+  return p.color(responseHistoryColor(props.overlays.findIndex((o) => o.id === id)))
+}
+
+/** Whether history items are drawn in run colours (everything but the crosstalk view). */
+const runColoured = computed(() => props.view !== 'Crosstalk')
 
 /**
  * The curve the bandwidth markers and the readout table describe — whichever one the view is about.
@@ -875,17 +895,16 @@ function buildSeries(p: Palette): uPlot.Series[] {
     series.push({
       label: overlay.name,
       // In the crosstalk view a stored curve keeps its direction's colour, so an overlay's L→R
-      // reads as an L→R; elsewhere overlays are the neutral gain colour and told apart by dash.
-      stroke: p.color(props.view === 'Crosstalk' ? TRACE_COLORS[overlay.trace.kind] : TRACE_COLORS.Gain),
-      // The same width and markers as the live trace it is there to be compared against: an overlay
-      // drawn at a fixed weight ignored both checkboxes, so Thick lines and Data points changed only
-      // half the chart and the comparison was between two differently-drawn curves.
-      width,
+      // reads as an L→R; elsewhere each history item has a colour of its own (historyColor).
+      stroke: historyColor(p, overlay.id, TRACE_COLORS[overlay.trace.kind]),
+      // Scaled from the live trace's width, so Thick lines still reaches every curve, but a little
+      // thinner: the dark full-width line is "now" and every coloured one a stored run.
+      width: runColoured.value ? Math.max(1, width * RESPONSE_HISTORY_WIDTH) : width,
       // Null screen: these overlays carry curves, not sweep points, so this is always undefined --
       // a Bode plot tells its curves apart by position. The polar chart uses responseOverlayDash.
       dash: sweepOverlayDash(props.overlays, overlay.id, liveDrawn.value, null) ?? undefined,
       points: markerPoints(overlay.trace),
-      alpha: liveDrawn.value ? 0.7 : 1,
+      alpha: runColoured.value ? 1 : liveDrawn.value ? 0.7 : 1,
     })
   }
 
@@ -894,13 +913,15 @@ function buildSeries(p: Palette): uPlot.Series[] {
       series.push({
         label: `${overlay.name} ${phaseLabel.value.toLowerCase()}`,
         scale: 'phase',
-        stroke: p.color(PHASE_COLOR),
-        width,
-        // The overlay's own dash, so a stored phase is told from the live one the way its
-        // magnitude is; markers off, as on the live phase curve.
-        dash: sweepOverlayDash(props.overlays, overlay.id, liveDrawn.value, null) ?? undefined,
+        // The run's own colour, dashed: matched to its magnitude by hue, and told from a
+        // magnitude curve by the dash. Markers off, as on the live phase curve.
+        stroke: historyColor(p, overlay.id, PHASE_COLOR),
+        width: runColoured.value ? Math.max(1, width * RESPONSE_HISTORY_WIDTH) : width,
+        dash: runColoured.value
+          ? [...RESPONSE_HISTORY_PHASE_DASH]
+          : (sweepOverlayDash(props.overlays, overlay.id, liveDrawn.value, null) ?? undefined),
         points: { show: false },
-        alpha: liveDrawn.value ? 0.7 : 1,
+        alpha: runColoured.value ? 1 : liveDrawn.value ? 0.7 : 1,
       })
     }
   }
@@ -910,15 +931,15 @@ function buildSeries(p: Palette): uPlot.Series[] {
       series.push({
         label: `${overlay.name} ${delayLabelText.value.toLowerCase()}`,
         scale: 'delay',
-        stroke: p.color(DELAY_COLOR),
-        // Markers stay off here, as they are on the live delay curve — this follows the live
-        // series it mirrors, not the magnitude's.
-        width,
-        // Null screen: these overlays carry curves, not sweep points, so this is always undefined --
-      // a Bode plot tells its curves apart by position. The polar chart uses responseOverlayDash.
-      dash: sweepOverlayDash(props.overlays, overlay.id, liveDrawn.value, null) ?? undefined,
+        // The run's own colour with a denser dash than the live delay's, so it reads as this run's
+        // delay rather than its phase. Markers stay off, as on the live delay curve.
+        stroke: historyColor(p, overlay.id, DELAY_COLOR),
+        width: runColoured.value ? Math.max(1, width * RESPONSE_HISTORY_WIDTH) : width,
+        dash: runColoured.value
+          ? [...RESPONSE_HISTORY_DELAY_DASH]
+          : (sweepOverlayDash(props.overlays, overlay.id, liveDrawn.value, null) ?? undefined),
         points: { show: false },
-        alpha: liveDrawn.value ? 0.7 : 1,
+        alpha: runColoured.value ? 1 : liveDrawn.value ? 0.7 : 1,
       })
     }
   }
@@ -977,7 +998,7 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
     entries.push({
       key: `overlay-${overlay.id}-${overlay.trace.kind}`,
       label: overlay.name,
-      color: p.color(props.view === 'Crosstalk' ? TRACE_COLORS[overlay.trace.kind] : TRACE_COLORS.Gain),
+      color: historyColor(p, overlay.id, TRACE_COLORS[overlay.trace.kind]),
       unit: magnitudeUnit,
       digits: 2,
     })
@@ -988,7 +1009,7 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
       entries.push({
         key: `overlay-phase-${overlay.id}-${overlay.trace.kind}`,
         label: `${overlay.name} ${phaseLabel.value.toLowerCase()}`,
-        color: p.color(PHASE_COLOR),
+        color: historyColor(p, overlay.id, PHASE_COLOR),
         unit: '°',
         digits: 1,
       })
@@ -1000,7 +1021,7 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
       entries.push({
         key: `overlay-delay-${overlay.id}-${overlay.trace.kind}`,
         label: `${overlay.name} ${delayLabelText.value.toLowerCase()}`,
-        color: p.color(DELAY_COLOR),
+        color: historyColor(p, overlay.id, DELAY_COLOR),
         unit: delayUnit.value,
         digits: delayDigits,
       })

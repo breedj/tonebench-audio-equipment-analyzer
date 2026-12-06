@@ -3,16 +3,18 @@ import { FFT_SPECTRUM_KIND } from './kinds'
 
 /**
  * Fixed run colors for the FFT Spectrum chart (SpectrumChart.vue) and its overlay list
- * (OverlayList.vue) — color identifies *which measurement* a trace belongs to (live, or one of up
- * to MAX_VISIBLE_OVERLAYS history items); channel is told apart by dash instead. Chosen to match
- * ThdSweepChart's D2/D3/D4 hues, so the same run reads the same way on either chart.
+ * (OverlayList.vue) — color identifies *which measurement* a trace belongs to (live, or one of the
+ * history items); channel is told apart by dash instead. The first three match ThdSweepChart's
+ * D2/D3/D4 hues, so the same run reads the same way on either chart. Eight history colours, none of
+ * them the live trace's blue; a ninth visible item wraps round onto the first (there is no cap on
+ * how many may be shown, see useMeasurements).
  *
  * Note the sweep chart splits these dimensions the other way round (hue = quantity, dash = run,
  * lightness = channel — see sweepOverlayStyles.ts): it draws up to eight quantities at once and has
  * no hue left to spend on identifying a run, whereas this chart draws one trace per channel.
  */
 export const FFT_LIVE_COLOR = '#1D6FD0'
-export const FFT_OVERLAY_COLORS = ['#E07B16', '#1A7A3C', '#C62828']
+export const FFT_OVERLAY_COLORS = ['#E07B16', '#1A7A3C', '#C62828', '#7B3FB8', '#0F8B8D', '#8D5524', '#C2185B', '#7A8B1A']
 /** Swatch color for a loaded-but-hidden overlay — it has no position among the visible set below, so no run color to show yet. */
 export const FFT_OVERLAY_HIDDEN_COLOR = '#9ca3af'
 
@@ -54,8 +56,8 @@ export function spectrumAxisOverlay(overlays: OverlayEntry[]): OverlayEntry | nu
  * measurement does live. Comparing a saved run against a live one is what overlays are *for*, so
  * the one case where the bias actually misleads is worth drawing the band for.</p>
  *
- * <p>Only when it is the single visible one, which is the whole of the rule: up to three overlays
- * plus the live trace can be on screen, and four translucent bands over each other is a picture
+ * <p>Only when it is the single visible one, which is the whole of the rule: any number of overlays
+ * plus the live trace can be on screen, and several translucent bands over each other is a picture
  * nobody can read — which is why the band was live-only to begin with. Two or more visible and
  * every overlay goes back to its max line.</p>
  *
@@ -73,11 +75,10 @@ export function soleBandOverlay(overlays: OverlayEntry[]): OverlayEntry | null {
 /**
  * The color one FFT overlay draws in, by its position among the other currently-*visible* FFT
  * overlays — recomputed on every call rather than assigned once when the overlay was added, the
- * same convention ThdSweepChart's OVERLAY_DASH indexing uses. That is what guarantees the up-to-3
- * overlays on screen at once are always 3 *distinct* colors: MAX_VISIBLE_OVERLAYS caps the visible
- * set at exactly FFT_OVERLAY_COLORS.length, so the position never has to wrap around and collide
- * with another currently-visible overlay's color the way a persistent add-order index eventually
- * would once enough have been checked and unchecked.
+ * same convention ThdSweepChart's OVERLAY_DASH indexing uses. That is what keeps the overlays on
+ * screen *distinct* colors up to FFT_OVERLAY_COLORS.length of them: the position only wraps once
+ * more than that are visible, where a persistent add-order index would collide much sooner once
+ * enough had been checked and unchecked.
  *
  * Returns FFT_OVERLAY_HIDDEN_COLOR for an overlay that isn't currently visible (or isn't an FFT
  * overlay at all) — SpectrumChart never plots that trace regardless, but OverlayList's swatch

@@ -129,6 +129,6 @@ describe('the list is wired through the panel and the screen', () => {
     expect(app).toContain('measurementTypeId: typeId')
     expect(app).toContain('chartAnnotations: liveAnnotations.value')
     expect(app).toContain('newlySavedPasses(sequence, handledLevelPasses)')
-    expect(app).toContain("await addOverlay(id, 'ThdVsFrequency')")
+    expect(app).toContain('await addOverlay(id)')
   })
 })

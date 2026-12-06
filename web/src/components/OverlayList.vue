@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MAX_VISIBLE_OVERLAYS, useMeasurements } from '../composables/useMeasurements'
+import { useMeasurements } from '../composables/useMeasurements'
 import { useProjects } from '../composables/useProjects'
-import { FFT_SPECTRUM_KIND } from '../measurements/kinds'
 import { foreignMeasurementName } from '../measurements/overlayScope'
 import { fftOverlayColor, fftOverlays } from '../measurements/spectrumOverlayColors'
 
-const { overlays, removeOverlay, setOverlayVisible, canShowMoreOverlays } = useMeasurements()
+const { overlays, removeOverlay, setOverlayVisible } = useMeasurements()
 const { currentTypeId } = useProjects()
 
 // This list only ever renders on the FFT Spectrum screen (App.vue), but `overlays` is the one
@@ -63,9 +62,8 @@ function foreignNameFor(o: (typeof overlays.value)[number]): string | null {
 
       <button
         type="button"
-        class="text-neutral-500 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-neutral-500 dark:hover:text-neutral-100"
-        :title="overlay.visible ? 'Hide' : !canShowMoreOverlays(FFT_SPECTRUM_KIND) ? `At most ${MAX_VISIBLE_OVERLAYS} overlays can be shown at once — hide one first.` : 'Show'"
-        :disabled="!overlay.visible && !canShowMoreOverlays(FFT_SPECTRUM_KIND)"
+        class="text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+        :title="overlay.visible ? 'Hide' : 'Show'"
         @click="setOverlayVisible(overlay.id, !overlay.visible)"
       >
         <svg v-if="overlay.visible" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

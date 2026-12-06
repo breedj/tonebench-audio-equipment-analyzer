@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { blendToward, overlayRunIndex, runDash, sweepLineStyle, SWEEP_OVERLAY_DASH } from './sweepOverlayStyles'
-import { MAX_VISIBLE_OVERLAYS } from '../composables/useMeasurements'
 
 /** The eight TRACES entries from ThdSweepChart.vue, in the same order. */
 const TRACES = [
@@ -17,7 +16,7 @@ const TRACES = [
 /** Every line the chart can draw at once: 4 runs x 2 channels x 8 traces. */
 function everyLine(thickLines: boolean, isDark: boolean) {
   const lines = []
-  for (let runIdx = 0; runIdx <= MAX_VISIBLE_OVERLAYS; runIdx++)
+  for (let runIdx = 0; runIdx <= SWEEP_OVERLAY_DASH.length; runIdx++)
     for (const channel of [0, 1])
       for (const trace of TRACES)
         lines.push({
@@ -55,7 +54,7 @@ describe('sweepLineStyle', () => {
       seen.set(key, line.id)
     }
 
-    expect(seen.size).toBe(4 * 2 * TRACES.length)
+    expect(seen.size).toBe((SWEEP_OVERLAY_DASH.length + 1) * 2 * TRACES.length)
   })
 
   it('never draws a line thinner than the sub-pixel floor', () => {
@@ -74,7 +73,7 @@ describe('sweepLineStyle', () => {
     expect(sweepLineStyle(base({ runIdx: 0, channel: 0 })).dash).toBeUndefined()
     expect(sweepLineStyle(base({ runIdx: 0, channel: 1 })).dash).toBeUndefined()
 
-    for (let run = 1; run <= MAX_VISIBLE_OVERLAYS; run++) {
+    for (let run = 1; run <= SWEEP_OVERLAY_DASH.length; run++) {
       const left = sweepLineStyle(base({ runIdx: run, channel: 0 })).dash
       const right = sweepLineStyle(base({ runIdx: run, channel: 1 })).dash
       expect(left).toEqual(SWEEP_OVERLAY_DASH[run - 1])
@@ -82,9 +81,9 @@ describe('sweepLineStyle', () => {
     }
   })
 
-  it('has one dash pattern per overlay slot, all distinct', () => {
-    expect(SWEEP_OVERLAY_DASH).toHaveLength(MAX_VISIBLE_OVERLAYS)
-    expect(new Set(SWEEP_OVERLAY_DASH.map((d) => d.join(',')))).toHaveProperty('size', MAX_VISIBLE_OVERLAYS)
+  it('has eight history patterns, all distinct', () => {
+    expect(SWEEP_OVERLAY_DASH).toHaveLength(8)
+    expect(new Set(SWEEP_OVERLAY_DASH.map((d) => d.join(',')))).toHaveProperty('size', SWEEP_OVERLAY_DASH.length)
   })
 
   it('separates the channels by both lightness and width', () => {
@@ -156,8 +155,9 @@ describe('runDash', () => {
 
 describe('overlayRunIndex', () => {
   it('puts the overlays behind a live measurement', () => {
-    expect([0, 1, 2].map((slot) => overlayRunIndex(slot, true))).toEqual([1, 2, 3])
-    expect([0, 1, 2].map((slot) => runDash(overlayRunIndex(slot, true)))).toEqual(SWEEP_OVERLAY_DASH)
+    const slots = SWEEP_OVERLAY_DASH.map((_, slot) => slot)
+    expect(slots.map((slot) => overlayRunIndex(slot, true))).toEqual(slots.map((slot) => slot + 1))
+    expect(slots.map((slot) => runDash(overlayRunIndex(slot, true)))).toEqual(SWEEP_OVERLAY_DASH)
   })
 
   // A stored result opened from History, or a report of one: the first overlay is the only curve

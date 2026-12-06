@@ -10,6 +10,7 @@ import { DEVICE_STATUS_KEY } from './simulator/hints'
 import { useSpectrumStream, type FftDisplayState } from './composables/useSpectrumStream'
 import { useMeasurements, type OverlayEntry } from './composables/useMeasurements'
 import { curveOverlayScreen, sweepOverlayScreen, type CurveOverlayScreen } from './measurements/overlayScope'
+import { visibleCurveOverlays } from './measurements/responseOverlayColors'
 import { sweepOverlays } from './measurements/sweepOverlayStyles'
 import { nextCaptureTones } from './measurements/captureTones'
 import { singleCaptureSeconds } from './measurements/singleCapture'
@@ -1410,12 +1411,8 @@ const { fitAllSpectra: sweepFitPreviewSpectrum, fitAllScopes: sweepFitPreviewSco
  * belongs on that screen — see measurements/overlayScope.ts for why the last clause is not optional.
  */
 function curveOverlaysFor(screen: CurveOverlayScreen): OverlayEntry[] {
-  return overlays.value.filter(
-    (o) =>
-      o.visible &&
-      ((o.responseTraces?.length ?? 0) > 0 || (o.impedanceTraces?.length ?? 0) > 0) &&
-      curveOverlayScreen(o.detail.kind) === screen,
-  )
+  // Shared with the History rail, which colours its swatches by position in this same list.
+  return visibleCurveOverlays(overlays.value, screen)
 }
 
 /**
@@ -3772,9 +3769,8 @@ watch(
     for (const id of fresh) handledLevelPasses.add(id)
     await loadMeasurements()
     for (const id of fresh) {
-      // Past the chart's cap the result is saved and simply not checked on; the list itself is
-      // capped so that does not happen, but a history item the user ticked meanwhile can take a slot.
-      await addOverlay(id, 'ThdVsFrequency').catch(() => undefined)
+      // A pass that cannot be fetched is still saved, and stays in History to be ticked by hand.
+      await addOverlay(id).catch(() => undefined)
     }
   },
 )
@@ -8458,9 +8454,14 @@ onBeforeUnmount(() => stopLoadPolling?.())
                    hundred pixels of nothing under a Notes box that was itself pinned above the gap,
                    because following the tables down had put it three screens away (reported
                    2026-10-14). In the chart column there is no gap to be on either side of: the
-                   chart, its tables and its notes are one run, the rails sit beside them, and
-                   History still spans the view at the foot. -->
+                   chart, its tables and its notes are one run, and the rails sit beside them. -->
               <MeasurementNotesPanel class="mt-4" />
+              <!-- History details is the last of that run, at the column's width like every other
+                   screen's (Joost, 2026-12-06). It used to span the whole view below the layout,
+                   which put it under the longest rail rather than under Notes -- so far below the
+                   column that it was not found at all, and with it the Re-analyse button. Its table
+                   scrolls sideways where a narrow column cannot hold a row. -->
+              <MeasurementHistoryPanel class="mt-4" @error="reportError" @report="openReport" />
             </div>
 
             <template #aside>
@@ -8470,11 +8471,6 @@ onBeforeUnmount(() => stopLoadPolling?.())
             </template>
           </MeasurementLayout>
 
-          <!-- History details sits at the bottom, spanning the whole measurement view rather than
-               the centre column it used to share with the charts: its rows are a name, a timestamp,
-               per-channel headlines and three buttons, which a third of the width could only wrap.
-               Notes is directly above it, at the foot of the chart column — see there. -->
-          <MeasurementHistoryPanel @error="reportError" @report="openReport" />
           </template>
         </template>
 

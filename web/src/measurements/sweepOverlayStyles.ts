@@ -6,12 +6,12 @@ import { sweepOverlayScreen, type SweepOverlayScreen } from './overlayScope'
  * screen's history checklist (MeasurementChecklist.vue). The sweep counterpart of
  * spectrumOverlayColors.ts, which does the same job for the FFT chart.
  *
- * The worst case on screen is 4 runs (live + MAX_VISIBLE_OVERLAYS history) x 2 channels x up to 8
- * traces, and three orthogonal things have to stay readable at once. Each gets the visual variable
+ * A typical screen is a few runs (live + history) x 2 channels x up to 8 traces, and three
+ * orthogonal things have to stay readable at once. Each gets the visual variable
  * that matches how many levels it needs:
  *
  *   quantity (8: THD, D2..D6+, Magn, Noise)  -> hue      (only hue reliably carries 8)
- *   run      (4: live + 3 history)           -> dash     (dash tops out around 4 -- an exact fit)
+ *   run      (live + history)                -> dash     (distinct up to SWEEP_OVERLAY_DASH.length + 1)
  *   channel  (2: L/R)                        -> lightness + width
  *
  * Hue stays bound to the quantity: painting a whole stored run in one colour was tried and dropped,
@@ -30,13 +30,19 @@ import { sweepOverlayScreen, type SweepOverlayScreen } from './overlayScope'
  * (dashed / dotted / dash-dot) rather than the long patterns this replaces -- those were long only
  * so they would survive having the channel dash glued on the end, which no longer happens.
  *
- * One entry per slot MAX_VISIBLE_OVERLAYS allows, so a checked history item always has a pattern
- * of its own.
+ * Eight history slots. The first three are the archetypes and stay first, being the ones a
+ * comparison of a few runs uses; the rest are longer or sparser variants. There is no cap on how
+ * many history items may be shown (useMeasurements), so a ninth wraps round onto the first.
  */
 export const SWEEP_OVERLAY_DASH: number[][] = [
   [10, 5],
   [2, 4],
   [12, 4, 2, 4],
+  [20, 5],
+  [5, 3],
+  [12, 3, 2, 3, 2, 3],
+  [2, 8],
+  [24, 4, 6, 4],
 ]
 
 /**
@@ -86,10 +92,10 @@ export function sweepOverlays(overlays: OverlayEntry[], screen: SweepOverlayScre
 /**
  * The dash pattern one stored sweep draws in, by its position among the currently-visible ones --
  * recomputed on every call rather than assigned when the overlay was added, the same convention
- * fftOverlayColor uses. That is what guarantees the up-to-3 runs on screen are always 3 *distinct*
- * patterns: MAX_VISIBLE_OVERLAYS caps the visible set at exactly SWEEP_OVERLAY_DASH.length, so the
- * position never wraps around onto another visible run the way a persistent add-order index
- * eventually would once enough had been checked and unchecked.
+ * fftOverlayColor uses. That keeps the runs on screen *distinct* patterns up to
+ * SWEEP_OVERLAY_DASH.length of them; only past that does a position wrap onto another visible run,
+ * where a persistent add-order index would collide much sooner once enough had been checked and
+ * unchecked.
  *
  * Null for an overlay that is not currently drawn -- the checklist renders no swatch for it rather
  * than one that promises a line the chart is not showing.

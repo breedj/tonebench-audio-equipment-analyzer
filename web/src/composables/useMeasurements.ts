@@ -35,15 +35,13 @@ import { useTrash } from './useTrash'
 import { overlaysNeedingFetch, shouldApplyFetch, type SpectrumWindow } from '../measurements/overlayZoom'
 
 /**
- * How many overlays of one kind may be *shown* at once — the THD-vs-frequency and FFT-analysis
- * screens each get their own budget of this many, not a pool shared between the two unrelated
- * charts. Not a rendering budget so much as what keeps each visible overlay tellable from the
- * others: both charts identify a stored run by dash pattern or fixed color (sweepOverlayStyles'
- * SWEEP_OVERLAY_DASH, spectrumOverlayColors' FFT_OVERLAY_COLORS) and there are only so many that stay
- * distinguishable from each other and from the live trace. Overlays past the limit stay loaded and
- * simply hidden, so unchecking one frees a slot without a refetch.
+ * There is no limit on how many history items may be shown at once (Joost, 2026-12-06). There was
+ * one, three per kind, and it existed only so that every visible overlay had a colour or dash of
+ * its own (spectrumOverlayColors' FFT_OVERLAY_COLORS, sweepOverlayStyles' SWEEP_OVERLAY_DASH,
+ * runTint's RUN_TINTS). Those tables now carry eight history slots each, and past that a style
+ * wraps around and repeats -- two curves sharing a style, which is the reader's call to make
+ * rather than a checkbox that refuses.
  */
-export const MAX_VISIBLE_OVERLAYS = 3
 
 export interface OverlayEntry {
   /** Same as the underlying measurement_result id — re-adding an already-loaded result is a no-op, not a duplicate. */
@@ -293,8 +291,7 @@ let overlayWindow: SpectrumWindow | null = null
 const error = ref<string | null>(null)
 
 /**
- * How many overlays of `kind` are currently drawn — what MAX_VISIBLE_OVERLAYS is counted against.
- * Scoped per kind (rather than a single computed over the whole list) because `overlays` is one
+ * How many overlays of `kind` are currently drawn -- the count the History rail shows. Scoped per kind (rather than a single computed over the whole list) because `overlays` is one
  * shared singleton behind both the sweep and FFT screens: a result loaded on one screen stays
  * loaded, hidden and harmless, when you switch to the other, and a global cap would let 3 checked
  * THD history items silently block every FFT overlay from ever being shown at all.
@@ -304,16 +301,6 @@ const error = ref<string | null>(null)
  */
 function visibleOverlayCount(kind: string): number {
   return overlays.value.filter((o) => o.visible && o.detail.kind === kind).length
-}
-
-/** False once MAX_VISIBLE_OVERLAYS of this kind are already on screen: nothing further of that kind may be checked on until one is unchecked. */
-function canShowMoreOverlays(kind: string): boolean {
-  return visibleOverlayCount(kind) < MAX_VISIBLE_OVERLAYS
-}
-
-function requireOverlaySlot(kind: string): void {
-  if (!canShowMoreOverlays(kind))
-    throw new Error(`At most ${MAX_VISIBLE_OVERLAYS} history items can be shown at once — uncheck one first.`)
 }
 
 /**
@@ -529,21 +516,14 @@ export function useMeasurements() {
    * Adds a stored result as a chart overlay. Re-adding one already on the chart just re-shows it
    * (visible: true) rather than plotting a duplicate trace.
    *
-   * `kind` is the caller's own measurement type's kind — MeasurementChecklist always knows it
-   * (its items are already server-filtered to the open type), and passing it lets the cap be
-   * checked *before* the fetch, so a rejected click costs nothing. Throws once MAX_VISIBLE_OVERLAYS
-   * of that kind are already shown; the checklist disables its remaining checkboxes at that point,
-   * so this is the backstop for the other entry points rather than the path a user normally hits.
    */
-  async function addOverlay(resultId: number, kind: string) {
+  async function addOverlay(resultId: number) {
     try {
       const existing = overlays.value.find((o) => o.id === resultId)
       if (existing) {
-        if (!existing.visible) requireOverlaySlot(kind)
         existing.visible = true
         return
       }
-      requireOverlaySlot(kind)
       const detail = await api.getMeasurement(resultId)
       // A sweep result carries no spectra, so its trace has to be fetched separately — see
       // SweepSaveRequest on why only the scalars are stored.
@@ -801,15 +781,10 @@ export function useMeasurements() {
     if (overlays.value.length > 0) overlays.value = []
   }
 
-  /**
-   * Shows or hides an already-loaded overlay. Returns false — leaving the overlay hidden — when
-   * showing it would exceed MAX_VISIBLE_OVERLAYS, rather than throwing: this one is called straight
-   * from click handlers that have nowhere to put an exception. Hiding always succeeds.
-   */
+  /** Shows or hides an already-loaded overlay. False only when no overlay has that id. */
   function setOverlayVisible(id: number, visible: boolean): boolean {
     const entry = overlays.value.find((o) => o.id === id)
     if (!entry) return false
-    if (visible && !entry.visible && !canShowMoreOverlays(entry.detail.kind)) return false
     entry.visible = visible
     return true
   }
@@ -823,5 +798,5 @@ export function useMeasurements() {
     update, remove,
     addOverlay, reloadOverlay, removeOverlay, pruneOverlaysToTypes, clearOverlays, setOverlayVisible, setOverlayWindow,
     setScopeOverlayWindow,
-    visibleOverlayCount, canShowMoreOverlays }
+    visibleOverlayCount }
 }

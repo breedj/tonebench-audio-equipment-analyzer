@@ -48,10 +48,11 @@ describe('runTint', () => {
   })
 
   it('gives every run on screen a colour of its own', () => {
-    // Four runs: the live measurement plus the three history items the overlay cap allows.
+    // The live measurement plus one run per tint, before the tints wrap.
+    const runs = RUN_TINTS.length + 1
     for (const base of [...IMPEDANCE, ...PHASE]) {
-      const colours = [0, 1, 2, 3].map((run) => runTint(base, run))
-      expect(new Set(colours).size).toBe(4)
+      const colours = Array.from({ length: runs }, (_, run) => runTint(base, run))
+      expect(new Set(colours).size).toBe(runs)
 
       for (let i = 0; i < colours.length; i++) {
         for (let j = i + 1; j < colours.length; j++)

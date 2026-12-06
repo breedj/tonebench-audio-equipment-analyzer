@@ -141,9 +141,8 @@ export type SweepOverlayScreen =
  * stepped sine above, which are two ways of measuring one curve. These three are three different
  * measurements: a frequency sweep's x axis is hertz and an amplitude sweep's is volts, so one
  * cannot be drawn against the other at all; and a THD run under an IMD run would be labelled with
- * the IMD family's names (IMD, IM2…), since the labels follow the screen and not the run. The cap
- * `useMeasurements.visibleOverlayCount` applies is already per exact kind, so this is the same
- * partition the checkbox limit has always used.</p>
+ * the IMD family's names (IMD, IM2…), since the labels follow the screen and not the run. The
+ * History rail's plotted count (`useMeasurements.visibleOverlayCount`) is per exact kind too.</p>
  */
 export function sweepOverlayScreen(kind: string | null | undefined): SweepOverlayScreen | null {
   return kind === THD_VS_FREQUENCY_KIND || kind === THD_VS_AMPLITUDE_KIND || kind === IMD_VS_AMPLITUDE_KIND

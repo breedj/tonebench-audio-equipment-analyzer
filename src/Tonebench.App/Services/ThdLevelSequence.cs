@@ -33,10 +33,10 @@ public sealed class ThdLevelSequence(
     ILogger<ThdLevelSequence> logger) : IMeasurementRun
 {
     /// <summary>
-    /// The fewest and most levels one list may hold. One level is an ordinary run. Four is the
-    /// chart's arithmetic: every pass but the last is checked on as a history item, the last stays
-    /// on screen live, and a chart shows three history items of a kind at once
-    /// (<c>MAX_VISIBLE_OVERLAYS</c> in <c>useMeasurements.ts</c>).
+    /// The fewest and most levels one list may hold. One level is an ordinary run. Four came from
+    /// the chart's arithmetic when a chart showed at most three history items of a kind: every pass
+    /// but the last is checked on as a history item and the last stays on screen live. That cap is
+    /// gone (2026-12-06) and this limit was left where it was.
     /// </summary>
     public const int MinLevels = 2;
     public const int MaxLevels = 4;

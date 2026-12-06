@@ -10,7 +10,7 @@ import {
 } from '../../api/client'
 import type { ImpedanceTrace } from '../../composables/useImpedance'
 import type { DutType } from '../../impedance/component'
-import { formatCurrent, formatInductance, formatOhms } from '../../impedance/equivalent'
+import { formatInductance, formatOhms } from '../../impedance/equivalent'
 import { componentReading, equivalentAt, equivalentRows, impedanceReadings } from '../../impedance/readings'
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
@@ -209,8 +209,13 @@ export function impedanceSettingsRows(paramsJson: string): ReportRow[] {
 }
 
 /**
- * The Measurements block: the peak, the minimum and the median |Z|, the drive current and the
- * reference resistor — the readout panel's first section, and nothing else.
+ * The Measurements block: the peak, the minimum and the median |Z| — the readout panel's sweep
+ * figures, and nothing else.
+ *
+ * <p>The drive current and the reference resistor were printed here too until 2026-12-06 and were
+ * taken out with the panel's footer (Joost): the drive current is a rough figure, a sweep's current
+ * varying with |Z| across the band, and the reference resistor is already in the settings table
+ * with whether it came from the global calibration.</p>
  *
  * <p>The component fit and the equivalent circuit used to be part of this and are their own report
  * elements now, because an impedance chapter is read for different things depending on what was on
@@ -235,8 +240,6 @@ export function impedanceMeasurementSections(
         { label: 'Peak |Z|', value: `${formatOhms(readings.peak.ohms)} at ${formatHz(readings.peak.freqHz)}` },
         { label: 'Minimum |Z|', value: `${formatOhms(readings.min.ohms)} at ${formatHz(readings.min.freqHz)}` },
         { label: 'Median |Z| (curve)', value: formatOhms(readings.medianOhms) },
-        { label: 'Drive current', value: formatCurrent(readings.driveCurrentAmps) },
-        { label: 'Reference R', value: formatOhms(referenceOhms) },
       ],
     },
   ]

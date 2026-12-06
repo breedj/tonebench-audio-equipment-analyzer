@@ -172,7 +172,7 @@ describe('impedanceSettingsRows', () => {
 })
 
 describe('impedanceMeasurementSections', () => {
-  it('quotes the readout panel: peak, minimum, median, drive current and the reference', () => {
+  it('quotes the readout panel: peak, minimum and median, with no drive current or reference', () => {
     const trace = impedanceTestTrace([20, 100, 1000, 10000, 20000], [8, 30, 6, 7, 12])
     const sections = impedanceMeasurementSections([trace], 100, 0)
     expect(sections).toHaveLength(1)
@@ -181,8 +181,6 @@ describe('impedanceMeasurementSections', () => {
       'Peak |Z|': '30.000 Ω at 100.0 Hz',
       'Minimum |Z|': '6.000 Ω at 1.00 kHz',
       'Median |Z| (curve)': '8.000 Ω',
-      'Drive current': '9.259 mA',
-      'Reference R': '100.0 Ω',
     })
   })
 

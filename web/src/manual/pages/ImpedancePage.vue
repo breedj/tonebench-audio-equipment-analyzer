@@ -506,9 +506,8 @@ const { showPage } = useManual()
     <h2>Drive level</h2>
     <p>
       The generator level is given directly rather than solved for; there is no "output voltage"
-      mode, because a one-port has no output to aim a level at. The panel reports the approximate
-      drive current, which is the number that says whether a driver was measured gently enough to
-      trust — a voice coil heats up, and a hot one has a higher resistance.
+      mode, because a one-port has no output to aim a level at. Keep it gentle for a driver: a voice
+      coil heats up, and a hot one has a higher resistance.
     </p>
     <p>
       <strong>Each stimulus remembers its own level</strong>, alongside its own

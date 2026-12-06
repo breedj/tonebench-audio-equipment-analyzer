@@ -166,8 +166,7 @@ const countLabel = computed(() => {
  * There is no footer of run facts. The drive current and the reference resistor sat under the table
  * until 2026-12-06 and were taken out on the ask (Joost): the resistor repeats the Fixture setting
  * for the live run and was never stored with older results, and the drive current is a rough figure
- * — a sweep's current varies with |Z| across the band. The report's impedance chapter still prints
- * the drive current, where a stored record of how the run was taken is the point.
+ * — a sweep's current varies with |Z| across the band. The report dropped both the same day.
  */
 /** Whether any row carries an "edge" tag, so the legend explaining it is drawn only where it explains something. */
 const anyEdge = computed(() => table.value.rows.some((r) => r.minLimit !== null || r.peakLimit !== null))

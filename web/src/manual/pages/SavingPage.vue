@@ -273,8 +273,7 @@ const { showPage } = useManual()
         sweeps (THD vs frequency, THD vs amplitude, IMD vs amplitude) the worst and best figure per
         channel and where they sit, then every point in the chart's own metrics table, in the unit
         the display panel is set to; for an impedance run three separate boxes —
-        <strong>Measurements</strong> (the peak, minimum and median |Z|, the drive current and the
-        reference resistor), <strong>Component values</strong> (the fit for whatever the
+        <strong>Measurements</strong> (the peak, minimum and median |Z|), <strong>Component values</strong> (the fit for whatever the
         <strong>Device under test</strong> dropdown says is on the fixture — the capacitor's C, ESR
         and ESL, the inductor's L and DCR, or the loudspeaker's Thiele-Small numbers, with the same
         caveats the readout panel shows) and <strong>Equivalent circuit</strong> (the series R and X

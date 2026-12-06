@@ -278,7 +278,7 @@ const { showPage } = useManual()
         <strong>Device under test</strong> dropdown says is on the fixture — the capacitor's C, ESR
         and ESL, the inductor's L and DCR, or the loudspeaker's Thiele-Small numbers, with the same
         caveats the readout panel shows) and <strong>Equivalent circuit</strong> (the series R and X
-        at the frequency the readout's <strong>At frequency</strong> box is set to, and the
+        at the frequency the readout's <strong>Equivalent circuit at</strong> box is set to, and the
         inductance or capacitance that reactance makes); for an impulse response its <strong>Measurement</strong>
         block (peak, gate, what the gate resolves, the record, the reference, the records taken, the
         generator level and the removed DUT delay) and, when harmonics were extracted, each order's

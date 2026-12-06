@@ -307,26 +307,47 @@ const { showPage } = useManual()
     </p>
     <p>
       <strong>Readings</strong>, under the chart, is where every number this screen produces is read.
-      It holds three tables &mdash; <strong>Measurements</strong> (peak, minimum, median, drive
-      current), the <strong>component fit</strong> for whatever the Device under test selector says
-      is on the fixture, and the <strong>equivalent circuit</strong> at one frequency &mdash; and
-      each covers <em>every</em> curve on screen at once, one row each: the current measurement
-      first when there is one, then each history item ticked in the checklist.
+      It is one table with a row for <em>every</em> curve on screen &mdash; the current measurement
+      first when there is one, then each history item ticked in the checklist &mdash; each row led by
+      a swatch and a small <strong>|Z| vs f</strong> sparkline in the colour and dash that curve wears
+      on the chart. The sparklines share one pair of axes, so two rows compare by height; the blue dot
+      is the minimum, the red one the peak, and the dashed line the equivalent-circuit frequency.
+    </p>
+    <p>
+      The columns come in two groups. <strong>Over the sweep</strong> holds the minimum |Z| and where
+      it is, the median and the peak and where it is. A frequency tagged <strong>edge</strong> is the
+      first or last point of the sweep: the curve was still going there, so it is where the sweep
+      stopped rather than a resonance or a dip. <strong>Equivalent circuit at</strong> the chosen
+      frequency holds |Z|, phase, the series R and X, the inductance or capacitance that X makes
+      there, and the coherence at that point as a badge &mdash; a check from 0.99, amber below it and
+      red below 0.9. Every value carries its own unit, in small grey type beside it, so a milliohm
+      figure can sit above a kilohm one without either losing its digits. A row whose every reading
+      equals an earlier row's is dimmed and names that row (<strong>= run 1</strong>) &mdash; usually
+      the same capture saved twice.
+    </p>
+    <p>
+      With a <strong>Device under test</strong> chosen, a framed <strong>model</strong> table follows,
+      tinted in that component's colour and headed by its equivalent circuit: L and its DCR for an
+      inductor, C with its ESR and ESL for a capacitor, Re in series with the motional resonance for
+      a loudspeaker. One row per curve again, with the fitted values beside a bar showing the band
+      each was fitted over &mdash; for a loudspeaker, the f₁&ndash;f₂ skirts &mdash; on one axis
+      shared by every row, and the self-resonance (or fs) as an amber tick on it. A self-resonance
+      the sweep never reached reads <em>none in band</em>, and anything a fit withheld, and why, is
+      said in the amber strip at the foot of the frame.
     </p>
     <p>
       The equivalent circuit is the one worth explaining: it turns a frequency into components, the
       series resistance and reactance and the inductance or capacitance that reactance corresponds
       to there. "8.5 &Omega; at 45&deg;" is a measurement; "6 &Omega; in series with 1 mH" is
-      something you can reason about. Every row of that table is read at the one
-      <strong>At frequency</strong> box above it.
+      something you can reason about. Every row is read at the one frequency in the
+      <strong>Equivalent circuit at</strong> box, and the chips beside it set it to 100 Hz, 1 kHz or
+      10 kHz, or &mdash; <strong>Min |Z|</strong> &mdash; to where the first row's |Z| is lowest.
     </p>
     <p>
       Nothing extra is stored for the history rows. The peak, the fit and the equivalent circuit are
       all functions of a curve, and a saved result keeps its curve, so a history item is read through
       exactly the arithmetic the live measurement is &mdash; which is why an older result can be
-      compared against today's without having been measured any differently. Each row uses its
-      <em>own</em> reference resistor and generator level, off the settings that run was saved with,
-      so a drive current is never quoted against a fixture the run did not use. Column headers that
+      compared against today's without having been measured any differently. Column headers that
       are symbols rather than words &mdash; ESR, DCR, Q<sub>ms</sub> &mdash; say what they mean when
       hovered.
     </p>
@@ -370,7 +391,8 @@ const { showPage } = useManual()
     <h2>Device under test</h2>
     <p>
       The <strong>Device under test</strong> selector, at the top of the Readings panel, decides
-      which component metrics it offers. It defaults to <strong>None</strong>, which shows only what is true of any impedance —
+      which device model it fits; the glyph beside it shows the kind chosen. It defaults to
+      <strong>None</strong>, which shows only what is true of any impedance —
       peak, minimum, median. <strong>Minimum |Z|</strong> is worth a look on its own: it is the
       worst-case load, where the DUT asks the most current of whatever is driving it, and a nominal
       8 Ω driver routinely dips below 6.
@@ -420,8 +442,8 @@ const { showPage } = useManual()
       |Z| is 1.6 kΩ and the ESR might be 20 mΩ, which is cos φ = 1.2 × 10⁻⁵. A tenth of a degree of
       residual channel phase — about the best a two-channel fixture holds after an open calibration —
       invents 2.8 Ω of ESR there, more than a hundred times the real value. The dissipation factor
-      <strong>D</strong> carries a warning marker whenever it falls below what the fixture can
-      resolve, and you should believe the warning.
+      <strong>D</strong> is tagged <strong>uncertain</strong> whenever it falls below what the
+      fixture can resolve, and you should believe the tag.
     </p>
     <p>
       What this does measure well: <strong>capacitance itself</strong>, which is the dominant term;
@@ -436,7 +458,7 @@ const { showPage } = useManual()
       Reports <strong>L</strong> and its band, <strong>DCR</strong> (the real part where |Z| is
       lowest), <strong>SRF</strong>, the impedance at self-resonance — a <em>peak</em> for an
       inductor, where the winding's own capacitance parallels it — and <strong>Q</strong>. DCR is
-      marked with a warning when the sweep never gets down to where the resistance dominates, since
+      tagged <strong>uncertain</strong> when the sweep never gets down to where the resistance dominates, since
       the real part of a large reactance is where any residual phase lands.
     </p>
     <p>

@@ -119,6 +119,8 @@ export function useProjects() {
         currentProject.value = next
         error.value = null
         if (changed) {
+          // Type ids are per project file, so the selections parked under them mean nothing here.
+          useMeasurements().forgetParkedSelections()
           currentTypeId.value = null
           loadedParams.value = null
           appliedTypeId.value = null
@@ -183,10 +185,12 @@ export function useProjects() {
     // staying on screen, which is what this whole path is a fix for and not a reason to strand the
     // user on a measurement they have navigated away from.
     if (liveStateReset) await liveStateReset(id).catch(() => undefined)
-    // A measurement draws its own results and no others — see useMeasurements.clearOverlays.
-    // Only on a real change: re-selecting the open measurement changes nothing, and unchecking
-    // the items the user had just ticked would be the worst reading of that.
-    if (changing) useMeasurements().clearOverlays()
+    // A measurement draws its own results and no others, and gets its own back on return — see
+    // useMeasurements.switchOverlays. Only on a real change: re-selecting the open measurement
+    // changes nothing, and unchecking the items the user had just ticked would be the worst
+    // reading of that. Not awaited: the restore fetches each result again, and the switch should
+    // not wait on that any more than ticking them by hand would.
+    if (changing) void useMeasurements().switchOverlays(currentTypeId.value, id)
     currentTypeId.value = id
     typeNotes.value = types.value.find((t) => t.id === id)?.notes ?? ''
     appliedTypeId.value = null

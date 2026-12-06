@@ -1526,3 +1526,157 @@
     color: var(--readout-badge-fg);
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   The impedance Readings panel's frequency chips, its sweep-limit tag, its "same as" chip and the
+   device model's frame (ImpedanceComparisonPanel), from design "B · Compact table" of 2026-12-06
+   and "Readings with the device model" of the same evening. Variables for the two themes, like the chips above,
+   because a template may not spell a background of its own.
+   --------------------------------------------------------------------------------------------- */
+:root {
+  --readings-chip-bg: #ffffff;
+  --readings-chip-border: #e2e8f0;
+  --readings-chip-fg: #475569;
+  --readings-chip-on-bg: #eff6ff;
+  --readings-chip-on-border: #93c5fd;
+  --readings-chip-on-fg: #1d4ed8;
+  --readings-limit-bg: #fef3c7;
+  --readings-limit-fg: #b45309;
+  --readings-same-bg: #f1f5f9;
+  --readings-same-fg: #64748b;
+  --readings-model-inductor-bg: #fff7ed;
+  --readings-model-inductor-border: #fed7aa;
+  --readings-model-inductor-fg: #9a3412;
+  --readings-model-capacitor-bg: #ecfeff;
+  --readings-model-capacitor-border: #a5f3fc;
+  --readings-model-capacitor-fg: #155e75;
+  --readings-model-loudspeaker-bg: #f5f3ff;
+  --readings-model-loudspeaker-border: #ddd6fe;
+  --readings-model-loudspeaker-fg: #5b21b6;
+  --readings-model-glyph-bg: #ffffff;
+  --readings-model-notes-bg: #fffbeb;
+  --readings-model-notes-fg: #92400e;
+}
+.dark {
+  --readings-chip-bg: transparent;
+  --readings-chip-border: #3f4654;
+  --readings-chip-fg: #cbd5e1;
+  --readings-chip-on-bg: rgba(59, 130, 246, 0.16);
+  --readings-chip-on-border: #3b82f6;
+  --readings-chip-on-fg: #93c5fd;
+  --readings-limit-bg: rgba(245, 158, 11, 0.16);
+  --readings-limit-fg: #fbbf24;
+  --readings-same-bg: rgba(148, 163, 184, 0.16);
+  --readings-same-fg: #94a3b8;
+  --readings-model-inductor-bg: rgba(234, 88, 12, 0.12);
+  --readings-model-inductor-border: rgba(234, 88, 12, 0.35);
+  --readings-model-inductor-fg: #fdba74;
+  --readings-model-capacitor-bg: rgba(8, 145, 178, 0.14);
+  --readings-model-capacitor-border: rgba(8, 145, 178, 0.4);
+  --readings-model-capacitor-fg: #67e8f9;
+  --readings-model-loudspeaker-bg: rgba(124, 58, 237, 0.14);
+  --readings-model-loudspeaker-border: rgba(124, 58, 237, 0.4);
+  --readings-model-loudspeaker-fg: #c4b5fd;
+  --readings-model-glyph-bg: rgba(255, 255, 255, 0.06);
+  --readings-model-notes-bg: rgba(245, 158, 11, 0.08);
+  --readings-model-notes-fg: #fcd34d;
+}
+
+@layer components {
+  .readings-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 99px;
+    border: 1px solid var(--readings-chip-border);
+    background-color: var(--readings-chip-bg);
+    color: var(--readings-chip-fg);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .readings-chip:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  .readings-chip-on {
+    border-color: var(--readings-chip-on-border);
+    background-color: var(--readings-chip-on-bg);
+    color: var(--readings-chip-on-fg);
+  }
+  /* The amber "edge" tag after a frequency that is the sweep's own end rather than a feature of the
+     curve. Words rather than an arrow: an arrow had to be explained, and the legend that explained it
+     was a second place to look. */
+  .readings-limit {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    margin-left: 5px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background-color: var(--readings-limit-bg);
+    color: var(--readings-limit-fg);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    vertical-align: 1px;
+  }
+  /* "= acmag=3" on a row that repeats an earlier one exactly. */
+  /* Inline-block rather than flex, so a long name ends in an ellipsis: a flex box's text is an
+     anonymous item that `text-overflow` never reaches. */
+  .readings-same {
+    display: inline-block;
+    flex-shrink: 0;
+    height: 18px;
+    line-height: 18px;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 99px;
+    background-color: var(--readings-same-bg);
+    color: var(--readings-same-fg);
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  /* The device model's frame: a header band tinted in the kind's own accent, the same accent its glyph
+     wears in the Device under test dropdown, and an amber strip for the notes under the table. */
+  .readings-model-head {
+    background-color: var(--readings-model-bg);
+    border-bottom: 1px solid var(--readings-model-border);
+  }
+  .readings-model-sub {
+    color: var(--readings-model-fg);
+  }
+  .readings-model-inductor {
+    --readings-model-bg: var(--readings-model-inductor-bg);
+    --readings-model-border: var(--readings-model-inductor-border);
+    --readings-model-fg: var(--readings-model-inductor-fg);
+  }
+  .readings-model-capacitor {
+    --readings-model-bg: var(--readings-model-capacitor-bg);
+    --readings-model-border: var(--readings-model-capacitor-border);
+    --readings-model-fg: var(--readings-model-capacitor-fg);
+  }
+  .readings-model-loudspeaker {
+    --readings-model-bg: var(--readings-model-loudspeaker-bg);
+    --readings-model-border: var(--readings-model-loudspeaker-border);
+    --readings-model-fg: var(--readings-model-loudspeaker-fg);
+  }
+  .readings-model-glyph {
+    background-color: var(--readings-model-glyph-bg);
+  }
+  /* The Device under test dropdown's glyph chip, on the chosen kind's own tint. */
+  .readings-model-chip {
+    background-color: var(--readings-model-bg);
+  }
+  .readings-model-none {
+    --readings-model-bg: var(--readings-same-bg);
+    --readings-model-border: var(--readings-chip-border);
+    --readings-model-fg: var(--readings-same-fg);
+  }
+  .readings-model-notes {
+    background-color: var(--readings-model-notes-bg);
+    color: var(--readings-model-notes-fg);
+  }
+}

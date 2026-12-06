@@ -86,3 +86,47 @@ export function portedDriverTestTrace(
 
   return impedanceTestTrace(freqHz, ohms, phaseDeg)
 }
+
+/** A sweep of a complex impedance, `perOctave` columns an octave, as a trace. */
+function complexSweep(fromHz: number, toHz: number, perOctave: number, at: (f: number) => { r: number; x: number }): ImpedanceTrace {
+  const freqHz: number[] = []
+  const ohms: number[] = []
+  const phaseDeg: number[] = []
+  const steps = Math.round(Math.log2(toHz / fromHz) * perOctave)
+  for (let i = 0; i <= steps; i++) {
+    const f = fromHz * Math.pow(2, i / perOctave)
+    const { r, x } = at(f)
+    freqHz.push(f)
+    ohms.push(Math.hypot(r, x))
+    phaseDeg.push((Math.atan2(x, r) * 180) / Math.PI)
+  }
+  return impedanceTestTrace(freqHz, ohms, phaseDeg)
+}
+
+/** An inductor: L with its winding resistance, paralleled by the winding capacitance that sets its self-resonance. */
+export function inductorTestTrace(
+  { henries = 10e-3, dcrOhms = 2, shuntFarads = 250e-12 } = {},
+  { fromHz = 20, toHz = 200_000, perOctave = 24 } = {},
+): ImpedanceTrace {
+  return complexSweep(fromHz, toHz, perOctave, (f) => {
+    const w = 2 * Math.PI * f
+    // (R + jwL) in parallel with 1/(jwC): Z = Zs·Zc / (Zs + Zc), Zc purely reactive.
+    const cx = -1 / (w * shuntFarads)
+    const nr = -w * henries * cx
+    const ni = dcrOhms * cx
+    const di = w * henries + cx
+    const den = dcrOhms * dcrOhms + di * di
+    return { r: (nr * dcrOhms + ni * di) / den, x: (ni * dcrOhms - nr * di) / den }
+  })
+}
+
+/** A capacitor: C in series with its ESR and ESL, which give it a self-resonance where |Z| dips to the ESR. */
+export function capacitorTestTrace(
+  { farads = 10e-6, esrOhms = 0.05, eslHenry = 1e-6 } = {},
+  { fromHz = 20, toHz = 90_000, perOctave = 24 } = {},
+): ImpedanceTrace {
+  return complexSweep(fromHz, toHz, perOctave, (f) => {
+    const w = 2 * Math.PI * f
+    return { r: esrOhms, x: w * eslHenry - 1 / (w * farads) }
+  })
+}

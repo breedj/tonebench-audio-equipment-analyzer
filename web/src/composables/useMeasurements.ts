@@ -284,6 +284,20 @@ export function toSweepPoints(stored: StoredSweepPoint[]): ThdSweepPoint[] {
 const items = ref<MeasurementSummary[]>([])
 const filter = ref<MeasurementFilter>({})
 const overlays = ref<OverlayEntry[]>([])
+
+/**
+ * The history items each measurement had checked when it was switched away from, by measurement
+ * type id, in the order they were checked — see `switchOverlays`. Ids rather than the loaded
+ * entries: an entry carries whatever zoom window its spectrum was last fetched for and whatever
+ * name the result had then, and fetching it again on return is exactly what ticking it does.
+ * Module-level and not a ref, nothing rendering from it. Type ids are per project file (every
+ * project's first measurement is id 1), so this is emptied whenever the project changes.
+ */
+const parkedSelections = new Map<number, number[]>()
+
+/** The restore in flight, so a switch that lands before it finishes parks the whole list rather than the half loaded so far. */
+let restoring: { typeId: number; ids: number[] } | null = null
+let switchGeneration = 0
 // The zoom window the FFT chart is on, so a spectrum fetch that lands late can tell whether it is
 // still wanted. Not a ref: nothing renders from it, and it is read at the moment a promise
 // resolves rather than during a render.
@@ -748,6 +762,9 @@ export function useMeasurements() {
    */
   function pruneOverlaysToTypes(typeIds: readonly number[]) {
     const known = new Set(typeIds)
+    // A parked selection of a measurement that is gone goes with it, or a new measurement that is
+    // handed the same id would come up with the old one's results checked.
+    for (const typeId of [...parkedSelections.keys()]) if (!known.has(typeId)) parkedSelections.delete(typeId)
     const kept = overlays.value.filter((o) => known.has(o.detail.measurementTypeId))
     // Only on a real change: `overlays` is what every chart watches, and replacing the array when
     // nothing was dropped would redraw each of them on every type list reload.
@@ -755,8 +772,9 @@ export function useMeasurements() {
   }
 
   /**
-   * Unchecks every loaded overlay — called by `useProjects.selectType` whenever the open
-   * measurement changes, so **a measurement's screen draws its own results and no others**.
+   * Unchecks every loaded overlay — called through {@link switchOverlays} whenever the open
+   * measurement changes, so **a measurement's screen draws its own results and no others**. What
+   * was checked is parked there first and handed back when that measurement is opened again.
    *
    * <p>They used to outlive a switch, deliberately, so that one measurement's stored run could be
    * drawn under another's — the analyzer's own loopback floor under an amplifier's spectrum. The
@@ -781,6 +799,63 @@ export function useMeasurements() {
     if (overlays.value.length > 0) overlays.value = []
   }
 
+  /**
+   * The open measurement is changing from `fromTypeId` to `toTypeId`: park what the one being left
+   * has checked, clear the chart, and check again what the one being arrived at had checked when it
+   * was last left — called by `useProjects.selectType` on a real change.
+   *
+   * <p>The clear is still the rule above — a screen draws its own results and no others — and this
+   * is the half that rule had been missing: it threw the selection away, so a reader comparing three
+   * runs who glanced at another measurement came back to none and had to tick them again (reported
+   * 2026-12-06). Parking per measurement keeps both: nothing from one measurement is ever drawn on
+   * another's screen, and each one's own selection survives a visit elsewhere.</p>
+   *
+   * <p>Only <b>checked</b> items are parked, an unticked one being merely still loaded. The restore
+   * fetches them again in their original order, which is what keeps each one's dash and tint — a
+   * run's style is its position. One that cannot be fetched (deleted, trashed) is skipped. If the
+   * open measurement changes again before the restore finishes, what has not been fetched yet is
+   * parked with the rest and what has been fetched is taken back off, it having landed on another
+   * measurement's screen.</p>
+   */
+  async function switchOverlays(fromTypeId: number | null, toTypeId: number) {
+    const generation = ++switchGeneration
+
+    if (fromTypeId !== null) {
+      const checked = overlays.value.filter((o) => o.visible && o.detail.measurementTypeId === fromTypeId).map((o) => o.id)
+      // Mid-restore, the list being restored is the selection, in its own order; anything ticked
+      // since then follows it.
+      const pending = restoring?.typeId === fromTypeId ? restoring.ids : []
+      const ids = [...pending.filter((id) => checked.includes(id) || !overlays.value.some((o) => o.id === id)), ...checked.filter((id) => !pending.includes(id))]
+      if (ids.length > 0) parkedSelections.set(fromTypeId, ids)
+      else parkedSelections.delete(fromTypeId)
+    }
+    restoring = null
+    clearOverlays()
+
+    const ids = parkedSelections.get(toTypeId)
+    parkedSelections.delete(toTypeId)
+    if (!ids || ids.length === 0) return
+
+    restoring = { typeId: toTypeId, ids }
+    for (const id of ids) {
+      if (generation !== switchGeneration) return
+      await addOverlay(id).catch(() => undefined)
+      if (generation !== switchGeneration) {
+        // Landed after the switch away: not this screen's any more, and parked with the rest.
+        removeOverlay(id)
+        return
+      }
+    }
+    if (restoring?.typeId === toTypeId) restoring = null
+  }
+
+  /** Forgets every parked selection — the project changed, and its type ids mean other measurements now. */
+  function forgetParkedSelections() {
+    parkedSelections.clear()
+    restoring = null
+    switchGeneration++
+  }
+
   /** Shows or hides an already-loaded overlay. False only when no overlay has that id. */
   function setOverlayVisible(id: number, visible: boolean): boolean {
     const entry = overlays.value.find((o) => o.id === id)
@@ -796,7 +871,7 @@ export function useMeasurements() {
 
   return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance,
     update, remove,
-    addOverlay, reloadOverlay, removeOverlay, pruneOverlaysToTypes, clearOverlays, setOverlayVisible, setOverlayWindow,
+    addOverlay, reloadOverlay, removeOverlay, pruneOverlaysToTypes, clearOverlays, switchOverlays, forgetParkedSelections, setOverlayVisible, setOverlayWindow,
     setScopeOverlayWindow,
     visibleOverlayCount }
 }

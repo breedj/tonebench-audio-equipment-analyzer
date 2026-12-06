@@ -1263,3 +1263,266 @@
   max-width: 100%;
   font-size: 12px;
 }
+
+/* ---------------------------------------------------------------------------------------------
+   THE POLES AND ZEROS / TRANSFER FUNCTION PANELS (Joost's mockup "Poles & zeros · R1 frequency map
+   + table", docs/design/Poles zeros/, 2026-12-06).
+
+   One colour per kind of root, used the same way in four places -- the frequency map, the root
+   table, the H(s) chips and the legend under them -- so a root can be followed from one to the
+   next by its colour: violet for a pole in the measured band, teal for a zero in it, amber for
+   anything outside it, red for a right-half-plane root, which wins over being out of band. The
+   light values are the mockup's own; the dark ones follow the kind chips' recipe above (the -400
+   step for ink, a translucent ground).
+
+   Variables rather than Tailwind pairs for the reason the kind chips give: these are drawn into an
+   SVG as well as onto boxes, and a colour spelled twice per theme in a template is one that drifts.
+   --------------------------------------------------------------------------------------------- */
+:root {
+  --pz-pole: #7c3aed;
+  --pz-zero: #0d9488;
+  --pz-out: #d97706;
+  --pz-out-mark: #94a3b8;
+  --pz-out-text: #b45309;
+  --pz-rhp: #dc2626;
+  --pz-rhp-text: #b91c1c;
+  --pz-band-bg: #f0fdf4;
+  --pz-band-edge: #86efac;
+  --pz-band-text: #15803d;
+  --pz-axis: #94a3b8;
+  --pz-good-bg: #f0fdf4;
+  --pz-good-border: #bbf7d0;
+  --pz-good-fg: #15803d;
+  --pz-warn-bg: #fffbeb;
+  --pz-warn-border: #fde68a;
+  --pz-warn-fg: #b45309;
+  --pz-warn-text: #92400e;
+  --pz-rhp-bg: #fef2f2;
+  --pz-out-row: #fffdf7;
+  --pz-chip-alpha: 7%;
+  --pz-chip-border-alpha: 25%;
+}
+.dark {
+  --pz-pole: #a78bfa;
+  --pz-zero: #2dd4bf;
+  --pz-out: #fbbf24;
+  --pz-out-mark: #64748b;
+  --pz-out-text: #fbbf24;
+  --pz-rhp: #f87171;
+  --pz-rhp-text: #fca5a5;
+  --pz-band-bg: #4ade8012;
+  --pz-band-edge: #4ade8059;
+  --pz-band-text: #86efac;
+  --pz-axis: #525866;
+  --pz-good-bg: #4ade8014;
+  --pz-good-border: #4ade8040;
+  --pz-good-fg: #86efac;
+  --pz-warn-bg: #fbbf2414;
+  --pz-warn-border: #fbbf2440;
+  --pz-warn-fg: #fbbf24;
+  --pz-warn-text: #fcd34d;
+  --pz-rhp-bg: #f8717124;
+  --pz-out-row: #fbbf2408;
+  --pz-chip-alpha: 12%;
+  --pz-chip-border-alpha: 35%;
+}
+
+@layer components {
+  /* The four summary tiles. Neutral on the control tone; `good` and `warn` are the two states a
+     figure there can be in -- a fit that tracks the measurement, a figure that is extrapolation. */
+  .pz-tile {
+    @apply flex min-w-0 flex-col gap-0.5 rounded-[10px] border border-neutral-200 px-3 py-2 dark:border-neutral-800;
+    background-color: var(--surface-control);
+  }
+  .pz-tile-good {
+    background-color: var(--pz-good-bg);
+    border-color: var(--pz-good-border);
+  }
+  .pz-tile-warn {
+    background-color: var(--pz-warn-bg);
+    border-color: var(--pz-warn-border);
+  }
+  .pz-tile-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.05em] text-neutral-500 dark:text-neutral-400;
+  }
+  .pz-tile-value {
+    @apply whitespace-nowrap font-mono text-[16px] font-semibold text-neutral-900 dark:text-neutral-100;
+  }
+  .pz-tile-detail {
+    @apply text-[11.5px] text-neutral-500 dark:text-neutral-400;
+  }
+
+  /* An amber note with its icon and a bold lead -- what the panel is saying about the present. */
+  .pz-callout {
+    @apply flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-[12.5px] leading-[1.55];
+    background-color: var(--pz-warn-bg);
+    border-color: var(--pz-warn-border);
+    color: var(--pz-warn-text);
+  }
+
+  /* The status pills in the root table. */
+  .pz-pill {
+    @apply inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full px-[7px] text-[11px] font-semibold;
+  }
+  .pz-pill-in {
+    background-color: var(--pz-good-bg);
+    color: var(--pz-good-fg);
+  }
+  .pz-pill-out {
+    background-color: var(--pz-warn-bg);
+    color: var(--pz-warn-fg);
+  }
+  .pz-pill-rhp {
+    background-color: var(--pz-rhp-bg);
+    color: var(--pz-rhp-text);
+  }
+
+  /* One factor of H(s): a tinted chip with a 3 px bar of its root's colour down the left edge. The
+     tint is mixed from that same colour, so a chip and its legend swatch cannot disagree. */
+  .pz-factor {
+    @apply inline-flex items-center whitespace-nowrap rounded-md border px-2 py-[3px] font-mono text-[12px] text-neutral-900 dark:text-neutral-100;
+    background-color: color-mix(in srgb, var(--pz-factor) var(--pz-chip-alpha), transparent);
+    border-color: color-mix(in srgb, var(--pz-factor) var(--pz-chip-border-alpha), transparent);
+    box-shadow: inset 3px 0 0 var(--pz-factor);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   The complex-plane legends and the Nyquist Crossings panel (the 2026-12-06 design). The swatches
+   are the canvas's own fills, so the legend and the plot cannot disagree about a colour; the |G| = 1
+   box is the design's orange, a note about the plot rather than a warning.
+   --------------------------------------------------------------------------------------------- */
+:root {
+  --nq-unity-bg: #fff7ed;
+  --nq-unity-border: #fed7aa;
+  --nq-unity-fg: #9a3412;
+  --nq-unit-swatch: #86efac;
+  --nq-critical-swatch: #fca5a5b3;
+  --pz-rhp-swatch: #fca5a599;
+}
+.dark {
+  --nq-unity-bg: #fb923c14;
+  --nq-unity-border: #fb923c40;
+  --nq-unity-fg: #fdba74;
+  --nq-unit-swatch: #4ade8059;
+  --nq-critical-swatch: #f8717166;
+  --pz-rhp-swatch: #f8717159;
+}
+
+@layer components {
+  .nq-unity {
+    background-color: var(--nq-unity-bg);
+    border-color: var(--nq-unity-border);
+    color: var(--nq-unity-fg);
+  }
+  .nq-swatch-unit {
+    background-color: var(--nq-unit-swatch);
+  }
+  .nq-swatch-critical {
+    background-color: var(--nq-critical-swatch);
+  }
+  .pz-swatch-band {
+    background-color: var(--pz-band-edge);
+  }
+  .pz-swatch-rhp {
+    background-color: var(--pz-rhp-swatch);
+  }
+  .pz-legend-hidden {
+    color: var(--pz-out-text);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   The |H(s)| Slice view's ray chips (ResponseSPlaneChart.vue), from the 2026-12-06 "H(s) · Map,
+   Slice and Relief" design: a pill per damping ratio, violet while its curve is drawn, plain when not.
+   --------------------------------------------------------------------------------------------- */
+:root {
+  --hs-chip-on-bg: #f5f3ff;
+  --hs-chip-on-border: #c4b5fd;
+  --hs-chip-on-fg: #6d28d9;
+  --hs-chip-bg: #ffffff;
+  --hs-chip-border: #e2e8f0;
+  --hs-chip-fg: #64748b;
+}
+.dark {
+  --hs-chip-on-bg: #a78bfa1f;
+  --hs-chip-on-border: #a78bfa66;
+  --hs-chip-on-fg: #c4b5fd;
+  --hs-chip-bg: transparent;
+  --hs-chip-border: #3f4654;
+  --hs-chip-fg: #9ca3af;
+}
+
+@layer components {
+  .hs-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 99px;
+    border: 1px solid var(--hs-chip-border);
+    background-color: var(--hs-chip-bg);
+    color: var(--hs-chip-fg);
+    font-family: ui-monospace, 'IBM Plex Mono', SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+  }
+  .hs-chip-on {
+    border-color: var(--hs-chip-on-border);
+    background-color: var(--hs-chip-on-bg);
+    color: var(--hs-chip-on-fg);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   The cursor readout's floating card and its pin (CursorReadout.vue), from the 2026-12-06 Bode
+   design: a near-opaque card with a deep soft shadow, so it reads as lifted off the plot it sits on.
+   --------------------------------------------------------------------------------------------- */
+:root {
+  --readout-card-bg: rgba(255, 255, 255, 0.96);
+  --readout-card-border: #e2e8f0;
+  --readout-card-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  --readout-pin-bg: #ffffff;
+  --readout-pin-border: #e2e8f0;
+  --readout-pin-fg: #475569;
+  --readout-pin-on-bg: #eff6ff;
+  --readout-pin-on-border: #bfdbfe;
+  --readout-pin-on-fg: #1d4ed8;
+  --readout-badge-bg: #0f172a;
+  --readout-badge-fg: #ffffff;
+}
+.dark {
+  --readout-card-bg: rgba(23, 23, 23, 0.95);
+  --readout-card-border: #404040;
+  --readout-card-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  --readout-pin-bg: #262626;
+  --readout-pin-border: #404040;
+  --readout-pin-fg: #d4d4d4;
+  --readout-pin-on-bg: #172554;
+  --readout-pin-on-border: #1e40af;
+  --readout-pin-on-fg: #93c5fd;
+  --readout-badge-bg: #f1f5f9;
+  --readout-badge-fg: #0f172a;
+}
+
+@layer components {
+  .readout-card {
+    background-color: var(--readout-card-bg);
+    border-color: var(--readout-card-border);
+    box-shadow: var(--readout-card-shadow);
+  }
+  .readout-pin {
+    background-color: var(--readout-pin-bg);
+    border-color: var(--readout-pin-border);
+    color: var(--readout-pin-fg);
+  }
+  .readout-pin-on {
+    background-color: var(--readout-pin-on-bg);
+    border-color: var(--readout-pin-on-border);
+    color: var(--readout-pin-on-fg);
+  }
+  .readout-badge {
+    background-color: var(--readout-badge-bg);
+    color: var(--readout-badge-fg);
+  }
+}

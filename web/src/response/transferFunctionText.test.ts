@@ -54,7 +54,7 @@ function fitOf(h: (f: number) => { re: number; im: number }, zeros: number, pole
   return fit!
 }
 
-const ALL: TransferFunctionFormat[] = ['Text', 'Latex', 'SciPy', 'Matlab', 'Coefficients']
+const ALL: TransferFunctionFormat[] = ['Text', 'Latex', 'SciPy', 'Matlab', 'Ltspice', 'Coefficients']
 
 const FIXTURES = () => [
   { name: 'one real pole', fit: fitOf(onePole(2000), 0, 1) },
@@ -95,17 +95,15 @@ describe('SciPy and MATLAB arrays are descending', () => {
     expect(den[0]!).not.toBeCloseTo(1, 6)
   })
 
-  it('emits the same order for MATLAB and the bare coefficient listing', () => {
+  it('emits the same order for the bare coefficient listing', () => {
     const fit = fitOf(twoPole(1000, 4), 0, 2)
     const scipyDen = numbersIn(formatTransferFunction(fit, BAND, 'SciPy'), 'den')
-    const matlabDen = numbersIn(formatTransferFunction(fit, BAND, 'Matlab'), 'den')
     const plainDen = numbersIn(formatTransferFunction(fit, BAND, 'Coefficients'), 'den')
-    expect(matlabDen).toEqual(scipyDen)
     expect(plainDen).toEqual(scipyDen)
   })
 
   it('says which way round and in what units, since the numbers cannot say it themselves', () => {
-    for (const format of ['SciPy', 'Matlab', 'Coefficients'] as const) {
+    for (const format of ['SciPy', 'Coefficients'] as const) {
       const text = formatTransferFunction(fitOf(onePole(2000), 0, 1), BAND, format)
       expect(text).toMatch(/rad\/s/)
       expect(text).toMatch(/highest power first/)

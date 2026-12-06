@@ -87,15 +87,41 @@ const markers: ManualMarker[] = [{ y: 0, color: 'grey', dashed: true }]
     />
 
     <h2>What is on the plot</h2>
-    <p>A legend in the top-right corner names every mark, and lists only what is actually drawn:</p>
+    <p>
+      A line at the top of the plot says what is on it — the measurement, how many history items, whether
+      the model is drawn, and the band — and a <strong>Crossings</strong> panel beside the plot
+      (under it, on a narrow window) holds the figures and the key:
+    </p>
     <ul>
-      <li><strong>Measured</strong> — the black contour, the run on screen.</li>
-      <li><strong>Overlays</strong> — stored results ticked in History, dashed, each in its own pattern. They are drawn without the live run's delay correction, since a stored trace carries neither a latency nor a sample rate.</li>
-      <li><strong>Fitted model</strong> — purple and dashed, the rational model from the Poles and zeros panel, and <strong>Show fitted model</strong> in the display rail turns it off. It is the check on that panel — a root list whose model does not track the measurement describes nothing — but a poor fit wanders a long way across the plane, so it is worth hiding again once it has been looked at.</li>
-      <li><strong>Unit circle, |G| = 1</strong> — blue and dashed. Wherever the contour crosses it, the loop has unity gain.</li>
-      <li><strong>−1 (critical point)</strong> — the red ×.</li>
-      <li><strong>Crossings</strong> — two amber rings, at the frequencies the Stability panel quotes: where |G| crosses 1, and where the phase crosses −180°. They mark <em>frequencies on the curve</em>, not poles or zeros; those are a different plane, and a different projection.</li>
+      <li><strong>Measured</strong> — the near-black contour, the run on screen.</li>
+      <li><strong>History items</strong> — every stored result ticked in History, solid, each in <em>the same colour as its History swatch</em>, so a curve on the plot and a row in the list are matched by colour alone. They are drawn without the live run's delay correction, since a stored trace carries neither a latency nor a sample rate.</li>
+      <li><strong>Arrowheads</strong> — one on each curve, pointing the way frequency rises, since frequency is not an axis here.</li>
+      <li><strong>Fitted model</strong> — near-black and dashed, the rational model from the Poles and zeros panel, with a dot and a label at every decade so a point on the contour can be found on the Bode plot. <strong>Show fitted model</strong> in the display rail turns it off. It is the check on that panel — a root list whose model does not track the measurement describes nothing — but a poor fit wanders a long way across the plane, so it is worth hiding again once it has been looked at.</li>
+      <li><strong>Unit circle, |G| = 1</strong> — blue and dashed, filled pale green: anything inside it has a loop gain below one.</li>
+      <li><strong>|G| rings</strong> — dashed grey circles at round decibel values (−6, +6, +14, +20 dB on a typical loop), labelled on the diagonal, so a magnitude can be read without hovering.</li>
+      <li><strong>−1 (critical point)</strong> — the red ×, and around it, under <strong>Linear</strong> only, a red disc of radius 0.5: the region where |1 + G| &lt; 0.5, i.e. where the loop comes within 6 dB of oscillating. That radius is a choice of this display rather than a standard, and it has no setting; under dB the disc is not drawn, the radius there no longer being a distance.</li>
+      <li><strong>−180° crossings</strong> — a small triangle on the negative real axis for each curve, in that curve's colour, where its phase crosses −180°.</li>
+      <li><strong>|G| = 1 points</strong> — orange rings where the fitted model crosses the unit circle, or the measurement's own crossings when no model is drawn.</li>
     </ul>
+    <p>
+      The <strong>Crossings</strong> panel turns those marks into numbers. One row per curve —
+      the measurement and each history item, in their colours — gives <strong>Re</strong> where it
+      crosses −180° and the <strong>gain margin</strong> there, red where it is negative; under the
+      table, an orange box lists the |G| = 1 points with their frequency and phase, taken from the
+      fitted model when it is drawn and from the measurement when it is not. Where a curve crosses
+      −180° more than once the row is its <em>worst</em> crossing — the one nearest −1.
+    </p>
+    <div class="manual-note">
+      <p>
+        The table's gain margin is plain <strong>−20·log₁₀|Re|</strong> of each curve as drawn,
+        so it depends on which way round the loop is. Every curve is drawn with the
+        <strong>Stability</strong> panel's <strong>Invert loop sign</strong> applied, and the table
+        moves with it; what neither can know is whether that switch is set right for the bench —
+        with it wrong, the crossing read is the one on the other side of the origin, and the
+        figure is about a different point. Check the switch against a loop you know is stable
+        before quoting a margin from either place.
+      </p>
+    </div>
 
     <h2>Reading margins off it</h2>
     <ul>
@@ -128,7 +154,8 @@ const markers: ManualMarker[] = [{ y: 0, color: 'grey', dashed: true }]
     <ul>
       <li>
         <strong>Radius: Linear</strong> is the textbook plot — distances mean what they look like.
-        <strong>dB</strong> maps magnitude logarithmically onto the radius, which keeps 60 dB of
+        The switch is in the chart's header as well as in the display rail, the two being one
+        setting. <strong>dB</strong> maps magnitude logarithmically onto the radius, which keeps 60 dB of
         range on screen at the price of distance: the picture is still a valid contour, but how
         close it looks to −1 no longer is, so read the margins from the panel. The
         <strong>Floor (dB)</strong> field is where that map bottoms out; a point below it is drawn
@@ -220,9 +247,31 @@ const markers: ManualMarker[] = [{ y: 0, color: 'grey', dashed: true }]
     <p>
       Drag a box to zoom both axes; <strong>Reset zoom</strong> in the header returns to the window
       the plot opens on, which is fitted to the data (a 26 dB amplifier sits 20 units out, so a
-      fixed ±2 window would show an empty pair of axes). Hovering gives the frequency at the nearest
-      point and its magnitude, phase, real and imaginary parts — the way to answer "what frequency
-      is <em>that</em> part of the loop".
+      fixed ±2 window would show an empty pair of axes).
+    </p>
+    <p>
+      Hovering a trace picks the frequency of the nearest point, and the readout gives
+      <em>every</em> curve's figures at that one frequency — the measurement, each history item and
+      the fitted model, one row each, with <strong>dB</strong>, <strong>phase</strong> (folded into
+      ±180°), <strong>Re</strong> and <strong>Im</strong> — while a ring marks where each curve is at
+      that frequency. It is the way to answer "what frequency is <em>that</em> part of the loop",
+      and how one point compares across runs. A curve whose sweep does not reach the frequency has
+      no row rather than its last point. <strong>Click</strong> to pin the readout there, so the
+      pointer can move away; click again, or the pin, to let go.
+    </p>
+    <p>
+      <strong>Readout</strong> in the chart's header picks where it is shown, the same two forms as
+      the Bode view and one setting with it:
+    </p>
+    <ul>
+      <li><strong>Floating</strong> — a card beside the point, over the plot, flipping to the other side near an edge. Nothing on the page moves.</li>
+      <li><strong>Docked</strong> — at the top of the side column, above the Crossings table. The column is always the same width, filled or not, so the plot never resizes as the pointer enters it.</li>
+    </ul>
+    <p>
+      The side column folds away with the chevron in its header, giving its width to the plot; the
+      strip it leaves brings it back. Both choices, like the Bode view's, are kept for this
+      browser rather than stored with the measurement, being about how you like to read a chart
+      rather than about what was measured.
     </p>
   </div>
 </template>

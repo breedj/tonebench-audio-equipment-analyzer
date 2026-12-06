@@ -588,10 +588,12 @@ const { showPage } = useManual()
     <p>
       The same data drawn as one complex curve rather than two curves against frequency. Both need a
       genuine complex response, so both are only available when the right channel is the reference.
-      A legend in the corner of the plot names every mark on it: the measured curve, any overlays,
-      the fitted model (purple, dashed), the unit circle (or the 0 dB line on Nichols), the critical
-      point (−1, or −180°, the red ×) and the two amber rings at the crossings the stability panel
-      quotes — where |G| crosses 1 and where the phase crosses −180°. Those rings mark
+      Every history item ticked is drawn in its History colour, and the fitted model near-black
+      and dashed. On Nyquist a <strong>Crossings</strong> panel beside the plot gives, per curve,
+      where it crosses −180° and the gain margin there, plus the frequencies where |G| = 1; the plot
+      itself carries the unit circle with the region inside it shaded, |G| rings in dB and, on the
+      linear radius, a disc of radius 0.5 round −1. On Nichols a legend in the corner names the
+      marks, with amber rings at the crossings the Stability panel quotes. Those marks are
       <em>frequencies on the curve</em>; they are not zeros. Poles and zeros live in a different
       plane altogether, which is the third projection.
     </p>
@@ -613,12 +615,13 @@ const { showPage } = useManual()
       </li>
       <li>
         <strong>Poles/zeros</strong> draws the fitted model's roots in the s-plane, in hertz: σ/2π
-        along the bottom, jω/2π up the side, a red × per pole and a blue ○ per zero, conjugates
-        included, on the same square scale so a Butterworth's poles sit on a circle. The heavy
-        amber segment on the jω axis is the measured band — the only stretch of the axis the data
-        spoke for; a root far outside it is the fit's extrapolation. Hover a root for its frequency,
-        Q, damping and coordinates. The plot is fitted to the roots, not the sweep, so the band
-        segment usually runs off the top and bottom.
+        along the bottom, jω/2π up the side, a violet × per pole and a teal ○ per zero, conjugates
+        included, on the same square scale so a Butterworth's poles sit on a circle. The right
+        half-plane is tinted red, dotted rays mark constant damping, and the measured band is drawn
+        in green — a half-ring between its decades on the <strong>Log</strong> radius, a line on the
+        jω axis on <strong>Linear</strong> — the only part of the plane the data spoke for; a root
+        outside it is faded with an amber label, being the fit's extrapolation. Hover a root for its
+        frequency, Q and damping.
       </li>
     </ul>
 
@@ -638,16 +641,23 @@ const { showPage } = useManual()
 
     <h3>Poles and zeros</h3>
     <p>
-      A rational s-domain fit of whatever band is currently plotted, listing each pole and zero with
-      its frequency and Q, the DC gain, and the fit residual. The residual is what makes the table
+      A rational s-domain fit of whatever band is currently plotted. Four tiles head it — the
+      model's <strong>Order</strong>, the <strong>Fit error</strong> (green while the model tracks
+      the measurement, amber when it does not), the <strong>DC gain</strong> and how many
+      <strong>Roots out of band</strong> there are. Under them a frequency map lays every root on a
+      log-frequency line, poles above it and zeros below, over the shaded band the sweep covered; a
+      root too far outside that band to place — a zero at the origin, typically — is drawn at the
+      end of the axis with an arrow and its frequency beside it. The table under the map lists each
+      root with its frequency, Q, order (a conjugate pair counts twice) and whether it is in band or
+      right-half-plane. The residual is what makes the table
       falsifiable: the panel says so plainly when the model does not follow the measurement, and
       warns when a pole–zero pair moves the response by less than a decibel across the band, which
       is the fit spending order on noise. A root outside the measured band is an extrapolation —
       widen the sweep rather than trusting one — and when the lowest root is <em>below</em> the
-      band the DC gain is one too, so it is shown as <strong>≈ … · extrapolated</strong> with the
-      root that causes it named. If every root is outside the band, the panel says that as well:
-      the sweep has then constrained no component at all.
-      <strong>Choose order automatically</strong> searches orders with as many zeros as poles;
+      band the DC gain is one too, so its tile reads <strong>≈ …</strong> in amber and a note under
+      the table names the root that causes it. If every root is outside the band, the panel says
+      that as well: the sweep has then constrained no component at all.
+      <strong>Choose order automatically</strong>, in the panel's header, searches orders with as many zeros as poles;
       untick it to set <strong>Poles</strong> and <strong>Zeros</strong> separately, and set Zeros
       to 0 for an all-pole DUT — any of the simulator's four classic filters, say — which is
       otherwise fitted with as many zeros as poles and spends them on noise. The same roots
@@ -666,6 +676,33 @@ const { showPage } = useManual()
       History and switching to Poles/zeros gives you its roots, its stability margins and its
       measured band, with no need to measure again. One fit at a time — a table of roots describes
       one model, so a second checked run is drawn as a contour and nothing more.
+    </p>
+
+    <h2>Cursor readout</h2>
+    <p>
+      Hovering a chart gives every curve's figures at one frequency in a single table, one row per
+      curve — each input, each history item, and on Nyquist and Nichols the fitted model — with that
+      curve's colour and its <strong>magnitude</strong> and <strong>phase</strong> side by side, plus
+      the delay and coherence on Bode when those traces are on, and <strong>Re</strong> and
+      <strong>Im</strong> on Nyquist. On Bode the frequency is also written on the x axis under the
+      cursor line, and on the two complex planes a ring marks each curve where it is at that
+      frequency. History item names lose whatever they all start with, which the Bode header lists
+      once as <strong>Traces:</strong>.
+    </p>
+    <p>
+      <strong>Readout</strong> in the chart's header chooses where that table goes, and the choice is
+      one setting for all three views:
+    </p>
+    <ul>
+      <li><strong>Floating</strong> — a card beside the cursor, over the plot, flipping to the other side near the right edge. Nothing on the page moves when the pointer enters or leaves.</li>
+      <li><strong>Docked</strong> — a column beside the plot (under it on a narrow window), always the same width whether it holds a reading or not, so the plot is never resized by the pointer. On Nyquist and Nichols it sits above the Crossings table. The chevron in its header folds it away and gives the width to the plot; the strip left behind brings it back.</li>
+    </ul>
+    <p>
+      <strong>Click</strong> the chart to pin the readout at a frequency, so the pointer can go
+      elsewhere — the pin button on the card, or the <strong>pinned</strong> chip in the docked
+      column, lets go of it again. The form and the fold are kept for this browser rather than
+      stored with the measurement, being about how you read a chart rather than about what was
+      measured.
     </p>
 
     <h2>Display panels</h2>

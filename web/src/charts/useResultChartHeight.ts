@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import { expandedChart } from '../composables/useExpandedChart'
 import { useChartHeight } from '../composables/useChartHeight'
 import { useProjects } from '../composables/useProjects'
@@ -45,6 +45,14 @@ export interface ResultChartHeightOptions {
    * across those is what a reader wants rather than a surprise.
    */
   heightKey?: MaybeRefOrGetter<string | null | undefined>
+  /**
+   * Anything that changes the chart's own furniture without moving `<main>` — a legend that is
+   * drawn under one view of a chart and not another, a panel that sits under the plot on one
+   * projection and beside it on the next. The fit measures the furniture only when `<main>` is
+   * resized, so a component that rearranges itself in place keeps the furniture of the arrangement
+   * it was measured in; a change of this value re-measures once the DOM has caught up.
+   */
+  layoutKey?: () => unknown
 }
 
 /** The whole element plus its bottom margin — what a block above the chart costs the column. */
@@ -402,6 +410,7 @@ export function useResultChartHeight(
     // A chart that becomes one of several, or stops being one, re-measures: the kept height is a
     // getter for exactly this.
     watch(pageHeight, () => measure())
+    if (options.layoutKey) watch(options.layoutKey, () => nextTick(measure))
   })
   onBeforeUnmount(() => {
     destroyGrip()

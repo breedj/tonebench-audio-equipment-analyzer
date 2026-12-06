@@ -249,11 +249,12 @@ const { showPage } = useManual()
       <strong>Hovering the chart moves the previews</strong> to the point nearest the pointer, so
       running along the curve runs through the captures behind it; take the pointer off the chart
       and they fall back to the last point measured. <strong>Click the chart to pin a point.</strong>
-      A dashed line marks it, a <strong>Pinned</strong> badge appears beside the readings above the
-      chart, and from then on both previews and that readout stay on that point however the pointer
+      A dashed line marks it, the cursor readout (the card beside the line, or the docked column —
+      see <em>Cursor readout</em> on the Frequency response page) says <strong>pinned</strong>, and
+      from then on both previews and that readout stay on that point however the pointer
       moves — which is what lets you take the pointer off the chart to expand a preview and study
       it. Click another point
-      to move the pin, and click the pinned line again, or the badge, to release it. The pin is
+      to move the pin, and click the pinned line again, or the readout's pin, to release it. The pin is
       dropped when the curves are cleared and when you leave the measurement; it is kept across a
       re-run, so one frequency can be watched before and after a change to the DUT.
     </p>

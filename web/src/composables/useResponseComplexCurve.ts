@@ -4,6 +4,8 @@ import type { ResponseTrace } from './useFrequencyResponse'
 import { toComplexCurve, type ComplexPoint } from '../response/complexPlane'
 import { measuredBand } from '../response/poleZeroMap'
 import type { MeasuredBand } from '../response/rationalFit'
+import { fitRunOptions, resolveFitRun, type FitRunKey, type FitRunOption } from '../response/fitRun'
+import { useFitRun } from './useFitRun'
 
 /**
  * The complex curve the s-plane views read, derived from the response traces once.
@@ -36,8 +38,14 @@ export interface ResponseComplexCurve {
   /** The live run's curve, empty when there is no live Gain trace. */
   curve: ComputedRef<ComplexPoint[]>
   overlayCurves: ComputedRef<{ id: number; name: string; points: ComplexPoint[] }[]>
-  /** The curve everything derived reads: the live run, or the first checked history item. */
+  /** The curve everything derived reads: the run the Fit selector names — by default the live run, or else the first checked history item. */
   readCurve: ComputedRef<ComplexPoint[]>
+  /** Every run the fit could read, for the selector. */
+  fitRuns: ComputedRef<FitRunOption[]>
+  /** The run `readCurve` is, once an automatic or stale choice has been resolved. */
+  fitRun: ComputedRef<FitRunKey | null>
+  /** The fitted run's name, or null when only one run could be fitted and naming it says nothing. */
+  fitRunLabel: ComputedRef<string | null>
   band: ComputedRef<MeasuredBand | null>
 }
 
@@ -108,11 +116,30 @@ export function useResponseComplexCurve(inputs: () => ComplexCurveInputs): Respo
    * delay correction the live one would get; the header already says so whenever an overlay is drawn
    * beside a corrected live run.
    */
-  const readCurve = computed<ComplexPoint[]>(() =>
-    curve.value.length > 0 ? curve.value : (overlayCurves.value[0]?.points ?? []),
+  const { choice } = useFitRun()
+  const fitRun = computed(() =>
+    resolveFitRun(
+      choice.value,
+      curve.value.length > 0,
+      overlayCurves.value.map((o) => o.id),
+    ),
   )
+  const fitRuns = computed(() => fitRunOptions(curve.value.length > 0, overlayCurves.value))
+  const fitRunLabel = computed(() =>
+    fitRuns.value.length > 1 ? (fitRuns.value.find((o) => o.key === fitRun.value)?.label ?? null) : null,
+  )
+
+  /**
+   * Since 2026-12-06 the reader may pin another run with the Fit selector (`useFitRun`); unpinned,
+   * or pinned to a run no longer on the chart, this is the rule above (`resolveFitRun`).
+   */
+  const readCurve = computed<ComplexPoint[]>(() => {
+    const key = fitRun.value
+    if (key === 'live') return curve.value
+    return overlayCurves.value.find((o) => o.id === key)?.points ?? []
+  })
 
   const band = computed(() => measuredBand(readCurve.value))
 
-  return { liveDrawn, curve, overlayCurves, readCurve, band }
+  return { liveDrawn, curve, overlayCurves, readCurve, fitRuns, fitRun, fitRunLabel, band }
 }

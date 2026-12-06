@@ -79,18 +79,35 @@ const markers: ManualMarker[] = [
 
     <h2>What is on the plot</h2>
     <p>
-      The same legend as the Nyquist view, with two decorations of its own: the dashed blue
-      <strong>0 dB</strong> line, and a red × at <strong>every</strong> critical phase in the
-      window, not only at −180°.
+      The same colours, zones and crossing table as the
+      <button type="button" class="manual-link" @click="showPage('view-nyquist')">Nyquist view</button>,
+      so switching projection keeps your bearings. A line at the top left says what is drawn, over
+      which band, and whether the phase is wrapped; a column beside the plot (under it, on a narrow
+      window) holds the figures and the key.
+    </p>
+    <ul>
+      <li><strong>Measured</strong> — the near-black curve; each <strong>history item</strong> in its History colour; the <strong>fitted model</strong> near-black and dashed, with a dot and a label at each decade. An arrowhead on each curve points the way frequency rises.</li>
+      <li><strong>Below 0 dB</strong> — tinted green: |G| &lt; 1, what the inside of the unit circle is on Nyquist. The dashed blue line is 0 dB itself.</li>
+      <li><strong>Critical phases</strong> — the grid lines at −180° + 360k are red, with a red × where each meets 0 dB.</li>
+      <li><strong>|1+G| &lt; 0.5</strong> — the red zone around each critical point: Nyquist's disc of radius 0.5 about −1, mapped into these axes, so it is a lens rather than a circle. The dotted <strong>|1+G| = 1</strong> and <strong>|1+G| = 2</strong> contours are the circles of radius 1 and 2 about −1, labelled at their tops.</li>
+      <li><strong>▸ −180° crossing</strong> — a small arrow on the red line where each curve crosses it, in that curve's colour: the point its gain margin is read at.</li>
+      <li><strong>0 dB points</strong> — orange rings where the fitted model crosses 0 dB, or the measurement's own crossings when no model is drawn.</li>
+    </ul>
+    <p>
+      The <strong>Crossings</strong> table beside the plot gives, for each curve, the
+      <strong>gain at −180°</strong> and the <strong>gain margin</strong> — its negative, red where it
+      is negative — and an orange box lists the 0 dB points with their frequency and phase, the phase
+      as the axis draws it.
     </p>
     <p>
-      The second one is not decoration. The phase axis is <strong>unwrapped</strong> — a three-pole
-      loop is already past −270° at the top of the band, and a DUT with real delay runs through
-      many whole turns — so the critical phase is every value ≡ 180° (mod 360°): −180°, −540°,
-      −900° and so on. A chart that marked only −180° would put its one marker outside the region
-      the curve occupies. Above about two dozen turns in view the markers are dropped altogether
-      rather than drawn as a band, and the legend stops naming them; a window that wide is telling
-      you to narrow the frequency range or leave the delay removed.
+      There is a critical point at <strong>every</strong> critical phase in the window, not only at
+      −180°: with the phase <strong>unwrapped</strong> — a three-pole loop is already past −270° at
+      the top of the band, and a DUT with real delay runs through many whole turns — the critical
+      phase is every value ≡ 180° (mod 360°): −180°, −540°, −900° and so on. A chart that marked
+      only −180° would put its one marker outside the region the curve occupies. When a turn is too
+      narrow on screen to hold them, the zones, contours and labels are left out rather than drawn
+      as a band, and with many turns in view the grid steps in whole turns; a window that wide is
+      telling you to narrow the frequency range, leave the delay removed, or wrap the phase.
     </p>
     <p>
       This is the view where the phase is a real axis, so it is also where junk phase shows. A
@@ -131,6 +148,26 @@ const markers: ManualMarker[] = [
       The <strong>Radius</strong> control is Nyquist-only and is not shown here — a Nichols plot's magnitude axis is in dB by construction. Drag a box to zoom
       both axes; <strong>Reset zoom</strong> returns to the window the view opens on.
     </p>
+    <p>
+      <strong>Phase</strong> in the chart's header switches the axis between
+      <strong>Unwrapped</strong>, the default — every turn the phase makes, so a curve never jumps —
+      and <strong>Wrapped</strong>, which folds it into the one turn from −360° to 0° with the single
+      critical point at −180°. Wrapped is the textbook chart and the readable one when a restored
+      delay has run the phase through dozens of turns; the price is that a curve passing 0° or
+      −360° leaves at one side and comes back at the other, drawn with a break rather than a line
+      across the plot. Nothing but the drawing changes — the crossings and the margins are the same
+      either way. Like the readout below, it is kept for this browser rather than with the
+      measurement.
+    </p>
+    <p>
+      Hovering a curve gives every curve's <strong>dB</strong> and <strong>phase</strong> at that
+      frequency, the fitted model included, with a ring on each; click to pin it.
+      <strong>Readout</strong> in the header shows that table as a <strong>Floating</strong> card
+      beside the point or <strong>Docked</strong> at the top of the side column, and the side column
+      folds away with the chevron in its header — see the
+      <button type="button" class="manual-link" @click="showPage('view-nyquist')">Nyquist view</button>
+      for both.
+    </p>
 
     <h2>Gain range</h2>
     <p>
@@ -150,11 +187,12 @@ const markers: ManualMarker[] = [
       window back into them rather than silently turning Auto on again.
     </p>
     <p>
-      There is deliberately no <em>phase</em> range beside it. That axis carries unwrapped degrees,
-      so its span is a property of the DUT rather than a preference — a loop with real excess phase
-      runs to thousands of degrees, and a window that suited one amplifier would be wrong on the
-      next. Narrow it with the <strong>Frequency range</strong> instead, which is what decides which
-      points are drawn at all.
+      There is deliberately no <em>phase</em> range beside it. Unwrapped, that axis's span is a
+      property of the DUT rather than a preference — a loop with real excess phase runs to
+      thousands of degrees, and a window that suited one amplifier would be wrong on the next.
+      Narrow it with the <strong>Frequency range</strong> instead, which is what decides which points
+      are drawn at all, or switch the header's <strong>Phase</strong> to Wrapped, which fixes it at
+      −360° to 0°.
     </p>
   </div>
 </template>

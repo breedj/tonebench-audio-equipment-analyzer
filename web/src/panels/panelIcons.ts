@@ -68,10 +68,16 @@ const GLYPHS = {
       { cx: 12, cy: 12, r: 3 },
     ],
   },
-  /** The written-out transfer function: a fraction bar between two terms. */
-  formula: { paths: ['M4 12h16M7 5h4M9 5v3M13 16h4M15 16v3'] },
-  /** Poles and zeros on the plane: two crosses and a ring. */
-  roots: { paths: ['M3 5l4 4M7 5l-4 4M3 15l4 4M7 15l-4 4'], circles: [{ cx: 17, cy: 10, r: 2.5 }] },
+  /** The written-out transfer function: a fraction bar, a term over it and a term under it (2026-12-06 mockup). */
+  formula: {
+    paths: ['M5 12h14'],
+    circles: [
+      { cx: 12, cy: 6.5, r: 1.6 },
+      { cx: 12, cy: 17.5, r: 1.6 },
+    ],
+  },
+  /** Poles and zeros: two crosses and a ring, as the 2026-12-06 mockup draws them. */
+  roots: { paths: ['M4 5l5 5M9 5l-5 5M4 15l5 5M9 15l-5 5'], circles: [{ cx: 17, cy: 12, r: 3.6 }] },
   /** Stability margins: a shield. */
   shield: { paths: ['M12 3l8 3.5v5c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5v-5z'] },
   /** Anything with knobs behind it: FFT settings, Advanced, weighting. */
@@ -191,7 +197,8 @@ const BY_TITLE: Record<string, PanelIconSpec> = {
   calibration: { icon: 'target', tone: 'teal' },
 
   harmonics: { icon: 'bars', tone: 'blue' },
-  'transfer function': { icon: 'formula', tone: 'indigo' },
+  // Violet like its sibling, from the 2026-12-06 mockup: the two panels describe one model.
+  'transfer function': { icon: 'formula', tone: 'violet' },
   'poles and zeros': { icon: 'roots', tone: 'violet' },
   stability: { icon: 'shield', tone: 'red' },
   // The oscilloscope's pass/fail band. The stability panel's glyph and hue, which is the same

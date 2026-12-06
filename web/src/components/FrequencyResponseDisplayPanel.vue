@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, watch } from 'vue'
 import type {
-  DecayPalette,
   NyquistRadiusName,
   ResponseDelayView,
   ResponseProjection,
@@ -9,7 +8,6 @@ import type {
   SPlaneScaleName,
   SurfaceModeName,
 } from '../api/client'
-import { PALETTE_NAMES } from '../measurements/decay'
 import { useFrequencyResponse, type ResponseTrace } from '../composables/useFrequencyResponse'
 import { useMeasurements, type OverlayEntry } from '../composables/useMeasurements'
 import { autofitRange } from '../measurements/autofitRange'
@@ -65,10 +63,6 @@ const showFittedModel = defineModel<boolean>('showFittedModel', { required: true
 const hideOutOfBandRoots = defineModel<boolean>('hideOutOfBandRoots', { required: true })
 const surfaceScale = defineModel<SPlaneScaleName>('surfaceScale', { required: true })
 const surfaceMode = defineModel<SurfaceModeName>('surfaceMode', { required: true })
-const surfaceTopDb = defineModel<number>('surfaceTopDb', { required: true })
-const surfaceBottomDb = defineModel<number>('surfaceBottomDb', { required: true })
-const surfacePalette = defineModel<DecayPalette>('surfacePalette', { required: true })
-const surfaceContours = defineModel<boolean>('surfaceContours', { required: true })
 const restoreDelay = defineModel<boolean>('restoreDelay', { required: true })
 const showLeft = defineModel<boolean>('showLeft', { required: true })
 const showRight = defineModel<boolean>('showRight', { required: true })
@@ -166,22 +160,11 @@ const S_PLANE_SCALES: { value: SPlaneScaleName; label: string; title: string }[]
 ]
 const sPlaneScaleOptions = S_PLANE_SCALES
 
+/** The same three, worded the same, as the toggle on the chart's own header. */
 const SURFACE_MODES: { value: SurfaceModeName; label: string; title: string }[] = [
-  {
-    value: 'Heatmap',
-    label: 'Map',
-    title: 'The plane seen from above, as colour with iso-dB contours. Levels are readable off the key.',
-  },
-  {
-    value: 'Relief',
-    label: 'Relief',
-    title: 'The same field as an oblique surface, where a pole is a spike. Evocative rather than readable — the map is the one to take a number off.',
-  },
-  {
-    value: 'Slice',
-    label: 'Slice',
-    title: 'The jω axis of the same surface: |H| against frequency on linear axes, with the measurement drawn over it. The one line where the model and the measurement are the same thing, so it is where a bad fit shows.',
-  },
+  { value: 'Heatmap', label: 'Map', title: 'The plane seen from above, in 12 dB bands re passband. The bands are the contours.' },
+  { value: 'Relief', label: 'Relief', title: 'The same bands as a shaded surface, where a pole is a spike and the jω axis is the ridge across the front.' },
+  { value: 'Slice', label: 'Slice', title: '|H| along rays of constant damping, on log f and dB. ζ 0 is the jω axis — the Bode magnitude, and the one line the measurement can check.' },
 ]
 const { overlays } = useMeasurements()
 
@@ -812,46 +795,9 @@ watch(running, (isRunning, wasRunning) => {
     <div v-if="!bodeShowing && surfaceShowing" class="flex flex-col gap-2 text-xs">
       <span class="tb-group">Surface</span>
       <SegmentedToggle v-model="surfaceMode" group-label="Surface" :options="SURFACE_MODES" />
-      <!-- The colour window, the palette and the contours describe a field over the plane. The slice
-           is a line plot on its own axes and has none of them, so they are hidden rather than left
-           sitting there doing nothing. -->
-      <template v-if="surfaceMode !== 'Slice'">
-      <label class="flex items-center justify-between gap-2">
-        Top (dB)
-        <input
-          v-model.number="surfaceTopDb"
-          type="number"
-          step="10"
-          title="How far above the passband level the colour ramp reaches. A pole runs to infinity, so this is where it saturates rather than a level anything reaches."
-          class="tb-input w-24"
-        />
-      </label>
-      <label class="flex items-center justify-between gap-2">
-        Bottom (dB)
-        <input
-          v-model.number="surfaceBottomDb"
-          type="number"
-          step="10"
-          title="How far below the passband level the colour ramp reaches. Both are offsets from the passband, so the window means the same thing on a 0 dB filter and a +26 dB amplifier."
-          class="tb-input w-24"
-        />
-      </label>
-      <label class="flex items-center justify-between gap-2">
-        Palette
-        <select
-          v-model="surfacePalette"
-          class="tb-input w-28"
-        >
-          <option v-for="name in PALETTE_NAMES" :key="name" :value="name">{{ name }}</option>
-        </select>
-      </label>
-      <label class="tb-check-row">
-        <input v-model="surfaceContours" type="checkbox" class="tb-check" />
-        <span title="Iso-dB lines from the passband level, labelled on the colour key. They are what makes the surface quantitative rather than decorative, and what keeps it readable once a report has desaturated the colours.">
-          Contours
-        </span>
-      </label>
-      </template>
+      <!-- The colour scale is fixed since the 2026-12-06 redesign — 12 dB bands re passband, the
+           same on the map, the relief and the key — so there is no window, palette or contour
+           switch to set. The toggle is also on the chart's own header; both write one setting. -->
     </div>
 
     <!-- Only the chirp removes a delay, so only the chirp can put one back. The Bode plot has its

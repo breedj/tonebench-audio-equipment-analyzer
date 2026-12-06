@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { AnnotationStyle, ChartAnnotation } from '../measurements/chartAnnotations'
 import { useAnnotationOverlay } from '../charts/useAnnotationOverlay'
 import { annotationTheme } from '../charts/annotationPainter'
@@ -41,8 +41,21 @@ import { makeChartPalette, type ChartPalette } from '../charts/palette'
 import { BANDWIDTH_COLORS } from '../charts/bandwidthColors'
 import { axisLabel } from '../charts/exportChart'
 import ExpandToggle from './ExpandToggle.vue'
-import ToolbarIcon from './ToolbarIcon.vue'
 import ChartZoomControls from './ChartZoomControls.vue'
+import CursorReadout from './CursorReadout.vue'
+import CollapsedSideColumn from './CollapsedSideColumn.vue'
+import SegmentedToggle from './SegmentedToggle.vue'
+import type { SegmentedOption } from '../panels/segmented'
+import {
+  commonNamePrefix,
+  floatingCardPlacement,
+  signedReading,
+  stripNamePrefix,
+  type ReadoutColumn,
+  type ReadoutMode,
+  type ReadoutRow,
+} from '../charts/cursorReadout'
+import { useChartReadout } from '../composables/useChartReadout'
 import { freqAxis } from '../freqAxis'
 import { formatHz } from '../response/format'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -186,10 +199,6 @@ const emit = defineEmits<{
   axisWindow: [window: ZoomWindow]
 }>()
 
-function clearPin() {
-  emit('cursorPin', null)
-}
-
 const { isDark } = useAppTheme()
 
 const root = ref<HTMLDivElement | null>(null)
@@ -203,7 +212,23 @@ const plot = shallowRef<uPlot | null>(null)
  * ResizeObserver below then keeps reading one number, whether the change came from here or from
  * the window.
  */
-const chartHeight = useResultChartHeight(root, plotBox)
+const chartHeight = useResultChartHeight(root, plotBox, {
+  // The header's chips can wrap onto a second line as history items are ticked, and a docked column
+  // under a narrow plot appears and folds: neither resizes <main>, so the fit is told.
+  layoutKey: () => `${headerChips.value.map((c) => c.key).join(',')}|${readoutMode.value}|${sidebarCollapsed.value}`,
+})
+
+// --- the cursor readout (2026-12-06 design) ----------------------------------------------------
+
+const { mode: readoutMode, sidebarCollapsed } = useChartReadout()
+
+const READOUT_OPTIONS: readonly SegmentedOption<ReadoutMode>[] = [
+  { value: 'Floating', label: 'Floating', title: 'A card beside the cursor, over the chart: nothing moves.' },
+  { value: 'Docked', label: 'Docked', title: 'A fixed column beside the chart, always there, filled or not.' },
+]
+
+/** Whether this chart's parent keeps a pin at all — a chart with no `pinnedX` binding offers no pin button. */
+const canPin = computed(() => props.pinnedX !== undefined)
 
 /**
  * Hue is the quantity, matching the sweep chart's convention: the gain curve is the one the
@@ -763,6 +788,8 @@ function buildData(): uPlot.AlignedData {
     for (const overlay of overlayCurves.value) series.push(delayOnGrid(overlayPhaseSource(overlay.id), x))
   }
 
+
+
   return [x, ...series] as uPlot.AlignedData
 }
 
@@ -948,69 +975,94 @@ function buildSeries(p: Palette): uPlot.Series[] {
 }
 
 /**
- * One row of the cursor readout: every curve on the plot, at the frequency under the pointer.
+ * One value of the cursor readout: a curve's level, phase, delay or coherence at the column under
+ * the pointer.
  *
  * Built from the same three lists buildSeries walks, in the same order, because the readout indexes
  * uPlot's own data arrays — entry i is `u.data[i + 1]`. Nothing here can drift from the plot: every
  * input to this list is part of the rebuild signature below, so a change to it replaces the plot
  * whose data the readout is about to index.
+ *
+ * <p>Each value also names the <b>row</b> it belongs in, because the 2026-12-06 design reads one row
+ * per curve with its level and phase side by side — where the old readout was one flat line of
+ * every series, which wrapped as overlays were ticked and moved the chart down with it.</p>
  */
+type ReadoutColumnKey = 'mag' | 'phase' | 'delay' | 'coh'
+
 interface ReadoutSeries {
   key: string
+  row: string
+  rowName: string
+  rowTitle: string
+  rowColor: string
+  column: ReadoutColumnKey
+  /** The series' own name and colour, for the export legend, which lists every series. */
   label: string
   color: string
-  /** Appended with a space, except the degree sign — "12.3°", but "12.30 dB". */
-  unit: string
   digits: number
 }
 
+/** What a live curve's row is called: the measurement on the Gain view, the input on the level view. */
+function liveRowName(kind: ResponseTrace['kind']): string {
+  return kind === 'Gain' ? 'Measured' : traceLabel(kind)
+}
+
+/**
+ * The start every history item's name shares — "Traces: TSSE2026 KISS V15 · V(out)" in the header,
+ * and "tap=6", "tap=5" on the chips and rows. Over the history items only: the live run is called
+ * "Measured" and shares nothing with them.
+ */
+const namePrefix = computed(() => commonNamePrefix(overlayCurves.value.map((o) => o.name)))
+
 function buildReadoutSeries(p: Palette): ReadoutSeries[] {
-  // In gain view the one curve is a ratio; in dBV view the curves are absolute input levels. The
-  // axis does not say which, because it is the same numbers either way — the readout is the only
-  // place the distinction is written down.
-  const magnitudeUnit = props.view === 'Dbv' ? 'dBV' : 'dB'
   const entries: ReadoutSeries[] = []
+  type Row = { row: string; rowName: string; rowTitle: string; rowColor: string }
 
-  for (const trace of visibleTraces.value) {
-    entries.push({
-      key: `live-${trace.kind}`,
-      label: traceLabel(trace.kind),
-      color: p.color(TRACE_COLORS[trace.kind]),
-      unit: magnitudeUnit,
-      digits: 2,
-    })
-  }
+  const liveRows: Row[] = visibleTraces.value.map((trace) => ({
+    row: `live-${trace.kind}`,
+    rowName: liveRowName(trace.kind),
+    rowTitle: liveRowName(trace.kind),
+    rowColor: p.color(TRACE_COLORS[trace.kind]),
+  }))
+  visibleTraces.value.forEach((trace, i) => {
+    entries.push({ ...liveRows[i], key: `live-${trace.kind}`, column: 'mag', label: traceLabel(trace.kind), color: liveRows[i].rowColor, digits: 2 })
+  })
 
+  // The measurement's phase, coherence and delay are the measurement's, not a channel's (see
+  // phaseTrace), so they go on its first row rather than one of their own.
+  const measurementRow: Row = liveRows[0] ?? { row: 'live', rowName: 'Measured', rowTitle: 'Measured', rowColor: p.color(PHASE_COLOR) }
   if (props.showPhase) {
-    entries.push({ key: 'phase', label: phaseLabel.value, color: p.color(PHASE_COLOR), unit: '°', digits: 1 })
+    entries.push({ ...measurementRow, key: 'phase', column: 'phase', label: phaseLabel.value, color: p.color(PHASE_COLOR), digits: 1 })
   }
-
   if (props.showCoherence) {
-    entries.push({ key: 'coherence', label: 'Coh', color: p.color(COHERENCE_COLOR), unit: '', digits: 3 })
+    entries.push({ ...measurementRow, key: 'coherence', column: 'coh', label: 'Coherence', color: p.color(COHERENCE_COLOR), digits: 3 })
   }
-
   const delayDigits = delayUnit.value === 'ms' ? 3 : 1
   if (delayShown.value) {
-    entries.push({ key: 'delay', label: delayLabelText.value, color: p.color(DELAY_COLOR), unit: delayUnit.value, digits: delayDigits })
+    entries.push({ ...measurementRow, key: 'delay', column: 'delay', label: delayLabelText.value, color: p.color(DELAY_COLOR), digits: delayDigits })
   }
 
+  const prefix = namePrefix.value
+  const overlayRow = (overlay: { id: number; name: string; trace: ResponseTrace }): Row => ({
+    row: `overlay-${overlay.id}-${overlay.trace.kind}`,
+    rowName: stripNamePrefix(overlay.name, prefix),
+    rowTitle: overlay.name,
+    rowColor: historyColor(p, overlay.id, TRACE_COLORS[overlay.trace.kind]),
+  })
+
   for (const overlay of overlayCurves.value) {
-    entries.push({
-      key: `overlay-${overlay.id}-${overlay.trace.kind}`,
-      label: overlay.name,
-      color: historyColor(p, overlay.id, TRACE_COLORS[overlay.trace.kind]),
-      unit: magnitudeUnit,
-      digits: 2,
-    })
+    const row = overlayRow(overlay)
+    entries.push({ ...row, key: `overlay-${overlay.id}-${overlay.trace.kind}`, column: 'mag', label: overlay.name, color: row.rowColor, digits: 2 })
   }
 
   if (props.showPhase) {
     for (const overlay of overlayCurves.value) {
       entries.push({
+        ...overlayRow(overlay),
         key: `overlay-phase-${overlay.id}-${overlay.trace.kind}`,
+        column: 'phase',
         label: `${overlay.name} ${phaseLabel.value.toLowerCase()}`,
         color: historyColor(p, overlay.id, PHASE_COLOR),
-        unit: '°',
         digits: 1,
       })
     }
@@ -1019,10 +1071,11 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
   if (delayShown.value) {
     for (const overlay of overlayCurves.value) {
       entries.push({
+        ...overlayRow(overlay),
         key: `overlay-delay-${overlay.id}-${overlay.trace.kind}`,
+        column: 'delay',
         label: `${overlay.name} ${delayLabelText.value.toLowerCase()}`,
         color: historyColor(p, overlay.id, DELAY_COLOR),
-        unit: delayUnit.value,
         digits: delayDigits,
       })
     }
@@ -1033,23 +1086,46 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
 
 const readoutSeries = computed<ReadoutSeries[]>(() => buildReadoutSeries(palette.value))
 
-type CursorReadout = { freqHz: number; entries: (ReadoutSeries & { text: string })[] }
+/** The plot area inside the plot box, in CSS pixels — where the card may go and where the badge sits. */
+type PlotArea = { left: number; top: number; width: number; height: number }
 
-const cursorReadout = ref<CursorReadout | null>(null)
+type CursorReadoutState = {
+  freqHz: number
+  /** The cursor line's x inside the plot box. */
+  anchorX: number
+  area: PlotArea
+  values: (number | null)[]
+}
+
+const cursorReadout = ref<CursorReadoutState | null>(null)
+
+/** uPlot's plot area (`over`) relative to the plot box the card and badge are positioned in. */
+function plotArea(u: uPlot): PlotArea | null {
+  const box = plotBox.value
+  if (!box) return null
+  const b = box.getBoundingClientRect()
+  const o = u.over.getBoundingClientRect()
+  return { left: o.left - b.left, top: o.top - b.top, width: o.width, height: o.height }
+}
 
 /**
- * Every curve's value at one plotted column, for the readout above the chart. Null for an index
- * that is not on the plot — which is what uPlot hands over once the pointer leaves it.
+ * Every curve's value at one plotted column. Null for an index that is not on the plot — which is
+ * what uPlot hands over once the pointer leaves it.
  */
-function readoutAt(u: uPlot, idx: number): CursorReadout | null {
+function readoutAt(u: uPlot, idx: number): CursorReadoutState | null {
   const xs = u.data[0]
   if (idx < 0 || xs == null || xs[idx] == null) return null
+  const area = plotArea(u)
+  if (!area) return null
 
+  const freqHz = xs[idx] as number
   return {
-    freqHz: xs[idx] as number,
-    entries: readoutSeries.value.map((series, i) => {
+    freqHz,
+    anchorX: area.left + u.valToPos(freqHz, 'x'),
+    area,
+    values: readoutSeries.value.map((_series, i) => {
       const value = u.data[i + 1]?.[idx]
-      return { ...series, text: value == null ? '—' : formatReading(value as number, series) }
+      return value == null || !Number.isFinite(value as number) ? null : (value as number)
     }),
   }
 }
@@ -1090,16 +1166,111 @@ function refreshPinnedReadout() {
   cursorReadout.value = props.pinnedX == null ? null : readoutAt(u, nearestColumn(u, props.pinnedX))
 }
 
-function formatReading(value: number, series: ReadoutSeries): string {
-  if (!Number.isFinite(value)) return '—'
+// --- what the readout shows ------------------------------------------------------------------------
 
-  // `(-0.0001).toFixed(2)` is "-0.00", which reads as a signed quantity where there is none — a
-  // flat loopback's gain lands there at nearly every column. Same normalisation response/format.ts
-  // applies to the readout table, generalised over the digit counts used here.
-  const text = value.toFixed(series.digits).replace(/^-(0(?:\.0+)?)$/, '$1')
+const COLUMN_ORDER: ReadoutColumnKey[] = ['mag', 'phase', 'delay', 'coh']
 
-  if (series.unit === '') return text
-  return series.unit === '°' ? `${text}°` : `${text} ${series.unit}`
+/** The readout's columns: only those some curve on the chart has a value in. */
+const readoutColumns = computed<ReadoutColumn[]>(() => {
+  const present = new Set(readoutSeries.value.map((s) => s.column))
+  const labels: Record<ReadoutColumnKey, ReadoutColumn> = {
+    mag: { key: 'mag', label: props.view === 'Dbv' ? 'dBV' : 'dB', title: props.view === 'Dbv' ? 'Input level' : 'Gain' },
+    phase: { key: 'phase', label: 'phase', title: phaseLabel.value },
+    delay: { key: 'delay', label: delayUnit.value, title: delayLabelText.value },
+    coh: { key: 'coh', label: 'coh', title: 'Coherence' },
+  }
+  return COLUMN_ORDER.filter((c) => present.has(c)).map((c) => labels[c])
+})
+
+function formatCell(column: ReadoutColumnKey, value: number | null, digits: number): string {
+  if (value == null) return '—'
+  if (column === 'phase') return signedReading(value, digits, '°')
+  return signedReading(value, digits)
+}
+
+/** One row per curve, its values in the columns above. */
+const readoutRows = computed<ReadoutRow[]>(() => {
+  const r = cursorReadout.value
+  if (!r) return []
+  const columns = readoutColumns.value.map((c) => c.key as ReadoutColumnKey)
+  const rows = new Map<string, ReadoutRow>()
+
+  readoutSeries.value.forEach((series, i) => {
+    let row = rows.get(series.row)
+    if (!row) {
+      row = {
+        key: series.row,
+        name: series.rowName,
+        title: series.rowTitle,
+        color: series.rowColor,
+        cells: columns.map(() => ({ text: '', tone: 'muted' as const })),
+      }
+      rows.set(series.row, row)
+    }
+    const at = columns.indexOf(series.column)
+    if (at >= 0) {
+      row.cells[at] = {
+        text: formatCell(series.column, r.values[i] ?? null, series.digits),
+        tone: series.column === 'phase' ? 'phase' : series.column === 'mag' ? 'value' : undefined,
+      }
+    }
+  })
+
+  return [...rows.values()]
+})
+
+/** The header's chips: one per magnitude curve on the chart, the shared start of the names taken off. */
+const headerChips = computed(() => {
+  const p = palette.value
+  const live = visibleTraces.value.map((trace) => ({
+    key: `live-${trace.kind}`,
+    name: liveRowName(trace.kind),
+    title: liveRowName(trace.kind),
+    color: p.color(TRACE_COLORS[trace.kind]),
+  }))
+  const stored = overlayCurves.value.map((overlay) => ({
+    key: `overlay-${overlay.id}-${overlay.trace.kind}`,
+    name: stripNamePrefix(overlay.name, namePrefix.value),
+    title: overlay.name,
+    color: historyColor(p, overlay.id, TRACE_COLORS[overlay.trace.kind]),
+  }))
+  return [...live, ...stored]
+})
+
+const readoutFreqLabel = computed(() => (cursorReadout.value ? formatHz(cursorReadout.value.freqHz) : null))
+
+/** The floating card's place: beside the cursor line near the plot's top, flipped left near the right edge. */
+const cardStyle = computed(() => {
+  const r = cursorReadout.value
+  if (!r) return null
+  const placement = floatingCardPlacement({
+    anchorX: r.anchorX,
+    anchorY: r.area.top + 12,
+    cardWidth: 270,
+    cardHeight: 0,
+    boxLeft: r.area.left + 4,
+    boxRight: r.area.left + r.area.width - 4,
+    boxTop: r.area.top + 12,
+    boxBottom: r.area.top + r.area.height,
+  })
+  return { left: `${placement.left}px`, top: `${placement.top}px` }
+})
+
+/** The frequency badge on the x axis, under the cursor line. */
+const badgeStyle = computed(() => {
+  const r = cursorReadout.value
+  if (!r) return null
+  return { left: `${r.anchorX}px`, top: `${r.area.top + r.area.height + 4}px` }
+})
+
+/** The card's pin button and the docked column's chip: pin here, or let go of the pin there is. */
+function toggleReadoutPin() {
+  if (props.pinnedX != null) {
+    emit('cursorPin', null)
+    return
+  }
+  const r = cursorReadout.value
+  if (r) emit('cursorPin', r.freqHz)
 }
 
 /**
@@ -1686,6 +1857,8 @@ onMounted(() => {
   observer = new ResizeObserver(() => {
     const el = container.value
     if (el && plot.value) plot.value.setSize({ width: el.clientWidth, height: el.clientHeight })
+    // A pinned card is anchored to a pixel; the resize moved that pixel.
+    refreshPinnedReadout()
   })
   if (container.value) observer.observe(container.value)
 })
@@ -1711,6 +1884,10 @@ watch(
 watch(signature, () => rebuild())
 watch([() => props.traces, () => props.overlays], refresh)
 
+// The docked column takes width from the plot, and folding it gives the width back: uPlot is
+// resized by the observer on its container, and the card's anchor is re-read from the new layout.
+watch([readoutMode, sidebarCollapsed], () => nextTick(() => refreshPinnedReadout()))
+
 // The bandwidth markers are drawn straight from the props by their plugin, so toggling one needs a
 // redraw and nothing more. The axis bounds are *not* here any more — they are part of the rebuild
 // signature now, for the reason its own remarks give.
@@ -1728,74 +1905,133 @@ watch(delayRange, () => refresh())
 
 <template>
   <!-- The chart is a card like every settings and display panel beside it (the 2026-10-12
-       mockups): one surface, one 12 px radius, with the cursor readout and the plot inside it
-       rather than the readout floating on the page ground above a bare plot. -->
-  <div ref="root" class="relative flex flex-col gap-2 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
+       mockups): one surface, one 12 px radius. The 2026-12-06 design moved the cursor readout off
+       the header — where it wrapped as history items were ticked and pushed the plot down on every
+       hover — into a card over the plot or a column beside it, and gave the header the curves. -->
+  <div ref="root" class="@container relative flex flex-col gap-2 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
     <ExpandToggle class="absolute right-3 top-3" :target="root" />
-    <!-- Cursor readout on the left, zoom state on the right. Both are about the plot below rather
-         than about the measurement, so they sit with it and not in the display panel. -->
-    <div class="min-h-6 pr-9 flex items-start justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
-      <span v-if="cursorReadout" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono">
-        <span class="text-neutral-800 dark:text-neutral-100">{{ formatHz(cursorReadout.freqHz) }}</span>
-        <span v-for="entry in cursorReadout.entries" :key="entry.key" class="flex items-center gap-1">
-          <span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full" :style="{ backgroundColor: entry.color }" />
-          <span class="max-w-32 truncate" :title="entry.label">{{ entry.label }}</span>
-          <span class="text-neutral-800 dark:text-neutral-100">{{ entry.text }}</span>
+    <div class="min-h-6 pr-9 flex items-center justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
+      <!-- What is on the chart: the start every history item's name shares, then a chip per curve. -->
+      <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span v-if="headerChips.length > 0" class="text-[12.5px] text-neutral-700 dark:text-neutral-300">
+          <span class="text-neutral-500 dark:text-neutral-400">Traces:</span>
+          <b v-if="namePrefix" class="ml-1 font-semibold text-neutral-800 dark:text-neutral-100">{{ namePrefix }}</b>
         </span>
+        <span
+          v-for="chip in headerChips"
+          :key="chip.key"
+          class="inline-flex h-[22px] max-w-48 items-center gap-[5px] rounded-full border border-neutral-200 bg-neutral-50 px-2 text-[11.5px] text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800/60 dark:text-neutral-200"
+          :title="chip.title"
+        >
+          <span class="inline-block h-[3px] w-3 shrink-0 rounded-sm" :style="{ backgroundColor: chip.color }"></span>
+          <span class="truncate">{{ chip.name }}</span>
+        </span>
+        <span v-if="headerChips.length === 0">Hover the plot for values at a frequency</span>
       </span>
-      <span v-else>Hover the plot for values at a frequency</span>
 
-      <!-- Only shown while something is pinned, and it is also the way out: the pin is released by
-           clicking its own line, which is discoverable once you know it and not before. -->
-      <button
-        v-if="props.pinnedX != null"
-        type="button"
-        class="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 btn-action"
-        title="The readings above are held at this frequency, and hovering the chart no longer moves them. Click here, or the pinned line itself, to release."
-        @click="clearPin"
-      >
-        <ToolbarIcon name="pin" />
-        Pinned
-      </button>
-
-      <!-- The only visible sign that the axes are no longer the window the display panel names —
-           double-clicking does the same thing, but nothing on screen would say so. The hint takes
-           its place while unzoomed, so the header never carries two messages about one gesture. -->
-      <ChartZoomControls
-        :zoomed="zoomed"
-        :can-go-back="zoomHistory.canGoBack.value"
-        reset-title="Back to the frequency and dB window set in the display panel."
-        apply-title="Write this window into the display panel's frequency and dB boxes."
-        @back="zoomBack"
-        @apply="applyZoomToAxis"
-        @reset="resetZoom"
-      />
-      <span v-if="!zoomed" class="shrink-0">Click to pin · drag to zoom</span>
+      <span class="flex shrink-0 items-center gap-2">
+        <!-- The only visible sign that the axes are no longer the window the display panel names —
+             double-clicking does the same thing, but nothing on screen would say so. The hint takes
+             its place while unzoomed, so the header never carries two messages about one gesture. -->
+        <ChartZoomControls
+          :zoomed="zoomed"
+          :can-go-back="zoomHistory.canGoBack.value"
+          reset-title="Back to the frequency and dB window set in the display panel."
+          apply-title="Write this window into the display panel's frequency and dB boxes."
+          @back="zoomBack"
+          @apply="applyZoomToAxis"
+          @reset="resetZoom"
+        />
+        <span v-if="!zoomed" class="hidden text-neutral-400 @3xl:inline dark:text-neutral-500">
+          {{ canPin ? 'Click to pin · drag to zoom' : 'Drag to zoom' }}
+        </span>
+        <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-400 dark:text-neutral-500">Readout</span>
+        <SegmentedToggle v-model="readoutMode" :options="READOUT_OPTIONS" group-label="Cursor readout" />
+      </span>
     </div>
 
-    <div
-      ref="plotBox"
-      class="relative w-full"
-      :class="annotationArmed ? 'cursor-crosshair' : ''"
-      :style="{ height: `${chartHeight}px` }"
-    >
-      <div ref="container" class="h-full w-full" />
-      <ChartAnnotationOverlay :controller="annotationOverlay" />
-      <!-- Off-scale cue: real data sits above/below the currently visible dB/dBV window. -->
+    <div class="flex flex-col @2xl:flex-row">
       <div
-        v-if="outOfRange.above"
-        class="pointer-events-none absolute right-2 top-2 text-amber-500 dark:text-amber-400"
-        title="Data above the visible range"
+        ref="plotBox"
+        class="relative w-full min-w-0 flex-auto"
+        :class="annotationArmed ? 'cursor-crosshair' : ''"
+        :style="{ height: `${chartHeight}px` }"
       >
-        ▲
+        <div ref="container" class="h-full w-full" />
+        <ChartAnnotationOverlay :controller="annotationOverlay" />
+        <!-- Off-scale cue: real data sits above/below the currently visible dB/dBV window. -->
+        <div
+          v-if="outOfRange.above"
+          class="pointer-events-none absolute right-2 top-2 text-amber-500 dark:text-amber-400"
+          title="Data above the visible range"
+        >
+          ▲
+        </div>
+        <div
+          v-if="outOfRange.below"
+          class="pointer-events-none absolute bottom-2 right-2 text-amber-500 dark:text-amber-400"
+          title="Data below the visible range"
+        >
+          ▼
+        </div>
+
+        <!-- The cursor's frequency on the x axis, under its line. -->
+        <span
+          v-if="badgeStyle && readoutFreqLabel"
+          class="readout-badge pointer-events-none absolute z-20 -translate-x-1/2 rounded-[5px] px-2 py-0.5 font-mono text-[11px] font-semibold"
+          :style="badgeStyle"
+        >
+          {{ readoutFreqLabel }}
+        </span>
+
+        <!-- A: the floating card. Clicks pass through it to the plot until it is pinned, so the
+             pointer can sweep across the chart with the card riding beside it. -->
+        <CursorReadout
+          v-if="readoutMode === 'Floating' && cursorReadout && cardStyle && readoutRows.length > 0"
+          class="absolute z-20"
+          :class="props.pinnedX != null ? '' : 'pointer-events-none'"
+          :style="cardStyle"
+          variant="floating"
+          :freq-label="readoutFreqLabel"
+          :pinned="props.pinnedX != null"
+          :can-pin="canPin"
+          :columns="readoutColumns"
+          :rows="readoutRows"
+          :footnote="props.pinnedX != null ? 'Pinned · click the line or the pin to release' : undefined"
+          @toggle-pin="toggleReadoutPin"
+        />
       </div>
-      <div
-        v-if="outOfRange.below"
-        class="pointer-events-none absolute bottom-2 right-2 text-amber-500 dark:text-amber-400"
-        title="Data below the visible range"
-      >
-        ▼
-      </div>
+
+      <!-- B: the docked column — always this width, filled or not, so the chart never resizes when
+           the cursor enters; its content is positioned inside it, so it adds no height either. -->
+      <template v-if="readoutMode === 'Docked'">
+        <CollapsedSideColumn
+          v-if="sidebarCollapsed"
+          class="shrink-0 border-t border-neutral-100 @2xl:border-l @2xl:border-t-0 dark:border-neutral-800"
+          label="Cursor"
+          :beside="true"
+          @expand="sidebarCollapsed = false"
+        />
+        <aside
+          v-else
+          class="relative shrink-0 border-t border-neutral-100 @2xl:w-[306px] @2xl:border-l @2xl:border-t-0 dark:border-neutral-800"
+        >
+          <div class="@2xl:absolute @2xl:inset-0 @2xl:overflow-y-auto">
+            <CursorReadout
+              variant="docked"
+              :freq-label="readoutFreqLabel"
+              :pinned="props.pinnedX != null"
+              :can-pin="canPin"
+              :columns="readoutColumns"
+              :rows="readoutRows"
+              :empty-text="canPin ? 'Hover the plot for the value of every curve at one frequency; click to pin it.' : 'Hover the plot for the value of every curve at one frequency.'"
+              footnote="Always this width, filled or not — so the chart never resizes when the cursor enters."
+              @toggle-pin="toggleReadoutPin"
+              @collapse="sidebarCollapsed = true"
+            />
+          </div>
+        </aside>
+      </template>
     </div>
     <p v-if="traces.length === 0 && overlays.length === 0" class="text-xs text-neutral-500 dark:text-neutral-400">
       No {{ props.view === 'Crosstalk' ? 'crosstalk' : 'frequency response' }} measured yet. Press {{ props.runLabel ?? 'Run' }}.

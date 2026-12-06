@@ -182,6 +182,34 @@ export function evaluateForm(form: TransferFunctionForm, freqHz: number): Cx {
   return cDiv(numerator, denominator)
 }
 
+/**
+ * The model as zeros, poles and a gain in rad/s: `H(s) = k·Π(s − z)/Π(s − p)`, which is what
+ * MATLAB's `zpk` and an LTspice Laplace source both want.
+ *
+ * `k` is the ratio of the leading coefficients of the real-s arrays, which is exactly the monic
+ * factors' gain; the roots are the fit's own singularities expanded back into both conjugates, so
+ * they are the roots of those very arrays and not a second root-finding pass that could disagree.
+ */
+export interface Zpk {
+  zeros: Cx[]
+  poles: Cx[]
+  k: number
+}
+
+export function zpkOf(fit: FitResult): Zpk {
+  const coefficients = denormalise(fit.model)
+  const numLead = coefficients.num[coefficients.num.length - 1] ?? 0
+  const denLead = coefficients.den[coefficients.den.length - 1] ?? 1
+  const expand = (list: Singularity[]): Cx[] =>
+    list.flatMap((s) => {
+      const sigma = -s.zeta * 2 * Math.PI * s.freqHz
+      if (!s.isPair) return [cx(sigma)]
+      const omega = Math.sqrt(Math.max(0, (2 * Math.PI * s.freqHz) ** 2 - sigma * sigma))
+      return [cx(sigma, omega), cx(sigma, -omega)]
+    })
+  return { zeros: expand(fit.zeros), poles: expand(fit.poles), k: denLead === 0 ? 0 : numLead / denLead }
+}
+
 /** H(jω) rebuilt from the real-s coefficient arrays — what scipy would compute. */
 export function evaluateReal(coefficients: RealCoefficients, freqHz: number): Cx {
   const s = cx(0, 2 * Math.PI * freqHz)

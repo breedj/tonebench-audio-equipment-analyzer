@@ -81,8 +81,8 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
     <h2>What it plots</h2>
     <p>
       The axes are in <strong>hertz</strong>: σ/2π across and jω/2π up, so a pole at 2 kHz sits
-      2 kHz from the origin and the numbers read like the Bode plot's. Poles are red ×, zeros blue
-      ○, and conjugate pairs are drawn as the pair they are — one above the axis and one below.
+      2 kHz from the origin and the numbers read like the Bode plot's. Poles are violet ×, zeros
+      teal ○, and conjugate pairs are drawn as the pair they are — one above the axis and one below.
       Both axes share one scale, as on the Nyquist view, because the shape matters: a Butterworth's
       poles lie on a circle, and on unequal axes they would not look like it.
     </p>
@@ -100,6 +100,50 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
       :height="SQUARE_HEIGHT"
       caption="The simulator’s fifth-order Butterworth at 2 kHz, as its designer placed it: five poles evenly spaced on the 2 kHz circle, all in the left half-plane, no zeros at all — Q 0.618 for the outer pair, 1.618 for the inner one, and a real pole at the corner. This is the answer a fit of that DUT is trying to find; what it does find is below."
     />
+
+    <h2>What is on the map</h2>
+    <p>
+      The two modes of the <strong>s-plane radius</strong> switch — in the chart's header and in
+      the display rail, one setting — draw the same plane with different furniture. Both share:
+    </p>
+    <ul>
+      <li>
+        <strong>The two half-planes</strong>, the left plain and labelled <em>LHP · stable</em>,
+        the right tinted red and labelled <em>RHP · unstable</em>, so a root on the wrong side is
+        on a different colour before it is read.
+      </li>
+      <li>
+        <strong>Constant-damping rays</strong>, dotted, at ζ 0.1, 0.3, 0.5 and 0.707, each labelled
+        with its Q. A root on the 0.707 ray is a Butterworth-like Q 0.71 pair; one between the 0.1
+        ray and the jω axis rings for many cycles. The rays are straight under both modes, because
+        the log radius warps distance and leaves angles alone.
+      </li>
+      <li>
+        <strong>Roots by where they are</strong>: in the band, violet × and teal ○ with a label
+        giving the frequency and Q of each pair; out of the band, faded grey with an
+        <strong>amber</strong> label, an extrapolation and marked as one; in the right half-plane,
+        red, labelled as an unstable pair.
+      </li>
+      <li>
+        <strong>A legend under the plot</strong> naming what is drawn, the band in figures, and
+        how many out-of-band roots are hidden when <strong>Hide out of band from the plot</strong>
+        has left some off.
+      </li>
+    </ul>
+    <p>
+      <strong>Log</strong> draws a ring at every decade — 10 Hz, 100 Hz, 1 kHz, 10 kHz — and the
+      measured band as a <strong>green half-ring</strong> on the stable side, between the two
+      decades it spans: a root inside the green is one the sweep constrained. Hovering a root
+      gives a tooltip with its kind and frequency, Q, ζ and whether it is in the band.
+    </p>
+    <p>
+      <strong>Linear</strong> draws dashed rings at round frequencies and the measured band as a
+      <strong>green line on the jω axis</strong>, which is the honest picture of it: in hertz the
+      band is a stretch of that axis and nothing more. Because a fit's roots routinely span
+      decades, the low ones on a linear plane end up as a dot on the origin; when that happens a
+      small <strong>near the origin</strong> inset in the corner redraws that neighbourhood at its
+      own scale, with a leader to the spot it enlarges.
+    </p>
 
     <h2>Reading it</h2>
     <ul>
@@ -125,7 +169,7 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
         exactly that, and nothing else in this app's DUTs has them.
       </li>
       <li>
-        <strong>The amber segment on the jω axis is the measured band</strong> — the stretch of
+        <strong>The green band on the stable side is the measured band</strong> — the stretch of
         frequency the sweep actually covered, and so the only stretch the fit can speak for.
       </li>
     </ul>
@@ -151,11 +195,19 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
       delay-corrected — and the map draws that model's roots, so the table and the picture can
       never describe different things. The panel's residual is what makes either of them
       falsifiable: it says plainly when the model does not follow the measurement, and the fitted
-      model's dashed purple contour on the Nyquist and Nichols views is the same check by eye.
+      model's dashed near-black contour on the Nyquist and Nichols views is the same check by eye.
+    </p>
+    <p>
+      Only <strong>one run</strong> is ever fitted, however many are on the chart. Everything derived
+      reads that one run: this panel, the <strong>Transfer function</strong> panel, the roots on this
+      map, all three |H(s)| views, and the fitted model and the margins on Nyquist and Nichols. With
+      more than one run on the chart, <strong>Fit</strong> says which, and the chart's header names it
+      (“Fitted model of …”).
     </p>
     <SettingsTable
       :headings="['Control', 'What it does']"
       :rows="[
+        ['Fit', 'Shown only when there is a choice: the live run and each checked history item. Automatic, the default, fits the live run, or the first history item you checked when nothing is live. A run you pick stays picked until you change it; if it leaves the chart, Automatic takes over, and it comes back if you tick that run again. Two results with the same name are numbered in the order you checked them. A stored result is fitted as it was saved: the delay its chirp removed was not kept, so Restore removed delay cannot put it back, and the panel says so.'],
         ['Choose order automatically', 'Searches orders and takes the lowest that fits about as well as the best one tried, with as many zeros as poles. It stops climbing once the model is already inside the measurement’s own ripple (0.1 dB rms), so a flat amplifier is described by a low order rather than by roots invented to chase noise. Untick it to set the two separately.'],
         ['Poles', 'The denominator order: how many poles the model may have, 1 to 10.'],
         ['Zeros', 'The numerator order, never more than Poles — a transfer function is proper. Set it to 0 for an all-pole DUT (any of the four classic filters, most amplifiers): with as many zeros as poles the fitter spends them on noise, and invents right-half-plane poles to go with them.'],
@@ -255,8 +307,8 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
 
     <h2>Hover and zoom</h2>
     <p>
-      Hovering a root gives its kind, natural frequency, Q, damping ratio ζ and both coordinates,
-      plus a note when it is in the right half-plane. Dragging a box zooms, and
+      Hovering a root rings it and gives its kind and natural frequency, its Q and damping ratio
+      ζ, and whether it is in the band, out of it, or in the right half-plane. Dragging a box zooms, and
       <strong>Reset zoom</strong> returns to the window the map opens on — fitted to the roots that
       are drawn, which is why hiding the out-of-band ones changes the scale.
       <strong>Invert loop sign</strong> and <strong>Restore removed delay</strong> change the curve

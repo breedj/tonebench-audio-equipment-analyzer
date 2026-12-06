@@ -107,10 +107,11 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
   <h2>The check that keeps it honest</h2>
 
   <p>
-    The jω axis <strong>is</strong> the Bode magnitude. Read a level off the colour key anywhere on
-    the vertical axis and it is the gain the Bode plot shows at that frequency — the one line of the
-    plane where the model and the measurement are the same thing. If those two disagree, the surface
-    is wrong, and that is the first thing to check.
+    The jω axis <strong>is</strong> the Bode magnitude. Read a band anywhere on the vertical axis and
+    it is the gain the Bode plot shows at that frequency — the one line of the plane where the model
+    and the measurement are the same thing. If those two disagree, the surface is wrong, and that is
+    the first thing to check. The <strong>Slice</strong> view (below) draws exactly that line with the
+    measurement on it.
   </p>
 
   <p>
@@ -143,23 +144,51 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
   <SettingsTable
     :headings="['What you see', 'What it means']"
     :rows="[
-      ['A bright core with contours crowding into it', 'A pole. The contours tighten because the level is climbing fast; at the pole itself it is unbounded, so the colour saturates.'],
-      ['A dark funnel', 'A zero. The model goes to nothing there.'],
-      ['A core to the right of the vertical axis', 'A right-half-plane root. See the warning below — it is usually the fit, not the DUT.'],
-      ['The heavy amber segment on the vertical axis', 'The measured band: the only part of the plane the sweep spoke for. The two faint arcs mark its ends.'],
-      ['Everything else', 'Extrapolation. The further from that segment, the more of it is the model talking.'],
+      ['Amber', 'The passband: within 3 dB of the median level of the model across the measured band. Every band is read against that level, so a +26 dB amplifier and a 0 dB filter draw the same colours.'],
+      ['Orange to dark red, bands crowding together', 'A pole. The bands narrow because the level climbs fast towards it; the last one is everything above +24 dB.'],
+      ['Teal, then blues fading to the ground', 'Attenuation, in 12 dB steps down to −48 dB; below that the plane is left nearly blank, a deep stopband being nothing there.'],
+      ['A violet × or a teal ○', 'A pole or a zero the fit placed in the measured band — the same markers as the Poles and zeros panel. Amber is a root outside the band, red one in the right half-plane, which is also tinted red.'],
+      ['The green stretch of the vertical axis', 'The measured band: the only part of the plane the sweep spoke for.'],
+      ['Dashed rings', 'Constant |s|, a decade apart on a log radius: 1 Hz, 10, 100, 1 kHz and on, labelled up the jω axis.'],
+      ['Everything else', 'Extrapolation. The further from that green stretch, the more of it is the model talking.'],
     ]"
   />
 
-  <h2>Map and relief</h2>
+  <h2>Map, Relief and Slice</h2>
 
   <p>
-    <strong>Map</strong> is the plane seen from above, as colour with iso-dB contour lines.
-    <strong>Relief</strong> is the same field as an oblique surface, where a pole is a spike — the
-    textbook picture, and the one that reads immediately. They share one evaluated field, one colour
-    window and one colour key, so they cannot disagree about a level; the map is the one to take a
-    number off, and the relief is the one to look at.
+    <strong>Surface</strong> in the chart's header (and in the display rail) picks the view. All three
+    use one colour scale — <strong>12 dB bands relative to the passband</strong>, amber within ±3 dB,
+    warm above, cool below — with the key in its own column beside the plot. The scale is fixed: the
+    band edges <em>are</em> the contours, and a fixed scale is what lets a band be named without
+    reading the key. Hover the map for the level, σ and jω under the pointer, or a root for its
+    frequency, Q and damping; drag a box to zoom.
   </p>
+
+  <ul>
+    <li>
+      <strong>Map</strong> — the plane from above, the bands drawn smoothly at screen resolution with
+      the pole–zero map's own rings, half-plane tint and markers over them. The one to take a number off.
+    </li>
+    <li>
+      <strong>Relief</strong> — the same bands as a lit, oblique surface, turned so the −jω half faces
+      you. A pole is a spike, clipped at +40 dB; the jω axis is the ridge across the front, black, and
+      green over the measured band, drawn heavier on the near half. The roots are marked where they sit
+      on the surface. The one to look at; it is not zoomed.
+    </li>
+    <li>
+      <strong>Slice</strong> — |H| along straight rays out of the origin at constant damping ζ, against
+      log frequency (the distance along the ray) and in dB re passband, −60 to +30. <strong>ζ 0</strong>
+      is the jω axis itself — the Bode magnitude — drawn dashed over the <strong>measured</strong>
+      curve, so a gap between them is the fit failing. The three violet rays at ζ 0.26, 0.5 and 0.707
+      show what lies off the axis: a ray at a pole's own damping runs straight through it and spikes,
+      and the chart says which pole. The roots are marked along the bottom at their frequencies, the
+      measured band carries the amber ±3 dB passband strip, and the stretches outside it are greyed.
+      Each ray is a chip above the plot that turns it on and off; <strong>ζ + add</strong> takes any
+      damping from 0 to 1 (Enter adds it, Esc cancels) and an added one has its own × to remove it.
+      Which rays are shown is kept for this browser rather than with the measurement.
+    </li>
+  </ul>
 
   <h2>Linear and log radius</h2>
 
@@ -182,9 +211,12 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
 
   <p>
     This is the one warning worth repeating, because a surface is a far more persuasive picture than
-    a table of numbers. The chart carries the fitted order and the residual on its top line, and it
-    turns amber when the model is more than half a decibel from the measurement, when every root is
-    an extrapolation, or when any root has landed in the right half-plane.
+    a table of numbers. The chart carries the fitted order, the residual and the band on its top
+    line, the residual green while the fit is good. An amber line under the chart says why a picture
+    should not be believed when the model is more than half a decibel from the measurement, when every
+    root is an extrapolation, or when any root has landed in the right half-plane — naming those roots'
+    frequencies and whether they are in band, since off the jω axis a right-half-plane root draws a
+    growing exponential the DUT probably does not have.
   </p>
 
   <p>
@@ -208,12 +240,26 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
   </p>
 
   <p>
+    Each section is a chip in its root's colour — the colour that root has on the Poles and zeros
+    panel's frequency map and in its table: teal for a zero in the measured band, violet for a pole
+    in it, amber for a root outside it, and red for a right-half-plane root, which wins over being
+    out of band. The legend under the formula repeats the four.
+  </p>
+
+  <p>
     Two conventions are printed under the formula because both are places a reader assumes the other
     thing: frequencies are in <strong>hertz</strong> while the coefficient arrays are in
     <strong>rad/s</strong>, and a second-order section's middle coefficient is <strong>2ζ</strong> —
-    not ζ, and not 1/Q. The copy button offers plain text, LaTeX, SciPy and MATLAB; the coefficient
-    arrays are highest power first, which is what both of those tools expect, and they round-trip
-    exactly rather than being rounded for display.
+    not ζ, and not 1/Q. <strong>Copy as</strong> copies the model in the format you pick from its
+    menu: <strong>MATLAB / Octave</strong> as <code>zpk(z, p, k)</code> with the zeros and poles in
+    rad/s; <strong>Python</strong> as a <code>scipy.signal.TransferFunction</code>;
+    <strong>LTspice</strong> as a <code>Laplace=</code> expression for an E or G source, each root
+    pair multiplied out so no complex number reaches the netlist; <strong>LaTeX</strong>;
+    <strong>Plain text</strong>, as shown; and the bare <strong>Coefficients</strong>. The coefficient
+    arrays are highest power first, which is what scipy and MATLAB expect, and every number
+    round-trips exactly rather than being rounded for display. Where the window refuses the clipboard
+    — the in-app preview pane does — the text appears in a box under the button, selected, to copy by
+    hand.
   </p>
 
   <p>

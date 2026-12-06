@@ -33,7 +33,7 @@ public static class SimulationEndpoints
             {
                 var info = import.Inspect(
                     request.Path, request.MeasurementHiFreqHz ?? 20_000.0, request.MeasurementLoFreqHz ?? 20.0, ct);
-                return Results.Ok(ToResponse(info, request.MeasurementHiFreqHz ?? 20_000.0));
+                return Results.Ok(ToResponse(info));
             }));
 
         // How far through a multi-run import the service is. Polled by the dialog that is waiting
@@ -295,7 +295,7 @@ public static class SimulationEndpoints
         [.. info.Sweeps.Select(s => new AcSimulationSweepResponse(
             s.Index, s.PointCount, s.StartFreqHz, s.EndFreqHz, s.PointsPerDecade, s.IsLogSpaced, s.Label))]);
 
-    private static SimulationFileResponse ToResponse(SimulationFileInfo info, double measurementHiFreqHz)
+    private static SimulationFileResponse ToResponse(SimulationFileInfo info)
     {
         double usableS = info.DurationS;
         return new SimulationFileResponse(
@@ -313,7 +313,7 @@ public static class SimulationEndpoints
             info.MedianStepS,
             info.MaxStepS,
             info.LargestUsableFftSize,
-            SimulationAnalysis.SuggestedFftSize(usableS, measurementHiFreqHz, info.NativeRateHz),
+            SimulationAnalysis.SuggestedFftSize(usableS, info.NativeRateHz),
             // Bin width follows the duration and nothing else, which is the one thing about this
             // measurement the dialog has to get across -- a larger FFT cannot improve it.
             usableS > 0 ? 1.0 / usableS : 0.0,
@@ -419,8 +419,9 @@ public sealed record SimulationTraceResponse(int Index, string Name, string Unit
 /// size expecting finer bins.
 /// </param>
 /// <param name="SuggestedFftSize">
-/// The smallest size whose derived Nyquist clears the measurement band. Larger only computes more
-/// empty spectrum above it.
+/// The largest size the run can fill, so the spectrum reaches as high as the simulation does. A
+/// smaller one stops the spectrum lower and changes nothing else, the bin width following the
+/// duration alone.
 /// </param>
 public sealed record SimulationFileResponse(
     string Path,

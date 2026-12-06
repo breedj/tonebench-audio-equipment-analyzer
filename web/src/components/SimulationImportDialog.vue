@@ -205,6 +205,22 @@ const fit = computed(() =>
 )
 
 /**
+ * The FFT size follows the largest the run can fill while "Analyse from" moves. The server
+ * suggests exactly that size, so the spectrum reaches as high as the simulation does; moving the
+ * start later shortens the run, and a suggestion left where it was would turn into "too large for
+ * this run" and disable Import. A size the user chose below the largest is kept, and only lowered
+ * if it no longer fits. A sweep starts on a smaller size of its own (sweepImportBand), so it is only
+ * ever lowered.
+ */
+watch(
+  () => fit.value.maxFftSize,
+  (max, previous) => {
+    if (!info.value) return
+    if (form.fftSize > max || (!sweepAxis.value && form.fftSize === previous)) form.fftSize = max
+  },
+)
+
+/**
  * Which runs of a `.step`ped file to import. Every one by default: on an FFT measurement they
  * become a result each, and on a THD-vs-frequency one they become the points of a sweep, where
  * leaving some out simply shortens the curve.

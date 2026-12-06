@@ -109,8 +109,11 @@ public sealed record TimeAxis(
 /// is</i>. A bigger FFT therefore buys no resolution at all; it raises the analysis rate and so
 /// computes more empty spectrum above the audio band. Resolution comes only from simulating for
 /// longer: 95 ms gives 10.5 Hz bins, and matching the bench's 2.93 Hz needs about 341 ms saved.
-/// <see cref="SuggestedFftSize"/> is the smallest size whose Nyquist clears the measurement band,
-/// which is the one worth using.</para>
+/// <see cref="SuggestedFftSize"/> is the largest size the run's own samples can fill, so the
+/// spectrum reaches as far up as the simulation itself does, which is what LTspice's own FFT
+/// shows. It used to be the smallest size whose Nyquist cleared the measurement band, and that
+/// cut a 20 kHz band's spectrum off somewhere between 24 and 48 kHz, wherever the power of two
+/// fell, so the import stopped at ~35 kHz beside an LTspice plot reaching 300 kHz.</para>
 /// </summary>
 public sealed record SimulationAnalysis(
     SimulationSource Source,
@@ -124,12 +127,6 @@ public sealed record SimulationAnalysis(
     IReadOnlyList<double>? RemovedDcV = null,
     double? PcmStartS = null)
 {
-    /// <summary>
-    /// Headroom over the measurement band that <see cref="SuggestedFftSize"/> leaves, so the band's
-    /// top is comfortably inside the analysis rate's Nyquist rather than against it.
-    /// </summary>
-    private const double NyquistHeadroom = 1.2;
-
     public static int MinFftSize => 1024;
 
     public static int MaxFftSize => 1 << 20;
@@ -148,21 +145,13 @@ public sealed record SimulationAnalysis(
     }
 
     /// <summary>
-    /// The smallest FFT size whose derived Nyquist clears
-    /// <paramref name="measurementHiFreqHz"/> with <see cref="NyquistHeadroom"/> to spare. See the
-    /// type's own remarks for why bigger is not better here.
+    /// The FFT size an import starts on: the largest this run can fill, so the spectrum covers the
+    /// whole of what the simulation resolved rather than stopping just past the measurement band.
+    /// The bin width is the same at every size (see the type's own remarks), so this costs nothing
+    /// in resolution, only in the size of the stored spectrum.
     /// </summary>
-    public static int SuggestedFftSize(double usableS, double measurementHiFreqHz, double nativeRateHz)
-    {
-        double wantedRate = 2.0 * NyquistHeadroom * measurementHiFreqHz;
-        double wantedSize = usableS * wantedRate;
-
-        int size = MinFftSize;
-        while (size < wantedSize && size < MaxFftSize)
-            size *= 2;
-
-        return Math.Min(size, LargestFftSize(usableS, nativeRateHz));
-    }
+    public static int SuggestedFftSize(double usableS, double nativeRateHz) =>
+        LargestFftSize(usableS, nativeRateHz);
 
     /// <summary>How many samples of the simulation this analysis uses.</summary>
     public double UsableS => Math.Max(0.0, Source.SourceEndS - StartTimeS);
@@ -285,7 +274,7 @@ public sealed record SimulationAnalysis(
     {
         int fftSize = request.FftSize > 0
             ? request.FftSize
-            : SuggestedFftSize(usableS, request.MeasurementHiFreqHz, info.NativeRateHz);
+            : SuggestedFftSize(usableS, info.NativeRateHz);
 
         fftSize = Math.Clamp(fftSize, MinFftSize, LargestFftSize(usableS, info.NativeRateHz));
 

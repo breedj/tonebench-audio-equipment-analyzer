@@ -350,9 +350,11 @@
     <p><strong>bin width ≈ 1 ÷ saved seconds</strong></p>
 
     <p>
-      and <em>the FFT size cannot change it</em>. A larger FFT raises the analysis rate and computes
-      more empty spectrum above the audio band; it buys no resolution at all. The dialog suggests
-      the smallest size whose range clears the measurement band, and that is the one to use.
+      and <em>the FFT size cannot change it</em>. A larger FFT raises the analysis rate, so the
+      spectrum reaches higher; it buys no resolution at all. The dialog suggests the largest size
+      the run can fill, so the spectrum reaches as high as the simulation itself resolved, much as
+      LTspice's own FFT does. Pick a smaller one only to stop the spectrum lower; the bin width
+      stays the same.
     </p>
 
     <table>

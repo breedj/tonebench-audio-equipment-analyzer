@@ -192,9 +192,9 @@ export function sweepImportBlocker(
 export const SWEEP_BAND_CEILING_HZ = 100_000
 
 /**
- * Headroom between the band's top and the analysis rate's Nyquist, mirroring
- * `SimulationAnalysis.NyquistHeadroom` — which also keeps the top clear of the decimation filter's
- * own roll-off (`Resampler.PassbandFraction`, 0.9 of Nyquist).
+ * Headroom between a sweep band's top and the analysis rate's Nyquist, which keeps the top clear of
+ * the decimation filter's own roll-off (`Resampler.PassbandFraction`, 0.9 of Nyquist). The FFT
+ * import's suggestion no longer uses it, taking the largest size the run can fill instead.
  */
 const NYQUIST_HEADROOM = 1.2
 
@@ -213,8 +213,10 @@ export function sweepImportBand(usableS: number, nativeRateHz: number): SweepBan
   const hiHz = Math.min(SWEEP_BAND_CEILING_HZ, topTheRunCanCarry)
   const loHz = Math.max(1, 1 / usableS)
 
-  // The smallest size whose rate clears that top with the headroom, which is the server's own
-  // SuggestedFftSize rule; it cannot exceed maxFftSize, since hiHz was derived from it.
+  // The smallest size whose rate clears that top with the headroom -- deliberately not the largest,
+  // which the FFT import suggests: every run of a sweep is analysed at it, and a sweep reads its
+  // points at their tones, never the spectrum above. It cannot exceed maxFftSize, hiHz being
+  // derived from it.
   let fftSize = MIN_SIMULATION_FFT_SIZE
   while (fftSize < usableS * 2 * NYQUIST_HEADROOM * hiHz && fftSize < maxFftSize) fftSize *= 2
 

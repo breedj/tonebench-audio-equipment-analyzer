@@ -72,6 +72,11 @@ watch(
       resultName.value = detail.name
       stored.value = found
       reset()
+      // Opens on the largest FFT size the stored samples can fill, like a new import, rather than
+      // on the size the result has: a result imported when the suggestion stopped just past the
+      // measurement band (at ~35 kHz, say) is exactly the one somebody opens this to widen, and
+      // the bin width is the same at every size. "Back to stored" still returns to its own.
+      form.fftSize = fit.value.maxFftSize
     } catch (e) {
       error.value = (e as Error).message
     } finally {
@@ -115,6 +120,18 @@ const fit = computed(() =>
 )
 
 const unit = computed(() => stored.value?.source.leftUnit ?? 'V')
+
+// The size follows the largest the samples can fill while the start moves, as in the import
+// dialog: a later start leaves fewer samples, and a size left where it was would become "too large
+// for these samples" and disable Re-analyse. A smaller size chosen by hand is kept until it no
+// longer fits.
+watch(
+  () => fit.value.maxFftSize,
+  (max, previous) => {
+    if (!stored.value) return
+    if (form.fftSize > max || form.fftSize === previous) form.fftSize = max
+  },
+)
 
 /** Whether anything on the form differs from what the result already holds. */
 const changed = computed(() => {
@@ -262,7 +279,7 @@ async function submit() {
             FFT size
             <select v-model.number="form.fftSize" class="rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700">
               <option v-for="n in SIMULATION_FFT_SIZES" :key="n" :value="n" :disabled="n > fit.maxFftSize">
-                {{ n }}{{ n > fit.maxFftSize ? ' — too large for these samples' : '' }}
+                {{ n }}{{ n === stored.fftSize ? ' (stored)' : '' }}{{ n > fit.maxFftSize ? ' — too large for these samples' : '' }}
               </option>
             </select>
           </label>

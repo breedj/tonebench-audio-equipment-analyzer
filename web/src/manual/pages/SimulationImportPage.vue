@@ -450,8 +450,11 @@
 
     <p>
       In <strong>History details</strong>, an imported simulation's row carries a
-      <strong>Re-analyse</strong> button beside Edit and CSV. It opens the same settings, prefilled
-      with what that result was analysed at, and recomputes its spectrum, its distortion figures and
+      <strong>Re-analyse</strong> button beside Edit and CSV — that panel is the one at the foot of
+      the screen, below Notes, not the History list in the rail. It opens the same settings, prefilled
+      with what that result was analysed at except the FFT size, which opens on the largest the
+      stored samples can fill (the stored one is marked in the list, and <strong>Back to
+      stored</strong> returns to it). It recomputes its spectrum, its distortion figures and
       its stored parameters in place — same result, same name, same notes, same position in the
       Simulations group. If it is ticked on the chart, the trace is redrawn as soon as it is done.
     </p>

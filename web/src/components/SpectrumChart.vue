@@ -31,7 +31,7 @@ import ExpandToggle from './ExpandToggle.vue'
 import ChartZoomControls from './ChartZoomControls.vue'
 import type { ZoomWindow } from '../charts/zoomHistory'
 import { freqAxis } from '../freqAxis'
-import { resample } from '../measurements/resample'
+import { resampleColumnMax } from '../measurements/resample'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_LIVE_COLOR, fftOverlayColor, soleBandOverlay, spectrumAxisOverlay } from '../measurements/spectrumOverlayColors'
 import { overviewSpan, spanFrom } from '../measurements/overviewSpan'
@@ -1389,8 +1389,10 @@ function computeFrame(): FrameData | null {
     const offL = chL ? channelOffset(chL) : null
     const offR = chR ? channelOffset(chR) : null
     return [
-      overlay.visible && chL && offL !== null ? resample(toTrace(chL, offL), xs) : nullFill(nPoints),
-      overlay.visible && chR && offR !== null ? resample(toTrace(chR, offR), xs) : nullFill(nPoints),
+      // Max per column, not interpolation: a one-bin harmonic between two live columns otherwise
+      // reads the noise either side of it -- see resampleColumnMax.
+      overlay.visible && chL && offL !== null ? resampleColumnMax(toTrace(chL, offL), xs) : nullFill(nPoints),
+      overlay.visible && chR && offR !== null ? resampleColumnMax(toTrace(chR, offR), xs) : nullFill(nPoints),
     ]
   })
   return { fullLoFreqHz: lo, fullHiFreqHz: hi, data: [xs, left, right, leftPeak, rightPeak, leftMean, rightMean, ...overlayData] }

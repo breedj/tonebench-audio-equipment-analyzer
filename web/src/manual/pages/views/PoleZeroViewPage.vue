@@ -78,6 +78,53 @@ const markers: ManualMarker[] = [{ x: 0, color: 'grey' }]
       setting, and its panel writes the model out as a formula you can copy.
     </p>
 
+    <h2>What poles and zeros are</h2>
+    <p>
+      Any filter or amplifier built from resistors, capacitors, inductors and linear gain has a
+      response that can be written as one polynomial divided by another, in a complex frequency
+      <strong>s</strong>. Ordinary sine-wave frequencies lie along one line of that plane, s = jω;
+      the rest of the plane holds signals that also grow or decay. The roots of the two polynomials
+      are the whole description of the circuit, give or take an overall gain:
+    </p>
+    <ul>
+      <li>
+        A <strong>zero</strong> is a value of s where the <em>top</em> polynomial is zero, so the
+        response is zero there. One on the jω line is a frequency the circuit lets nothing through
+        at — a notch.
+      </li>
+      <li>
+        A <strong>pole</strong> is a value of s where the <em>bottom</em> polynomial is zero, so the
+        response would be infinite there. Physically it is one of the circuit's own
+        <strong>natural modes</strong>: what it does by itself after a kick. A pole on the real axis
+        is a plain exponential decay, like an RC network discharging; a conjugate pair off the axis
+        is a ring at its frequency, dying away at a rate set by how far the pair sits from the jω
+        line. A pole in the right half-plane is a mode that <em>grows</em> — an oscillator.
+      </li>
+    </ul>
+    <p>
+      <strong>From the Bode plot.</strong> Each root bends the response at its own frequency, and
+      the bends add:
+    </p>
+    <table>
+      <thead>
+        <tr><th>Root</th><th>Magnitude above it</th><th>Phase across it</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>One real pole</td><td>falls 20 dB per decade (6 dB per octave); −3 dB at the corner</td><td>turns by −90°, −45° at the corner</td></tr>
+        <tr><td>One real zero</td><td>rises 20 dB per decade</td><td>turns by +90°</td></tr>
+        <tr><td>A pole pair</td><td>falls 40 dB per decade, with a peak at the corner that grows with Q</td><td>turns by −180°, faster the higher the Q</td></tr>
+        <tr><td>A zero in the right half-plane</td><td>rises 20 dB per decade, like any zero</td><td>turns by −90°, the wrong way — the mark of a delay or an all-pass</td></tr>
+      </tbody>
+    </table>
+    <p>
+      So a single RC low-pass is one real pole at 1/(2πRC); a coupling capacitor is a zero at DC
+      with a pole at its corner, which is why the response rises from DC and then levels off; and
+      the simulator's fifth-order Butterworth is five poles and no zeros, which is why its skirt
+      falls at 100 dB per decade. Read the other way, the slopes and phase turns of a measured Bode
+      plot tell you roughly how many roots to expect, and where — which is a good check on what the
+      fit reports.
+    </p>
+
     <h2>What it plots</h2>
     <p>
       The axes are in <strong>hertz</strong>: σ/2π across and jω/2π up, so a pole at 2 kHz sits

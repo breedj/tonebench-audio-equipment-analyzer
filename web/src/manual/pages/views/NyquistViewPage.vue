@@ -150,6 +150,61 @@ const markers: ManualMarker[] = [{ y: 0, color: 'grey', dashed: true }]
       </p>
     </div>
 
+    <h2>What a stable curve looks like</h2>
+    <p>
+      <strong>The rule: the curve must not go round −1.</strong> Followed from low frequency to high,
+      a stable loop's contour passes −1 on its <em>right</em> — it crosses the negative real axis, if
+      at all, between −1 and the origin — and spirals into the origin. A contour that crosses to the
+      left of −1 and never comes back has enclosed it: closed, that loop oscillates. This is the
+      Nyquist criterion in the form that applies to an amplifier whose loop is stable with the
+      feedback disconnected, which is nearly every amplifier; the full criterion also counts the
+      loop's own unstable poles.
+    </p>
+    <p>
+      Staying outside the point is not enough — how far outside is what the margins are. These are
+      the figures a designer aims for. The last two columns are approximate, exact only for a loop
+      that behaves like two poles, but a real loop is rarely far off:
+    </p>
+    <table>
+      <thead>
+        <tr><th>Phase margin</th><th>Closed-loop peak</th><th>Step overshoot</th><th>Reading</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>60° or more</td><td>about 0.3 dB</td><td>about 9 %</td><td>Comfortable: flat, settles cleanly.</td></tr>
+        <tr><td>45°</td><td>about 2.4 dB</td><td>about 23 %</td><td>The usual minimum.</td></tr>
+        <tr><td>30°</td><td>about 5.7 dB</td><td>about 41 %</td><td>Visible peaking at the top of the band and ringing on a square wave.</td></tr>
+        <tr><td>0°</td><td>unbounded</td><td>—</td><td>Oscillates.</td></tr>
+      </tbody>
+    </table>
+    <p>
+      For gain margin, <strong>6 dB is the usual minimum and 10 dB comfortable</strong>: the loop
+      gain could double, or treble, before the curve reached −1. Gain margin matters most where the
+      loop gain is not fixed — a valve ageing, a load changing, a transformer whose leakage
+      resonance moves with the speaker on it.
+    </p>
+    <p>
+      <strong>The red disc is both margins at once.</strong> A contour that stays outside a circle of
+      radius 0.5 about −1 is guaranteed at least 6 dB of gain margin and about 29° of phase margin,
+      wherever it passes; and inside that disc the feedback is amplifying any disturbance at that
+      frequency by more than 6 dB instead of reducing it. A curve that clears both margin figures
+      but grazes the disc somewhere between the two crossings still peaks there.
+    </p>
+    <p>
+      <strong>A curve that crosses to the left of −1 and back again is conditionally stable.</strong>
+      It goes round −1 once one way and once the other, so as measured it is stable. But <em>lowering</em>
+      the loop gain shrinks the whole contour towards the origin and walks that left-hand crossing
+      onto −1 — so such an amplifier can be fine at small signals and break into oscillation when it
+      clips, the clipping being a drop in loop gain. The <strong>Stability</strong> panel reports
+      the crossing nearest −1, which is the one to check; whether there is a second one further out
+      is on the plot.
+    </p>
+    <p>
+      Two limits of a measured curve: it covers only the swept band, so a crossing above the top of
+      the sweep is not on it, and a loop with gain left at the top of the band has its most likely
+      crossing out of sight; and it is drawn for positive frequency only — the negative half is its
+      mirror image in the real axis, which is why the margins never need it.
+    </p>
+
     <h2>Controls</h2>
     <ul>
       <li>

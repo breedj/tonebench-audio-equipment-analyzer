@@ -136,6 +136,44 @@ const markers: ManualMarker[] = [
       </p>
     </div>
 
+    <h2>What a stable curve looks like</h2>
+    <p>
+      The same rule as on the
+      <button type="button" class="manual-link" @click="showPage('view-nyquist')">Nyquist</button>
+      view, moved into these axes. Travelling down the curve from low frequency to high:
+    </p>
+    <ul>
+      <li>
+        <strong>Where it crosses 0 dB, it must be to the right of −180°</strong> — the phase not yet
+        at a half-turn. The distance is the phase margin; aim for 45° at least and 60° for a flat,
+        cleanly settling response.
+      </li>
+      <li>
+        <strong>Where it crosses −180°, it must be below 0 dB.</strong> The distance down is the gain
+        margin; aim for 6 dB at least and 10 dB to be comfortable.
+      </li>
+      <li>
+        <strong>It must stay out of the red lens</strong> around the critical point. Outside it, the
+        loop is guaranteed at least 6 dB of gain margin and about 29° of phase margin; inside, the
+        feedback is amplifying disturbances at that frequency by more than 6 dB rather than reducing
+        them, which shows as a peak in the closed-loop response.
+      </li>
+      <li>
+        <strong>Inside the dotted |1+G| = 1 contour the feedback is making things worse</strong>:
+        noise and distortion at those frequencies come out larger than they would with no feedback at
+        all. Every real loop passes through it somewhere near its crossover; the aim is to pass through
+        it briefly and far from the lens.
+      </li>
+    </ul>
+    <p>
+      A curve that swings to the left of −180° while still above 0 dB, and comes back to the right of
+      it before falling through 0 dB, is <strong>conditionally stable</strong>: stable as measured,
+      but a drop in loop gain — such as the amplifier clipping — moves the whole curve straight down,
+      and that left-hand swing comes down onto the critical point. The Nyquist page has the table of
+      margins against peaking and overshoot. And like any measured curve this one shows only the
+      swept band, so a crossing above the top of the sweep is not on it.
+    </p>
+
     <h2>Controls</h2>
     <p>
       <strong>Invert loop sign</strong>, <strong>Show fitted model</strong> and

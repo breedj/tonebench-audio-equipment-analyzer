@@ -84,7 +84,28 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
 
     public double InputRangeDbv => inner.InputRangeDbv;
 
-    public long DroppedRxChunks => inner.DroppedRxChunks + Interlocked.Read(ref _extraDroppedChunks);
+    /// <summary>
+    /// The simulator's count plus the faults put in -- and, while a faulted configure's stimulus is
+    /// playing, one more on every <b>read</b> as well as on every streamed block.
+    ///
+    /// <para>The per-block count alone raced the bracket it exists to trip. A stepped point's record
+    /// is one 4096-frame block, and the block is counted in <see cref="StreamAsync"/> <i>before</i>
+    /// it is handed to the session: a pump thread descheduled between the two let the runner read
+    /// its "before" figure and flush in that gap, after which that one block filled the whole
+    /// measured record and the "after" figure matched -- the next block being 85 ms away. It failed
+    /// once, on a loaded macOS Intel CI runner (2026-12-06). Counting on the read makes any bracket
+    /// taken wholly inside a faulted configure see a break, which is what "every block of this
+    /// stimulus lost audio" means, with no interleaving left to decide it.</para>
+    /// </summary>
+    public long DroppedRxChunks
+    {
+        get
+        {
+            if (DropDuringConfigure.Contains(Volatile.Read(ref _activeVoiced)))
+                Interlocked.Increment(ref _extraDroppedChunks);
+            return inner.DroppedRxChunks + Interlocked.Read(ref _extraDroppedChunks);
+        }
+    }
 
     public long DroppedBlocks => inner.DroppedBlocks;
 

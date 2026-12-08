@@ -3,6 +3,7 @@ using Tonebench.App.Streaming;
 using Tonebench.Data;
 using Tonebench.Device;
 using Tonebench.Dsp;
+using Tonebench.App.Json;
 
 namespace Tonebench.App.Services;
 
@@ -313,7 +314,7 @@ public sealed record SimulationAnalysis(
     /// reader of it — the report, the client's settings panel — keeps working untouched.
     /// </summary>
     public string ToParamsJson(JsonSerializerOptions options, double analysisRateHz) =>
-        JsonSerializer.Serialize(ToParameters(analysisRateHz), options);
+        AppJson.Serialize(ToParameters(analysisRateHz), options);
 
     public FftSpectrumParameters ToParameters(double analysisRateHz) => new(
         FftSize: FftSize,
@@ -351,7 +352,7 @@ public sealed record SimulationAnalysis(
     {
         // Through the lenient pass, so a result whose filter chain holds a block from a newer build
         // still says whether it is a simulation -- see StoredFilterChains.
-        var parameters = JsonSerializer.Deserialize<FftSpectrumParameters>(
+        var parameters = AppJson.Deserialize<FftSpectrumParameters>(
             StoredFilterChains.DropUnknownKinds(paramsJson, out _), options);
         if (parameters?.Simulation is not { } simulation)
             return null;

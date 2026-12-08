@@ -5,6 +5,7 @@ using Tonebench.App.Services;
 using Tonebench.Data;
 using Tonebench.Dsp;
 using Tonebench.Dsp.Fft;
+using Tonebench.App.Json;
 
 namespace Tonebench.App.Endpoints;
 
@@ -287,7 +288,7 @@ public static class ImpulseResponseEndpoints
         {
             try
             {
-                parameters = JsonSerializer.Deserialize<ImpulseResponseParameters>(detail.ParamsJson, serializerOptions);
+                parameters = AppJson.Deserialize<ImpulseResponseParameters>(detail.ParamsJson, serializerOptions);
             }
             catch (JsonException)
             {

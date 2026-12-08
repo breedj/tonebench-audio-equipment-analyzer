@@ -6,6 +6,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 using Tonebench.App.Endpoints;
 using Tonebench.Data;
+using Tonebench.App.Json;
 
 namespace Tonebench.App.Services;
 
@@ -630,7 +631,7 @@ public sealed class ProjectSessionService(
 
         try
         {
-            return JsonSerializer.Deserialize<T>(stored, jsonOptions.Value.SerializerOptions) ?? fallback;
+            return AppJson.Deserialize<T>(stored, jsonOptions.Value.SerializerOptions) ?? fallback;
         }
         catch (JsonException)
         {
@@ -639,5 +640,5 @@ public sealed class ProjectSessionService(
     }
 
     private Task WriteDocumentAsync<T>(string key, T document, CancellationToken ct) =>
-        config.SetAsync(key, JsonSerializer.Serialize(document, jsonOptions.Value.SerializerOptions), ct);
+        config.SetAsync(key, AppJson.Serialize(document, jsonOptions.Value.SerializerOptions), ct);
 }

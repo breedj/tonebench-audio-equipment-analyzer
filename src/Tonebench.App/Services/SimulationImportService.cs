@@ -6,6 +6,7 @@ using Tonebench.App.Streaming;
 using Tonebench.Data;
 using Tonebench.Dsp;
 using Tonebench.Dsp.Fft;
+using Tonebench.App.Json;
 
 namespace Tonebench.App.Services;
 
@@ -726,7 +727,7 @@ public sealed class SimulationImportService(
             SweepIndex: info.Sweeps.Count > 1 ? sweep.Index : null,
             SweepLabel: sweep.Label);
 
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new OscilloscopeParameters(
                 SampleRateHz: rateHz,
                 RecordSeconds: frames / rateHz,
@@ -1117,7 +1118,7 @@ public sealed class SimulationImportService(
         double octaves = lowHz > 0.0 && highHz > lowHz ? Math.Log2(highHz / lowHz) : 0.0;
         int stepsPerOctave = octaves > 0.0 ? (int)Math.Round((points.Count - 1) / octaves) : 0;
 
-        return JsonSerializer.Serialize(
+        return AppJson.Serialize(
             new ThdVsFrequencyParameters(
                 StartFreqHz: lowHz,
                 EndFreqHz: highHz,
@@ -1169,7 +1170,7 @@ public sealed class SimulationImportService(
         double octaves = startVolt > 0.0 && endVolt > startVolt ? Math.Log2(endVolt / startVolt) : 0.0;
         int stepsPerOctave = octaves > 0.0 ? (int)Math.Round((ordered.Count - 1) / octaves) : 0;
 
-        return JsonSerializer.Serialize(
+        return AppJson.Serialize(
             new ThdVsAmplitudeParameters(
                 // Every run plays the same tone -- that is what makes this a level sweep -- so the
                 // first run's measured fundamental is the sweep's frequency.

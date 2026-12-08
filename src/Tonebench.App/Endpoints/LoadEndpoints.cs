@@ -62,7 +62,9 @@ public static class LoadEndpoints
             catch (Exception ex) when (ex is Qa451DeviceNotFoundException or Qa451DeviceLostException
                 or PlatformNotSupportedException)
             {
-                return Results.Json(await load.GetStatusAsync(ct), statusCode: StatusCodes.Status503ServiceUnavailable);
+                return Results.Json(
+                    await load.GetStatusAsync(ct), AppJsonContext.Default.LoadStatusResponse,
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         });
 
@@ -105,7 +107,8 @@ public static class LoadEndpoints
                 // The selection is stored and the error is on the status: a user who has said "I
                 // have a QA451" should not have that undone because it happens to be unplugged.
                 return Results.Json(
-                    await load.GetStatusAsync(ct), statusCode: StatusCodes.Status503ServiceUnavailable);
+                    await load.GetStatusAsync(ct), AppJsonContext.Default.LoadStatusResponse,
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
             return Results.Ok(await load.GetStatusAsync(ct));

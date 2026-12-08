@@ -7,6 +7,7 @@ using Tonebench.App.Streaming;
 using Tonebench.Data;
 using Tonebench.Device;
 using Tonebench.Dsp;
+using Tonebench.App.Json;
 
 namespace Tonebench.App.Services;
 
@@ -200,7 +201,7 @@ public sealed class MeasurementSaveService(
     /// defaults instead of its own stored ones.
     /// </summary>
     public string DefaultSweepParametersJson() =>
-        JsonSerializer.Serialize(new ThdVsFrequencyParameters(
+        AppJson.Serialize(new ThdVsFrequencyParameters(
             StartFreqHz: 20.0,
             EndFreqHz: 20000.0,
             StepsPerOctave: 5,
@@ -233,7 +234,7 @@ public sealed class MeasurementSaveService(
     /// <c>AmplitudeSweepConfigPanel.vue</c>'s own defaults.
     /// </summary>
     public string DefaultAmplitudeSweepParametersJson() =>
-        JsonSerializer.Serialize(new ThdVsAmplitudeParameters(
+        AppJson.Serialize(new ThdVsAmplitudeParameters(
             FixedFreqHz: 1000.0,
             StartAmplitudeVolt: 0.001,
             EndAmplitudeVolt: 1.0,
@@ -273,7 +274,7 @@ public sealed class MeasurementSaveService(
     public string DefaultImdSweepParametersJson()
     {
         var smpte = IntermodulationPresets.Resolve(IntermodulationPreset.Smpte);
-        return JsonSerializer.Serialize(new ImdVsAmplitudeParameters(
+        return AppJson.Serialize(new ImdVsAmplitudeParameters(
             Preset: nameof(IntermodulationPreset.Smpte),
             ToneLowHz: smpte.LowHz,
             ToneHighHz: smpte.HighHz,
@@ -312,7 +313,7 @@ public sealed class MeasurementSaveService(
     /// right input as the reference.
     /// </summary>
     public string DefaultFrequencyResponseParametersJson() =>
-        JsonSerializer.Serialize(new FrequencyResponseParameters(
+        AppJson.Serialize(new FrequencyResponseParameters(
             FrequencySpanHz: 96000.0,
             ResolutionMultiplier: 1,
             LevelMode: nameof(ThdSweepLevelMode.OutputVoltage),
@@ -342,7 +343,7 @@ public sealed class MeasurementSaveService(
     /// and defaulting to the right channel would silently require the user to have wired it.</para>
     /// </summary>
     public string DefaultImpulseResponseParametersJson() =>
-        JsonSerializer.Serialize(new ImpulseResponseParameters(
+        AppJson.Serialize(new ImpulseResponseParameters(
             // Pink noise, the widest span, 0.73 Hz bins and four averages. Kept in step with
             // ImpulseResponseConfigPanel.vue, which carries the note about what the span means for
             // the decay charts' own defaults.
@@ -382,7 +383,7 @@ public sealed class MeasurementSaveService(
     /// load.</para>
     /// </summary>
     public string DefaultSteppedResponseParametersJson() =>
-        JsonSerializer.Serialize(new SteppedResponseParameters(
+        AppJson.Serialize(new SteppedResponseParameters(
             StartFreqHz: 20.0,
             EndFreqHz: 20000.0,
             StepsPerOctave: 5,
@@ -410,7 +411,7 @@ public sealed class MeasurementSaveService(
     /// the referenced method needs a second cable the bench may not have.
     /// </summary>
     public string DefaultOutputImpedanceParametersJson() =>
-        JsonSerializer.Serialize(new OutputImpedanceParameters(
+        AppJson.Serialize(new OutputImpedanceParameters(
             StartFreqHz: 20.0,
             EndFreqHz: 20000.0,
             StepsPerOctave: 3,
@@ -434,7 +435,7 @@ public sealed class MeasurementSaveService(
     /// default against an amplifier whose gain is not yet known.
     /// </summary>
     public string DefaultCrosstalkParametersJson() =>
-        JsonSerializer.Serialize(new CrosstalkParameters(
+        AppJson.Serialize(new CrosstalkParameters(
             StartFreqHz: 20.0,
             EndFreqHz: 20000.0,
             StepsPerOctave: 5,
@@ -460,7 +461,7 @@ public sealed class MeasurementSaveService(
     /// Rising through zero, which is where a symmetric waveform crosses.</para>
     /// </summary>
     public string DefaultOscilloscopeParametersJson() =>
-        JsonSerializer.Serialize(new OscilloscopeParameters(
+        AppJson.Serialize(new OscilloscopeParameters(
             SampleRateHz: 192_000.0,
             RecordSeconds: 0.02,
             PreTriggerFraction: 0.25,
@@ -509,7 +510,7 @@ public sealed class MeasurementSaveService(
     /// standards unticks it and captures them, and that choice is then stored on the type.
     /// </param>
     public string DefaultImpedanceParametersJson(bool useGlobalFixture = false, bool globalShortAvailable = false) =>
-        JsonSerializer.Serialize(new ImpedanceParameters(
+        AppJson.Serialize(new ImpedanceParameters(
             Method: nameof(ImpedanceMethod.ReferenceResistor),
             Stimulus: nameof(ImpedanceStimulus.PinkNoise),
             ReferenceOhms: 100.0,
@@ -753,8 +754,8 @@ public sealed class MeasurementSaveService(
                     ? snapshotNoise.MainsFrequencyHz
                     : parameters.MainsFrequencyHz,
             };
-        string paramsJson = JsonSerializer.Serialize(parameters, SerializerOptions);
-        string? genJson = JsonSerializer.Serialize(parameters.Generator, SerializerOptions);
+        string paramsJson = AppJson.Serialize(parameters, SerializerOptions);
+        string? genJson = AppJson.Serialize(parameters.Generator, SerializerOptions);
 
         var spectra = snapshots
             .Select(s => new StoredSpectrumInput(
@@ -903,7 +904,7 @@ public sealed class MeasurementSaveService(
         bool amplitudeAxis = request.Axis == SweepAxis.Amplitude;
 
         string paramsJson = amplitudeAxis
-            ? JsonSerializer.Serialize(
+            ? AppJson.Serialize(
                 new ThdVsAmplitudeParameters(
                     request.FixedFreqHz, request.StartAmplitudeVolt, request.EndAmplitudeVolt,
                     request.StepsPerOctave, request.LoadOhms, request.ProcessLeft, request.ProcessRight,
@@ -923,7 +924,7 @@ public sealed class MeasurementSaveService(
                     StopFromLevel: request.StopFromLevel,
                     RestSeconds: request.RestSeconds),
                 SerializerOptions)
-            : JsonSerializer.Serialize(
+            : AppJson.Serialize(
                 new ThdVsFrequencyParameters(
                     request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave,
                     request.LevelMode.ToString(), request.LevelValue, request.LevelUnit.ToString(),
@@ -997,7 +998,7 @@ public sealed class MeasurementSaveService(
         var request = imdSweepRunner.LastRequest
             ?? throw new InvalidOperationException("No IMD sweep has been run yet.");
 
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new ImdVsAmplitudeParameters(
                 request.Preset.ToString(), request.ToneLowHz, request.ToneHighHz, request.LowToHighRatio,
                 request.Method.ToString(), request.MaxOrder,
@@ -1127,7 +1128,7 @@ public sealed class MeasurementSaveService(
         var request = responseRunner.LastRequest
             ?? throw new InvalidOperationException("No frequency response has been measured yet.");
 
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new FrequencyResponseParameters(
                 request.FrequencySpanHz, request.ResolutionMultiplier,
                 request.LevelMode.ToString(), request.LevelValue, request.LevelUnit.ToString(),
@@ -1184,7 +1185,7 @@ public sealed class MeasurementSaveService(
         IReadOnlyList<JsonElement>? annotations,
         CancellationToken ct)
     {
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new OscilloscopeParameters(
                 SampleRateHz: record.SampleRateHz,
                 RecordSeconds: record.FrameCount / record.SampleRateHz,
@@ -1313,7 +1314,7 @@ public sealed class MeasurementSaveService(
         var sizes = FftSizeRange(CrosstalkRunner.BuildSteps(request));
         double? inputRangeDbv = crosstalkRunner.AsRunInputRangeDbv;
 
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new CrosstalkParameters(
                 request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave,
                 request.Direction.ToString(),
@@ -1369,7 +1370,7 @@ public sealed class MeasurementSaveService(
         var (firstGain, secondGain) = outputImpedanceRunner.GainTraces;
         var sizes = FftSizeRange(OutputImpedanceRunner.BuildSteps(request));
 
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new OutputImpedanceParameters(
                 request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave,
                 request.LevelMode.ToString(), request.LevelValue, request.LevelUnit.ToString(),
@@ -1436,7 +1437,7 @@ public sealed class MeasurementSaveService(
         var sizes = FftSizeRange(SteppedResponseRunner.BuildSteps(request));
         double? inputRangeDbv = steppedResponseRunner.AsRunInputRangeDbv;
 
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new SteppedResponseParameters(
                 request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave,
                 request.LevelMode.ToString(), request.LevelValue, request.LevelUnit.ToString(),
@@ -1505,7 +1506,7 @@ public sealed class MeasurementSaveService(
         var impulse = impulseRunner.LastImpulse
             ?? throw new InvalidOperationException("No impulse response has been measured yet.");
 
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new ImpulseResponseParameters(
                 request.FrequencySpanHz, request.ResolutionMultiplier,
                 request.LevelMode.ToString(), request.LevelValue, request.LevelUnit.ToString(),
@@ -1614,7 +1615,7 @@ public sealed class MeasurementSaveService(
 
         // The calibrations are stored with the result too, not just on the type: a saved measurement
         // that cannot say which fixture calibration produced it is not reproducible.
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             new ImpedanceParameters(
                 request.Method.ToString(),
                 request.Stimulus.ToString(),
@@ -2144,7 +2145,7 @@ public sealed class MeasurementSaveService(
         if (stored is null)
             throw new InvalidOperationException("This result's stored parameters cannot be read.");
 
-        stored["chartAnnotations"] = JsonSerializer.SerializeToNode(annotations, SerializerOptions);
+        stored["chartAnnotations"] = AppJson.SerializeToNode(annotations, SerializerOptions);
         await measurementRepository.UpdateResultParamsJsonAsync(resultId, stored.ToJsonString(SerializerOptions), ct);
     }
 
@@ -2262,7 +2263,7 @@ public sealed class MeasurementSaveService(
     private FftSpectrumParameters? DeserializeFftParameters(string paramsJson, out IReadOnlyList<string> droppedFilterKinds)
     {
         string readable = StoredFilterChains.DropUnknownKinds(paramsJson, out droppedFilterKinds);
-        return JsonSerializer.Deserialize<FftSpectrumParameters>(readable, SerializerOptions);
+        return AppJson.Deserialize<FftSpectrumParameters>(readable, SerializerOptions);
     }
 
     /// <summary>
@@ -2403,7 +2404,7 @@ public sealed class MeasurementSaveService(
     }
 
     public string BuildCurrentParametersJson(StagedMeasurementConfig? staged = null) =>
-        JsonSerializer.Serialize(BuildParameters(staged), SerializerOptions);
+        AppJson.Serialize(BuildParameters(staged), SerializerOptions);
 
     /// <summary>
     /// Same as <see cref="BuildCurrentParametersJson"/> with no staged config, except a brand-new
@@ -2446,7 +2447,7 @@ public sealed class MeasurementSaveService(
         // 2026-10-17: a chart that refits itself the moment a run ends moves the window out from
         // under whoever set it, so it is now an opt-in on every kind, which is also the one answer
         // the six screens can all give (Joost's call).
-        return JsonSerializer.Serialize(parameters, SerializerOptions);
+        return AppJson.Serialize(parameters, SerializerOptions);
     }
 
     private static int ChannelIndex(StreamChannel channel) => channel == StreamChannel.Left ? 0 : 1;

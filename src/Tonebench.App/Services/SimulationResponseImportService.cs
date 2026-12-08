@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
 using Tonebench.Data;
 using Tonebench.Dsp;
+using Tonebench.App.Json;
 
 namespace Tonebench.App.Services;
 
@@ -641,7 +642,7 @@ public sealed class SimulationResponseImportService(
         ImpedanceParameters? parameters;
         try
         {
-            parameters = JsonSerializer.Deserialize<ImpedanceParameters>(detail.ParamsJson, SerializerOptions);
+            parameters = AppJson.Deserialize<ImpedanceParameters>(detail.ParamsJson, SerializerOptions);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException)
         {
@@ -683,7 +684,7 @@ public sealed class SimulationResponseImportService(
         var trace = ImpedanceTraceBuilder.BuildPoints(
             ImpedanceTraceKind.Impedance, freqHz, z, [.. Enumerable.Repeat(1.0, freqHz.Length)]);
 
-        string paramsJson = JsonSerializer.Serialize(
+        string paramsJson = AppJson.Serialize(
             parameters with { AcSimulation = simulation with { CurrentDirection = wanted.ToString() } },
             SerializerOptions);
 
@@ -724,7 +725,7 @@ public sealed class SimulationResponseImportService(
     /// </summary>
     private string ImpedanceParamsJson(
         AcSimulationSource source, AcSimulationSweep sweep, AcImpedanceCurrentDirection direction) =>
-        JsonSerializer.Serialize(
+        AppJson.Serialize(
             new ImpedanceParameters(
                 Method: ImpedanceMethod.ReferenceResistor.ToString(),
                 Stimulus: ImpedanceStimulus.SteppedSine.ToString(),

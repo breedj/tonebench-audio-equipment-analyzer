@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tonebench.Data;
 using Tonebench.Dsp;
+using Tonebench.App.Json;
 
 namespace Tonebench.App.Services;
 
@@ -141,7 +142,7 @@ public sealed record AcSimulationAnalysis(
     /// existing reader of it keeps working untouched.
     /// </summary>
     public string ToParamsJson(JsonSerializerOptions options) =>
-        JsonSerializer.Serialize(ToParameters(), options);
+        AppJson.Serialize(ToParameters(), options);
 
     public FrequencyResponseParameters ToParameters() => new(
         // An AC run is a sweep of its own choosing, not a chirp over a span at a resolution, so
@@ -174,7 +175,7 @@ public sealed record AcSimulationAnalysis(
     /// </summary>
     public static AcSimulationAnalysis? FromParamsJson(string paramsJson, JsonSerializerOptions options)
     {
-        var parameters = JsonSerializer.Deserialize<FrequencyResponseParameters>(paramsJson, options);
+        var parameters = AppJson.Deserialize<FrequencyResponseParameters>(paramsJson, options);
         if (parameters?.AcSimulation is not { } simulation)
             return null;
 

@@ -61,10 +61,13 @@ describe('componentReading', () => {
     expect(reading.label).toBe('Loudspeaker')
     expect(reading.rows.map((r) => r.label)).toEqual(['fs', 'Zmax', 'Re', 'f1 / f2', 'Qms', 'Qes', 'Qts'])
     const byLabel = Object.fromEntries(reading.rows.map((r) => [r.label, r.value]))
-    // The grid sample nearest 45 Hz, at 48 per octave.
-    expect(byLabel.fs).toBe('44.90 Hz')
-    expect(byLabel.Zmax).toBe('59.996 Ω')
-    expect(byLabel.Qms).toBe('2.49')
+    // 45 Hz exactly, interpolated between samples -- the nearest grid sample at 48 per octave is
+    // 44.90 Hz, which is what this read before refinePeak.
+    expect(byLabel.fs).toBe('45.00 Hz')
+    expect(byLabel.Zmax).toBe('60.000 Ω')
+    // The 2.5 the model was built with. 2.49 before the peak was interpolated: a Zmax read 4 mΩ low
+    // put the skirts' level, and so the width, a little off.
+    expect(byLabel.Qms).toBe('2.50')
     expect(reading.notes).toEqual([LOUDSPEAKER_NOTE])
   })
 
@@ -77,7 +80,9 @@ describe('componentReading', () => {
     expect(reading.notes).toHaveLength(1)
     expect(reading.notes[0]).toContain('ported (bass-reflex)')
     // Both peaks and the minimum between them, named, in ascending order.
-    expect(reading.notes[0]).toContain('at 37.85 Hz and 104.0 Hz')
+    // The chosen peak is interpolated (104.1 Hz, the model's 104 Hz pulled up a little by the other
+    // resonance's skirt); the rival is the sample it is, being only named.
+    expect(reading.notes[0]).toContain('at 37.85 Hz and 104.1 Hz')
     expect(reading.notes[0]).toContain('minimum between them at 62.74 Hz')
   })
 

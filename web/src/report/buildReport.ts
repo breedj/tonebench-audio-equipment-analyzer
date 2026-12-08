@@ -43,6 +43,7 @@ import { responseDisplayFromParams, responsePhaseKindFromParams, responseRightCh
 import { sweepDisplayFromParams } from '../sweep/display'
 import { sweepMethodFromParams } from '../sweep/points'
 import { chapterSections } from './builders'
+import { appendAddedMass, impedanceAddedMassReport } from './builders/impedance'
 import { reportAccent } from './palette'
 import { blobToBase64 } from './download'
 import type { ReportElementId } from './elements'
@@ -301,6 +302,8 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       equivalentHz: impedanceEquivalentHzFromParams(displayParams),
       referenceOhms: run.referenceOhms,
       generatorAmpDbv: run.generatorAmpDbv,
+      // The mass and Sd are the type's; which run was which is the screen's alone and not stored.
+      addedMass: { ...impedanceAddedMassFromParams(displayParams), freeId: null, loadedId: null },
     }
   }
 
@@ -363,6 +366,13 @@ function impedanceRunFromParams(paramsJson: string): { referenceOhms: number; ge
 function impedanceDutTypeFromParams(paramsJson: string | null | undefined): DutType {
   const stored = parseStoredDisplay(paramsJson) as { chartDutType?: unknown } | null
   return isDutType(stored?.chartDutType) ? stored.chartDutType : 'None'
+}
+
+/** The Added mass section's mass and Sd as the type stores them; null where it holds none, or nonsense. */
+function impedanceAddedMassFromParams(paramsJson: string | null | undefined): { massG: number | null; sdCm2: number | null } {
+  const stored = parseStoredDisplay(paramsJson) as { chartAddedMassG?: unknown; chartSdCm2?: unknown } | null
+  const positive = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null)
+  return { massG: positive(stored?.chartAddedMassG), sdCm2: positive(stored?.chartSdCm2) }
 }
 
 /** The frequency the readout's Equivalent circuit block is set to; 1 kHz for a type that never chose. */
@@ -589,6 +599,9 @@ async function buildCombinedChapter(plan: ReportPlan, onProgress?: (message: str
     sections.push(...chapterSections(subject, textElements, plan.views))
   }
 
+  // The one block about two runs at once, after every run's own readings.
+  if (plan.elements.includes('component')) sections.push(...(impedanceAddedMassReport(plan.subjects)?.sections ?? []))
+
   return {
     // One chapter of several measurements, so its heading names them rather than one of them.
     title: plan.subjects.map(subjectLabel).join(', '),
@@ -618,6 +631,7 @@ export async function buildMeasurementReport(plan: ReportPlan, onProgress?: (mes
       onProgress?.(`Rendering ${subjectLabel(subject)}…`)
       chapters.push(await buildChapter(subject, plan.elements, plan.views, plan.monochrome))
     }
+    if (plan.elements.includes('component')) appendAddedMass(chapters, plan.subjects)
   }
 
   return {
@@ -653,6 +667,19 @@ export async function buildProjectReport(
     chapters.push(await buildChapter(subject, elements, chapterViews, monochrome))
   }
   onProgress?.(items.length, items.length, '')
+
+  // Per measurement type: the runs of one driver are results of one type, and only those whose own
+  // chapter prints the component block take part.
+  for (const typeId of new Set(items.map((i) => i.subject.typeId))) {
+    const subjects: ReportSubject[] = []
+    const typeChapters: ReportChapter[] = []
+    items.forEach((item, i) => {
+      if (item.subject.typeId !== typeId || !item.elements.includes('component')) return
+      subjects.push(item.subject)
+      typeChapters.push(chapters[i])
+    })
+    appendAddedMass(typeChapters, subjects)
+  }
 
   return {
     title: project.name,

@@ -4,17 +4,28 @@ import {
   type ImpedanceCalibrationJson,
   type ImpedanceParameters,
   type ImpedanceStimulusName,
+  type ReportChapter,
   type ReportRow,
   type ReportSection,
   type SweepLevelUnit,
 } from '../../api/client'
 import type { ImpedanceTrace } from '../../composables/useImpedance'
+import {
+  AIR_DENSITY_KG_M3,
+  SPEED_OF_SOUND_M_S,
+  addedMassCandidates,
+  addedMassParameters,
+  formatAddedMass,
+  isRefusal,
+  pickAddedMassPair,
+} from '../../impedance/addedMass'
 import type { DutType } from '../../impedance/component'
 import { formatInductance, formatOhms } from '../../impedance/equivalent'
 import { componentReading, equivalentAt, equivalentRows, impedanceReadings } from '../../impedance/readings'
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
-import type { ReportSubject } from '../types'
+import type { ReadingsSubject } from '../../impedance/readingsTable'
+import { subjectLabel, type ReportSubject } from '../types'
 import { descriptionSections, genericSettingsSection, runWarningSections } from './generic'
 
 /**
@@ -289,6 +300,109 @@ export function impedanceEquivalentSections(traces: ImpedanceTrace[], equivalent
       rows: equivalentRows(reading).map((r) => ({ label: r.label, value: r.value })),
     },
   ]
+}
+
+/**
+ * The Readings panel's Added mass block — Mms, Cms, Vas and Bl from a free-air and a mass-loaded run —
+ * for the runs in a report, and the id of the subject whose chapter it belongs in; null when there is
+ * nothing to print.
+ *
+ * <p>It is the one impedance block that is about <i>two</i> runs, so it cannot come out of
+ * impedanceSections, which sees one subject at a time. The caller hands it every subject of the
+ * report and puts the sections in the chapter of the free-air run, the run Cms, Vas and Bl are taken
+ * from; in a combined chapter there is only one chapter to put them in.</p>
+ *
+ * <p>The settings are the live subject's where there is one — the screen's mass, Sd and the pair it
+ * was told to use — and otherwise the first stored subject's, which are the type's own. The pair is
+ * then picked exactly as the panel picks it, from the curves that are <i>in the report</i>: a run on
+ * the chart but not ticked in the report dialog cannot take part, and a named run that is missing
+ * falls back to the default pick, highest fs as free air and lowest as loaded. Printed only when the
+ * type says the DUT is a loudspeaker; with fewer than two usable runs it says why only when a mass was
+ * entered, a report of one driver run being the ordinary case and nothing to apologise for.</p>
+ */
+export function impedanceAddedMassReport(
+  subjects: readonly ReportSubject[],
+): { sections: ReportSection[]; subjectId: string } | null {
+  const impedance = subjects.filter((s) => s.data.kind === 'impedance')
+  const settings = impedance.find((s) => s.resultId === null) ?? impedance[0]
+  if (!settings || settings.data.kind !== 'impedance' || settings.data.dutType !== 'Loudspeaker') return null
+  const inputs = settings.data.addedMass ?? { massG: null, sdCm2: null, freeId: null, loadedId: null }
+
+  const runs: ReadingsSubject[] = []
+  for (const s of impedance) {
+    if (s.data.kind !== 'impedance') continue
+    const trace = s.data.traces.find((t) => t.kind === 'Impedance' && t.freqHz.length > 0)
+    if (!trace) continue
+    runs.push({
+      id: s.id,
+      name: subjectLabel(s),
+      trace,
+      referenceOhms: s.data.referenceOhms,
+      generatorAmpDbv: s.data.generatorAmpDbv,
+      run: runs.length,
+      live: s.resultId === null,
+    })
+  }
+
+  const candidates = addedMassCandidates(runs)
+  const pair = pickAddedMassPair(candidates, inputs.freeId, inputs.loadedId)
+  if (!pair) {
+    if (inputs.massG === null) return null
+    const have = candidates.length === 1 ? 'only one run' : 'no run'
+    return {
+      subjectId: candidates[0]?.id ?? settings.id,
+      sections: [
+        {
+          kind: 'paragraph',
+          title: 'Added mass',
+          text:
+            `An added mass of ${formatNumber(inputs.massG)} g was entered, but ${have} in this report has a single ` +
+            'clean resonance. Include both the free-air run and the mass-loaded run to print Mms, Cms, Vas and Bl.',
+        },
+      ],
+    }
+  }
+
+  const result = addedMassParameters(pair.free.resonance, pair.loaded.resonance, inputs.massG, inputs.sdCm2)
+  const rows: ReportRow[] = [
+    { label: 'Free-air run', value: `${pair.free.name} · fs ${formatHz(pair.free.resonance.fsHz)}` },
+    { label: 'Mass-loaded run', value: `${pair.loaded.name} · fs′ ${formatHz(pair.loaded.resonance.fsHz)}` },
+    { label: 'Added mass', value: inputs.massG === null ? '—' : `${formatNumber(inputs.massG)} g` },
+    { label: 'Sd', value: inputs.sdCm2 === null ? '—' : `${formatNumber(inputs.sdCm2)} cm²` },
+  ]
+  const notes: string[] = []
+  if (isRefusal(result)) {
+    notes.push(result.refusal)
+  } else {
+    const figures = formatAddedMass(result)
+    rows.push(
+      { label: 'fs drop', value: `${(result.drop * 100).toFixed(1)} % (1 % error in fs → ${result.sensitivity.toFixed(1)} % in Mms)` },
+      { label: 'Mms', value: figures.mms },
+      { label: 'Cms', value: figures.cms },
+      { label: 'Vas', value: figures.vas },
+      { label: 'Bl', value: figures.bl },
+    )
+    notes.push(...result.notes)
+    if (result.vasM3 !== null) {
+      notes.push(`Vas taken with ρ = ${AIR_DENSITY_KG_M3} kg/m³ and c = ${SPEED_OF_SOUND_M_S} m/s, dry air at 20 °C.`)
+    }
+  }
+
+  const sections: ReportSection[] = [{ kind: 'keyValues', title: 'Added mass', rows }]
+  if (notes.length > 0) sections.push({ kind: 'paragraph', title: null, text: notes.join('\n') })
+  return { sections, subjectId: pair.free.id }
+}
+
+/**
+ * Puts the Added mass block (impedanceAddedMassReport) at the end of the chapter it belongs to:
+ * `chapters[i]` is `subjects[i]`'s. A chapter per run cannot compute it on its own, the block being
+ * about two of them, so it is added once every chapter exists.
+ */
+export function appendAddedMass(chapters: readonly ReportChapter[], subjects: readonly ReportSubject[]): void {
+  const block = impedanceAddedMassReport(subjects)
+  if (!block) return
+  const at = subjects.findIndex((s) => s.id === block.subjectId)
+  chapters[at < 0 ? 0 : at]?.sections.push(...block.sections)
 }
 
 /** Every section of an impedance chapter except the chart, in report order, for the chosen elements. */

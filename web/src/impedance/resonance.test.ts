@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findExtremes, findResonance } from './resonance'
+import { addedMassSensitivity, findExtremes, findResonance, refinePeak } from './resonance'
 
 /**
  * A driver's impedance as the textbook models it: the voice coil in series with a parallel motional
@@ -88,6 +88,45 @@ describe('findResonance', () => {
     expect(r!.qts!).toBeGreaterThan(expectedQts * 0.96)
     expect(r!.qts!).toBeLessThan(expectedQts * 1.04)
     expect(r!.qts!).toBeLessThan(r!.qes!)
+  })
+
+  it('places fs and Zmax between the samples, on a grid far coarser than the resonance', () => {
+    // 12 points an octave is 5.9 % between samples. The nearest sample can be ~3 % from fs, which
+    // is what this reported before refinePeak; the fit is within a hundredth of a per cent at every
+    // offset of the grid against the resonance.
+    for (let offset = 0; offset < 1; offset += 0.1) {
+      const fromHz = 5 * Math.pow(2, offset / 12)
+      // Stopped at 2 kHz: with Le in the model the curve climbs past the resonance's own height by
+      // 20 kHz, and the largest sample would then be that rising tail.
+      const { freqHz, ohms } = driverCurve({ fsHz: 45, qms: 4, leHenry: 0.5e-3 }, { fromHz, toHz: 2000, perOctave: 12 })
+      const r = findResonance(freqHz, ohms)!
+      const sample = freqHz[ohms.indexOf(Math.max(...ohms.slice(1, -1)))]
+
+      // The true peak of this curve: Le pulls it a hair off 45 Hz, so find it densely rather than assume.
+      const dense = driverCurve({ fsHz: 45, qms: 4, leHenry: 0.5e-3 }, { fromHz: 40, toHz: 50, perOctave: 20000 })
+      const peakAt = dense.ohms.indexOf(Math.max(...dense.ohms))
+
+      expect(Math.abs(r.fsHz / dense.freqHz[peakAt] - 1)).toBeLessThan(2e-4)
+      expect(Math.abs(r.zMaxOhms / dense.ohms[peakAt] - 1)).toBeLessThan(1e-3)
+      // And never further from the truth than the sample it started from.
+      expect(Math.abs(r.fsHz - dense.freqHz[peakAt])).toBeLessThanOrEqual(Math.abs(sample - dense.freqHz[peakAt]) + 1e-9)
+    }
+  })
+
+  it('keeps the raw sample where the three points are not the top of a peak', () => {
+    // A plateau then a cliff: the 1/|Z|² parabola through these has its vertex above zero, i.e. an
+    // infinite Zmax. Nothing that shape is a resonance, so the sample is quoted as it is.
+    expect(refinePeak([10, 20, 30], [10, 10, 2], 1)).toEqual({ fsHz: 20, zMaxOhms: 10 })
+    // An edge has no neighbour on one side.
+    expect(refinePeak([10, 20, 30], [12, 10, 8], 0)).toEqual({ fsHz: 10, zMaxOhms: 12 })
+    // A missing neighbour.
+    expect(refinePeak([10, 20, 30], [Number.NaN, 10, 8], 1)).toEqual({ fsHz: 20, zMaxOhms: 10 })
+  })
+
+  it('says how hard an error in either resonance lands on Mms', () => {
+    // 2k²/(k² − 1): a 25 % drop is k = 4/3, 4.57; a 50 % drop is k = 2, 2.67.
+    expect(addedMassSensitivity(40, 30)).toBeCloseTo(4.571, 3)
+    expect(addedMassSensitivity(40, 20)).toBeCloseTo(2.667, 3)
   })
 
   it('tracks a different Q rather than reporting the same number twice', () => {

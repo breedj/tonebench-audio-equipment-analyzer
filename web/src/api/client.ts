@@ -1216,6 +1216,12 @@ export interface ImpedanceParameters {
    * null on a type stored before it existed — the screen then starts at 1 kHz.
    */
   chartEquivalentHz?: number | null
+  /**
+   * The Readings panel's Added mass section: the mass put on the cone for the second run (g) and the
+   * cone's effective area (cm²). Analysis state like the Device under test; null where never typed.
+   */
+  chartAddedMassG?: number | null
+  chartSdCm2?: number | null
   /** The run's warning line as it stood when the result was saved; absent on a clean run and on a type. */
   warning?: string | null
 }

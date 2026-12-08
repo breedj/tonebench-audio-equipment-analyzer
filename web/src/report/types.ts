@@ -15,6 +15,7 @@ import type {
 } from '../api/client'
 import type { ResponseTrace } from '../composables/useFrequencyResponse'
 import type { ImpedanceTrace } from '../composables/useImpedance'
+import type { ImpedanceAddedMassInputs } from '../impedance/addedMass'
 import type { DutType } from '../impedance/component'
 import type { ImpedanceDisplay } from '../impedance/display'
 import type { CrosstalkDisplay } from '../crosstalk/display'
@@ -151,6 +152,11 @@ export type ReportSubjectData =
       referenceOhms: number
       /** The generator level the run used, for the drive current; null when the run did not record one. */
       generatorAmpDbv: number | null
+      /**
+       * The Readings panel's Added mass inputs: the screen's own for the live subject, the type's
+       * stored mass and Sd for a stored one. Absent is none entered. See impedanceAddedMassReport.
+       */
+      addedMass?: ImpedanceAddedMassInputs
     }
   | {
       kind: 'outputImpedance'

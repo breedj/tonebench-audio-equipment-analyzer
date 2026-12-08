@@ -653,9 +653,9 @@ export const GLOSSARY: GlossaryEntry[] = [
   },
   {
     term: 'Thiele–Small parameters',
-    aliases: ['fs', 'Re', 'Qms', 'Qes', 'Qts'],
+    aliases: ['fs', 'Re', 'Zmax', 'Qms', 'Qes', 'Qts', 'Mms', 'Cms', 'Vas', 'Bl', 'Sd', 'added mass'],
     definition:
-      'The small set of figures that describe a loudspeaker driver’s low-frequency behaviour, several of which an impedance sweep can read: the free-air resonance fs, the voice-coil resistance Re, and the mechanical, electrical and total Q at resonance. They assume one resonance, so a ported box — which has two — does not get them.',
+      'The small set of figures that describe a loudspeaker driver’s low-frequency behaviour. One impedance sweep reads the free-air resonance fs, its height Zmax, the voice-coil resistance Re, and the mechanical, electrical and total Q at resonance; a second sweep with a known mass added to the cone gives the moving mass Mms, the suspension compliance Cms, the equivalent air volume Vas and the force factor Bl. They assume one resonance, so a ported box — which has two — does not get them.',
     see: ['impedance'],
   },
   {

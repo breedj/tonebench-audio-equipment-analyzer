@@ -150,6 +150,31 @@ const { showPage } = useManual()
       driver has ever had.
     </p>
 
+    <h2>Going further: Mms, Vas and Bl</h2>
+    <p>
+      Set <strong>Device under test</strong> to <strong>Loudspeaker</strong> and the readings explain
+      the driver in Thiele-Small terms. Three of the figures a box-design program asks for — the
+      moving mass <strong>Mms</strong>, the air volume <strong>Vas</strong> and the motor strength
+      <strong>Bl</strong> — need a second measurement:
+    </p>
+    <ol>
+      <li>Take the driver out of its box and lay it face up. Set <strong>Smoothing</strong> to <strong>None</strong>.</li>
+      <li>Measure it and save the result ("free air").</li>
+      <li>
+        Stick a weighed mass to the cone around the dust cap — coins or Blu-Tack, 10–20 g for a
+        6.5-inch woofer — and measure again without moving anything else. Save that too.
+      </li>
+      <li>
+        Tick the free-air result in History so both curves are on the chart, then type the mass and
+        the cone's diameter into the <strong>Added mass</strong> section under the readings.
+      </li>
+    </ol>
+    <p>
+      The
+      <button type="button" class="manual-link" @click="showPage('impedance')">Impedance</button>
+      chapter explains every figure, the settings to use and how accurate the result is.
+    </p>
+
     <h2>What it is good for</h2>
     <ul>
       <li>

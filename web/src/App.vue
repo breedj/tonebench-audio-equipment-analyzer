@@ -2129,6 +2129,17 @@ const impedanceDutType = ref<DutType>('None')
  */
 const impedanceEquivalentHz = ref(1000)
 
+/**
+ * The Readings panel's Added mass inputs: the mass put on the cone for the second run, in grams, and
+ * the cone's effective area Sd in cm². Analysis rather than acquisition, like the Device under test,
+ * so they are stored with the screen's display state; null where nothing has been typed.
+ */
+const impedanceAddedMassG = ref<number | null>(null)
+const impedanceSdCm2 = ref<number | null>(null)
+// Which curve the Added mass section was told is which run: the panel's, kept here for the report only.
+const impedanceAddedMassFreeId = ref<string | null>(null)
+const impedanceAddedMassLoadedId = ref<string | null>(null)
+
 let impedanceDisplayRestoring = false
 
 /**
@@ -2196,6 +2207,10 @@ function applyStoredImpedanceDisplay(paramsJson: string) {
   impedanceDutType.value = isDutType(stored.chartDutType) ? stored.chartDutType : 'None'
   impedanceEquivalentHz.value =
     typeof stored.chartEquivalentHz === 'number' && stored.chartEquivalentHz > 0 ? stored.chartEquivalentHz : 1000
+  // Null, never the outgoing measurement's: a mass typed for one driver is not the next one's.
+  impedanceAddedMassG.value =
+    typeof stored.chartAddedMassG === 'number' && stored.chartAddedMassG > 0 ? stored.chartAddedMassG : null
+  impedanceSdCm2.value = typeof stored.chartSdCm2 === 'number' && stored.chartSdCm2 > 0 ? stored.chartSdCm2 : null
 
   void nextTick(() => {
     impedanceDisplayRestoring = false
@@ -2217,7 +2232,7 @@ watch(
     impedanceView, impedanceShowPhase, impedanceShowCoherence, impedanceShowShortCal, impedanceThickLines,
     impedanceShowDataPoints, impedanceZTopOhms, impedanceZBottomOhms, impedanceZScale, impedanceXFromHz,
     impedanceXToHz, impedancePhaseTopDeg, impedancePhaseBottomDeg, impedanceAutofitOnDone,
-    impedanceDutType, impedanceEquivalentHz,
+    impedanceDutType, impedanceEquivalentHz, impedanceAddedMassG, impedanceSdCm2,
   ],
   () => {
     if (!impedanceDisplayRestoring && isImpedance.value) markDirty()
@@ -4880,6 +4895,12 @@ function buildLiveSubject(): ReportSubject | null {
       equivalentHz: impedanceEquivalentHz.value,
       referenceOhms: impedanceReferenceOhms.value,
       generatorAmpDbv: impedanceTraces.value.length > 0 && Number.isFinite(impedanceGeneratorAmpDbv.value) ? impedanceGeneratorAmpDbv.value : null,
+      addedMass: {
+        massG: impedanceAddedMassG.value,
+        sdCm2: impedanceSdCm2.value,
+        freeId: impedanceAddedMassFreeId.value,
+        loadedId: impedanceAddedMassLoadedId.value,
+      },
     }
   } else {
     if (spectrumConfig.value) {
@@ -5861,6 +5882,8 @@ function buildTypeParamsJsonCore(): string | undefined {
       chartAutofitOnDone: impedanceAutofitOnDone.value,
       chartDutType: impedanceDutType.value,
       chartEquivalentHz: impedanceEquivalentHz.value,
+      chartAddedMassG: impedanceAddedMassG.value,
+      chartSdCm2: impedanceSdCm2.value,
     })
   }
 
@@ -8041,6 +8064,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 <ImpedanceComparisonPanel
                   v-model:dut-type="impedanceDutType"
                   v-model:equivalent-hz="impedanceEquivalentHz"
+                  v-model:added-mass-g="impedanceAddedMassG"
+                v-model:free-run-id="impedanceAddedMassFreeId"
+                v-model:loaded-run-id="impedanceAddedMassLoadedId"
+                  v-model:sd-cm2="impedanceSdCm2"
                   :traces="impedanceTraces"
                   :overlays="visibleImpedanceOverlays"
                   :reference-ohms="impedanceReferenceOhms"

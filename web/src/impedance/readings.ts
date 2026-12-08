@@ -195,9 +195,9 @@ export const LOUDSPEAKER_NO_Q_NOTE =
   'its half-power point, so there is no width to read a Q from. Widen the sweep.'
 
 export const LOUDSPEAKER_NOTE =
-  'Vas, Bl and Mms need a second run with a known added mass or a sealed box, so they are not ' +
-  'derivable from this one and are deliberately not shown. Smoothing blunts Zmax and widens the ' +
-  'skirts, so measure with none if these numbers matter.'
+  'Mms, Cms, Vas and Bl need a second run with a known mass added to the cone: put both runs on the ' +
+  'chart and enter the mass in the Readings panel\'s Added mass section. Smoothing blunts Zmax and widens the skirts, so ' +
+  'measure with none if these numbers matter.'
 
 /**
  * What a second peak means, named with the frequencies that were actually measured — a note rather

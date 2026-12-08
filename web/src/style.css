@@ -1528,9 +1528,10 @@
 }
 
 /* ---------------------------------------------------------------------------------------------
-   The impedance Readings panel's frequency chips, its sweep-limit tag, its "same as" chip and the
-   device model's frame (ImpedanceComparisonPanel), from design "B · Compact table" of 2026-12-06
-   and "Readings with the device model" of the same evening. Variables for the two themes, like the chips above,
+   The impedance Readings panel's frequency chips, its sweep-limit tag, its "identical to" chip, its
+   coherence badge and the device model's block (ImpedanceComparisonPanel) — design "A · One card per
+   measurement" of 2026-12-08, which kept the chips and the model's tints from the compact table of
+   2026-12-06. Variables for the two themes, like the chips above,
    because a template may not spell a background of its own.
    --------------------------------------------------------------------------------------------- */
 :root {
@@ -1556,6 +1557,12 @@
   --readings-model-glyph-bg: #ffffff;
   --readings-model-notes-bg: #fffbeb;
   --readings-model-notes-fg: #92400e;
+  --readings-badge-good-bg: #f0fdf4;
+  --readings-badge-good-fg: #15803d;
+  --readings-badge-fair-bg: #fffbeb;
+  --readings-badge-fair-fg: #b45309;
+  --readings-badge-poor-bg: #fef2f2;
+  --readings-badge-poor-fg: #b91c1c;
 }
 .dark {
   --readings-chip-bg: transparent;
@@ -1580,6 +1587,12 @@
   --readings-model-glyph-bg: rgba(255, 255, 255, 0.06);
   --readings-model-notes-bg: rgba(245, 158, 11, 0.08);
   --readings-model-notes-fg: #fcd34d;
+  --readings-badge-good-bg: rgba(34, 197, 94, 0.14);
+  --readings-badge-good-fg: #4ade80;
+  --readings-badge-fair-bg: rgba(245, 158, 11, 0.16);
+  --readings-badge-fair-fg: #fbbf24;
+  --readings-badge-poor-bg: rgba(239, 68, 68, 0.16);
+  --readings-badge-poor-fg: #f87171;
 }
 
 @layer components {
@@ -1678,5 +1691,43 @@
   .readings-model-notes {
     background-color: var(--readings-model-notes-bg);
     color: var(--readings-model-notes-fg);
+  }
+  /* Design "A · One card per measurement" of 2026-12-08: the small-caps heading over each half of a
+     card, the grey unit beside a figure, and coherence as a pill whose colour is its verdict. */
+  .readings-eyebrow {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--readings-same-fg);
+  }
+  .readings-unit {
+    margin-left: 3px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--readings-same-fg);
+  }
+  .readings-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .readings-badge-good {
+    background-color: var(--readings-badge-good-bg);
+    color: var(--readings-badge-good-fg);
+  }
+  .readings-badge-fair {
+    background-color: var(--readings-badge-fair-bg);
+    color: var(--readings-badge-fair-fg);
+  }
+  .readings-badge-poor {
+    background-color: var(--readings-badge-poor-bg);
+    color: var(--readings-badge-poor-fg);
   }
 }

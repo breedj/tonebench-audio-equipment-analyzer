@@ -156,8 +156,9 @@ const { showPage } = useManual()
     </p>
     <p>
       The 1/3-octave default was chosen for a sub-ohm fixture, where too little signal per bin is
-      the whole problem. <strong>For a driver, narrow it to 1/12 or 1/48 octave</strong>, or measure
-      it with the stepped sine, which smooths nothing at all.
+      the whole problem. <strong>For a driver, set it to None</strong> if you are reading
+      Thiele-Small figures (see the added-mass method below), and to 1/12 or 1/48 octave if you only
+      want a readable curve — or measure it with the stepped sine, which smooths nothing at all.
     </p>
     <p class="manual-note">
       These are the method's figures, not a bench's. On real hardware a chirp or pink-noise run is
@@ -405,18 +406,132 @@ const { showPage } = useManual()
 
     <h3>Loudspeaker</h3>
     <p>
-      Reports <strong>fs</strong>, <strong>Zmax</strong>, <strong>Re</strong> (the minimum |Z| above
-      resonance, close to but not the same as a DC ohmmeter's answer), the skirt frequencies
-      <strong>f₁/f₂</strong> where |Z| falls to √(Re·Zmax), and <strong>Qms</strong>,
-      <strong>Qes</strong> and <strong>Qts</strong> from the width between them.
+      The model the card draws is the classic one: the voice coil's resistance <strong>Re</strong>
+      and inductance <strong>Le</strong> in series with a <em>motional</em> part. The motional part
+      is the cone, seen from the terminals: as the cone moves, the coil generates a back-EMF, so the
+      cone's mass, its suspension and its losses show up electrically as a parallel resonant circuit
+      — the mass as a capacitance (Mms/Bl²), the suspension as an inductance (Cms·Bl²) and the
+      mechanical losses as a resistance (Bl²/Rms). That resonance is the peak in the bass, and every
+      figure below is read off it. Le is drawn but not reported: it is the rise towards the treble,
+      and a driver's coil is not a clean inductance there.
+    </p>
+    <table class="manual-table manual-wrap">
+      <thead>
+        <tr><th>Figure</th><th>What it is</th><th>How it is read here</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>fs</td>
+          <td>
+            The free-air resonance: the frequency at which the moving mass and the stiffness of the
+            suspension balance, so the cone moves most freely and its back-EMF is largest. Typically
+            20–60&nbsp;Hz for a woofer.
+          </td>
+          <td>The peak of |Z|, interpolated between points (see below).</td>
+        </tr>
+        <tr>
+          <td>Zmax</td>
+          <td>
+            |Z| at fs: Re plus the motional resistance, i.e. how tall the peak is. A tall peak means
+            low mechanical losses or a strong motor.
+          </td>
+          <td>The height of the same interpolated peak.</td>
+        </tr>
+        <tr>
+          <td>Re</td>
+          <td>
+            The voice coil's DC resistance — why an "8&nbsp;Ω" driver reads about 6&nbsp;Ω on a
+            multimeter.
+          </td>
+          <td>
+            The lowest |Z| above fs. A little above a DC ohmmeter's reading, because the coil's
+            inductance has started to add by then.
+          </td>
+        </tr>
+        <tr>
+          <td>f₁ / f₂</td>
+          <td>The two frequencies either side of fs where the peak has fallen to √(Re·Zmax).</td>
+          <td>Interpolated between points in log frequency; the bar under the figures draws them.</td>
+        </tr>
+        <tr>
+          <td>Qms</td>
+          <td>
+            Mechanical Q: how lightly the suspension's own losses damp the resonance. High means
+            little loss; 2–10 is ordinary.
+          </td>
+          <td>fs·√(Zmax/Re) / (f₂ − f₁)</td>
+        </tr>
+        <tr>
+          <td>Qes</td>
+          <td>
+            Electrical Q: the damping the motor provides — the back-EMF driving current through Re and
+            the amplifier. Low means a strong motor; 0.2–1 is ordinary.
+          </td>
+          <td>Qms / (Zmax/Re − 1)</td>
+        </tr>
+        <tr>
+          <td>Qts</td>
+          <td>
+            Total Q, the two together, and the figure box design starts from: roughly, a low Qts
+            (about 0.2–0.4) suits a ported box, 0.4–0.7 a sealed one.
+          </td>
+          <td>Qms·Qes / (Qms + Qes)</td>
+        </tr>
+        <tr>
+          <td>Mms</td>
+          <td>
+            Moving mass: cone, dust cap, coil and former, part of the surround and spider, and the
+            air the cone carries with it.
+          </td>
+          <td>Needs a second run — the added-mass method below.</td>
+        </tr>
+        <tr>
+          <td>Cms</td>
+          <td>
+            Suspension compliance: how far the surround and spider give per newton of force — the
+            reciprocal of their stiffness.
+          </td>
+          <td>From Mms and fs.</td>
+        </tr>
+        <tr>
+          <td>Vas</td>
+          <td>
+            The volume of air that is exactly as springy as the suspension. With fs and Qts it decides
+            how big a box the driver wants: a box much smaller than Vas is mostly the air doing the
+            springing.
+          </td>
+          <td>From Cms and Sd.</td>
+        </tr>
+        <tr>
+          <td>Bl</td>
+          <td>
+            Force factor: the magnet's flux density times the length of coil wire in the gap. It is
+            the force on the coil per ampere (N/A), and equally the back-EMF per metre per second of
+            cone speed.
+          </td>
+          <td>From Mms, fs, Re and Qes.</td>
+        </tr>
+        <tr>
+          <td>Sd</td>
+          <td>The cone's effective radiating area, including about half the surround.</td>
+          <td>Measured with a ruler and typed in — see the method below.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      <strong>fs and Zmax are read between the measured points</strong>, not off the highest one: a
+      parabola is fitted through the top three points, in 1/|Z|² against log frequency, the shape
+      a resonance actually has there. On the simulator's driver that puts fs within 0.013&nbsp;% at
+      12 points an octave, where the highest point alone can be 3&nbsp;% off, so fs no longer
+      depends on how finely the band was sampled. That is why fs can differ by a fraction of a
+      step from the frequency of <strong>Peak |Z|</strong> above it, which is the highest point.
     </p>
     <p>
-      Vas, Bl and Mms are deliberately absent: they need a second run with a known added mass or a
-      sealed box, so no single sweep can give them. If the sweep does not reach far enough past
-      resonance to find a skirt, the Qs are shown as dashes rather than computed from a clamped
-      width — a Q from a truncated skirt is a lower bound dressed up as a measurement. And note
-      <em>smoothing blunts Zmax and widens the skirts</em>, so measure with none if these numbers
-      matter.
+      If the sweep does not reach far enough past resonance to find a skirt, the Qs are shown as
+      dashes rather than computed from a clamped width — a Q from a truncated skirt is a lower bound
+      dressed up as a measurement. And note <em>smoothing blunts Zmax and widens the skirts</em>, so
+      measure with none if these numbers matter. Mms, Cms, Vas and Bl need a second run, which the
+      next section describes.
     </p>
     <p>
       <strong>A curve with two peaks gets no Thiele-Small block at all</strong>, only a note naming
@@ -427,6 +542,160 @@ const { showPage } = useManual()
       the box together — a measured Jamo 504 gives a Qts of 2.76 that way, which no driver has.
       Take the driver out of the box, or block the port, to measure it. A sealed box and a driver in
       free air both have one peak, and both are read normally.
+    </p>
+
+    <h3>Mms, Cms, Vas and Bl: the added-mass method</h3>
+    <p>
+      One sweep fixes fs, the Qs and Re, but not the moving mass or the suspension's compliance on
+      their own: fs is set by the two <em>together</em>, fs&nbsp;=&nbsp;1/(2π√(Mms·Cms)), so a heavy
+      cone on a soft suspension and a light cone on a stiff one draw the same curve. Measuring the
+      driver a second time with a known mass <strong>m</strong> stuck to its cone changes only the
+      mass, and how far fs falls separates the two. Everything else follows from the free-air run.
+      The <strong>Added mass</strong> section at the foot of the Readings panel does the arithmetic
+      once both runs are on the chart; it appears whenever Device under test is Loudspeaker.
+    </p>
+
+    <p><strong>Settings</strong> — the same for both runs:</p>
+    <table class="manual-table manual-wrap">
+      <thead>
+        <tr><th>Control</th><th>Setting</th><th>Why</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Stimulus</td>
+          <td>Pink noise, Chirp or Stepped sine</td>
+          <td>
+            All three work. Pink noise keeps improving with every average; a chirp is the quickest;
+            the stepped sine needs no smoothing setting at all but takes minutes.
+          </td>
+        </tr>
+        <tr>
+          <td>Smoothing</td>
+          <td><strong>None</strong></td>
+          <td>
+            The setting that matters most. Smoothing lowers the peak and widens it, and every figure
+            here comes from the peak and its width: 1/3 octave reads Zmax 8&nbsp;% low on the
+            simulator's driver.
+          </td>
+        </tr>
+        <tr>
+          <td>Resolution</td>
+          <td>0.37 (or 0.73)</td>
+          <td>
+            The finest bins put the most points across the resonance. With fs interpolated, 0.73&nbsp;Hz
+            is already accurate; 0.37 also helps the skirts on a sharp, high-Qms driver.
+          </td>
+        </tr>
+        <tr>
+          <td>Steps per octave</td>
+          <td>24 or more</td>
+          <td>Stepped sine only. Sweep from 10&nbsp;Hz to at least 1&nbsp;kHz, so the curve comes back down to Re above fs.</td>
+        </tr>
+        <tr>
+          <td>Averages</td>
+          <td>4–8</td>
+          <td>Without smoothing each bin carries its own noise; averaging is what takes it out.</td>
+        </tr>
+        <tr>
+          <td>Drive level</td>
+          <td>The stimulus's default, or lower</td>
+          <td>
+            Thiele-Small parameters are small-signal figures, and a driver near resonance is
+            nonlinear when pushed. On a 100&nbsp;Ω reference the defaults put a few tens of
+            milliamps through the coil.
+          </td>
+        </tr>
+        <tr>
+          <td>Device under test</td>
+          <td>Loudspeaker</td>
+          <td>What makes the Readings panel fit a driver and show the Added mass section.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p><strong>Steps</strong></p>
+    <ol>
+      <li>
+        Calibrate the fixture (open and short) as for any impedance measurement, and take the driver
+        out of its cabinet. Lay it <strong>face up</strong>, so the mass will stay where it is put,
+        clear of the bench and of walls by a hand's width or more, and leave it in exactly that
+        position for both runs.
+      </li>
+      <li>
+        Play a low tone through it at a moderate level for a few minutes first. A suspension that has
+        sat still is stiffer than one that has been moving, and fs drifts while it loosens.
+      </li>
+      <li>
+        <strong>Run 1, free air.</strong> Run, then save the result with a name that says so —
+        "free air" is enough.
+      </li>
+      <li>
+        <strong>Weigh the added mass to 0.1&nbsp;g</strong> and stick it to the cone, spread evenly
+        around the dust cap and never on the surround. Coins and Blu-Tack, or a ring of plasticine,
+        are the usual choice. Aim for a mass that pulls fs down by <strong>25–50&nbsp;%</strong>:
+        roughly the cone's own moving mass, 10–20&nbsp;g for a 6.5-inch woofer and 30–60&nbsp;g for
+        a 10–12-inch one.
+      </li>
+      <li>
+        <strong>Run 2, with the mass</strong>, straight away and with nothing else changed. Save it
+        too, with the mass in its name.
+      </li>
+      <li>
+        Put both on the chart: tick the free-air result in History and leave the loaded run as the
+        measurement on screen, or tick both. Set <strong>Device under test</strong> to Loudspeaker.
+      </li>
+      <li>
+        In <strong>Added mass</strong>, type the mass in grams and <strong>Sd</strong>, the cone's
+        effective area. Sd is π·(D/2)² with D measured from the middle of the surround on one side to
+        the middle on the other; type that diameter into the <strong>Ø</strong> box and it fills Sd
+        in for you. Sd is only needed for Vas.
+      </li>
+      <li>
+        Check the two runs it picked. By default the curve with the highest fs is the free-air run
+        and the one with the lowest fs is the loaded one, which is right whenever exactly those two
+        are on the chart; with more, choose them in the two dropdowns. Then read
+        <strong>Mms</strong>, <strong>Cms</strong>, <strong>Vas</strong> and <strong>Bl</strong>,
+        and read any amber note under them.
+      </li>
+    </ol>
+
+    <p><strong>What it computes</strong>, with fs, Re and Qes from the free-air run and fs′ from the loaded one:</p>
+    <table class="manual-table">
+      <thead>
+        <tr><th>Figure</th><th>Formula</th><th>Shown in</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Mms</td><td>m / ((fs/fs′)² − 1)</td><td>g, including the air load on the cone</td></tr>
+        <tr><td>Cms</td><td>1 / ((2π·fs)²·Mms)</td><td>mm/N</td></tr>
+        <tr><td>Vas</td><td>ρc²·Sd²·Cms</td><td>litres, for dry air at 20&nbsp;°C (ρ&nbsp;=&nbsp;1.204&nbsp;kg/m³, c&nbsp;=&nbsp;343.2&nbsp;m/s)</td></tr>
+        <tr><td>Bl</td><td>√(2π·fs·Mms·Re / Qes)</td><td>T·m</td></tr>
+      </tbody>
+    </table>
+    <p>
+      <strong>Everything rests on the two values of fs, and a small mass makes that fragile.</strong>
+      An error in either fs reaches Mms multiplied by 2k²/(k²&nbsp;−&nbsp;1), where k&nbsp;=&nbsp;fs/fs′:
+      4.6 at a 25&nbsp;% drop, 2.7 at 50&nbsp;%, and without limit as the drop shrinks. Below a
+      15&nbsp;% drop the section says so and tells you by how much; below 5&nbsp;% it shows no
+      figures at all, since every 1&nbsp;% of error in fs is then 20&nbsp;% or more of Mms — and a
+      drop of nothing is usually the same run picked twice. With fs interpolated between
+      points this is rarely the grid's fault any more; what is left is the driver itself — a
+      suspension that drifted between the runs, or a mass that is not rigidly stuck.
+    </p>
+    <p>
+      Two more checks are made for you. If <strong>Re</strong> differs by more than 3&nbsp;%
+      between the runs, the coil warmed or something else changed, and the method assumes nothing
+      but the mass did. And <strong>Bl</strong> needs the free-air run's Qes, so a sweep that did not
+      reach both skirts gives Mms, Cms and Vas but no Bl. Re here is the curve's minimum above fs,
+      a little above a DC ohmmeter's reading because of the coil's inductance; it is the figure the Qs
+      were read with, and Bl moves with only its square root.
+    </p>
+    <p class="manual-note">
+      The section works from whatever two curves are on the chart, so it stores only the mass and
+      Sd with the measurement. A PDF report prints the block with <b>Component values</b> ticked,
+      worked out from the runs <i>in the report</i>, so tick both of them in the report dialog: it
+      uses the pair chosen in the panel when both are there, and otherwise takes the highest fs as
+      free air and the lowest as loaded. It lands in the free-air run's chapter, or at the end of a
+      combined one. The sealed-box method, which uses a box of known volume instead of a mass, is not offered.
     </p>
 
     <h3>Capacitor</h3>

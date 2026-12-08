@@ -79,6 +79,8 @@ export interface ModelRow {
   sameAs: string | null
   cells: Record<string, ModelCell>
   band: ModelBand | null
+  /** This row's own notes, unmerged — what its card in the Readings panel prints under its model. */
+  notes: string[]
 }
 
 export interface ModelTable {
@@ -274,7 +276,7 @@ const CIRCUITS: Record<ModelKind, string> = {
 }
 
 /**
- * Notes said once each. A note that every row raised is printed bare — "Vas, Bl and Mms need a
+ * Notes said once each. A note that every row raised is printed bare — "Mms, Cms, Vas and Bl need a
  * second run…" is about the method, not about one run — and one only some rows raised is prefixed
  * with their names, so a reader can tell which curve it is about.
  */
@@ -313,6 +315,7 @@ export function modelTable(subjects: readonly ReadingsSubject[], dutType: DutTyp
     run: subject.run,
     cells: Object.fromEntries(columns.filter((c) => !c.band).map((c) => [c.key, fit.cells[c.key] ?? DASH])),
     band: fit.band,
+    notes: fit.notes,
   }))
   const twins = sameAsEarlier(rows.map((r) => ({ name: r.name, cells: { cells: r.cells, band: r.band } })))
 

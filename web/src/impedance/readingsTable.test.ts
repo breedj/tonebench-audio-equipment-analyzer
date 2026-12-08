@@ -185,9 +185,9 @@ describe('the panel', () => {
   // Nothing in a .vue is reachable here, so the wiring is read as text.
   const panel = readFileSync(fileURLToPath(new URL('../components/ImpedanceComparisonPanel.vue', import.meta.url)), 'utf8')
 
-  it('draws each row in its chart curve’s colour and dash', () => {
-    expect(panel).toContain('runColor(row.run)')
-    expect(panel).toContain('runDash(row.run)')
+  it('draws each card in its chart curve’s colour and dash', () => {
+    expect(panel).toContain('runColor(card.run)')
+    expect(panel).toContain('runDash(card.run)')
     expect(panel).toContain('overlayRunIndex(slot, liveDrawn)')
   })
 
@@ -206,8 +206,9 @@ describe('the panel', () => {
     expect(panel).not.toContain('Reference R')
   })
 
-  it('draws the device model only through modelTable', () => {
-    expect(panel).toContain('modelTable(subjects.value, dutType.value)')
+  it('draws the readings and the device model only through readingsCards', () => {
+    expect(panel).toContain('readingsCards(subjects.value, equivalentHz.value, dutType.value)')
+    expect(panel).not.toContain('modelTable(')
     expect(panel).not.toContain('componentComparison')
   })
 })

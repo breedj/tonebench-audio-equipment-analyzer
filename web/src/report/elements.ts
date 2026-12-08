@@ -89,7 +89,7 @@ const IMPEDANCE_MEASUREMENTS: ReportElement = {
 const IMPEDANCE_COMPONENT: ReportElement = {
   id: 'component',
   label: 'Component values',
-  hint: "The fit for whatever the screen's Component dropdown says is on the fixture: a capacitor's C/ESR/ESL, an inductor's L/DCR/Q or a driver's Thiele-Small block. Nothing when it says None.",
+  hint: "The fit for whatever the screen's Component dropdown says is on the fixture: a capacitor's C/ESR/ESL, an inductor's L/DCR/Q or a driver's Thiele-Small block — with Mms, Cms, Vas and Bl when both the free-air and the mass-loaded run are in the report. Nothing when it says None.",
 }
 
 const IMPEDANCE_EQUIVALENT: ReportElement = {

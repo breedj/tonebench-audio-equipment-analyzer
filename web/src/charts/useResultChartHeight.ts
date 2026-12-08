@@ -74,8 +74,33 @@ export function fullHeightWithMargin(el: HTMLElement): number {
  */
 function offsetAbove(main: HTMLElement, rootEl: HTMLElement): number {
   const contentTop = main.getBoundingClientRect().top + parseFloat(getComputedStyle(main).paddingTop)
-  return rootEl.getBoundingClientRect().top - contentTop + main.scrollTop
+  return rootEl.getBoundingClientRect().top - contentTop + scrolledAbove(main, rootEl)
 }
+
+/**
+ * How far everything between the chart and `<main>` is scrolled, `<main>` included. One term on
+ * every screen but the icon-rail frame's, whose chart column is a scroll container of its own
+ * (IconRailLayout.vue): measured while that column was scrolled, the chart's rectangle is higher
+ * than where it sits in the content by that column's offset, and the fit would hand the chart the
+ * difference.
+ */
+function scrolledAbove(main: HTMLElement, rootEl: HTMLElement): number {
+  let total = 0
+  for (let el = rootEl.parentElement; el; el = el.parentElement) {
+    total += el.scrollTop
+    if (el === main) break
+  }
+  return total
+}
+
+/**
+ * The marker on the icon-rail frame's chart column. Pinning a panel narrows that column without
+ * moving `<main>`, and a narrower chart can wrap its header onto another row — a change of furniture
+ * the observer on `<main>` would never hear about. The column is observed as well; writing the
+ * chart's height cannot resize it (its height is the frame's, and it scrolls), so there is no
+ * observer loop to fear.
+ */
+export const CHART_COLUMN_ATTRIBUTE = 'data-rail-chart-column'
 
 /**
  * The marker a view puts on a column of charts that are all one view tall.
@@ -395,6 +420,8 @@ export function useResultChartHeight(
     if (main) {
       mainObserver = new ResizeObserver(measure)
       mainObserver.observe(main)
+      const chartColumn = root.value?.closest(`[${CHART_COLUMN_ATTRIBUTE}]`)
+      if (chartColumn) mainObserver.observe(chartColumn)
     }
     if (options.above) {
       aboveObserver = new ResizeObserver(measure)

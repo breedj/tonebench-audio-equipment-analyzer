@@ -18,10 +18,12 @@
  * pickers, a count badge, a numeric input) — see MeasurementHistoryPanel / OtherPeaksTable /
  * MeasurementChecklist.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import PanelIcon from './PanelIcon.vue'
+import ToolbarIcon from './ToolbarIcon.vue'
 import { panelIconFor, type PanelIconName } from '../panels/panelIcons'
 import { panelSlug } from '../panels/panelOrder'
+import { RAIL_ITEM_KEY } from '../layout/railItemContext'
 import type { MeasurementKindTone } from '../measurements/kinds'
 
 const props = withDefaults(
@@ -76,6 +78,23 @@ const props = withDefaults(
 
 const open = ref(props.defaultOpen)
 
+/**
+ * Where this panel is drawn when it sits in the icon-rail frame (IconRailLayout.vue), or null on
+ * every screen that does not use it — on those nothing below changes. Only the section that claims
+ * the host's chrome gets a placement; a second section in the same host is an ordinary panel inside
+ * it (layout/railItemContext.ts). Claimed in setup, synchronously, so the first section in the
+ * template is the one that wins.
+ */
+const railItem = inject(RAIL_ITEM_KEY, null)
+const ownsRailChrome = railItem?.claim() ?? false
+const railPlacement = computed(() => (ownsRailChrome && railItem ? railItem.placement.value : null))
+/** A fly-out is always open — it was opened to be read — and draws no frame of its own: the host is the card. */
+const floating = computed(() => railPlacement.value === 'flyout')
+
+function toggleOpen() {
+  if (!floating.value) open.value = !open.value
+}
+
 const derived = computed(() => panelIconFor(props.title))
 const icon = computed(() => props.icon ?? derived.value.icon)
 const tone = computed(() => props.tone ?? derived.value.tone)
@@ -90,12 +109,13 @@ const root = ref<HTMLElement | null>(null)
  * Whether this panel can be dragged into a different place, which only the panels of a
  * measurement screen's two rails can.
  *
- * <p>Decided from the DOM at mount rather than from a prop or an injection. A prop would have to
- * be threaded through every one of the thirty-odd call sites; an injection would not arrive at
- * all, because slot content belongs to the component that <em>wrote</em> it — App.vue — rather
- * than to the rail it is rendered into, so <code>provide</code> from the rail never reaches it.
- * The rail marks itself, and a panel asks whether it is in one. The second test is what keeps a
- * section nested inside another panel's body out of it.</p>
+ * <p>Decided from the DOM at mount rather than from a prop. A prop would have to be threaded
+ * through every one of the thirty-odd call sites. (This note used to say an injection could not
+ * work either, slot content belonging to App.vue; that is wrong — a component's injections come
+ * from whichever component <em>renders</em> it, which is how the icon-rail host reaches this panel,
+ * measured 2026-12-08. The DOM test was kept because it already worked.) The rail marks itself,
+ * and a panel asks whether it is in one. The second test is what keeps a section nested inside
+ * another panel's body out of it.</p>
  */
 const inRail = ref(false)
 
@@ -120,13 +140,17 @@ onMounted(() => {
   window.addEventListener('mouseup', disarm)
 })
 
-onBeforeUnmount(() => window.removeEventListener('mouseup', disarm))
+onBeforeUnmount(() => {
+  window.removeEventListener('mouseup', disarm)
+  if (ownsRailChrome) railItem?.release()
+})
 </script>
 
 <template>
   <section
     ref="root"
-    class="panel-surface group/panel relative overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800"
+    class="panel-surface group/panel relative overflow-hidden"
+    :class="floating ? '' : 'rounded-xl border border-neutral-200 dark:border-neutral-800'"
     :data-panel-id="id"
     :draggable="armed ? 'true' : undefined"
   >
@@ -138,7 +162,7 @@ onBeforeUnmount(() => window.removeEventListener('mouseup', disarm))
          to the look of every screen bought for a control that is not even visible most of the
          time. Absolutely positioned, nothing moves. -->
     <button
-      v-if="inRail"
+      v-if="inRail && !floating"
       type="button"
       class="absolute left-0 top-0 z-10 flex w-3 cursor-grab items-center justify-center text-neutral-300 opacity-0 transition-opacity hover:text-neutral-500 focus-visible:opacity-100 group-hover/panel:opacity-100 dark:text-neutral-600 dark:hover:text-neutral-300"
       :class="size === 'xs' ? 'h-10' : 'h-11'"
@@ -156,7 +180,12 @@ onBeforeUnmount(() => window.removeEventListener('mouseup', disarm))
       <!-- The title and its icon are one button: the whole left of the header toggles the body,
            which is a far easier target than the chevron and is what the mockup implies by putting
            no affordance on the title itself. -->
-      <button type="button" class="flex min-w-0 flex-1 items-center gap-2.5 text-left" @click="open = !open">
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        :class="floating ? 'cursor-default' : ''"
+        @click="toggleOpen"
+      >
         <!-- The hint hangs on a wrapper, not on PanelIcon: that component is aria-hidden and takes
              no title, so one written at its call site would land on a hidden element. The sr-only
              copy keeps the sentence in the accessibility tree, where a tooltip never is. -->
@@ -178,7 +207,43 @@ onBeforeUnmount(() => window.removeEventListener('mouseup', disarm))
       <span v-if="hint" class="sr-only">{{ hint }}</span>
       <div class="flex shrink-0 items-center gap-2">
         <slot name="header-right" />
+        <!-- The icon-rail frame's pin: blue while pinned, the handover's own signal. Pinned, the
+             panel keeps its chevron (a stack of pinned panels is a column you can fold), floating
+             it takes the × instead, a fly-out having nothing to fold. -->
         <button
+          v-if="railPlacement !== null"
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-lg"
+          :class="
+            railPlacement === 'pinned'
+              ? 'bg-blue-600 text-white hover:bg-blue-500'
+              : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
+          "
+          :aria-pressed="railPlacement === 'pinned'"
+          :aria-label="railPlacement === 'pinned' ? `Unpin ${title}` : `Pin ${title} beside the chart`"
+          :title="
+            railPlacement === 'pinned'
+              ? 'Unpin: the panel floats over the chart again and the chart takes the width back.'
+              : 'Pin beside the chart: it stays open while you work and the chart makes room for it.'
+          "
+          @click="railItem?.togglePin()"
+        >
+          <ToolbarIcon name="pin" />
+        </button>
+        <button
+          v-if="floating"
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+          :aria-label="`Close ${title}`"
+          title="Close (Esc)"
+          @click="railItem?.close()"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+        <button
+          v-if="!floating"
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
           :aria-expanded="open"
@@ -201,7 +266,7 @@ onBeforeUnmount(() => window.removeEventListener('mouseup', disarm))
         </button>
       </div>
     </div>
-    <div v-show="open" class="flex flex-col gap-3 pt-0.5" :class="bodyPadding">
+    <div v-show="open || floating" class="flex flex-col gap-3 pt-0.5" :class="bodyPadding">
       <slot />
     </div>
     <!-- The footer strip of the mockup's settings panels: what the form adds up to — the analysis
@@ -210,7 +275,7 @@ onBeforeUnmount(() => window.removeEventListener('mouseup', disarm))
          summary indented like a field reads as one more setting. -->
     <div
       v-if="$slots.footer"
-      v-show="open"
+      v-show="open || floating"
       class="flex flex-col gap-1.5 border-t border-neutral-200 px-3.5 py-2.5 text-[12px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400"
       :style="{ backgroundColor: 'var(--surface-ground)' }"
     >

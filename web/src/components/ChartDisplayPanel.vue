@@ -27,7 +27,17 @@ import SegmentedToggle from './SegmentedToggle.vue'
  * range read rather than fetched here: a panel that polls is the fault ConfigDialog's draft-string
  * bug was, and `useDevice` is not a singleton -- calling it would start a second poll.
  */
-const props = defineProps<{ ranges?: DeviceRanges | null }>()
+const props = defineProps<{
+  ranges?: DeviceRanges | null
+  /**
+   * Which of the panel's sections this instance draws. The FFT screen moved to the icon-rail frame
+   * on 2026-12-08, where each of these is its own rail item — Level, Freq., Display and Annotations —
+   * so one component is rendered four times, once per item, each drawing one section. They all read
+   * and write the one useChartDisplay store, so four instances are four views of one state, not four
+   * copies of it. The Autofit button that used to head this rail is on the chart's own header now.
+   */
+  section: 'level' | 'freq' | 'display' | 'annotations'
+}>()
 
 const {
   yTop,
@@ -53,7 +63,6 @@ const {
   showHarmonicMarkers,
   harmonicMarkerUnit,
   requestAutofitY,
-  requestAutofitX,
   requestResetPeakHold,
 } = useChartDisplay()
 
@@ -148,20 +157,6 @@ function onUnitChange() {
   requestAutofitY()
 }
 
-/**
- * One Autofit per chart, not one per axis (Joost, 2026-09-30): it fits every axis at once, so
- * "show me all of it" is one press wherever you are. The per-axis buttons are gone from every
- * display panel; the axis fields themselves stay, for a window chosen by hand.
- *
- * Order does not matter on this chart — SpectrumChart's own level fit deliberately reads the whole
- * span rather than the plotted window (see computeYExtent there) — but it is x-then-y everywhere
- * else, where the level fit is scoped to the frequency window, so it is x-then-y here too.
- */
-function autofitAll() {
-  requestAutofitX()
-  requestAutofitY()
-}
-
 // The DUT gain is only ever *read* by the input-referred unit and by the "Noise in nV/√Hz" tile, and
 // both of those divide by a gain of 0 dB, i.e. by nothing. So the field is shown when it is selected
 // (the unit) or when it is doing something (a non-zero value) and hidden otherwise — hidden always
@@ -183,25 +178,10 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
 </script>
 
 <template>
-  <!-- `contents`: the sections (and the checklist passed through the slot) are laid out directly
-       by MeasurementLayout's aside grid, so under the chart they flow two-wide like every other
-       screen's display panel. The width is the shell's xl column, the same 16rem as every other screen. -->
+  <!-- `contents`: the annotations instance draws up to three sections, which are laid out directly
+       by the rail item host they sit in. -->
   <div class="contents">
-    <!-- The chart's one Autofit, at the top of the rail and in no section at all. It used to sit
-         inside the first axis section, which read as if it belonged to that one axis (Joost,
-         2026-10-18) — it has always fitted every axis the chart is showing, and now it looks like a
-         chart action rather than a range control. Above the sections rather than between them so it
-         is in the same place on every screen. -->
-    <button
-      type="button"
-      class="btn-panel-accent"
-      title="Fits both axes to everything currently plotted: the level range to the highest and lowest point with 10 dB of headroom, and the frequency range to the full measured span."
-      @click="autofitAll"
-    >
-      Autofit
-    </button>
-
-    <CollapsibleSection title="Level range" size="xs">
+    <CollapsibleSection v-if="section === 'level'" title="Level range" size="xs">
       <label class="tb-field" title="dBV per bin, or a noise density in dBV/√Hz (the bin's power spread over the window's noise bandwidth), optionally referred to the DUT's input by its gain. Picking the input-referred unit reveals the DUT gain field below, which also divides the Noise in nV/√Hz tile. See the manual's FFT analysis page.">
         Units
         <select
@@ -247,7 +227,7 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
       </div>
     </CollapsibleSection>
 
-    <CollapsibleSection title="Frequency range" size="xs">
+    <CollapsibleSection v-if="section === 'freq'" title="Frequency range" size="xs">
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           From
@@ -274,7 +254,7 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
 
     <!-- text-xs throughout, the same size SweepDisplayPanel uses, so the two screens' display
          rails read alike; the Channels row is that panel's too (caption, then Left/Right side by side). -->
-    <CollapsibleSection title="Display">
+    <CollapsibleSection v-if="section === 'display'" title="Display">
       <section class="flex flex-col gap-2">
         <label class="tb-check-row">
           <input v-model="thickLines" type="checkbox" class="tb-check" />
@@ -389,26 +369,25 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
          (Joost, 2026-10-18). It also puts these three after the checkboxes that summon two of them,
          which live in Display -- a panel appearing above the box that turns its chart on reads
          backwards. -->
-    <AnnotationsPanel :view="SPECTRUM_ANNOTATION_VIEW" :point-hint="POINT_HINT" />
+    <template v-if="section === 'annotations'">
+      <AnnotationsPanel :view="SPECTRUM_ANNOTATION_VIEW" :point-hint="POINT_HINT" />
 
-    <!-- This screen stacks up to three charts, and annotations belong to one chart each, so each
-         gets its own section -- shown only while its chart is, or the rail would carry two headings
-         for pictures that are not on screen. -->
-    <AnnotationsPanel
-      v-if="showSpectrogram"
-      :view="SPECTROGRAM_ANNOTATION_VIEW"
-      title="Spectrogram notes"
-      :styles="SPECTROGRAM_STYLES"
-      point-hint="Click the spectrogram to rule a line at that frequency."
-    />
-    <AnnotationsPanel
-      v-if="showOscilloscope"
-      :view="OSCILLOSCOPE_ANNOTATION_VIEW"
-      title="Oscilloscope notes"
-    />
-
-    <!-- Measurements checklist + history, injected here by App.vue so they sit underneath Display
-         at the same column width, for both the FFT and sweep screens. -->
-    <slot />
+      <!-- This screen stacks up to three charts, and annotations belong to one chart each, so each
+           gets its own section -- shown only while its chart is, or the rail would carry two headings
+           for pictures that are not on screen. The first one is always there, which is what makes
+           it the section that carries the rail item's pin and close (layout/railItemContext.ts). -->
+      <AnnotationsPanel
+        v-if="showSpectrogram"
+        :view="SPECTROGRAM_ANNOTATION_VIEW"
+        title="Spectrogram notes"
+        :styles="SPECTROGRAM_STYLES"
+        point-hint="Click the spectrogram to rule a line at that frequency."
+      />
+      <AnnotationsPanel
+        v-if="showOscilloscope"
+        :view="OSCILLOSCOPE_ANNOTATION_VIEW"
+        title="Oscilloscope notes"
+      />
+    </template>
   </div>
 </template>

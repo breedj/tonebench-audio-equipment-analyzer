@@ -75,6 +75,8 @@ import ScopeSimulationImportDialog from './components/ScopeSimulationImportDialo
 import AcImpedanceImportDialog from './components/AcImpedanceImportDialog.vue'
 import ChartDisplayPanel from './components/ChartDisplayPanel.vue'
 import MeasurementLayout from './components/MeasurementLayout.vue'
+import IconRailLayout from './components/IconRailLayout.vue'
+import { FFT_RAIL_ITEMS } from './layout/fftRailItems'
 import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
@@ -1260,6 +1262,21 @@ const isCrosstalk = computed(() => isCrosstalkKind(currentType.value?.kind))
 // impedance and crosstalk, it keys off its own flag.
 const isOutputImpedance = computed(() => isOutputImpedanceKind(currentType.value?.kind))
 const isOscilloscope = computed(() => isOscilloscopeKind(currentType.value?.kind))
+
+// The FFT screen: the `v-else` at the end of the template's chain of screens, so it is that chain's
+// negation, arm for arm, rather than a kind test that could disagree with which screen is drawn.
+// It decides whether Run/Single/Stop sit in the measurement bar (the icon-rail frame, 2026-12-08)
+// or at the top of the screen's own settings rail (every screen not yet ported to it).
+const isFftScreen = computed(
+  () =>
+    !isImpulseResponse.value &&
+    !isFrequencyResponse.value &&
+    !isOscilloscope.value &&
+    !isCrosstalk.value &&
+    !isOutputImpedance.value &&
+    !isImpedance.value &&
+    !isSweepKind.value,
+)
 
 // Whether the FFT screen's oscilloscope is on screen, told to the server: it takes the THD
 // residual's sine fit -- 6-19 ms a tick for two channels -- only while some client shows the chart,
@@ -6610,9 +6627,54 @@ onBeforeUnmount(() => stopLoadPolling?.())
                  Literal hues with no dark-theme twin, for the reason that component gives: #2563eb
                  is light enough to carry on either ground, and a second value would be one more to
                  keep in step. 28 px rather than 36: it is a shortcut, not an action. -->
+            <!-- RUN / SINGLE / STOP, on the screens in the icon-rail frame (HANDOVER.md §2.1): on the
+                 right of this bar, where the narrow design puts them, because that frame has no
+                 settings column left to head. Every screen not yet ported keeps its trio at the top of
+                 its own rail. The handlers, disabled states and tooltips are the ones the FFT rail
+                 carried, moved verbatim; the buttons are the rail's own classes at the bar's height. -->
+            <div v-if="isFftScreen" class="ml-auto flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="status?.acquiring || stimulusLevelProbe.settling"
+                :title="
+                  stimulusLevelProbe.settling
+                    ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
+                    : 'Starts the generator(s) and acquisition using whatever is currently configured in the Generator and FFT settings panels.'
+                "
+                @click="runFromCurrentSettings"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                type="button"
+                class="btn-run-single h-9 flex-none px-4"
+                :disabled="status?.acquiring || stimulusLevelProbe.settling"
+                :title="
+                  stimulusLevelProbe.settling
+                    ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
+                    : 'Same as Run, but captures one settled spectrum (the configured average count, or one FFT if averaging is off) and stops automatically — no need to press Stop.'
+                "
+                @click="singleShotCapture"
+              >
+                Single
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!status?.acquiring && !status?.generatorLeft.enabled && !status?.generatorRight.enabled"
+                title="Stops acquisition and silences both generator channels."
+                @click="stopMeasurement"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <button
               type="button"
-              class="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#2563eb]/40 bg-[#2563eb]/[0.18] text-xs font-semibold text-[#2563eb] hover:bg-[#2563eb]/30"
+              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#2563eb]/40 bg-[#2563eb]/[0.18] text-xs font-semibold text-[#2563eb] hover:bg-[#2563eb]/30"
+              :class="isFftScreen ? 'ml-3' : 'ml-auto'"
               :aria-label="`Help for ${currentType?.kind ? currentType.name : 'this measurement'}`"
               title="Open this measurement's chapter of the manual."
               @click="openManualForKind(currentType?.kind)"
@@ -8321,51 +8383,14 @@ onBeforeUnmount(() => stopLoadPolling?.())
             </MeasurementLayout>
           </template>
 
-          <!-- FFT Spectrum screen, matching the wireframe: settings rail on the left, chart in the
-               center, display options + history checklist on the right. -->
+          <!-- FFT Spectrum screen, in the narrow-design frame (HANDOVER.md, 2026-12-08): one icon
+               rail where the settings rail and the display rail used to be, each panel a rail item
+               that floats over the chart or is pinned beside it. Run/Single/Stop are in the
+               measurement bar above. The chart column below is unchanged. Each #item-* slot holds
+               exactly one rail item's panel -- see layout/fftRailItems.ts for the ids. -->
           <template v-else>
-          <MeasurementLayout roomy-rail>
-            <template #rail>
-              <div class="flex gap-3">
-                <button
-                  type="button"
-                  class="btn-run-go"
-                  :disabled="status?.acquiring || stimulusLevelProbe.settling"
-                  :title="
-                    stimulusLevelProbe.settling
-                      ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
-                      : 'Starts the generator(s) and acquisition using whatever is currently configured in the Generator and FFT settings panels.'
-                  "
-                  @click="runFromCurrentSettings"
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                  Run
-                </button>
-                <button
-                  type="button"
-                  class="btn-run-single"
-                  :disabled="status?.acquiring || stimulusLevelProbe.settling"
-                  :title="
-                    stimulusLevelProbe.settling
-                      ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
-                      : 'Same as Run, but captures one settled spectrum (the configured average count, or one FFT if averaging is off) and stops automatically — no need to press Stop.'
-                  "
-                  @click="singleShotCapture"
-                >
-                  Single
-                </button>
-                <button
-                  type="button"
-                  class="btn-run-stop"
-                  :disabled="!status?.acquiring && !status?.generatorLeft.enabled && !status?.generatorRight.enabled"
-                  title="Stops acquisition and silences both generator channels."
-                  @click="stopMeasurement"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                  Stop
-                </button>
-              </div>
-
+          <IconRailLayout :items="FFT_RAIL_ITEMS">
+            <template #item-generator>
               <GeneratorPanel
                 ref="generatorPanel"
                 :ranges="ranges"
@@ -8378,21 +8403,40 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 level-modes
                 @change="applyGeneratorLive"
               />
+            </template>
+            <template #item-fft>
               <SpectrumConfigPanel
                 ref="spectrumConfigPanel"
                 :ranges="ranges"
                 @error="reportError"
                 @sample-rate-change="onSampleRateChange"
               />
+            </template>
+            <template #item-weighting>
               <BandwidthWeightingPanel @error="reportError" />
+            </template>
+            <template #item-filters>
               <FilterChainPanel />
             </template>
+            <template #item-level>
+              <ChartDisplayPanel :ranges="ranges" section="level" />
+            </template>
+            <template #item-freq>
+              <ChartDisplayPanel :ranges="ranges" section="freq" />
+            </template>
+            <template #item-display>
+              <ChartDisplayPanel :ranges="ranges" section="display" />
+            </template>
+            <template #item-annotations>
+              <ChartDisplayPanel :ranges="ranges" section="annotations" />
+            </template>
+            <template #item-history>
+              <MeasurementChecklist @error="reportError" />
+            </template>
 
-            <!-- No #status slot, and that is this screen's whole header change (Joost's
-                 "A · one strip" mockup, 2026-11-28): the state, the readouts and the chart's own
-                 actions are one 46 px row at the top of the chart card now, so the card itself is
-                 the first thing in this column and its top edge keeps the alignment with the RUN
-                 row that the status bar was there to hold. Every other screen keeps its bar. -->
+            <!-- No status bar, and that is this screen's header change (Joost's "A · one strip"
+                 mockup, 2026-11-28): the state, the readouts and the chart's own actions are one
+                 46 px row at the top of the chart card. -->
             <div class="min-w-0 flex-1">
               <SpectrumChart
                 ref="spectrumChart"
@@ -8525,13 +8569,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                    scrolls sideways where a narrow column cannot hold a row. -->
               <MeasurementHistoryPanel class="mt-4" @error="reportError" @report="openReport" />
             </div>
-
-            <template #aside>
-              <ChartDisplayPanel :ranges="ranges">
-                <MeasurementChecklist @error="reportError" />
-              </ChartDisplayPanel>
-            </template>
-          </MeasurementLayout>
+          </IconRailLayout>
 
           </template>
         </template>

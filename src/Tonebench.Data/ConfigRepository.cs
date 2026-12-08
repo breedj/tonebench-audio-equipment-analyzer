@@ -1032,6 +1032,33 @@ public sealed record PanelOrderConfig(Dictionary<string, PanelRailOrder> Kinds)
 }
 
 /// <summary>
+/// Which icon-rail panels are pinned open beside the chart, per measurement <i>kind</i>, top first.
+///
+/// <para>The icon rail (the 2026-12 narrow-design frame) opens a panel as a fly-out over the chart,
+/// or pins it into a docked column that the chart makes room for. Several can be pinned at once and
+/// they stack in the order of this list, which is also the order they were dragged into — so one
+/// list is both "which" and "in what order", and there is nothing to keep in step.</para>
+///
+/// <para>Per kind rather than per measurement, and in the configuration database rather than in a
+/// project file, for <see cref="PanelOrderConfig"/>'s reasons: a pinned panel is a habit of the
+/// person at the bench, not a property of what was measured. The ids are the client's own rail item
+/// ids and the server checks nothing but that they are strings — an id this build does not render is
+/// dropped by the client, not refused here.</para>
+/// </summary>
+/// <param name="Kinds">The pinned item ids per kind, keyed by the client's measurement-kind name.</param>
+public sealed record RailPinsConfig(Dictionary<string, string[]> Kinds)
+{
+    public static RailPinsConfig Default { get; } = new(new Dictionary<string, string[]>());
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid =>
+        Kinds is not null
+        && Kinds.All(kind => !string.IsNullOrWhiteSpace(kind.Key)
+                             && kind.Value is not null
+                             && kind.Value.All(id => !string.IsNullOrWhiteSpace(id)));
+}
+
+/// <summary>
 /// The height each measurement screen's chart was dragged to, in CSS pixels, keyed by the client's
 /// own composed key (the measurement kind, and for a screen that shows two fitted charts at once
 /// the chart as well — see the client's <c>chartHeightKey</c>).
@@ -1143,6 +1170,9 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
 
     /// <summary>The panel order's key. One document, see <see cref="PanelOrderConfig"/>.</summary>
     public const string PanelOrderKey = "ui.panelOrder";
+
+    /// <summary>The pinned icon-rail panels' key. One document, see <see cref="RailPinsConfig"/>.</summary>
+    public const string RailPinsKey = "ui.railPins";
 
     /// <summary>The dragged chart heights' key. One document, see <see cref="ChartHeightConfig"/>.</summary>
     public const string ChartHeightKey = "ui.chartHeight";

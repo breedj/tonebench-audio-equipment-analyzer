@@ -920,6 +920,15 @@ export interface PanelOrderConfig {
 }
 
 /**
+ * Which icon-rail panels are pinned beside the chart, per measurement kind, top first
+ * (`ui.railPins` in the configuration database). One list is both the set and the stacking order —
+ * see layout/iconRail.ts.
+ */
+export interface RailPinsConfig {
+  kinds: Record<string, string[]>
+}
+
+/**
  * The height each screen's chart was dragged to, in CSS pixels, keyed per measurement kind
  * (`ui.chartHeight` in the configuration database) — see charts/chartHeightDrag.ts for how the key
  * is composed and what the bounds are. A key with no entry means "fit the chart to the view",
@@ -5891,6 +5900,7 @@ export const api = {
 
   getUiLayout: () => request<UiLayoutConfig>('/config/ui-layout'),
   getPanelOrder: () => request<PanelOrderConfig>('/config/panel-order'),
+  getRailPins: () => request<RailPinsConfig>('/config/rail-pins'),
   getChartHeight: () => request<ChartHeightConfig>('/config/chart-height'),
 
   getReportSettings: () => request<ReportSettingsConfig>('/config/report-settings'),
@@ -5921,6 +5931,8 @@ export const api = {
     request<UiLayoutConfig>('/config/ui-layout', { method: 'PUT', body: JSON.stringify(layout) }),
   setPanelOrder: (order: PanelOrderConfig) =>
     request<PanelOrderConfig>('/config/panel-order', { method: 'PUT', body: JSON.stringify(order) }),
+  setRailPins: (pins: RailPinsConfig) =>
+    request<RailPinsConfig>('/config/rail-pins', { method: 'PUT', body: JSON.stringify(pins) }),
   setChartHeight: (heights: ChartHeightConfig) =>
     request<ChartHeightConfig>('/config/chart-height', { method: 'PUT', body: JSON.stringify(heights) }),
 

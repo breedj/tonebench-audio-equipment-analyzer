@@ -55,7 +55,55 @@ const { showPage } = useManual()
       badge turns amber to say so.
     </p>
 
+    <h2>The panel rail</h2>
+    <p>
+      This screen keeps its settings on a narrow <strong>rail</strong> left of the chart rather than
+      in two columns beside it, so the chart has the window's width. The rail has two groups.
+      <strong>Setup</strong> decides what is measured — <strong>Generator</strong>,
+      <strong>FFT</strong>, <strong>Weighting</strong> and <strong>Filters</strong>.
+      <strong>View</strong> decides only what is drawn — <strong>Level</strong>,
+      <strong>Freq.</strong>, <strong>Display</strong>, <strong>Annot.</strong> and
+      <strong>History</strong>.
+    </p>
+    <table>
+      <tbody>
+        <tr>
+          <td>Press an item</td>
+          <td>
+            Opens its panel as a <em>fly-out</em> over the left of the chart. The chart does not
+            move or resize. Press the item again, press <strong>Esc</strong>, click anywhere outside
+            the panel or use its <strong>×</strong> to close it. Opening another item swaps the
+            fly-out. A dialog opened from the panel, such as the stimulus picker, leaves it open.
+          </td>
+        </tr>
+        <tr>
+          <td>Pin</td>
+          <td>
+            The pin in a panel's header docks it in a column beside the rail, and the chart narrows
+            to make room. Several panels can be pinned; they stack in the order you pinned them, and
+            dragging one by its grip reorders them. Each pinned panel collapses with its chevron like
+            any other. Unpinning turns it back into the fly-out. Pressing the item of a pinned panel
+            scrolls to it. Which panels are pinned, and in what order, is remembered for every FFT
+            measurement on this machine.
+          </td>
+        </tr>
+        <tr>
+          <td>Ctrl+1 … Ctrl+9</td>
+          <td>Open the rail's items in order, top to bottom, the same as pressing them.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      A closed or floating panel keeps everything typed into it. Closing a fly-out hides it but
+      throws nothing away. <strong>Autofit</strong> sits on the chart's own header strip, beside the
+      zoom buttons, rather than in a panel.
+    </p>
+
     <h2>Running it</h2>
+    <p>
+      <strong>Run</strong>, <strong>Single</strong> and <strong>Stop</strong> are at the right of the
+      bar above the chart, beside the measurement's name.
+    </p>
     <table>
       <tbody>
         <tr>
@@ -1327,8 +1375,8 @@ const { showPage } = useManual()
 
     <h2>Display panel</h2>
     <p>
-      <strong>Level range</strong> and <strong>Frequency range</strong> set the spectrum's window.
-      One <strong>Autofit</strong>, at the top of the rail above both, fits both: the frequency axis to 10 Hz and
+      <strong>Level range</strong> and <strong>Frequency range</strong> (the rail's <strong>Level</strong> and <strong>Freq.</strong>) set the spectrum's window.
+      One <strong>Autofit</strong>, on the chart's header strip, fits both: the frequency axis to 10 Hz and
       just past Nyquist for the current sample rate, and the level axis to the highest and lowest
       point plotted with 10 dB of headroom. The two frequency lists overlap across the whole band —
       <strong>From</strong> runs 5 Hz to 50 kHz and <strong>To</strong> 10 Hz to 100 kHz — so a

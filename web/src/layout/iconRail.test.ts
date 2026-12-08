@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest'
+import {
+  EMPTY_RAIL_STATE,
+  PANEL_COLUMN_WIDTH_PX,
+  RAIL_GAP_PX,
+  RAIL_WIDTH_PX,
+  flyoutLeftPx,
+  normalisePins,
+  placementOf,
+  railFlyoutClosed,
+  railItemForShortcut,
+  railItemPressed,
+  railItemsInOrder,
+  railPinToggled,
+  type RailItemSpec,
+  type RailState,
+} from './iconRail'
+
+const ITEMS: RailItemSpec[] = [
+  { id: 'generator', label: 'Generator', title: 'Generator', icon: 'sine', tone: 'orange', group: 'setup' },
+  { id: 'level', label: 'Level', title: 'Level range', icon: 'rangeY', tone: 'violet', group: 'view' },
+  { id: 'fft', label: 'FFT', title: 'FFT settings', icon: 'bars', tone: 'green', group: 'setup' },
+  { id: 'display', label: 'Display', title: 'Display', icon: 'eye', tone: 'pink', group: 'view' },
+]
+
+const key = (k: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) => ({
+  key: k,
+  ctrlKey: false,
+  altKey: false,
+  metaKey: false,
+  shiftKey: false,
+  ...mods,
+})
+
+/** Every id placed at most once, and the fly-out never also pinned — the invariant the frame draws by. */
+function assertConsistent(state: RailState) {
+  expect(new Set(state.pinned).size).toBe(state.pinned.length)
+  if (state.open !== null) expect(state.pinned).not.toContain(state.open)
+}
+
+describe('placementOf', () => {
+  it('is hidden by default', () => {
+    expect(placementOf(EMPTY_RAIL_STATE, 'generator')).toBe('hidden')
+  })
+
+  it('pinned wins over open, so a hand-built state still draws each panel once', () => {
+    expect(placementOf({ open: 'generator', pinned: ['generator'] }, 'generator')).toBe('pinned')
+  })
+})
+
+describe('railItemPressed', () => {
+  it('opens an item as the fly-out, and a second press closes it', () => {
+    const opened = railItemPressed(EMPTY_RAIL_STATE, 'generator')
+    expect(placementOf(opened, 'generator')).toBe('flyout')
+    expect(railItemPressed(opened, 'generator').open).toBeNull()
+  })
+
+  it('another item replaces the fly-out: one at a time', () => {
+    const next = railItemPressed({ open: 'generator', pinned: [] }, 'fft')
+    expect(next.open).toBe('fft')
+    expect(placementOf(next, 'generator')).toBe('hidden')
+  })
+
+  it('a pinned item stays pinned and closes whatever was floating', () => {
+    const next = railItemPressed({ open: 'fft', pinned: ['generator'] }, 'generator')
+    expect(next).toEqual({ open: null, pinned: ['generator'] })
+  })
+
+  it('a pinned item pressed with nothing floating returns the same state', () => {
+    const state: RailState = { open: null, pinned: ['generator'] }
+    expect(railItemPressed(state, 'generator')).toBe(state)
+  })
+})
+
+describe('railPinToggled', () => {
+  it('pinning the fly-out moves it into the column and stops it floating', () => {
+    const next = railPinToggled({ open: 'generator', pinned: [] }, 'generator')
+    expect(next).toEqual({ open: null, pinned: ['generator'] })
+    assertConsistent(next)
+  })
+
+  it('a new pin goes to the bottom of the stack', () => {
+    const next = railPinToggled({ open: 'fft', pinned: ['generator'] }, 'fft')
+    expect(next.pinned).toEqual(['generator', 'fft'])
+  })
+
+  it('pinning one panel leaves a different fly-out floating', () => {
+    expect(railPinToggled({ open: 'fft', pinned: [] }, 'display')).toEqual({ open: 'fft', pinned: ['display'] })
+  })
+
+  it('unpinning floats the panel rather than making it vanish (handover: "unpin to float it")', () => {
+    const next = railPinToggled({ open: null, pinned: ['generator', 'fft'] }, 'generator')
+    expect(next).toEqual({ open: 'generator', pinned: ['fft'] })
+    assertConsistent(next)
+  })
+
+  it('keeps the invariant over any sequence of presses and pins', () => {
+    let state: RailState = EMPTY_RAIL_STATE
+    const ops: [('press' | 'pin' | 'close'), string][] = [
+      ['press', 'generator'], ['pin', 'generator'], ['press', 'fft'], ['pin', 'fft'],
+      ['press', 'generator'], ['pin', 'generator'], ['press', 'display'], ['close', ''],
+      ['pin', 'display'], ['press', 'level'], ['pin', 'fft'], ['pin', 'level'],
+    ]
+    for (const [op, id] of ops) {
+      state = op === 'press' ? railItemPressed(state, id) : op === 'pin' ? railPinToggled(state, id) : railFlyoutClosed(state)
+      assertConsistent(state)
+    }
+  })
+})
+
+describe('railFlyoutClosed', () => {
+  it('closes the fly-out and leaves the pins', () => {
+    expect(railFlyoutClosed({ open: 'fft', pinned: ['generator'] })).toEqual({ open: null, pinned: ['generator'] })
+  })
+
+  it('returns the same state when nothing floats, so a watcher sees no change', () => {
+    const state: RailState = { open: null, pinned: ['generator'] }
+    expect(railFlyoutClosed(state)).toBe(state)
+  })
+})
+
+describe('normalisePins', () => {
+  it('keeps the stored order', () => {
+    expect(normalisePins(['display', 'generator'], ITEMS)).toEqual(['display', 'generator'])
+  })
+
+  it('drops an id this screen does not render, and a repeat', () => {
+    expect(normalisePins(['removed-panel', 'fft', 'fft', 'generator'], ITEMS)).toEqual(['fft', 'generator'])
+  })
+
+  it('reads nothing stored as nothing pinned', () => {
+    expect(normalisePins(undefined, ITEMS)).toEqual([])
+    expect(normalisePins(null, ITEMS)).toEqual([])
+  })
+})
+
+describe('railItemsInOrder', () => {
+  it('draws Setup before View whatever order the screen listed them in', () => {
+    expect(railItemsInOrder(ITEMS).map((item) => item.id)).toEqual(['generator', 'fft', 'level', 'display'])
+  })
+})
+
+describe('railItemForShortcut', () => {
+  it('Ctrl+n is the n-th button down the rail as drawn', () => {
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true }))).toBe('generator')
+    expect(railItemForShortcut(ITEMS, key('2', { ctrlKey: true }))).toBe('fft')
+    expect(railItemForShortcut(ITEMS, key('3', { ctrlKey: true }))).toBe('level')
+  })
+
+  it('Meta stands in for Ctrl, for macOS', () => {
+    expect(railItemForShortcut(ITEMS, key('4', { metaKey: true }))).toBe('display')
+  })
+
+  it('is somebody else’s shortcut with Shift or Alt, or with no modifier at all', () => {
+    expect(railItemForShortcut(ITEMS, key('1'))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, shiftKey: true }))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, altKey: true }))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, metaKey: true }))).toBeNull()
+  })
+
+  it('a digit past the last button, or 0, opens nothing', () => {
+    expect(railItemForShortcut(ITEMS, key('5', { ctrlKey: true }))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('0', { ctrlKey: true }))).toBeNull()
+  })
+})
+
+describe('flyoutLeftPx', () => {
+  it('sits just past the rail with nothing pinned', () => {
+    expect(flyoutLeftPx(0)).toBe(RAIL_WIDTH_PX + RAIL_GAP_PX)
+  })
+
+  it('sits past the docked column when something is pinned, so it never covers a pin', () => {
+    expect(flyoutLeftPx(2)).toBe(RAIL_WIDTH_PX + RAIL_GAP_PX + PANEL_COLUMN_WIDTH_PX + RAIL_GAP_PX)
+  })
+})

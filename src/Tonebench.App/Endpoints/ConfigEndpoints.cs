@@ -1361,6 +1361,41 @@ public static class ConfigEndpoints
             return Results.Ok(order);
         });
 
+        // Which icon-rail panels are pinned beside the chart, per kind, top first. The panel order's
+        // contract exactly: the ids are the client's, and an unreadable document is replaced by the
+        // default — nothing pinned, i.e. the chart at full width — which costs a pin and nothing else.
+        group.MapGet("/rail-pins", async (
+            ConfigRepository repo, CancellationToken ct) =>
+        {
+            string? stored = await repo.GetAsync(ConfigRepository.RailPinsKey, ct);
+            if (string.IsNullOrWhiteSpace(stored))
+                return Results.Ok(RailPinsConfig.Default);
+
+            try
+            {
+                var pins = JsonSerializer.Deserialize(stored, AppJsonContext.Default.RailPinsConfig);
+                return Results.Ok(pins is { IsValid: true } ? pins : RailPinsConfig.Default);
+            }
+            catch (JsonException)
+            {
+                return Results.Ok(RailPinsConfig.Default);
+            }
+        });
+
+        group.MapPut("/rail-pins", async (
+            RailPinsConfig pins, ConfigRepository repo, CancellationToken ct) =>
+        {
+            if (!pins.IsValid)
+                return Results.BadRequest("Every pinned id must be a non-empty string under a non-empty kind.");
+
+            await repo.SetAsync(
+                ConfigRepository.RailPinsKey,
+                JsonSerializer.Serialize(pins, AppJsonContext.Default.RailPinsConfig),
+                ct);
+
+            return Results.Ok(pins);
+        });
+
         // The height each screen's chart was dragged to, per kind. Same contract again, and the
         // default — an empty document — means "fit the chart to the view", which is what every
         // chart did before this existed, so a document this build cannot read costs a dragged

@@ -20,6 +20,12 @@ import SettingsTable from '../components/SettingsTable.vue'
       Whether each rail is folded is remembered on this machine, for every browser tab, like the
       sidebar's pin. The display rail folds only where it is a column, from 1280 px up.
     </p>
+    <p>
+      The <strong>FFT analysis</strong> screen is laid out differently. It is the first screen in
+      the new layout, which the others will follow one at a time. Both columns are replaced by one
+      narrow rail of icons whose panels float over the chart or are pinned beside it; that page
+      describes how.
+    </p>
 
     <h2>Height and expanding</h2>
     <p>

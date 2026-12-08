@@ -1737,6 +1737,24 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex h-[30px] shrink-0 items-center gap-1.5">
+        <!-- The chart's one Autofit (Joost, 2026-09-30: one per chart, fitting every axis), moved
+             here from the top of the display rail when the FFT screen took the icon-rail frame on
+             2026-12-08 — the handover's place for it, first of the chart's own actions. Fits x then
+             y, which matters on every other chart and costs nothing on this one. Not drawn in a
+             report's headless render, which has no screen state to fit. -->
+        <button
+          v-if="screenState"
+          type="button"
+          class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-semibold hover:brightness-95"
+          :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
+          title="Fits both axes to everything currently plotted: the level range to the highest and lowest point with 10 dB of headroom, and the frequency range to the full measured span."
+          @click="screenState.requestAutofitX(); screenState.requestAutofitY()"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 20 20 4M14 4h6v6M10 20H4v-6" />
+          </svg>
+          Autofit
+        </button>
         <!-- The only visible sign that the frequency axis is no longer showing the full data span —
              double-clicking does the same thing, but nothing else on screen would say so. -->
         <ChartZoomControls

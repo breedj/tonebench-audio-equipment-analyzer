@@ -1786,7 +1786,36 @@ public sealed record OscilloscopeParameters(
     /// counterpart it re-tunes the capture in flight, which is what the band in
     /// <c>scope/autoscale.ts</c> exists to keep it from doing on every record.
     /// </summary>
-    bool? AutoscaleTimebase = null);
+    bool? AutoscaleTimebase = null,
+    /// <summary>
+    /// Where an <b>imported</b> waveform came from, and how its t = 0 was found. Null on every
+    /// captured record — which is also what a type's own document carries, this being written on a
+    /// result alone.
+    /// </summary>
+    ScopeSimulationParameters? Simulation = null);
+
+/// <summary>
+/// How an LTspice or QSpice transient run became a stored oscilloscope waveform. Provenance only:
+/// nothing re-applies it, the stored samples being the whole of the result.
+/// </summary>
+/// <param name="StartTimeS">Absolute simulation time the stored samples begin at.</param>
+/// <param name="StopTimeS">Absolute simulation time the window asked for ended at.</param>
+/// <param name="TriggerTimeS">
+/// Absolute simulation time of the crossing that became t = 0, or null where nothing crossed and
+/// t = 0 was put at the start of the stored samples.
+/// </param>
+/// <param name="TriggerLevelV">
+/// The level that crossing was searched for at, on the trace with its own mean removed — the
+/// measurement's trigger level, or the trace's 50 % level where that one never crossed.
+/// </param>
+/// <param name="LevelOffsetDb">The gain applied to the samples on the way in.</param>
+public sealed record ScopeSimulationParameters(
+    SimulationSource Source,
+    double StartTimeS,
+    double StopTimeS,
+    double? TriggerTimeS,
+    double TriggerLevelV,
+    double LevelOffsetDb);
 
 /// <summary>
 /// An output-impedance (damping factor) measurement type's <c>params_json</c>: the run settings the
@@ -3249,6 +3278,11 @@ public sealed record StoredPcm(double[][] Channels, double SampleRateHz);
 /// <param name="Samples">One array per channel, already in DUT volts and already quantised to f32.</param>
 /// <param name="InputRangeDbv">The range the samples were captured at, or null where the device has none.</param>
 /// <param name="GenJson">The stimulus that was playing, as the other save paths store it.</param>
+/// <param name="Source">
+/// <c>measurement_result.source</c>: null for a capture, <see cref="MeasurementSource.Simulation"/>
+/// for a waveform imported from a <c>.raw</c> file — which is what puts the "sim" badge on it in
+/// the history list.
+/// </param>
 public sealed record WaveformSaveRequest(
     long MeasurementTypeId,
     string Name,
@@ -3262,7 +3296,8 @@ public sealed record WaveformSaveRequest(
     string? DeviceName = null,
     string? Serial = null,
     string? FwVer = null,
-    bool IsSimulated = false);
+    bool IsSimulated = false,
+    string? Source = null);
 
 public sealed record SimulationSaveRequest(
     long MeasurementTypeId,

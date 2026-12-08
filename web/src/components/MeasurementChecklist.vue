@@ -12,6 +12,7 @@ import {
   isSweepKind,
   isFrequencyResponseKind,
   isImpedanceKind,
+  isOscilloscopeKind,
   FFT_SPECTRUM_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -58,7 +59,8 @@ const withHeaders = computed(() => showsGroupHeaders(groups.value))
 // measurement takes the same AC sweep but reads a voltage over a current, which is ohms; and the
 // two THD sweeps take a `.step`ped transient, because a tone stepped across the band *is* a
 // distortion-against-frequency curve written in another form, and a drive level stepped up is a
-// distortion-against-amplitude one.
+// distortion-against-amplitude one. The oscilloscope takes a transient too, as the waveform itself
+// rather than as anything analysed from it.
 //
 // The dialog that opens follows from this too, and a file of the wrong kind is refused by name,
 // pointing at the screen it does belong on.
@@ -68,7 +70,8 @@ const canImport = computed(
     isFrequencyResponseKind(currentKind.value) ||
     isImpedanceKind(currentKind.value) ||
     currentKind.value === THD_VS_FREQUENCY_KIND ||
-    currentKind.value === THD_VS_AMPLITUDE_KIND,
+    currentKind.value === THD_VS_AMPLITUDE_KIND ||
+    isOscilloscopeKind(currentKind.value),
 )
 
 /** What the button says it will read, which is the thing most often got wrong. */
@@ -77,6 +80,7 @@ const importsWhat = computed(() => {
   if (isFrequencyResponseKind(currentKind.value)) return 'a simulated .ac sweep'
   if (currentKind.value === THD_VS_FREQUENCY_KIND) return 'a tone-stepped (.step) simulated .tran run as a sweep'
   if (currentKind.value === THD_VS_AMPLITUDE_KIND) return 'a level-stepped (.step) simulated .tran run as a sweep'
+  if (isOscilloscopeKind(currentKind.value)) return 'a simulated .tran run as a waveform'
   return 'a simulated .tran run'
 })
 

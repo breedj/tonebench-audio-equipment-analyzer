@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   closeSimulationImport,
@@ -29,5 +30,43 @@ describe('simulationImport', () => {
 
     closeSimulationImport()
     expect(simulationImportOpen.value).toBe(false)
+  })
+})
+
+/**
+ * The oscilloscope's import, read as text because nothing in a `.vue` is testable here. Three
+ * places have to agree or the button does the wrong thing: the checklist has to offer it on the
+ * scope screen, App.vue has to open the scope's dialog and NOT the spectrum one (the spectrum one is
+ * the `else`, so a scope kind falling through would import a spectrum the screen cannot draw), and
+ * History details must not offer Re-analyse, which would open the spectrum's re-analysis on a
+ * waveform.
+ */
+describe('the oscilloscope import is wired end to end', () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+
+  it('offers the Import button on an oscilloscope measurement', () => {
+    const checklist = read('../components/MeasurementChecklist.vue')
+    const canImport = checklist.slice(checklist.indexOf('const canImport'), checklist.indexOf('const importsWhat'))
+    expect(canImport).toContain('isOscilloscopeKind(currentKind.value)')
+  })
+
+  it('opens the scope dialog on that kind, and the spectrum dialog not', () => {
+    const app = read('../App.vue')
+    expect(app).toMatch(/<ScopeSimulationImportDialog\s+:open="simulationImportOpen && isOscilloscopeKind\(currentType\?\.kind\)"/)
+    const spectrum = app.slice(app.indexOf('<SimulationImportDialog'), app.indexOf(':measurement-type-id', app.indexOf('<SimulationImportDialog')))
+    expect(spectrum).toContain('!isOscilloscopeKind(currentType?.kind)')
+  })
+
+  it('hands the dialog the trigger the screen shows', () => {
+    const app = read('../App.vue')
+    const dialog = app.slice(app.indexOf('<ScopeSimulationImportDialog'), app.indexOf('/>', app.indexOf('<ScopeSimulationImportDialog')))
+    for (const ref of ['scopeTriggerKind', 'scopeTriggerSource', 'scopeTriggerLevelV', 'scopeTriggerHysteresisV'])
+      expect(dialog).toContain(ref)
+  })
+
+  it('offers no Re-analyse on an imported waveform', () => {
+    const history = read('../components/MeasurementHistoryPanel.vue')
+    const line = history.split('\n').find((l) => l.startsWith('const canReanalyze')) ?? ''
+    expect(line).toContain('!isOscilloscopeKind(currentKind.value)')
   })
 })

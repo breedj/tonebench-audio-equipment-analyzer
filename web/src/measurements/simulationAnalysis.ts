@@ -331,3 +331,34 @@ export function parseStoredSimulation(paramsJson: string | null | undefined): St
 export function samplesStartS(stored: StoredSimulation): number {
   return stored.pcmStartS ?? stored.startTimeS
 }
+
+/**
+ * The window an oscilloscope import opens on: the whole run where it fits under the server's frame
+ * cap, otherwise the **last** `maxWaveformSeconds` of it — the start of a run being where a circuit
+ * is still settling, and the end where it is doing what it was simulated for.
+ */
+export function waveformImportFit(input: {
+  runStartS: number
+  runEndS: number
+  maxWaveformSeconds: number
+}): { startS: number; stopS: number; whole: boolean } {
+  const { runStartS, runEndS, maxWaveformSeconds } = input
+  if (!(maxWaveformSeconds > 0) || runEndS - runStartS <= maxWaveformSeconds)
+    return { startS: runStartS, stopS: runEndS, whole: true }
+  return { startS: runEndS - maxWaveformSeconds, stopS: runEndS, whole: false }
+}
+
+/**
+ * A window in seconds as the two millisecond boxes show it: rounded to the nanosecond, and
+ * **inward** — the start up and the stop down — so the boxes never name a window longer than the
+ * one fitted. A run that ends at 0.029999 s otherwise opens on a Stop box reading
+ * `29.999000000000002`, a figure nobody could type back.
+ */
+export function windowBoxesMs(startS: number, stopS: number): { startMs: number; stopMs: number } {
+  const ns = 1e6 // steps per millisecond
+  const tidy = (ms: number) => Number(ms.toFixed(6))
+  // Counted in nanoseconds, with the binary noise taken off first at a thousandth of one: 29.999 ms
+  // is 29998999.999999996 ns in binary, which a bare floor would take a whole nanosecond down.
+  const steps = (s: number) => Number((s * 1e3 * ns).toFixed(3))
+  return { startMs: tidy(Math.ceil(steps(startS)) / ns), stopMs: tidy(Math.floor(steps(stopS)) / ns) }
+}

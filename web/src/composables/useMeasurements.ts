@@ -302,6 +302,15 @@ let switchGeneration = 0
 // still wanted. Not a ref: nothing renders from it, and it is read at the moment a promise
 // resolves rather than during a render.
 let overlayWindow: SpectrumWindow | null = null
+
+// The window scope references are cut to -- see setScopeOverlayWindow. Module-level like `overlays`
+// and `overlayWindow`, and for their reason: App.vue sets it, and the History panel's own
+// useMeasurements() is what fetches a reference when it is ticked. Inside the function each caller
+// had its own copy, so a reference ticked on a zoomed chart was fetched whole by the panel's copy,
+// which had never been told the window, and stayed whole until the window next moved.
+let scopeOverlayWindow: { fromS: number; toS: number } | null = null
+let scopeOverlayColumns: number | undefined
+let scopeOverlayKey = ''
 const error = ref<string | null>(null)
 
 /**
@@ -669,9 +678,7 @@ export function useMeasurements() {
    * so the live trace and every reference now go through one path by construction rather than by
    * being sent the same query.</p>
    */
-  let scopeOverlayWindow: { fromS: number; toS: number } | null = null
-  let scopeOverlayColumns: number | undefined
-  let scopeOverlayKey = ''
+  // (The three variables this describes are module-level, beside `overlays` -- see there.)
 
   /**
    * Cuts every scope reference on the chart to the window the live trace is on.

@@ -71,6 +71,7 @@ import { closeSimulationImport, simulationImportOpen } from './measurements/simu
 import type { SimulationSweepAxis } from './measurements/simulationAnalysis'
 import SimulationImportDialog from './components/SimulationImportDialog.vue'
 import AcSimulationImportDialog from './components/AcSimulationImportDialog.vue'
+import ScopeSimulationImportDialog from './components/ScopeSimulationImportDialog.vue'
 import AcImpedanceImportDialog from './components/AcImpedanceImportDialog.vue'
 import ChartDisplayPanel from './components/ChartDisplayPanel.vue'
 import MeasurementLayout from './components/MeasurementLayout.vue'
@@ -107,6 +108,7 @@ import {
   type ScopeMaskVerdict,
 } from './scope/mask'
 import { scopeAutoset, timebaseForCycles, triggerChannelFacts } from './scope/autoset'
+import { liveSpan, referenceWindow, referenceZoom, spanMoved, type TimeSpan } from './scope/referenceWindow'
 import { timebaseAction } from './scope/autoscale'
 import { stepLadder } from './panels/stepperGrid'
 import { scopeTriggerBadge } from './scope/triggerState'
@@ -3399,6 +3401,12 @@ function onScopeAxisWindow(window: ScopeAxisWindow) {
 
 let scopeWindowHandle: ReturnType<typeof setTimeout> | null = null
 let scopeWindowAsked: string | null = null
+// What the references were last cut to, for the watcher below: the zoom the chart asked for (null
+// when it is showing the whole live record), its column budget, and the live span they were cut to
+// while unzoomed.
+let scopeZoomAsked: TimeSpan | null = null
+let scopeColumnsAsked = 0
+let scopeReferenceSpan: TimeSpan | null = null
 
 /**
  * Asks the server for the slice the window on screen covers.
@@ -3420,8 +3428,11 @@ function requestScopeSlice(
   window: { fromS: number; toS: number } | null,
   columns: number,
   alreadyDebounced = false,
+  // The references' own zoom, where it differs from the live slice's -- see referenceZoom.
+  refZoom: TimeSpan | null = window,
 ) {
-  const key = window ? `${window.fromS}:${window.toS}:${columns}` : `whole:${columns}`
+  const spell = (w: TimeSpan | null) => (w ? `${w.fromS}:${w.toS}` : 'whole')
+  const key = `${spell(window)}|${spell(refZoom)}:${columns}`
   if (key === scopeWindowAsked) return
   scopeWindowAsked = key
 
@@ -3431,8 +3442,16 @@ function requestScopeSlice(
     // The reference traces follow the same window, the same column budget and the same display
     // path: a stored capture cut to a different window is of a different moment, and one read
     // through a different filter is a comparison of two different things. Asked for here rather
-    // than watched, so the live slice and the references are requested from one place.
-    void setScopeOverlayWindow(window, columns).catch(() => undefined)
+    // than watched, so the live slice and the references are requested from one place. Unzoomed,
+    // that window is the span the chart is drawing rather than "whole" -- see scope/referenceWindow.
+    scopeZoomAsked = refZoom
+    scopeColumnsAsked = columns
+    const span = liveSpan(scopeStripBounds.value)
+    scopeReferenceSpan = refZoom ? null : span
+    void setScopeOverlayWindow(
+      referenceWindow(refZoom, span),
+      columns,
+    ).catch(() => undefined)
   }
 
   if (scopeWindowHandle !== null) clearTimeout(scopeWindowHandle)
@@ -3446,6 +3465,25 @@ function requestScopeSlice(
   if (alreadyDebounced) ask()
   else scopeWindowHandle = setTimeout(ask, 120)
 }
+
+// An unzoomed chart's references are cut to the span it is drawing -- the live record's, or before
+// anything is captured the one the settings are about to capture (scopeStripBounds, which is also
+// the zoom bar's axis) -- so they are cut again when that span moves: a new timebase, a pre-trigger
+// drag, or the first record arriving. Nothing
+// else would ask: the chart reports the same unzoomed window either side of a timebase change.
+watch(
+  () => liveSpan(scopeStripBounds.value),
+  (span) => {
+    if (scopeZoomAsked !== null) return
+    // Before the chart has reported a window -- nothing captured yet, which is exactly when somebody
+    // opens a measurement to look at a simulation -- the server's own column budget stands in.
+    const columns = scopeColumnsAsked > 0 ? scopeColumnsAsked : undefined
+    if (!spanMoved(scopeReferenceSpan, span, columns ?? 1600)) return
+    scopeReferenceSpan = span
+    void setScopeOverlayWindow(referenceWindow(null, span), columns).catch(() => undefined)
+  },
+  { immediate: true },
+)
 
 /**
  * The X–Y view's own window, which is the display rail's Time window and nothing else.
@@ -3479,7 +3517,10 @@ function onScopeViewport(view: import('./components/OscilloscopeScreenChart.vue'
   // No record yet, or a window that reaches both ends of one: the overview is the answer, and it is
   // what the zoom strip will draw over.
   const whole = !bounds || (view.fromS <= bounds.fromS && view.toS >= bounds.toS)
-  requestScopeSlice(whole ? null : { fromS: view.fromS, toS: view.toS }, view.columns, true)
+  // The references judge "zoomed" against the span the chart draws, which exists with nothing
+  // captured; the live slice against the record, which does not.
+  const refZoom = referenceZoom(view, liveSpan(scopeStripBounds.value), view.columns)
+  requestScopeSlice(whole ? null : { fromS: view.fromS, toS: view.toS }, view.columns, true, refZoom)
 }
 
 
@@ -8495,7 +8536,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
 
     <SaveMeasurementDialog :open="saveDialogOpen" @close="saveDialogOpen = false" />
     <!--
-      One flag, three dialogs, chosen by the open measurement's kind -- the same thing the Import
+      One flag, four dialogs, chosen by the open measurement's kind -- the same thing the Import
       button's own tooltip says it will read. The transient one is the `else`, so a kind that grew
       an Import button without a dialog of its own lands somewhere rather than nowhere; today
       MeasurementChecklist's canImport never raises the flag on one.
@@ -8514,11 +8555,29 @@ onBeforeUnmount(() => stopLoadPolling?.())
       @imported="onSimulationImported"
     />
 
+    <!--
+      The scope screen's own: a transient stored as the waveform itself, t = 0 put on the trigger
+      the screen shows -- the level as dragged on the chart, not only as last saved.
+    -->
+    <ScopeSimulationImportDialog
+      :open="simulationImportOpen && isOscilloscopeKind(currentType?.kind)"
+      :measurement-type-id="currentTypeId"
+      :trigger="{
+        kind: scopeTriggerKind,
+        source: scopeTriggerSource,
+        levelV: scopeTriggerLevelV,
+        hysteresisV: scopeTriggerHysteresisV,
+      }"
+      @close="closeSimulationImport()"
+      @imported="onSimulationImported"
+    />
+
     <SimulationImportDialog
       :open="
         simulationImportOpen &&
         !isFrequencyResponseKind(currentType?.kind) &&
-        !isImpedanceKind(currentType?.kind)
+        !isImpedanceKind(currentType?.kind) &&
+        !isOscilloscopeKind(currentType?.kind)
       "
       :measurement-type-id="currentTypeId"
       :sweep-axis="simulationSweepAxis"

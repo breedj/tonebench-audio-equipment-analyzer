@@ -7,6 +7,7 @@ import {
   isFrequencyResponseKind,
   isImpedanceKind,
   isImpulseResponseKind,
+  isOscilloscopeKind,
   isSweepKind,
 } from '../measurements/kinds'
 import { groupHistory, isSimulation, showsGroupHeaders } from '../measurements/historyGroups'
@@ -68,13 +69,16 @@ const isImpedanceMeasurement = computed(() => isImpedanceKind(currentKind.value)
 /**
  * Whether an imported result on this screen can be re-analysed at all.
  *
+ * <p>An imported <b>waveform</b> cannot either: the stored samples are the whole of it, nothing
+ * was analysed on the way in, and the one dialog that would open is the spectrum's.</p>
+ *
  * <p>A simulated <b>sweep</b> cannot: its points are metric rows, and the samples they were
  * measured from are not stored anywhere (a sweep result has nowhere to put them). Re-importing is
  * the only way to change its analysis. Showing the button anyway would be the "renders and does
  * nothing" failure this panel has already had twice, so it is hidden rather than left to answer
  * with a refusal.</p>
  */
-const canReanalyze = computed(() => !isSweepKind(currentKind.value))
+const canReanalyze = computed(() => !isSweepKind(currentKind.value) && !isOscilloscopeKind(currentKind.value))
 
 /** What Re-analyse offers, which differs per kind as much as the dialogs do. */
 const reanalyzeHint = computed(() => {

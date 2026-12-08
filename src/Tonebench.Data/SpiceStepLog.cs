@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Tonebench.Data;
 
 /// <summary>
@@ -50,7 +52,7 @@ public static class SpiceStepLog
                     labels.Add(label);
             }
 
-            return labels;
+            return Tidy(labels);
         }
         catch (IOException)
         {
@@ -60,5 +62,46 @@ public static class SpiceStepLog
         {
             return [];
         }
+    }
+
+    /// <summary>The significant figures a step value is written to in a label.</summary>
+    public const int LabelSignificantDigits = 6;
+
+    /// <summary>
+    /// Each label with its numbers written to <see cref="LabelSignificantDigits"/> significant
+    /// figures — unless that makes two labels the same, when the list comes back as the log wrote it.
+    ///
+    /// <para>LTspice writes a step value at full double precision, so a <c>.step oct param freq</c>
+    /// run logs <c>freq=11.4869835499704</c> and, a few steps later, <c>freq=640.000000000002</c>,
+    /// which then names a result in History. Six figures is <c>freq=11.487</c> and <c>freq=640</c>,
+    /// and still tells apart steps 0.01 % apart. The fallback is for the case where it does not: two
+    /// results with one name is worse than two long ones.</para>
+    /// </summary>
+    internal static IReadOnlyList<string> Tidy(IReadOnlyList<string> labels)
+    {
+        var tidy = labels.Select(TidyLabel).ToList();
+        return tidy.Distinct(StringComparer.Ordinal).Count() == labels.Distinct(StringComparer.Ordinal).Count()
+            ? tidy
+            : labels;
+    }
+
+    /// <summary>One label, each <c>name=number</c> in it rounded; anything else left alone.</summary>
+    internal static string TidyLabel(string label) =>
+        string.Join(' ', label.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(TidyAssignment));
+
+    private static string TidyAssignment(string token)
+    {
+        int eq = token.IndexOf('=', StringComparison.Ordinal);
+        if (eq <= 0 || eq == token.Length - 1)
+            return token;
+
+        string text = token[(eq + 1)..];
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            || !double.IsFinite(value))
+            return token;
+
+        string rounded = value.ToString("G" + LabelSignificantDigits, CultureInfo.InvariantCulture)
+            .Replace("E", "e", StringComparison.Ordinal);
+        return token[..(eq + 1)] + rounded;
     }
 }

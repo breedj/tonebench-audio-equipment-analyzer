@@ -62,6 +62,10 @@ public sealed record SimulationFileInfo(
 {
     /// <summary>The largest power-of-two FFT the run's duration can fill at its own native rate.</summary>
     public int LargestUsableFftSize => SimulationAnalysis.LargestFftSize(DurationS, NativeRateHz);
+
+    /// <summary>The longest window an oscilloscope import can store at the native rate.</summary>
+    public double MaxWaveformSeconds =>
+        NativeRateHz > 0.0 ? SimulationImportService.MaxWaveformFrames / NativeRateHz : 0.0;
 }
 
 /// <summary>What to import, and how to analyse it. Every field here is re-appliable afterwards.</summary>
@@ -121,6 +125,47 @@ public sealed record SimulationImportRequest(
     double LoadOhms = 0.0);
 
 /// <summary>
+/// What an inspection is <i>for</i>, which decides which warnings mean anything: a spectrum has a
+/// bin width to warn about, a waveform has none.
+/// </summary>
+public enum SimulationTarget
+{
+    Spectrum,
+    Waveform,
+}
+
+/// <summary>
+/// A transient run imported as an oscilloscope waveform. Unlike <see cref="SimulationImportRequest"/>
+/// nothing here is re-appliable: the stored samples are the whole result.
+/// </summary>
+/// <param name="StartTimeS">Absolute simulation time the window begins at, and the trigger search with it.</param>
+/// <param name="StopTimeS">Absolute simulation time the window ends at, or null for the end of the run.</param>
+/// <param name="LevelOffsetDb">A gain applied to the samples, for a node read through a divider on the bench.</param>
+public sealed record WaveformSimulationImportRequest(
+    string Path,
+    int LeftTraceIndex,
+    int? RightTraceIndex,
+    double StartTimeS,
+    double? StopTimeS,
+    double LevelOffsetDb,
+    string? Name,
+    string? Notes,
+    IReadOnlyList<int>? SweepIndices = null,
+    ScopeTriggerOverride? Trigger = null);
+
+/// <summary>
+/// The trigger as the screen shows it, where that is ahead of what the measurement has stored --
+/// a level dragged on the chart with autosave off, say. Each null field falls back to the stored
+/// document, so a caller sends only what it holds.
+/// </summary>
+public sealed record ScopeTriggerOverride(
+    TriggerKind? Kind = null,
+    TriggerSource? Source = null,
+    TriggerSlope? Slope = null,
+    double? LevelV = null,
+    double? HysteresisV = null);
+
+/// <summary>
 /// Imports an LTspice transient run as a measurement result, and re-analyses one that is already
 /// stored.
 ///
@@ -156,7 +201,8 @@ public sealed class SimulationImportService(
         string path,
         double measurementHiFreqHz = 20_000.0,
         double measurementLoFreqHz = 20.0,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        SimulationTarget target = SimulationTarget.Spectrum)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A file path is required.", nameof(path));
@@ -215,9 +261,11 @@ public sealed class SimulationImportService(
 
         if (header.Flavour == SpiceFlavour.LTspice && !header.IsUncompressed)
         {
-            warnings.Add(
-                "This run was saved with LTspice's waveform compression on (`.options plotwinsize=0` switches it " +
-                "off). Samples have been discarded, and distortion figures read high as a result.");
+            warnings.Add(target == SimulationTarget.Waveform
+                ? "This run was saved with LTspice's waveform compression on (`.options plotwinsize=0` switches it " +
+                  "off). Samples have been discarded, and what is drawn between the ones kept is a straight line."
+                : "This run was saved with LTspice's waveform compression on (`.options plotwinsize=0` switches it " +
+                  "off). Samples have been discarded, and distortion figures read high as a result.");
         }
 
         // Resolution. The bin width of the finished spectrum is 1/duration and nothing else can
@@ -225,7 +273,10 @@ public sealed class SimulationImportService(
         // too short has to say so here, where the fix (simulate for longer) is still available.
         // Judged against the *bottom* of the measurement band, which is what binds: at 10.5 Hz
         // bins a 20 Hz band edge is two bins wide, while 1 kHz is ninety-five.
-        ResolutionWarning(axis.DurationS, measurementLoFreqHz, warnings);
+        // A waveform has no bins, so it has no resolution to warn about: what bounds it is the frame
+        // cap, which the dialog reports as the longest window it can import.
+        if (target == SimulationTarget.Spectrum)
+            ResolutionWarning(axis.DurationS, measurementLoFreqHz, warnings);
 
         if (header.Flavour == SpiceFlavour.LTspice && !header.ValuesAreDouble)
         {
@@ -457,6 +508,351 @@ public sealed class SimulationImportService(
             rendered.AnalysisRateHz / 1e3, spec.FftSize, rendered.AnalysisRateHz / spec.FftSize);
 
         return resultId;
+    }
+
+    /// <summary>
+    /// The most frames per channel a waveform import stores: 2^22, about 34 MB of samples for two
+    /// channels as f32, and twice that in doubles each time a window of it is read back.
+    ///
+    /// <para>A window that would hold more is <b>refused</b> rather than decimated to fit. Fitting
+    /// it would mean regridding at the simulator's own rate first and then band-limiting down —
+    /// linear interpolation straight onto a coarser grid aliases — and that first grid is the
+    /// allocation this cap exists to avoid. The dialog is told the longest window that fits, so the
+    /// refusal is one the user never has to meet.</para>
+    /// </summary>
+    public const int MaxWaveformFrames = 1 << 22;
+
+    /// <summary>
+    /// Imports a transient run as an <b>oscilloscope</b> waveform: one stored record per run, at the
+    /// simulator's own resolution, with t = 0 where the measurement's own trigger would have fired.
+    ///
+    /// <para><b>t = 0 is found by triggering the waveform</b>, because that is what makes the import
+    /// comparable with a capture: a stored waveform is drawn under the live record placed by time
+    /// from the trigger, so a simulation whose t = 0 was simply its first sample would sit an
+    /// arbitrary fraction of a period away from the trace it is meant to be compared with. The
+    /// trigger is the measurement's own edge — level, slope, hysteresis, source — read from
+    /// <paramref name="typeParamsJson"/>.</para>
+    ///
+    /// <para><b>The scan reads the trace with its mean removed.</b> The analyzer's inputs are
+    /// AC-coupled, so a live trigger compares samples that sit around zero whatever the DUT's
+    /// operating point; a simulated node carries its operating point, and a 250 V plate would never
+    /// cross a trigger level of 0.1 V. The samples stored are <i>not</i> mean-removed — a stored
+    /// capture keeps its DC too, the display path removes it, and the CSV is then the node's real
+    /// voltage.</para>
+    ///
+    /// <para><b>The grid is put through the crossing.</b> A stored waveform records t = 0 as a
+    /// fraction of its length, which the read-back rounds to a whole sample; regridding so the
+    /// crossing lands exactly on one makes that rounding exact instead of up to half a sample out —
+    /// small at a simulator's rate, and free.</para>
+    /// </summary>
+    /// <param name="typeParamsJson">The measurement's own <c>params_json</c>, for its trigger.</param>
+    public async Task<IReadOnlyList<long>> ImportWaveformAsync(
+        long measurementTypeId,
+        string typeParamsJson,
+        WaveformSimulationImportRequest request,
+        CancellationToken ct)
+    {
+        var info = Inspect(request.Path, ct: ct, target: SimulationTarget.Waveform);
+        var header = LtspiceRawFile.ReadHeader(request.Path);
+        var chosen = ResolveSweeps(info, request.SweepIndices);
+        var trigger = ScopeTriggerSettings.Read(typeParamsJson).With(request.Trigger);
+
+        var indices = new List<int> { header.TimeVariable!.Index, request.LeftTraceIndex };
+        if (request.RightTraceIndex is { } right && right != request.LeftTraceIndex)
+            indices.Add(right);
+        foreach (int index in indices.Skip(1))
+        {
+            if (index < 0 || index >= header.Variables.Count || header.Variables[index].IsTime)
+                throw new ArgumentException($"There is no trace {index} in {Path.GetFileName(request.Path)} to import.");
+        }
+
+        double[][] columns = LtspiceRawFile.ReadColumns(request.Path, header, indices, ct);
+
+        progress.Begin(chosen.Count);
+        try
+        {
+            var resultIds = new List<long>(chosen.Count);
+            foreach (var sweep in chosen)
+            {
+                resultIds.Add(await ImportWaveformRunAsync(
+                    measurementTypeId, request, info, header, indices, columns, sweep, trigger, ct));
+                progress.Advance();
+            }
+
+            return resultIds;
+        }
+        finally
+        {
+            progress.Clear();
+        }
+    }
+
+    private async Task<long> ImportWaveformRunAsync(
+        long measurementTypeId,
+        WaveformSimulationImportRequest request,
+        SimulationFileInfo info,
+        LtspiceRawHeader header,
+        IReadOnlyList<int> indices,
+        double[][] wholeColumns,
+        SimulationSweep sweep,
+        ScopeTriggerSettings trigger,
+        CancellationToken ct)
+    {
+        var columns = wholeColumns
+            .Select(c => c.AsSpan(sweep.FirstPoint, sweep.PointCount).ToArray())
+            .ToArray();
+        double[] time = columns[0];
+        // Nine significant figures: the rate is one over a median step summed in binary, so a 1 us
+        // step came back as 999999.9999998673 Hz, which is what the CSV and the record then printed.
+        // Any rate is as good as its neighbour for a regrid, so the tidy one costs nothing.
+        double rateHz = RoundSignificant(info.NativeRateHz, 9);
+
+        double startS = Math.Clamp(request.StartTimeS, sweep.StartTimeS, sweep.EndTimeS);
+        double stopS = Math.Clamp(request.StopTimeS ?? sweep.EndTimeS, sweep.StartTimeS, sweep.EndTimeS);
+        if (!(stopS > startS))
+        {
+            throw new ArgumentException(
+                $"The window from {startS * 1e3:G6} ms to {stopS * 1e3:G6} ms holds nothing — set a Stop time " +
+                "after the Start time.");
+        }
+
+        int frames = Resampler.SampleCount(stopS - startS, rateHz);
+        if (frames > MaxWaveformFrames)
+        {
+            double longestMs = MaxWaveformFrames / rateHz * 1e3;
+            throw new ArgumentException(
+                $"From {startS * 1e3:G6} ms to {stopS * 1e3:G6} ms is {frames:N0} samples at the simulation's " +
+                $"{rateHz / 1e6:G4} MHz, more than the {MaxWaveformFrames:N0} a waveform can hold. Set a Stop time " +
+                $"at most {longestMs:G4} ms after the Start time.");
+        }
+        if (frames < 2)
+        {
+            throw new ArgumentException(
+                $"From {startS * 1e3:G6} ms to {stopS * 1e3:G6} ms is less than two samples at " +
+                $"{rateHz / 1e6:G4} MHz — widen the window.");
+        }
+
+        var warnings = new List<string>(info.Warnings);
+        double gain = Math.Pow(10.0, request.LevelOffsetDb / 20.0);
+        var units = indices.Skip(1).Select(i => header.Variables[i].Unit).ToList();
+        var names = indices.Skip(1).Select(i => header.Variables[i].Name).ToList();
+        foreach (var (name, unit) in names.Zip(units))
+        {
+            if (unit != "V")
+                warnings.Add($"{name} is in {unit}, and the oscilloscope draws it on its volts axis as though it were volts.");
+        }
+
+        // The trigger's own trace, on a first grid: the right input only where the measurement
+        // triggers on it AND a right trace was imported, the left one otherwise.
+        int triggerColumn = trigger.Source == TriggerSource.ChannelB && columns.Length > 2 ? 2 : 1;
+        if (trigger.Source == TriggerSource.ChannelB && columns.Length <= 2)
+            warnings.Add("This measurement triggers on the right input and no right trace was imported, so t = 0 was found on the left one.");
+        if (trigger.Source is TriggerSource.Math or TriggerSource.Stimulus)
+        {
+            warnings.Add(
+                $"This measurement triggers on the {(trigger.Source == TriggerSource.Math ? "math channel" : "stimulus")}, " +
+                "which a simulation does not have, so t = 0 was found on the left trace instead.");
+        }
+        if (trigger.Kind != TriggerKind.Edge)
+        {
+            warnings.Add(
+                $"This measurement uses a {trigger.Kind} trigger; t = 0 was found with an edge trigger at its level " +
+                "and slope instead.");
+        }
+
+        var probe = new double[frames];
+        Resampler.ToUniform(time, columns[triggerColumn], startS, rateHz, probe);
+        for (int i = 0; i < probe.Length; i++)
+            probe[i] *= gain;
+        PcmCodec.RemoveMeanInPlace(probe);
+
+        double levelV = trigger.LevelV;
+        TriggerHit? hit = FirstEdge(probe, levelV, trigger.Slope, trigger.HysteresisV);
+        if (hit is null)
+        {
+            levelV = TriggerAutoLevel.FiftyPercent(probe);
+            hit = FirstEdge(probe, levelV, trigger.Slope, TriggerAutoLevel.HysteresisFor(probe));
+            warnings.Add(hit is null
+                ? $"Nothing in this run crosses the trigger level of {trigger.LevelV:G4} V or its own 50 % level, so " +
+                  "t = 0 is at the start of the window."
+                : $"Nothing in this run crosses the trigger level of {trigger.LevelV:G4} V, so t = 0 is where it " +
+                  $"crosses its own 50 % level, {levelV:G4} V, instead.");
+        }
+
+        // Put the grid through the crossing: start the stored samples a whole number of steps
+        // before it, so it falls exactly on sample k.
+        double? triggerTimeS = null;
+        int triggerIndex = 0;
+        double gridStartS = startS;
+        if (hit is { } h)
+        {
+            double crossingS = startS + (h.Position / rateHz);
+            triggerIndex = (int)Math.Floor(h.Position);
+            gridStartS = crossingS - (triggerIndex / rateHz);
+            triggerTimeS = crossingS;
+
+            // The grid moved forward by under one step, so it can hold one sample fewer before the
+            // stop -- never more, which keeps the cap checked above true.
+            frames = Math.Max(Resampler.SampleCount(stopS - gridStartS, rateHz), triggerIndex + 1);
+        }
+
+        var samples = new List<double[]>(columns.Length - 1);
+        for (int c = 1; c < columns.Length; c++)
+        {
+            var uniform = new double[frames];
+            Resampler.ToUniform(time, columns[c], gridStartS, rateHz, uniform);
+            for (int i = 0; i < uniform.Length; i++)
+                uniform[i] *= gain;
+            PcmCodec.QuantizeInPlace(uniform);
+            samples.Add(uniform);
+        }
+
+        var source = new SimulationSource(
+            Path: info.Path,
+            Title: info.Title,
+            Date: info.Date,
+            Plotname: info.Plotname,
+            Flags: info.Flags,
+            LeftTrace: names[0],
+            LeftUnit: units[0],
+            RightTrace: names.Count > 1 ? names[1] : null,
+            RightUnit: units.Count > 1 ? units[1] : null,
+            NativeRateHz: rateHz,
+            PointCount: sweep.PointCount,
+            SourceStartS: sweep.StartTimeS,
+            SourceEndS: sweep.EndTimeS,
+            Warnings: warnings,
+            SweepCount: info.Sweeps.Count,
+            SweepIndex: info.Sweeps.Count > 1 ? sweep.Index : null,
+            SweepLabel: sweep.Label);
+
+        string paramsJson = JsonSerializer.Serialize(
+            new OscilloscopeParameters(
+                SampleRateHz: rateHz,
+                RecordSeconds: frames / rateHz,
+                PreTriggerFraction: (double)triggerIndex / frames,
+                Mode: "Single",
+                TriggerKind: TriggerKind.Edge.ToString(),
+                TriggerSource: (triggerColumn == 2 ? TriggerSource.ChannelB : TriggerSource.ChannelA).ToString(),
+                TriggerSlope: trigger.Slope.ToString(),
+                TriggerLevelV: levelV,
+                TriggerHysteresisV: trigger.HysteresisV,
+                HoldoffSeconds: 0.0,
+                ProcessLeft: true,
+                ProcessRight: samples.Count > 1,
+                Simulation: new ScopeSimulationParameters(
+                    source, gridStartS, stopS, triggerTimeS, levelV, request.LevelOffsetDb)),
+            SerializerOptions);
+
+        string stem = string.IsNullOrWhiteSpace(request.Name)
+            ? $"{Path.GetFileNameWithoutExtension(request.Path)} - {names[0]}"
+            : request.Name.Trim();
+        string resultName = info.Sweeps.Count <= 1
+            ? stem
+            : $"{stem} - {sweep.Label ?? $"step {sweep.Index + 1} of {info.Sweeps.Count}"}";
+
+        long resultId = await measurementRepository.SaveWaveformResultAsync(
+            new WaveformSaveRequest(
+                measurementTypeId, resultName, request.Notes, paramsJson, rateHz, samples,
+                IsSimulated: true, Source: MeasurementSource.Simulation),
+            ct);
+
+        logger.LogInformation(
+            "Imported simulated waveform {Name} from {Path}: {Traces}, run {Run} of {Runs}, {Frames} frames at " +
+            "{RateMHz:F3} MHz from {StartMs:F4} ms, t = 0 at {TriggerMs} ms (level {LevelV:G4} V)",
+            resultName, request.Path, string.Join(", ", names), sweep.Index + 1, info.Sweeps.Count, frames,
+            rateHz / 1e6, gridStartS * 1e3, triggerTimeS is { } t ? (t * 1e3).ToString("F4") : "start", levelV);
+
+        return resultId;
+    }
+
+    /// <summary>
+    /// The first edge in <paramref name="samples"/> at the given level, or null. The same scanner
+    /// the live scope runs, so "first crossing" means exactly what it means on the bench —
+    /// hysteresis arming included.
+    /// </summary>
+    /// <summary><paramref name="value"/> to <paramref name="digits"/> significant figures.</summary>
+    internal static double RoundSignificant(double value, int digits)
+    {
+        if (value == 0.0 || !double.IsFinite(value))
+            return value;
+        double scale = Math.Pow(10.0, digits - 1 - (int)Math.Floor(Math.Log10(Math.Abs(value))));
+        return Math.Round(value * scale) / scale;
+    }
+
+    internal static TriggerHit? FirstEdge(double[] samples, double levelV, TriggerSlope slope, double hysteresisV)
+    {
+        var scanner = new EdgeTrigger(new TriggerSpec(
+            TriggerKind.Edge, TriggerSource.ChannelA, slope, levelV, Math.Max(0.0, hysteresisV)));
+        return scanner.Scan(samples, 0, out var hit) ? hit : null;
+    }
+
+    /// <summary>
+    /// The trigger a measurement type is set to, read field by field out of its document — for the
+    /// reason <c>ReadStoredWaveformFacts</c> gives: a typed deserialize of the whole
+    /// <see cref="OscilloscopeParameters"/> fails on string enums it has no converter for, and falls
+    /// back silently.
+    /// </summary>
+    public readonly record struct ScopeTriggerSettings(
+        TriggerKind Kind, TriggerSource Source, TriggerSlope Slope, double LevelV, double HysteresisV)
+    {
+        /// <summary>These settings with whatever the screen sent laid over them.</summary>
+        public ScopeTriggerSettings With(ScopeTriggerOverride? screen) =>
+            screen is null
+                ? this
+                : new ScopeTriggerSettings(
+                    screen.Kind ?? Kind,
+                    screen.Source ?? Source,
+                    screen.Slope ?? Slope,
+                    screen.LevelV is { } level && double.IsFinite(level) ? level : LevelV,
+                    screen.HysteresisV is { } band && double.IsFinite(band) ? Math.Max(0.0, band) : HysteresisV);
+
+        public static ScopeTriggerSettings Default { get; } =
+            new(TriggerKind.Edge, TriggerSource.ChannelA, TriggerSlope.Rising, 0.0, 0.0);
+
+        public static ScopeTriggerSettings Read(string? paramsJson)
+        {
+            if (string.IsNullOrWhiteSpace(paramsJson))
+                return Default;
+            try
+            {
+                using var document = JsonDocument.Parse(paramsJson);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                    return Default;
+
+                return new ScopeTriggerSettings(
+                    Name(root, "triggerKind", Default.Kind),
+                    Name(root, "triggerSource", Default.Source),
+                    Name(root, "triggerSlope", Default.Slope),
+                    Number(root, "triggerLevelV", Default.LevelV),
+                    Math.Max(0.0, Number(root, "triggerHysteresisV", Default.HysteresisV)));
+            }
+            catch (JsonException)
+            {
+                return Default;
+            }
+        }
+
+        private static JsonElement? Member(JsonElement root, string camelCase)
+        {
+            if (root.TryGetProperty(camelCase, out var found))
+                return found;
+            string pascalCase = char.ToUpperInvariant(camelCase[0]) + camelCase[1..];
+            return root.TryGetProperty(pascalCase, out found) ? found : null;
+        }
+
+        private static double Number(JsonElement root, string name, double fallback) =>
+            Member(root, name) is { ValueKind: JsonValueKind.Number } member &&
+            member.TryGetDouble(out double value) && double.IsFinite(value)
+                ? value
+                : fallback;
+
+        private static T Name<T>(JsonElement root, string name, T fallback) where T : struct, Enum =>
+            Member(root, name) is { ValueKind: JsonValueKind.String } member &&
+            Enum.TryParse(member.GetString(), ignoreCase: true, out T value) && Enum.IsDefined(value)
+                ? value
+                : fallback;
     }
 
     /// <summary>

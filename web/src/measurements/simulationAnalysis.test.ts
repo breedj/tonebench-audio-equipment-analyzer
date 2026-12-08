@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  waveformImportFit,
+  windowBoxesMs,
   largestSimulationFftSize,
   parseStoredSimulation,
   samplesStartS,
@@ -235,5 +237,40 @@ describe('sweepImportBand', () => {
   it('answers nothing for a run with no length or no rate', () => {
     expect(sweepImportBand(0, 500_000)).toBeNull()
     expect(sweepImportBand(0.2, 0)).toBeNull()
+  })
+})
+
+describe('waveformImportFit', () => {
+  it('opens on the whole run when it fits', () => {
+    expect(waveformImportFit({ runStartS: 0, runEndS: 0.1, maxWaveformSeconds: 4.19 })).toEqual({
+      startS: 0,
+      stopS: 0.1,
+      whole: true,
+    })
+  })
+
+  it('keeps the end of a run that does not, the start being where a circuit settles', () => {
+    const fit = waveformImportFit({ runStartS: 0, runEndS: 2, maxWaveformSeconds: 0.5 })
+    expect(fit.whole).toBe(false)
+    expect(fit.stopS).toBe(2)
+    expect(fit.startS).toBeCloseTo(1.5, 12)
+  })
+
+  it('opens on the whole run when the server named no limit', () => {
+    expect(waveformImportFit({ runStartS: 0.01, runEndS: 9, maxWaveformSeconds: 0 }).whole).toBe(true)
+  })
+})
+
+describe('windowBoxesMs', () => {
+  it('shows a run end as the figure it is, not its binary approximation', () => {
+    // 29.999 ms is the reported case: 0.029999 * 1e3 is 29.999000000000002.
+    expect(windowBoxesMs(0, 0.029999)).toEqual({ startMs: 0, stopMs: 29.999 })
+  })
+
+  it('rounds inward, so the boxes never name a window longer than the one fitted', () => {
+    const { startMs, stopMs } = windowBoxesMs(0.0012345674, 0.0123456789)
+    expect(startMs).toBe(1.234568)
+    expect(stopMs).toBe(12.345678)
+    expect(stopMs - startMs).toBeLessThanOrEqual((0.0123456789 - 0.0012345674) * 1e3)
   })
 })

@@ -4192,6 +4192,8 @@ export interface SimulationFileInfo {
    * parameters.
    */
   sweeps: SimulationSweep[]
+  /** The longest window an oscilloscope import can store at `nativeRateHz` (the server's frame cap). */
+  maxWaveformSeconds: number
 }
 
 /** One run inside a `.raw` file. */
@@ -4219,6 +4221,28 @@ export interface ImportSimulationRequest {
   periodicRecord?: boolean
   /** Which runs of a `.step`ped file to import, or omitted for all of them. */
   sweepIndices?: number[]
+}
+
+/**
+ * A transient run imported as an oscilloscope waveform. The trigger fields are what the scope screen
+ * shows, so t = 0 lands where the screen's own trigger would put it; each one left out is read from
+ * the measurement's stored settings.
+ */
+export interface ImportWaveformSimulationRequest {
+  path: string
+  leftTraceIndex: number
+  rightTraceIndex?: number | null
+  startTimeS?: number
+  stopTimeS?: number | null
+  levelOffsetDb?: number
+  name?: string | null
+  notes?: string | null
+  sweepIndices?: number[]
+  triggerKind?: ScopeTriggerKind
+  triggerSource?: ScopeTriggerSource
+  triggerSlope?: ScopeTriggerSlope
+  triggerLevelV?: number
+  triggerHysteresisV?: number
 }
 
 export interface ReanalyzeSimulationRequest {
@@ -5624,10 +5648,22 @@ export const api = {
    * browser cannot read a local file — the same shape the user-weighting import uses, and the
    * same FileBrowserDialog picks it.
    */
-  inspectSimulation: (path: string, measurementHiFreqHz?: number, measurementLoFreqHz?: number) =>
+  inspectSimulation: (
+    path: string,
+    measurementHiFreqHz?: number,
+    measurementLoFreqHz?: number,
+    target?: 'Spectrum' | 'Waveform',
+  ) =>
     request<SimulationFileInfo>('/simulations/inspect', {
       method: 'POST',
-      body: JSON.stringify({ path, measurementHiFreqHz, measurementLoFreqHz }),
+      body: JSON.stringify({ path, measurementHiFreqHz, measurementLoFreqHz, target }),
+    }),
+
+  /** A transient run as stored oscilloscope waveforms, one per run, onto an Oscilloscope measurement. */
+  importWaveformSimulation: (measurementTypeId: number, body: ImportWaveformSimulationRequest) =>
+    request<ImportedSimulations>(`/simulations/${measurementTypeId}/import-waveform`, {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 
   importSimulation: (measurementTypeId: number, body: ImportSimulationRequest) =>

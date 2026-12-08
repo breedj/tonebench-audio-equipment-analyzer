@@ -163,6 +163,8 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(ImportedSimulationsResponse))]
 [JsonSerializable(typeof(SimulationParameters))]
 [JsonSerializable(typeof(SimulationSource))]
+[JsonSerializable(typeof(ScopeSimulationParameters))]
+[JsonSerializable(typeof(ImportWaveformSimulationRequest))]
 [JsonSerializable(typeof(AcSimulationFileResponse))]
 [JsonSerializable(typeof(AcSimulationSweepResponse))]
 [JsonSerializable(typeof(ImportAcSimulationRequest))]

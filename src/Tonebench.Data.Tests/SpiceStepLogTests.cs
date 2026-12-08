@@ -70,6 +70,32 @@ public sealed class SpiceStepLogTests : IDisposable
         Assert.Equal(["freq=1000", "freq=2000"], SpiceStepLog.ReadLabels(raw));
     }
 
+    /// <summary>
+    /// The values from <c>docs/ltspice/stepped/stepped-tran.log</c>, an octave-stepped run: LTspice
+    /// writes them at full double precision, and one of them names a result
+    /// <c>freq=640.000000000002</c> in History otherwise.
+    /// </summary>
+    [Fact]
+    public void ReadLabels_RoundsTheStepValuesToSixFigures()
+    {
+        string raw = Write("oct.raw", "x");
+        File.WriteAllText(
+            Path.Combine(_dir, "oct.log"),
+            ".step freq=11.4869835499704\n.step freq=640.000000000002\n.step freq=1000\n.step r=1000 c=1e-07 model=EL84\n");
+
+        Assert.Equal(["freq=11.487", "freq=640", "freq=1000", "r=1000 c=1e-07 model=EL84"], SpiceStepLog.ReadLabels(raw));
+    }
+
+    /// <summary>Two steps closer than six figures can tell apart keep the log's own spelling, both.</summary>
+    [Fact]
+    public void ReadLabels_KeepsTheLogsSpelling_WhereRoundingWouldMakeTwoTheSame()
+    {
+        string raw = Write("close.raw", "x");
+        File.WriteAllText(Path.Combine(_dir, "close.log"), ".step freq=1000.0001\n.step freq=1000.0002\n.step freq=2000.0000001\n");
+
+        Assert.Equal(["freq=1000.0001", "freq=1000.0002", "freq=2000.0000001"], SpiceStepLog.ReadLabels(raw));
+    }
+
     [Fact]
     public void LogPathFor_IsTheSiblingLog()
     {

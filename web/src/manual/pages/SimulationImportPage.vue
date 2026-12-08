@@ -6,7 +6,7 @@
       A simulated result can be drawn beside a measured one, so a change in the circuit can be
       checked against the bench without leaving the app. There are two imports — a transient run
       and an AC sweep — and <strong>the measurement you have open decides which one you get and
-      what is made of it</strong>. Five screens take one:
+      what is made of it</strong>. Seven screens take one:
     </p>
 
     <!-- Not `manual-wrap`: that rule gives the first column 40 % for tables whose first cell is a
@@ -117,6 +117,21 @@
           <td>
             A component or a condition — a box volume, a driver parameter, a crossover part.
             <strong>One impedance result per step.</strong>
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Oscilloscope</strong></td>
+          <td>
+            A transient run — <code>.tran</code> — kept as the <strong>waveform itself</strong>,
+            with t&nbsp;=&nbsp;0 on this screen's own trigger, to draw under the live trace.
+            <a href="#scope">More below.</a>
+          </td>
+          <td>
+            <code>.options plotwinsize=0</code> on LTspice, and a maximum step:
+            <code>.tran 0 30m 10m 1u</code>. Only a few periods are needed.
+          </td>
+          <td>
+            Anything. <strong>One waveform per run</strong>, each triggered on its own.
           </td>
         </tr>
       </tbody>
@@ -778,6 +793,51 @@
       A simulation has no hum, so an import lowers that to the bottom of the analysed band — which
       is what lets a step at 50&nbsp;Hz be measured at 50&nbsp;Hz instead of locking onto whatever
       sits above it.
+    </p>
+
+    <h2 id="scope">A waveform on the oscilloscope</h2>
+
+    <p>
+      On an oscilloscope measurement the same transient run is kept as a <strong>waveform</strong>
+      rather than analysed into anything. It lands in <strong>History</strong> like a saved capture
+      and is drawn the same way: tick it and it appears under the live trace as a reference, cut to
+      the window on screen and placed by time.
+    </p>
+
+    <p>
+      <strong>t&nbsp;=&nbsp;0 is put where this screen's trigger fires.</strong> A simulation has no
+      trigger of its own, so the import runs the scope's — the level as it stands on the chart, the
+      hysteresis and the source from the trigger panel, the slope from the saved settings — over the
+      chosen trace and puts t&nbsp;=&nbsp;0 on the first crossing after <strong>Start</strong>. The
+      simulated waveform then sits on the same instant of the cycle as the capture it is compared
+      with. Three things about it:
+    </p>
+
+    <ul>
+      <li>
+        <strong>The trace is triggered with its own mean removed</strong>, the way the analyzer's
+        AC-coupled inputs see a signal. A plate node at 250&nbsp;V would otherwise never cross a
+        0.1&nbsp;V trigger level. The stored samples keep their DC — the chart removes the mean for
+        display anyway, and the CSV is the node's real voltage.
+      </li>
+      <li>
+        <strong>A level the run never crosses falls back to the run's own 50&nbsp;% level</strong>,
+        and a flat trace puts t&nbsp;=&nbsp;0 at the start of the window. Either says so in the
+        result's notes. A pulse-width, window, dropout or runt trigger is used as a plain edge at its
+        level and slope; a math or stimulus source as the left trace.
+      </li>
+      <li>
+        <strong>It is kept at the simulator's own rate</strong> — the median timestep, as for the
+        spectrum — not decimated to 48–192&nbsp;kS/s, so an edge, ringing or overshoot is there as
+        simulated. A waveform holds at most 4&nbsp;194&nbsp;304 samples a channel, which at 1&nbsp;MHz
+        is 4.2&nbsp;s; the dialog opens on the whole run where it fits and on the end of it where it
+        does not, and says how long a window can be.
+      </li>
+    </ul>
+
+    <p>
+      There is nothing to re-analyse — the samples are the whole result — and, like every
+      reference, nothing is measured off it on screen.
     </p>
 
     <h2>What is refused, and why</h2>

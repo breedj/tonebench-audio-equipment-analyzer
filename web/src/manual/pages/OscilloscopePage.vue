@@ -1951,7 +1951,7 @@ const { showPage } = useManual()
 
     <p>
       Tick a stored result in <strong>History</strong> and it is drawn on the chart behind the live
-      trace, dashed and in its own shade — a reference. Up to three at once, which is the overlay
+      trace in its own shade — a reference. Up to three at once, which is the overlay
       limit everywhere in this app. The point of it is the comparison a scope is mostly used for:
       the amplifier before a change against the amplifier after it, or one channel's capture against
       the other's.
@@ -2018,13 +2018,22 @@ const { showPage } = useManual()
       </tbody>
     </table>
 
+    <p>
+      <strong>A reference can be a simulation.</strong> <strong>Import sim…</strong> in the History
+      header reads an LTspice or QSpice <code>.tran</code> run and stores it as a waveform at the
+      simulator's own rate, with t&nbsp;=&nbsp;0 put where this screen's trigger would fire on it —
+      so a simulated stage lines up on the capture of the real one. See
+      <em>Importing a simulation</em> for the details.
+    </p>
+
     <h3>What a reference does not do</h3>
 
     <p>
       <strong>Nothing is measured off it.</strong> The readings under the chart, the cursors'
       gated figures, the math channels and the residual are all of the <em>live</em> record — a reference is
-      a picture. To read a stored capture's own figures, open it: selecting it in History loads it as
-      the record, and then every reading on the panel is its.
+      a picture. Nor does selecting a stored capture in History load it as the record: this screen
+      only ever reads the capture it took itself. A stored capture's samples are all in its CSV
+      export, so a figure the panel does not give can be worked out from that.
     </p>
 
     <p>
@@ -2505,8 +2514,9 @@ const { showPage } = useManual()
       <strong>Save waveform</strong> in the toolbar stores the record on screen as a result in
       <strong>History</strong> — <em>every sample of it</em>, not the decimated trace the chart is
       drawing. That is the difference from <strong>Save</strong> beside it, which stores the
-      <em>settings</em>: a measurement you can run again. A saved waveform reopens as the capture it
-      was, can be ticked as a reference behind a live one, and carries its own notes.
+      <em>settings</em>: a measurement you can run again. A saved waveform is ticked as a reference behind
+      a live one, exports every sample as CSV, and carries its own notes; it is not loaded back as
+      the record.
     </p>
     <p>
       <strong>Clear</strong> throws the captured record away and leaves the settings alone; it

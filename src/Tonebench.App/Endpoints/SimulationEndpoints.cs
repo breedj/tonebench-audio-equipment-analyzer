@@ -1,4 +1,5 @@
 ﻿using Tonebench.App.Services;
+using Tonebench.Data;
 using Tonebench.Dsp;
 
 namespace Tonebench.App.Endpoints;
@@ -31,8 +32,15 @@ public static class SimulationEndpoints
             InspectSimulationRequest request, SimulationImportService import, CancellationToken ct) =>
             Guard(() =>
             {
+                if (!EnumParsing.TryParse(
+                        request.Target, SimulationTarget.Spectrum, out SimulationTarget target, out var targetError))
+                {
+                    return Results.BadRequest(targetError);
+                }
+
                 var info = import.Inspect(
-                    request.Path, request.MeasurementHiFreqHz ?? 20_000.0, request.MeasurementLoFreqHz ?? 20.0, ct);
+                    request.Path, request.MeasurementHiFreqHz ?? 20_000.0, request.MeasurementLoFreqHz ?? 20.0, ct,
+                    target);
                 return Results.Ok(ToResponse(info));
             }));
 
@@ -83,6 +91,46 @@ public static class SimulationEndpoints
 
                 var imported = await import.ImportSweepAsync(measurementTypeId, request.ToRequest(axis), ct);
                 return Results.Ok(new ImportedSweepResponse(imported.ResultId, imported.Note));
+            }));
+
+        // The same transient read as a waveform for the oscilloscope: one stored record per run, at
+        // the simulator's own rate, with t = 0 where the measurement's own trigger fires. The type is
+        // looked up here rather than in the service because its trigger is what the import needs,
+        // and a type of another kind is refused by name rather than given a waveform it cannot draw.
+        group.MapPost("/{measurementTypeId:long}/import-waveform", async (
+            long measurementTypeId,
+            ImportWaveformSimulationRequest request,
+            SimulationImportService import,
+            ProjectRepository projects,
+            CancellationToken ct) =>
+            await GuardAsync(async () =>
+            {
+                var type = await projects.GetTypeAsync(measurementTypeId, ct);
+                if (type is null)
+                    return Results.NotFound($"No measurement {measurementTypeId}.");
+                if (!MeasurementSaveService.IsOscilloscopeKind(type.Kind))
+                {
+                    return Results.BadRequest(
+                        $"A transient run imports as a waveform only into an oscilloscope measurement, and this is {type.Kind}.");
+                }
+
+                if (!EnumParsing.TryParse(request.TriggerKind, TriggerKind.Edge, out TriggerKind kind, out var kindError))
+                    return Results.BadRequest(kindError);
+                if (!EnumParsing.TryParse(request.TriggerSource, TriggerSource.ChannelA, out TriggerSource source, out var sourceError))
+                    return Results.BadRequest(sourceError);
+                if (!EnumParsing.TryParse(request.TriggerSlope, TriggerSlope.Rising, out TriggerSlope slope, out var slopeError))
+                    return Results.BadRequest(slopeError);
+
+                var screen = new ScopeTriggerOverride(
+                    request.TriggerKind is null ? null : kind,
+                    request.TriggerSource is null ? null : source,
+                    request.TriggerSlope is null ? null : slope,
+                    request.TriggerLevelV,
+                    request.TriggerHysteresisV);
+
+                var resultIds = await import.ImportWaveformAsync(
+                    measurementTypeId, type.ParamsJson, request.ToRequest(screen), ct);
+                return Results.Ok(new ImportedSimulationsResponse(resultIds));
             }));
 
         // ---- the .ac sweeps, which become frequency-response results rather than spectra ----
@@ -320,12 +368,36 @@ public static class SimulationEndpoints
             [.. info.Traces.Select(t => new SimulationTraceResponse(t.Index, t.Name, t.Unit))],
             info.Warnings,
             [.. info.Sweeps.Select(sw => new SimulationSweepResponse(
-                sw.Index, sw.PointCount, sw.StartTimeS, sw.EndTimeS, sw.Label))]);
+                sw.Index, sw.PointCount, sw.StartTimeS, sw.EndTimeS, sw.Label))],
+            info.MaxWaveformSeconds);
     }
 }
 
+/// <param name="Target">`Spectrum` (absent) or `Waveform`: which warnings the inspection gives.</param>
 public sealed record InspectSimulationRequest(
-    string Path, double? MeasurementHiFreqHz = null, double? MeasurementLoFreqHz = null);
+    string Path, double? MeasurementHiFreqHz = null, double? MeasurementLoFreqHz = null, string? Target = null);
+
+public sealed record ImportWaveformSimulationRequest(
+    string Path,
+    int LeftTraceIndex,
+    int? RightTraceIndex = null,
+    double StartTimeS = 0.0,
+    double? StopTimeS = null,
+    double LevelOffsetDb = 0.0,
+    string? Name = null,
+    string? Notes = null,
+    IReadOnlyList<int>? SweepIndices = null,
+    /// <summary>The trigger as the screen shows it; each one absent is read from the stored measurement.</summary>
+    string? TriggerKind = null,
+    string? TriggerSource = null,
+    string? TriggerSlope = null,
+    double? TriggerLevelV = null,
+    double? TriggerHysteresisV = null)
+{
+    internal WaveformSimulationImportRequest ToRequest(ScopeTriggerOverride screen) => new(
+        Path, LeftTraceIndex, RightTraceIndex, StartTimeS, StopTimeS, LevelOffsetDb, Name, Notes, SweepIndices,
+        screen);
+}
 
 /// <summary>What an <c>.ac</c> sweep looks like, for the dialog's pickers and its readout.</summary>
 public sealed record AcSimulationFileResponse(
@@ -442,7 +514,9 @@ public sealed record SimulationFileResponse(
     double BinWidthHz,
     IReadOnlyList<SimulationTraceResponse> Traces,
     IReadOnlyList<string> Warnings,
-    IReadOnlyList<SimulationSweepResponse> Sweeps);
+    IReadOnlyList<SimulationSweepResponse> Sweeps,
+    /// <summary>The longest window an oscilloscope import can store, at <see cref="NativeRateHz"/>.</summary>
+    double MaxWaveformSeconds = 0.0);
 
 /// <summary>
 /// One run inside a <c>.raw</c> file, so the dialog can say how many there are and offer them

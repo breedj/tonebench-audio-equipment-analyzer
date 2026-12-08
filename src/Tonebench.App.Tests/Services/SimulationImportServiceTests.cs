@@ -1155,6 +1155,214 @@ public class SimulationImportServiceTests : IDisposable
 
     // ---- helpers ----
 
+    // ---- the oscilloscope import: a transient run as a stored waveform ----
+
+    private const string ScopeTrigger =
+        """{"triggerKind":"Edge","triggerSource":"ChannelA","triggerSlope":"Rising","triggerLevelV":0.5,"triggerHysteresisV":0.01}""";
+
+    /// <summary>A 1 kHz, 1 V sine riding on <paramref name="dcV"/>, 20 ms on the 1 us grid.</summary>
+    private static double[] ScopeSine(double dcV = 0.0, double amplitudeV = 1.0, int points = 20_000)
+    {
+        var x = new double[points];
+        for (int n = 0; n < x.Length; n++)
+            x[n] = dcV + (amplitudeV * Math.Sin(2 * Math.PI * FundamentalHz * n / NativeRateHz));
+        return x;
+    }
+
+    private static WaveformSimulationImportRequest WaveformRequest(
+        string path, double startTimeS = 0.0003, double? stopTimeS = null, int? right = null) =>
+        new(path, LeftTraceIndex: 1, RightTraceIndex: right, StartTimeS: startTimeS, StopTimeS: stopTimeS,
+            LevelOffsetDb: 0.0, Name: null, Notes: null);
+
+    private static async Task<(MeasurementDetail Detail, StoredPcm Pcm, int TriggerIndex)> ReadWaveformAsync(
+        Harness h, long resultId)
+    {
+        var detail = (await h.Measurements.GetResultAsync(resultId, CancellationToken.None))!;
+        var pcm = (await h.Measurements.GetCapturePcmAsync(detail.CaptureId, CancellationToken.None))!;
+        var facts = MeasurementsEndpoints.ReadStoredWaveformFacts(detail.ParamsJson);
+
+        // The read-back's own arithmetic, so the test asserts where the chart will put t = 0.
+        double offsetS = MeasurementsEndpoints.WaveformTriggerOffsetS(facts, pcm);
+        return (detail, pcm, (int)Math.Round(offsetS * pcm.SampleRateHz));
+    }
+
+    [Fact]
+    public async Task ImportWaveform_PutsTZeroOnTheMeasurementsOwnTriggerCrossing_AtTheSimulatorsRate()
+    {
+        string raw = WriteTransient("scope.raw", ScopeSine());
+
+        await WithHarnessAsync(async h =>
+        {
+            long typeId = await h.CreateScopeTypeAsync(ScopeTrigger);
+            // A window of 19 cycles, so the mean the scan removes is all but zero and the level is
+            // the sine's own 0.5 V -- "all but" because 19 ms at 1 MHz floors to 18 999 samples,
+            // one short, which leaves a mean of 5e-5 V; hence three places rather than more.
+            long resultId = Assert.Single(await h.Import.ImportWaveformAsync(
+                typeId, ScopeTrigger, WaveformRequest(raw, stopTimeS: 0.0193), CancellationToken.None));
+
+            var (detail, pcm, k) = await ReadWaveformAsync(h, resultId);
+
+            Assert.Equal(MeasurementSource.Simulation, detail.Source);
+            // Exactly, not to six places: one over a summed median step is 999999.9999998673 Hz, which
+            // the CSV and the record would print.
+            Assert.Equal(NativeRateHz, pcm.SampleRateHz);
+            Assert.Single(pcm.Channels);
+
+            // The first rising crossing of 0.5 V after 0.3 ms: sin(2 pi f t) = 0.5 at t = 1/12 ms,
+            // so the next one is at 1 + 1/12 ms. The stored sample there IS the level, the grid
+            // having been put through the crossing; the one before it is below.
+            double[] left = pcm.Channels[0];
+            Assert.Equal(0.5, left[k], 3);
+            Assert.True(left[k - 1] < 0.5);
+            double expectedS = (1.0 / 1000) + (1.0 / 12_000);
+            Assert.InRange(0.0003 + (k / NativeRateHz), expectedS - 1.5e-6, expectedS + 0.5e-6);
+        });
+    }
+
+    [Fact]
+    public async Task ImportWaveform_TriggersOnTheTraceWithItsMeanRemoved_AndStoresTheDcItHad()
+    {
+        // A plate at 250 V: a 0.5 V trigger level is never crossed by the raw samples, and is by
+        // the AC-coupled view a live input would have.
+        string raw = WriteTransient("plate.raw", ScopeSine(dcV: 250.0));
+
+        await WithHarnessAsync(async h =>
+        {
+            long typeId = await h.CreateScopeTypeAsync(ScopeTrigger);
+            long resultId = Assert.Single(await h.Import.ImportWaveformAsync(
+                typeId, ScopeTrigger, WaveformRequest(raw), CancellationToken.None));
+
+            var (_, pcm, k) = await ReadWaveformAsync(h, resultId);
+            double[] left = pcm.Channels[0];
+            double mean = left.Average();
+
+            Assert.InRange(mean, 249.9, 250.1);
+            Assert.Equal(0.5, left[k] - mean, 2);
+            Assert.True(left[k - 1] < left[k]);
+        });
+    }
+
+    [Fact]
+    public async Task ImportWaveform_ALevelNothingCrosses_FallsBackToTheFiftyPercentLevelAndSaysSo()
+    {
+        const string unreachable =
+            """{"triggerKind":"Edge","triggerSource":"ChannelA","triggerSlope":"Rising","triggerLevelV":5.0,"triggerHysteresisV":0.0}""";
+        string raw = WriteTransient("high.raw", ScopeSine());
+
+        await WithHarnessAsync(async h =>
+        {
+            long typeId = await h.CreateScopeTypeAsync(unreachable);
+            long resultId = Assert.Single(await h.Import.ImportWaveformAsync(
+                typeId, unreachable, WaveformRequest(raw), CancellationToken.None));
+
+            var (detail, pcm, k) = await ReadWaveformAsync(h, resultId);
+            double[] left = pcm.Channels[0];
+            double mid = (left.Max() + left.Min()) / 2.0;
+
+            Assert.Equal(mid, left[k], 2);
+            Assert.True(left[k - 1] < left[k]);
+            Assert.Contains("50 %", detail.ParamsJson, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task ImportWaveform_AFlatTrace_PutsTZeroAtTheStartOfTheWindowAndSaysSo()
+    {
+        string raw = WriteTransient("flat.raw", new double[20_000]);
+
+        await WithHarnessAsync(async h =>
+        {
+            long typeId = await h.CreateScopeTypeAsync(ScopeTrigger);
+            long resultId = Assert.Single(await h.Import.ImportWaveformAsync(
+                typeId, ScopeTrigger, WaveformRequest(raw), CancellationToken.None));
+
+            var (detail, _, k) = await ReadWaveformAsync(h, resultId);
+            Assert.Equal(0, k);
+            Assert.Contains("start of the window", detail.ParamsJson, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task ImportWaveform_AWindowPastTheFrameCap_IsRefusedNamingTheStopTime()
+    {
+        // An adaptive run whose median step is 1 ns and whose coarsest is 20 us, so it is regridded
+        // at 64 / 20 us = 3.2 MHz -- over 1.4 s that is 4.48 M frames, past the cap, from a file
+        // of only 140 k points.
+        const int coarse = 70_000;
+        var time = new double[(2 * coarse) + 2];
+        for (int i = 1; i < time.Length; i++)
+            time[i] = time[i - 1] + (i % 2 == 1 ? 1e-9 : 20e-6);
+        string raw = WriteTransient("long.raw", new double[time.Length], timeAxis: time);
+
+        await WithHarnessAsync(async h =>
+        {
+            long typeId = await h.CreateScopeTypeAsync(ScopeTrigger);
+            var ex = await Assert.ThrowsAsync<ArgumentException>(() => h.Import.ImportWaveformAsync(
+                typeId, ScopeTrigger, WaveformRequest(raw, startTimeS: 0.0), CancellationToken.None));
+            Assert.Contains("Stop time", ex.Message, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task ImportWaveform_ASteppedRun_IsAResultPerRun_EachNamedForItsStep()
+    {
+        string raw = WriteSteppedTransient("stepped-scope.raw", [1_000.0, 2_000.0], h2: 0.0, pointsPerRun: 20_000);
+
+        await WithHarnessAsync(async h =>
+        {
+            long typeId = await h.CreateScopeTypeAsync(ScopeTrigger);
+            var ids = await h.Import.ImportWaveformAsync(
+                typeId, ScopeTrigger, WaveformRequest(raw), CancellationToken.None);
+
+            Assert.Equal(2, ids.Count);
+            var names = new List<string>();
+            foreach (long id in ids)
+                names.Add((await h.Measurements.GetResultAsync(id, CancellationToken.None))!.Name);
+            Assert.Contains("step 1 of 2", names[0], StringComparison.Ordinal);
+            Assert.Contains("step 2 of 2", names[1], StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void ScopeTriggerSettings_ReadTheTypesOwnTrigger_AndFallBackOnADocumentWithout()
+    {
+        var read = SimulationImportService.ScopeTriggerSettings.Read(
+            """{"TriggerKind":"Runt","triggerSource":"ChannelB","triggerSlope":"Falling","triggerLevelV":-0.25,"triggerHysteresisV":0.02}""");
+        Assert.Equal(TriggerKind.Runt, read.Kind);
+        Assert.Equal(TriggerSource.ChannelB, read.Source);
+        Assert.Equal(TriggerSlope.Falling, read.Slope);
+        Assert.Equal(-0.25, read.LevelV);
+        Assert.Equal(0.02, read.HysteresisV);
+
+        Assert.Equal(SimulationImportService.ScopeTriggerSettings.Default, SimulationImportService.ScopeTriggerSettings.Read("{}"));
+        Assert.Equal(SimulationImportService.ScopeTriggerSettings.Default, SimulationImportService.ScopeTriggerSettings.Read("not json"));
+
+        // What the screen sends wins field by field, and a field it leaves out is the stored one.
+        var laid = read.With(new ScopeTriggerOverride(LevelV: 0.75, Source: TriggerSource.ChannelA));
+        Assert.Equal(0.75, laid.LevelV);
+        Assert.Equal(TriggerSource.ChannelA, laid.Source);
+        Assert.Equal(TriggerSlope.Falling, laid.Slope);
+        Assert.Equal(0.02, laid.HysteresisV);
+        Assert.Equal(read, read.With(null));
+    }
+
+    [Fact]
+    public void Inspect_ForAWaveform_GivesNoResolutionWarning()
+    {
+        // 2 ms is far too short to resolve 20 Hz in a spectrum, and says nothing about a waveform.
+        string raw = WriteTransient("short.raw", ScopeSine(points: 2_000));
+
+        WithService(import =>
+        {
+            var spectrum = import.Inspect(raw);
+            var waveform = import.Inspect(raw, target: SimulationTarget.Waveform);
+
+            Assert.Contains(spectrum.Warnings, w => w.Contains("resolution", StringComparison.Ordinal));
+            Assert.DoesNotContain(waveform.Warnings, w => w.Contains("resolution", StringComparison.Ordinal));
+            Assert.Equal(SimulationImportService.MaxWaveformFrames / waveform.NativeRateHz, waveform.MaxWaveformSeconds, 9);
+        });
+    }
+
     private static SimulationImportRequest Request(
         string path,
         int? rightTraceIndex = null,
@@ -1418,6 +1626,14 @@ public class SimulationImportServiceTests : IDisposable
             _projectId ??= await Projects.CreateProjectAsync("sim", null, CancellationToken.None);
             return await Projects.CreateTypeAsync(
                 _projectId.Value, "FFTSpectrum", "fft", null, "{}", CancellationToken.None);
+        }
+
+        public async Task<long> CreateScopeTypeAsync(string paramsJson)
+        {
+            _projectId ??= await Projects.CreateProjectAsync("sim", null, CancellationToken.None);
+            return await Projects.CreateTypeAsync(
+                _projectId.Value, MeasurementSaveService.OscilloscopeKind, $"scope {Guid.NewGuid():N}", null,
+                paramsJson, CancellationToken.None);
         }
 
         public async Task<long> CreateSweepTypeAsync(string kind = "ThdVsFrequency")

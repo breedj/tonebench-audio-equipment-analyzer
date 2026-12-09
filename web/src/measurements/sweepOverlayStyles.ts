@@ -3,7 +3,7 @@ import { sweepOverlayScreen, type SweepOverlayScreen } from './overlayScope'
 
 /**
  * Line styling for the THD-vs-frequency chart (ThdSweepChart.vue), its legend, and the sweep
- * screen's history checklist (MeasurementChecklist.vue). The sweep counterpart of
+ * screen's History tab (HistoryTable.vue). The sweep counterpart of
  * spectrumOverlayColors.ts, which does the same job for the FFT chart.
  *
  * A typical screen is a few runs (live + history) x 2 channels x up to 8 traces, and three

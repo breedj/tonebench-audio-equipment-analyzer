@@ -2,8 +2,8 @@ import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_SPECTRUM_KIND } from './kinds'
 
 /**
- * Fixed run colors for the FFT Spectrum chart (SpectrumChart.vue) and its overlay list
- * (OverlayList.vue) — color identifies *which measurement* a trace belongs to (live, or one of the
+ * Fixed run colors for the FFT Spectrum chart (SpectrumChart.vue) and the swatch on each History row
+ * (HistoryTable.vue) — color identifies *which measurement* a trace belongs to (live, or one of the
  * history items); channel is told apart by dash instead. The first three match ThdSweepChart's
  * D2/D3/D4 hues, so the same run reads the same way on either chart. Eight history colours, none of
  * them the live trace's blue; a ninth visible item wraps round onto the first (there is no cap on
@@ -81,7 +81,7 @@ export function soleBandOverlay(overlays: OverlayEntry[]): OverlayEntry | null {
  * enough had been checked and unchecked.
  *
  * Returns FFT_OVERLAY_HIDDEN_COLOR for an overlay that isn't currently visible (or isn't an FFT
- * overlay at all) — SpectrumChart never plots that trace regardless, but OverlayList's swatch
+ * overlay at all) — SpectrumChart never plots that trace regardless, but a History row's swatch
  * still needs something to draw for a hidden row.
  */
 export function fftOverlayColor(overlays: OverlayEntry[], id: number): string {

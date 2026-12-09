@@ -16,7 +16,7 @@ import {
  * doing the work.</b> Its whole subject is an overlay that belongs to a <i>different</i>
  * measurement from the one on screen, and `useProjects.selectType` now unchecks every overlay when
  * the open measurement changes (see `useMeasurements.clearOverlays`) — so with
- * `MeasurementChecklist` the one thing that loads one, and it listing the open measurement's own
+ * the History list (`HistoryTable`) the one thing that loads one, and it listing the open measurement's own
  * results, a foreign overlay can no longer exist. `foreignMeasurementName` therefore cannot fire
  * and the two screen maps can no longer have anything to exclude.</p>
  *
@@ -100,8 +100,8 @@ export type CurveOverlayScreen =
  * across a measurement switch, so running a chirp and then opening a stepped measurement put the
  * chirp's history item on that chart uninvited — and <b>there is no way to take it off</b>. The
  * History checklist is server-filtered to the open measurement, so a foreign result has no row
- * there, and <code>OverlayList</code>, which names foreign overlays and is the only other place one
- * can be unchecked, renders on the FFT screen alone. Reported by Joost, who read it as the
+ * there, and <code>OverlayList</code>, which named foreign overlays and was the only other place one
+ * could be unchecked, rendered on the FFT screen alone. Reported by Joost, who read it as the
  * 2026-09-25 impulse-on-chirp bug coming back; it was the one deliberate exception to that rule,
  * and the exception is what made it unreachable. Note the cap had already split them:
  * <code>useMeasurements.visibleOverlayCount</code> counts by exact kind, so three chirp results and

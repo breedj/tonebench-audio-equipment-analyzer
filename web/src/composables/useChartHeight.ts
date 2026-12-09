@@ -6,7 +6,7 @@ import { clampChartHeight } from '../charts/chartHeightDrag'
  * The height each screen's chart was dragged to, keyed per measurement kind.
  *
  * <p>Module-level singleton stored in the server's configuration database
- * (<code>ui.chartHeight</code>), beside <code>useUiLayout</code> and <code>usePanelOrder</code> and
+ * (<code>ui.chartHeight</code>), beside <code>useUiLayout</code> and <code>useRailPins</code> and
  * for their reasons: every tab shows the same screen, a browser cache clear does not silently reset
  * it, and a project file copied to another machine does not carry one window's layout with it. Not
  * in <code>params_json</code>, because how tall somebody likes their chart is a habit of the bench

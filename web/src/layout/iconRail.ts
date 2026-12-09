@@ -15,7 +15,7 @@
  * is a class on a host element that stays put (IconRailLayout.vue). Moving a node would remount
  * everything under it: an open dialog closing, a half-typed number box re-stamped, and the
  * Generator and FFT settings panels, which App.vue reaches through template refs, losing the
- * instance it holds. That is MeasurementLayout's rule for a collapse, and the same reason.</p>
+ * instance it holds. That was the old MeasurementLayout's rule for a collapse, and the same reason.</p>
  */
 import type { MeasurementKindTone } from '../measurements/kinds'
 import type { PanelIconName } from '../panels/panelIcons'
@@ -54,7 +54,7 @@ export const EMPTY_RAIL_STATE: RailState = { open: null, pinned: [] }
 export const RAIL_WIDTH_PX = 64
 /** A fly-out's width, and the docked column's — the handover's 300 px. */
 export const PANEL_COLUMN_WIDTH_PX = 300
-/** The gap between the rail, the docked column and the chart: MeasurementLayout's own gap-3. */
+/** The gap between the rail, the docked column and the chart: the gap-3 every screen used before it. */
 export const RAIL_GAP_PX = 12
 /**
  * The grey either side of the rail itself: 8 px, where `<main>`'s padding left 16 on its left and the

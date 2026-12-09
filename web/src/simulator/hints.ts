@@ -183,6 +183,6 @@ export function simulatorHint(kind: string | null | undefined, status: DeviceSta
 /**
  * How the hint learns the device status: App.vue owns the one polled `useDevice()` instance (the
  * composable is per call, not a singleton), and provides it under this key for
- * `SimulatorHint.vue`, which sits inside every `MeasurementLayout`.
+ * `SimulatorHint.vue`, which sits inside every `IconRailLayout`.
  */
 export const DEVICE_STATUS_KEY: InjectionKey<Readonly<Ref<DeviceStatus | null>>> = Symbol('deviceStatus')

@@ -45,12 +45,10 @@ describe('the oscilloscope import is wired end to end', () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
   it('offers the Import button on an oscilloscope measurement', () => {
-    // Both lists that carry the button: the checklist on the unported screens, the FFT drawer's table.
-    for (const file of ['../components/MeasurementChecklist.vue', '../components/HistoryTable.vue']) {
-      const list = read(file)
-      const canImport = list.slice(list.indexOf('const canImport'), list.indexOf('const importsWhat'))
-      expect(canImport, file).toContain('isOscilloscopeKind(currentKind.value)')
-    }
+    // HistoryTable is the one list that carries the button, on every screen's History tab.
+    const list = read('../components/HistoryTable.vue')
+    const canImport = list.slice(list.indexOf('const canImport'), list.indexOf('const importsWhat'))
+    expect(canImport).toContain('isOscilloscopeKind(currentKind.value)')
   })
 
   it('opens the scope dialog on that kind, and the spectrum dialog not', () => {
@@ -68,9 +66,6 @@ describe('the oscilloscope import is wired end to end', () => {
   })
 
   it('offers no Re-analyse on an imported waveform', () => {
-    const history = read('../components/MeasurementHistoryPanel.vue')
-    const line = history.split('\n').find((l) => l.startsWith('const canReanalyze')) ?? ''
-    expect(line).toContain('!isOscilloscopeKind(currentKind.value)')
     const table = read('../components/HistoryTable.vue')
     const tableLine = table.split('\n').find((l) => l.startsWith('const canReanalyseKind')) ?? ''
     expect(tableLine).toContain('!isOscilloscopeKind(currentKind.value)')

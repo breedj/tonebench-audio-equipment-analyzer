@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import SettingsTable from '../components/SettingsTable.vue'
+import { useManual } from '../useManual'
+
+const { showPage } = useManual()
 </script>
 
 <template>
@@ -7,24 +10,14 @@ import SettingsTable from '../components/SettingsTable.vue'
     <h1>Reading the charts</h1>
 
     <p>
-      Every measurement screen has the same three-column shape: settings on the left, the chart in
-      the middle, display options on the right. On a window narrower than 1280 px the display
-      options move under the chart so it keeps its width, and narrower than 1024 px the three
-      stack into one column. The settings rail decides what is
-      <em>measured</em>; the display rail decides only what is <em>drawn</em>, so changing anything
-      there is free — it never re-runs a measurement and never alters stored data.
-    </p>
-    <p>
-      Each rail has a thin strip on its chart-side edge with a chevron: press it to fold the rail
-      away to that edge and give the chart the width, press the strip again to bring it back.
-      Whether each rail is folded is remembered on this machine, for every browser tab, like the
-      sidebar's pin. The display rail folds only where it is a column, from 1280 px up.
-    </p>
-    <p>
-      The <strong>FFT analysis</strong> screen is laid out differently. It is the first screen in
-      the new layout, which the others will follow one at a time. Both columns are replaced by one
-      narrow rail of icons whose panels float over the chart or are pinned beside it; that page
-      describes how.
+      Every measurement screen has the same shape: a narrow rail of icons on the left, the chart
+      beside it, and a results drawer under the chart. The rail's <strong>Setup</strong> buttons
+      decide what is <em>measured</em>; its <strong>View</strong> buttons decide only what is
+      <em>drawn</em>, so changing anything there is free — it never re-runs a measurement and never
+      alters stored data. A button opens its panel floating over the chart, or the panel can be
+      pinned beside it; the
+      <button type="button" class="manual-link" @click="showPage('fft-spectrum')">FFT analysis</button>
+      page describes how.
     </p>
 
     <h2>Height and expanding</h2>
@@ -351,11 +344,10 @@ import SettingsTable from '../components/SettingsTable.vue'
 
     <h2>Comparing runs</h2>
     <p>
-      The <strong>History</strong> checklist in the display rail (right of the chart, or under it on
-      a narrow window) lists everything saved under the
-      current measurement. Ticking a result draws it on the same chart as the live one, in the same
-      units and the same window. Up to a fixed number of results can be plotted at once; the counter
-      in the checklist header says how many of that budget are in use.
+      The <strong>History</strong> tab of the results drawer lists everything saved under the
+      current measurement. The eye on a row draws that result on the same chart as the live one, in
+      the same units and the same window, and its swatch is the colour or dash it is drawn in. Up to
+      a fixed number of results can be plotted at once.
     </p>
   </div>
 </template>

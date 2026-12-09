@@ -221,7 +221,7 @@ export function useResultChartHeight(
   // down with it — and there was no way to say "I want this one taller than that arithmetic".
   const { load: loadHeights, heightFor, setHeight } = useChartHeight()
   // Idempotent — the promise is memoised — so every chart asking is one request, the way
-  // PanelRail asks for the panel order. No App.vue line to forget, and a chart mounted before the
+  // the icon rail asks for its pins. No App.vue line to forget, and a chart mounted before the
   // answer lands simply paints fitted and then settles.
   void loadHeights()
   const { types, currentTypeId } = useProjects()

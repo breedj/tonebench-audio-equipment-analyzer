@@ -1,4 +1,4 @@
-// What the measurement status bar (MeasurementStatusBar.vue) shows: which of five states a run is
+// What a chart card's status strip shows (it was MeasurementStatusBar.vue until 2026-12-09): which of five states a run is
 // in, and how far through it is. The bar itself is in the mockups of 2026-10-12; this is the part of
 // it that is arithmetic rather than markup, and so the part that can be tested.
 //

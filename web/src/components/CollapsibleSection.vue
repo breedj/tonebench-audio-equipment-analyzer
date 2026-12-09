@@ -15,8 +15,7 @@
  * tall. And the title row is `h-11`, so a column of collapsed panels is a regular stack.
  *
  * `header-right` is still for controls that must stay clickable without toggling the body (date
- * pickers, a count badge, a numeric input) — see MeasurementHistoryPanel / OtherPeaksTable /
- * MeasurementChecklist.
+ * pickers, a count badge, a numeric input) — see OtherPeaksTable.
  */
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import PanelIcon from './PanelIcon.vue'

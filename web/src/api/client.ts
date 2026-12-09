@@ -894,29 +894,6 @@ export interface ImpedanceFixtureConfig {
 export interface UiLayoutConfig {
   /** Whether the measurement sidebar stays open at full width; unpinned it collapses to icons and floats open on hover. */
   sidebarPinned: boolean
-  /** Whether the settings rail left of the chart is collapsed to its edge strip. */
-  settingsRailCollapsed: boolean
-  /** Whether the display rail right of the chart is collapsed to its edge strip (applies where it is a column, ≥ 1280 px). */
-  displayRailCollapsed: boolean
-}
-
-/**
- * The order one rail's panels are stacked in, top first — the ids are the client's own (a slug of
- * the panel's heading, or one it declares). A rail that was never dragged has no entry.
- */
-export interface PanelRailOrder {
-  settings?: string[] | null
-  display?: string[] | null
-}
-
-/**
- * Panel order per measurement kind (`ui.panelOrder` in the configuration database), so opening
- * another measurement of the same kind shows its rails stacked the same way. A preference about
- * this screen rather than about any measurement, which is why it is here and not in the project
- * file — see panels/panelOrder.ts for what the ids are and how they are applied.
- */
-export interface PanelOrderConfig {
-  kinds: Record<string, PanelRailOrder>
 }
 
 /**
@@ -5910,7 +5887,6 @@ export const api = {
     request<ImpedanceFixtureConfig>('/config/impedance-fixture', { method: 'DELETE' }),
 
   getUiLayout: () => request<UiLayoutConfig>('/config/ui-layout'),
-  getPanelOrder: () => request<PanelOrderConfig>('/config/panel-order'),
   getRailPins: () => request<RailPinsConfig>('/config/rail-pins'),
   getChartHeight: () => request<ChartHeightConfig>('/config/chart-height'),
 
@@ -5940,8 +5916,6 @@ export const api = {
 
   setUiLayout: (layout: UiLayoutConfig) =>
     request<UiLayoutConfig>('/config/ui-layout', { method: 'PUT', body: JSON.stringify(layout) }),
-  setPanelOrder: (order: PanelOrderConfig) =>
-    request<PanelOrderConfig>('/config/panel-order', { method: 'PUT', body: JSON.stringify(order) }),
   setRailPins: (pins: RailPinsConfig) =>
     request<RailPinsConfig>('/config/rail-pins', { method: 'PUT', body: JSON.stringify(pins) }),
   setChartHeight: (heights: ChartHeightConfig) =>

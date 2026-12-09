@@ -4,7 +4,7 @@ import { curveOverlayScreen, type CurveOverlayScreen } from './overlayScope'
 /**
  * Run colours for the history items on the frequency-response chart (FrequencyResponseChart.vue),
  * which also draws the impulse screen's gated response -- and the matching swatch in the History
- * rail (MeasurementChecklist.vue).
+ * tab (HistoryTable.vue).
  *
  * <p>Asked for 2026-12-06: every history item was drawn in the live Gain trace's near-black, solid
  * and at the same width, so three stored runs on one chart were three identical black lines. Now

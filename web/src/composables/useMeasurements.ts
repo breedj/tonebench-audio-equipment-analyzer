@@ -787,14 +787,14 @@ export function useMeasurements() {
    * drawn under another's — the analyzer's own loopback floor under an amplifier's spectrum. The
    * comparison is real and it was still the wrong default, because the item carried over cannot be
    * taken off again: the History checklist is server-filtered to the open measurement, so a foreign
-   * result has no row there, and `OverlayList` — the only other place one can be unchecked —
-   * renders on the FFT screen alone. That trap had already been answered three times by narrowing
+   * result has no row there, and `OverlayList` — then the only other place one could be unchecked —
+   * rendered on the FFT screen alone. That trap had already been answered three times by narrowing
    * which *screens* an overlay may be drawn on (overlayScope.ts records each), which is treating
    * the symptom. Joost's call, 2026-10-30, after meeting it twice in a day on the impulse screen:
    * each measurement shows only its own.</p>
    *
    * <p><b>What that makes true:</b> every loaded overlay now belongs to the open measurement, since
-   * `MeasurementChecklist` is the one thing that adds one and it lists that measurement's results.
+   * the History list (`HistoryTable` now) is the one thing that adds one and it lists that measurement's results.
    * So `foreignMeasurementName` can no longer fire and `curveOverlayScreen` can no longer have
    * anything to exclude. Both stay — they are cheap, and they are what would catch a second way of
    * loading an overlay arriving later — but they are backstops now rather than the thing doing the
@@ -873,7 +873,7 @@ export function useMeasurements() {
 
   // No eager load: the list belongs to the open project, and the first use of this composable is
   // App.vue's, at startup, when there may be none (the welcome screen) — a request then is a 409
-  // with nothing to show it on. MeasurementHistoryPanel loads on mount and on every type change,
+  // with nothing to show it on. HistoryTable loads on mount and on every type change,
   // which covers every screen the list is shown on.
 
   return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance,

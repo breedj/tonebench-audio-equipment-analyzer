@@ -3,7 +3,7 @@
  * large the transfer is, and whether it can go ahead.
  *
  * In a module rather than in the dialogs because nothing in a `.vue` is testable under the node
- * environment vitest runs in here — the same reason `railCollapse.ts`, `freqRangePresets.ts` and
+ * environment vitest runs in here — the same reason `iconRail.ts` and
  * `hints.ts` exist — and because both dialogs ask these questions, so one answer keeps them from
  * disagreeing about a selection the server then treats as one thing.
  */

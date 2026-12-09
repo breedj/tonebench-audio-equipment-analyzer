@@ -553,7 +553,7 @@ watch(running, (isRunning, wasRunning) => {
 
   <!-- The axis windows, first in the rail and laid out the way the FFT screen's Level range /
        Frequency range are (ChartDisplayPanel.vue): label over a full-width field. Multi-root, so
-       they flow into MeasurementLayout's aside grid one by one like SweepDisplayPanel's. -->
+       each is its own section, which the `section` prop hands to a rail item. -->
   <CollapsibleSection
     v-if="shows('range') && bodeShowing"
     :title="view === 'Dbv' ? 'dBV range' : 'Gain range'"

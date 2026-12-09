@@ -184,7 +184,7 @@ const reanalyseId = ref<number | null>(null)
 const reanalyseOpen = ref(false)
 const reanalyseAcOpen = ref(false)
 const reanalyseImpedanceOpen = ref(false)
-// Which dialog is decided by the measurement's kind, not the row -- see MeasurementHistoryPanel.
+// Which dialog is decided by the measurement's kind, not the row.
 function onReanalyse(item: MeasurementSummary) {
   reanalyseId.value = item.resultId
   if (isImpedanceKind(currentKind.value)) reanalyseImpedanceOpen.value = true

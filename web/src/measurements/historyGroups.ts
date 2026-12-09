@@ -5,10 +5,8 @@ import { SIMULATION_SOURCE, type MeasurementSummary } from '../api/client'
  * the same measurement — see migration 014 for why a simulation is a marked row rather than a kind
  * of its own — so they arrive in one server-ordered list and are split here for display only.
  *
- * <p>In a `.ts` rather than inside the two components that render it because nothing in a `.vue`
- * file is testable under the node environment vitest runs in, and because both
- * MeasurementChecklist and MeasurementHistoryPanel have to split the same list the same way. They
- * had no grouping at all before this.</p>
+ * <p>In a `.ts` rather than inside HistoryTable, which renders it, because nothing in a `.vue`
+ * file is testable under the node environment vitest runs in.</p>
  */
 export type HistoryGroupId = 'measurements' | 'simulations'
 

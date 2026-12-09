@@ -4,7 +4,7 @@ import { ref } from 'vue'
  * Whether the simulation import dialog is open — a module store rather than an event, because the
  * event has been forgotten twice.
  *
- * <p><b>Every measurement screen mounts its own `MeasurementChecklist`</b>, so the Import button is
+ * <p><b>Every measurement screen mounted its own history checklist</b> (now `HistoryTable`), so the Import button was
  * rendered in seven places and an `@import-simulation` handler has to be written on each one that
  * can take a file. Wiring is invisible when it is missing: the button renders, the tooltip is
  * right, the click does nothing at all. It cost a bug when the `.ac` import landed on the frequency

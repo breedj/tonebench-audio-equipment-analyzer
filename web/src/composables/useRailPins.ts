@@ -10,7 +10,7 @@ import {
  * Which icon-rail panels each measurement kind has pinned beside its chart, top first — the docked
  * column of the narrow-design frame (layout/iconRail.ts).
  *
- * <p>Module-level singleton like <code>usePanelOrder</code>, and stored beside it in the server's
+ * <p>Module-level singleton like <code>useUiLayout</code>, and stored beside it in the server's
  * configuration database (<code>ui.railPins</code>) for its reasons: every tab shows the same frame,
  * a browser cache clear does not silently reset it, and a project file copied to another machine
  * does not carry one bench's habits with it. <b>Per kind</b>, so opening another FFT measurement

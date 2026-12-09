@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
  * The narrow-design measurement frame (docs/design/Narrow design/HANDOVER.md, 2026-12): one 64 px
- * icon rail where MeasurementLayout had two permanent side columns, a docked column of pinned panels
+ * icon rail where the old MeasurementLayout had two permanent side columns, a docked column of pinned panels
  * that the chart makes room for, and the chart column taking everything else. A panel opens as a
  * 300 px fly-out over the chart, or is pinned into the column; several pins stack, top first. The
  * rules are in layout/iconRail.ts; this component draws them.
  *
- * <p>The FFT screen is the first to use it (2026-12-08); the other screens keep MeasurementLayout
- * until each is ported. A screen passes its rail items and one named slot per item
+ * <p>The FFT screen was the first to use it (2026-12-08); since 2026-12-09 every screen does,
+ * and MeasurementLayout is gone. A screen passes its rail items and one named slot per item
  * (<code>#item-&lt;id&gt;</code>); the default slot is the chart column.</p>
  *
  * <p><b>The frame fills the view and does not scroll; its three columns do.</b> <code>&lt;main&gt;</code>

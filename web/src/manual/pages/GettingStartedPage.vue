@@ -98,23 +98,13 @@ const { showPage } = useManual()
       again.
     </p>
     <p>
-      The two rails beside the chart fold the same way as the window narrows, each at its own width,
-      so the chart keeps as much room as it can instead of a panel dropping below it: the
-      <strong>display options</strong> on the right fold below 1280 px, the <strong>settings</strong>
-      on the left below 1080 px, and only below 1024 px do all three stack into one column. A fold
-      leaves a narrow strip with an arrow on it — press that to open the rail again at any width.
-      Opening one the window folded for you lasts until the window changes size; the arrows you
-      press on a wide window are remembered.
-    </p>
-    <p>
-      <strong>The panels in either rail can be put in whatever order you like.</strong> Hover a
-      panel and a grip appears at the left of its heading; drag it up or down and a line shows
-      where it will land. The order is kept for every measurement of that <em>kind</em>, so
-      opening another FFT analysis shows the same rail — and it is kept on this machine rather
-      than in the project file, because it is how you like the screen rather than anything about
-      what was measured. The run buttons and <strong>Autofit</strong> are not panels and stay
-      where they are; a panel this build has added that you have never dragged stays beside the
-      one above it.
+      Beside the chart is a narrow rail of icons: <strong>Setup</strong> panels above,
+      <strong>View</strong> panels below. Press one and its panel floats over the chart; press
+      <strong>Esc</strong> or click elsewhere to close it. The pin in a panel's heading docks it
+      beside the chart instead, which makes room for it, and several pinned panels stack in the
+      order you drag them into by their grips. Which panels are pinned is kept for every
+      measurement of that <em>kind</em>, on this machine rather than in the project file, because it
+      is how you like the screen rather than anything about what was measured.
     </p>
     <p>
       A red dot next to a measurement's name means its settings have been changed but not saved.
@@ -271,8 +261,8 @@ const { showPage } = useManual()
 
     <h2>Running a measurement</h2>
     <p>
-      Every screen starts a measurement from the same place: a green button at the top of the
-      settings rail on the left.
+      Every screen starts a measurement from the same place: a green button in the bar above the
+      chart, beside the measurement's name.
     </p>
     <ul>
       <li>

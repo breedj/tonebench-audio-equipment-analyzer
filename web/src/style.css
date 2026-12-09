@@ -59,8 +59,7 @@
 
 /* Every panel: the settings and display sections (CollapsibleSection), the chart cards
    (SpectrumChart, ThdSweepChart, WaterfallChart, the oscilloscope and the sweep previews), the
-   overlay list, the Sys tiles, and the two strips a collapsed rail folds to (MeasurementLayout's
-   STRIP). One class rather than a colour copied into eleven templates, so a panel cannot drift away
+   overlay list, and the Sys tiles. One class rather than a colour copied into eleven templates, so a panel cannot drift away
    from the rest. The metric tiles, the status bar, the sidebar and the dialogs paint themselves with
    `bg-[var(--surface-panel)]` instead, because each of those already carries a border, a shadow or a
    radius of its own that this class would have no business setting.

@@ -130,39 +130,21 @@ const { showPage } = useManual()
 
     <h2>History</h2>
     <p>
-      Every result belongs to the measurement it was taken under, and appears in two places on that
-      screen.
-    </p>
-    <ul>
-      <li>
-        <strong>The History checklist</strong> in the display rail, right of the chart or under it on
-        a narrow window. Tick a result to draw it on
-        the chart alongside the live one, in the same units and the same window. A counter in its
-        header shows how many of the plot budget are in use; ticking beyond it is disabled rather
-        than silently dropping a trace. On the sweep screens each checked run also shows the dash
-        pattern it is drawn with, so a legend entry can be traced back to a name.
-      </li>
-      <li>
-        <strong>History details</strong> under the chart. One row per result with its name, notes,
-        timestamp and headline figures, filterable by date, with three actions:
-        <strong>Edit</strong> to rename or re-note it, <strong>CSV</strong> to download the
-        measurement as text, <strong>Report</strong> for a PDF of it (below), and
-        <strong>Delete</strong>, which arms itself first — click again to confirm. A deleted result
-        goes to the <strong>Trash</strong>, not away.
-      </li>
-    </ul>
-    <p>
-      Only results of the same kind as the selected measurement can be overlaid — a spectrum and a
-      sweep have no common axes to share. A ticked result stays loaded while you move between
-      measurements, so that it can be compared against more than one of them, but it is only drawn
-      on the screens its own kind belongs to: an impulse response's gated response never appears on
-      a frequency-response chart, and an amplifier's output impedance never on a loudspeaker's
-      impedance chart, though in both cases the two curves are stored the same way.
+      Every result belongs to the measurement it was taken under, and is listed in the
+      <strong>History</strong> tab of the results drawer under that measurement's chart, newest
+      first and filterable by date. Each row is one result: the eye draws it on the chart alongside
+      the live one, in the same units and the same window, and the swatch beside it is the colour or
+      dash it is drawn in, so a legend entry can be traced back to a name. Past the plot budget the
+      eye is disabled rather than silently dropping a trace. The row's <strong>⋯</strong> menu holds
+      <strong>Edit</strong> to rename or re-note it, <strong>CSV</strong> to download the
+      measurement as text, <strong>Report</strong> for a PDF of it (below), and
+      <strong>Delete</strong>, which arms itself first — click again to confirm. A deleted result
+      goes to the <strong>Trash</strong>, not away.
     </p>
     <p>
-      The one deliberate exception is the <strong>frequency response</strong> and the
-      <strong>stepped sine response</strong>, which share a chart: they are two ways of measuring the
-      same curve, and drawing a chirp run under a stepped one is a comparison worth having.
+      A measurement's chart draws its own results and no others. Move to another measurement and
+      the results drawn on this one are put aside; come back and they are drawn again, until the
+      page is reloaded.
     </p>
 
     <h2>The trash</h2>

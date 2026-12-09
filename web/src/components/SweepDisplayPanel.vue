@@ -13,7 +13,7 @@
  *
  * Multi-root: the two axis windows are their own sections ahead of Display, laid out the way the
  * FFT screen's dBV range / Frequency range are (ChartDisplayPanel.vue) — label over a full-width
- * field, Autofit under — so the sections flow into MeasurementLayout's aside grid one by one like
+ * field, Autofit under — so each section is its own rail item through the `section` prop, like
  * every other display panel's.
  */
 

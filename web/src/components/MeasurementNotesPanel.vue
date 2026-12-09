@@ -7,7 +7,7 @@
  * text into a new result's own notes, so a result carries the description its measurement had
  * when it was taken, and a report's Description element prints both.
  *
- * Six of the seven screens in App.vue place it immediately before their MeasurementHistoryPanel, so
+ * Six of the seven screens in App.vue placed it immediately before their history panel, so
  * the two panels share a column and a width — a new screen adds both together. The FFT screen is
  * the exception and has to be: its History spans the whole measurement view at the foot of the page,
  * under the overlay list and the harmonics/other-peaks grids, so a Notes box kept above it was far

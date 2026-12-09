@@ -57,19 +57,10 @@ public sealed record ImpedanceFixtureConfig(
 /// icons and floats open over the content while hovered, which is the extra chart width a small
 /// screen needs. Pinned is the default because it is what the app always did.
 /// </param>
-/// <param name="SettingsRailCollapsed">
-/// Whether the settings rail on the left of every measurement screen is collapsed to its edge
-/// strip, leaving the width to the chart. The strip carries the button that opens it again.
-/// </param>
-/// <param name="DisplayRailCollapsed">
-/// The same for the display rail on the right. Only meaningful on a window wide enough for that
-/// rail to be a column (1280 px); narrower, the display sections sit under the chart and the flag
-/// is kept but not applied.
-/// </param>
-public sealed record UiLayoutConfig(
-    bool SidebarPinned = true,
-    bool SettingsRailCollapsed = false,
-    bool DisplayRailCollapsed = false)
+/// <remarks>Until 2026-12-09 it also carried whether the two fixed rails of the old measurement
+/// layout were collapsed; that layout is gone, and a stored document still naming them reads back
+/// with the extra fields ignored.</remarks>
+public sealed record UiLayoutConfig(bool SidebarPinned = true)
 {
     public static UiLayoutConfig Default { get; } = new();
 }
@@ -997,41 +988,6 @@ public sealed record ReportSettingsConfig(Dictionary<string, ReportKindSettings>
 }
 
 /// <summary>
-/// The order the panels of one measurement screen's two rails are stacked in, as the user dragged
-/// them.
-///
-/// <para>Ids rather than titles, and the client's own vocabulary again: a panel's id is a slug of
-/// its heading or a string it declares, and the server stores the strings and checks nothing but
-/// that they are strings. An id this build does not render is simply never matched, and a panel
-/// nobody has ordered keeps the place the screen gives it.</para>
-/// </summary>
-/// <param name="Settings">The settings rail, top first. Null on a rail that was never dragged.</param>
-/// <param name="Display">The display rail, top first.</param>
-public sealed record PanelRailOrder(string[]? Settings = null, string[]? Display = null);
-
-/// <summary>
-/// Panel order per measurement <i>kind</i>, which is what was asked for: open another FFT
-/// measurement and its rails are stacked the way the last one was left.
-///
-/// <para>Here rather than in the project database for <see cref="UiLayoutConfig"/>'s reason — it
-/// describes how this bench likes its screen, not what a measurement was, and a project file copied
-/// to another machine must not carry one window's layout with it.</para>
-/// </summary>
-/// <param name="Kinds">The per-kind orders, keyed by the client's measurement-kind name.</param>
-public sealed record PanelOrderConfig(Dictionary<string, PanelRailOrder> Kinds)
-{
-    public static PanelOrderConfig Default { get; } = new(new Dictionary<string, PanelRailOrder>());
-
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsValid =>
-        Kinds is not null
-        && Kinds.All(kind => !string.IsNullOrWhiteSpace(kind.Key)
-                             && kind.Value is not null
-                             && (kind.Value.Settings is null || kind.Value.Settings.All(id => !string.IsNullOrWhiteSpace(id)))
-                             && (kind.Value.Display is null || kind.Value.Display.All(id => !string.IsNullOrWhiteSpace(id))));
-}
-
-/// <summary>
 /// Which icon-rail panels are pinned open beside the chart, per measurement <i>kind</i>, top first.
 ///
 /// <para>The icon rail (the 2026-12 narrow-design frame) opens a panel as a fly-out over the chart,
@@ -1040,7 +996,7 @@ public sealed record PanelOrderConfig(Dictionary<string, PanelRailOrder> Kinds)
 /// list is both "which" and "in what order", and there is nothing to keep in step.</para>
 ///
 /// <para>Per kind rather than per measurement, and in the configuration database rather than in a
-/// project file, for <see cref="PanelOrderConfig"/>'s reasons: a pinned panel is a habit of the
+/// project file, for <see cref="UiLayoutConfig"/>'s reasons: a pinned panel is a habit of the
 /// person at the bench, not a property of what was measured. The ids are the client's own rail item
 /// ids and the server checks nothing but that they are strings — an id this build does not render is
 /// dropped by the client, not refused here.</para>
@@ -1093,7 +1049,7 @@ public sealed record ResultsDrawerState(string? Tab, bool Open, int HeightPx);
 /// the chart as well — see the client's <c>chartHeightKey</c>).
 ///
 /// <para>Here rather than in the project database for <see cref="UiLayoutConfig"/>'s and
-/// <see cref="PanelOrderConfig"/>'s reason: how tall somebody likes their chart describes this
+/// <see cref="RailPinsConfig"/>'s reason: how tall somebody likes their chart describes this
 /// bench's screen, not what a measurement was, and a project file copied to another machine must
 /// not carry one window's layout with it. A key with no entry means "fit the chart to the view",
 /// which is what every chart did before this existed and what a reset writes back.</para>
@@ -1196,9 +1152,6 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
 
     /// <summary>The report settings' key. One document, see <see cref="ReportSettingsConfig"/>.</summary>
     public const string ReportSettingsKey = "report.settings";
-
-    /// <summary>The panel order's key. One document, see <see cref="PanelOrderConfig"/>.</summary>
-    public const string PanelOrderKey = "ui.panelOrder";
 
     /// <summary>The pinned icon-rail panels' key. One document, see <see cref="RailPinsConfig"/>.</summary>
     public const string RailPinsKey = "ui.railPins";

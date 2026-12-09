@@ -903,7 +903,7 @@ const fftGeneratorRestore = computed(() =>
 const spectrumConfigPanel = ref<InstanceType<typeof SpectrumConfigPanel> | null>(null)
 const saveDialogOpen = ref(false)
 // Importing a simulation as a trace. The flag is a module store rather than a ref here, because
-// every measurement screen mounts its own MeasurementChecklist and the wiring was forgotten twice
+// every measurement screen mounted its own history list and the wiring was forgotten twice
 // -- see measurements/simulationImport.ts. Which dialog it opens is still decided here, from the
 // kind, since what a file means depends on the screen it lands on.
 
@@ -1044,7 +1044,7 @@ const sweepStatusDetail = computed(() => statusDetail(sweepTone.value, sweepProg
 // ThdSweepChart falls back to useSweep() without this; providing the switched source is what
 // puts the IMD runner's points on the chart. A report's headless render provides its own.
 provide(SWEEP_POINTS_KEY, { points: sweepPoints, thdMethod: sweepThdMethod })
-// The one polled device status, for the simulator hint every MeasurementLayout carries.
+// The one polled device status, for the simulator hint every IconRailLayout carries.
 provide(DEVICE_STATUS_KEY, status)
 
 const {
@@ -9463,7 +9463,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
       One flag, four dialogs, chosen by the open measurement's kind -- the same thing the Import
       button's own tooltip says it will read. The transient one is the `else`, so a kind that grew
       an Import button without a dialog of its own lands somewhere rather than nowhere; today
-      MeasurementChecklist's canImport never raises the flag on one.
+      HistoryTable's canImport never raises the flag on one.
     -->
     <AcSimulationImportDialog
       :open="simulationImportOpen && isFrequencyResponseKind(currentType?.kind)"

@@ -469,7 +469,7 @@ const activeTraces = computed(() =>
  * The overlays actually drawable here: visible, carrying stored sweep points, and of this screen's
  * own kind. An FFT result checked on while the sweep screen is open has no points and is skipped
  * rather than drawn empty; a sweep of another kind has points that mean nothing on this axis and is
- * skipped too (see overlayScope.ts). Shared with MeasurementChecklist's swatches so both derive a
+ * skipped too (see overlayScope.ts). Shared with the History tab's swatches so both derive a
  * run's dash from the same slot order.
  */
 const activeOverlays = computed(() => sweepOverlays(props.overlays, sweepOverlayScreen(props.kind)))

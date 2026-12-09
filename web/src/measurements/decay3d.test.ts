@@ -568,7 +568,7 @@ describe('decayViewDefaults', () => {
    * Rotation and Tilt are in it although their sliders sit above the panel the button is in.
    *
    * <p>It was eight fields until the engine was replaced on 2026-10-30; the two that went were the
-   * light's angles, <c>vis-graph3d</c> having no light to position.</p>
+   * light's angles, the chart having no light to position.</p>
    */
   it('covers the camera as well as the box, and no longer a light', () => {
     expect(Object.keys(decayViewDefaults()).sort()).toEqual([

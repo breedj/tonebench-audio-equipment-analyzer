@@ -91,7 +91,7 @@ import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
 import ScopeChartChrome from './components/ScopeChartChrome.vue'
-import DecaySurfaceGlChart from './components/DecaySurfaceGlChart.vue'
+import { webglAvailable } from './charts/webgl'
 import ScopeEyeChart from './components/ScopeEyeChart.vue'
 import ScopeOverviewStrip from './components/ScopeOverviewStrip.vue'
 import ScopeConfigPanel from './components/ScopeConfigPanel.vue'
@@ -208,7 +208,7 @@ import { decayModeIs3d } from './measurements/decay3d'
 import { decaySubjectIds, decaySubjects } from './measurements/decaySubjects'
 import { harmonicsUnavailableNote } from './measurements/harmonicsAvailability'
 import DecaySurfaceChart from './components/DecaySurfaceChart.vue'
-// Async, so vis-graph3d never reaches the main chunk — a bench that does not open an impulse
+// Async, so three.js never reaches the main chunk — a bench that does not open an impulse
 // measurement never fetches it at all.
 const DecaySurface3dChart = defineAsyncComponent(() => import('./components/DecaySurface3dChart.vue'))
 import LoopbackReferenceDialog from './components/LoopbackReferenceDialog.vue'
@@ -2798,8 +2798,6 @@ const scopeConfigPanel = ref<InstanceType<typeof ScopeConfigPanel> | null>(null)
 /** The Display panel, for the Autofit beside the status line (its own button left the panel with the
  *  icon-rail port, 2026-12-09). */
 const scopeDisplayPanel = ref<InstanceType<typeof ScopeDisplayPanel> | null>(null)
-/** PROTOTYPE: draw the main 3D decay chart with three.js (charts/decayGl.ts). */
-const decayGlPrototype = typeof localStorage !== 'undefined' && localStorage.getItem('tb.decayGl') === '1'
 const SCOPE_DRAWER_TABS = scopeDrawerTabs()
 /** The frame, so a Math chip on the chart card can open the Math panel. */
 const scopeRail = ref<InstanceType<typeof IconRailLayout> | null>(null)
@@ -4769,13 +4767,14 @@ const { decaySurfaceEngine } = useDecaySurfaceEngine()
  * Two things have to agree: the setting has to allow it, and the mode has to be a waterfall — the
  * sonogram is a flat colour map with nothing for a turnable box to add to it.
  *
- * <p>It was three until 2026-10-30, the third being a WebGPU probe: the engine before this one drew
- * a plausible surface that was not the data when handed no adapter. <c>vis-graph3d</c> is a plain 2D
- * canvas, so there is nothing left to probe and nothing to wait for — which is also why
- * `report/render.ts` can now draw the same chart into a PDF.</p>
+ * <p>The third is WebGL (since 2026-12-09, when three.js replaced vis-graph3d). It is asked once
+ * and answered yes or no, so unlike the WebGPU engine before 2026-10-30 — which drew a plausible
+ * surface that was not the data when handed no adapter — there is no way for it to fail into a
+ * wrong picture. `report/render.ts` asks the same three questions.</p>
  */
+// The 3D view needs WebGL; where the browser has none the flat projection is drawn instead.
 const decayUses3d = computed(
-  () => prefers3dSurface(decaySurfaceEngine.value) && decayModeIs3d(impulseDecayMode.value),
+  () => prefers3dSurface(decaySurfaceEngine.value) && decayModeIs3d(impulseDecayMode.value) && webglAvailable(),
 )
 const impedanceChart = ref<InstanceType<typeof ImpedanceChart> | null>(null)
 const outputImpedanceChart = ref<InstanceType<typeof ImpedanceChart> | null>(null)
@@ -7533,10 +7532,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 >
                   {{ impulseDecaySubjects[0]?.label }}
                 </p>
-                <!-- PROTOTYPE (prototype/three-decay-3d): the three.js chart in place of this one when
-                     localStorage['tb.decayGl'] is '1'. -->
-                <component
-                  :is="decayGlPrototype ? DecaySurfaceGlChart : DecaySurface3dChart"
+                <DecaySurface3dChart
                   chrome
                   v-if="decayUses3d"
                   ref="impulseDecay3dChart"
@@ -7611,7 +7607,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       @set-axis="onImpulseSetAxis"
                     />
                   </template>
-                </component>
+                </DecaySurface3dChart>
                 <DecaySurfaceChart
                   chrome
                   v-else

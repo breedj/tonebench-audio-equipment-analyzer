@@ -3,6 +3,7 @@ import { api, type DecaySurface, type ImpulseBurstDecayRequest, type ImpulseCsdR
 import { CHART_EXPORT_HEIGHT_PX, CHART_EXPORT_WIDTH_PX, type ChartExportOptions } from '../charts/exportChart'
 import { csdSpanSamples } from '../measurements/decay'
 import { decayModeIs3d } from '../measurements/decay3d'
+import { webglAvailable } from '../charts/webgl'
 import { prefers3dSurface, useDecaySurfaceEngine } from '../composables/useDecaySurfaceEngine'
 import DecaySurfaceChart from '../components/DecaySurfaceChart.vue'
 import FrequencyResponseChart from '../components/FrequencyResponseChart.vue'
@@ -419,14 +420,14 @@ export async function renderView(
         case 'BurstDecay': {
           if (!impulse) return null
           const surface = await decaySurface(primary, view)
-          // <p><b>The same chart the screen is showing</b>, which is new since 2026-10-30. The
-          // report drew the flat projection whatever was on screen, because the 3D surface needed
-          // WebGPU and "needs a GPU" is not a property a PDF can have. `vis-graph3d` is a plain 2D
-          // canvas, so that reason is gone and a chapter now carries the picture the measurement
-          // was read from — including the browser's own Decay surfaces preference, which is the
-          // only thing left that decides.</p>
+          // <p><b>The same chart the screen is showing</b>, decided the same way: the browser's own
+          // Decay surfaces preference, a waterfall mode, and WebGL. The chart is drawn on a canvas
+          // of its own and copied off as a PNG, so the PDF carries a picture rather than needing a
+          // GPU — the question is only whether this browser can draw it, and where it cannot the
+          // screen shows the flat projection too.</p>
           const uses3d = prefers3dSurface(useDecaySurfaceEngine().decaySurfaceEngine.value)
             && decayModeIs3d(display.decayMode)
+            && webglAvailable()
           const component = uses3d
             ? (await import('../components/DecaySurface3dChart.vue')).default
             : DecaySurfaceChart

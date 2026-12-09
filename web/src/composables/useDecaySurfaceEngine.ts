@@ -8,8 +8,9 @@ import { readStoredPreference, writeStoredPreference } from '../browserStorage'
  * <p><b>It was one of three gates and is now the only one.</b> Until 2026-10-30 the 3D surface was
  * drawn by a WebGPU engine that, handed no adapter, drew a plausible surface that was not the data
  * — so the chart had to be capability-gated and this setting was "3D where the browser can manage
- * it". <c>vis-graph3d</c> is a plain 2D canvas and draws the same picture anywhere, so there is
- * nothing left to probe: this is a preference between two ways of reading one measurement, and the
+ * it". The chart after it drew the same picture anywhere, and the one now (three.js, since
+ * 2026-12-09) needs WebGL, which is a plain yes or no asked once (`charts/webgl.ts`) rather than
+ * a probe that can mislead: this is a preference between two ways of reading one measurement, and the
  * only other thing that still decides is whether the mode is a waterfall at all rather than the
  * sonogram, which is a flat colour map with nothing for a box to add.</p>
  *

@@ -1,33 +1,38 @@
 import * as THREE from 'three'
-import type { DecayPointCloud } from '../measurements/decay3d'
+import type { DecayPointCloud, DecayRgb } from '../measurements/decay3d'
 import type { SurfaceMesh } from './surfaceMesh'
+import type { DecayAxisPlan, DecayAxisRanges, Vec3 } from './decayGlAxes'
 
 /**
- * PROTOTYPE (2026-12-09, branch prototype/three-decay-3d): the decay surface drawn with three.js on
- * WebGL, to measure whether a GPU renderer makes the 3D view fast enough to drag. Not wired to
- * anything but `DecaySurfaceGlChart`, which App.vue mounts in place of the vis-graph3d chart only
- * when `localStorage['tb.decayGl'] === '1'`.
+ * <p>The decay surface on WebGL, through three.js — what `DecaySurface3dChart` draws with since
+ * 2026-12-09, when it replaced vis-graph3d. That library painted every cell on a 2D canvas in a
+ * depth-sorted loop, 50–300 ms a frame at a burst decay's 18 000 cells, so a drag stuttered at a
+ * handful of frames a second; here a frame is well under a millisecond of script plus the GPU's
+ * own time, and a drag follows the pointer.</p>
  *
- * <p><b>The geometry mirrors vis-graph3d's</b> so the two can be compared side by side: a floor of
- * 1 × 1 (keepAspectRatio off), a height of `verticalRatio`, a parallel projection whose visible
- * width is the camera's arm length, and the arm placed by the same formula as the library's
- * <c>Camera.calculateCameraOrientation</c>. The Move sliders' centre is where the box's middle
- * lands on the canvas, as the library's <c>xCenter</c>/<c>yCenter</c> do.</p>
- *
- * <p><b>The colour is exact by construction</b>: each vertex carries its level as a fraction of
- * the scale, and the fragment shader looks the colour up in a 256-entry texture of the palette —
- * so every pixel is the colour of its own level, which the vis-graph3d chart approximates with a
- * gradient per cell.</p>
- *
- * <p>Not in the prototype: axis tick labels, the hover readout and the colour key.</p>
+ * <p><b>The picture is the old one's, by construction rather than by eye.</b> The geometry is
+ * vis-graph3d's: a floor of 1 × 1 whatever the two axes' ranges (keepAspectRatio off), a height of
+ * `verticalRatio`, a parallel projection whose visible width is the camera's arm, the arm placed by
+ * the library's own `Camera.calculateCameraOrientation`, and the Move sliders' centre being where
+ * the box's middle lands. The shading is its `showShadow` term, `(1 + cos θ) / 2` with θ the angle
+ * between a cell's normal and the line of sight, one value per cell. The colour of every pixel is
+ * the palette at that pixel's own level — interpolated across the cell, which the old chart
+ * approximated with one linear gradient a cell — and the grid and axes are drawn <em>under</em>
+ * the surface, as the old chart painted them first.</p>
  */
 
-export interface DecayGlView {
-  /** Camera angles in radians, as decayCameraAngles gives them. */
+/** The camera, as the panel's three view sliders give it and as a drag moves it. */
+export interface DecayGlCamera {
+  /** Radians, right round the circle. */
   horizontal: number
+  /** Radians, 0 at the horizon to π/2 straight down. */
   vertical: number
-  /** The arm length, as decayCameraDistance gives it. */
+  /** The arm, 0.71 to 5: the visible width, so the drawn size goes as its reciprocal. */
   distance: number
+}
+
+/** Where the box sits and how tall it is. */
+export interface DecayGlLayout {
   /** Where the box's middle lands, as fractions of the canvas width and height from the top left. */
   centerX: number
   centerY: number
@@ -35,20 +40,25 @@ export interface DecayGlView {
   verticalRatio: number
 }
 
-export interface DecayGlColours {
-  /** 256 colours, 0-255 RGB, foot of the scale first. */
-  lut: (fraction: number) => { r: number; g: number; b: number }
+export interface DecayGlInks {
+  /** The palette, foot of the scale (0) to the top (1), 0–255 RGB. */
+  colourAt: (fraction: number) => DecayRgb
   back: string
   ink: string
   grid: string
-  mesh: string
 }
 
 const VERTEX = /* glsl */ `
   attribute float level;
   varying float vLevel;
+  varying float vShade;
   void main() {
     vLevel = level;
+    // The cell's normal towards the camera: the camera looks down its own -z, so a face seen
+    // head-on has a view-space normal of (0, 0, 1). One value a cell, every vertex of a cell
+    // carrying that cell's normal.
+    vec3 n = normalize(normalMatrix * normal);
+    vShade = (1.0 + n.z) * 0.5;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `
@@ -56,124 +66,240 @@ const VERTEX = /* glsl */ `
 const FRAGMENT = /* glsl */ `
   uniform sampler2D lut;
   varying float vLevel;
+  varying float vShade;
   void main() {
-    gl_FragColor = texture2D(lut, vec2(clamp(vLevel, 0.0, 1.0), 0.5));
+    vec3 colour = texture2D(lut, vec2(clamp(vLevel, 0.0, 1.0), 0.5)).rgb;
+    gl_FragColor = vec4(colour * vShade, 1.0);
   }
 `
 
+/** The data's box: what the floor and the height axis span, in the data's own units. */
+function rangesOf(cloud: DecayPointCloud, rangeDb: number): DecayAxisRanges {
+  let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity
+  for (const p of cloud.points) {
+    if (p.x < xMin) xMin = p.x
+    if (p.x > xMax) xMax = p.x
+    if (p.y < yMin) yMin = p.y
+    if (p.y > yMax) yMax = p.y
+  }
+  return { x: { min: xMin, max: xMax }, y: { min: yMin, max: yMax }, z: { min: -Math.abs(rangeDb), max: 0 } }
+}
+
 export class DecayGlScene {
   readonly renderer: THREE.WebGLRenderer
+  readonly canvas: HTMLCanvasElement
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100)
-  /** The surface, the mesh lines and the box, scaled together by `verticalRatio` in z. */
+  /** Everything in data space, mapped to the unit box and scaled to `verticalRatio` in z. */
   private readonly content = new THREE.Group()
   private surface: THREE.Mesh | null = null
-  private lines: THREE.LineSegments | null = null
-  private box: THREE.LineSegments | null = null
-  private lutTexture: THREE.DataTexture | null = null
+  private meshLines: THREE.LineSegments | null = null
+  private axisLines: THREE.Group | null = null
+  private lut: THREE.DataTexture | null = null
+  /** For each vertex of the surface, which point of the cloud it is. */
+  private vertexPoint: Int32Array = new Int32Array(0)
+  private positions: Float32Array = new Float32Array(0)
+  private grid: { rows: number; cols: number; index: Int32Array } = { rows: 0, cols: 0, index: new Int32Array(0) }
+  private ranges: DecayAxisRanges = { x: { min: 0, max: 1 }, y: { min: 0, max: 1 }, z: { min: -1, max: 0 } }
   private width = 1
   private height = 1
-  private view: DecayGlView = { horizontal: 0, vertical: 0.4, distance: 1.7, centerX: 0.5, centerY: 0.5, verticalRatio: 0.3 }
+  private view: DecayGlCamera = { horizontal: 1, vertical: 0.5, distance: 1.7 }
+  private layout: DecayGlLayout = { centerX: 0.5, centerY: 0.5, verticalRatio: 0.5 }
+  private readonly raycaster = new THREE.Raycaster()
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false })
-    this.renderer.setPixelRatio(window.devicePixelRatio || 1)
-    this.camera.up.set(0, 0, 1)
+  /**
+   * @param preserve Keep the drawn frame readable after the call that drew it — for an export,
+   *   which copies it onto a 2D canvas. Costs a copy a frame, so the live chart leaves it off.
+   */
+  constructor(canvas: HTMLCanvasElement, options: { preserve?: boolean; pixelRatio?: number } = {}) {
+    this.canvas = canvas
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: options.preserve ?? false })
+    this.renderer.setPixelRatio(options.pixelRatio ?? (window.devicePixelRatio || 1))
     this.scene.add(this.content)
   }
 
-  /** Builds the surface from the same point cloud the vis-graph3d chart is handed. */
-  setSurface(cloud: DecayPointCloud, rangeDb: number, colours: DecayGlColours, mesh: SurfaceMesh): void {
-    this.clearContent()
-    this.renderer.setClearColor(new THREE.Color(colours.back))
+  get dataRanges(): DecayAxisRanges {
+    return this.ranges
+  }
 
-    // Back onto a grid: decayPoints emits row-major with holes left out, and every point of a
-    // column carries the identical x (and of a row the identical y), so the coordinates index it.
+  /** The surface, from the point cloud `decayPoints` builds. An empty cloud draws nothing. */
+  setSurface(cloud: DecayPointCloud, rangeDb: number, inks: DecayGlInks): void {
+    this.disposeSurface()
+    this.renderer.setClearColor(new THREE.Color(inks.back))
+    if (cloud.points.length === 0) return
+    this.ranges = rangesOf(cloud, rangeDb)
+
+    // Back onto the grid: decayPoints emits rows of the depth axis, holes left out, and every point
+    // of a column carries the identical x (it computes each column's coordinate once for exactly
+    // this kind of matching), so the coordinates are the index.
     const xs = [...new Set(cloud.points.map((p) => p.x))].sort((a, b) => a - b)
     const ys = [...new Set(cloud.points.map((p) => p.y))].sort((a, b) => a - b)
     const col = new Map(xs.map((x, i) => [x, i]))
     const row = new Map(ys.map((y, i) => [y, i]))
     const cols = xs.length
     const rows = ys.length
-    if (cols < 2 || rows < 2) return
-
-    const xMin = xs[0], xSpan = xs[cols - 1] - xs[0] || 1
-    const yMin = ys[0], ySpan = ys[rows - 1] - ys[0] || 1
-    const floor = -Math.abs(rangeDb)
-    const span = Math.abs(rangeDb) || 1
-
     const index = new Int32Array(rows * cols).fill(-1)
-    const positions = new Float32Array(cloud.points.length * 3)
-    const levels = new Float32Array(cloud.points.length)
+    const local = new Float32Array(cloud.points.length * 3)
+    const fraction = new Float32Array(cloud.points.length)
+    const zSpan = this.ranges.z.max - this.ranges.z.min || 1
     cloud.points.forEach((p, i) => {
-      const c = col.get(p.x)!
-      const r = row.get(p.y)!
-      index[r * cols + c] = i
-      positions[i * 3] = (p.x - xMin) / xSpan - 0.5
-      positions[i * 3 + 1] = (p.y - yMin) / ySpan - 0.5
-      const fraction = (Math.min(0, Math.max(floor, p.z)) - floor) / span
-      positions[i * 3 + 2] = fraction - 0.5 // scaled to the box's height by the group
-      levels[i] = fraction
+      index[row.get(p.y)! * cols + col.get(p.x)!] = i
+      const [lx, ly, lz] = this.toLocal([p.x, p.y, p.z])
+      local[i * 3] = lx
+      local[i * 3 + 1] = ly
+      local[i * 3 + 2] = lz
+      fraction[i] = (p.z - this.ranges.z.min) / zSpan
     })
+    this.grid = { rows, cols, index }
+    this.positions = local
 
-    // Two triangles per cell whose four corners were all measured.
-    const triangles: number[] = []
+    const measured = (r: number, c: number) =>
+      index[r * cols + c] >= 0 && index[r * cols + c + 1] >= 0 && index[(r + 1) * cols + c] >= 0 && index[(r + 1) * cols + c + 1] >= 0
+
+    // Six vertices a cell — two triangles — each carrying its cell's normal, so the shading is one
+    // value a cell as vis-graph3d's was. A cell is drawn only where all four corners were measured.
+    let cells = 0
+    for (let r = 0; r + 1 < rows; r++) for (let c = 0; c + 1 < cols; c++) if (measured(r, c)) cells++
+    const position = new Float32Array(cells * 18)
+    const normal = new Float32Array(cells * 18)
+    const level = new Float32Array(cells * 6)
+    const vertexPoint = new Int32Array(cells * 6)
+    let v = 0
+    const at = (i: number, out: THREE.Vector3) => out.set(local[i * 3], local[i * 3 + 1], local[i * 3 + 2])
+    const p00v = new THREE.Vector3(), p01v = new THREE.Vector3(), p10v = new THREE.Vector3(), p11v = new THREE.Vector3()
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), n = new THREE.Vector3()
     for (let r = 0; r + 1 < rows; r++) {
       for (let c = 0; c + 1 < cols; c++) {
-        const a = index[r * cols + c], b = index[r * cols + c + 1]
-        const d = index[(r + 1) * cols + c], e = index[(r + 1) * cols + c + 1]
-        if (a < 0 || b < 0 || d < 0 || e < 0) continue
-        triangles.push(a, b, e, a, e, d)
+        if (!measured(r, c)) continue
+        const p00 = index[r * cols + c], p01 = index[r * cols + c + 1]
+        const p10 = index[(r + 1) * cols + c], p11 = index[(r + 1) * cols + c + 1]
+        // vis-graph3d's normal: the cross product of the cell's two diagonals, turned to face up.
+        a.subVectors(at(p11, p11v), at(p00, p00v))
+        b.subVectors(at(p10, p10v), at(p01, p01v))
+        n.crossVectors(a, b)
+        if (n.z < 0) n.negate()
+        n.normalize()
+        for (const p of [p00, p01, p11, p00, p11, p10]) {
+          position[v * 3] = local[p * 3]
+          position[v * 3 + 1] = local[p * 3 + 1]
+          position[v * 3 + 2] = local[p * 3 + 2]
+          normal[v * 3] = n.x
+          normal[v * 3 + 1] = n.y
+          normal[v * 3 + 2] = n.z
+          level[v] = fraction[p]
+          vertexPoint[v] = p
+          v++
+        }
       }
     }
+    this.vertexPoint = vertexPoint
 
     const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    geometry.setAttribute('level', new THREE.BufferAttribute(levels, 1))
-    geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(triangles), 1))
-
-    this.lutTexture = paletteTexture(colours.lut)
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3))
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
+    geometry.setAttribute('level', new THREE.BufferAttribute(level, 1))
+    this.lut = paletteTexture(inks.colourAt)
     const material = new THREE.ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      uniforms: { lut: { value: this.lutTexture } },
+      uniforms: { lut: { value: this.lut } },
       side: THREE.DoubleSide,
-      // Pushed back a hair so the mesh lines drawn on the same cells win the depth test.
+      // Pushed back a hair, so the mesh lines drawn along the same cell edges win the depth test.
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
     })
     this.surface = new THREE.Mesh(geometry, material)
+    this.surface.frustumCulled = false
     this.content.add(this.surface)
+  }
 
-    // The mesh: segments between neighbouring measured points along the chosen direction(s).
+  /** Recolours the surface without rebuilding it — the palette or the theme changed. */
+  setPalette(colourAt: DecayGlInks['colourAt'], back: string): void {
+    this.renderer.setClearColor(new THREE.Color(back))
+    if (!this.surface) return
+    const next = paletteTexture(colourAt)
+    ;(this.surface.material as THREE.ShaderMaterial).uniforms.lut.value = next
+    this.lut?.dispose()
+    this.lut = next
+  }
+
+  /** The lines ruled along the surface's cell edges, in the directions `decayMeshAxes` chose. */
+  setMesh(mesh: SurfaceMesh): void {
+    if (this.meshLines) {
+      this.content.remove(this.meshLines)
+      this.meshLines.geometry.dispose()
+      ;(this.meshLines.material as THREE.Material).dispose()
+      this.meshLines = null
+    }
+    const { rows, cols, index } = this.grid
+    const local = this.positions
+    if ((!mesh.alongX && !mesh.alongY) || rows === 0) return
     const segments: number[] = []
     const push = (i: number, j: number) => {
-      segments.push(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
-      segments.push(positions[j * 3], positions[j * 3 + 1], positions[j * 3 + 2])
+      segments.push(local[i * 3], local[i * 3 + 1], local[i * 3 + 2], local[j * 3], local[j * 3 + 1], local[j * 3 + 2])
     }
+    // A segment only along an edge of a drawn cell, or a line would hang across a hole where
+    // nothing was measured.
+    const cell = (r: number, c: number) =>
+      r >= 0 && c >= 0 && r + 1 < rows && c + 1 < cols &&
+      index[r * cols + c] >= 0 && index[r * cols + c + 1] >= 0 && index[(r + 1) * cols + c] >= 0 && index[(r + 1) * cols + c + 1] >= 0
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const here = index[r * cols + c]
         if (here < 0) continue
-        if (mesh.alongX && c + 1 < cols && index[r * cols + c + 1] >= 0) push(here, index[r * cols + c + 1])
-        if (mesh.alongY && r + 1 < rows && index[(r + 1) * cols + c] >= 0) push(here, index[(r + 1) * cols + c])
+        if (mesh.alongX && c + 1 < cols && (cell(r, c) || cell(r - 1, c))) push(here, index[r * cols + c + 1])
+        if (mesh.alongY && r + 1 < rows && (cell(r, c) || cell(r, c - 1))) push(here, index[(r + 1) * cols + c])
       }
     }
-    if (segments.length > 0) {
-      const lineGeometry = new THREE.BufferGeometry()
-      lineGeometry.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
-      this.lines = new THREE.LineSegments(lineGeometry, new THREE.LineBasicMaterial({ color: colours.mesh }))
-      this.content.add(this.lines)
-    }
+    if (segments.length === 0) return
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
+    this.meshLines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: mesh.color }))
+    this.meshLines.frustumCulled = false
+    this.meshLines.renderOrder = 1
+    this.content.add(this.meshLines)
+  }
 
-    this.box = boxLines(colours.ink, colours.grid)
-    this.content.add(this.box)
+  /**
+   * The floor grid and the axis lines from a plan. Drawn first and without depth, so the surface
+   * covers them where it is in front — which is how the old chart painted them.
+   */
+  setAxisLines(plan: Pick<DecayAxisPlan, 'grid' | 'axes'>, inks: Pick<DecayGlInks, 'ink' | 'grid'>): void {
+    if (this.axisLines) {
+      this.content.remove(this.axisLines)
+      for (const child of this.axisLines.children) {
+        const line = child as THREE.LineSegments
+        line.geometry.dispose()
+        ;(line.material as THREE.Material).dispose()
+      }
+      this.axisLines = null
+    }
+    const group = new THREE.Group()
+    const build = (segments: [Vec3, Vec3][], colour: string, order: number) => {
+      if (segments.length === 0) return
+      const flat: number[] = []
+      for (const [from, to] of segments) flat.push(...this.toLocal(from), ...this.toLocal(to))
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3))
+      const line = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: colour, depthTest: false, depthWrite: false }))
+      line.renderOrder = order
+      line.frustumCulled = false
+      group.add(line)
+    }
+    build(plan.grid, inks.grid, -2)
+    build(plan.axes, inks.ink, -1)
+    this.axisLines = group
+    this.content.add(group)
+  }
+
+  setCamera(camera: DecayGlCamera): void {
+    this.view = camera
     this.applyView()
   }
 
-  setView(view: DecayGlView): void {
-    this.view = view
+  setLayout(layout: DecayGlLayout): void {
+    this.layout = layout
     this.applyView()
   }
 
@@ -184,38 +310,77 @@ export class DecayGlScene {
     this.applyView()
   }
 
-  /** Draws one frame and returns the CPU time it took to submit, in ms. */
-  render(): number {
-    const started = performance.now()
+  render(): void {
     this.renderer.render(this.scene, this.camera)
-    return performance.now() - started
   }
 
-  /** Draws one frame and waits for the GPU to finish it — for measuring, never for normal use. */
-  renderAndFinish(): number {
-    const started = performance.now()
-    this.renderer.render(this.scene, this.camera)
-    this.renderer.getContext().finish()
-    return performance.now() - started
+  /** A data-space point on the canvas, in CSS pixels from its top left. */
+  project(point: Vec3): { x: number; y: number } {
+    const v = new THREE.Vector3(...this.toLocal(point))
+    this.content.updateMatrixWorld()
+    v.applyMatrix4(this.content.matrixWorld).project(this.camera)
+    return { x: ((v.x + 1) / 2) * this.width, y: ((1 - v.y) / 2) * this.height }
   }
 
-  dispose(): void {
-    this.clearContent()
+  /**
+   * The point of the cloud under a canvas position, or null where the pointer is not over the
+   * surface — the corner of the cell it is over that lies closest to where the ray met it, so the
+   * readout names a point that was measured rather than an interpolation.
+   */
+  pick(cssX: number, cssY: number): number | null {
+    if (!this.surface) return null
+    const ndc = new THREE.Vector2((cssX / this.width) * 2 - 1, 1 - (cssY / this.height) * 2)
+    this.content.updateMatrixWorld()
+    this.camera.updateMatrixWorld()
+    this.raycaster.setFromCamera(ndc, this.camera)
+    const hit = this.raycaster.intersectObject(this.surface, false)[0]
+    if (!hit || !hit.face) return null
+    const local = this.surface.worldToLocal(hit.point.clone())
+    const position = this.surface.geometry.getAttribute('position') as THREE.BufferAttribute
+    const corner = new THREE.Vector3()
+    let best = -1
+    let bestDistance = Infinity
+    for (const vertex of [hit.face.a, hit.face.b, hit.face.c]) {
+      const d = local.distanceToSquared(corner.fromBufferAttribute(position, vertex))
+      if (d < bestDistance) {
+        bestDistance = d
+        best = vertex
+      }
+    }
+    return best >= 0 ? this.vertexPoint[best] : null
+  }
+
+  /** Frees the GPU's copies and, for an export's throwaway scene, the context itself. */
+  dispose(loseContext = false): void {
+    this.disposeSurface()
+    this.setMesh({ alongX: false, alongY: false, color: '#ffffff' })
+    this.setAxisLines({ grid: [], axes: [] }, { ink: '#000000', grid: '#000000' })
     this.renderer.dispose()
+    if (loseContext) this.renderer.forceContextLoss()
+  }
+
+  /** Data space to the unit box: each floor axis to −½…½ on its own, the level to −½…½. */
+  private toLocal([x, y, z]: Vec3): [number, number, number] {
+    const { x: xr, y: yr, z: zr } = this.ranges
+    const span = (r: { min: number; max: number }) => r.max - r.min || 1
+    const mid = (r: { min: number; max: number }) => (r.max + r.min) / 2
+    return [(x - mid(xr)) / span(xr), (y - mid(yr)) / span(yr), (z - mid(zr)) / span(zr)]
   }
 
   private applyView(): void {
-    const { horizontal, vertical, distance, centerX, centerY, verticalRatio } = this.view
+    const { horizontal, vertical, distance } = this.view
+    const { centerX, centerY, verticalRatio } = this.layout
     this.content.scale.set(1, 1, verticalRatio)
-    // vis-graph3d's Camera.calculateCameraOrientation, about the box's middle.
-    this.camera.position.set(
-      -distance * Math.sin(horizontal) * Math.cos(vertical),
-      -distance * Math.cos(horizontal) * Math.cos(vertical),
-      distance * Math.sin(vertical),
-    )
+    // vis-graph3d's Camera.calculateCameraOrientation, about the box's middle, with the screen's up
+    // taken in the plane of the line of sight and the vertical — which is what keeps the picture
+    // upright straight down, where an up of +z would be parallel to the line of sight.
+    const sinV = Math.sin(vertical), cosV = Math.cos(vertical)
+    const sinH = Math.sin(horizontal), cosH = Math.cos(horizontal)
+    this.camera.position.set(-distance * sinH * cosV, -distance * cosH * cosV, distance * sinV)
+    this.camera.up.set(sinV * sinH, sinV * cosH, cosV)
     this.camera.lookAt(0, 0, 0)
-    // Parallel projection: the visible width is the arm length (the library's dx / armLength ×
-    // canvas width), and the box's middle lands at the Move sliders' centre.
+    // Parallel projection, the visible width being the arm (the library's dx / armLength × the
+    // canvas width, used for both directions), and the box's middle at the Move sliders' centre.
     const worldWidth = distance
     const worldHeight = (distance * this.height) / this.width
     this.camera.left = -centerX * worldWidth
@@ -225,32 +390,28 @@ export class DecayGlScene {
     this.camera.updateProjectionMatrix()
   }
 
-  private clearContent(): void {
-    for (const child of [...this.content.children]) {
-      this.content.remove(child)
-      const object = child as THREE.Mesh
-      object.geometry?.dispose()
-      const material = object.material as THREE.Material | THREE.Material[] | undefined
-      if (Array.isArray(material)) material.forEach((m) => m.dispose())
-      else material?.dispose()
+  private disposeSurface(): void {
+    if (this.surface) {
+      this.content.remove(this.surface)
+      this.surface.geometry.dispose()
+      ;(this.surface.material as THREE.Material).dispose()
+      this.surface = null
     }
-    this.lutTexture?.dispose()
-    this.lutTexture = null
-    this.surface = null
-    this.lines = null
-    this.box = null
+    this.lut?.dispose()
+    this.lut = null
+    this.vertexPoint = new Int32Array(0)
   }
 }
 
 /** The palette as a 256 × 1 texture, sampled by level in the fragment shader. */
-function paletteTexture(lut: DecayGlColours['lut']): THREE.DataTexture {
+function paletteTexture(colourAt: DecayGlInks['colourAt']): THREE.DataTexture {
   const size = 256
   const data = new Uint8Array(size * 4)
   for (let i = 0; i < size; i++) {
-    const { r, g, b } = lut(i / (size - 1))
-    data[i * 4] = r
-    data[i * 4 + 1] = g
-    data[i * 4 + 2] = b
+    const { r, g, b } = colourAt(i / (size - 1))
+    data[i * 4] = Math.round(r)
+    data[i * 4 + 1] = Math.round(g)
+    data[i * 4 + 2] = Math.round(b)
     data[i * 4 + 3] = 255
   }
   const texture = new THREE.DataTexture(data, size, 1, THREE.RGBAFormat)
@@ -259,27 +420,4 @@ function paletteTexture(lut: DecayGlColours['lut']): THREE.DataTexture {
   texture.colorSpace = THREE.NoColorSpace
   texture.needsUpdate = true
   return texture
-}
-
-/** The box's twelve edges plus a floor grid of nine lines each way, in the group's unit box. */
-function boxLines(ink: string, grid: string): THREE.LineSegments {
-  const p: number[] = []
-  const lo = -0.5, hi = 0.5
-  const edge = (a: number[], b: number[]) => p.push(...a, ...b)
-  for (const z of [lo, hi]) {
-    edge([lo, lo, z], [hi, lo, z]); edge([hi, lo, z], [hi, hi, z]); edge([hi, hi, z], [lo, hi, z]); edge([lo, hi, z], [lo, lo, z])
-  }
-  for (const [x, y] of [[lo, lo], [hi, lo], [hi, hi], [lo, hi]]) edge([x, y, lo], [x, y, hi])
-  const box = new THREE.BufferGeometry()
-  box.setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
-  const lines = new THREE.LineSegments(box, new THREE.LineBasicMaterial({ color: ink }))
-  const g: number[] = []
-  for (let i = 1; i < 10; i++) {
-    const t = lo + i / 10
-    g.push(t, lo, lo, t, hi, lo, lo, t, lo, hi, t, lo)
-  }
-  const gridGeometry = new THREE.BufferGeometry()
-  gridGeometry.setAttribute('position', new THREE.Float32BufferAttribute(g, 3))
-  lines.add(new THREE.LineSegments(gridGeometry, new THREE.LineBasicMaterial({ color: grid })))
-  return lines
 }

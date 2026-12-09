@@ -200,16 +200,8 @@ const SHIPPED: Library[] = [
     version: '0.187.0',
     url: 'https://threejs.org/',
     licence: 'MIT',
-    role: 'PROTOTYPE: draws the 3D decay surface on WebGL, in place of vis-graph3d, when it is switched on for a comparison.',
+    role: 'Draws the turnable 3D decay surface on the impulse-response screen on WebGL, and the same surface in a report. The sonogram, and the flat projection the Decay surfaces setting offers instead, are our own Canvas 2D chart.',
     package: { manifest: 'npm', id: 'three' },
-  },
-  {
-    name: 'vis-graph3d',
-    version: '7.0.4',
-    url: 'https://visjs.github.io/vis-graph3d/',
-    licence: 'Apache-2.0 OR MIT',
-    role: 'Draws the turnable 3D decay surface on the impulse-response screen, and the same surface in a report. The sonogram, and the flat projection the Decay surfaces setting offers instead, are our own Canvas 2D chart.',
-    package: { manifest: 'npm', id: 'vis-graph3d' },
   },
   {
     name: 'µPlot',

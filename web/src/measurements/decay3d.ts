@@ -1,5 +1,4 @@
 import type { DecayChartMode, DecayPalette, DecaySurface } from '../api/client'
-import type { Graph3dPoint, Graph3dRgb } from '../charts/graph3d'
 import { MESH_LINE_COLOR, type SurfaceMesh } from '../charts/surfaceMesh'
 import {
   DECAY_DEPTH_PERCENT,
@@ -12,8 +11,22 @@ import {
   paletteLut,
 } from './decay'
 
+/** One vertex of the surface, in the chart's data coordinates. A cell with no measurement has none. */
+export interface DecayPoint {
+  x: number
+  y: number
+  z: number
+}
+
+/** `{ r, g, b }` in 0…255, which is what a palette function returns. */
+export interface DecayRgb {
+  r: number
+  g: number
+  b: number
+}
+
 /**
- * <p>What <c>DecaySurface3dChart</c> hands <c>vis-graph3d</c>, and the only place that conversion
+ * <p>What <c>DecaySurface3dChart</c> hands its WebGL scene, and the only place that conversion
  * happens. It lives here rather than in the component for the reason <c>decay.ts</c> exists:
  * nothing in a <c>.vue</c> file is testable under the node environment vitest runs in, and a
  * transposed or mirrored surface is the archetypal fault that draws a convincing picture of the
@@ -39,7 +52,7 @@ import {
  */
 export interface DecayPointCloud {
   /** One per *measured* cell, in row-major order. Holes are absent, not zeroed. */
-  points: Graph3dPoint[]
+  points: DecayPoint[]
   /** Curves, back to front. */
   rows: number
   /** Columns per curve. */
@@ -122,7 +135,7 @@ export function decayPoints(
   const across = view.across.map((v) => decayAxisCoordinate(v, view.acrossIsFrequency))
   const depth = view.depth.map((v) => DECAY_DEPTH_SIGN * decayAxisCoordinate(v, view.depthIsFrequency))
 
-  const points: Graph3dPoint[] = []
+  const points: DecayPoint[] = []
   let omitted = 0
   for (let r = 0; r < rows; r++) {
     const y = depth[r]
@@ -161,14 +174,14 @@ export function decayDepthLabel(coordinate: number, isFrequency: boolean): strin
 }
 
 /** The frequency a point of the cloud stands at, whichever floor axis is carrying it. */
-export function decayPointFrequencyHz(point: Graph3dPoint, cloud: DecayPointCloud): number {
+export function decayPointFrequencyHz(point: DecayPoint, cloud: DecayPointCloud): number {
   if (cloud.acrossIsFrequency) return decayAxisValue(point.x, true)
   if (cloud.depthIsFrequency) return decayAxisValue(DECAY_DEPTH_SIGN * point.y, true)
   return Number.NaN
 }
 
 /** The time or period a point of the cloud stands at — the floor axis that is not the frequency. */
-export function decayPointTime(point: Graph3dPoint, cloud: DecayPointCloud): number {
+export function decayPointTime(point: DecayPoint, cloud: DecayPointCloud): number {
   return cloud.acrossIsFrequency ? DECAY_DEPTH_SIGN * point.y : point.x
 }
 
@@ -213,7 +226,7 @@ function formatTimeValue(value: number): string {
  * <c>PALETTE_FLOOR_FRACTION</c> carry over exactly and a level means the same colour on both
  * charts and in the key beside either of them.</p>
  */
-export function decayColormap(palette: DecayPalette, onDark: boolean): (fraction: number) => Graph3dRgb {
+export function decayColormap(palette: DecayPalette, onDark: boolean): (fraction: number) => DecayRgb {
   const lut = paletteLut(palette, onDark)
   const floor = paletteFloorFraction(palette)
   return (fraction: number) => {
@@ -403,8 +416,8 @@ function clampTo(value: number, range: { min: number; max: number; default: numb
  * display state carries them by.
  *
  * <p>It was eight until the GigaSoft engine was replaced on 2026-10-30. The two that went were the
- * light's angles: <c>vis-graph3d</c> has no positionable light, only a view-angle brightness term
- * it applies per quad, so there was nothing for them to turn.</p>
+ * light's angles: the chart has no positionable light, only a view-angle brightness term applied
+ * per cell (vis-graph3d's, kept when three.js replaced it), so there was nothing for them to turn.</p>
  */
 export interface DecayViewSettings {
   decayRotationDeg: number

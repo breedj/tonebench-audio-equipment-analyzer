@@ -263,7 +263,7 @@ export function impulseDisplayFromParams(
     display.decayMagnification = magnificationFromStored(stored.chartDecayMagnification)
   }
   // A measurement stored before 2026-10-30 also carries the two light angles, and nothing reads
-  // them: vis-graph3d has no light to position. They stay in its params_json, ignored.
+  // them: the 3D chart has no light to position. They stay in its params_json, ignored.
   // How tall the box is drawn. A measurement stored before 2026-10-29 has three axis lengths
   // instead, and what it chose is the *ratio* of the height to the floor — so that is what is
   // carried over, through the same formula the slider drives. The floor's own two lengths are

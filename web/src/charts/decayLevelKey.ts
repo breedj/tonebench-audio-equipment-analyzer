@@ -1,10 +1,10 @@
 import { levelTicks } from '../measurements/decay'
-import type { Graph3dRgb } from './graph3d'
+import type { DecayRgb } from '../measurements/decay3d'
 
 /**
  * <p>The 3D decay surface's colour key, drawn by this app rather than by the chart library.</p>
  *
- * <p><b>Why ours.</b> `vis-graph3d` draws its own at `clientWidth - margin`, top right, and offers
+ * <p><b>Why ours.</b> vis-graph3d, which drew the 3D chart until 2026-12-09, drew its own at `clientWidth - margin`, top right, and offers
  * no way to put it anywhere else: `margin` sets the inset from the top *and* the right at once, so
  * the one value that would carry the bar to the left edge takes its top down with it. The key was
  * wanted on the left (Joost, 2026-10-30), so `showLegend` is off and this takes over — which also
@@ -57,7 +57,7 @@ export interface DecayLevelKeyPaint {
   /** dB below 0 the surface spans, which is what the bar's foot stands for. */
   rangeDb: number
   /** The surface's own colormap: 0 at the bottom of the range, 1 at the top. */
-  colourAt: (fraction: number) => Graph3dRgb
+  colourAt: (fraction: number) => DecayRgb
   /** The ink the labels and the bar's outline take. */
   ink: string
 }

@@ -328,7 +328,17 @@ export function decayCenterPercent(
  * screen conversion is <c>dx / armLength</c>, so the drawn size is exactly the reciprocal of the
  * distance, and the documented arm of 0.71 to 5.0 is a sevenfold span of picture.</p>
  */
-export const DECAY_VIEW_MAGNIFICATION = { min: 20, max: 800, step: 5, default: 230 } as const
+export const DECAY_VIEW_MAGNIFICATION = { min: 20, max: 250, step: 5, default: 100 } as const
+
+/**
+ * <p>The scale a magnification is <em>measured</em> on, which is not the slider's range: 20 % puts
+ * the camera's arm at its farthest, 800 % at its nearest, logarithmically between (see
+ * {@link decayCameraDistance}). The slider ran over the whole of it until 2026-12-09, when Joost
+ * asked for 100 % by default and 250 % at most — so the slider now stops short of the scale's top,
+ * and the scale stays where it was so that a stored 230 is still the picture it was saved as. A
+ * mapping stretched over 20–250 instead would have made 100 % look much as 230 % used to.</p>
+ */
+const DECAY_MAGNIFICATION_SCALE = { min: 20, max: 800 } as const
 
 /** The library's documented arm length. More is further back, so a larger magnification is less. */
 const CAMERA_DISTANCE_NEAR = 0.71
@@ -343,11 +353,11 @@ const CAMERA_DISTANCE_FAR = 5.0
  * and above about 400 % against a limit. That is precisely the fault this slider had on the
  * previous engine, reported twice ("a magnification of 90 % results in a larger graph than 110 %",
  * "above 200 % does not work"), and a mapping that cannot produce it is worth more than a literal
- * percentage. Both ends of the slider reach both ends of the arm, and no two steps are equal.</p>
+ * percentage. Both ends of the scale reach both ends of the arm, and no two steps are equal.</p>
  *
- * <p>The default falls near 1.37, a shorter arm than the library's own 1.7 — which is simply where
- * Joost put the slider on 2026-10-30, with the two Move sliders turned down a little to keep the
- * larger box on the plot.</p>
+ * <p>The default, 100 %, falls near 2.13, a longer arm than the library's own 1.7: Joost asked for it
+ * on 2026-12-09, the 230 % he had set on 2026-10-30 (an arm near 1.37) running the surface off the
+ * top of the plot. The slider stops at 250 %, an arm near 1.31; the wheel still goes in to 0.71.</p>
  */
 export function decayCameraDistance(
   magnificationPercent: number = DECAY_VIEW_MAGNIFICATION.default,
@@ -356,8 +366,8 @@ export function decayCameraDistance(
     ? Math.min(DECAY_VIEW_MAGNIFICATION.max, Math.max(DECAY_VIEW_MAGNIFICATION.min, magnificationPercent))
     : DECAY_VIEW_MAGNIFICATION.default
   const t =
-    Math.log(percent / DECAY_VIEW_MAGNIFICATION.min) /
-    Math.log(DECAY_VIEW_MAGNIFICATION.max / DECAY_VIEW_MAGNIFICATION.min)
+    Math.log(percent / DECAY_MAGNIFICATION_SCALE.min) /
+    Math.log(DECAY_MAGNIFICATION_SCALE.max / DECAY_MAGNIFICATION_SCALE.min)
   const distance = Math.exp(
     Math.log(CAMERA_DISTANCE_FAR) + t * (Math.log(CAMERA_DISTANCE_NEAR) - Math.log(CAMERA_DISTANCE_FAR)),
   )
@@ -370,14 +380,15 @@ export function decayCameraDistance(
 /**
  * Where a stored magnification was written on the old scale, which ran to 2000 and saturated.
  *
- * <p>Anything above this slider's own maximum has to be the old unit; the overlap below it cannot
+ * <p>Anything above the top of the magnification scale (800) has to be the old unit; the overlap below it cannot
  * be told apart and is left alone, which costs a measurement stored between 200 and 400 a view
  * twice the size it had. Every build that wrote this field defaulted to 600 or 1500, so that is a
  * narrow window.</p>
  */
 export function magnificationFromStored(stored: number): number {
   if (!Number.isFinite(stored) || stored <= 0) return DECAY_VIEW_MAGNIFICATION.default
-  const value = stored > DECAY_VIEW_MAGNIFICATION.max ? stored / 10 : stored
+  // Above the scale's top, not the slider's: a stored 300 is a figure the slider used to reach.
+  const value = stored > DECAY_MAGNIFICATION_SCALE.max ? stored / 10 : stored
   return Math.min(DECAY_VIEW_MAGNIFICATION.max, Math.max(DECAY_VIEW_MAGNIFICATION.min, value))
 }
 

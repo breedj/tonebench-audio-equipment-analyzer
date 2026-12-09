@@ -446,9 +446,8 @@ describe('decayCameraDistance', () => {
     }
   })
 
-  it('reaches both ends of the arm the library documents, and leaves neither', () => {
+  it("stays inside the arm the library documents, the slider's foot at its far end", () => {
     expect(decayCameraDistance(DECAY_VIEW_MAGNIFICATION.min)).toBeCloseTo(5.0, 10)
-    expect(decayCameraDistance(DECAY_VIEW_MAGNIFICATION.max)).toBeCloseTo(0.71, 10)
     for (let p = DECAY_VIEW_MAGNIFICATION.min; p <= DECAY_VIEW_MAGNIFICATION.max; p += DECAY_VIEW_MAGNIFICATION.step) {
       expect(decayCameraDistance(p), String(p)).toBeGreaterThanOrEqual(0.71)
       expect(decayCameraDistance(p), String(p)).toBeLessThanOrEqual(5.0)
@@ -472,6 +471,25 @@ describe('decayCameraDistance', () => {
     const opening = decayCameraDistance(DECAY_VIEW_MAGNIFICATION.default)
     expect(opening).toBeGreaterThan(0.71)
     expect(opening).toBeLessThan(5.0)
+  })
+
+  /**
+   * <p>The slider was narrowed to 20–250 % and its default moved to 100 % on 2026-12-09 (Joost), and
+   * the scale under it was deliberately <em>not</em> moved: the percentage is measured on 20–800, so a
+   * measurement saved at 230 % opens on the picture it was saved with, and 100 % is a genuinely
+   * smaller view rather than the old default renamed.</p>
+   */
+  it('keeps the scale a magnification is measured on when the slider is narrowed', () => {
+    expect(DECAY_VIEW_MAGNIFICATION.max).toBe(250)
+    expect(DECAY_VIEW_MAGNIFICATION.default).toBe(100)
+    // ln(p/20) / ln(40) of the way from an arm of 5 to one of 0.71, exactly as before the change.
+    const arm = (p: number) => Math.exp(Math.log(5) + (Math.log(p / 20) / Math.log(40)) * (Math.log(0.71) - Math.log(5)))
+    for (const p of [20, 100, 230, 250]) expect(decayCameraDistance(p), String(p)).toBeCloseTo(arm(p), 10)
+    expect(decayCameraDistance(100)).toBeGreaterThan(decayCameraDistance(230))
+  })
+
+  it('holds a figure above the slider at its top rather than past it', () => {
+    expect(decayCameraDistance(600)).toBe(decayCameraDistance(DECAY_VIEW_MAGNIFICATION.max))
   })
 
   it('falls back to the default rather than to a camera inside the box', () => {
@@ -636,8 +654,12 @@ describe('magnificationFromStored', () => {
     expect(magnificationFromStored(900)).toBe(90)
   })
 
-  it('leaves a figure already on this one alone', () => {
+  it('leaves a figure already on this one alone, and holds one the slider no longer reaches at its top', () => {
     expect(magnificationFromStored(150)).toBe(150)
+    expect(magnificationFromStored(230)).toBe(230)
+    // 300 and 800 were on this scale before the slider was narrowed: kept as figures, not divided.
+    expect(magnificationFromStored(300)).toBe(DECAY_VIEW_MAGNIFICATION.max)
+    expect(magnificationFromStored(800)).toBe(DECAY_VIEW_MAGNIFICATION.max)
     expect(magnificationFromStored(DECAY_VIEW_MAGNIFICATION.max)).toBe(DECAY_VIEW_MAGNIFICATION.max)
   })
 

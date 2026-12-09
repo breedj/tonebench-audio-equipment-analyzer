@@ -23,19 +23,16 @@ describe('the impulse chart card', () => {
   it('holds no switch of its own: every one is a model', () => {
     const models = [...chrome.matchAll(/const (\w+) = defineModel</g)].map((m) => m[1])
     expect(models.length).toBeGreaterThanOrEqual(18)
-    // The one ref is the value a view slider is being dragged to, which is not a setting: it is
-    // written to the model on release.
-    const refs = [...chrome.matchAll(/const (\w+) = ref</g)].map((m) => m[1])
-    expect(refs).toEqual(['sliderDrafts'])
+    expect([...chrome.matchAll(/const (\w+) = ref</g)]).toHaveLength(0)
   })
 
-  it('writes a view slider to the chart on release, never while it is dragged (Joost, 2026-12-09)', () => {
+  it('writes a view slider to the chart on every step of a drag (Joost, 2026-12-09)', () => {
+    // Release-only for a day, while a vis-graph3d redraw was 50–300 ms; three.js made it cheap.
     const sliders = [...chrome.matchAll(/<input\s[^>]*type="range"[^>]*>/g)].map((m) => m[0])
     expect(sliders).toHaveLength(6)
     for (const slider of sliders) {
-      expect(slider).not.toContain('v-model')
-      expect(slider).toMatch(/@input="slideTo\('\w+', \$event\)"/)
-      expect(slider).toMatch(/@change="releaseSlider\('\w+', \$event\)"/)
+      expect(slider).toMatch(/v-model\.number="\w+"/)
+      expect(slider).not.toContain('@change')
     }
   })
 
@@ -73,7 +70,7 @@ describe('the impulse chart card', () => {
 
   it('carries the camera in its 3D view popover, which the Display panel no longer does', () => {
     for (const model of ['rotationDeg', 'depthPercent', 'moveX', 'moveY', 'magnification', 'explodeZ']) {
-      expect(chrome, model).toContain(`@change="releaseSlider('${model}', $event)"`)
+      expect(chrome, model).toContain(`v-model.number="${model}"`)
     }
     expect(chrome).toContain('decayViewDefaults()')
     expect(panel).not.toContain('decayRotationDeg')

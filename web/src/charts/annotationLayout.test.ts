@@ -99,6 +99,14 @@ describe('annotationFontPx', () => {
     expect(annotationFontPx(100)).toBe(10)
     expect(annotationFontPx(10000)).toBe(26)
   })
+
+  it('caps a chart on screen at 13 px, however wide the icon rail leaves it, and leaves an export alone', () => {
+    // Joost, 2026-12-09: the chart had grown to ~1200 px and its labels to ~19 px.
+    expect(annotationFontPx(700, true)).toBeCloseTo(11, 10)
+    expect(annotationFontPx(1200, true)).toBe(13)
+    expect(annotationFontPx(100, true)).toBe(10)
+    expect(annotationFontPx(1600)).toBeCloseTo(25.142857, 5)
+  })
 })
 
 describe('drawsAnnotation', () => {

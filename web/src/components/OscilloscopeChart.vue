@@ -143,7 +143,7 @@ function buildOptions(width: number, height: number, theme: (typeof THEME)[keyof
     cursor: { points: { show: false } },
     legend: { show: false },
     // Last: whatever draws after the annotations paints over their labels.
-    plugins: [annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(theme === THEME.dark))],
+    plugins: [annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(theme === THEME.dark), interactive)],
   }
 }
 

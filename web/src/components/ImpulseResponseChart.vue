@@ -361,7 +361,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
       impulseMarkerPlugin(t),
       // `t` is one of two frozen tables rather than a palette object, so the theme is read
       // from the one that built it.
-      annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(t === THEME.dark)),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(t === THEME.dark), interactive),
     ],
     // Both axes, because a reflection is read off the time axis and its level off the other, and
     // demanding a pixel-accurate one-axis drag to get either would make both awkward.

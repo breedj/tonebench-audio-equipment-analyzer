@@ -59,6 +59,13 @@ export interface AnnotationPlot {
    * from the CSS width and then scaled by this, so a hidpi screen does not get half-size labels.
    */
   scale: number
+  /**
+   * Whether this is a chart on screen rather than an export. A screen label is capped at
+   * {@link SCREEN_MAX_FONT_PX}: the icon rail gave the chart most of the window, and a font
+   * proportional to that width read as a headline (Joost, 2026-12-09). An export keeps the
+   * proportional law, which is what a report page is laid out around. Absent means export.
+   */
+  onScreen?: boolean
   measureText(text: string, fontPx: number): number
 }
 
@@ -122,15 +129,17 @@ const REFERENCE_WIDTH_PX = 700
 const REFERENCE_FONT_PX = 11
 const MIN_FONT_PX = 10
 const MAX_FONT_PX = 26
+/** The largest label font a chart on screen gets, however wide it is. */
+export const SCREEN_MAX_FONT_PX = 13
 
 /**
  * The label font for a plot this wide, in CSS pixels. Proportional, so the label is the same fraction
  * of the picture on screen and in the 1600 px export; bounded, so a chart squeezed into a narrow
  * column still has readable labels and a very wide one does not get a headline.
  */
-export function annotationFontPx(plotCssWidthPx: number): number {
+export function annotationFontPx(plotCssWidthPx: number, onScreen = false): number {
   const proportional = (REFERENCE_FONT_PX * plotCssWidthPx) / REFERENCE_WIDTH_PX
-  return Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, proportional))
+  return Math.min(onScreen ? SCREEN_MAX_FONT_PX : MAX_FONT_PX, Math.max(MIN_FONT_PX, proportional))
 }
 
 /** Every size the labels are built from, in plot pixels, derived from one font size. */
@@ -147,7 +156,7 @@ export interface AnnotationMetrics {
 }
 
 export function annotationMetrics(plot: AnnotationPlot): AnnotationMetrics {
-  const fontPx = annotationFontPx(plot.width / plot.scale) * plot.scale
+  const fontPx = annotationFontPx(plot.width / plot.scale, plot.onScreen === true) * plot.scale
   return {
     fontPx,
     padX: fontPx * 0.5,

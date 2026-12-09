@@ -232,8 +232,9 @@ const flyoutLeft = computed(() => flyoutLeftPx(pinned.value.length))
 </script>
 
 <template>
-  <div class="relative flex gap-3" style="flex: 1 1 0; min-height: 0">
-    <IconRail ref="railHost" :items="items" :state="state" :modifier="shortcutModifier" @press="press" />
+  <!-- `-ml-2` and the rail's `-mr-1`: 8 px of grey either side of the rail (RAIL_EDGE_GAP_PX). -->
+  <div class="relative -ml-2 flex gap-3" style="flex: 1 1 0; min-height: 0">
+    <IconRail ref="railHost" class="-mr-1" :items="items" :state="state" :modifier="shortcutModifier" @press="press" />
 
     <!-- The docked column, and the DOM home of EVERY panel whatever its placement — see
          RailItemHost. Static on purpose: a positioned column would become the fly-out's containing

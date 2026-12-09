@@ -142,8 +142,25 @@
   box-shadow: 0 14px 36px rgb(0 0 0 / 0.55);
 }
 
-/* An entry in a History row's ⋯ menu (HistoryRowMenu.vue): a button and a download link alike. */
 @layer components {
+  /* THE DRAWER'S ANNOTATION TABLE (AnnotationRows' table mode): a figure in a box with its unit
+     inside it, the handover's "FFT · Annotations open". The wrapper is the field, so the unit sits in
+     the box; the input itself is transparent and borderless. */
+  .annotation-field {
+    @apply inline-flex h-7 items-center gap-1 rounded-[7px] border border-slate-300 px-2 dark:border-neutral-700;
+    background-color: var(--surface-control);
+  }
+  .annotation-field:focus-within {
+    @apply border-violet-500;
+  }
+  .annotation-field-input {
+    @apply w-full min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-[12.5px] text-neutral-900 outline-none focus:ring-0 dark:text-neutral-100;
+  }
+  .annotation-field-unit {
+    @apply shrink-0 text-[11px] text-neutral-400 dark:text-neutral-500;
+  }
+
+  /* An entry in a History row's ⋯ menu (HistoryRowMenu.vue): a button and a download link alike. */
   .history-menu-item {
     @apply flex h-8 w-full items-center rounded-md px-2.5 text-left whitespace-nowrap text-neutral-800 hover:bg-neutral-100 focus-visible:bg-neutral-100 focus-visible:outline-none dark:text-neutral-200 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800;
   }

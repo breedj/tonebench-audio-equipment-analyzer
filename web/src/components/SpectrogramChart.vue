@@ -291,7 +291,7 @@ function buildOptions(
     // drawn before it, every label would be painted over.
     plugins: [
       spectrogramPlugin(theme),
-      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(theme === THEME.dark)),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(theme === THEME.dark), interactive),
     ],
   }
 }

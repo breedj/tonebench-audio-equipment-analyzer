@@ -17,8 +17,8 @@ import {
   SPECTROGRAM_ANNOTATION_VIEW,
   SPECTRUM_ANNOTATION_VIEW,
 } from '../charts/annotationViews'
-import type { AnnotationStyle } from '../measurements/chartAnnotations'
-import AnnotationsPanel from './AnnotationsPanel.vue'
+import { DEFAULT_ANNOTATION_STYLES, type AnnotationStyle } from '../measurements/chartAnnotations'
+import AnnotationsDrawerPanel, { type AnnotationTableView } from './AnnotationsDrawerPanel.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 
@@ -83,6 +83,17 @@ const POINT_HINT = 'Click the chart to place it \u2014 the click snaps to the ne
  * stayed in the model after this chart's own picker stopped offering it.</p>
  */
 const SPECTROGRAM_STYLES: readonly AnnotationStyle[] = ['frequency']
+
+/** The charts the Annotations tab lists, in the order they are stacked on screen. */
+const annotationViews = computed<AnnotationTableView[]>(() => [
+  { view: SPECTRUM_ANNOTATION_VIEW, label: 'Spectrum', styles: DEFAULT_ANNOTATION_STYLES, pointHint: POINT_HINT },
+  ...(showSpectrogram.value
+    ? [{ view: SPECTROGRAM_ANNOTATION_VIEW, label: 'Spectrogram', styles: SPECTROGRAM_STYLES, pointHint: 'Click the spectrogram to rule a line at that frequency.' }]
+    : []),
+  ...(showOscilloscope.value
+    ? [{ view: OSCILLOSCOPE_ANNOTATION_VIEW, label: 'Oscilloscope', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the oscilloscope to place it.' }]
+    : []),
+])
 
 // FFT settings' L/R checkboxes (SpectrumConfigPanel.vue) are the source of truth for whether a
 // channel is processed at all — a channel turned off there has no data to show, so its own
@@ -370,24 +381,10 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
          which live in Display -- a panel appearing above the box that turns its chart on reads
          backwards. -->
     <template v-if="section === 'annotations'">
-      <AnnotationsPanel :view="SPECTRUM_ANNOTATION_VIEW" :point-hint="POINT_HINT" />
-
-      <!-- This screen stacks up to three charts, and annotations belong to one chart each, so each
-           gets its own section -- shown only while its chart is, or the rail would carry two headings
-           for pictures that are not on screen. The first one is always there, which is what makes
-           it the section that carries the rail item's pin and close (layout/railItemContext.ts). -->
-      <AnnotationsPanel
-        v-if="showSpectrogram"
-        :view="SPECTROGRAM_ANNOTATION_VIEW"
-        title="Spectrogram notes"
-        :styles="SPECTROGRAM_STYLES"
-        point-hint="Click the spectrogram to rule a line at that frequency."
-      />
-      <AnnotationsPanel
-        v-if="showOscilloscope"
-        :view="OSCILLOSCOPE_ANNOTATION_VIEW"
-        title="Oscilloscope notes"
-      />
+      <!-- One table for all three charts, the handover's "FFT · Annotations open" (Joost,
+           2026-12-09). A chart's rows are listed only while that chart is on screen; the table
+           counts the rest in a line rather than letting them be edited blind. -->
+      <AnnotationsDrawerPanel :views="annotationViews" />
     </template>
   </div>
 </template>

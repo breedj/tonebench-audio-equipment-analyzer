@@ -3,6 +3,7 @@ import {
   DEFAULT_RAIL_SHORTCUT_MODIFIER,
   EMPTY_RAIL_STATE,
   PANEL_COLUMN_WIDTH_PX,
+  RAIL_EDGE_GAP_PX,
   RAIL_GAP_PX,
   RAIL_WIDTH_PX,
   flyoutLeftPx,
@@ -206,10 +207,10 @@ describe('toRailShortcutModifier', () => {
 
 describe('flyoutLeftPx', () => {
   it('sits just past the rail with nothing pinned', () => {
-    expect(flyoutLeftPx(0)).toBe(RAIL_WIDTH_PX + RAIL_GAP_PX)
+    expect(flyoutLeftPx(0)).toBe(RAIL_WIDTH_PX + RAIL_EDGE_GAP_PX)
   })
 
   it('sits past the docked column when something is pinned, so it never covers a pin', () => {
-    expect(flyoutLeftPx(2)).toBe(RAIL_WIDTH_PX + RAIL_GAP_PX + PANEL_COLUMN_WIDTH_PX + RAIL_GAP_PX)
+    expect(flyoutLeftPx(2)).toBe(RAIL_WIDTH_PX + RAIL_EDGE_GAP_PX + PANEL_COLUMN_WIDTH_PX + RAIL_GAP_PX)
   })
 })

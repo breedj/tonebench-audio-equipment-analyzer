@@ -56,6 +56,13 @@ export const RAIL_WIDTH_PX = 64
 export const PANEL_COLUMN_WIDTH_PX = 300
 /** The gap between the rail, the docked column and the chart: MeasurementLayout's own gap-3. */
 export const RAIL_GAP_PX = 12
+/**
+ * The grey either side of the rail itself: 8 px, where `<main>`'s padding left 16 on its left and the
+ * flex gap 12 on its right (Joost, 2026-12-09, "both sides the same"). IconRailLayout pulls the rail
+ * 8 px into `<main>`'s padding and 4 px into the gap after it; the docked column and the chart keep
+ * the full gap between them.
+ */
+export const RAIL_EDGE_GAP_PX = 8
 
 /**
  * Where a panel is drawn. Pinned wins over open, which is what keeps the invariant even against a
@@ -202,5 +209,5 @@ export function railItemsInOrder(items: readonly RailItemSpec[]): RailItemSpec[]
  * rule that opening a panel never hides another one that was deliberately kept open.
  */
 export function flyoutLeftPx(pinnedCount: number): number {
-  return RAIL_WIDTH_PX + RAIL_GAP_PX + (pinnedCount > 0 ? PANEL_COLUMN_WIDTH_PX + RAIL_GAP_PX : 0)
+  return RAIL_WIDTH_PX + RAIL_EDGE_GAP_PX + (pinnedCount > 0 ? PANEL_COLUMN_WIDTH_PX + RAIL_GAP_PX : 0)
 }

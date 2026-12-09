@@ -12,6 +12,14 @@
  * ohms — whatever unit the chart's axis happens to be in, and the field labels come from that same
  * quantity. The rail shows one view's rows; the dialog groups the whole measurement's by view, since
  * a stored result may carry notes from five different charts.</p>
+ *
+ * <p><b>`table`</b> draws the same rows as the results drawer's table (the handover's "FFT ·
+ * Annotations open"): one line per note — number, name, kind, the x figure(s), the y figure(s) and
+ * the channel — with each figure's unit inside its box. Same handlers, same rounding, same refusals;
+ * only the layout differs, which is the reason it is a mode here and not a second component. A row
+ * under the pointer lights its label on the chart and the other way round, through
+ * {@link useAnnotations}' `hovered` — set only in this mode, the drawer being the one place that
+ * edits the set the charts draw.</p>
  */
 import { computed } from 'vue'
 import {
@@ -24,6 +32,7 @@ import {
 } from '../measurements/chartAnnotations'
 import { annotationQuantity } from '../charts/annotationQuantities'
 import { annotationViewLabel } from '../charts/annotationViews'
+import { useAnnotations } from '../composables/useAnnotations'
 
 const props = defineProps<{
   modelValue: ChartAnnotation[]
@@ -31,20 +40,57 @@ const props = defineProps<{
   view?: string
   /** Dims the controls while the list cannot be written (a result whose params could not be read). */
   disabled?: boolean
+  /** Several charts' rows, in this order — the FFT screen's spectrum, spectrogram and scope. */
+  views?: readonly string[]
+  /** Draw the drawer's one-line-per-note table rather than the rail's stacked rows. */
+  table?: boolean
+  /** A chart name per view, for the table's group rows; falls back to the view's own label. */
+  viewLabels?: Readonly<Record<string, string>>
 }>()
+
+const { hovered } = useAnnotations()
 
 const emit = defineEmits<{ 'update:modelValue': [value: ChartAnnotation[]] }>()
 
 /** One group per view, or the single group the `view` prop names. */
 const groups = computed(() => {
-  const views = props.view === undefined ? annotationViewsPresent(props.modelValue) : [props.view]
+  const views =
+    props.views !== undefined
+      ? props.views
+      : props.view === undefined
+        ? annotationViewsPresent(props.modelValue)
+        : [props.view]
   return views
-    .map((view) => ({ view, label: annotationViewLabel(view), rows: numberedAnnotations(props.modelValue, view) }))
+    .map((view) => ({
+      view,
+      label: props.viewLabels?.[view] ?? annotationViewLabel(view),
+      rows: numberedAnnotations(props.modelValue, view),
+    }))
     .filter((group) => group.rows.length > 0)
 })
 
 /** Whether to print each group's name — only worth it when a reader can see more than one. */
 const showGroupLabels = computed(() => props.view === undefined && groups.value.length > 1)
+
+/** The table's column heads: the first group's quantities, each later group naming its own. */
+function xHead(a: ChartAnnotation): string {
+  return annotationQuantity(a.xQuantity).label
+}
+function yHead(a: ChartAnnotation): string {
+  return annotationQuantity(a.yQuantity).label
+}
+const firstRow = computed(() => groups.value[0]?.rows[0] ?? null)
+
+/** A unit for inside a box, or nothing for a bare ratio. */
+function unitOf(quantity: string): string {
+  return annotationQuantity(quantity).unit ?? ''
+}
+
+const KIND_LABEL: Record<string, string> = { point: 'Point', box: 'Box', frequency: 'Rule' }
+
+function setHovered(id: number | null) {
+  if (props.table) hovered.value = id
+}
 
 function onText(id: number, event: Event) {
   emit('update:modelValue', updateAnnotation(props.modelValue, id, { text: (event.target as HTMLInputElement).value }))
@@ -67,16 +113,21 @@ function restore(event: Event, value: number | null, decimals: number) {
  * quantity's own rule — a ratio quantity (a frequency, an impedance, a percentage) has no place for
  * a zero, while a level, a time and a real part are all legitimately negative.
  */
+/** The number in a box, reading a typed U+2212 minus sign the way the boxes print a negative. */
+function typed(event: Event): number {
+  return Number.parseFloat((event.target as HTMLInputElement).value.replace('\u2212', '-'))
+}
+
 function onX(a: ChartAnnotation, event: Event) {
   const q = annotationQuantity(a.xQuantity)
-  const value = Number.parseFloat((event.target as HTMLInputElement).value)
+  const value = typed(event)
   if (!Number.isFinite(value) || (q.positiveOnly && value <= 0)) return restore(event, a.x, q.decimals)
   emit('update:modelValue', updateAnnotation(props.modelValue, a.id, { x: value }))
 }
 
 function onY(a: ChartAnnotation, event: Event) {
   const q = annotationQuantity(a.yQuantity)
-  const value = Number.parseFloat((event.target as HTMLInputElement).value)
+  const value = typed(event)
   if (!Number.isFinite(value) || (q.positiveOnly && value <= 0)) return restore(event, a.y, q.decimals)
   emit('update:modelValue', updateAnnotation(props.modelValue, a.id, { y: value }))
 }
@@ -88,7 +139,7 @@ function onY(a: ChartAnnotation, event: Event) {
  */
 function onX2(a: ChartAnnotation, event: Event) {
   const q = annotationQuantity(a.xQuantity)
-  const value = Number.parseFloat((event.target as HTMLInputElement).value)
+  const value = typed(event)
   if (!Number.isFinite(value) || value <= a.x || (q.positiveOnly && value <= 0)) {
     return restore(event, a.x2, q.decimals)
   }
@@ -97,7 +148,7 @@ function onX2(a: ChartAnnotation, event: Event) {
 
 function onY2(a: ChartAnnotation, event: Event) {
   const q = annotationQuantity(a.yQuantity)
-  const value = Number.parseFloat((event.target as HTMLInputElement).value)
+  const value = typed(event)
   if (!Number.isFinite(value) || (a.y !== null && value >= a.y) || (q.positiveOnly && value <= 0)) {
     return restore(event, a.y2, q.decimals)
   }
@@ -135,7 +186,158 @@ function onRemove(id: number) {
 </script>
 
 <template>
-  <div v-if="groups.length > 0" class="flex flex-col gap-2">
+  <table v-if="props.table && groups.length > 0" class="w-full border-collapse text-[12.5px]" data-annotation-table>
+    <thead>
+      <tr class="text-left text-[11px] font-medium text-neutral-400 dark:text-neutral-500">
+        <th class="w-9 px-2 py-1 font-medium">#</th>
+        <th class="w-[200px] px-2 py-1 font-medium">Name</th>
+        <th class="w-[70px] px-2 py-1 font-medium">Kind</th>
+        <th class="px-2 py-1 font-medium">{{ firstRow ? xHead(firstRow) : '' }}</th>
+        <th class="px-2 py-1 font-medium">{{ firstRow ? yHead(firstRow) : '' }}</th>
+        <th class="w-10 px-2 py-1"><span class="sr-only">Remove</span></th>
+      </tr>
+    </thead>
+    <tbody v-for="(group, gi) in groups" :key="group.view">
+      <!-- A chart's name over its rows once there is more than one chart in the table; a later
+           chart names its own columns, its quantities not being the first chart's. -->
+      <tr v-if="groups.length > 1" class="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+        <td colspan="3" class="px-2 pb-0.5 pt-2 uppercase tracking-wide">{{ group.label }}</td>
+        <td class="px-2 pb-0.5 pt-2 text-neutral-400 dark:text-neutral-500">{{ gi > 0 ? xHead(group.rows[0]) : '' }}</td>
+        <td class="px-2 pb-0.5 pt-2 text-neutral-400 dark:text-neutral-500">{{ gi > 0 ? yHead(group.rows[0]) : '' }}</td>
+        <td></td>
+      </tr>
+      <tr
+        v-for="annotation in group.rows"
+        :key="annotation.id"
+        class="border-t border-neutral-100 first:border-t-0 dark:border-neutral-800"
+        :class="hovered === annotation.id ? 'bg-violet-500/[0.07]' : ''"
+        data-annotation-row
+        @mouseenter="setHovered(annotation.id)"
+        @mouseleave="setHovered(null)"
+      >
+        <td class="px-2 py-1 align-middle">
+          <span
+            class="inline-flex size-5 items-center justify-center rounded-full border-[1.5px] text-[11px] font-bold tabular-nums"
+            :style="{
+              color: annotationColor(annotation.number),
+              borderColor: annotationColor(annotation.number),
+              backgroundColor: `${annotationColor(annotation.number)}1f`,
+            }"
+            :title="styleTitle(annotation)"
+          >
+            {{ annotation.number }}
+          </span>
+        </td>
+        <td class="px-2 py-1 align-middle">
+          <span class="annotation-field w-[180px]">
+            <input
+              :value="annotation.text"
+              type="text"
+              placeholder="What is this?"
+              aria-label="Name"
+              class="annotation-field-input font-sans"
+              :disabled="props.disabled"
+              @change="onText(annotation.id, $event)"
+            />
+          </span>
+        </td>
+        <td class="px-2 py-1 align-middle">
+          <span
+            class="inline-flex h-5 items-center rounded-[5px] bg-neutral-500/10 px-[7px] text-[11px] font-semibold text-neutral-600 dark:text-neutral-300"
+            :title="styleTitle(annotation)"
+          >
+            {{ KIND_LABEL[annotation.style] ?? annotation.style }}
+          </span>
+        </td>
+        <td class="px-2 py-1 align-middle">
+          <span class="inline-flex items-center whitespace-nowrap">
+            <span class="annotation-field w-[110px]">
+              <input
+                :value="shown(annotation.x, annotationQuantity(annotation.xQuantity).decimals)"
+                type="text"
+                inputmode="decimal"
+                :aria-label="caption(annotation, 'x')"
+                class="annotation-field-input"
+                :disabled="props.disabled"
+                @change="onX(annotation, $event)"
+              />
+              <span class="annotation-field-unit">{{ unitOf(annotation.xQuantity) }}</span>
+            </span>
+            <template v-if="annotation.style === 'box'">
+              <span class="px-1 text-neutral-400" aria-hidden="true">–</span>
+              <span class="annotation-field w-[110px]">
+                <input
+                  :value="shown(annotation.x2, annotationQuantity(annotation.xQuantity).decimals)"
+                  type="text"
+                  inputmode="decimal"
+                  :aria-label="caption(annotation, 'x2')"
+                  class="annotation-field-input"
+                  :disabled="props.disabled"
+                  @change="onX2(annotation, $event)"
+                />
+                <span class="annotation-field-unit">{{ unitOf(annotation.xQuantity) }}</span>
+              </span>
+            </template>
+          </span>
+        </td>
+        <td class="px-2 py-1 align-middle">
+          <!-- A rule is a value of x alone, so it has no level to show. -->
+          <span v-if="annotation.style !== 'frequency'" class="inline-flex items-center whitespace-nowrap">
+            <span class="annotation-field w-[100px]">
+              <input
+                :value="shown(annotation.y, annotationQuantity(annotation.yQuantity).decimals)"
+                type="text"
+                inputmode="decimal"
+                :aria-label="caption(annotation, 'y')"
+                class="annotation-field-input"
+                :disabled="props.disabled"
+                @change="onY(annotation, $event)"
+              />
+              <span class="annotation-field-unit">{{ unitOf(annotation.yQuantity) }}</span>
+            </span>
+            <template v-if="annotation.style === 'box'">
+              <span class="px-1 text-neutral-400" aria-hidden="true">–</span>
+              <span class="annotation-field w-[100px]">
+                <input
+                  :value="shown(annotation.y2, annotationQuantity(annotation.yQuantity).decimals)"
+                  type="text"
+                  inputmode="decimal"
+                  :aria-label="caption(annotation, 'y2')"
+                  class="annotation-field-input"
+                  :disabled="props.disabled"
+                  @change="onY2(annotation, $event)"
+                />
+                <span class="annotation-field-unit">{{ unitOf(annotation.yQuantity) }}</span>
+              </span>
+            </template>
+            <span
+              v-if="annotation.channel !== null"
+              class="ml-1.5 text-[11px] font-bold"
+              :class="annotation.channel === 0 ? 'text-blue-600 dark:text-blue-400' : 'text-orange-600 dark:text-orange-400'"
+              :title="`Read off the ${annotation.channel === 0 ? 'left' : 'right'} channel.`"
+            >
+              {{ annotation.channel === 0 ? 'L' : 'R' }}
+            </span>
+          </span>
+        </td>
+        <td class="px-2 py-1 text-right align-middle">
+          <button
+            type="button"
+            class="inline-flex size-6 items-center justify-center rounded text-neutral-400 hover:text-red-600 dark:hover:text-red-400"
+            :aria-label="`Remove ${annotation.number}`"
+            title="Remove this annotation."
+            :disabled="props.disabled"
+            @click="onRemove(annotation.id)"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <div v-else-if="groups.length > 0" class="flex flex-col gap-2">
     <div v-for="group in groups" :key="group.view" class="flex flex-col gap-2">
       <p
         v-if="showGroupLabels"

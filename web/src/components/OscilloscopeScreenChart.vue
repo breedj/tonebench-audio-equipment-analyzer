@@ -1986,7 +1986,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
       triggerPositionPlugin(t),
       triggerLevelPlugin(triggerColor.value),
       cursorsPlugin(t),
-      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(t === THEME.dark)),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(t === THEME.dark), interactive),
     ],
     cursor: interactive ? { drag: { x: true, ...DRAG_RESTING } } : { show: false },
     legend: { show: false },

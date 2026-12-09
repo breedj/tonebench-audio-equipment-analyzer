@@ -262,7 +262,7 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
         }
       : {},
     // Last: whatever draws after the annotations paints over their labels.
-    plugins: [annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(dark))],
+    plugins: [annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(dark), interactive)],
   }
 }
 

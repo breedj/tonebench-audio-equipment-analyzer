@@ -1569,7 +1569,7 @@ function buildOptions(width: number, height: number, p: Palette, interactive: bo
       minMaxBandPlugin(p),
       bandwidthPlugin(p),
       pinnedCursorPlugin(p),
-      annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(p.dark)),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(p.dark), interactive),
     ],
   }
 }

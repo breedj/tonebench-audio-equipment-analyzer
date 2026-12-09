@@ -69,7 +69,7 @@ function fitLevel() {
 const FIELD = 'flex h-8 items-center rounded-[7px] border border-slate-300 px-2 dark:border-neutral-700'
 const INPUT = 'w-full min-w-0 border-0 bg-transparent p-0 font-mono text-[13px] outline-none focus:ring-0'
 const CHIP =
-  'h-6 flex-1 rounded-full border border-slate-200 text-[11.5px] text-slate-600 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800'
+  'h-6 flex-1 rounded-full bg-[var(--kind-violet-chip-bg)] text-[11.5px] font-medium text-[var(--kind-violet-chip-fg)] hover:brightness-95'
 </script>
 
 <template>

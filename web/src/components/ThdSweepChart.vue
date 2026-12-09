@@ -777,7 +777,7 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
     ],
     series,
     // Last: whatever draws after the annotations paints over their labels.
-    plugins: [pinnedCursorPlugin(theme), suspectPointsPlugin(), annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(dark))],
+    plugins: [pinnedCursorPlugin(theme), suspectPointsPlugin(), annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(dark), interactive)],
     cursor: interactive
       ? {
           points: { show: false },

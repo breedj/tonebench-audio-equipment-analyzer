@@ -876,7 +876,7 @@ function buildOptions(width: number, height: number, p: ChartPalette, interactiv
         }
       : {},
     // Last: whatever draws after the annotations paints over their labels.
-    plugins: [minMaxBandPlugin(p), annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(p.dark))],
+    plugins: [minMaxBandPlugin(p), annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(p.dark), interactive)],
   }
 }
 

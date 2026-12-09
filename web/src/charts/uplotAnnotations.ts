@@ -79,8 +79,9 @@ function axisOf(u: uPlot, spec: UplotAxisSpec, fallbackScale: 'x' | 'y', canvasP
 }
 
 /** The adapter the canvas draws through: device pixels, positions including the plot's own offset. */
-export function canvasAnnotationPlot(u: uPlot, axes: UplotAnnotationAxes): AnnotationPlot {
+export function canvasAnnotationPlot(u: uPlot, axes: UplotAnnotationAxes, onScreen: boolean): AnnotationPlot {
   return {
+    onScreen,
     left: u.bbox.left,
     top: u.bbox.top,
     width: u.bbox.width,
@@ -107,6 +108,7 @@ export function cssAnnotationPlot(u: uPlot, axes: UplotAnnotationAxes): Annotati
     x: axisOf(u, axes.x, 'x', false),
     y: axisOf(u, axes.y, 'y', false),
     scale: 1,
+    onScreen: true,
     measureText: measureWith(u),
   }
 }
@@ -146,13 +148,15 @@ export function annotationsPlugin(
   controller: AnnotationController,
   axes: UplotAnnotationAxes,
   theme: () => AnnotationTheme,
+  /** The chart's own `interactive` flag: false for an offscreen export, whose labels stay proportional. */
+  onScreen: boolean,
 ): uPlot.Plugin {
   return {
     hooks: {
       draw: [
         (u) => {
           controller.noteGeometry(annotationGeometryKey(u, axes))
-          controller.paint(u.ctx, canvasAnnotationPlot(u, axes), theme())
+          controller.paint(u.ctx, canvasAnnotationPlot(u, axes, onScreen), theme())
         },
       ],
     },

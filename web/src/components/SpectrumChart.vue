@@ -937,7 +937,7 @@ function buildOptions(
       minMaxBandPlugin(() => props.spectrum, () => props.overlays),
       harmonicMarkersPlugin(theme, interactive),
       weightingCurvePlugin(),
-      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => theme),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => theme, interactive),
     ],
   }
 }

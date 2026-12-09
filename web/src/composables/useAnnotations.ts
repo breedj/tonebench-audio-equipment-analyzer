@@ -73,6 +73,14 @@ const error = ref<string | null>(null)
 const armed = ref<AnnotationStyle | null>(null)
 
 /**
+ * The annotation a pointer is over -- a row of the drawer's table or a label on a chart -- so the
+ * other half lights up with it (the handover's two-way link). An id in {@link useAnnotations.shown};
+ * transient, like {@link armed}. The Edit dialog's list is a stored result's and never sets it, an id
+ * there naming a different note from the same id on the charts.
+ */
+const hovered = ref<number | null>(null)
+
+/**
  * Whether the ordinal badges are drawn on the labels. On everywhere except a report whose
  * Annotations table was not included, where a number would tie a label to a row nobody printed.
  */
@@ -238,6 +246,7 @@ export function useAnnotations() {
     sourceName,
     error,
     armed,
+    hovered,
     numbers,
     arm,
     show,

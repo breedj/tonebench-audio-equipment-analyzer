@@ -1067,9 +1067,13 @@ const { showPage } = useManual()
         <tr>
           <td>Annotations</td>
           <td>
-            The spectrum's annotation list, with its show/hide button at the right of the tab strip,
-            and the spectrogram's and oscilloscope's own lists under it while those views are on. The
-            number on the tab is how many are on the charts.
+            One table of every note on the charts on screen: its number, <strong>Name</strong>,
+            <strong>Kind</strong>, where it is (one figure for a point, two for a box) and the
+            channel it was read off. Every figure can be retyped. At the right of the tab strip:
+            the style (<strong>Point</strong>, <strong>Box</strong>, and <strong>Rule</strong> while
+            the spectrogram is on), <strong>+ Add on chart</strong>, <strong>Show</strong> and
+            <strong>Remove all</strong>. Hovering a row rings its label on the chart, and hovering a
+            label lights its row. The number on the tab is how many are on the charts.
           </td>
         </tr>
         <tr>
@@ -1559,12 +1563,14 @@ const { showPage } = useManual()
       that moment. No other chart snaps, and a box's edges never do — they are where you put them.
     </p>
     <p>
-      This screen has up to three charts, and each keeps its own notes: the results drawer's
-      <strong>Annotations</strong> tab lists the spectrum's and, while those views are on,
-      <strong>Spectrogram notes</strong> and <strong>Oscilloscope notes</strong> beneath it. The
-      spectrogram offers only a rule down the plot at one frequency; the oscilloscope takes points
-      and regions, with the caveat that it refits its axes to every incoming frame, so a note there
-      is worth more on a saved capture than on a live one.
+      This screen has up to three charts, and each keeps its own notes. The results drawer's
+      <strong>Annotations</strong> tab lists them in one table, the spectrum's first and, while those
+      views are on, the <strong>Spectrogram</strong>'s and the <strong>Oscilloscope</strong>'s under
+      their own headings. <strong>+ Add on chart</strong> arms all three: the next click (or, for a
+      Box, drag) places the note on whichever chart it lands on. The spectrogram takes only a
+      <strong>Rule</strong> down the plot at one frequency; the oscilloscope takes points and regions,
+      with the caveat that it refits its axes to every incoming frame, so a note there is worth more
+      on a saved capture than on a live one.
     </p>
     <p>
       Measurements annotated with an earlier version may carry a dashed rule down the plot at one
@@ -1574,9 +1580,9 @@ const { showPage } = useManual()
 
     <h2>Zooming</h2>
     <p>
-      One exception to everything below: while the Annotations panel has armed the chart for a
-      <strong>Box</strong>, a drag draws a region instead of zooming. Press <strong>Cancel</strong> in
-      that panel (or Escape) and dragging zooms again. Nothing else about annotations touches the
+      One exception to everything below: while the Annotations tab has armed the chart for a
+      <strong>Box</strong>, a drag draws a region instead of zooming. Press <strong>Cancel</strong>
+      (where <strong>+ Add on chart</strong> was) or Escape and dragging zooms again. Nothing else about annotations touches the
       zoom — with the chart unarmed, or armed for a Point, a drag zooms exactly as it always did.
     </p>
     <p>

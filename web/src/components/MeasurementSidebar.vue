@@ -164,7 +164,7 @@ async function onDelete(id: number) {
   >
     <!-- The rail: what an unpinned sidebar shows at rest. One icon per measurement so the list is
          still recognisable and selectable without opening it; names are in the tooltip. -->
-    <div v-if="!pinned" class="flex flex-col items-center gap-2 p-1.5">
+    <div v-if="!pinned" class="flex flex-col items-center gap-2 px-0.5 py-1.5">
       <button
         type="button"
         class="flex h-8 w-8 items-center justify-center rounded-[10px] bg-neutral-900 text-white hover:bg-neutral-700 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-white"
@@ -182,7 +182,7 @@ async function onDelete(id: number) {
           v-for="t in types"
           :key="t.id"
           type="button"
-          class="relative flex h-9 w-9 items-center justify-center rounded-[10px]"
+          class="relative flex h-10 w-10 items-center justify-center rounded-[10px]"
           :class="[
             t.id === currentTypeId
               ? 'bg-blue-50 dark:bg-blue-900/30'
@@ -194,7 +194,10 @@ async function onDelete(id: number) {
           :disabled="locked(t.id)"
           @click="onSelect(t.id)"
         >
-          <MeasurementKindChip :kind="t.kind" :size="26" />
+          <!-- The expanded list's own size (30 px), so a chip does not change size when the rail opens
+               (Joost, 2026-12-09). The button is 40 px square for it, which is why the rail's own
+               horizontal padding is 2 px rather than 6. -->
+          <MeasurementKindChip :kind="t.kind" />
           <span
             v-if="dirtyTypeIds.has(t.id)"
             class="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-red-500"

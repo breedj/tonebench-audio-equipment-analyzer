@@ -13,11 +13,16 @@
  * ({@link useAnnotationOverlay}) and nothing else, so adding annotations to a chart is one tag.</p>
  */
 import { MAX_ANNOTATION_TEXT } from '../measurements/chartAnnotations'
+import { useAnnotations } from '../composables/useAnnotations'
 import type { AnnotationController } from '../charts/useAnnotationOverlay'
 
 const props = defineProps<{ controller: AnnotationController }>()
 
 const c = props.controller
+
+// The drawer's table row under the pointer lights its label here, and a label under the pointer
+// lights its row there (useAnnotations.hovered).
+const { hovered } = useAnnotations()
 </script>
 
 <template>
@@ -26,8 +31,11 @@ const c = props.controller
       v-for="handle in c.labelHandles.value"
       :key="handle.id"
       class="pointer-events-auto absolute cursor-move rounded hover:bg-neutral-500/10"
+      :class="hovered === handle.id ? 'bg-violet-500/10 ring-2 ring-violet-500/70' : ''"
       :style="handle.style"
       :title="handle.title"
+      @pointerenter="hovered = handle.id"
+      @pointerleave="hovered = null"
       @pointerdown="c.onHandleDown(handle.id, $event)"
       @pointermove="c.onHandleMove"
       @pointerup="c.onHandleUp"

@@ -45,7 +45,18 @@ import { sweepTraceColor, type SweepTraceColorKey } from '../sweep/traceColors'
 const props = defineProps<{
   /** Which sweep this panel serves — decides the trace checkbox names (THD/D2.. or IMD/IM2..) and which store Autofit reads. Defaults to the THD family. */
   traceFamily?: SweepTraceFamily
+  /**
+   * Which of the panel's sections this instance draws, on the screens in the icon-rail frame: the sweep
+   * screens render this component once per rail item (the annotations are the results drawer's), each
+   * drawing one section, all reading and writing the same models. Left out it draws
+   * the whole rail as it always did. Only the `display` instance (or a whole one) runs "Autofit when
+   * measurement done", or one finished sweep would fit the axes once per instance.
+   */
+  section?: 'level' | 'xaxis' | 'display'
 }>()
+
+/** Whether this instance draws `name` -- every section when no section was asked for. */
+const shows = (name: 'level' | 'xaxis' | 'display') => !props.section || props.section === name
 
 const family = computed(() => props.traceFamily ?? 'thd')
 
@@ -388,9 +399,13 @@ function autofitAll() {
   requestAutofitDistortion()
 }
 
+/** The chart header's Autofit, on the screens where this panel no longer carries its own button. */
+defineExpose({ autofitAll })
+
 // "Autofit when measurement done": fires on the running->not-running transition, whether the sweep
 // finished, was cancelled, or was stopped manually -- same signal the RUN/STOP button itself uses.
 watch(running, (isRunning, wasRunning) => {
+  if (props.section && props.section !== 'display') return
   if (wasRunning && !isRunning && autofitOnDone.value) {
     autofitAll()
   }
@@ -436,6 +451,7 @@ function swatch(key: SweepTraceColorKey): string {
        chart action rather than a range control. Above the sections rather than between them so it
        is in the same place on every screen. -->
   <button
+    v-if="!section"
     type="button"
     class="btn-panel-accent"
     title="Fits both axes to every currently-checked trace: the sweep axis to the measured span, and the distortion axis to the highest and lowest value in it. Percent snaps to the enclosing dropdown preset; dB rounds out to the nearest 10 dB."
@@ -445,6 +461,7 @@ function swatch(key: SweepTraceColorKey): string {
   </button>
 
   <CollapsibleSection
+    v-if="shows('level')"
     :title="unit === 'db' ? 'dB range' : unit === 'sinad' ? 'SINAD range' : 'Distortion range'"
     panel-id="distortion-range"
     :suffix="unit === 'percent' ? '(%)' : unit === 'sinad' ? '(dB)' : undefined"
@@ -525,6 +542,7 @@ function swatch(key: SweepTraceColorKey): string {
        the horizontal glyph by pattern, while "Output voltage range" and the other two fell through
        to the vertical one and so looked like a level window (Joost, 2026-10-18). -->
   <CollapsibleSection
+    v-if="shows('xaxis')"
     :title="`${sweepXLabel(xAxis)} range`"
     panel-id="x-range"
     :suffix="`(${sweepXUnit(xAxis)})`"
@@ -569,7 +587,7 @@ function swatch(key: SweepTraceColorKey): string {
     </template>
   </CollapsibleSection>
 
-  <CollapsibleSection title="Display">
+  <CollapsibleSection v-if="shows('display')" title="Display">
     <span class="tb-group">Units</span>
     <!-- A toggle rather than a select: two mutually exclusive options that people flip between
          constantly while reading a trace. -->
@@ -699,5 +717,5 @@ function swatch(key: SweepTraceColorKey): string {
     </label>
   </CollapsibleSection>
 
-  <AnnotationsPanel :view="SWEEP_ANNOTATION_VIEW" />
+  <AnnotationsPanel v-if="!section" :view="SWEEP_ANNOTATION_VIEW" />
 </template>

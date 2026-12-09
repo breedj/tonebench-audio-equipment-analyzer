@@ -250,6 +250,16 @@ const { showPage } = useManual()
 
     <h2>Running it</h2>
     <p>
+      The screen is laid out like the FFT screen's. The settings are under <strong>Sweep</strong> in
+      the icon rail on the left; <strong>Level</strong>, <strong>Freq.</strong> and
+      <strong>Display</strong> under View hold the two axis windows and the display switches. Each
+      opens over the chart and closes with Esc or a click elsewhere, or can be pinned beside the chart
+      with its pin. <strong>Run sweep</strong> and <strong>Cancel</strong> are at the right of the bar
+      above the chart. Under the chart is the results drawer: <strong>Live sweep</strong>,
+      <strong>Annotations</strong>, <strong>Notes</strong> and <strong>History</strong>, one row per
+      stored result, whose eye draws it on the chart.
+    </p>
+    <p>
       <strong>Run sweep</strong> walks the points once and stops on its own.
       <strong>Cancel</strong> stops it early and keeps whatever was measured — a cancelled sweep can
       still be saved. <strong>Clear</strong> discards the points on screen, and is deliberately
@@ -467,7 +477,8 @@ const { showPage } = useManual()
 
     <h3>The readings table</h3>
     <p>
-      Under the chart, the full set of readings at the frequency nearest the cursor: one block per
+      In the drawer's <strong>Live sweep</strong> tab, the full set of readings at the frequency
+      nearest the cursor: one block per
       run, one row per channel, columns aligned across every block so a live sweep and a stored one
       can be read against each other.
     </p>
@@ -483,7 +494,7 @@ const { showPage } = useManual()
 
     <h3>The point previews</h3>
     <p>
-      In the left rail, the spectrum and the waveform of the point currently selected — the point
+      Beside the readings table, the spectrum and the waveform of the point currently selected — the point
       being measured while the sweep runs, or the one nearest the cursor once it has finished. This
       is what makes a suspicious point answerable: a spike in the trace is either real distortion, a
       clipped waveform, or hum that wandered into the harmonic being counted, and the preview says
@@ -564,11 +575,11 @@ const { showPage } = useManual()
       </tbody>
     </table>
     <p>
-      Above Display sit two sections of their own, the way the FFT screen has them:
-      <strong>Distortion range (%)</strong> — <strong>dB range</strong> when the units are dB,
+      Beside Display the rail has two items of their own, the way the FFT screen has them:
+      <strong>Level</strong> opens <strong>Distortion range (%)</strong> — <strong>dB range</strong> when the units are dB,
       <strong>SINAD range</strong> under SINAD, each remembering its own window — is the
-      vertical window and <strong>Frequency range (Hz)</strong> the horizontal one. One
-      <strong>Autofit</strong>, at the top of the rail above both, fits both to every checked trace: the
+      vertical window, and <strong>Freq.</strong> opens <strong>Frequency range (Hz)</strong>, the
+      horizontal one. One <strong>Autofit</strong>, in the chart's header, fits both to every checked trace: the
       sweep axis to the measured span, the distortion axis to the values inside it. <strong>Autofit when measurement done</strong> is off unless you tick it, so a window you set
       stays where you put it.
     </p>

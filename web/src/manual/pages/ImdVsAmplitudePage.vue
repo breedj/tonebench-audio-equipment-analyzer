@@ -289,7 +289,7 @@ const { showPage } = useManual()
       tone</strong> — each tone's own measured level, in dBV — and <strong>Pair RMS</strong>, the
       pair's true RMS; under DIM the low tone is the square's fundamental. With a Max order above 5
       the second line lists <strong>IM6</strong> up to the highest order measured one by one, where
-      the chart keeps them as the single IM6+ trace. The spectrum preview in the rail shows the pair and its products at the selected
+      the chart keeps them as the single IM6+ trace. The spectrum preview in the Live sweep tab shows the pair and its products at the selected
       point — for SMPTE the sidebands fanning out around the carrier, for CCIF the difference tones at
       1 kHz and 18 kHz.
     </p>
@@ -311,7 +311,7 @@ const { showPage } = useManual()
       highest order any point measured — those columns only exist when Max order is above 5, and a
       point that measured fewer orders leaves its cells empty. Percentages are written to six
       significant figures, so a small one reads like <code>9.12346E-05</code>, which any
-      spreadsheet takes. A stored result overlays on this chart from the history list like any
+      spreadsheet takes. A stored result overlays on this chart from the History tab like any
       sweep.
     </p>
 

@@ -248,7 +248,7 @@ const { showPage } = useManual()
     <p>
       The chart, readings table and per-point previews are exactly those of the frequency sweep —
       the trace at the cursor, the full readings underneath, and the spectrum and waveform of the
-      selected point in the left rail. The previews earn their keep here: at the knee they show the
+      selected point in the drawer's Live sweep tab. The previews earn their keep here: at the knee they show the
       waveform flattening, which is the difference between a real clipping measurement and a number
       that merely got large.
     </p>
@@ -266,7 +266,7 @@ const { showPage } = useManual()
             delivered — the axes to quote a rated power from.
             <strong>Input voltage</strong> is what it was driven with, which is the axis to use when
             comparing against a source's own limits or when the DUT's gain is what you are studying.
-            It sits at the top of the range section, whose title and From/To fields follow
+            It sits at the top of the range section — the rail's <strong>Voltage</strong> item — whose title and From/To fields follow
             whichever axis is selected, each remembering its own window while the measurement is
             open. Saving keeps the selected axis' window; the other two open on their defaults.
           </td>

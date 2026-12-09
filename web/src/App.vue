@@ -27,7 +27,8 @@ import { usePassthroughSettings } from './generator/passthrough'
 import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
-import { LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
+import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
+import { SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -78,6 +79,8 @@ import ChartDisplayPanel from './components/ChartDisplayPanel.vue'
 import MeasurementLayout from './components/MeasurementLayout.vue'
 import IconRailLayout from './components/IconRailLayout.vue'
 import ResultsDrawer from './components/ResultsDrawer.vue'
+import AnnotationsDrawerPanel, { type AnnotationTableView } from './components/AnnotationsDrawerPanel.vue'
+import { sweepDrawerTabs, sweepRailItems } from './layout/sweepRailItems'
 import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
 import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
@@ -428,11 +431,30 @@ const fftDrawerTabList = computed(() =>
     otherPeaks: chartShowOtherPeaks.value,
   }),
 )
-const fftDrawerBadges = computed(() => ({
+const drawerBadges = computed(() => ({
   annotations: shownAnnotations.value.length,
   notes: typeNotes.value.trim() !== '' ? ('dot' as const) : null,
   history: historyItems.value.length,
 }))
+
+// The sweep screens' rail and drawer (layout/sweepRailItems.ts). The three display items are one
+// SweepDisplayPanel each, drawn from one v-for so the twenty-five models are bound once; the chart's
+// Autofit asks whichever instance is there, all of them writing the same models.
+const SWEEP_DISPLAY_SECTIONS = ['level', 'xaxis', 'display'] as const
+const sweepDrawerTabList = sweepDrawerTabs()
+const sweepRailItemList = computed(() => sweepRailItems(!isAmplitudeSweep.value && !isImdSweep.value))
+// A function ref rather than an array ref: the instances come from a v-for over *slots*.
+const sweepDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onSweepDisplayPanel(section: string, el: unknown) {
+  if (el) sweepDisplayPanels.set(section, el as { autofitAll: () => void })
+  else sweepDisplayPanels.delete(section)
+}
+function autofitSweepChart() {
+  sweepDisplayPanels.values().next().value?.autofitAll()
+}
+const SWEEP_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: SWEEP_ANNOTATION_VIEW, label: 'Sweep', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
 
 // The user weighting tables' names, for the chart's annunciator and the report.
 const userWeighting = useUserWeighting()
@@ -6705,10 +6727,42 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <!-- The sweep screens' Run sweep / Cancel, moved here with the icon-rail port, verbatim
+                 from the top of the old settings rail. -->
+            <div v-else-if="isSweepKind" class="ml-auto flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                v-if="!sweepRunning"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="!!activeSweepPanel?.invalid"
+                :title="
+                  activeSweepPanel?.invalid ??
+                  (isImdSweep
+                    ? 'Plays the two-tone pair at each level of the configured range and records the intermodulation products at each point.'
+                    : isAmplitudeSweep
+                      ? 'Steps the generator across the configured voltage range at one frequency and records the harmonics at each point.'
+                      : 'Steps the generator across the configured frequency range and records the harmonics at each point.')
+                "
+                @click="activeSweepPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run sweep
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                title="Stops the sweep and silences the generator. The points already measured are kept."
+                @click="cancelSweep"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Cancel
+              </button>
+            </div>
             <button
               type="button"
               class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#2563eb]/40 bg-[#2563eb]/[0.18] text-xs font-semibold text-[#2563eb] hover:bg-[#2563eb]/30"
-              :class="isFftScreen ? 'ml-3' : 'ml-auto'"
+              :class="isFftScreen || isSweepKind ? 'ml-3' : 'ml-auto'"
               :aria-label="`Help for ${currentType?.kind ? currentType.name : 'this measurement'}`"
               title="Open this measurement's chapter of the manual."
               @click="openManualForKind(currentType?.kind)"
@@ -8200,40 +8254,14 @@ onBeforeUnmount(() => stopLoadPolling?.())
             </MeasurementLayout>
           </template>
 
+          <!-- The three distortion sweeps, in the narrow-design frame (HANDOVER.md §3.5, ported
+               2026-12-09): the sweep form is the Setup item, the display rail's three sections are
+               the View items, Run sweep / Cancel are in the measurement bar, and the readings and the
+               two point previews are the results drawer's Live sweep tab. See
+               layout/sweepRailItems.ts for the ids. -->
           <template v-else-if="isSweepKind">
-            <MeasurementLayout>
-              <template #rail>
-                <div class="flex gap-3">
-                  <button
-                    v-if="!sweepRunning"
-                    type="button"
-                    class="btn-run-go"
-                    :disabled="!!activeSweepPanel?.invalid"
-                    :title="
-                      activeSweepPanel?.invalid ??
-                      (isImdSweep
-                        ? 'Plays the two-tone pair at each level of the configured range and records the intermodulation products at each point.'
-                        : isAmplitudeSweep
-                          ? 'Steps the generator across the configured voltage range at one frequency and records the harmonics at each point.'
-                          : 'Steps the generator across the configured frequency range and records the harmonics at each point.')
-                    "
-                    @click="activeSweepPanel?.run()"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                    Run sweep
-                  </button>
-                  <button
-                    v-else
-                    type="button"
-                    class="btn-run-stop"
-                    title="Stops the sweep and silences the generator. The points already measured are kept."
-                    @click="cancelSweep"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                    Cancel
-                  </button>
-                </div>
-
+            <IconRailLayout :items="sweepRailItemList">
+              <template #item-sweep>
                 <ImdSweepConfigPanel
                   v-if="isImdSweep"
                   ref="imdSweepConfigPanel"
@@ -8259,50 +8287,42 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
                   @run="runSweep"
                 />
-
-                <!-- Each channel's point currently measuring (while running) or nearest the chart
-                     cursor (once done) — see selectedSweepPointFor. Hidden entirely once the sweep
-                     is cleared (or before the first run) rather than showing an empty "No data"
-                     chart — Clear should make these disappear, not just go blank. -->
-                <template v-if="sweepPoints.length > 0">
-                  <SweepFftPreviewChart
-                    :point-left="sweepSelectedLeft"
-                    :point-right="sweepSelectedRight"
-                    :fit-range="sweepPreviewFitRange"
-                    :level-stepped="isAmplitudeSweep"
-                  />
-                  <SweepScopePreviewChart
-                    :point-left="sweepSelectedLeft"
-                    :point-right="sweepSelectedRight"
-                    :fit-range="sweepScopeFitRange"
-                    :level-stepped="isAmplitudeSweep"
-                  />
-                </template>
-
-                <!-- One more Spectrum/Oscilloscope pair per history item checked on in the
-                     checklist, underneath the live pair above — same components, same left-blue/
-                     right-red convention, just fed that result's own selected point. -->
-                <template v-for="overlay in visibleSweepOverlays" :key="overlay.id">
-                  <SweepFftPreviewChart
-                    :label="overlay.detail.name"
-                    :point-left="selectedSweepPointForOverlay(overlay, 0)"
-                    :point-right="selectedSweepPointForOverlay(overlay, 1)"
-                    :fit-range="sweepPreviewFitRange"
-                    :level-stepped="isAmplitudeSweep"
-                  />
-                  <SweepScopePreviewChart
-                    :label="overlay.detail.name"
-                    :point-left="selectedSweepPointForOverlay(overlay, 0)"
-                    :point-right="selectedSweepPointForOverlay(overlay, 1)"
-                    :fit-range="sweepScopeFitRange"
-                    :level-stepped="isAmplitudeSweep"
-                  />
-                </template>
+              </template>
+              <!-- One SweepDisplayPanel per View item, each drawing its own section. -->
+              <template v-for="section in SWEEP_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <SweepDisplayPanel
+                  :ref="(el) => onSweepDisplayPanel(section, el)"
+                  :section="section"
+                  :trace-family="sweepTraceFamily"
+                  v-model:unit="sweepUnit"
+                  v-model:show-noise-floor="sweepShowNoiseFloor"
+                  v-model:show-magnitude="sweepShowMagnitude"
+                  v-model:show-thd="sweepShowThd"
+                  v-model:show-d2="sweepShowD2"
+                  v-model:show-d3="sweepShowD3"
+                  v-model:show-d4="sweepShowD4"
+                  v-model:show-d5="sweepShowD5"
+                  v-model:show-d6-plus="sweepShowD6Plus"
+                  v-model:show-thd-n="sweepShowThdN"
+                  v-model:show-snr="sweepShowSnr"
+                  v-model:show-left="sweepShowLeft"
+                  v-model:show-right="sweepShowRight"
+                  v-model:thick-lines="sweepThickLines"
+                  v-model:show-data-points="sweepShowDataPoints"
+                  v-model:y-max-percent="sweepYMaxPercent"
+                  v-model:y-min-percent="sweepYMinPercent"
+                  v-model:y-top-db="sweepYTopDb"
+                  v-model:y-bottom-db="sweepYBottomDb"
+                  v-model:y-sinad-top-db="sweepYSinadTopDb"
+                  v-model:y-sinad-bottom-db="sweepYSinadBottomDb"
+                  v-model:x-from="sweepXFrom"
+                  v-model:x-to="sweepXTo"
+                  v-model:x-axis="sweepChartXAxis"
+                  v-model:autofit-on-done="sweepAutofitOnDone"
+                />
               </template>
 
-              <template #status>
-                <!-- The status bar, `h-11` like the RUN row across the gutter so the Sweep panel under the one
-                     and the chart card under the other start at the same height. -->
+              <div class="flex min-w-0 flex-col gap-2">
                 <MeasurementStatusBar
                   :tone="sweepTone"
                   :label="sweepStatusHeadline"
@@ -8327,9 +8347,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ sweepGeneratorAmpDbv.toFixed(2) }} dBV</span>
                   </span>
                 </MeasurementStatusBar>
-              </template>
 
-              <template #default>
                 <p v-if="sweepError" class="text-xs text-red-600 dark:text-red-400">{{ sweepError }}</p>
                 <p v-else-if="sweepStopReason" class="text-xs text-amber-600 dark:text-amber-400">
                   {{ sweepStopReason }}
@@ -8342,6 +8360,9 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:annotations="shownAnnotations"
                   v-model:annotation-armed="annotationArmed"
                   ref="sweepChart"
+                  readings-to="#sweep-readings-host"
+                  offer-autofit
+                  @autofit="autofitSweepChart"
                   :unit="sweepUnit"
                   :show-noise-floor="sweepShowNoiseFloor"
                   :show-magnitude="sweepShowMagnitude"
@@ -8377,44 +8398,60 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   @cursor-x="onSweepCursorX"
                   @cursor-pin="onSweepCursorPin"
                 />
+              </div>
 
-                <MeasurementNotesPanel />
-                <MeasurementHistoryPanel @error="reportError" @report="openReport" />
-              </template>
-
-              <template #aside>
-                <SweepDisplayPanel
-                  :trace-family="sweepTraceFamily"
-                  v-model:unit="sweepUnit"
-                  v-model:show-noise-floor="sweepShowNoiseFloor"
-                  v-model:show-magnitude="sweepShowMagnitude"
-                  v-model:show-thd="sweepShowThd"
-                  v-model:show-d2="sweepShowD2"
-                  v-model:show-d3="sweepShowD3"
-                  v-model:show-d4="sweepShowD4"
-                  v-model:show-d5="sweepShowD5"
-                  v-model:show-d6-plus="sweepShowD6Plus"
-                  v-model:show-thd-n="sweepShowThdN"
-                  v-model:show-snr="sweepShowSnr"
-                  v-model:show-left="sweepShowLeft"
-                  v-model:show-right="sweepShowRight"
-                  v-model:thick-lines="sweepThickLines"
-                  v-model:show-data-points="sweepShowDataPoints"
-                  v-model:y-max-percent="sweepYMaxPercent"
-                  v-model:y-min-percent="sweepYMinPercent"
-                  v-model:y-top-db="sweepYTopDb"
-                  v-model:y-bottom-db="sweepYBottomDb"
-                  v-model:y-sinad-top-db="sweepYSinadTopDb"
-                  v-model:y-sinad-bottom-db="sweepYSinadBottomDb"
-                  v-model:x-from="sweepXFrom"
-                  v-model:x-to="sweepXTo"
-                  v-model:x-axis="sweepChartXAxis"
-                  v-model:autofit-on-done="sweepAutofitOnDone"
-                />
-
-                <MeasurementChecklist @error="reportError" />
-              </template>
-            </MeasurementLayout>
+              <ResultsDrawer :tabs="sweepDrawerTabList" :badges="drawerBadges">
+                <!-- The readings at the selected point (teleported here by ThdSweepChart, which still
+                     builds them) beside the Spectrum and Oscilloscope of that point, then one more
+                     pair per history item drawn on the chart. -->
+                <template #tab-live>
+                  <div class="grid gap-3 p-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]" data-sweep-live>
+                    <div id="sweep-readings-host" class="min-w-0"></div>
+                    <div v-if="sweepPoints.length > 0" class="flex min-w-0 flex-col gap-3">
+                      <div class="grid grid-cols-2 gap-3">
+                        <SweepFftPreviewChart
+                          :point-left="sweepSelectedLeft"
+                          :point-right="sweepSelectedRight"
+                          :fit-range="sweepPreviewFitRange"
+                          :level-stepped="isAmplitudeSweep"
+                        />
+                        <SweepScopePreviewChart
+                          :point-left="sweepSelectedLeft"
+                          :point-right="sweepSelectedRight"
+                          :fit-range="sweepScopeFitRange"
+                          :level-stepped="isAmplitudeSweep"
+                        />
+                      </div>
+                      <div v-for="overlay in visibleSweepOverlays" :key="overlay.id" class="grid grid-cols-2 gap-3">
+                        <SweepFftPreviewChart
+                          :label="overlay.detail.name"
+                          :point-left="selectedSweepPointForOverlay(overlay, 0)"
+                          :point-right="selectedSweepPointForOverlay(overlay, 1)"
+                          :fit-range="sweepPreviewFitRange"
+                          :level-stepped="isAmplitudeSweep"
+                        />
+                        <SweepScopePreviewChart
+                          :label="overlay.detail.name"
+                          :point-left="selectedSweepPointForOverlay(overlay, 0)"
+                          :point-right="selectedSweepPointForOverlay(overlay, 1)"
+                          :fit-range="sweepScopeFitRange"
+                          :level-stepped="isAmplitudeSweep"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="SWEEP_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
           </template>
 
           <!-- FFT Spectrum screen, in the narrow-design frame (HANDOVER.md, 2026-12-08): one icon
@@ -8520,7 +8557,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               </SpectrumChart>
             </div>
 
-            <ResultsDrawer :tabs="fftDrawerTabList" :badges="fftDrawerBadges">
+            <ResultsDrawer :tabs="fftDrawerTabList" :badges="drawerBadges">
               <!-- The four extra views are tabs the View menu shows or hides; a hidden one's body
                    stays mounted, so the spectrogram keeps its history (layout/fftRailItems.ts). -->
               <template #tab-spectrogram>

@@ -97,6 +97,19 @@ const annotationList = defineModel<ChartAnnotation[]>('annotations', { default: 
 const props = withDefaults(defineProps<{
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
+  /**
+   * Where the readings table goes, as a Teleport target selector. On the screens in the icon-rail
+   * frame it is the results drawer's Live sweep tab (HANDOVER.md §3.5), so the table is out from under
+   * the chart without moving the arithmetic that builds it; left out — a report, every caller before
+   * the port — it stays under the plot.
+   */
+  readingsTo?: string
+  /**
+   * Draw an Autofit button in the header and emit `autofit` from it. The sweep screens' Autofit moved
+   * off the display rail with the icon-rail frame, and the fit itself stays in SweepDisplayPanel,
+   * which owns the axis models it writes.
+   */
+  offerAutofit?: boolean
   /** Per-trace visibility. Every trace is individually switchable from the display panel. */
   showMagnitude: boolean
   showThd: boolean
@@ -220,7 +233,7 @@ function familyOf(overlay: OverlayEntry): SweepTraceFamily {
  */
 const DRAG_RESTING: BoxDragResting = { y: true, uni: 12 }
 
-const emit = defineEmits<{ cursorX: [x: number | null]; cursorPin: [x: number | null]; axisWindow: [window: ZoomWindow] }>()
+const emit = defineEmits<{ cursorX: [x: number | null]; cursorPin: [x: number | null]; axisWindow: [window: ZoomWindow]; autofit: [] }>()
 
 /** "Set axis": hands the window on screen up, for the display panel's own boxes to take it on. */
 function applyZoomToAxis() {
@@ -1393,6 +1406,7 @@ onBeforeUnmount(() => {
           Pinned
         </button>
       </span>
+      <span class="flex items-center gap-2">
       <span v-if="!hasData">No sweep data yet — press Run sweep.</span>
       <!-- The only visible sign that the axes are no longer the window the display panel's
            dropdowns name — double-clicking the plot does the same thing, but nothing on screen
@@ -1409,6 +1423,22 @@ onBeforeUnmount(() => {
         @reset="resetZoom"
       />
       <span v-else>Click a point to pin · drag to zoom</span>
+      <!-- The chart's one Autofit (Joost, 2026-09-30: one per chart, fitting every axis), here since
+           the display rail became rail items. The FFT chart's violet button. -->
+      <button
+        v-if="props.offerAutofit"
+        type="button"
+        class="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-semibold hover:brightness-95"
+        :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
+        title="Fits both axes to every currently-checked trace: the sweep axis to the measured span, and the distortion axis to the highest and lowest value in it."
+        @click="emit('autofit')"
+      >
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 20 20 4M14 4h6v6M10 20H4v-6" />
+        </svg>
+        Autofit
+      </button>
+      </span>
     </div>
     <div class="relative" :class="annotationArmed ? 'cursor-crosshair' : ''">
       <div ref="containerRef" class="sweep-chart w-full"></div>
@@ -1474,7 +1504,13 @@ onBeforeUnmount(() => {
       no spaces, so none of them can be broken; `overflow-x-auto` stays as the backstop for a very
       narrow window, where this is taller rather than wider.
     -->
-    <div v-if="metricGroups.length" class="overflow-x-auto border-t border-neutral-200 pt-2 dark:border-neutral-800">
+    <Teleport defer :to="props.readingsTo ?? 'body'" :disabled="!props.readingsTo">
+    <div
+      v-if="metricGroups.length"
+      class="overflow-x-auto"
+      :class="props.readingsTo ? '' : 'border-t border-neutral-200 pt-2 dark:border-neutral-800'"
+      data-sweep-readings
+    >
       <table class="min-w-full text-[11px]">
         <!-- One table for every run, a tbody each, rather than a table per run: a browser sizes a
              table's columns across all of its rows, so this is what makes THD sit under THD when
@@ -1534,6 +1570,10 @@ onBeforeUnmount(() => {
         </tbody>
       </table>
     </div>
+    <p v-else-if="props.readingsTo" class="text-[12px] text-neutral-500 dark:text-neutral-400">
+      No readings yet. While a sweep runs they follow the point being measured; afterwards, the point under the cursor.
+    </p>
+    </Teleport>
   </section>
 </template>
 

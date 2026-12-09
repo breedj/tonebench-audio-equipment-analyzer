@@ -28,7 +28,7 @@ import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
 import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
-import { CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
+import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -65,10 +65,8 @@ import HarmonicsTable from './components/HarmonicsTable.vue'
 import ImdProductsTable from './components/ImdProductsTable.vue'
 import MultitoneTable from './components/MultitoneTable.vue'
 import OtherPeaksTable from './components/OtherPeaksTable.vue'
-import MeasurementHistoryPanel from './components/MeasurementHistoryPanel.vue'
 import MeasurementNotesPanel from './components/MeasurementNotesPanel.vue'
 import CollapsibleSection from './components/CollapsibleSection.vue'
-import MeasurementChecklist from './components/MeasurementChecklist.vue'
 import HistoryTable from './components/HistoryTable.vue'
 import { closeSimulationImport, simulationImportOpen } from './measurements/simulationImport'
 import type { SimulationSweepAxis } from './measurements/simulationAnalysis'
@@ -77,7 +75,6 @@ import AcSimulationImportDialog from './components/AcSimulationImportDialog.vue'
 import ScopeSimulationImportDialog from './components/ScopeSimulationImportDialog.vue'
 import AcImpedanceImportDialog from './components/AcImpedanceImportDialog.vue'
 import ChartDisplayPanel from './components/ChartDisplayPanel.vue'
-import MeasurementLayout from './components/MeasurementLayout.vue'
 import IconRailLayout from './components/IconRailLayout.vue'
 import ResultsDrawer from './components/ResultsDrawer.vue'
 import AnnotationsDrawerPanel, { type AnnotationTableView } from './components/AnnotationsDrawerPanel.vue'
@@ -85,6 +82,7 @@ import { sweepDrawerTabs, sweepRailItems } from './layout/sweepRailItems'
 import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
 import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './layout/responseRailItems'
 import { CROSSTALK_DRAWER_TABS, CROSSTALK_RAIL_ITEMS } from './layout/crosstalkRailItems'
+import { OUTPUT_IMPEDANCE_DRAWER_TABS, OUTPUT_IMPEDANCE_RAIL_ITEMS } from './layout/outputImpedanceRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
 import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
@@ -218,6 +216,7 @@ import ResponseSPlaneChart from './components/ResponseSPlaneChart.vue'
 import ResponseStabilityPanel from './components/ResponseStabilityPanel.vue'
 import ResponseChartChrome from './components/ResponseChartChrome.vue'
 import CrosstalkChartChrome from './components/CrosstalkChartChrome.vue'
+import OutputImpedanceChartChrome from './components/OutputImpedanceChartChrome.vue'
 import ImpedanceChartChrome from './components/ImpedanceChartChrome.vue'
 import ImpulseMeasurementSummary from './components/ImpulseMeasurementSummary.vue'
 import ImpulseChartChrome from './components/ImpulseChartChrome.vue'
@@ -229,7 +228,6 @@ import ProjectReportDialog from './components/ProjectReportDialog.vue'
 import ProjectExportDialog from './components/ProjectExportDialog.vue'
 import ProjectImportDialog from './components/ProjectImportDialog.vue'
 import ToolbarIcon from './components/ToolbarIcon.vue'
-import MeasurementStatusBar from './components/MeasurementStatusBar.vue'
 import ScreenshotDialog from './components/ScreenshotDialog.vue'
 import IssueReportDialog from './components/IssueReportDialog.vue'
 import SplashScreen from './components/SplashScreen.vue'
@@ -6500,6 +6498,35 @@ function onImpedanceAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
   impedanceZBottomOhms.value = impedanceZScale.value === 'Log' && w.yMin <= 0 ? 0.001 : axisNumber(Math.max(0, w.yMin))
 }
 
+// The output-impedance screen's rail and drawer (layout/outputImpedanceRailItems.ts). The two View
+// items are one OutputImpedanceDisplayPanel each; the chart card's Autofit asks whichever is there.
+const OUTPUT_IMPEDANCE_DISPLAY_SECTIONS = ['range', 'display'] as const
+const outputImpedanceDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onOutputImpedanceDisplayPanel(section: string, el: unknown) {
+  if (el) outputImpedanceDisplayPanels.set(section, el as { autofitAll: () => void })
+  else outputImpedanceDisplayPanels.delete(section)
+}
+function autofitOutputImpedanceChart() {
+  ;(outputImpedanceDisplayPanels.get('display') ?? outputImpedanceDisplayPanels.get('range'))?.autofitAll()
+}
+const OUTPUT_IMPEDANCE_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: BODE_ANNOTATION_VIEW, label: 'Zout', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
+// The strip: what MeasurementStatusBar carried. The detail is the runner's remainder (the pass, the
+// frequency) while it has one, else the point count; the figures are the time left and the drive.
+const outputImpedanceRunDetail = computed(() => {
+  if (outputImpedanceStatusDetail.value) return outputImpedanceStatusDetail.value
+  const total = outputImpedancePointCount.value
+  return total > 0 ? `${Math.min(outputImpedancePointsMeasured.value, total)} / ${total}` : null
+})
+const outputImpedanceRunSettings = computed(() => {
+  const parts: string[] = []
+  if (outputImpedanceRemainingLabel.value) parts.push(outputImpedanceRemainingLabel.value)
+  // Number.isFinite, not truthiness: 0 dBV is an ordinary drive level.
+  if (Number.isFinite(outputImpedanceGeneratorAmpDbv.value) && outputImpedanceTrace.value) parts.push(`gen ${outputImpedanceGeneratorAmpDbv.value.toFixed(2)} dBV`)
+  return parts.length ? parts.join(' · ') : null
+})
+
 function onOutputImpedanceAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
   const hz = wholeHzWindow(w.xMin, w.xMax)
   setAxisWindow(
@@ -6903,6 +6930,45 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 :disabled="!responseRunning"
                 title="Stops the measurement and silences the generator. Every point measured so far stays on screen."
                 @click="cancelFrequencyResponse"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
+            <!-- Output impedance's RUN SWEEP / CONTINUE / STOP, verbatim from the top of its old settings
+                 rail. CONTINUE exists only while the run is paused for the load change, and takes RUN
+                 SWEEP's slot then — one green button at a time. -->
+            <div v-else-if="isOutputImpedance" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                v-if="!outputImpedanceWaiting"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="outputImpedanceRunning || !!outputImpedanceConfigPanel?.invalid"
+                :title="
+                  outputImpedanceConfigPanel?.invalid ??
+                  'Measures the gain with the load connected, pauses for you to remove it, then measures again.'
+                "
+                @click="outputImpedanceConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run sweep
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn-run-go h-9 flex-none animate-pulse px-4"
+                title="The first pass is done and the generator is silent. Change the load — leave the amplifier on — then press to measure the second pass."
+                @click="continueOutputImpedance"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4l10 8-10 8V4zM17 4h2v16h-2z" /></svg>
+                Continue
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!outputImpedanceRunning"
+                title="Stops the measurement and silences the generator. A run stopped before the second pass has no Zout to keep; one stopped during it keeps the pairs measured so far."
+                @click="cancelOutputImpedance"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
                 Stop
@@ -8660,47 +8726,11 @@ onBeforeUnmount(() => stopLoadPolling?.())
           </template>
 
           <template v-else-if="isOutputImpedance">
-            <MeasurementLayout>
-              <template #rail>
-                <!-- RUN SWEEP / CONTINUE / STOP. CONTINUE exists only while the run is paused for the
-                     load change, and takes RUN SWEEP's slot then — one green button at a time. -->
-                <div class="flex gap-3">
-                  <button
-                    v-if="!outputImpedanceWaiting"
-                    type="button"
-                    class="btn-run-go"
-                    :disabled="outputImpedanceRunning || !!outputImpedanceConfigPanel?.invalid"
-                    :title="
-                      outputImpedanceConfigPanel?.invalid ??
-                      'Measures the gain with the load connected, pauses for you to remove it, then measures again.'
-                    "
-                    @click="outputImpedanceConfigPanel?.run()"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                    Run sweep
-                  </button>
-                  <button
-                    v-else
-                    type="button"
-                    class="btn-run-go animate-pulse"
-                    title="The first pass is done and the generator is silent. Change the load — leave the amplifier on — then press to measure the second pass."
-                    @click="continueOutputImpedance"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4l10 8-10 8V4zM17 4h2v16h-2z" /></svg>
-                    Continue
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-run-stop"
-                    :disabled="!outputImpedanceRunning"
-                    title="Stops the measurement and silences the generator. A run stopped before the second pass has no Zout to keep; one stopped during it keeps the pairs measured so far."
-                    @click="cancelOutputImpedance"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                    Stop
-                  </button>
-                </div>
-
+            <!-- The icon-rail frame (ported 2026-12-09; the handover draws no page for this kind, so it
+                 takes the stepped response's shape). Run sweep / Continue / Stop are in the measurement
+                 bar; the readings, annotations, notes and history are the results drawer. -->
+            <IconRailLayout :items="OUTPUT_IMPEDANCE_RAIL_ITEMS">
+              <template #item-sweep>
                 <OutputImpedanceConfigPanel
                   ref="outputImpedanceConfigPanel"
                   :running="outputImpedanceRunning"
@@ -8708,44 +8738,30 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :output-ranges-dbv="ranges?.outputRangesDbv"
                   @run="runOutputImpedance"
                 />
-
-                <OutputImpedanceReadoutPanel
-                  :trace="outputImpedanceTrace"
-                  :nominal-ohms="outputImpedanceNominalOhms"
-                  :load-ohms="outputImpedanceLoadOhms"
-                  :second-load-ohms="outputImpedanceSecondLoadOhms"
-                  :right-channel-is-reference="outputImpedanceReferenced"
-                  :generator-amp-dbv="outputImpedanceGeneratorAmpDbv"
-                  :input-range-dbv="outputImpedanceInputRangeDbv"
-                  :first-gain-at1k-db="outputImpedanceFirstGainAt1kDb"
-                  :second-gain-at1k-db="outputImpedanceSecondGainAt1kDb"
-                  :warning="outputImpedanceWarning"
-                  :resolution-ohms="outputImpedanceResolutionOhms"
-                  :unresolved-hz="outputImpedanceUnresolvedHz"
+              </template>
+              <!-- One OutputImpedanceDisplayPanel per View item, each drawing its own sections. -->
+              <template v-for="section in OUTPUT_IMPEDANCE_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <OutputImpedanceDisplayPanel
+                  :ref="(el) => onOutputImpedanceDisplayPanel(section, el)"
+                  :section="section"
+                  :traces="outputImpedanceTraces"
+                  :phase-available="outputImpedanceRunFacts.rightChannelIsReference"
+                  v-model:z-top-ohms="outputImpedanceZTopOhms"
+                  v-model:z-bottom-ohms="outputImpedanceZBottomOhms"
+                  v-model:z-scale="outputImpedanceZScale"
+                  v-model:show-damping-factor="outputImpedanceShowDampingFactor"
+                  v-model:show-phase="outputImpedanceShowPhase"
+                  v-model:x-from-hz="outputImpedanceXFromHz"
+                  v-model:x-to-hz="outputImpedanceXToHz"
+                  v-model:phase-top-deg="outputImpedancePhaseTopDeg"
+                  v-model:phase-bottom-deg="outputImpedancePhaseBottomDeg"
+                  v-model:thick-lines="outputImpedanceThickLines"
+                  v-model:show-data-points="outputImpedanceShowDataPoints"
+                  v-model:autofit-on-done="outputImpedanceAutofitOnDone"
                 />
               </template>
 
-              <template #status>
-                <MeasurementStatusBar
-                  :tone="outputImpedanceTone"
-                  :label="outputImpedanceStatusHeadline"
-                  :done="outputImpedancePointsMeasured"
-                  :total="outputImpedancePointCount"
-                >
-                  <span v-if="outputImpedancePointCount > 0" class="font-mono text-neutral-700 dark:text-neutral-200">
-                    {{ Math.min(outputImpedancePointsMeasured, outputImpedancePointCount) }} /
-                    {{ outputImpedancePointCount }}
-                  </span>
-                  <span v-if="outputImpedanceStatusDetail">{{ outputImpedanceStatusDetail }}</span>
-                  <span v-if="outputImpedanceRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ outputImpedanceRemainingLabel }}</span>
-                  <span v-if="Number.isFinite(outputImpedanceGeneratorAmpDbv) && outputImpedanceTrace">
-                    gen
-                    <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ outputImpedanceGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                  </span>
-                </MeasurementStatusBar>
-              </template>
-
-              <template #default>
+              <div class="flex min-w-0 flex-col gap-2">
                 <p v-if="outputImpedanceError" class="text-xs text-red-600 dark:text-red-400">{{ outputImpedanceError }}</p>
 
                 <!-- The pause, made impossible to miss: the run is holding the bench and nothing
@@ -8790,33 +8806,76 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :phase-bottom-deg="outputImpedancePhaseBottomDeg"
                   :show-damping-factor="outputImpedanceShowDampingFactor"
                   :damping-factor-nominal-ohms="outputImpedanceRunFacts.nominalOhms"
-                />
+                  chrome
+                >
+                  <!-- The card's status strip, toolbar and legend row, drawn inside the chart so its
+                       expand and its height fit take them in; the slot hands up its zoom. -->
+                  <template #chrome="z">
+                    <OutputImpedanceChartChrome
+                      :run-tone="outputImpedanceTone"
+                      :run-label="outputImpedanceStatusHeadline"
+                      :run-done="outputImpedancePointsMeasured"
+                      :run-total="outputImpedancePointCount"
+                      :run-detail="outputImpedanceRunDetail"
+                      :run-settings="outputImpedanceRunSettings"
+                      :trace="outputImpedanceTrace"
+                      :nominal-ohms="outputImpedanceRunFacts.nominalOhms"
+                      :phase-available="outputImpedanceRunFacts.rightChannelIsReference"
+                      :resolution-ohms="outputImpedanceResolutionOhms"
+                      :unresolved-hz="outputImpedanceUnresolvedHz"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :current-window="z.currentWindow"
+                      :x-from-hz="outputImpedanceXFromHz"
+                      :x-to-hz="outputImpedanceXToHz"
+                      :z-top-ohms="outputImpedanceZTopOhms"
+                      :z-bottom-ohms="outputImpedanceZBottomOhms"
+                      :overlays="overlays"
+                      :drawn-overlays="visibleOutputImpedanceOverlays"
+                      v-model:z-scale="outputImpedanceZScale"
+                      v-model:show-damping-factor="outputImpedanceShowDampingFactor"
+                      v-model:show-phase="outputImpedanceShowPhase"
+                      v-model:thick-lines="outputImpedanceThickLines"
+                      v-model:show-data-points="outputImpedanceShowDataPoints"
+                      v-model:autofit-on-done="outputImpedanceAutofitOnDone"
+                      @autofit="autofitOutputImpedanceChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onOutputImpedanceAxisWindow"
+                    />
+                  </template>
+                </ImpedanceChart>
+              </div>
 
-                <MeasurementNotesPanel />
-                <MeasurementHistoryPanel @error="reportError" @report="openReport" />
-              </template>
-
-              <template #aside>
-                <OutputImpedanceDisplayPanel
-                  :traces="outputImpedanceTraces"
-                  :phase-available="outputImpedanceRunFacts.rightChannelIsReference"
-                  v-model:z-top-ohms="outputImpedanceZTopOhms"
-                  v-model:z-bottom-ohms="outputImpedanceZBottomOhms"
-                  v-model:z-scale="outputImpedanceZScale"
-                  v-model:show-damping-factor="outputImpedanceShowDampingFactor"
-                  v-model:show-phase="outputImpedanceShowPhase"
-                  v-model:x-from-hz="outputImpedanceXFromHz"
-                  v-model:x-to-hz="outputImpedanceXToHz"
-                  v-model:phase-top-deg="outputImpedancePhaseTopDeg"
-                  v-model:phase-bottom-deg="outputImpedancePhaseBottomDeg"
-                  v-model:thick-lines="outputImpedanceThickLines"
-                  v-model:show-data-points="outputImpedanceShowDataPoints"
-                  v-model:autofit-on-done="outputImpedanceAutofitOnDone"
-                />
-
-                <MeasurementChecklist @error="reportError" />
-              </template>
-            </MeasurementLayout>
+              <ResultsDrawer :tabs="OUTPUT_IMPEDANCE_DRAWER_TABS" :badges="drawerBadges">
+                <template #tab-measurements>
+                  <OutputImpedanceReadoutPanel
+                    :trace="outputImpedanceTrace"
+                    :nominal-ohms="outputImpedanceNominalOhms"
+                    :load-ohms="outputImpedanceLoadOhms"
+                    :second-load-ohms="outputImpedanceSecondLoadOhms"
+                    :right-channel-is-reference="outputImpedanceReferenced"
+                    :generator-amp-dbv="outputImpedanceGeneratorAmpDbv"
+                    :input-range-dbv="outputImpedanceInputRangeDbv"
+                    :first-gain-at1k-db="outputImpedanceFirstGainAt1kDb"
+                    :second-gain-at1k-db="outputImpedanceSecondGainAt1kDb"
+                    :warning="outputImpedanceWarning"
+                    :resolution-ohms="outputImpedanceResolutionOhms"
+                    :unresolved-hz="outputImpedanceUnresolvedHz"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="OUTPUT_IMPEDANCE_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
           </template>
 
           <!-- Impedance, in the narrow-design frame (HANDOVER.md §3.6, ported 2026-12-09): the settings

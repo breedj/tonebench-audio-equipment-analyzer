@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import AnnotationsPanel from './AnnotationsPanel.vue'
-import { BODE_ANNOTATION_VIEW } from '../charts/annotationViews'
 import { computed, watch } from 'vue'
 import type { ImpedanceZScale } from '../api/client'
 import type { ImpedanceTrace } from '../composables/useImpedance'
@@ -17,12 +15,19 @@ import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
  * rather than a flag on ImpedanceDisplayPanel — that one carries a Nyquist view, a short standard
  * and a coherence toggle, none of which this screen has, and the damping-factor axis is this
  * screen's alone.
+ *
+ * <p>On the icon rail (2026-12-09) it is mounted once per View item and draws only that item's
+ * sections: `range` the three windows, `display` the rest. Its Autofit is the chart card's button,
+ * reaching {@link autofitAll} through the exposed instance, and its annotations are the drawer's.</p>
  */
 const props = defineProps<{
   traces: ImpedanceTrace[]
   /** Whether the run on screen measured a phase — the toggle is inert otherwise. */
   phaseAvailable: boolean
+  /** Which sections this instance draws; every section when not given. */
+  section?: 'range' | 'display'
 }>()
+const shows = (name: 'range' | 'display') => !props.section || props.section === name
 
 const zTopOhms = defineModel<number>('zTopOhms', { required: true })
 const zBottomOhms = defineModel<number>('zBottomOhms', { required: true })
@@ -182,27 +187,17 @@ function autofitAll() {
   if (props.phaseAvailable) autofitPhase()
 }
 
+// Only one instance fits when a run ends, or two View items would fit twice.
 watch(running, (isRunning, wasRunning) => {
+  if (props.section && props.section !== 'display') return
   if (wasRunning && !isRunning && autofitOnDone.value) autofitAll()
 })
+
+defineExpose({ autofitAll })
 </script>
 
 <template>
-  <!-- The chart's one Autofit, at the top of the rail and in no section at all. It used to sit
-       inside the first axis section, which read as if it belonged to that one axis (Joost,
-       2026-10-18) — it has always fitted every axis the chart is showing, and now it looks like a
-       chart action rather than a range control. Above the sections rather than between them so it
-       is in the same place on every screen. -->
-  <button
-    type="button"
-    class="btn-panel-accent"
-    title="Fits every axis to what is drawn, live and history: the frequency window to the measured band, then the ohms and phase axes to the curves inside it. The damping-factor axis follows the ohms one — it is that window inverted."
-    @click="autofitAll"
-  >
-    Autofit
-  </button>
-
-  <CollapsibleSection title="Impedance axis" size="xs">
+  <CollapsibleSection v-if="shows('range')" title="Impedance axis" size="xs">
     <label
       class="tb-field"
       title="Logarithmic is the one scale that fits a solid-state amplifier's milliohms and a tube amplifier's ohms in one window, and puts the damping-factor curve on a mirrored axis. Linear reads a flat Zout as flat."
@@ -223,8 +218,6 @@ watch(running, (isRunning, wasRunning) => {
         <input :value="zTopOhms" type="number" step="any" class="tb-input" @change="onTopZChange" />
       </label>
     </div>
-    <!-- The chart's one Autofit, in the first axis section rather than a scroll below the fields
-         it overwrites. -->
     <label class="tb-check-row" title="The damping factor — nominal over |Zout| — on a right-hand axis that mirrors the ohms axis.">
       <input v-model="showDampingFactor" type="checkbox" class="tb-check" />
       Show damping factor
@@ -239,7 +232,7 @@ watch(running, (isRunning, wasRunning) => {
     </label>
   </CollapsibleSection>
 
-  <CollapsibleSection v-if="showPhase && phaseAvailable" title="Phase axis" size="xs">
+  <CollapsibleSection v-if="shows('range') && showPhase && phaseAvailable" title="Phase axis" size="xs">
     <div class="grid grid-cols-2 gap-2.5">
       <label class="tb-field">
         Bottom (°)
@@ -252,11 +245,11 @@ watch(running, (isRunning, wasRunning) => {
     </div>
   </CollapsibleSection>
 
-  <CollapsibleSection title="Frequency range (Hz)" size="xs">
+  <CollapsibleSection v-if="shows('range')" title="Frequency range (Hz)" size="xs">
     <FrequencyRangeBoxes v-model:from="xFromHz" v-model:to="xToHz" from-label="From" to-label="To" />
   </CollapsibleSection>
 
-  <CollapsibleSection title="Display">
+  <CollapsibleSection v-if="shows('display')" title="Display">
     <label class="tb-check-row">
       <input v-model="autofitOnDone" type="checkbox" class="tb-check" /> Autofit when measurement done
     </label>
@@ -267,5 +260,4 @@ watch(running, (isRunning, wasRunning) => {
     </div>
   </CollapsibleSection>
 
-  <AnnotationsPanel :view="BODE_ANNOTATION_VIEW" />
 </template>

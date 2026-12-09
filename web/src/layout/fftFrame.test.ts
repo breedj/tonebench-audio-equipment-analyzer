@@ -66,7 +66,7 @@ describe('the FFT screen in the icon-rail frame', () => {
     const name = app.indexOf('{{ currentType?.name }}</span>')
     const save = app.indexOf('title="Save the current settings into this measurement."')
     const trios = [...app.matchAll(/role="group" aria-label="Run controls"/g)].map((m) => m.index!)
-    expect(trios).toHaveLength(7)
+    expect(trios).toHaveLength(8)
     for (const at of trios) {
       expect(at).toBeGreaterThan(name)
       expect(at).toBeLessThan(save)

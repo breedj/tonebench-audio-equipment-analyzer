@@ -61,9 +61,12 @@ const { showPage } = useManual()
 
     <h2>Running it</h2>
     <p>
-      <strong>Run sweep</strong> starts the first pass, into Load 1: the level is probed at 1 kHz if
+      The settings are the <strong>Sweep</strong> item on the icon rail at the left, and the run
+      buttons are in the bar at the top beside the measurement's name. <strong>Run sweep</strong>
+      starts the first pass, into Load 1: the level is probed at 1 kHz if
       it is output-referred, the input range is chosen, and the grid is walked once. Then the
-      generator goes silent, a banner appears and the run waits. <strong>Swap the load for Load 2 —
+      generator goes silent, a banner appears above the chart, <strong>Continue</strong> takes Run
+      sweep's place in the bar, and the run waits. <strong>Swap the load for Load 2 —
       leave the amplifier on and everything else as it is — and press Continue.</strong> The second
       pass walks the same grid at the same generator level, and the curve appears point by point as
       the pairs complete. <strong>Stop</strong> at any time ends the run; stopped during the wait it
@@ -75,7 +78,7 @@ const { showPage } = useManual()
       headroom for the second. A damping factor of 286 is a gain difference of 0.03 dB between the
       passes, and a range step between them — a tenth of a decibel of absolute gain error — would
       read as three times the whole answer. If the range does step up during a pass (the clip
-      backstop is still live), the Measurements panel says which points were read across it.
+      backstop is still live), the Measurements tab says which points were read across it.
     </p>
 
     <h3>A break in the audio stream</h3>
@@ -100,7 +103,7 @@ const { showPage } = useManual()
     <h3>How long it takes</h3>
     <p>
       The estimate under the settings is both passes and the one probe before the first; the load
-      change between them is yours and is not in it. The status bar's "about 2 min left" is measured
+      change between them is yours and is not in it. The chart's status strip's "about 2 min left" is measured
       from the points as they land. While the run waits for <strong>CONTINUE</strong> it shows
       nothing, and the timing starts again when the second pass does, so the minutes spent changing
       the load are never taken for slow points.
@@ -113,7 +116,7 @@ const { showPage } = useManual()
       reading. What that difference solves to for your two loads is the smallest Zout the run can
       tell from zero — <strong>4.61 mΩ</strong> for 8 Ω then 4 Ω, a damping factor of 1736 against
       8 Ω. A point that solves below it is quoted as a bound: <strong>&lt; 4.61 mΩ</strong> and
-      <strong>&gt; 1736</strong> in the Measurements panel and the report, and the amber line counts
+      <strong>&gt; 1736</strong> in the Measurements tab and the report, and the amber line counts
       them. An excellent solid-state amplifier can be below it everywhere, and that is the right
       answer: its damping factor is too high for this method to put a number on. A point that solves
       to an impedance no source can have — the output read as if nothing were driving it — gets its
@@ -277,7 +280,7 @@ const { showPage } = useManual()
     <p>
       With it on, the right output is looped to the right input in both passes, each gain is measured
       as a complex value (the stepped response's phase measurement), the ratio is complex, and Zout
-      comes out with its phase: the coil is recovered at its true size, and the Measurements panel
+      comes out with its phase: the coil is recovered at its true size, and the Measurements tab
       quotes the series R and L at the top of the band. It costs one cable. Both methods agree on a
       resistive Zout.
     </p>
@@ -290,9 +293,12 @@ const { showPage } = useManual()
       the impedance each one corresponds to — the way a chart carries °C and °F. Read ohms on the
       left, damping factor on the right, and the impedance window and its <strong>Autofit</strong>
       drive both. The cursor readout gives the pair together. <strong>Show phase</strong> is offered only for a
-      referenced run. The display panel is the impedance panel's without the Nyquist view and the
-      calibration curves: the ohms window and scale, the phase window, the frequency window and the
-      style toggles, with the one <strong>Autofit</strong> at the top of the rail fitting all three.
+      referenced run. The rail's <strong>Range</strong> item holds the ohms window and scale with the
+      damping-factor and phase switches, the phase window and the frequency window; its
+      <strong>Display</strong> item the style toggles. On the chart's toolbar, <strong>Autofit</strong>
+      fits all three windows, <strong>Set axis</strong> types the frequency and ohms windows, and three
+      chips quote the 1 kHz point, the worst point and the median; the legend row switches the
+      damping-factor axis and the phase.
     </p>
     <p>
       Checking a saved run in <strong>History</strong> draws it with its own nominal load and its own
@@ -301,7 +307,7 @@ const { showPage } = useManual()
       with nothing on the bench.
     </p>
     <p>
-      The <strong>Measurements</strong> panel quotes Zout and DF at the points nearest
+      The <strong>Measurements</strong> tab of the results drawer under the chart quotes Zout and DF at the points nearest
       <strong>20 Hz, 1 kHz and 20 kHz</strong> — the three a specification gives — the worst point
       (the highest impedance, the lowest damping factor) and the median, a point below the resolution
       quoted as the bound described above, then the two gains the 1 kHz

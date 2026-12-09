@@ -67,6 +67,11 @@ const props = withDefaults(
      * screenshot.</p>
      */
     autoOn?: boolean
+    /**
+     * The chart toolbar's size (HANDOVER.md §3.4): 30 px tall to sit in the 44 px toolbar row beside
+     * its 30 px buttons, the caption and value a size down. The rail's tiles keep the 52 px.
+     */
+    compact?: boolean
   }>(),
   {
     display: '',
@@ -77,6 +82,7 @@ const props = withDefaults(
     title: undefined,
     autoTitle: undefined,
     autoOn: false,
+    compact: false,
   },
 )
 
@@ -248,7 +254,8 @@ const bodyStyle = computed(() => ({ backgroundColor: 'var(--surface-panel)' }))
 <template>
   <div
     ref="tile"
-    class="flex h-[52px] items-stretch gap-1 rounded-xl border p-1 transition"
+    class="flex items-stretch border transition"
+    :class="compact ? 'h-[30px] gap-0.5 rounded-lg p-0.5' : 'h-[52px] gap-1 rounded-xl p-1'"
     :style="{
       ...tileStyle,
       ...(open ? { boxShadow: `0 0 0 3px var(--kind-${tone}-badge-border)` } : {}),
@@ -257,7 +264,8 @@ const bodyStyle = computed(() => ({ backgroundColor: 'var(--surface-panel)' }))
   >
     <button
       type="button"
-      class="flex w-7 shrink-0 items-center justify-center rounded-lg text-lg font-semibold transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/10"
+      class="flex shrink-0 items-center justify-center font-semibold transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/10"
+      :class="compact ? 'w-6 rounded-md text-base' : 'w-7 rounded-lg text-lg'"
       :style="inkStyle"
       :disabled="!canStepDown"
       :title="neighbours.down ? `${label}: ${neighbours.down}` : undefined"
@@ -272,17 +280,17 @@ const bodyStyle = computed(() => ({ backgroundColor: 'var(--surface-panel)' }))
     <component
       :is="hasGrid ? 'button' : 'div'"
       :type="hasGrid ? 'button' : undefined"
-      class="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left"
-      :class="hasGrid ? 'transition hover:brightness-95 dark:hover:brightness-110' : ''"
+      class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+      :class="[compact ? 'rounded-md px-1.5' : 'rounded-lg px-2', hasGrid ? 'transition hover:brightness-95 dark:hover:brightness-110' : '']"
       :style="bodyStyle"
       :aria-haspopup="hasGrid ? 'dialog' : undefined"
       :aria-expanded="hasGrid ? open : undefined"
       @click="hasGrid ? (open = !open) : undefined"
     >
       <span class="flex min-w-0 flex-1 flex-col justify-center leading-tight">
-        <span class="truncate text-[10.5px] font-medium text-neutral-500 dark:text-neutral-400">{{ label }}</span>
+        <span class="truncate font-medium text-neutral-500 dark:text-neutral-400" :class="compact ? 'text-[9.5px] leading-[11px]' : 'text-[10.5px]'">{{ label }}</span>
         <slot>
-          <span class="truncate text-[15px] font-semibold tabular-nums" :style="inkStyle">
+          <span class="truncate font-semibold tabular-nums" :class="compact ? 'text-[12.5px] leading-[14px]' : 'text-[15px]'" :style="inkStyle">
             {{ display }}<span v-if="suffix" class="text-[11px] font-medium">{{ suffix }}</span>
           </span>
         </slot>
@@ -307,7 +315,8 @@ const bodyStyle = computed(() => ({ backgroundColor: 'var(--surface-panel)' }))
 
     <button
       type="button"
-      class="flex w-7 shrink-0 items-center justify-center rounded-lg text-lg font-semibold transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/10"
+      class="flex shrink-0 items-center justify-center font-semibold transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/10"
+      :class="compact ? 'w-6 rounded-md text-base' : 'w-7 rounded-lg text-lg'"
       :style="inkStyle"
       :disabled="!canStepUp"
       :title="neighbours.up ? `${label}: ${neighbours.up}` : undefined"

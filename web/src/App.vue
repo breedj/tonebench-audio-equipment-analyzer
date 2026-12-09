@@ -90,6 +90,7 @@ import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
 import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
+import ScopeChartChrome from './components/ScopeChartChrome.vue'
 import ScopeEyeChart from './components/ScopeEyeChart.vue'
 import ScopeOverviewStrip from './components/ScopeOverviewStrip.vue'
 import ScopeConfigPanel from './components/ScopeConfigPanel.vue'
@@ -106,6 +107,7 @@ import {
   scopeGeneratorToParams,
 } from './scope/generator'
 import {
+  capturedScopeChannels,
   DEFAULT_SCOPE_DISPLAY,
   scopeDisplayFromParams,
   scopeDisplayToParams,
@@ -2796,6 +2798,16 @@ const scopeConfigPanel = ref<InstanceType<typeof ScopeConfigPanel> | null>(null)
  *  icon-rail port, 2026-12-09). */
 const scopeDisplayPanel = ref<InstanceType<typeof ScopeDisplayPanel> | null>(null)
 const SCOPE_DRAWER_TABS = scopeDrawerTabs()
+/** The frame, so a Math chip on the chart card can open the Math panel. */
+const scopeRail = ref<InstanceType<typeof IconRailLayout> | null>(null)
+/** Which inputs the record carries — the chart card's L and R disable a channel not captured. */
+const scopeCapturedChannels = computed(() => capturedScopeChannels(scopeRecord.value?.channels))
+/** Why the card's trigger-level stepper is dead, or null: the Trigger panel's own two cases. */
+const scopeTriggerLevelBlocked = computed(() => {
+  if (scopeMode.value === 'Roll') return 'Roll has no trigger: it draws the newest samples as they arrive.'
+  if (scopeTriggerSource.value === 'Stimulus') return 'The stimulus trigger fires on the generator’s own repeat and has no level.'
+  return null
+})
 /** The drawer's Annotations tab: the scope has one chart that carries notes. */
 const SCOPE_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: OSCILLOSCOPE_ANNOTATION_VIEW, label: 'Oscilloscope', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
@@ -8175,7 +8187,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                  annotations, notes and history are the results drawer. ScopeConfigPanel and
                  ScopeDisplayPanel are each one form, mounted once (Acquire, Display) with their
                  other sections carried to their own items by RailItemPortal. -->
-            <IconRailLayout :items="SCOPE_RAIL_ITEMS">
+            <IconRailLayout ref="scopeRail" :items="SCOPE_RAIL_ITEMS">
               <template #item-generator>
                   <GeneratorPanel
                     ref="scopeGeneratorPanel"
@@ -8269,51 +8281,13 @@ onBeforeUnmount(() => stopLoadPolling?.())
               </template>
 
               <div class="flex min-w-0 flex-col gap-2">
-                <div class="flex items-center gap-2">
-                  <div class="min-w-0 flex-1">
-                    <MeasurementStatusBar
-                      :tone="responseRunToneByName(scopePhase)"
-                      :label="scopeProgressLabel"
-                      :done="scopeRecordsTaken"
-                      :total="0"
-                      :badge="scopeTriggerState.state"
-                      :badge-detail="scopeTriggerState.detail"
-                      :badge-tone="scopeTriggerState.tone"
-                    >
-                      <span v-if="scopeRecord">
-                        <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ scopeRecord.frameCount.toLocaleString() }}</span>
-                        samples
-                      </span>
-                    </MeasurementStatusBar>
-                  </div>
-                  <!-- The chart's one Autofit, beside the status line until the chart card is built. -->
-                  <button
-                    type="button"
-                    class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold hover:brightness-95 disabled:opacity-50"
-                    :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
-                    title="Fits both axes to the record on screen: the time window to the whole record, the V/div and centre to the trace inside it."
-                    @click="scopeDisplayPanel?.autofitAll()"
-                  >
-                    Autofit
-                  </button>
-                </div>
-
                 <p v-if="scopeRunError" class="text-xs text-red-600 dark:text-red-400">{{ scopeRunError }}</p>
                 <p v-else-if="scopeError" class="text-xs text-red-600 dark:text-red-400">{{ scopeError }}</p>
 
-                <!-- The zoom bar navigates a time axis, which the X-Y view does not have. -->
-                <ScopeOverviewStrip
-                  v-if="!scopePlaneShowing"
-                  :overview="scopeOverview"
-                  :window="scopeStripWindow"
-                  :bounds="scopeStripBounds"
-                  :show-left="scopeShowLeft"
-                  :show-right="scopeShowRight"
-                  @update:window="onScopeStripWindow"
-                />
 
                 <ScopeXyChart
                   v-if="scopeXyShowing"
+                  chrome
                   ref="scopeXyChart"
                   :record="scopeRecord"
                   :volts-per-division="scopeVoltsPerDivision"
@@ -8322,7 +8296,48 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :intensity-mode="scopeIntensityMode"
                   :intensity-palette="scopeIntensityPalette"
                   :persistence-key="scopePersistenceKey"
-                />
+                >
+                  <template #chrome="z">
+                    <ScopeChartChrome
+                      :run-tone="responseRunToneByName(scopePhase)"
+                      :run-label="scopeProgressLabel"
+                      :trigger-state="scopeTriggerState"
+                      :flags="z.flags"
+                      :notes="z.notes"
+                      :expand-target="z.root"
+                      :time-from-s="scopeTimeFromS"
+                      :time-to-s="scopeTimeToS"
+                      :captured="scopeCapturedChannels"
+                      :trigger-level-blocked="scopeTriggerLevelBlocked"
+                      :maths="scopeMaths"
+                      :rows="scopeMeasurementTableRows"
+                      :overlays="overlays"
+                      v-model:record-seconds="scopeRecordSeconds"
+                      v-model:volts-per-division="scopeVoltsPerDivision"
+                      v-model:volt-offset-v="scopeVoltOffsetV"
+                      v-model:trigger-level-v="scopeTriggerLevelV"
+                      v-model:chart-view="scopeChartView"
+                      v-model:cursors="scopeCursors"
+                      v-model:cursor-style="scopeCursorStyle"
+                      v-model:drawing="scopeDrawing"
+                      v-model:thick-lines="scopeThickLines"
+                      v-model:show-data-points="scopeShowDataPoints"
+                      v-model:show-trigger-level="scopeShowTriggerLevel"
+                      v-model:show-residual="scopeShowResidual"
+                      v-model:show-left="scopeShowLeft"
+                      v-model:show-right="scopeShowRight"
+                      v-model:persistence="scopePersistence"
+                      v-model:intensity-mode="scopeIntensityMode"
+                      v-model:intensity-palette="scopeIntensityPalette"
+                      @autofit="scopeDisplayPanel?.autofitAll()"
+                      @trigger-level-committed="onScopeTriggerLevelCommitted"
+                      @cursors-committed="onScopeCursorsCommitted"
+                      @pick-measurements="scopeMeasurementPickerOpen = true"
+                      @open-math="scopeRail?.openItem('math')"
+                      @clear-persistence="scopePersistenceCleared++"
+                    />
+                  </template>
+                </ScopeXyChart>
 
                 <ScopeEyeChart
                   v-else-if="scopeEyeShowing"
@@ -8339,6 +8354,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
 
                 <OscilloscopeScreenChart
                   v-else
+                  chrome
                   ref="scopeChart"
                   v-model:annotations="shownAnnotations"
                   :cursor-style="scopeCursorStyle"
@@ -8386,7 +8402,64 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   @viewport="onScopeViewport"
                   @trigger-level-committed="onScopeTriggerLevelCommitted"
                   @cursors-committed="onScopeCursorsCommitted"
-                />
+                >
+                  <template #chrome="z">
+                    <ScopeChartChrome
+                      :run-tone="responseRunToneByName(scopePhase)"
+                      :run-label="scopeProgressLabel"
+                      :trigger-state="scopeTriggerState"
+                      :flags="z.flags"
+                      :notes="z.notes"
+                      :expand-target="z.root"
+                      :time-from-s="scopeTimeFromS"
+                      :time-to-s="scopeTimeToS"
+                      :captured="scopeCapturedChannels"
+                      :trigger-level-blocked="scopeTriggerLevelBlocked"
+                      :maths="scopeMaths"
+                      :rows="scopeMeasurementTableRows"
+                      :overlays="overlays"
+                      v-model:record-seconds="scopeRecordSeconds"
+                      v-model:volts-per-division="scopeVoltsPerDivision"
+                      v-model:volt-offset-v="scopeVoltOffsetV"
+                      v-model:trigger-level-v="scopeTriggerLevelV"
+                      v-model:chart-view="scopeChartView"
+                      v-model:cursors="scopeCursors"
+                      v-model:cursor-style="scopeCursorStyle"
+                      v-model:drawing="scopeDrawing"
+                      v-model:thick-lines="scopeThickLines"
+                      v-model:show-data-points="scopeShowDataPoints"
+                      v-model:show-trigger-level="scopeShowTriggerLevel"
+                      v-model:show-residual="scopeShowResidual"
+                      v-model:show-left="scopeShowLeft"
+                      v-model:show-right="scopeShowRight"
+                      v-model:persistence="scopePersistence"
+                      v-model:intensity-mode="scopeIntensityMode"
+                      v-model:intensity-palette="scopeIntensityPalette"
+                      @autofit="scopeDisplayPanel?.autofitAll()"
+                      @trigger-level-committed="onScopeTriggerLevelCommitted"
+                      @cursors-committed="onScopeCursorsCommitted"
+                      @pick-measurements="scopeMeasurementPickerOpen = true"
+                      @open-math="scopeRail?.openItem('math')"
+                      @clear-persistence="scopePersistenceCleared++"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @apply="z.apply()"
+                    />
+                    <!-- The zoom bar, the navigator over the whole record, as the card's last row
+                         above the plot: it moves the window the toolbar's zoom buttons also move. -->
+                    <ScopeOverviewStrip
+                      class="mx-3 mt-1"
+                                        :overview="scopeOverview"
+                      :window="scopeStripWindow"
+                      :bounds="scopeStripBounds"
+                      :show-left="scopeShowLeft"
+                      :show-right="scopeShowRight"
+                      @update:window="onScopeStripWindow"
+                    />
+                  </template>
+                </OscilloscopeScreenChart>
               </div>
 
               <ResultsDrawer :tabs="SCOPE_DRAWER_TABS">

@@ -26,11 +26,11 @@ import { stepLadder } from '../panels/stepperGrid'
 import { clampWindow, fromChartMs, recordWindow, scopeTimeScale, toChartMs } from '../scope/timeAxis'
 import {
   SCOPE_CURSOR_MODES,
-  cursorPairNeedsPlacing,
   cursorTimeBBox,
   cursorTimeBFromBox,
   cursorsTrack,
-  placeCursorPair,
+  withLevelCursors,
+  withTimeCursors,
   type ScopeCursorMode,
   type ScopeCursors,
 } from '../scope/cursors'
@@ -673,25 +673,13 @@ const windowSpan = computed(() => {
  * the reader has put somewhere is never moved for them.</p>
  */
 function toggleTimeCursors(on: boolean) {
-  const next: ScopeCursors = { ...cursors.value, timeOn: on }
-  if (on && cursorPairNeedsPlacing(next.timeAS, next.timeBS, timeFromS.value, timeToS.value)) {
-    const placed = placeCursorPair(timeFromS.value, timeToS.value)
-    next.timeAS = placed.a
-    next.timeBS = placed.b
-  }
-  cursors.value = next
+  cursors.value = withTimeCursors(cursors.value, on, timeFromS.value, timeToS.value)
   emit('cursorsCommitted')
 }
 
 function toggleVoltCursors(on: boolean) {
-  const next: ScopeCursors = { ...cursors.value, voltOn: on }
   const level = voltWindow(voltsPerDivision.value, voltOffsetV.value)
-  if (on && cursorPairNeedsPlacing(next.voltAV, next.voltBV, level.bottomV, level.topV)) {
-    const placed = placeCursorPair(level.bottomV, level.topV)
-    next.voltAV = placed.a
-    next.voltBV = placed.b
-  }
-  cursors.value = next
+  cursors.value = withLevelCursors(cursors.value, on, level.bottomV, level.topV)
   emit('cursorsCommitted')
 }
 

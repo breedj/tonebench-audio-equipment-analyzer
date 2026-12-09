@@ -132,6 +132,32 @@ export function cursorPairNeedsPlacing(a: number, b: number, min: number, max: n
 }
 
 /**
+ * The time pair switched on or off, <b>placed where it can be seen</b> on the way on when it has to
+ * be (see <code>cursorPairNeedsPlacing</code>). One function for the Cursors section's button and the
+ * chart toolbar's, so the two cannot place a pair differently.
+ */
+export function withTimeCursors(cursors: ScopeCursors, on: boolean, fromS: number, toS: number): ScopeCursors {
+  const next: ScopeCursors = { ...cursors, timeOn: on }
+  if (on && cursorPairNeedsPlacing(next.timeAS, next.timeBS, fromS, toS)) {
+    const placed = placeCursorPair(fromS, toS)
+    next.timeAS = placed.a
+    next.timeBS = placed.b
+  }
+  return next
+}
+
+/** The level pair, likewise — placed inside the vertical window it will be drawn in. */
+export function withLevelCursors(cursors: ScopeCursors, on: boolean, bottomV: number, topV: number): ScopeCursors {
+  const next: ScopeCursors = { ...cursors, voltOn: on }
+  if (on && cursorPairNeedsPlacing(next.voltAV, next.voltBV, bottomV, topV)) {
+    const placed = placeCursorPair(bottomV, topV)
+    next.voltAV = placed.a
+    next.voltBV = placed.b
+  }
+  return next
+}
+
+/**
  * The level of a drawn trace at one time, by straight interpolation between the two samples either
  * side — what Track puts its level cursor at.
  *

@@ -62,8 +62,11 @@ const props = withDefaults(
     intensityPalette?: DecayPalette
     /** The open measurement, so a switch throws the accumulated figure away. */
     persistenceKey?: string | number
+    /** Drawn with the screen's chart card through the `chrome` slot; see OscilloscopeScreenChart. */
+    chrome?: boolean
   }>(),
   {
+    chrome: false,
     running: false,
     persistence: 'Off',
     intensityMode: 'Single',
@@ -105,6 +108,13 @@ const viewport = computed<Viewport>(() => {
 })
 
 const truncationNote = computed(() => xyTruncationNote(xy.value))
+
+/** The truncation flag, for the chart card's status strip when `chrome` is on. */
+const chromeFlags = computed(() =>
+  truncationNote.value
+    ? [{ key: 'truncated', label: 'truncated', detail: truncationNote.value, tone: 'amber' as const }]
+    : [],
+)
 
 const summary = computed(() => {
   const figure = xy.value
@@ -500,8 +510,19 @@ watch(
 </script>
 
 <template>
-  <div ref="root" class="panel-surface flex flex-col gap-1 rounded-xl p-3">
-    <div class="flex min-h-6 items-center justify-between gap-2">
+  <div ref="root" class="panel-surface relative flex flex-col rounded-xl" :class="props.chrome ? 'border border-neutral-200 dark:border-neutral-800' : 'gap-1 p-3'">
+    <!-- The chart card's rows; the summary, the truncation flag and the hover reading go to its
+         status strip. -->
+    <slot
+      name="chrome"
+      v-bind="{
+        root,
+        flags: chromeFlags,
+        notes: hover ?? summary ?? '',
+      }"
+    />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-1 px-3 pb-3' : 'contents'">
+    <div v-if="!props.chrome" class="flex min-h-6 items-center justify-between gap-2">
       <div class="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
         <span class="font-medium text-neutral-700 dark:text-neutral-200">X–Y</span>
         <span v-if="summary">{{ summary }}</span>
@@ -530,8 +551,11 @@ watch(
       </p>
     </div>
 
-    <p v-if="truncationNote" class="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+    <!-- Under the card its flag carries this as a tooltip: a line that comes and goes below the
+         plot would resize it. -->
+    <p v-if="truncationNote && !props.chrome" class="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
       {{ truncationNote }}
     </p>
+    </div>
   </div>
 </template>

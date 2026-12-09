@@ -16,7 +16,7 @@ const config = read('../components/ScopeConfigPanel.vue')
 const display = read('../components/ScopeDisplayPanel.vue')
 
 function scopeBranch(): string {
-  const start = app.indexOf('<IconRailLayout :items="SCOPE_RAIL_ITEMS">')
+  const start = app.indexOf('<IconRailLayout ref="scopeRail" :items="SCOPE_RAIL_ITEMS">')
   const end = app.indexOf('</IconRailLayout>', start)
   expect(start, 'the oscilloscope renders through IconRailLayout').toBeGreaterThan(0)
   return app.slice(start, end)
@@ -56,7 +56,8 @@ describe('the oscilloscope in the icon-rail frame', () => {
     expect(display).not.toContain('@click="autofitAll"')
     expect(display).toContain('defineExpose({ autofitAll })')
     expect(display).not.toContain('<AnnotationsPanel')
-    expect(scopeBranch()).toContain('@click="scopeDisplayPanel?.autofitAll()"')
+    // On the chart card's toolbar now (ScopeChartChrome), on both views.
+    expect(scopeBranch()).toContain('@autofit="scopeDisplayPanel?.autofitAll()"')
   })
 
   it('puts Autoset, Force trigger and the run trio in the measurement bar, in that order', () => {

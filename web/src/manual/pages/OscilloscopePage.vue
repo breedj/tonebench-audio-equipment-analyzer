@@ -43,6 +43,22 @@ const { showPage } = useManual()
       measurements</strong>, <strong>Reading over time</strong>, <strong>Annotations</strong>,
       <strong>Notes</strong> and <strong>History</strong>.
     </p>
+    <p>
+      Above the plot, the chart card has three rows. The <strong>status strip</strong> says whether
+      the scope is running, what the trigger is doing (Armed, Ready, Trig'd, Auto, Scan or Stop), and any
+      flag on the record on screen — averaged, untriggered, the mask verdict — followed by the time
+      window and the record length. The <strong>toolbar</strong> carries the four knobs turned most:
+      <strong>Time/div</strong>, <strong>V/div</strong>, <strong>Centre (V)</strong> and
+      <strong>Trig level (V)</strong>, each with <strong>−</strong>/<strong>+</strong>. Time/div and
+      V/div open the 1-2-5 grid behind the value; Centre and Trig level are typed. Centre moves one
+      division a press, and the trigger level a tenth of one. Then <strong>Y–T</strong> /
+      <strong>X–Y</strong>, the time and level cursor buttons, <strong>Autofit</strong>, the zoom
+      buttons, and <strong>View</strong> (Drawing, the Show switches, Persistence, and the cursors'
+      style and mode). The <strong>legend row</strong> under it has the L and R switches,
+      <strong>Math 1</strong> and <strong>Math 2</strong> (click one to open the Math panel), a chip
+      for each selected measurement with its × and a <strong>+</strong> to add more, and a chip for
+      each stored capture you have ticked in History. The zoom bar sits under that.
+    </p>
 
     <h3>Acquisition</h3>
     <ul>
@@ -2121,7 +2137,7 @@ const { showPage } = useManual()
     </p>
     <div class="manual-note">
       <p>
-        <strong>It is not Autofit.</strong> Autofit, beside the status line above the chart, frames the
+        <strong>It is not Autofit.</strong> Autofit, on the chart card's toolbar, frames the
         <em>record</em> — the whole of it across. That is the right answer for looking at a capture
         and the wrong one for looking at a waveform: a 20 ms record of a 1 kHz tone drawn whole is
         twenty cycles in a few hundred pixels, where nothing about the shape of one can be read.

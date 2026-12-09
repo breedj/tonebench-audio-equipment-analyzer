@@ -95,6 +95,18 @@ function press(id: string) {
   if (wasPinned) reveal(id)
 }
 
+/**
+ * Opens one item from outside the rail — a chip on the chart that names a panel (the oscilloscope's
+ * Math chips). A press would close it again if it were already the fly-out, so only a closed item is
+ * pressed; a pinned one is revealed, as its own button does.
+ */
+function openItem(id: string) {
+  if (!props.items.some((item) => item.id === id)) return
+  if (pinned.value.includes(id)) reveal(id)
+  else if (open.value !== id) press(id)
+}
+defineExpose({ openItem })
+
 function togglePin(id: string) {
   apply(railPinToggled(state.value, id))
 }

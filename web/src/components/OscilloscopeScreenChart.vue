@@ -147,6 +147,11 @@ const cursors = defineModel<ScopeCursors>('cursors', { default: () => ({ ...DEFA
 // no default to `false`, which silently turned the ordinal badges off on every chart but the FFT's.
 const props = withDefaults(defineProps<{
   annotationNumbers?: boolean
+  /**
+   * Drawn with the screen's chart card (ScopeChartChrome) through the `chrome` slot, which replaces
+   * this chart's own header and expand button. Left out — a report — the chart is as it was.
+   */
+  chrome?: boolean
   /** The slice on screen, or null before anything has been captured. */
   record: ScopeRecordResponse | null
   voltsPerDivision: number
@@ -2954,6 +2959,19 @@ const maskBadge = computed(() => {
 })
 
 /** The window in the one place a reader needs it spelled out — what fromChartMs is for. */
+/**
+ * The header's badges as one list, for the chart card's status strip when `chrome` is on: the same
+ * three, in the same order, so a warning keeps the leftmost place there too.
+ */
+const headerFlags = computed(() => {
+  const flags: { key: string; label: string; detail: string; tone: 'amber' | 'emerald' | 'red' | 'neutral' }[] = []
+  if (recordFlag.value) flags.push({ key: 'record', label: recordFlag.value.label, detail: recordFlag.value.detail, tone: 'amber' })
+  if (maskBadge.value)
+    flags.push({ key: 'mask', label: maskBadge.value.label, detail: maskBadge.value.detail, tone: maskBadge.value.pass ? 'emerald' : 'red' })
+  if (rateBadge.value) flags.push({ key: 'rate', label: rateBadge.value.label, detail: rateBadge.value.detail, tone: 'neutral' })
+  return flags
+})
+
 const windowNote = computed(
   () =>
     `${formatScopeTime(xWindowMs.value.min, spanMs.value)} to ${formatScopeTime(xWindowMs.value.max, spanMs.value)}`,
@@ -2963,10 +2981,18 @@ const windowNote = computed(
 <template>
   <section
     ref="root"
-    class="relative flex flex-col gap-1 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800"
+    class="relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800"
+    :class="props.chrome ? '' : 'gap-1 p-3'"
   >
-    <ExpandToggle class="absolute right-3 top-3" :target="root" />
-    <div class="min-h-6 pr-9 flex items-center justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
+    <!-- The oscilloscope's chart card (ScopeChartChrome) when `chrome`: it replaces this chart's
+         header and expand button, and the badges and notes below ride to its status strip. -->
+    <slot
+      name="chrome"
+      v-bind="{ zoomed, canGoBack, back: zoomBack, reset: resetZoom, apply: applyZoomToAxis, root, flags: headerFlags, notes: `${windowNote} · ${recordNote}` }"
+    />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-1 px-3 pb-3' : 'contents'">
+    <ExpandToggle v-if="!props.chrome" class="absolute right-3 top-3" :target="root" />
+    <div v-if="!props.chrome" class="min-h-6 pr-9 flex items-center justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
       <span class="shrink-0">Oscilloscope</span>
       <span
         v-if="recordFlag"
@@ -3110,6 +3136,7 @@ const windowNote = computed(
         @pointerup="onBoxPointerUp"
         @pointercancel="onBoxPointerUp"
       ></div>
+    </div>
     </div>
   </section>
 </template>

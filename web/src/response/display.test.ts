@@ -282,3 +282,12 @@ describe("a stored run's removed delay", () => {
     expect(responseLatencySamplesFromParams(null)).toBeNull()
   })
 })
+
+describe('wholeHzWindow', () => {
+  it('rounds a zoom out to the whole hertz the typed boxes hold, never below 1 Hz', async () => {
+    const { wholeHzWindow } = await import('./display')
+    expect(wholeHzWindow(137.24, 6250.5)).toEqual({ fromHz: 137, toHz: 6251 })
+    expect(wholeHzWindow(0.3, 0.8)).toEqual({ fromHz: 1, toHz: 2 })
+    expect(wholeHzWindow(20, 20000)).toEqual({ fromHz: 20, toHz: 20000 })
+  })
+})

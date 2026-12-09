@@ -799,7 +799,7 @@ const { showPage } = useManual()
       band the chart shows, and the chart follows them immediately — they are the window, not a
       starting suggestion. Drag a box across the plot to zoom both axes instead; while you are zoomed
       a <strong>Reset zoom</strong> button appears in the chart header, and that button, a
-      double-click on the plot, or simply changing either dropdown all return you to the window the
+      double-click on the plot, or simply changing either box all return you to the window the
       Display panel names.
     </p>
 

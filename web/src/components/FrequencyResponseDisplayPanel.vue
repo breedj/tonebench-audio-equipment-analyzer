@@ -12,7 +12,7 @@ import { useFrequencyResponse, type ResponseTrace } from '../composables/useFreq
 import { useMeasurements, type OverlayEntry } from '../composables/useMeasurements'
 import { autofitRange } from '../measurements/autofitRange'
 import { fitDbWindow, type DbWindowBounds } from '../charts/dbWindow'
-import { RESPONSE_X_FROM_OPTIONS, RESPONSE_X_TO_OPTIONS, snapResponseXWindow } from '../response/display'
+import { snapResponseXWindow } from '../response/display'
 import {
   DELAY_MAX_US,
   DELAY_MIN_US,
@@ -28,6 +28,7 @@ import AnnotationsPanel from './AnnotationsPanel.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { vFrequency } from '../directives/frequency'
+import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
 
 /**
  * Whether coherence is a meaningful thing to offer. A chirp measures it from the cross-spectra of
@@ -203,8 +204,6 @@ const DB_WINDOW: DbWindowBounds = { step: DB_STEP, pad: 1, minSpan: DB_MIN_SPAN,
 
 // The dropdowns' own values and the outward snap both live in response/display.ts: this panel and
 // the crosstalk one offer the same window, and "Set axis" has to land on a value a select can show.
-const X_FROM_OPTIONS = RESPONSE_X_FROM_OPTIONS
-const X_TO_OPTIONS = RESPONSE_X_TO_OPTIONS
 
 const DELAY_VIEWS: { value: ResponseDelayView; label: string }[] = [
   { value: 'None', label: 'None' },
@@ -468,7 +467,7 @@ function autofitDelay() {
   delayBottomUs.value = Math.max(DELAY_MIN_US, fitted.bottom)
 }
 
-/** Fits the frequency range to the measured band, snapped to the dropdown's own options. */
+/** Fits the frequency range to the measured band, rounded out to the 1-2-5 rungs. */
 function autofitX() {
   const list = fitTraces.value.filter((t) => t.freqHz.length > 0)
   if (list.length === 0) return
@@ -549,26 +548,7 @@ watch(running, (isRunning, wasRunning) => {
        Range item it is the section that holds the pin and the close button whatever else comes and
        goes beneath it (layout/railItemContext.ts). -->
   <CollapsibleSection v-if="shows('range')" title="Frequency range (Hz)" size="xs">
-    <div class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field">
-        From
-        <select
-          v-model.number="xFromHz"
-          class="tb-input"
-        >
-          <option v-for="hz in X_FROM_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-        </select>
-      </label>
-      <label class="tb-field">
-        To
-        <select
-          v-model.number="xToHz"
-          class="tb-input"
-        >
-          <option v-for="hz in X_TO_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-        </select>
-      </label>
-    </div>
+    <FrequencyRangeBoxes v-model:from="xFromHz" v-model:to="xToHz" from-label="From" to-label="To" />
   </CollapsibleSection>
 
   <!-- The axis windows, first in the rail and laid out the way the FFT screen's Level range /

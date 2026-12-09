@@ -121,7 +121,7 @@ const UNIT = 'text-[11px] text-slate-400'
         </label>
       </div>
       <span class="text-[11px] text-slate-400 dark:text-neutral-500">
-        Which stretch of the curve is drawn; rounded outward to the Range panel's own steps.
+        Which stretch of the curve is drawn; rounded out to whole hertz.
       </span>
       <div class="flex gap-1.5">
         <button type="button" :class="CHIP" @click="audioBand">Audio 20–20k</button>

@@ -8,6 +8,7 @@ import RailItemPortal from './RailItemPortal.vue'
 import { dbOhmsToOhms } from '../impedance/equivalent'
 import { MIN_PHASE_SPAN_DEG } from '../impedance/phaseAxis'
 import { standardOnGrid } from '../impedance/standard'
+import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
 
 const props = defineProps<{
   traces: ImpedanceTrace[]
@@ -269,7 +270,7 @@ function roundUp125(v: number): number {
 let fittedThisRun = false
 
 /**
- * The measured band, snapped out to the dropdowns' own presets — the same shape as every other
+ * The measured band, rounded out to the 1-2-5 rungs these boxes were once dropdowns of — the same shape as every other
  * panel's, over every curve on the chart rather than the live one alone. A stored 20 Hz–20 kHz run
  * checked on under a sweep that has reached 400 Hz is still a curve the window has to hold.
  */
@@ -389,26 +390,7 @@ watch(
        watcher belong to one instance. The frequency window first: it is the one both views have. -->
   <RailItemPortal item="range">
     <CollapsibleSection title="Frequency axis" size="xs">
-      <div class="grid grid-cols-2 gap-2.5">
-        <label class="tb-field">
-          From (Hz)
-          <select
-            v-model.number="xFromHz"
-            class="tb-input"
-          >
-            <option v-for="hz in X_FROM_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-          </select>
-        </label>
-        <label class="tb-field">
-          To (Hz)
-          <select
-            v-model.number="xToHz"
-            class="tb-input"
-          >
-            <option v-for="hz in X_TO_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-          </select>
-        </label>
-      </div>
+      <FrequencyRangeBoxes v-model:from="xFromHz" v-model:to="xToHz" />
 
       <label class="tb-check-row">
         <!--

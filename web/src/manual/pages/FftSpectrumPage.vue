@@ -1517,15 +1517,10 @@ const { showPage } = useManual()
       <strong>Level range</strong> and <strong>Frequency range</strong> (the rail's <strong>Level</strong> and <strong>Freq.</strong>) set the spectrum's window.
       One <strong>Autofit</strong>, on the chart's toolbar, fits both: the frequency axis to 10 Hz and
       just past Nyquist for the current sample rate, and the level axis to the highest and lowest
-      point plotted with 10 dB of headroom. The two frequency lists overlap across the whole band —
-      <strong>From</strong> runs 5 Hz to 50 kHz and <strong>To</strong> 10 Hz to 100 kHz — so a
-      window inside one decade, 5 to 10 kHz for a tweeter's breakup or 20 to 100 Hz for a hum, can
-      be picked rather than dragged. Because they overlap, picking one past the other would reverse
-      the window, so the other end moves instead: a From at or above the current To pushes To up to
-      the next entry above it, and a To at or below the current From pulls From down to the next
-      entry below. The <strong>To</strong> list ends at 100 kHz,
-      which covers a 192 kHz capture whole; a bench that can reach 384 kHz gets a 200 kHz entry as
-      well, so the wider band can be chosen by hand and not only reached with Autofit. <strong>Units</strong> picks what the level axis reads:
+      point plotted with 10 dB of headroom. <strong>From (Hz)</strong> and <strong>To (Hz)</strong>
+      are typed, in whole hertz, so any window can be set — 5 to 10 kHz for a tweeter's breakup, 37
+      to 250 Hz around a hum — and <code>2k5</code> reads as 2500. A From at or above To is refused
+      with a red line naming the other end, and the boxes keep what they had. <strong>Units</strong> picks what the level axis reads:
       <strong>dBV</strong> per bin; <strong>dBV/√Hz</strong>, a noise density, which is the bin's
       power spread over the window's equivalent noise bandwidth (dBV − 10·log₁₀ ENBW, about
       −6.4 dB for Hann at 65536 points and 192 kHz) so a noise floor sits at the same height

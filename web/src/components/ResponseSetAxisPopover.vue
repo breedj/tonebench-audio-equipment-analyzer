@@ -7,7 +7,7 @@ import { parseResponseAxisDrafts, responseAxisDraftsOf } from '../response/setAx
  * The body of the frequency-response chart card's **Set axis** popover: the frequency window on every
  * projection, and the level or gain window under Bode, which is the one projection with a value axis
  * the Range panel types. Seeded with the window on screen — the Bode zoom when there is one — so zoom,
- * open, Apply keeps it. App.vue snaps the frequency pair onto the Range panel's dropdown lists, as
+ * open, Apply keeps it. App.vue rounds the frequency pair out to whole hertz, which the Range panel's typed boxes hold, as
  * the zoom's old "write this into the panel" button did (response/setAxis.ts).
  */
 const props = defineProps<{
@@ -108,7 +108,7 @@ const HEADING = 'flex items-center gap-1.5 text-[12.5px] font-semibold text-neut
           </span>
         </label>
       </div>
-      <span class="text-[11px] text-slate-400 dark:text-neutral-500">{{ props.frequencyNote ?? "Rounded outward to the Range panel's own steps." }}</span>
+      <span class="text-[11px] text-slate-400 dark:text-neutral-500">{{ props.frequencyNote ?? 'Rounded out to whole hertz.' }}</span>
       <div class="flex gap-1.5">
         <button type="button" :class="CHIP" @click="audioBand">Audio 20–20k</button>
         <button type="button" :class="CHIP" @click="fit">Fit all</button>

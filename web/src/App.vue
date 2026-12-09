@@ -228,7 +228,7 @@ import {
   DEFAULT_RESPONSE_DISPLAY,
   responseDisplayFromParams,
   responsePhaseKindFromParams,
-  snapResponseXWindow,
+  wholeHzWindow,
   type ResponseDisplay,
 } from './response/display'
 import { snapSweepAxisWindow, sweepDisplayFromParams, type SweepDisplay } from './sweep/display'
@@ -2077,7 +2077,7 @@ function onResponseSetAxis(w: import('./charts/zoomHistory').ZoomWindow) {
     onResponseAxisWindow(w)
     return
   }
-  const snapped = snapResponseXWindow(w.xMin, w.xMax)
+  const snapped = wholeHzWindow(w.xMin, w.xMax)
   responseXFromHz.value = snapped.fromHz
   responseXToHz.value = snapped.toHz
 }
@@ -6339,7 +6339,9 @@ function setAxisWindow(
 }
 
 function onSpectrumAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  setAxisWindow(w, { from: chartXFrom, to: chartXTo }, { top: chartYTop, bottom: chartYBottom })
+  // The frequency boxes hold whole hertz (FrequencyRangeBoxes), so the zoom is rounded out to them.
+  const hz = wholeHzWindow(w.xMin, w.xMax)
+  setAxisWindow({ ...w, xMin: hz.fromHz, xMax: hz.toHz }, { from: chartXFrom, to: chartXTo }, { top: chartYTop, bottom: chartYBottom })
 }
 
 function onSweepAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
@@ -6349,14 +6351,13 @@ function onSweepAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
     : sweepUnit.value === 'sinad'
       ? { top: sweepYSinadTopDb, bottom: sweepYSinadBottomDb }
       : { top: sweepYTopDb, bottom: sweepYBottomDb }
-  // Two of these pairs are dropdowns -- the frequency axis' and the percent axis' -- so they snap
-  // outward to a value the list offers, as the Bode screens' frequency boxes do; written raw they
-  // rendered as blank selects. The typed pairs take the window as it is.
+  // The percent pair is a dropdown and snaps outward to a value its list offers (written raw it
+  // rendered as a blank select); the frequency pair is typed and is rounded out to whole hertz.
   setAxisWindow(snapSweepAxisWindow(w, !isAmplitudeSweep.value, percent), { from: sweepXFrom, to: sweepXTo }, y)
 }
 
 function onResponseAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  const snapped = snapResponseXWindow(w.xMin, w.xMax)
+  const snapped = wholeHzWindow(w.xMin, w.xMax)
   responseXFromHz.value = snapped.fromHz
   responseXToHz.value = snapped.toHz
   const y = responseView.value === 'Dbv' ? { top: responseYTopDbv, bottom: responseYBottomDbv } : { top: responseYTopDb, bottom: responseYBottomDb }
@@ -6365,7 +6366,7 @@ function onResponseAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
 }
 
 function onCrosstalkAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  const snapped = snapResponseXWindow(w.xMin, w.xMax)
+  const snapped = wholeHzWindow(w.xMin, w.xMax)
   crosstalkXFromHz.value = snapped.fromHz
   crosstalkXToHz.value = snapped.toHz
   crosstalkYTopDb.value = axisNumber(w.yMax)
@@ -6381,13 +6382,13 @@ function onImpulseFreqAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
 }
 
 /**
- * Set axis and "write this zoom into the panel": the frequency pair snapped outward onto the Range
- * panel's dropdowns (the response screens' own lists — written raw they rendered as blank selects),
- * the ohms as typed. A window with no ohms (Set axis under the complex plane) leaves them alone, and
+ * Set axis and "write this zoom into the panel": the frequency pair rounded outward to whole hertz,
+ * which the Range panel's typed boxes hold (it was snapped onto dropdowns until 2026-12-09), the
+ * ohms as typed. A window with no ohms (Set axis under the complex plane) leaves them alone, and
  * a log axis is kept off zero, which it cannot reach.
  */
 function onImpedanceAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  const snapped = snapResponseXWindow(w.xMin, w.xMax)
+  const snapped = wholeHzWindow(w.xMin, w.xMax)
   impedanceXFromHz.value = snapped.fromHz
   impedanceXToHz.value = snapped.toHz
   if (!Number.isFinite(w.yMin) || !Number.isFinite(w.yMax)) return
@@ -6396,8 +6397,9 @@ function onImpedanceAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
 }
 
 function onOutputImpedanceAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
+  const hz = wholeHzWindow(w.xMin, w.xMax)
   setAxisWindow(
-    w,
+    { ...w, xMin: hz.fromHz, xMax: hz.toHz },
     { from: outputImpedanceXFromHz, to: outputImpedanceXToHz },
     { top: outputImpedanceZTopOhms, bottom: outputImpedanceZBottomOhms },
   )

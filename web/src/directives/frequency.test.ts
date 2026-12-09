@@ -68,3 +68,35 @@ describe('frequency boxes', () => {
     expect(count).toBeGreaterThanOrEqual(58)
   })
 })
+
+/**
+ * Every chart's frequency window is two typed boxes (Joost, 2026-12-09), not 5 / 10 / 20 …
+ * dropdowns: the shared FrequencyRangeBoxes, on every display panel that had them.
+ */
+describe('chart frequency windows', () => {
+  const read = (name: string) => readFileSync(resolve(__dirname, '../components', name), 'utf8')
+  const PANELS = [
+    'ChartDisplayPanel.vue',
+    'SweepDisplayPanel.vue',
+    'FrequencyResponseDisplayPanel.vue',
+    'ImpedanceDisplayPanel.vue',
+    'CrosstalkDisplayPanel.vue',
+    'OutputImpedanceDisplayPanel.vue',
+  ]
+
+  it('are FrequencyRangeBoxes on every display panel, and no frequency dropdown is left', () => {
+    for (const name of PANELS) {
+      const text = read(name)
+      expect(text, name).toMatch(/<FrequencyRangeBoxes v-model:from="\w+" v-model:to="\w+"/)
+      expect(text, name).not.toMatch(/<option v-for="(hz|f|v) in (X_FROM_OPTIONS|X_TO_OPTIONS|fromOptions|toOptions)"/)
+    }
+  })
+
+  it('refuse a crossing and anything below 1 Hz, in whole hertz', () => {
+    const boxes = read('FrequencyRangeBoxes.vue')
+    expect(boxes.match(/^\s+v-frequency\.int$/gm)).toHaveLength(2)
+    expect(boxes).toContain('From must be below To')
+    expect(boxes).toContain('To must be above From')
+    expect(boxes).toContain('typed < 1')
+  })
+})

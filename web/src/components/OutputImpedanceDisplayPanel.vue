@@ -9,6 +9,7 @@ import { useOutputImpedance } from '../composables/useOutputImpedance'
 import { dbOhmsToOhms } from '../impedance/equivalent'
 import { MIN_PHASE_SPAN_DEG } from '../impedance/phaseAxis'
 import CollapsibleSection from './CollapsibleSection.vue'
+import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
 
 /**
  * The output-impedance chart's display rail: the ohms window and scale, the damping-factor and
@@ -252,20 +253,7 @@ watch(running, (isRunning, wasRunning) => {
   </CollapsibleSection>
 
   <CollapsibleSection title="Frequency range (Hz)" size="xs">
-    <div class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field">
-        From
-        <select v-model.number="xFromHz" class="tb-input">
-          <option v-for="hz in X_FROM_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-        </select>
-      </label>
-      <label class="tb-field">
-        To
-        <select v-model.number="xToHz" class="tb-input">
-          <option v-for="hz in X_TO_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-        </select>
-      </label>
-    </div>
+    <FrequencyRangeBoxes v-model:from="xFromHz" v-model:to="xToHz" from-label="From" to-label="To" />
   </CollapsibleSection>
 
   <CollapsibleSection title="Display">

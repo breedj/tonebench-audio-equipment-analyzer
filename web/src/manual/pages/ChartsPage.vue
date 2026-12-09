@@ -178,7 +178,10 @@ import SettingsTable from '../components/SettingsTable.vue'
       <code>2.5k</code>, <code>2k5</code> and <code>2500</code> are all 2500 Hz, and
       <code>11k.3</code> is 11 300 Hz. Spaces and a trailing <code>Hz</code> are ignored. The box
       shows the plain number once you press Enter or leave it, and puts back what was there if it
-      cannot read what you typed. The up and down arrow keys still step the value.
+      cannot read what you typed. The up and down arrow keys still step the value. A chart's own
+      <strong>From</strong> and <strong>To</strong> take whole hertz and refuse a From at or above
+      To with a red line naming the other end; <strong>Set axis</strong> writes a zoom into them
+      rounded out to whole hertz, while <strong>Autofit</strong> rounds out to 5, 10, 20, 50 …
     </p>
     <p>
       Small amber <strong>▲</strong> and <strong>▼</strong> triangles in the corners of a plot mean a

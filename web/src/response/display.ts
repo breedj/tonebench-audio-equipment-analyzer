@@ -330,6 +330,17 @@ export const RESPONSE_X_TO_OPTIONS: readonly number[] = [
 ]
 
 /**
+ * A frequency window as **Set axis** writes it into a chart's typed From/To boxes (2026-12-09):
+ * rounded outward to whole hertz, which is what those boxes hold, and never below 1 Hz or with To
+ * at or below From. Autofit still uses `snapResponseXWindow`'s rungs; a typed or zoomed window
+ * keeps the figures it was given.
+ */
+export function wholeHzWindow(fromHz: number, toHz: number): { fromHz: number; toHz: number } {
+  const from = Math.max(1, Math.floor(fromHz))
+  return { fromHz: from, toHz: Math.max(from + 1, Math.ceil(toHz)) }
+}
+
+/**
  * The narrowest pair of offered values that still contains `fromHz..toHz` — outward, never inward,
  * so a window set from a zoom (or from Autofit) shows everything the zoom did and a little more.
  */

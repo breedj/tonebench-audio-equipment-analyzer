@@ -55,9 +55,9 @@ describe('the impedance chart card', () => {
     expect(chrome).toContain("import { impedanceReadings } from '../impedance/readings'")
   })
 
-  it('snaps a typed frequency window onto the Range dropdowns and keeps a log axis off zero', () => {
+  it('rounds a typed frequency window out to whole hertz and keeps a log axis off zero', () => {
     const handler = app.slice(app.indexOf('function onImpedanceAxisWindow'), app.indexOf('function onImpedanceAxisWindow') + 700)
-    expect(handler).toContain('snapResponseXWindow(w.xMin, w.xMax)')
+    expect(handler).toContain('wholeHzWindow(w.xMin, w.xMax)')
     expect(handler).toContain("impedanceZScale.value === 'Log' && w.yMin <= 0")
   })
 })

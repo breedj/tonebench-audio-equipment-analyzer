@@ -3,12 +3,6 @@ import { computed, watch } from 'vue'
 import type { DeviceRanges } from '../api/client'
 import { useChartDisplay } from '../composables/useChartDisplay'
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
-import {
-  FREQ_FROM_PRESETS,
-  FREQ_TO_PRESETS,
-  freqRangeAfterFromChange,
-  freqRangeAfterToChange,
-} from '../freqRangePresets'
 import { SPECTRUM_UNIT_OPTIONS } from '../spectrumUnits'
 import type { SegmentedOption } from '../panels/segmented'
 import type { HarmonicMarkerUnit } from '../spectrumUnits'
@@ -21,6 +15,7 @@ import { DEFAULT_ANNOTATION_STYLES, type AnnotationStyle } from '../measurements
 import AnnotationsDrawerPanel, { type AnnotationTableView } from './AnnotationsDrawerPanel.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
+import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
 
 /**
  * The bench's rate ladders, for the one preset that depends on them. Handed down from the app's own
@@ -105,61 +100,6 @@ const processRight = computed(() => spectrumConfig.value?.processRight ?? false)
 watch(processLeft, (enabled) => { visibleL.value = enabled }, { immediate: true })
 watch(processRight, (enabled) => { visibleR.value = enabled }, { immediate: true })
 
-/**
- * Nyquist's own bucket for the 384 kHz rate (the top of Autofit's ladder — see autofitFreqToFor in
- * SpectrumChart.vue), offered only on a bench that can reach it: the list otherwise ends at
- * 100 kHz, which is the whole of a 192 kHz capture and all any other rate can show.
- *
- * It has to be a *preset* rather than something Autofit leaves behind. withCurrentValue below folds
- * whatever is selected into the list, so pressing Autofit at 384 kHz did put 200000 in the dropdown
- * — and picking any other entry dropped it again, with no way back to the band short of another
- * Autofit. A window wider than Nyquist just shows empty spectrum above it, which 100 kHz already
- * does at 48 and 96 kHz.
- *
- * <p><b>Keyed on the rates the bench reports, not on the experimental checkbox.</b> It was that
- * checkbox until a split's halves started offering the rate unasked — see
- * <c>AnalyzerDeviceFactory.BuildHalf</c> — which left the rate reachable on exactly the bench it
- * exists for and no window in which to see it. The reported ladder is a property of the bench
- * rather than of the staged rate, so the original reasoning survives: the entry does not appear and
- * vanish as the rate is changed.</p>
- */
-const EXPERIMENTAL_384K_FREQ_TO_HZ = 200000
-const canReach384k = computed(() => (props.ranges?.sampleRatesHz ?? []).includes(384000))
-
-// Dropdowns, like Stimulus — but Autofit can land on a value outside the preset list (e.g. 25000,
-// from the sample-rate-derived target), so the current value is folded into its own list rather
-// than dropped, the same way a value loaded from a saved measurement wouldn't be silently lost.
-function withCurrentValue(presets: number[], current: number): number[] {
-  return presets.includes(current) ? presets : [...presets, current].sort((a, b) => a - b)
-}
-const fromOptions = computed(() => withCurrentValue([...FREQ_FROM_PRESETS], xFrom.value))
-const toOptions = computed(() =>
-  withCurrentValue(
-    canReach384k.value ? [...FREQ_TO_PRESETS, EXPERIMENTAL_384K_FREQ_TO_HZ] : [...FREQ_TO_PRESETS],
-    xTo.value,
-  ),
-)
-
-/**
- * The two selects are bound to the pick rather than to `xFrom`/`xTo` directly, because the lists
- * overlap across the whole band (freqRangePresets.ts) and so a pick can reverse the window. The
- * other end is moved to the next entry past it instead -- which is why these are `@change`
- * handlers on a `:value` and not a `v-model`: v-model writes the reversed value first, and the
- * chart redraws on it before the rule can answer.
- */
-function onFromPicked(event: Event) {
-  const picked = Number((event.target as HTMLSelectElement).value)
-  const next = freqRangeAfterFromChange(picked, { fromHz: xFrom.value, toHz: xTo.value }, toOptions.value)
-  xFrom.value = next.fromHz
-  xTo.value = next.toHz
-}
-
-function onToPicked(event: Event) {
-  const picked = Number((event.target as HTMLSelectElement).value)
-  const next = freqRangeAfterToChange(picked, { fromHz: xFrom.value, toHz: xTo.value }, fromOptions.value)
-  xFrom.value = next.fromHz
-  xTo.value = next.toHz
-}
 
 // A unit switch moves every level on the chart by the same constant (about -6 dB for a 4 Hz ENBW,
 // -20 dB more for a DUT of 20 dB gain), so the window that fitted the old unit is wrong for the
@@ -239,28 +179,9 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
     </CollapsibleSection>
 
     <CollapsibleSection v-if="section === 'freq'" title="Frequency range" size="xs">
-      <div class="grid grid-cols-2 gap-2.5">
-        <label class="tb-field">
-          From
-          <select
-            :value="xFrom"
-            class="rounded border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700"
-            @change="onFromPicked"
-          >
-            <option v-for="f in fromOptions" :key="f" :value="f">{{ f }}</option>
-          </select>
-        </label>
-        <label class="tb-field">
-          To
-          <select
-            :value="xTo"
-            class="rounded border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700"
-            @change="onToPicked"
-          >
-            <option v-for="f in toOptions" :key="f" :value="f">{{ f }}</option>
-          </select>
-        </label>
-      </div>
+      <!-- Typed, in whole hertz (Joost, 2026-12-09), where they were two overlapping dropdowns that
+           moved the other end when a pick crossed it; a crossing is refused with a line now. -->
+      <FrequencyRangeBoxes v-model:from="xFrom" v-model:to="xTo" />
     </CollapsibleSection>
 
     <!-- text-xs throughout, the same size SweepDisplayPanel uses, so the two screens' display

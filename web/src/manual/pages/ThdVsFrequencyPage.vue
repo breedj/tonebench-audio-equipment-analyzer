@@ -254,8 +254,8 @@ const { showPage } = useManual()
       the icon rail on the left; <strong>Level</strong>, <strong>Freq.</strong> and
       <strong>Display</strong> under View hold the two axis windows and the display switches. Each
       opens over the chart and closes with Esc or a click elsewhere, or can be pinned beside the chart
-      with its pin. <strong>Run sweep</strong> and <strong>Cancel</strong> are at the right of the bar
-      above the chart. Under the chart is the results drawer: <strong>Live sweep</strong>,
+      with its pin. <strong>Run sweep</strong> and <strong>Cancel</strong> are in the bar above the
+      chart, right after the measurement's name. Under the chart is the results drawer: <strong>Live sweep</strong>,
       <strong>Annotations</strong>, <strong>Notes</strong> and <strong>History</strong>, one row per
       stored result, whose eye draws it on the chart.
     </p>

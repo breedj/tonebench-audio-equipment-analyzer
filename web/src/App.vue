@@ -6563,6 +6563,130 @@ onBeforeUnmount(() => stopLoadPolling?.())
               class="h-2 w-2 shrink-0 rounded-full bg-red-500"
               title="Unsaved changes"
             ></span>
+            <!-- RUN / SINGLE / STOP, on the screens in the icon-rail frame (HANDOVER.md §2.1), between the
+                 measurement's name and Save (Joost, 2026-12-09): the first thing after what is
+                 selected is what starts it, ahead of the things done to its settings. Every screen not
+                 yet ported keeps its trio at the top of its own rail. The handlers, disabled states and
+                 tooltips are the ones the FFT rail carried, moved verbatim; the buttons are the rail's
+                 own classes at the bar's height. -->
+            <div v-if="isFftScreen" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="status?.acquiring || stimulusLevelProbe.settling"
+                :title="
+                  stimulusLevelProbe.settling
+                    ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
+                    : 'Starts the generator(s) and acquisition using whatever is currently configured in the Generator and FFT settings panels.'
+                "
+                @click="runFromCurrentSettings"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                type="button"
+                class="btn-run-single h-9 flex-none px-4"
+                :disabled="status?.acquiring || stimulusLevelProbe.settling"
+                :title="
+                  stimulusLevelProbe.settling
+                    ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
+                    : 'Same as Run, but captures one settled spectrum (the configured average count, or one FFT if averaging is off) and stops automatically — no need to press Stop.'
+                "
+                @click="singleShotCapture"
+              >
+                Single
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!status?.acquiring && !status?.generatorLeft.enabled && !status?.generatorRight.enabled"
+                title="Stops acquisition and silences both generator channels."
+                @click="stopMeasurement"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
+            <!-- The sweep screens' Run sweep / Cancel, moved here with the icon-rail port, verbatim
+                 from the top of the old settings rail. -->
+            <div v-else-if="isSweepKind" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                v-if="!sweepRunning"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="!!activeSweepPanel?.invalid"
+                :title="
+                  activeSweepPanel?.invalid ??
+                  (isImdSweep
+                    ? 'Plays the two-tone pair at each level of the configured range and records the intermodulation products at each point.'
+                    : isAmplitudeSweep
+                      ? 'Steps the generator across the configured voltage range at one frequency and records the harmonics at each point.'
+                      : 'Steps the generator across the configured frequency range and records the harmonics at each point.')
+                "
+                @click="activeSweepPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run sweep
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                title="Stops the sweep and silences the generator. The points already measured are kept."
+                @click="cancelSweep"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Cancel
+              </button>
+            </div>
+            <!-- The frequency response's trio, verbatim from the top of its old settings rail: Run and
+                 Single for the chirp, Run sweep for the stepped sine (a run of minutes, so repeating it
+                 is not a mode anyone wants), and Stop for both. -->
+            <div v-else-if="isFrequencyResponse" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                v-if="isChirpResponse"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="responseRunning || !!responseConfigPanel?.invalid"
+                :title="responseConfigPanel?.invalid ?? 'Sweeps a chirp across the band and re-measures until you press Stop.'"
+                @click="runFrequencyResponse(true)"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                v-if="isChirpResponse"
+                type="button"
+                class="btn-run-single h-9 flex-none px-4"
+                :disabled="responseRunning || !!responseConfigPanel?.invalid"
+                :title="responseConfigPanel?.invalid ?? 'Measures the frequency response once and stops.'"
+                @click="runFrequencyResponse(false)"
+              >
+                Single
+              </button>
+              <button
+                v-if="isSteppedResponse"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="responseRunning || !!steppedResponseConfigPanel?.invalid"
+                :title="steppedResponseConfigPanel?.invalid ?? 'Steps a tone across the band, measuring level and phase at each point.'"
+                @click="steppedResponseConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run sweep
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!responseRunning"
+                title="Stops the measurement and silences the generator. The curves from the last completed pass stay on screen."
+                @click="cancelFrequencyResponse"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <!-- Separates what is selected from what can be done to it. Purely a rule: `aria-hidden`
                  so it is not read out as a control. -->
             <span class="mx-2 h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800" aria-hidden="true"></span>
@@ -6781,134 +6905,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
                  Literal hues with no dark-theme twin, for the reason that component gives: #2563eb
                  is light enough to carry on either ground, and a second value would be one more to
                  keep in step. 28 px rather than 36: it is a shortcut, not an action. -->
-            <!-- RUN / SINGLE / STOP, on the screens in the icon-rail frame (HANDOVER.md §2.1): on the
-                 right of this bar, where the narrow design puts them, because that frame has no
-                 settings column left to head. Every screen not yet ported keeps its trio at the top of
-                 its own rail. The handlers, disabled states and tooltips are the ones the FFT rail
-                 carried, moved verbatim; the buttons are the rail's own classes at the bar's height. -->
-            <div v-if="isFftScreen" class="ml-auto flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
-              <button
-                type="button"
-                class="btn-run-go h-9 flex-none px-4"
-                :disabled="status?.acquiring || stimulusLevelProbe.settling"
-                :title="
-                  stimulusLevelProbe.settling
-                    ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
-                    : 'Starts the generator(s) and acquisition using whatever is currently configured in the Generator and FFT settings panels.'
-                "
-                @click="runFromCurrentSettings"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                Run
-              </button>
-              <button
-                type="button"
-                class="btn-run-single h-9 flex-none px-4"
-                :disabled="status?.acquiring || stimulusLevelProbe.settling"
-                :title="
-                  stimulusLevelProbe.settling
-                    ? 'Setting the level — it plays its own stimulus and owns the analyzer until it is done.'
-                    : 'Same as Run, but captures one settled spectrum (the configured average count, or one FFT if averaging is off) and stops automatically — no need to press Stop.'
-                "
-                @click="singleShotCapture"
-              >
-                Single
-              </button>
-              <button
-                type="button"
-                class="btn-run-stop h-9 flex-none px-4"
-                :disabled="!status?.acquiring && !status?.generatorLeft.enabled && !status?.generatorRight.enabled"
-                title="Stops acquisition and silences both generator channels."
-                @click="stopMeasurement"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                Stop
-              </button>
-            </div>
-            <!-- The sweep screens' Run sweep / Cancel, moved here with the icon-rail port, verbatim
-                 from the top of the old settings rail. -->
-            <div v-else-if="isSweepKind" class="ml-auto flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
-              <button
-                v-if="!sweepRunning"
-                type="button"
-                class="btn-run-go h-9 flex-none px-4"
-                :disabled="!!activeSweepPanel?.invalid"
-                :title="
-                  activeSweepPanel?.invalid ??
-                  (isImdSweep
-                    ? 'Plays the two-tone pair at each level of the configured range and records the intermodulation products at each point.'
-                    : isAmplitudeSweep
-                      ? 'Steps the generator across the configured voltage range at one frequency and records the harmonics at each point.'
-                      : 'Steps the generator across the configured frequency range and records the harmonics at each point.')
-                "
-                @click="activeSweepPanel?.run()"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                Run sweep
-              </button>
-              <button
-                v-else
-                type="button"
-                class="btn-run-stop h-9 flex-none px-4"
-                title="Stops the sweep and silences the generator. The points already measured are kept."
-                @click="cancelSweep"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                Cancel
-              </button>
-            </div>
-            <!-- The frequency response's trio, verbatim from the top of its old settings rail: Run and
-                 Single for the chirp, Run sweep for the stepped sine (a run of minutes, so repeating it
-                 is not a mode anyone wants), and Stop for both. -->
-            <div v-else-if="isFrequencyResponse" class="ml-auto flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
-              <button
-                v-if="isChirpResponse"
-                type="button"
-                class="btn-run-go h-9 flex-none px-4"
-                :disabled="responseRunning || !!responseConfigPanel?.invalid"
-                :title="responseConfigPanel?.invalid ?? 'Sweeps a chirp across the band and re-measures until you press Stop.'"
-                @click="runFrequencyResponse(true)"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                Run
-              </button>
-              <button
-                v-if="isChirpResponse"
-                type="button"
-                class="btn-run-single h-9 flex-none px-4"
-                :disabled="responseRunning || !!responseConfigPanel?.invalid"
-                :title="responseConfigPanel?.invalid ?? 'Measures the frequency response once and stops.'"
-                @click="runFrequencyResponse(false)"
-              >
-                Single
-              </button>
-              <button
-                v-if="isSteppedResponse"
-                type="button"
-                class="btn-run-go h-9 flex-none px-4"
-                :disabled="responseRunning || !!steppedResponseConfigPanel?.invalid"
-                :title="steppedResponseConfigPanel?.invalid ?? 'Steps a tone across the band, measuring level and phase at each point.'"
-                @click="steppedResponseConfigPanel?.run()"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                Run sweep
-              </button>
-              <button
-                type="button"
-                class="btn-run-stop h-9 flex-none px-4"
-                :disabled="!responseRunning"
-                title="Stops the measurement and silences the generator. The curves from the last completed pass stay on screen."
-                @click="cancelFrequencyResponse"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                Stop
-              </button>
-            </div>
             <button
               type="button"
-              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#2563eb]/40 bg-[#2563eb]/[0.18] text-xs font-semibold text-[#2563eb] hover:bg-[#2563eb]/30"
-              :class="isFftScreen || isSweepKind || isFrequencyResponse ? 'ml-3' : 'ml-auto'"
-              :aria-label="`Help for ${currentType?.kind ? currentType.name : 'this measurement'}`"
+              class="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#2563eb]/40 bg-[#2563eb]/[0.18] text-xs font-semibold text-[#2563eb] hover:bg-[#2563eb]/30"
+                            :aria-label="`Help for ${currentType?.kind ? currentType.name : 'this measurement'}`"
               title="Open this measurement's chapter of the manual."
               @click="openManualForKind(currentType?.kind)"
             >

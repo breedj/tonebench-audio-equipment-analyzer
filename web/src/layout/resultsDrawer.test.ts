@@ -1,61 +1,47 @@
 import { describe, expect, it } from 'vitest'
-import {
-  DEFAULT_DRAWER_HEIGHT_PX,
-  DRAWER_COLLAPSED_PX,
-  MIN_OPEN_DRAWER_PX,
-  clampDrawerHeight,
-  drawerTabPressed,
-  drawerToggled,
-  drawnDrawerHeight,
-  heightFromGripDrag,
-  normaliseDrawer,
-} from './resultsDrawer'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { DRAWER_COLLAPSED_PX, DRAWER_STRIP_PX, drawerTabPressed, drawerToggled, normaliseDrawer } from './resultsDrawer'
 
 const TABS = [{ id: 'annotations' }, { id: 'notes' }, { id: 'history' }]
 
 describe('normaliseDrawer', () => {
   it('opens nothing on a page the drawer was never opened on', () => {
-    expect(normaliseDrawer(null, TABS)).toEqual({ tab: 'annotations', open: false, heightPx: DEFAULT_DRAWER_HEIGHT_PX })
+    expect(normaliseDrawer(null, TABS)).toEqual({ tab: 'annotations', open: false })
   })
 
-  it('keeps a stored tab, height and open state', () => {
-    expect(normaliseDrawer({ tab: 'history', open: true, heightPx: 340 }, TABS)).toEqual({ tab: 'history', open: true, heightPx: 340 })
+  it('keeps a stored tab and open state, and ignores a height an older build stored', () => {
+    expect(normaliseDrawer({ tab: 'history', open: true, heightPx: 340 } as never, TABS)).toEqual({ tab: 'history', open: true })
   })
 
   it('falls back to the first tab when the stored one is not offered', () => {
-    expect(normaliseDrawer({ tab: 'spectrogram', open: true, heightPx: 300 }, TABS).tab).toBe('annotations')
-  })
-
-  it('reads a height that is not a positive number as the default', () => {
-    for (const heightPx of [0, -40, Number.NaN, null]) {
-      expect(normaliseDrawer({ tab: 'notes', open: true, heightPx }, TABS).heightPx).toBe(DEFAULT_DRAWER_HEIGHT_PX)
-    }
+    expect(normaliseDrawer({ tab: 'spectrogram', open: true }, TABS).tab).toBe('annotations')
   })
 
   it('never opens on a hidden tab', () => {
     const tabs = [{ id: 'spectrogram', hidden: true }, ...TABS]
     expect(normaliseDrawer(null, tabs).tab).toBe('annotations')
-    expect(normaliseDrawer({ tab: 'spectrogram', open: true, heightPx: 300 }, tabs).tab).toBe('annotations')
+    expect(normaliseDrawer({ tab: 'spectrogram', open: true }, tabs).tab).toBe('annotations')
   })
 
   it('cannot open with no tabs at all', () => {
-    expect(normaliseDrawer({ tab: 'notes', open: true, heightPx: 300 }, []).open).toBe(false)
+    expect(normaliseDrawer({ tab: 'notes', open: true }, []).open).toBe(false)
   })
 })
 
 describe('pressing', () => {
-  const closed = { tab: 'notes', open: false, heightPx: 300 }
+  const closed = { tab: 'notes', open: false }
 
   it('opens a closed drawer on the tab pressed', () => {
-    expect(drawerTabPressed(closed, 'history')).toEqual({ tab: 'history', open: true, heightPx: 300 })
+    expect(drawerTabPressed(closed, 'history')).toEqual({ tab: 'history', open: true })
   })
 
   it('switches tabs in an open drawer without closing it', () => {
-    expect(drawerTabPressed({ ...closed, open: true }, 'history')).toEqual({ tab: 'history', open: true, heightPx: 300 })
+    expect(drawerTabPressed({ ...closed, open: true }, 'history')).toEqual({ tab: 'history', open: true })
   })
 
   it('closes the drawer when the open tab is pressed again, keeping the tab', () => {
-    expect(drawerTabPressed({ ...closed, open: true }, 'notes')).toEqual({ tab: 'notes', open: false, heightPx: 300 })
+    expect(drawerTabPressed({ ...closed, open: true }, 'notes')).toEqual({ tab: 'notes', open: false })
   })
 
   it('toggles on the chevron and keeps the tab either way', () => {
@@ -65,34 +51,17 @@ describe('pressing', () => {
 })
 
 describe('the height', () => {
-  it('clamps between the open minimum and one view', () => {
-    expect(clampDrawerHeight(50, 600)).toBe(MIN_OPEN_DRAWER_PX)
-    expect(clampDrawerHeight(700, 600)).toBe(600)
-    expect(clampDrawerHeight(333.6, 600)).toBe(334)
+  const drawer = readFileSync(resolve(__dirname, '../components/ResultsDrawer.vue'), 'utf8').replace(/\r\n/g, '\n')
+
+  it('is the closed strip and its border, which is all the chart reserves', () => {
+    expect(DRAWER_COLLAPSED_PX).toBe(DRAWER_STRIP_PX + 2)
   })
 
-  it('is drawn closed or at its own height', () => {
-    const state = { tab: 'notes', open: true, heightPx: 300 }
-    expect(drawnDrawerHeight({ ...state, open: false }, 600)).toBe(DRAWER_COLLAPSED_PX)
-    expect(drawnDrawerHeight(state, 600)).toBe(300)
-    expect(drawnDrawerHeight({ ...state, heightPx: 900 }, 600)).toBe(600)
-  })
-})
-
-describe('dragging the bottom grip', () => {
-  it('makes the drawer taller as the pointer moves down', () => {
-    expect(heightFromGripDrag(280, 40, 600)).toEqual({ heightPx: 320, collapse: false })
-  })
-
-  it('stops at one view', () => {
-    expect(heightFromGripDrag(280, 1000, 600)).toEqual({ heightPx: 600, collapse: false })
-  })
-
-  it('stops at the open minimum, until it is dragged well past it', () => {
-    expect(heightFromGripDrag(280, -200, 600)).toEqual({ heightPx: MIN_OPEN_DRAWER_PX, collapse: false })
-  })
-
-  it('closes on a drag far above the minimum, remembering where it started', () => {
-    expect(heightFromGripDrag(280, -260, 600)).toEqual({ heightPx: 280, collapse: true })
+  it('follows the content of the open tab, capped at one view, with no grip to drag', () => {
+    expect(drawer).toContain(':style="{ maxHeight: `${viewPx}px` }"')
+    expect(drawer).not.toMatch(/:style="\{ height:/)
+    expect(drawer).not.toContain('role="separator"')
+    // flex-auto, not flex-1: a zero basis in a column with no height of its own would draw the body empty.
+    expect(drawer).toContain('class="min-h-0 flex-auto overflow-y-auto')
   })
 })

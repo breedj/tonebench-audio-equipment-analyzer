@@ -9,24 +9,20 @@
  * <p><b>It opens downward and the chart keeps its size</b> (Joost, 2026-12-09, a change to the
  * handover, which had the two share the height). The chart is fitted as if the drawer were always
  * closed — only the strip is reserved — so pressing a tab adds the drawer's body below the fold and
- * the chart column scrolls to reach it. That makes the drawer's height its own business: it is
- * dragged by a grip on its <em>bottom</em> edge, the one that moves, and there is no maximise, there
- * being no shared height left to give it.</p>
+ * the chart column scrolls to reach it.</p>
+ *
+ * <p><b>It is as tall as what the open tab holds</b> (Joost, 2026-12-09, replacing a grip on its
+ * bottom edge that had to be dragged to fit each tab): a list of four annotations is four rows, a
+ * pair of point previews is their height, and nothing is left to set. One view is the ceiling, the
+ * body scrolling inside past it — a list longer than the screen would otherwise push the strip it
+ * was opened from off the top. Every chart a tab holds has a fixed height of its own, which is what
+ * lets the content decide.</p>
  */
 
-/** The 38 px tab strip and the 8 px grip under it: what a closed drawer shows, and all the chart reserves. */
-export const DRAWER_GRIP_PX = 8
+/** The 38 px tab strip: what a closed drawer shows. */
 export const DRAWER_STRIP_PX = 38
-export const DRAWER_COLLAPSED_PX = DRAWER_GRIP_PX + DRAWER_STRIP_PX
-
-/** The height a drawer opens at the first time on a page (the handover's figure). */
-export const DEFAULT_DRAWER_HEIGHT_PX = 280
-
-/** Below this an open drawer is a strip with a sliver of body; a drag that goes lower closes it. */
-export const MIN_OPEN_DRAWER_PX = 120
-
-/** The keyboard step on the grip, the chart grip's own figure. */
-export const DRAWER_KEY_STEP_PX = 24
+/** The closed drawer, its 1 px border above and below included: all the chart reserves. */
+export const DRAWER_COLLAPSED_PX = DRAWER_STRIP_PX + 2
 
 export interface DrawerTabSpec {
   id: string
@@ -46,20 +42,17 @@ export interface DrawerState {
   /** The tab last opened, kept while closed so the next open returns to it. */
   tab: string
   open: boolean
-  /** The height last chosen, in CSS pixels. Not clamped here: the clamp depends on the window. */
-  heightPx: number
 }
 
 export interface StoredDrawer {
   tab?: string | null
   open?: boolean | null
-  heightPx?: number | null
 }
 
 /**
  * A stored drawer read against the tabs this screen offers now. A tab that is not offered — one a
- * later build added, or a view the View menu has since switched off — falls back to the first tab,
- * and a height that is not a positive number to the default. Nothing stored opens nothing.
+ * later build added, or a view the View menu has since switched off — falls back to the first tab.
+ * Nothing stored opens nothing. A height an older build stored is not read: the content decides.
  */
 export function normaliseDrawer(
   stored: StoredDrawer | null | undefined,
@@ -68,11 +61,7 @@ export function normaliseDrawer(
   const tabs = allTabs.filter((t) => !t.hidden)
   const first = tabs[0]?.id ?? ''
   const tab = stored?.tab && tabs.some((t) => t.id === stored.tab) ? stored.tab : first
-  const heightPx =
-    typeof stored?.heightPx === 'number' && Number.isFinite(stored.heightPx) && stored.heightPx > 0
-      ? Math.round(stored.heightPx)
-      : DEFAULT_DRAWER_HEIGHT_PX
-  return { tab, open: stored?.open === true && tab !== '', heightPx }
+  return { tab, open: stored?.open === true && tab !== '' }
 }
 
 /** A tab pressed: the open tab closes the drawer, any other tab opens on itself. */
@@ -84,37 +73,6 @@ export function drawerTabPressed(state: DrawerState, id: string): DrawerState {
 /** The chevron: open on the tab last used, or close. */
 export function drawerToggled(state: DrawerState): DrawerState {
   return { ...state, open: !state.open }
-}
-
-/**
- * The height a stored or dragged value is drawn at: between the open minimum and one view — the
- * chart column's own height. Taller than that and the drawer's body would scroll inside a column
- * that also scrolls, two scrollbars for one list.
- */
-export function clampDrawerHeight(heightPx: number, viewPx: number): number {
-  return Math.round(Math.min(Math.max(heightPx, MIN_OPEN_DRAWER_PX), Math.max(viewPx, MIN_OPEN_DRAWER_PX)))
-}
-
-/**
- * Where a drag on the bottom grip lands. Down makes the drawer taller. A drag that ends well below
- * the open minimum means "put it away" rather than "make it tiny", which is what the editor panels
- * this is modelled on do — so it reports `collapse` and leaves the remembered height where the drag
- * started.
- */
-export function heightFromGripDrag(
-  startHeightPx: number,
-  deltaYPx: number,
-  viewPx: number,
-): { heightPx: number; collapse: boolean } {
-  const wanted = startHeightPx + deltaYPx
-  if (wanted < MIN_OPEN_DRAWER_PX / 2) return { heightPx: startHeightPx, collapse: true }
-  return { heightPx: clampDrawerHeight(wanted, viewPx), collapse: false }
-}
-
-/** The height the drawer is drawn at. */
-export function drawnDrawerHeight(state: DrawerState, viewPx: number): number {
-  if (!state.open) return DRAWER_COLLAPSED_PX
-  return clampDrawerHeight(state.heightPx, viewPx)
 }
 
 /** The icon paths of the standard tabs, the design's own (Lucide outlines, ISC licence). */

@@ -108,8 +108,8 @@ const { showPage } = useManual()
 
     <h2>Running it</h2>
     <p>
-      <strong>Run</strong>, <strong>Single</strong> and <strong>Stop</strong> are at the right of the
-      bar above the chart, beside the measurement's name.
+      <strong>Run</strong>, <strong>Single</strong> and <strong>Stop</strong> are in the bar above
+      the chart, right after the measurement's name and before Save.
     </p>
     <table>
       <tbody>
@@ -1047,8 +1047,10 @@ const { showPage } = useManual()
     <p>
       Everything that used to be listed under the chart is in a drawer at the foot of the chart
       column, one tab at a time. It opens downward: the chart keeps its size, and the column grows a
-      scrollbar on the right to reach the drawer. Closed, the drawer is just its strip of tabs and the
-      whole screen fits without scrolling.
+      scrollbar on the right to reach the drawer. Open, it is as tall as what the tab holds — a short
+      list of annotations is a short drawer, the oscilloscope its chart's height — and never taller
+      than the window, a longer list scrolling inside it; there is nothing to drag. Closed, the drawer
+      is just its strip of tabs and the whole screen fits without scrolling.
     </p>
     <table>
       <thead>
@@ -1115,7 +1117,7 @@ const { showPage } = useManual()
       </tbody>
     </table>
     <p>
-      The tab, whether the drawer is open and its height are remembered for every FFT measurement,
+      The tab and whether the drawer is open are remembered for every FFT measurement,
       the way pinned panels are, and kept in the app's own settings rather than in the project file.
     </p>
     <h3>Readout chips</h3>

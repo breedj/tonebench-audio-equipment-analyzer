@@ -68,7 +68,7 @@ describe('the frequency-response screen in the icon-rail frame', () => {
   })
 
   it('carries Run / Single / Run sweep / Stop in the measurement bar', () => {
-    const group = app.indexOf('<div v-else-if="isFrequencyResponse" class="ml-auto')
+    const group = app.indexOf('<div v-else-if="isFrequencyResponse" class="ml-2')
     expect(group).toBeGreaterThan(0)
     const bar = app.slice(group, app.indexOf('</div>', group))
     expect(bar).toContain('@click="runFrequencyResponse(true)"')

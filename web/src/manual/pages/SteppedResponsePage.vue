@@ -53,7 +53,7 @@ const { showPage } = useManual()
 
     <h2>Running it</h2>
     <p>
-      One button, at the right of the bar above the chart: <strong>Run sweep</strong>, which walks
+      One button, in the bar above the chart right after the measurement's name: <strong>Run sweep</strong>, which walks
       the points once and stops.
       <strong>Stop</strong> ends it early and keeps what was measured. There is no repeat-until-stopped
       mode, because a run of minutes is not something anyone wants looping.

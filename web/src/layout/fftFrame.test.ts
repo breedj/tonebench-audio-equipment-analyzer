@@ -51,7 +51,7 @@ describe('the FFT screen in the icon-rail frame', () => {
   })
 
   it('carries Run/Single/Stop in the measurement bar, on the FFT screen only', () => {
-    const group = app.indexOf('<div v-if="isFftScreen" class="ml-auto')
+    const group = app.indexOf('<div v-if="isFftScreen" class="ml-2')
     expect(group).toBeGreaterThan(0)
     const bar = app.slice(group, app.indexOf('</div>', app.indexOf('Stop\n', group)))
     expect(bar).toContain('btn-run-go')
@@ -60,6 +60,18 @@ describe('the FFT screen in the icon-rail frame', () => {
     expect(bar).toContain('@click="runFromCurrentSettings"')
     expect(bar).toContain('@click="singleShotCapture"')
     expect(bar).toContain('@click="stopMeasurement"')
+  })
+
+  it('puts every run trio between the measurement name and Save, and the help button at the far right', () => {
+    const name = app.indexOf('{{ currentType?.name }}</span>')
+    const save = app.indexOf('title="Save the current settings into this measurement."')
+    const trios = [...app.matchAll(/role="group" aria-label="Run controls"/g)].map((m) => m.index!)
+    expect(trios).toHaveLength(3)
+    for (const at of trios) {
+      expect(at).toBeGreaterThan(name)
+      expect(at).toBeLessThan(save)
+    }
+    expect(app).toContain('class="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full')
   })
 
   it('isFftScreen is the negation of every screen arm before the v-else', () => {

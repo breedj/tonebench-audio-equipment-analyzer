@@ -52,7 +52,7 @@ describe('the sweep screens in the icon-rail frame', () => {
   })
 
   it('carries Run sweep / Cancel in the measurement bar', () => {
-    const group = app.indexOf('<div v-else-if="isSweepKind" class="ml-auto')
+    const group = app.indexOf('<div v-else-if="isSweepKind" class="ml-2')
     expect(group).toBeGreaterThan(0)
     const bar = app.slice(group, app.indexOf('Cancel\n', group))
     expect(bar).toContain('@click="activeSweepPanel?.run()"')

@@ -108,7 +108,7 @@ const { showPage } = useManual()
       display switches. Each opens over the chart and closes with Esc or a click elsewhere, or can be
       pinned beside the chart with its pin. <strong>Run</strong>, <strong>Single</strong> and
       <strong>Stop</strong> (<strong>Run sweep</strong> and <strong>Stop</strong> on a stepped sine)
-      are at the right of the bar above the chart. Under the chart is the results drawer:
+      are in the bar above the chart, right after the measurement's name. Under the chart is the results drawer:
       <strong>Poles &amp; zeros</strong> and <strong>Transfer function</strong> under the four views
       that fit a model, then <strong>Measurements</strong>, <strong>Annotations</strong>,
       <strong>Notes</strong> and <strong>History</strong>, one row per stored result, whose eye draws

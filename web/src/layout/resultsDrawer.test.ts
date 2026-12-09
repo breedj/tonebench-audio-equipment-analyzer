@@ -3,9 +3,7 @@ import {
   DEFAULT_DRAWER_HEIGHT_PX,
   DRAWER_COLLAPSED_PX,
   MIN_OPEN_DRAWER_PX,
-  MIN_PLOT_BESIDE_DRAWER_PX,
   clampDrawerHeight,
-  drawerCapPx,
   drawerTabPressed,
   drawerToggled,
   drawnDrawerHeight,
@@ -67,43 +65,34 @@ describe('pressing', () => {
 })
 
 describe('the height', () => {
-  it('may grow by exactly what the plot has above its floor', () => {
-    expect(drawerCapPx(280, 500)).toBe(280 + 500 - MIN_PLOT_BESIDE_DRAWER_PX)
-  })
-
-  it('never caps below the open minimum, even when the plot is already at its floor', () => {
-    expect(drawerCapPx(130, 200)).toBe(MIN_OPEN_DRAWER_PX)
-  })
-
-  it('clamps between the open minimum and the cap', () => {
+  it('clamps between the open minimum and one view', () => {
     expect(clampDrawerHeight(50, 600)).toBe(MIN_OPEN_DRAWER_PX)
     expect(clampDrawerHeight(700, 600)).toBe(600)
     expect(clampDrawerHeight(333.6, 600)).toBe(334)
   })
 
-  it('is drawn collapsed, open or maximised', () => {
+  it('is drawn closed or at its own height', () => {
     const state = { tab: 'notes', open: true, heightPx: 300 }
-    expect(drawnDrawerHeight({ ...state, open: false }, true, 600)).toBe(DRAWER_COLLAPSED_PX)
-    expect(drawnDrawerHeight(state, false, 600)).toBe(300)
-    expect(drawnDrawerHeight(state, true, 600)).toBe(600)
-    expect(drawnDrawerHeight({ ...state, heightPx: 900 }, false, 600)).toBe(600)
+    expect(drawnDrawerHeight({ ...state, open: false }, 600)).toBe(DRAWER_COLLAPSED_PX)
+    expect(drawnDrawerHeight(state, 600)).toBe(300)
+    expect(drawnDrawerHeight({ ...state, heightPx: 900 }, 600)).toBe(600)
   })
 })
 
-describe('dragging the grip', () => {
-  it('makes the drawer taller as the pointer moves up', () => {
-    expect(heightFromGripDrag(280, -40, 600)).toEqual({ heightPx: 320, collapse: false })
+describe('dragging the bottom grip', () => {
+  it('makes the drawer taller as the pointer moves down', () => {
+    expect(heightFromGripDrag(280, 40, 600)).toEqual({ heightPx: 320, collapse: false })
   })
 
-  it('stops at the cap', () => {
-    expect(heightFromGripDrag(280, -1000, 600)).toEqual({ heightPx: 600, collapse: false })
+  it('stops at one view', () => {
+    expect(heightFromGripDrag(280, 1000, 600)).toEqual({ heightPx: 600, collapse: false })
   })
 
   it('stops at the open minimum, until it is dragged well past it', () => {
-    expect(heightFromGripDrag(280, 200, 600)).toEqual({ heightPx: MIN_OPEN_DRAWER_PX, collapse: false })
+    expect(heightFromGripDrag(280, -200, 600)).toEqual({ heightPx: MIN_OPEN_DRAWER_PX, collapse: false })
   })
 
-  it('collapses on a drag far below the minimum, remembering where it started', () => {
-    expect(heightFromGripDrag(280, 260, 600)).toEqual({ heightPx: 280, collapse: true })
+  it('closes on a drag far above the minimum, remembering where it started', () => {
+    expect(heightFromGripDrag(280, -260, 600)).toEqual({ heightPx: 280, collapse: true })
   })
 })

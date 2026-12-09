@@ -271,7 +271,10 @@ const flyoutLeft = computed(() => flyoutLeftPx(pinned.value.length))
       </p>
     </div>
 
-    <div data-rail-chart-column class="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto [&>*]:shrink-0">
+    <!-- The gutter is kept for the scrollbar whether or not it shows: opening the results drawer makes
+         the column scroll, and a chart that narrowed by a scrollbar as it did would not be "the chart
+         stays the same size" (Joost, 2026-12-09). -->
+    <div data-rail-chart-column class="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-gutter:stable] [&>*]:shrink-0">
       <SimulatorHint />
       <slot />
     </div>

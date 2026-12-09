@@ -36,7 +36,7 @@ describe('the FFT screen in the icon-rail frame', () => {
 
   it('renders each settings panel exactly once', () => {
     const branch = fftBranch()
-    for (const tag of ['<GeneratorPanel', '<SpectrumConfigPanel', '<BandwidthWeightingPanel', '<FilterChainPanel', '<MeasurementChecklist']) {
+    for (const tag of ['<GeneratorPanel', '<SpectrumConfigPanel', '<BandwidthWeightingPanel', '<FilterChainPanel', '<HistoryTable']) {
       expect(branch.split(tag).length - 1, tag).toBe(1)
     }
     for (const section of ['level', 'freq', 'display', 'annotations']) {
@@ -89,11 +89,18 @@ describe('the FFT screen results drawer', () => {
     expect(slots.sort()).toEqual(fftDrawerTabs(ALL_VIEWS_ON).map((tab) => tab.id).sort())
   })
 
-  it('puts Notes, History details and the extra views in the drawer, not under the chart', () => {
+  it('puts Notes, History and the extra views in the drawer, not under the chart', () => {
     const branch = fftBranch()
     const drawer = branch.indexOf('<ResultsDrawer')
-    for (const tag of ['<SpectrogramChart', '<OscilloscopeChart', '<HarmonicsTable', '<OtherPeaksTable', '<MeasurementNotesPanel', '<MeasurementHistoryPanel', '<MeasurementChecklist', 'section="annotations"']) {
+    for (const tag of ['<SpectrogramChart', '<OscilloscopeChart', '<HarmonicsTable', '<OtherPeaksTable', '<MeasurementNotesPanel', '<HistoryTable', 'section="annotations"']) {
       expect(branch.indexOf(tag), tag).toBeGreaterThan(drawer)
+    }
+  })
+
+  it('lists each stored result once: the merged table, not the checklist and History details', () => {
+    const branch = fftBranch()
+    for (const tag of ['<MeasurementChecklist', '<MeasurementHistoryPanel', '<OverlayList']) {
+      expect(branch, tag).not.toContain(tag)
     }
   })
 

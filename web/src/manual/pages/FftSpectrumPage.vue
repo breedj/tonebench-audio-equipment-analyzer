@@ -1046,9 +1046,9 @@ const { showPage } = useManual()
     <h3>The results drawer</h3>
     <p>
       Everything that used to be listed under the chart is in a drawer at the foot of the chart
-      column, one tab at a time. It shares the height with the chart: the chart is never covered, and
-      it shrinks as the drawer grows, down to 240 px. Nothing on this screen scrolls but a panel or the
-      drawer's own body.
+      column, one tab at a time. It opens downward: the chart keeps its size, and the column grows a
+      scrollbar on the right to reach the drawer. Closed, the drawer is just its strip of tabs and the
+      whole screen fits without scrolling.
     </p>
     <table>
       <thead>
@@ -1079,9 +1079,13 @@ const { showPage } = useManual()
         <tr>
           <td>History</td>
           <td>
-            The stored results — tick one to draw it on the chart — with <strong>Import sim…</strong>
-            and the plotted count at the right of the strip, then the overlay list and History details
-            (dates, CSV, Report, Delete). The number on the tab is how many results there are.
+            The stored results, one row each: the <strong>eye</strong> at the left draws it on the chart
+            or takes it off, the line beside it is the colour it is drawn in, then its name, date and THD,
+            its own annotations, and a <strong>⋯</strong> menu with Edit, Re-analyse (an imported
+            simulation only), CSV, Report and Delete. Delete asks once more and moves the result to the
+            trash. <strong>From</strong> and <strong>To</strong> above the list filter it by date;
+            <strong>Import sim…</strong> and the plotted count are at the right of the strip. The number
+            on the tab is how many results there are.
           </td>
         </tr>
       </tbody>
@@ -1098,15 +1102,10 @@ const { showPage } = useManual()
         <tr>
           <td>Resize</td>
           <td>
-            Drag the grip on its top edge. Dragging it most of the way down closes the drawer. With
-            the grip focused, ↑ and ↓ resize it by a step and Enter opens or closes it.
-          </td>
-        </tr>
-        <tr>
-          <td>Maximise</td>
-          <td>
-            <strong>⤢</strong>, or a double-click on the grip, gives the drawer everything but the
-            chart's 240 px. Press it again to go back. Maximised is not remembered.
+            Drag the grip on its bottom edge: down makes it taller, up shorter, and dragging it most of
+            the way up closes it. It is never taller than the window shows at once. A double-click on
+            the grip goes back to the starting height; with the grip focused, ↑ and ↓ resize it by a
+            step.
           </td>
         </tr>
       </tbody>

@@ -67,6 +67,7 @@ import OtherPeaksTable from './components/OtherPeaksTable.vue'
 import MeasurementHistoryPanel from './components/MeasurementHistoryPanel.vue'
 import MeasurementNotesPanel from './components/MeasurementNotesPanel.vue'
 import MeasurementChecklist from './components/MeasurementChecklist.vue'
+import HistoryTable from './components/HistoryTable.vue'
 import { closeSimulationImport, simulationImportOpen } from './measurements/simulationImport'
 import type { SimulationSweepAxis } from './measurements/simulationAnalysis'
 import SimulationImportDialog from './components/SimulationImportDialog.vue'
@@ -142,7 +143,6 @@ import {
 } from './scope/timeAxis'
 import { fitVoltWindow } from './scope/voltAxis'
 import SaveAsDialog from './components/SaveAsDialog.vue'
-import OverlayList from './components/OverlayList.vue'
 import MetricPickerDialog from './components/MetricPickerDialog.vue'
 import ConfigDialog from './components/ConfigDialog.vue'
 import ProgrammableLoadDialog from './components/ProgrammableLoadDialog.vue'
@@ -8589,12 +8589,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
               <!-- The History list and History details together, the handover's merged tab. The list
                    is the tab's first panel, so it is drawn bare with its tools in the strip; details
                    stays a card under it until the two are one table. -->
+              <!-- One row per stored result: the checklist and History details merged (Joost,
+                   2026-12-09). The overlay list went with them, the row's swatch saying the same. -->
               <template #tab-history>
-                <MeasurementChecklist @error="reportError" />
-                <div class="flex flex-col gap-3 px-3.5 pb-3.5">
-                  <OverlayList />
-                  <MeasurementHistoryPanel @error="reportError" @report="openReport" />
-                </div>
+                <HistoryTable @error="reportError" @report="openReport" />
               </template>
             </ResultsDrawer>
           </IconRailLayout>

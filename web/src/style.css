@@ -142,6 +142,13 @@
   box-shadow: 0 14px 36px rgb(0 0 0 / 0.55);
 }
 
+/* An entry in a History row's ⋯ menu (HistoryRowMenu.vue): a button and a download link alike. */
+@layer components {
+  .history-menu-item {
+    @apply flex h-8 w-full items-center rounded-md px-2.5 text-left whitespace-nowrap text-neutral-800 hover:bg-neutral-100 focus-visible:bg-neutral-100 focus-visible:outline-none dark:text-neutral-200 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800;
+  }
+}
+
 /* Text boxes, number fields, dropdowns and text areas, in both themes — Tailwind preflight gives
    them `background-color: transparent`, which would hand them whatever panel they sit on. `button`
    is deliberately left out: a great many buttons here are borderless and are *meant* to pick up

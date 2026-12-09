@@ -23,13 +23,12 @@ import {
   applyVerticalRatio,
   createGraph3d,
   destroyGraph3d,
-  setDraftPainting,
   type Graph3dInstance,
   type Graph3dOptions,
   type Graph3dPoint,
 } from '../charts/graph3d'
 import { drawDecayLevelKey } from '../charts/decayLevelKey'
-import { nextRedrawDelayMs, SLIDER_SETTLE_MS } from '../charts/redrawPacer'
+import { nextRedrawDelayMs } from '../charts/redrawPacer'
 import { CHART_EXPORT_HEADER_PX, composeChartPng, type ChartExportOptions } from '../charts/exportChart'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -147,12 +146,8 @@ let visibility: IntersectionObserver | null = null
 let redrawFrame = 0
 /** The wait before the next paced redraw — see charts/redrawPacer.ts. */
 let redrawTimer = 0
-/** The full-quality redraw that ends a drag. */
-let settleTimer = 0
 let lastRedrawEndMs: number | null = null
 let lastRedrawMs = 0
-/** A view slider moved within the last SLIDER_SETTLE_MS: redraws are drafts until it stops. */
-let interacting = false
 /**
  * Whether any of the chart is in the viewport. Several of these are stacked when History results
  * are ticked, each one view tall, so all but one or two sit below the fold — and every one of them
@@ -371,9 +366,7 @@ function teardown() {
     redrawFrame = 0
   }
   window.clearTimeout(redrawTimer)
-  window.clearTimeout(settleTimer)
-  redrawTimer = settleTimer = 0
-  interacting = false
+  redrawTimer = 0
   chart = null
   cloud = null
   drawn.value = false
@@ -419,39 +412,23 @@ onBeforeUnmount(() => {
  * Only the palette, the theme and the surface itself go through <c>setOptions</c>, which rebuilds
  * the grid on the way — and none of those three is a slider.</p>
  */
-type Pending = { camera: boolean; layout: boolean; options: boolean; mesh: boolean; quality: boolean }
-const pending: Pending = { camera: false, layout: false, options: false, mesh: false, quality: false }
+type Pending = { camera: boolean; layout: boolean; options: boolean; mesh: boolean }
+const pending: Pending = { camera: false, layout: false, options: false, mesh: false }
 
 function hasPending(): boolean {
-  return pending.camera || pending.layout || pending.options || pending.mesh || pending.quality
+  return pending.camera || pending.layout || pending.options || pending.mesh
 }
 
 /**
- * <p><b>Three things keep a view slider's drag moving</b> (measured 2026-12-09: a redraw is 50–300
- * ms here and a drag froze for up to 827 ms at a time):</p>
- * <ul>
- *   <li>a chart off screen does nothing until it scrolls in;</li>
- *   <li>redraws are paced so the main thread is free at least half the time
- *       (charts/redrawPacer.ts), and the last value always lands;</li>
- *   <li>while a camera or layout slider moves, cells are painted as flat drafts, and the full
- *       picture follows once it has been still for SLIDER_SETTLE_MS.</li>
- * </ul>
+ * <p><b>A redraw is 50–300 ms here, so two things keep it from costing more than it must</b>
+ * (measured 2026-12-09, when a slider drag froze the page for up to 827 ms at a time): a chart off
+ * screen does nothing until it scrolls in, and redraws are paced so the main thread is free at least
+ * half the time (charts/redrawPacer.ts), the last value always landing. The view sliders themselves
+ * write only on release (ImpulseChartChrome), so a drag is one redraw.</p>
  */
 function schedule(what: keyof Pending) {
   pending[what] = true
-  if (what === 'camera' || what === 'layout') noteInteraction()
   requestRedraw()
-}
-
-function noteInteraction() {
-  interacting = true
-  window.clearTimeout(settleTimer)
-  settleTimer = window.setTimeout(() => {
-    settleTimer = 0
-    interacting = false
-    pending.quality = true
-    requestRedraw()
-  }, SLIDER_SETTLE_MS)
 }
 
 function requestRedraw() {
@@ -476,8 +453,7 @@ function runRedraw() {
   if (!onScreen) return
   const startedMs = performance.now()
   const work = { ...pending }
-  pending.camera = pending.layout = pending.options = pending.mesh = pending.quality = false
-  setDraftPainting(chart, interacting)
+  pending.camera = pending.layout = pending.options = pending.mesh = false
   try {
     {
       // First, and never on its own path: it is a field the renderer reads, so whichever of the

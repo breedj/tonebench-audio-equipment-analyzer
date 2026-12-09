@@ -40,9 +40,6 @@ interface Painted {
   fill?: unknown
   stroke?: unknown
   segments: Segment[]
-  /** Calls the stub context counted — the draft path draws there itself rather than through `_polygon`. */
-  fills?: number
-  strokes?: number
 }
 
 let painted: Painted = { segments: [] }
@@ -63,12 +60,8 @@ function stubContext() {
       painted.segments.push({ from: pen, to: { x, y }, color: String(ctx.strokeStyle) })
       pen = { x, y }
     },
-    fill() {
-      painted.fills = (painted.fills ?? 0) + 1
-    },
-    stroke() {
-      painted.strokes = (painted.strokes ?? 0) + 1
-    },
+    fill() {},
+    stroke() {},
     createLinearGradient: () => ({ addColorStop() {} }),
   }
   return ctx
@@ -85,7 +78,7 @@ function prototype(): Proto {
  * standing in for the library's own body hands `_polygon` the fill and the stroke the library would
  * have chosen for the given `showSurfaceGrid`, and the patched `_polygon` decides what is drawn.
  */
-function paintCell(mesh: SurfaceMesh | undefined, libraryGrid: boolean, draft = false): Painted {
+function paintCell(mesh: SurfaceMesh | undefined, libraryGrid: boolean): Painted {
   painted = { segments: [] }
   // On the prototype, because the library's own body reaches `_polygon` through `this`.
   const chart = Object.assign(Object.create(prototype()), {
@@ -96,7 +89,6 @@ function paintCell(mesh: SurfaceMesh | undefined, libraryGrid: boolean, draft = 
     // The brightness the real body passes to `_colormap`; the patch notes it in passing.
     _surfaceShade: 1,
     _libraryGrid: libraryGrid,
-    _draftPainting: draft,
   })
   const drawCell = prototype()._redrawSurfaceGraphPoint as (
     this: typeof chart,
@@ -184,18 +176,6 @@ describe('a patched surface cell', () => {
     expect(cell.segments).toHaveLength(2)
     for (const segment of cell.segments) expect(segment.from.x).toBe(segment.to.x)
     expect(cell.segments[0].from.x).not.toBe(cell.segments[1].from.x)
-  })
-
-  it('is one flat fill while a view slider is dragged: no outline, no mesh, and not the library painter', () => {
-    // Draft painting (redrawPacer.ts, 2026-12-09): the library strokes every cell after filling
-    // it, and the gradient and the mesh are most of the rest of a redraw's canvas work.
-    const cell = paintCell({ alongX: true, alongY: false, color: MESH_LINE_COLOR }, true, true)
-    expect(cell.fills).toBe(1)
-    expect(cell.strokes).toBeUndefined()
-    // The recorder standing in for the library's `_polygon` was never reached.
-    expect(cell.fill).toBeUndefined()
-    // Four edges traced for the fill's path, and none of them in the mesh ink.
-    expect(cell.segments.every((s) => s.color !== MESH_LINE_COLOR)).toBe(true)
   })
 
   it('leaves anything that is not a surface cell alone', () => {

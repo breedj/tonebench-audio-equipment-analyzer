@@ -1,5 +1,6 @@
 /**
- * How often a slow chart may redraw while a slider is being dragged — the decay surfaces' 3D view.
+ * How often a slow chart may redraw — the decay surfaces' 3D view, whose view sliders now write only
+ * on release (ImpulseChartChrome), so what is paced is a burst of writes such as arrow-key presses.
  *
  * <p><b>The rule is that the main thread is free at least half the time.</b> One redraw of a dense
  * decay surface takes 50 to 300 ms (measured 2026-12-09 on the simulator's burst decay, 17 650 to
@@ -9,15 +10,11 @@
  * rather than slid. Waiting at least as long as the last redraw took — and never less than
  * {@link SLIDER_MIN_GAP_MS} — keeps the thumb moving whatever the surface costs.</p>
  *
- * <p>The last value always lands: a request made while one is waiting is carried by it, and the
- * full-quality picture follows {@link SLIDER_SETTLE_MS} after the last change.</p>
+ * <p>The last value always lands: a request made while one is waiting is carried by it.</p>
  */
 
 /** The shortest pause between two redraws during a drag. */
 export const SLIDER_MIN_GAP_MS = 150
-
-/** How long a slider has to be still before its drag is over and the full picture is drawn. */
-export const SLIDER_SETTLE_MS = 250
 
 /**
  * How long to wait before the next redraw: until the last one has been over for as long as it took,

@@ -26,9 +26,8 @@ describe('nextRedrawDelayMs', () => {
 describe('the 3D decay chart', () => {
   const chart = readFileSync(resolve(__dirname, '../components/DecaySurface3dChart.vue'), 'utf8')
 
-  it('paces its redraws, drafts during a drag, and redraws nothing off screen', () => {
+  it('paces its redraws and redraws nothing off screen', () => {
     expect(chart).toContain('nextRedrawDelayMs(performance.now(), lastRedrawEndMs, lastRedrawMs)')
-    expect(chart).toContain('setDraftPainting(chart, interacting)')
     expect(chart).toContain('new IntersectionObserver(')
     expect(chart).toMatch(/if \(!onScreen \|\| redrawFrame !== 0 \|\| redrawTimer !== 0\) return/)
   })

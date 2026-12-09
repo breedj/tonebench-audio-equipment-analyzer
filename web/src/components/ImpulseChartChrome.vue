@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { BurstDecayResolutionName, DecayChartMode, ImpulseResponseStatus, ImpulseView } from '../api/client'
 import type { ZoomWindow } from '../charts/zoomHistory'
 import { useMeasurements, type OverlayEntry } from '../composables/useMeasurements'
@@ -98,6 +98,31 @@ const moveX = defineModel<number>('moveX', { required: true })
 const moveY = defineModel<number>('moveY', { required: true })
 const magnification = defineModel<number>('magnification', { required: true })
 const explodeZ = defineModel<number>('explodeZ', { required: true })
+
+/**
+ * <p><b>A view slider moves freely and the chart is redrawn once, when the mouse is let go</b>
+ * (Joost, 2026-12-09). One redraw of a decay surface is 50–300 ms per chart; written on every
+ * <code>input</code> the thumb could only move as fast as the chart redrew, and stood still while it
+ * did. So the value being dragged is held here — the thumb and the figure beside it follow the mouse
+ * — and the model is written on <code>change</code>, which a range input fires on release (and on
+ * each arrow-key press, which is one step anyway).</p>
+ */
+type ViewSlider = 'rotationDeg' | 'depthPercent' | 'moveX' | 'moveY' | 'magnification' | 'explodeZ'
+const VIEW_SLIDERS = { rotationDeg, depthPercent, moveX, moveY, magnification, explodeZ } as const
+const sliderDrafts = ref<Partial<Record<ViewSlider, number>>>({})
+function sliderShown(key: ViewSlider): number {
+  return sliderDrafts.value[key] ?? VIEW_SLIDERS[key].value
+}
+function slideTo(key: ViewSlider, event: Event) {
+  const value = Number((event.target as HTMLInputElement).value)
+  if (Number.isFinite(value)) sliderDrafts.value = { ...sliderDrafts.value, [key]: value }
+}
+function releaseSlider(key: ViewSlider, event: Event) {
+  const value = Number((event.target as HTMLInputElement).value)
+  const { [key]: _released, ...rest } = sliderDrafts.value
+  sliderDrafts.value = rest
+  if (Number.isFinite(value)) VIEW_SLIDERS[key].value = value
+}
 
 const { isDark } = useAppTheme()
 const { setOverlayVisible } = useMeasurements()
@@ -346,9 +371,11 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
         <div class="flex flex-col p-1.5" data-impulse-3d-view>
           <div :class="MENU_HEAD">Rotate</div>
           <label :class="SLIDER_ROW">
-            <span class="flex justify-between"><span>Rotation</span><span class="font-mono">{{ formatSliderValue(rotationDeg) }}°</span></span>
+            <span class="flex justify-between"><span>Rotation</span><span class="font-mono">{{ formatSliderValue(sliderShown('rotationDeg')) }}°</span></span>
             <input
-              v-model.number="rotationDeg"
+              :value="sliderShown('rotationDeg')"
+                @input="slideTo('rotationDeg', $event)"
+                @change="releaseSlider('rotationDeg', $event)"
               type="range"
               :min="DECAY_ROTATION_DEG.min"
               :max="DECAY_ROTATION_DEG.max"
@@ -358,9 +385,11 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
             />
           </label>
           <label :class="SLIDER_ROW">
-            <span class="flex justify-between"><span>Tilt</span><span class="font-mono">{{ formatSliderValue(depthPercent) }}%</span></span>
+            <span class="flex justify-between"><span>Tilt</span><span class="font-mono">{{ formatSliderValue(sliderShown('depthPercent')) }}%</span></span>
             <input
-              v-model.number="depthPercent"
+              :value="sliderShown('depthPercent')"
+                @input="slideTo('depthPercent', $event)"
+                @change="releaseSlider('depthPercent', $event)"
               type="range"
               :min="DECAY_DEPTH_PERCENT.min"
               :max="DECAY_DEPTH_PERCENT.max"
@@ -372,17 +401,23 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
           <template v-if="props.surface3d">
             <div :class="MENU_HEAD">Position</div>
             <label :class="SLIDER_ROW">
-              <span class="flex justify-between"><span>Move horizontally</span><span class="font-mono">{{ formatSliderValue(moveX) }}</span></span>
-              <input v-model.number="moveX" type="range" :min="DECAY_VIEW_MOVE_X.min" :max="DECAY_VIEW_MOVE_X.max" :step="DECAY_VIEW_MOVE_X.step" class="tb-range" title="Slides the surface across the plot." />
+              <span class="flex justify-between"><span>Move horizontally</span><span class="font-mono">{{ formatSliderValue(sliderShown('moveX')) }}</span></span>
+              <input :value="sliderShown('moveX')"
+                @input="slideTo('moveX', $event)"
+                @change="releaseSlider('moveX', $event)" type="range" :min="DECAY_VIEW_MOVE_X.min" :max="DECAY_VIEW_MOVE_X.max" :step="DECAY_VIEW_MOVE_X.step" class="tb-range" title="Slides the surface across the plot." />
             </label>
             <label :class="SLIDER_ROW">
-              <span class="flex justify-between"><span>Move vertically</span><span class="font-mono">{{ formatSliderValue(moveY) }}</span></span>
-              <input v-model.number="moveY" type="range" :min="DECAY_VIEW_MOVE_Y.min" :max="DECAY_VIEW_MOVE_Y.max" :step="DECAY_VIEW_MOVE_Y.step" class="tb-range" title="Slides the surface up and down the plot." />
+              <span class="flex justify-between"><span>Move vertically</span><span class="font-mono">{{ formatSliderValue(sliderShown('moveY')) }}</span></span>
+              <input :value="sliderShown('moveY')"
+                @input="slideTo('moveY', $event)"
+                @change="releaseSlider('moveY', $event)" type="range" :min="DECAY_VIEW_MOVE_Y.min" :max="DECAY_VIEW_MOVE_Y.max" :step="DECAY_VIEW_MOVE_Y.step" class="tb-range" title="Slides the surface up and down the plot." />
             </label>
             <label :class="SLIDER_ROW">
-              <span class="flex justify-between"><span>Magnification</span><span class="font-mono">{{ formatSliderValue(magnification) }}%</span></span>
+              <span class="flex justify-between"><span>Magnification</span><span class="font-mono">{{ formatSliderValue(sliderShown('magnification')) }}%</span></span>
               <input
-                v-model.number="magnification"
+                :value="sliderShown('magnification')"
+                @input="slideTo('magnification', $event)"
+                @change="releaseSlider('magnification', $event)"
                 type="range"
                 :min="DECAY_VIEW_MAGNIFICATION.min"
                 :max="DECAY_VIEW_MAGNIFICATION.max"
@@ -392,9 +427,11 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
               />
             </label>
             <label :class="SLIDER_ROW">
-              <span class="flex justify-between"><span>Explode Z axis</span><span class="font-mono">{{ formatSliderValue(explodeZ) }}</span></span>
+              <span class="flex justify-between"><span>Explode Z axis</span><span class="font-mono">{{ formatSliderValue(sliderShown('explodeZ')) }}</span></span>
               <input
-                v-model.number="explodeZ"
+                :value="sliderShown('explodeZ')"
+                @input="slideTo('explodeZ', $event)"
+                @change="releaseSlider('explodeZ', $event)"
                 type="range"
                 :min="DECAY_EXPLODE_Z.min"
                 :max="DECAY_EXPLODE_Z.max"

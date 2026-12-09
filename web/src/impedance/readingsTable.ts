@@ -107,6 +107,15 @@ export function sweepLimit(freqHz: number, trace: ImpedanceTrace): SweepLimit {
   return null
 }
 
+/**
+ * What an edge flag means, on its tooltip — one sentence for the Readings table, the chart card's
+ * chips and the report, so the three cannot describe one reading differently. Undefined off the edge.
+ */
+export function sweepLimitTitle(which: 'peak' | 'minimum', limit: SweepLimit): string | undefined {
+  if (limit === null) return undefined
+  return `The ${which} is at the ${limit} end of the sweep: the curve is still going there, so this is where the sweep stopped rather than a ${which === 'peak' ? 'resonance' : 'dip'}. Widen the sweep to see past it.`
+}
+
 /** One row's figures. */
 export interface ReadingsCells {
   min: ValueCell

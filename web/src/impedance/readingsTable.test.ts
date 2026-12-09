@@ -13,6 +13,7 @@ import {
   sparkline,
   sparklineFrame,
   sweepLimit,
+  sweepLimitTitle,
   valueCell,
   type ReadingsSubject,
 } from './readingsTable'
@@ -115,6 +116,16 @@ describe('readingsTable', () => {
     expect(table.rows[0].peakLimit).toBe('top')
     expect(table.rows[1].peakLimit).toBeNull()
     expect(sweepLimit(10, outputZ)).toBe('bottom')
+  })
+
+  it('gives the edge one sentence, which the chart card’s chips and the table both use', () => {
+    expect(sweepLimitTitle('peak', null)).toBeUndefined()
+    expect(sweepLimitTitle('peak', 'top')).toMatch(/^The peak is at the top end of the sweep.*rather than a resonance/)
+    expect(sweepLimitTitle('minimum', 'bottom')).toMatch(/rather than a dip/)
+    const read = (name: string) => readFileSync(fileURLToPath(new URL(`../components/${name}`, import.meta.url)), 'utf8')
+    for (const name of ['ImpedanceChartChrome.vue', 'ImpedanceComparisonPanel.vue']) expect(read(name), name).toContain('sweepLimitTitle(')
+    // The chip draws the table's own tag, not a look of its own.
+    expect(read('ImpedanceChartChrome.vue')).toContain('<span v-if="chip.edge" class="readings-limit"')
   })
 
   it('names the circuit R + jX when rows disagree about the sign of the reactance', () => {

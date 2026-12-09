@@ -11,6 +11,7 @@ import { progressFraction, runToneLook, type RunTone } from '../measurements/run
 import { curveOverlayScreen } from '../measurements/overlayScope'
 import { SWEEP_OVERLAY_DASH, impedanceOverlayDash } from '../measurements/sweepOverlayStyles'
 import { formatOhms } from '../impedance/equivalent'
+import { sweepLimit, sweepLimitTitle } from '../impedance/readingsTable'
 import { impedanceReadings } from '../impedance/readings'
 import { formatHz } from '../response/format'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -86,14 +87,23 @@ const bode = computed(() => view.value === 'Bode')
 const live = computed(() => props.traces.find((t) => t.kind === 'Impedance') ?? null)
 const hasData = computed(() => live.value !== null && live.value.freqHz.length > 0)
 
-/** Min, median and peak |Z| of the live curve — the Readings tab's figures, on the chart. */
+/**
+ * Min, median and peak |Z| of the live curve — the Readings tab's figures, on the chart.
+ *
+ * <p>An extreme on the first or last column carries the Readings table's <b>edge</b> tag (HANDOVER.md
+ * §7): a curve still rising where the sweep stopped "peaks" at the top frequency, and on a chip
+ * beside a real resonance's figure that reads as one.</p>
+ */
 const readoutChips = computed(() => {
-  const r = live.value ? impedanceReadings(live.value, props.referenceOhms, props.generatorAmpDbv) : null
-  if (!r) return []
+  const trace = live.value
+  const r = trace ? impedanceReadings(trace, props.referenceOhms, props.generatorAmpDbv) : null
+  if (!trace || !r) return []
+  const minEdge = sweepLimitTitle('minimum', sweepLimit(r.min.freqHz, trace))
+  const peakEdge = sweepLimitTitle('peak', sweepLimit(r.peak.freqHz, trace))
   return [
-    { key: 'min', label: 'Min |Z|', value: formatOhms(r.min.ohms), at: r.min.freqHz, ink: 'border-l-blue-600 dark:border-l-blue-400', title: 'The lowest |Z| on the curve: the worst-case load.' },
-    { key: 'median', label: 'Median', value: formatOhms(r.medianOhms), at: null, ink: 'border-l-neutral-400 dark:border-l-neutral-500', title: 'The median |Z| over the curve’s columns.' },
-    { key: 'peak', label: 'Peak |Z|', value: formatOhms(r.peak.ohms), at: r.peak.freqHz, ink: 'border-l-red-600 dark:border-l-red-400', title: 'The highest |Z| on the curve — for a driver, its resonance.' },
+    { key: 'min', label: 'Min |Z|', value: formatOhms(r.min.ohms), at: r.min.freqHz, edge: minEdge, ink: 'border-l-blue-600 dark:border-l-blue-400', title: minEdge ?? 'The lowest |Z| on the curve: the worst-case load.' },
+    { key: 'median', label: 'Median', value: formatOhms(r.medianOhms), at: null, edge: undefined, ink: 'border-l-neutral-400 dark:border-l-neutral-500', title: 'The median |Z| over the curve’s columns.' },
+    { key: 'peak', label: 'Peak |Z|', value: formatOhms(r.peak.ohms), at: r.peak.freqHz, edge: peakEdge, ink: 'border-l-red-600 dark:border-l-red-400', title: peakEdge ?? 'The highest |Z| on the curve — for a driver, its resonance.' },
   ]
 })
 
@@ -193,6 +203,7 @@ const segClass = (on: boolean) =>
         <span class="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">{{ chip.label }}</span>
         <span class="font-mono text-[13.5px] font-semibold text-neutral-900 dark:text-neutral-100">{{ chip.value }}</span>
         <span v-if="chip.at !== null" class="font-mono text-[11px] text-neutral-400">{{ formatHz(chip.at) }}</span>
+        <span v-if="chip.edge" class="readings-limit" data-sweep-edge>edge</span>
       </span>
       <span v-if="readoutChips.length === 0" class="py-1.5 text-[12px] text-neutral-400 dark:text-neutral-500">
         Min, median and peak |Z| appear here once a curve is measured.

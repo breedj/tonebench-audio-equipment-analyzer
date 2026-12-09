@@ -184,6 +184,14 @@ describe('impedanceMeasurementSections', () => {
     })
   })
 
+  it('says so where an extreme is only the end of the sweep (HANDOVER.md §7)', () => {
+    // Still rising where the sweep stopped, and lowest at its first column.
+    const trace = impedanceTestTrace([20, 100, 1000, 10000, 20000], [5, 6, 7, 9, 12])
+    const rows = rowsToObject(impedanceMeasurementSections([trace], 100, 0)[0].rows!)
+    expect(rows['Peak |Z|']).toBe('12.000 Ω at 20.0 kHz (top end of the sweep — still going there)')
+    expect(rows['Minimum |Z|']).toBe('5.000 Ω at 20.00 Hz (bottom end of the sweep — still going there)')
+  })
+
   it('says so when nothing was measured', () => {
     expect(impedanceMeasurementSections([], 100, -20)).toEqual([
       { kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' },

@@ -11,8 +11,8 @@ import {
   minimumJumpHz,
   sparkline,
   sparklineFrame,
+  sweepLimitTitle,
   type ReadingsSubject,
-  type SweepLimit,
   type ValueCell,
 } from '../impedance/readingsTable'
 import { formatHz } from '../response/format'
@@ -205,11 +205,6 @@ const anyEdge = computed(() =>
 )
 
 /** "at" a sweep limit, said on the figure it qualifies. */
-function limitTitle(which: 'peak' | 'minimum', limit: SweepLimit): string | undefined {
-  if (limit === null) return undefined
-  return `The ${which} is at the ${limit} end of the sweep: the curve is still going there, so this is where the sweep stopped rather than a ${which === 'peak' ? 'resonance' : 'dip'}. Widen the sweep to see past it.`
-}
-
 const joined = (cell: ValueCell) => (cell.unit ? `${cell.value} ${cell.unit}` : cell.value)
 
 const INK = {
@@ -247,7 +242,7 @@ function sweepFigures(card: ReadingsCard): Figure[] {
       ink: INK.min,
       sub: c.minHz.value === '—' ? undefined : `at ${joined(c.minHz)}`,
       tag: r.minLimit ? 'edge' : undefined,
-      tagTitle: limitTitle('minimum', r.minLimit),
+      tagTitle: sweepLimitTitle('minimum', r.minLimit),
     },
     { key: 'median', label: 'Median |Z|', cell: c.median, ink: INK.plain },
     {
@@ -258,7 +253,7 @@ function sweepFigures(card: ReadingsCard): Figure[] {
       ink: INK.peak,
       sub: c.peakHz.value === '—' ? undefined : `at ${joined(c.peakHz)}`,
       tag: r.peakLimit ? 'edge' : undefined,
-      tagTitle: limitTitle('peak', r.peakLimit),
+      tagTitle: sweepLimitTitle('peak', r.peakLimit),
     },
   ]
 }

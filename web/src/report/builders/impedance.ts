@@ -21,6 +21,7 @@ import {
 } from '../../impedance/addedMass'
 import type { DutType } from '../../impedance/component'
 import { formatInductance, formatOhms } from '../../impedance/equivalent'
+import { sweepLimit, type SweepLimit } from '../../impedance/readingsTable'
 import { componentReading, equivalentAt, equivalentRows, impedanceReadings } from '../../impedance/readings'
 import { formatHz } from '../../response/format'
 import type { ReportElementId } from '../elements'
@@ -243,13 +244,15 @@ export function impedanceMeasurementSections(
   const readings = trace ? impedanceReadings(trace, referenceOhms, generatorAmpDbv) : null
   if (!trace || !readings) return [{ kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' }]
 
+  // Paper has no tooltip, so an extreme at the end of the sweep says so in its own row (HANDOVER.md §7).
+  const edge = (limit: SweepLimit) => (limit ? ` (${limit} end of the sweep — still going there)` : '')
   return [
     {
       kind: 'keyValues',
       title: 'Measurements',
       rows: [
-        { label: 'Peak |Z|', value: `${formatOhms(readings.peak.ohms)} at ${formatHz(readings.peak.freqHz)}` },
-        { label: 'Minimum |Z|', value: `${formatOhms(readings.min.ohms)} at ${formatHz(readings.min.freqHz)}` },
+        { label: 'Peak |Z|', value: `${formatOhms(readings.peak.ohms)} at ${formatHz(readings.peak.freqHz)}${edge(sweepLimit(readings.peak.freqHz, trace))}` },
+        { label: 'Minimum |Z|', value: `${formatOhms(readings.min.ohms)} at ${formatHz(readings.min.freqHz)}${edge(sweepLimit(readings.min.freqHz, trace))}` },
         { label: 'Median |Z| (curve)', value: formatOhms(readings.medianOhms) },
       ],
     },

@@ -22,6 +22,22 @@ const { showPage } = useManual()
       </button>
     </p>
 
+    <h2>The screen</h2>
+    <p>
+      The icon rail on the left opens the settings. Under <strong>Setup</strong>:
+      <strong>Stimulus</strong> (the measurement settings), <strong>Fixture</strong>,
+      <strong>Calibrate</strong> and <strong>Advanced</strong>, the sections this page describes in
+      that order. Under <strong>View</strong>: <strong>Range</strong> — the frequency, impedance and
+      phase windows, the frequency window first because both chart views have it — and
+      <strong>Display</strong>. Each opens over the chart and closes with Esc or a click elsewhere,
+      or can be pinned beside the chart with its pin. <strong>Run</strong>, <strong>Single</strong>
+      and <strong>Stop</strong> (<strong>Run sweep</strong> and <strong>Stop</strong> on a stepped
+      sine) are in the bar above the chart, right after the measurement's name;
+      <strong>Autofit</strong> is beside the status line. Under the chart is the results drawer:
+      <strong>Readings</strong> first, then <strong>Annotations</strong>, <strong>Notes</strong> and
+      <strong>History</strong>, one tab at a time, each as tall as what it holds.
+    </p>
+
     <h2>The fixture</h2>
     <p>
       Impedance is not something the analyzer can read directly: it measures voltages. So a known
@@ -307,9 +323,9 @@ const { showPage } = useManual()
       in ohms, where −1 means nothing and the origin is a short circuit.
     </p>
     <p>
-      <strong>Readings</strong>, under the chart, is where every number this screen produces is read.
+      <strong>Readings</strong>, the first tab of the drawer under the chart, is where every number this screen produces is read.
       It is one table with a row for <em>every</em> curve on screen &mdash; the current measurement
-      first when there is one, then each history item ticked in the checklist &mdash; each row led by
+      first when there is one, then each stored result drawn from History &mdash; each row led by
       a swatch and a small <strong>|Z| vs f</strong> sparkline in the colour and dash that curve wears
       on the chart. The sparklines share one pair of axes, so two rows compare by height; the blue dot
       is the minimum, the red one the peak, and the dashed line the equivalent-circuit frequency.
@@ -641,7 +657,7 @@ const { showPage } = useManual()
         too, with the mass in its name.
       </li>
       <li>
-        Put both on the chart: tick the free-air result in History and leave the loaded run as the
+        Put both on the chart: show the free-air result from History and leave the loaded run as the
         measurement on screen, or tick both. Set <strong>Device under test</strong> to Loudspeaker.
       </li>
       <li>
@@ -743,7 +759,7 @@ const { showPage } = useManual()
 
     <h2>Fitting the axes</h2>
     <p>
-      <strong>Autofit</strong> beside the impedance bounds is the chart's only one — it sets the
+      <strong>Autofit</strong> beside the status line is the chart's only one — it sets the
       frequency window to the measured band and then the ohms and phase windows from everything the
       chart is currently drawing, rounded outward to a readable 1/2/5 step and taken only over the
       frequencies in view. On the linear scale the bottom is always zero — fitting it to the data's

@@ -14,9 +14,9 @@
  * positioned fly-out's containing block is the frame, and the column's overflow neither clips it nor
  * scrolls it. Make the column `relative` and every fly-out vanishes behind its 0 px width.</p>
  */
-import { computed, provide, shallowRef } from 'vue'
+import { computed, provide } from 'vue'
 import { PANEL_COLUMN_WIDTH_PX, type RailItemSpec, type RailPlacement } from '../layout/iconRail'
-import { RAIL_ITEM_KEY } from '../layout/railItemContext'
+import { RAIL_ITEM_KEY, type RailItemContext } from '../layout/railItemContext'
 
 const props = defineProps<{
   item: RailItemSpec
@@ -25,29 +25,15 @@ const props = defineProps<{
   order: number
   /** The fly-out's left edge, measured from the frame's. */
   flyoutLeftPx: number
+  /**
+   * This item's context, built by the frame (createRailItemContext) so that RailItemPortal can hand
+   * the same one to a section rendered in another item's panel. Provided here to the slot.
+   */
+  context: RailItemContext
 }>()
 
-const emit = defineEmits<{ pin: []; close: [] }>()
-
-const placement = computed(() => props.placement)
-
-/** The sections that have claimed the chrome, oldest first; the first one holds it. */
-const claimants = shallowRef<readonly symbol[]>([])
-provide(RAIL_ITEM_KEY, {
-  placement,
-  claim() {
-    const token = Symbol('railSection')
-    claimants.value = [...claimants.value, token]
-    return {
-      owns: computed(() => claimants.value[0] === token),
-      release: () => {
-        claimants.value = claimants.value.filter((t) => t !== token)
-      },
-    }
-  },
-  togglePin: () => emit('pin'),
-  close: () => emit('close'),
-})
+// Not reactive: the frame builds one context per item id and keeps it for the life of the screen.
+provide(RAIL_ITEM_KEY, props.context)
 
 const style = computed(() => {
   if (props.placement === 'flyout') {
@@ -78,6 +64,9 @@ const style = computed(() => {
   >
     <div :class="placement === 'flyout' ? 'min-h-0 flex-1 overflow-y-auto' : 'contents'">
       <slot />
+      <!-- Where RailItemPortal puts a section that belongs to this item but lives in another item's
+           panel (layout/railItemContext.ts, RAIL_ITEM_REGISTRY_KEY). `contents`, so it adds no box. -->
+      <div :data-rail-portal="item.id" class="contents" />
     </div>
     <!-- The handover's footer line. On the fly-out only: the docked column carries one of its own
          at the foot of the stack, rather than one under every pinned panel saying the same thing. -->

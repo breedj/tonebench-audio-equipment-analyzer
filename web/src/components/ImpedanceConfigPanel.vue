@@ -41,6 +41,7 @@ import { IMPEDANCE_STEPPED_ALTERNATIVE, mixedRatePairNotice } from '../measureme
 import { chirpEndHz } from '../measurements/stimulusCeiling'
 import { stimulusFloorNotice } from '../stimulusFloor'
 import CollapsibleSection from './CollapsibleSection.vue'
+import RailItemPortal from './RailItemPortal.vue'
 import EstimateBadge from './EstimateBadge.vue'
 
 const props = defineProps<{
@@ -1072,281 +1073,287 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
     </template>
   </CollapsibleSection>
 
-  <CollapsibleSection title="Fixture">
-    <label
-      class="tb-field"
-      title="The resistor in series between the generator and the DUT. The measurement is only as accurate as this number, so use a 1% part and enter its measured value."
-    >
-      Reference resistor (Ω)
-      <input
+  <RailItemPortal item="fixture">
+    <CollapsibleSection title="Fixture">
+      <label
+        class="tb-field"
+        title="The resistor in series between the generator and the DUT. The measurement is only as accurate as this number, so use a 1% part and enter its measured value."
+      >
+        Reference resistor (Ω)
+        <input
+          v-if="!usingFixture"
+          v-model.number="form.referenceOhms"
+          type="number"
+          min="0.1"
+          step="any"
+          :disabled="running"
+          class="tb-input"
+        />
+        <input
+          v-else
+          :value="effectiveReferenceOhms"
+          type="number"
+          disabled
+          title="Taken from the global fixture, because its calibration is only valid at the resistance it was captured through."
+          class="rounded border border-neutral-300 bg-neutral-100 px-2 py-1 text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400"
+        />
+      </label>
+
+      <p class="text-xs text-neutral-500 dark:text-neutral-400">
+        An 8 Ω load sits {{ Number.isFinite(dividerHintDb) ? dividerHintDb.toFixed(1) : '—' }} dB below the drive at
+        the measurement node. Both channels share one input range, so a reference resistor far from the
+        impedance you are measuring costs signal-to-noise on the channel that matters.
+      </p>
+
+      <label
+        class="tb-field"
+        title="Which input taps the generator side of the reference resistor. A bench fixture is normally wired left-as-reference, and the simulator's fixture models are wired the same way. Get it wrong and the run warns: the impedance comes out negative."
+      >
+        Reference channel
+        <select
+          v-model="form.rightChannelIsReference"
+          :disabled="running"
+          class="tb-input"
+        >
+          <option :value="false">Left (generator side)</option>
+          <option :value="true">Right (generator side)</option>
+        </select>
+      </label>
+    </CollapsibleSection>
+  </RailItemPortal>
+
+  <RailItemPortal item="calibrate">
+    <CollapsibleSection title="Calibration">
+      <label
         v-if="!usingFixture"
-        v-model.number="form.referenceOhms"
-        type="number"
-        min="0.1"
-        step="any"
-        :disabled="running"
-        class="tb-input"
-      />
-      <input
-        v-else
-        :value="effectiveReferenceOhms"
-        type="number"
-        disabled
-        title="Taken from the global fixture, because its calibration is only valid at the resistance it was captured through."
-        class="rounded border border-neutral-300 bg-neutral-100 px-2 py-1 text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400"
-      />
-    </label>
-
-    <p class="text-xs text-neutral-500 dark:text-neutral-400">
-      An 8 Ω load sits {{ Number.isFinite(dividerHintDb) ? dividerHintDb.toFixed(1) : '—' }} dB below the drive at
-      the measurement node. Both channels share one input range, so a reference resistor far from the
-      impedance you are measuring costs signal-to-noise on the channel that matters.
-    </p>
-
-    <label
-      class="tb-field"
-      title="Which input taps the generator side of the reference resistor. A bench fixture is normally wired left-as-reference, and the simulator's fixture models are wired the same way. Get it wrong and the run warns: the impedance comes out negative."
-    >
-      Reference channel
-      <select
-        v-model="form.rightChannelIsReference"
-        :disabled="running"
-        class="tb-input"
+        class="tb-field"
+        title="What the two Measure buttons play. A standard is a curve in frequency and a fixture is linear, so a chirp-captured open or short corrects a stepped measurement unchanged — in seconds rather than minutes."
       >
-        <option :value="false">Left (generator side)</option>
-        <option :value="true">Right (generator side)</option>
-      </select>
-    </label>
-  </CollapsibleSection>
+        Calibration stimulus
+        <select
+          v-model="form.calibrationStimulus"
+          :disabled="running"
+          class="tb-input"
+        >
+          <option v-for="option in STIMULI" :key="option.value" :value="option.value">{{ option.label }}</option>
+        </select>
+      </label>
 
-  <CollapsibleSection title="Calibration">
-    <label
-      v-if="!usingFixture"
-      class="tb-field"
-      title="What the two Measure buttons play. A standard is a curve in frequency and a fixture is linear, so a chirp-captured open or short corrects a stepped measurement unchanged — in seconds rather than minutes."
-    >
-      Calibration stimulus
-      <select
-        v-model="form.calibrationStimulus"
-        :disabled="running"
-        class="tb-input"
+      <label
+        class="tb-check-row"
+        :title="
+          fixtureHasCalibration
+            ? 'Use the calibration stored in Configuration instead of this measurement\'s own. Its reference resistor comes with it, because the standards are only valid at the resistance they were captured through.'
+            : 'Nothing stored yet. Capture an open below, then press Store as global calibration.'
+        "
       >
-        <option v-for="option in STIMULI" :key="option.value" :value="option.value">{{ option.label }}</option>
-      </select>
-    </label>
+        <!--
+          Disabled only while a run is going. Deliberately NOT disabled when there is no global
+          calibration: a measurement type stored with this ticked, opened on a machine (or after a
+          config reset) where the fixture is empty, made `invalid` permanently true — "There is no
+          global fixture calibration stored yet" — while the one control that could clear it was
+          greyed out. RUN, SINGLE and both Measure buttons were dead with no way back. Ticking it on
+          with nothing stored is harmless: it is caught by `invalid` with that same message, which is
+          now advice rather than a trap.
+        -->
+        <input v-model="form.useGlobalFixture" type="checkbox" :disabled="running" />
+        Use the global calibration
+      </label>
 
-    <label
-      class="tb-check-row"
-      :title="
-        fixtureHasCalibration
-          ? 'Use the calibration stored in Configuration instead of this measurement\'s own. Its reference resistor comes with it, because the standards are only valid at the resistance they were captured through.'
-          : 'Nothing stored yet. Capture an open below, then press Store as global calibration.'
-      "
-    >
-      <!--
-        Disabled only while a run is going. Deliberately NOT disabled when there is no global
-        calibration: a measurement type stored with this ticked, opened on a machine (or after a
-        config reset) where the fixture is empty, made `invalid` permanently true — "There is no
-        global fixture calibration stored yet" — while the one control that could clear it was
-        greyed out. RUN, SINGLE and both Measure buttons were dead with no way back. Ticking it on
-        with nothing stored is harmless: it is caught by `invalid` with that same message, which is
-        now advice rather than a trap.
-      -->
-      <input v-model="form.useGlobalFixture" type="checkbox" :disabled="running" />
-      Use the global calibration
-    </label>
-
-    <!-- Shown whether or not this measurement adopts it, so the stored fixture is always visible
-         and pressing Store has something that visibly changes. -->
-    <p
-      v-if="fixture && fixtureHasCalibration"
-      class="text-xs"
-      :class="usingFixture ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-500 dark:text-neutral-400'"
-    >
-      Global: {{ formatOhms(fixture.referenceOhms) }} reference ·
-      {{ fixture.shortCal ? 'open + short' : 'open only' }} ·
-      {{ formatHz(fixture.capturedLowHz) }}–{{ formatHz(fixture.capturedHighHz) }}<span v-if="fixture.capturedUtc">
-        · {{ new Date(fixture.capturedUtc).toLocaleString() }}</span>
-    </p>
-
-    <p v-if="fixtureBandWarning" class="text-xs text-amber-600 dark:text-amber-400">
-      {{ fixtureBandWarning }}
-    </p>
-
-    <p v-if="!usingFixture" class="text-xs text-neutral-500 dark:text-neutral-400">
-      Open first: with nothing on the DUT terminals both channels should read the same, so whatever
-      they do not read is the gain and phase difference between them. That is what makes the phase
-      trace believable.
-    </p>
-
-    <div v-if="!usingFixture" class="tb-check-row justify-between">
-      <span :class="hasOpenCal ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-500 dark:text-neutral-400'">
-        Open: {{ hasOpenCal ? 'captured' : 'not captured' }}
-      </span>
-      <span class="flex gap-1">
-        <button
-          type="button"
-          :disabled="running"
-          class="rounded border px-2 py-0.5 disabled:opacity-40 btn-action"
-          @click="emit('calibrate', 'Open')"
-        >
-          Measure
-        </button>
-        <button
-          v-if="hasOpenCal"
-          type="button"
-          :disabled="running"
-          class="rounded border px-2 py-0.5 disabled:opacity-40 btn-action"
-          @click="clearCalibration('open')"
-        >
-          Clear
-        </button>
-      </span>
-    </div>
-
-    <div v-if="!usingFixture" class="tb-check-row justify-between">
-      <span :class="hasShortCal ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-500 dark:text-neutral-400'">
-        Short: {{ hasShortCal ? 'captured' : 'not captured' }}
-      </span>
-      <span class="flex gap-1">
-        <button
-          type="button"
-          :disabled="running"
-          class="rounded border px-2 py-0.5 disabled:opacity-40 btn-action"
-          @click="emit('calibrate', 'Short')"
-        >
-          Measure
-        </button>
-        <button
-          v-if="hasShortCal"
-          type="button"
-          :disabled="running"
-          class="rounded border px-2 py-0.5 disabled:opacity-40 btn-action"
-          @click="clearCalibration('short')"
-        >
-          Clear
-        </button>
-      </span>
-    </div>
-
-    <button
-      v-if="canStoreGlobally"
-      type="button"
-      :disabled="running || storeState === 'saving' || fixtureAlreadyStored"
-      class="rounded border px-2 py-1 text-xs disabled:opacity-40"
-      :class="
-        storeState === 'stored'
-          ? 'border-emerald-500 text-emerald-600 dark:border-emerald-600 dark:text-emerald-400'
-          : storeState === 'failed'
-            ? 'border-red-500 text-red-600 dark:border-red-600 dark:text-red-400'
-            : 'border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800'
-      "
-      title="Saves these standards and this reference resistor as the machine's global calibration, so every impedance measurement can reuse them. Stored in the configuration database, not with your measurements."
-      @click="storeAsGlobalFixture"
-    >
-      {{ storeLabel }}
-    </button>
-
-    <p
-      v-if="!usingFixture && hasOpenCal && fixtureAlreadyStored && storeState === 'idle'"
-      class="text-xs text-neutral-500 dark:text-neutral-400"
-    >
-      These standards are already the global calibration.
-    </p>
-
-    <p v-if="fixtureError" class="text-xs text-red-600 dark:text-red-400">{{ fixtureError }}</p>
-
-    <label
-      v-if="!usingFixture"
-      class="tb-field"
-      title="Calibration runs drive harder than measurements on purpose. A shorted fixture puts the measured channel about 60 dB below the reference one, and both share a single input range set from the loud one — so the short is the hardest thing this measurement has to see. The fixture is linear, so measuring it loudly costs nothing."
-    >
-      Calibration drive level
-      <input
-        v-model.number="form.calibrationLevelValue"
-        type="number"
-        step="any"
-        :disabled="running"
-        class="tb-input"
-      />
-    </label>
-
-    <p class="text-xs text-neutral-500 dark:text-neutral-400">
-      Measured on a real fixture: at &minus;20 dBV a shorted lead set read 0.21 &Omega; at &minus;22&deg;
-      with coherence 0.80; the same leads at 0 dBV read a flat 0.127 &Omega; at +0.8&deg; with coherence
-      0.998. If a captured short looks noisy at the bottom of the band, raise this.
-    </p>
-
-    <label
-      class="tb-field"
-      title="The leads and connectors between the fixture and the DUT have a resistance of their own, and it is in series with everything you measure."
-    >
-      Subtract for the leads
-      <select
-        v-model="form.cableMode"
-        :disabled="running"
-        class="tb-input"
+      <!-- Shown whether or not this measurement adopts it, so the stored fixture is always visible
+           and pressing Store has something that visibly changes. -->
+      <p
+        v-if="fixture && fixtureHasCalibration"
+        class="text-xs"
+        :class="usingFixture ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-500 dark:text-neutral-400'"
       >
-        <option v-for="mode in CABLE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
-      </select>
-    </label>
+        Global: {{ formatOhms(fixture.referenceOhms) }} reference ·
+        {{ fixture.shortCal ? 'open + short' : 'open only' }} ·
+        {{ formatHz(fixture.capturedLowHz) }}–{{ formatHz(fixture.capturedHighHz) }}<span v-if="fixture.capturedUtc">
+          · {{ new Date(fixture.capturedUtc).toLocaleString() }}</span>
+      </p>
 
-    <div v-if="form.cableMode === 'Fixed'" class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field">
-        Resistance (Ω)
+      <p v-if="fixtureBandWarning" class="text-xs text-amber-600 dark:text-amber-400">
+        {{ fixtureBandWarning }}
+      </p>
+
+      <p v-if="!usingFixture" class="text-xs text-neutral-500 dark:text-neutral-400">
+        Open first: with nothing on the DUT terminals both channels should read the same, so whatever
+        they do not read is the gain and phase difference between them. That is what makes the phase
+        trace believable.
+      </p>
+
+      <div v-if="!usingFixture" class="tb-check-row justify-between">
+        <span :class="hasOpenCal ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-500 dark:text-neutral-400'">
+          Open: {{ hasOpenCal ? 'captured' : 'not captured' }}
+        </span>
+        <span class="flex gap-1">
+          <button
+            type="button"
+            :disabled="running"
+            class="rounded border px-2 py-0.5 disabled:opacity-40 btn-action"
+            @click="emit('calibrate', 'Open')"
+          >
+            Measure
+          </button>
+          <button
+            v-if="hasOpenCal"
+            type="button"
+            :disabled="running"
+            class="rounded border px-2 py-0.5 disabled:opacity-40 btn-action"
+            @click="clearCalibration('open')"
+          >
+            Clear
+          </button>
+        </span>
+      </div>
+
+      <div v-if="!usingFixture" class="tb-check-row justify-between">
+        <span :class="hasShortCal ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-500 dark:text-neutral-400'">
+          Short: {{ hasShortCal ? 'captured' : 'not captured' }}
+        </span>
+        <span class="flex gap-1">
+          <button
+            type="button"
+            :disabled="running"
+            class="rounded border px-2 py-0.5 disabled:opacity-40 btn-action"
+            @click="emit('calibrate', 'Short')"
+          >
+            Measure
+          </button>
+          <button
+            v-if="hasShortCal"
+            type="button"
+            :disabled="running"
+            class="rounded border px-2 py-0.5 disabled:opacity-40 btn-action"
+            @click="clearCalibration('short')"
+          >
+            Clear
+          </button>
+        </span>
+      </div>
+
+      <button
+        v-if="canStoreGlobally"
+        type="button"
+        :disabled="running || storeState === 'saving' || fixtureAlreadyStored"
+        class="rounded border px-2 py-1 text-xs disabled:opacity-40"
+        :class="
+          storeState === 'stored'
+            ? 'border-emerald-500 text-emerald-600 dark:border-emerald-600 dark:text-emerald-400'
+            : storeState === 'failed'
+              ? 'border-red-500 text-red-600 dark:border-red-600 dark:text-red-400'
+              : 'border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800'
+        "
+        title="Saves these standards and this reference resistor as the machine's global calibration, so every impedance measurement can reuse them. Stored in the configuration database, not with your measurements."
+        @click="storeAsGlobalFixture"
+      >
+        {{ storeLabel }}
+      </button>
+
+      <p
+        v-if="!usingFixture && hasOpenCal && fixtureAlreadyStored && storeState === 'idle'"
+        class="text-xs text-neutral-500 dark:text-neutral-400"
+      >
+        These standards are already the global calibration.
+      </p>
+
+      <p v-if="fixtureError" class="text-xs text-red-600 dark:text-red-400">{{ fixtureError }}</p>
+
+      <label
+        v-if="!usingFixture"
+        class="tb-field"
+        title="Calibration runs drive harder than measurements on purpose. A shorted fixture puts the measured channel about 60 dB below the reference one, and both share a single input range set from the loud one — so the short is the hardest thing this measurement has to see. The fixture is linear, so measuring it loudly costs nothing."
+      >
+        Calibration drive level
         <input
-          v-model.number="form.fixedCableOhms"
+          v-model.number="form.calibrationLevelValue"
           type="number"
-          min="0"
           step="any"
           :disabled="running"
           class="tb-input"
         />
       </label>
-      <label class="tb-field">
-        Inductance (mH)
+
+      <p class="text-xs text-neutral-500 dark:text-neutral-400">
+        Measured on a real fixture: at &minus;20 dBV a shorted lead set read 0.21 &Omega; at &minus;22&deg;
+        with coherence 0.80; the same leads at 0 dBV read a flat 0.127 &Omega; at +0.8&deg; with coherence
+        0.998. If a captured short looks noisy at the bottom of the band, raise this.
+      </p>
+
+      <label
+        class="tb-field"
+        title="The leads and connectors between the fixture and the DUT have a resistance of their own, and it is in series with everything you measure."
+      >
+        Subtract for the leads
+        <select
+          v-model="form.cableMode"
+          :disabled="running"
+          class="tb-input"
+        >
+          <option v-for="mode in CABLE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
+        </select>
+      </label>
+
+      <div v-if="form.cableMode === 'Fixed'" class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          Resistance (Ω)
+          <input
+            v-model.number="form.fixedCableOhms"
+            type="number"
+            min="0"
+            step="any"
+            :disabled="running"
+            class="tb-input"
+          />
+        </label>
+        <label class="tb-field">
+          Inductance (mH)
+          <input
+            v-model.number="form.fixedCableMillihenry"
+            type="number"
+            min="0"
+            step="any"
+            :disabled="running"
+            class="tb-input"
+          />
+        </label>
+      </div>
+    </CollapsibleSection>
+  </RailItemPortal>
+
+  <RailItemPortal item="advanced">
+    <CollapsibleSection title="Advanced" :default-open="false">
+      <!-- The chirp's alone: those packets are a product of sweep deconvolution, so there is nothing
+           for a gate to delete in a noise or stepped estimate and the server ignores the flag there.
+           Hidden rather than disabled, since a control that cannot apply is not a setting. -->
+      <label
+        v-if="form.stimulus === 'Chirp'"
+        class="tb-check-row"
+        title="Deconvolving a chirp turns each harmonic the DUT produces into its own small impulse, sitting a fixed time ahead of the main one. Those add a fine ripple to |Z| and phase over whatever band the DUT distorts in, and no amount of averaging or smoothing removes them. This cuts them out of the impulse response before the spectrum is taken, at the cost of halving the frequency resolution. A passive load distorts far too little to need it; turn it on for an amplifier input or anything nonlinear whose trace shows fine ripple."
+      >
+        <input v-model="form.applySweepGate" type="checkbox" :disabled="running" />
+        Gate the sweep's harmonic packets
+      </label>
+
+      <label
+        class="tb-field"
+        title="The analyzer's own input (about 100 kΩ, from the QA403 datasheet) hangs off the measurement node in parallel with the DUT, so the divider reads DUT ∥ input rather than the DUT alone. The error is roughly Z_dut / Z_in: nothing for an 8 Ω driver or a 1 kΩ load, a factor of two for a 100 kΩ valve grid. Enter the figure and it is taken back out of both the measurement and the open calibration. Blank means infinite — right for every passive load — and there is deliberately no default, since a guessed one would silently bias every high-impedance reading."
+      >
+        Analyzer input impedance (Ω, blank = ignore)
         <input
-          v-model.number="form.fixedCableMillihenry"
+          v-model.number="form.analyzerInputOhms"
           type="number"
-          min="0"
+          min="1"
           step="any"
+          placeholder="from the QA403 datasheet"
           :disabled="running"
           class="tb-input"
         />
       </label>
-    </div>
-  </CollapsibleSection>
 
-  <CollapsibleSection title="Advanced" :default-open="false">
-    <!-- The chirp's alone: those packets are a product of sweep deconvolution, so there is nothing
-         for a gate to delete in a noise or stepped estimate and the server ignores the flag there.
-         Hidden rather than disabled, since a control that cannot apply is not a setting. -->
-    <label
-      v-if="form.stimulus === 'Chirp'"
-      class="tb-check-row"
-      title="Deconvolving a chirp turns each harmonic the DUT produces into its own small impulse, sitting a fixed time ahead of the main one. Those add a fine ripple to |Z| and phase over whatever band the DUT distorts in, and no amount of averaging or smoothing removes them. This cuts them out of the impulse response before the spectrum is taken, at the cost of halving the frequency resolution. A passive load distorts far too little to need it; turn it on for an amplifier input or anything nonlinear whose trace shows fine ripple."
-    >
-      <input v-model="form.applySweepGate" type="checkbox" :disabled="running" />
-      Gate the sweep's harmonic packets
-    </label>
-
-    <label
-      class="tb-field"
-      title="The analyzer's own input (about 100 kΩ, from the QA403 datasheet) hangs off the measurement node in parallel with the DUT, so the divider reads DUT ∥ input rather than the DUT alone. The error is roughly Z_dut / Z_in: nothing for an 8 Ω driver or a 1 kΩ load, a factor of two for a 100 kΩ valve grid. Enter the figure and it is taken back out of both the measurement and the open calibration. Blank means infinite — right for every passive load — and there is deliberately no default, since a guessed one would silently bias every high-impedance reading."
-    >
-      Analyzer input impedance (Ω, blank = ignore)
-      <input
-        v-model.number="form.analyzerInputOhms"
-        type="number"
-        min="1"
-        step="any"
-        placeholder="from the QA403 datasheet"
-        :disabled="running"
-        class="tb-input"
-      />
-    </label>
-
-  </CollapsibleSection>
+    </CollapsibleSection>
+  </RailItemPortal>
 
   <p v-if="invalid" class="text-xs text-amber-600 dark:text-amber-400">{{ invalid }}</p>
 

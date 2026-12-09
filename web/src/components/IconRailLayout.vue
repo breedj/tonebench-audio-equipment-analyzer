@@ -20,7 +20,7 @@
  * <code>data-rail-chart-column</code>, whose width a pin changes without <code>&lt;main&gt;</code>
  * moving.</p>
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import IconRail from './IconRail.vue'
 import RailItemHost from './RailItemHost.vue'
 import SimulatorHint from './SimulatorHint.vue'
@@ -40,6 +40,7 @@ import {
   type RailItemSpec,
   type RailState,
 } from '../layout/iconRail'
+import { RAIL_ITEM_REGISTRY_KEY, createRailItemContext, type RailItemContext } from '../layout/railItemContext'
 
 const props = defineProps<{ items: readonly RailItemSpec[] }>()
 
@@ -101,6 +102,28 @@ function togglePin(id: string) {
 function close() {
   apply(railFlyoutClosed(state.value))
 }
+
+/**
+ * One context per item id, made on first asking and kept: a section's claim lives in it, so it must
+ * not be rebuilt under a mounted section. Handed to each host, and through the registry to
+ * RailItemPortal (layout/railItemContext.ts).
+ */
+const contexts = new Map<string, RailItemContext>()
+function contextFor(id: string): RailItemContext {
+  let context = contexts.get(id)
+  if (!context) {
+    context = createRailItemContext(
+      computed(() => placementOf(state.value, id)),
+      () => togglePin(id),
+      close,
+    )
+    contexts.set(id, context)
+  }
+  return context
+}
+provide(RAIL_ITEM_REGISTRY_KEY, {
+  contextFor: (id) => (props.items.some((item) => item.id === id) ? contextFor(id) : null),
+})
 
 // A measurement of another kind keeps its own pins; a fly-out does not carry across.
 watch(currentKind, () => {
@@ -258,8 +281,7 @@ const flyoutLeft = computed(() => flyoutLeftPx(pinned.value.length))
         :placement="placementOf(state, item.id)"
         :order="pinned.indexOf(item.id)"
         :flyout-left-px="flyoutLeft"
-        @pin="togglePin(item.id)"
-        @close="close"
+        :context="contextFor(item.id)"
       >
         <slot :name="`item-${item.id}`" />
       </RailItemHost>

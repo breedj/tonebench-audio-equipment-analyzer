@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import AnnotationsPanel from './AnnotationsPanel.vue'
 import { computed, watch } from 'vue'
 import type { ImpedanceView, ImpedanceZScale } from '../api/client'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useImpedance, type ImpedanceTrace } from '../composables/useImpedance'
 import CollapsibleSection from './CollapsibleSection.vue'
+import RailItemPortal from './RailItemPortal.vue'
 import { dbOhmsToOhms } from '../impedance/equivalent'
 import { MIN_PHASE_SPAN_DEG } from '../impedance/phaseAxis'
 import { standardOnGrid } from '../impedance/standard'
@@ -294,6 +294,9 @@ function autofitAll() {
   autofitPhase()
 }
 
+/** The chart's Autofit, which sits beside the status line (App.vue) rather than in this panel. */
+defineExpose({ autofitAll })
+
 watch(
   () => props.running,
   (isRunning, wasRunning) => {
@@ -338,20 +341,6 @@ watch(
 </script>
 
 <template>
-  <!-- The chart's one Autofit, at the top of the rail and in no section at all. It used to sit
-       inside the first axis section, which read as if it belonged to that one axis (Joost,
-       2026-10-18) — it has always fitted every axis the chart is showing, and now it looks like a
-       chart action rather than a range control. Above the sections rather than between them so it
-       is in the same place on every screen. -->
-  <button
-    type="button"
-    class="btn-panel-accent"
-    title="Fits every axis to what is drawn: the frequency window to the measured band, then the impedance and phase axes to the curves inside it (including the short standard when it is shown)."
-    @click="autofitAll"
-  >
-    Autofit
-  </button>
-
   <CollapsibleSection title="Display" size="xs">
     <label class="tb-field">
       Chart
@@ -395,105 +384,102 @@ watch(
     </label>
   </CollapsibleSection>
 
-  <CollapsibleSection v-if="view === 'Bode'" title="Impedance axis" size="xs">
-    <label
-      class="tb-field"
-      title="Linear ohms is how an impedance curve is usually drawn and reads a flat load as flat. Logarithmic is the one scale that fits a fixture's milliohms and a driver's resonance peak in one window."
-    >
-      Scale
-      <select
-        v-model="zScale"
-        class="tb-input"
+  <!-- The three axis windows are the Range rail item (layout/impedanceRailItems.ts), carried there
+       from this panel, which lives in the Display item, because Autofit when done and the scale
+       watcher belong to one instance. The frequency window first: it is the one both views have. -->
+  <RailItemPortal item="range">
+    <CollapsibleSection title="Frequency axis" size="xs">
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          From (Hz)
+          <select
+            v-model.number="xFromHz"
+            class="tb-input"
+          >
+            <option v-for="hz in X_FROM_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
+          </select>
+        </label>
+        <label class="tb-field">
+          To (Hz)
+          <select
+            v-model.number="xToHz"
+            class="tb-input"
+          >
+            <option v-for="hz in X_TO_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="tb-check-row">
+        <!--
+          The model is still named autofitOnDone, and stored as chartAutofitOnDone, because renaming it
+          would orphan the setting on every measurement type already saved. It now fits twice: once
+          when a run first produces a curve, once when it ends.
+        -->
+        <input v-model="autofitOnDone" type="checkbox" class="tb-check" />
+        Autofit each measurement
+      </label>
+    </CollapsibleSection>
+    <CollapsibleSection v-if="view === 'Bode'" title="Impedance axis" size="xs">
+      <label
+        class="tb-field"
+        title="Linear ohms is how an impedance curve is usually drawn and reads a flat load as flat. Logarithmic is the one scale that fits a fixture's milliohms and a driver's resonance peak in one window."
       >
-        <option value="Linear">Linear</option>
-        <option value="Log">Logarithmic</option>
-      </select>
-    </label>
-    <div class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field">
-        Top (Ω)
-        <input
-          :value="zTopOhms"
-          type="number"
-          step="any"
-          class="tb-input"
-          @change="onTopZChange"
-        />
-      </label>
-      <label class="tb-field">
-        Bottom (Ω)
-        <input
-          :value="zBottomOhms"
-          type="number"
-          step="any"
-          class="tb-input"
-          @change="onBottomZChange"
-        />
-      </label>
-    </div>
-    <!-- The chart's one Autofit: impedance, phase and the frequency window together. It sits in
-         the first axis section rather than a scroll below the fields it overwrites. -->
-  </CollapsibleSection>
-
-  <CollapsibleSection v-if="view === 'Bode' && showPhase" title="Phase axis" size="xs">
-    <div class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field">
-        Top (°)
-        <input
-          :value="phaseTopDeg"
-          type="number"
-          step="15"
-          class="tb-input"
-          @change="onTopPhaseChange"
-        />
-      </label>
-      <label class="tb-field">
-        Bottom (°)
-        <input
-          :value="phaseBottomDeg"
-          type="number"
-          step="15"
-          class="tb-input"
-          @change="onBottomPhaseChange"
-        />
-      </label>
-    </div>
-  </CollapsibleSection>
-
-  <CollapsibleSection title="Frequency axis" size="xs">
-    <div class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field">
-        From (Hz)
+        Scale
         <select
-          v-model.number="xFromHz"
+          v-model="zScale"
           class="tb-input"
         >
-          <option v-for="hz in X_FROM_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
+          <option value="Linear">Linear</option>
+          <option value="Log">Logarithmic</option>
         </select>
       </label>
-      <label class="tb-field">
-        To (Hz)
-        <select
-          v-model.number="xToHz"
-          class="tb-input"
-        >
-          <option v-for="hz in X_TO_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-        </select>
-      </label>
-    </div>
-
-    <label class="tb-check-row">
-      <!--
-        The model is still named autofitOnDone, and stored as chartAutofitOnDone, because renaming it
-        would orphan the setting on every measurement type already saved. It now fits twice: once
-        when a run first produces a curve, once when it ends.
-      -->
-      <input v-model="autofitOnDone" type="checkbox" class="tb-check" />
-      Autofit each measurement
-    </label>
-  </CollapsibleSection>
-
-  <!-- The notes of whichever projection is on screen -- `view`'s values are the annotation view
-       ids, so this follows the Bode/locus switch with no mapping. -->
-  <AnnotationsPanel :view="view" />
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          Top (Ω)
+          <input
+            :value="zTopOhms"
+            type="number"
+            step="any"
+            class="tb-input"
+            @change="onTopZChange"
+          />
+        </label>
+        <label class="tb-field">
+          Bottom (Ω)
+          <input
+            :value="zBottomOhms"
+            type="number"
+            step="any"
+            class="tb-input"
+            @change="onBottomZChange"
+          />
+        </label>
+      </div>
+    </CollapsibleSection>
+    <CollapsibleSection v-if="view === 'Bode' && showPhase" title="Phase axis" size="xs">
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          Top (°)
+          <input
+            :value="phaseTopDeg"
+            type="number"
+            step="15"
+            class="tb-input"
+            @change="onTopPhaseChange"
+          />
+        </label>
+        <label class="tb-field">
+          Bottom (°)
+          <input
+            :value="phaseBottomDeg"
+            type="number"
+            step="15"
+            class="tb-input"
+            @change="onBottomPhaseChange"
+          />
+        </label>
+      </div>
+    </CollapsibleSection>
+  </RailItemPortal>
 </template>

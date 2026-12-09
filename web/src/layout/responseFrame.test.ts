@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { computed } from 'vue'
+import { createRailItemContext } from './railItemContext'
 import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './responseRailItems'
 import { railItemsInOrder } from './iconRail'
 
@@ -15,7 +17,6 @@ import { railItemsInOrder } from './iconRail'
 const read = (relative: string) => readFileSync(resolve(__dirname, relative), 'utf8').replace(/\r\n/g, '\n')
 const app = read('../App.vue')
 const display = read('../components/FrequencyResponseDisplayPanel.vue')
-const host = read('../components/RailItemHost.vue')
 
 function responseBranch(): string {
   const start = app.indexOf('<IconRailLayout :items="RESPONSE_RAIL_ITEMS">')
@@ -90,8 +91,12 @@ describe('the frequency-response screen in the icon-rail frame', () => {
 
   it('hands the pin and close button to the next section when the one holding them goes', () => {
     // The level window is the Range item's first section under Bode only.
-    expect(host).toContain('claimants.value[0] === token')
-    expect(host).toContain('claimants.value.filter((t) => t !== token)')
+    const context = createRailItemContext(computed(() => 'flyout' as const), () => {}, () => {})
+    const level = context.claim()
+    const frequency = context.claim()
+    expect([level.owns.value, frequency.owns.value]).toEqual([true, false])
+    level.release()
+    expect(frequency.owns.value).toBe(true)
   })
 })
 

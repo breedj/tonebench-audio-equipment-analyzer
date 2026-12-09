@@ -1,4 +1,4 @@
-import type { ComputedRef, InjectionKey } from 'vue'
+import { computed, shallowRef, type ComputedRef, type InjectionKey } from 'vue'
 import type { RailPlacement } from './iconRail'
 
 /**
@@ -40,3 +40,47 @@ export interface RailChromeClaim {
 }
 
 export const RAIL_ITEM_KEY: InjectionKey<RailItemContext> = Symbol('railItem')
+
+/**
+ * One item's context, built by the frame (IconRailLayout) rather than by its host, so that a section
+ * living in <em>another</em> item's panel can be handed it too — see {@link RAIL_ITEM_REGISTRY_KEY}.
+ * The claimants list is here: the sections that have claimed the chrome, oldest first.
+ */
+export function createRailItemContext(
+  placement: ComputedRef<RailPlacement>,
+  togglePin: () => void,
+  close: () => void,
+): RailItemContext {
+  const claimants = shallowRef<readonly symbol[]>([])
+  return {
+    placement,
+    claim() {
+      const token = Symbol('railSection')
+      claimants.value = [...claimants.value, token]
+      return {
+        owns: computed(() => claimants.value[0] === token),
+        release: () => {
+          claimants.value = claimants.value.filter((t) => t !== token)
+        },
+      }
+    },
+    togglePin,
+    close,
+  }
+}
+
+/**
+ * Every item's context by id, provided by the frame. **What it is for is a panel that is one form
+ * but several rail items** — the impedance settings, whose Fixture, Calibration and Advanced
+ * sections are rail items of their own while the form behind them is one `reactive` in one
+ * component (2026-12-09). Splitting the component would be four copies of that form; instead each
+ * section is wrapped in RailItemPortal, which provides the other item's context to it (so its pin and
+ * close button act on that item) and teleports it into that item's host
+ * (<code>[data-rail-portal="&lt;id&gt;"]</code>). The component stays mounted once, in its own item.
+ */
+export interface RailItemRegistry {
+  /** The context of an item on this screen; null for an id the screen does not offer. */
+  contextFor(id: string): RailItemContext | null
+}
+
+export const RAIL_ITEM_REGISTRY_KEY: InjectionKey<RailItemRegistry> = Symbol('railItemRegistry')

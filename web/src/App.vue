@@ -84,6 +84,7 @@ import AnnotationsDrawerPanel, { type AnnotationTableView } from './components/A
 import { sweepDrawerTabs, sweepRailItems } from './layout/sweepRailItems'
 import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
 import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './layout/responseRailItems'
+import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
@@ -1859,6 +1860,17 @@ watch(
 // buildParamsJson } contract.
 const responseConfigPanel = ref<InstanceType<typeof FrequencyResponseConfigPanel> | null>(null)
 const impedanceConfigPanel = ref<InstanceType<typeof ImpedanceConfigPanel> | null>(null)
+const impedanceDisplayPanel = ref<InstanceType<typeof ImpedanceDisplayPanel> | null>(null)
+const IMPEDANCE_DRAWER_TABS = impedanceDrawerTabs()
+/** The Annotations tab: the notes of whichever view is on screen, `impedanceView` being the annotation view id. */
+const impedanceAnnotationTable = computed<AnnotationTableView[]>(() => [
+  {
+    view: impedanceView.value,
+    label: impedanceView.value === 'Bode' ? '|Z| and phase' : 'Complex plane',
+    styles: DEFAULT_ANNOTATION_STYLES,
+    pointHint: 'Click the chart to place it.',
+  },
+])
 const steppedResponseConfigPanel = ref<InstanceType<typeof SteppedResponseConfigPanel> | null>(null)
 const crosstalkConfigPanel = ref<InstanceType<typeof CrosstalkConfigPanel> | null>(null)
 const outputImpedanceConfigPanel = ref<InstanceType<typeof OutputImpedanceConfigPanel> | null>(null)
@@ -6687,6 +6699,52 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <div v-else-if="isImpedance" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                v-if="!impedanceIsStepped"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="impedanceRunning || !!impedanceConfigPanel?.invalid"
+                :title="
+                  impedanceConfigPanel?.invalid ??
+                  'Sweeps a chirp through the reference resistor and re-measures until you press Stop.'
+                "
+                @click="runImpedance(true)"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                type="button"
+                :class="impedanceIsStepped ? 'btn-run-go' : 'btn-run-single'"
+                class="h-9 flex-none px-4"
+                :disabled="impedanceRunning || !!impedanceConfigPanel?.invalid"
+                :title="impedanceConfigPanel?.invalid ?? 'Measures the impedance once and stops.'"
+                @click="runImpedance(false)"
+              >
+                <svg
+                  v-if="impedanceIsStepped"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M7 4l14 8-14 8V4z" />
+                </svg>
+                {{ impedanceIsStepped ? 'Run sweep' : 'Single' }}
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!impedanceRunning"
+                title="Stops the measurement and silences the generator. The curve from the last completed pass stays on screen."
+                @click="cancelImpedance"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <!-- Separates what is selected from what can be done to it. Purely a rule: `aria-hidden`
                  so it is not read out as a control. -->
             <span class="mx-2 h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800" aria-hidden="true"></span>
@@ -8307,56 +8365,14 @@ onBeforeUnmount(() => stopLoadPolling?.())
             </MeasurementLayout>
           </template>
 
+          <!-- Impedance, in the narrow-design frame (HANDOVER.md §3.6, ported 2026-12-09): the settings
+               panel's four sections are the four Setup items — the panel is mounted once, in Stimulus,
+               and carries the other three into theirs (RailItemPortal) — the display panel is Range and
+               Display, Run / Single / Stop are in the measurement bar, and Readings, Annotations, Notes
+               and History are the results drawer. See layout/impedanceRailItems.ts for the ids. -->
           <template v-else-if="isImpedance">
-            <MeasurementLayout>
-              <template #rail>
-                <!-- RUN / SINGLE / STOP, the same trio and the same slot as every other screen. -->
-                <div class="flex gap-3">
-                  <button
-                    v-if="!impedanceIsStepped"
-                    type="button"
-                    class="btn-run-go"
-                    :disabled="impedanceRunning || !!impedanceConfigPanel?.invalid"
-                    :title="
-                      impedanceConfigPanel?.invalid ??
-                      'Sweeps a chirp through the reference resistor and re-measures until you press Stop.'
-                    "
-                    @click="runImpedance(true)"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                    Run
-                  </button>
-                  <button
-                    type="button"
-                    :class="impedanceIsStepped ? 'btn-run-go' : 'btn-run-single'"
-                    :disabled="impedanceRunning || !!impedanceConfigPanel?.invalid"
-                    :title="impedanceConfigPanel?.invalid ?? 'Measures the impedance once and stops.'"
-                    @click="runImpedance(false)"
-                  >
-                    <svg
-                      v-if="impedanceIsStepped"
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      aria-hidden="true"
-                    >
-                      <path d="M7 4l14 8-14 8V4z" />
-                    </svg>
-                    {{ impedanceIsStepped ? 'Run sweep' : 'Single' }}
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-run-stop"
-                    :disabled="!impedanceRunning"
-                    title="Stops the measurement and silences the generator. The curve from the last completed pass stays on screen."
-                    @click="cancelImpedance"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                    Stop
-                  </button>
-                </div>
-
+            <IconRailLayout :items="IMPEDANCE_RAIL_ITEMS">
+              <template #item-stimulus>
                 <ImpedanceConfigPanel
                   ref="impedanceConfigPanel"
                   :running="impedanceRunning"
@@ -8368,30 +8384,62 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   @calibrate="calibrateImpedance"
                 />
               </template>
-
-              <template #status>
-                <MeasurementStatusBar
-                  :tone="impedanceTone"
-                  :label="impedanceStatusHeadline"
-                  :done="impedanceProgress.done"
-                  :total="impedanceProgress.total"
-                >
-                  <span v-if="impedanceProgress.total > 0" class="font-mono text-neutral-700 dark:text-neutral-200">
-                    {{ impedanceProgress.done }} / {{ impedanceProgress.total }}
-                  </span>
-                  <span v-if="impedanceStatusDetail">{{ impedanceStatusDetail }}</span>
-                  <span v-if="impedanceRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ impedanceRemainingLabel }}</span>
-                  <!-- Number.isFinite, not truthiness: 0 dBV is an ordinary drive level. -->
-                  <span v-if="Number.isFinite(impedanceGeneratorAmpDbv) && impedanceTraces.length">
-                    gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impedanceGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                  </span>
-                  <span v-if="impedanceBinHz">
-                    <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impedanceBinHz.toFixed(2) }}</span> Hz/bin
-                  </span>
-                </MeasurementStatusBar>
+              <template #item-display>
+                <ImpedanceDisplayPanel
+                  ref="impedanceDisplayPanel"
+                  :traces="impedanceTraces"
+                  :overlays="visibleImpedanceOverlays"
+                  :running="impedanceRunning"
+                  v-model:view="impedanceView"
+                  v-model:show-phase="impedanceShowPhase"
+                  v-model:show-coherence="impedanceShowCoherence"
+                  v-model:show-short-cal="impedanceShowShortCal"
+                  v-model:thick-lines="impedanceThickLines"
+                  v-model:show-data-points="impedanceShowDataPoints"
+                  v-model:z-top-ohms="impedanceZTopOhms"
+                  v-model:z-bottom-ohms="impedanceZBottomOhms"
+                  v-model:z-scale="impedanceZScale"
+                  v-model:x-from-hz="impedanceXFromHz"
+                  v-model:x-to-hz="impedanceXToHz"
+                  v-model:phase-top-deg="impedancePhaseTopDeg"
+                  v-model:phase-bottom-deg="impedancePhaseBottomDeg"
+                  v-model:autofit-on-done="impedanceAutofitOnDone"
+                />
               </template>
 
-              <template #default>
+              <div class="flex min-w-0 flex-col gap-2">
+                <div class="flex items-center gap-2">
+                  <div class="min-w-0 flex-1">
+                    <MeasurementStatusBar
+                      :tone="impedanceTone"
+                      :label="impedanceStatusHeadline"
+                      :done="impedanceProgress.done"
+                      :total="impedanceProgress.total"
+                    >
+                      <span v-if="impedanceProgress.total > 0" class="font-mono text-neutral-700 dark:text-neutral-200">
+                        {{ impedanceProgress.done }} / {{ impedanceProgress.total }}
+                      </span>
+                      <span v-if="impedanceStatusDetail">{{ impedanceStatusDetail }}</span>
+                      <span v-if="impedanceRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ impedanceRemainingLabel }}</span>
+                      <!-- Number.isFinite, not truthiness: 0 dBV is an ordinary drive level. -->
+                      <span v-if="Number.isFinite(impedanceGeneratorAmpDbv) && impedanceTraces.length">
+                        gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impedanceGeneratorAmpDbv.toFixed(2) }} dBV</span>
+                      </span>
+                      <span v-if="impedanceBinHz">
+                        <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impedanceBinHz.toFixed(2) }}</span> Hz/bin
+                      </span>
+                    </MeasurementStatusBar>
+                  </div>
+                  <button
+                    type="button"
+                    class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold hover:brightness-95"
+                    :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
+                    title="Fits every axis to what is drawn: the frequency window to the measured band, then the impedance and phase axes to the curves inside it (including the short standard when it is shown)."
+                    @click="impedanceDisplayPanel?.autofitAll()"
+                  >
+                    Autofit
+                  </button>
+                </div>
                 <p v-if="impedanceError" class="text-xs text-red-600 dark:text-red-400">{{ impedanceError }}</p>
                 <!-- Amber, not red: the run succeeded, the curve is drawn — it is the setup that is wrong. -->
                 <p v-if="impedanceWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ impedanceWarning }}</p>
@@ -8429,48 +8477,34 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :x-to-hz="impedanceXToHz"
                   :thick-lines="impedanceThickLines"
                 />
+              </div>
 
-                <ImpedanceComparisonPanel
-                  v-model:dut-type="impedanceDutType"
-                  v-model:equivalent-hz="impedanceEquivalentHz"
-                  v-model:added-mass-g="impedanceAddedMassG"
-                v-model:free-run-id="impedanceAddedMassFreeId"
-                v-model:loaded-run-id="impedanceAddedMassLoadedId"
-                  v-model:sd-cm2="impedanceSdCm2"
-                  :traces="impedanceTraces"
-                  :overlays="visibleImpedanceOverlays"
-                  :reference-ohms="impedanceReferenceOhms"
-                  :generator-amp-dbv="impedanceTraces.length > 0 && Number.isFinite(impedanceGeneratorAmpDbv) ? impedanceGeneratorAmpDbv : null"
-                />
-
-                <MeasurementNotesPanel />
-                <MeasurementHistoryPanel @error="reportError" @report="openReport" />
-              </template>
-
-              <template #aside>
-                <ImpedanceDisplayPanel
-                  :traces="impedanceTraces"
-                  :overlays="visibleImpedanceOverlays"
-                  :running="impedanceRunning"
-                  v-model:view="impedanceView"
-                  v-model:show-phase="impedanceShowPhase"
-                  v-model:show-coherence="impedanceShowCoherence"
-                  v-model:show-short-cal="impedanceShowShortCal"
-                  v-model:thick-lines="impedanceThickLines"
-                  v-model:show-data-points="impedanceShowDataPoints"
-                  v-model:z-top-ohms="impedanceZTopOhms"
-                  v-model:z-bottom-ohms="impedanceZBottomOhms"
-                  v-model:z-scale="impedanceZScale"
-                  v-model:x-from-hz="impedanceXFromHz"
-                  v-model:x-to-hz="impedanceXToHz"
-                  v-model:phase-top-deg="impedancePhaseTopDeg"
-                  v-model:phase-bottom-deg="impedancePhaseBottomDeg"
-                  v-model:autofit-on-done="impedanceAutofitOnDone"
-                />
-
-                <MeasurementChecklist @error="reportError" />
-              </template>
-            </MeasurementLayout>
+              <ResultsDrawer :tabs="IMPEDANCE_DRAWER_TABS">
+                <template #tab-readings>
+                  <ImpedanceComparisonPanel
+                    v-model:dut-type="impedanceDutType"
+                    v-model:equivalent-hz="impedanceEquivalentHz"
+                    v-model:added-mass-g="impedanceAddedMassG"
+                  v-model:free-run-id="impedanceAddedMassFreeId"
+                  v-model:loaded-run-id="impedanceAddedMassLoadedId"
+                    v-model:sd-cm2="impedanceSdCm2"
+                    :traces="impedanceTraces"
+                    :overlays="visibleImpedanceOverlays"
+                    :reference-ohms="impedanceReferenceOhms"
+                    :generator-amp-dbv="impedanceTraces.length > 0 && Number.isFinite(impedanceGeneratorAmpDbv) ? impedanceGeneratorAmpDbv : null"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="impedanceAnnotationTable" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
           </template>
 
           <!-- The three distortion sweeps, in the narrow-design frame (HANDOVER.md §3.5, ported

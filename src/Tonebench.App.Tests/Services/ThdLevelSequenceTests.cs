@@ -30,24 +30,25 @@ public class ThdLevelSequenceTests
         var sequence = SequenceOn(bench);
         long typeId = await bench.CreateTypeAsync(MeasurementSaveService.ThdVsFrequencyKind, bench.Save.DefaultSweepParametersJson());
 
-        await sequence.StartAsync(Sweep(), [-20.0, -10.0], typeId, null, null, CancellationToken.None);
-
         // Between the two passes the runner is idle and the list is not: whatever the runner says,
         // the status a client reads has to say Running for as long as the list does, or the gap
-        // reads as the end of the run.
-        bool sawTheGap = false;
-        while (sequence.Running)
+        // reads as the end of the run. Read at the gap itself rather than polled for: a poll on a
+        // 15.6 ms timer missed a save that took less than that whenever the suite was busy.
+        var gaps = new List<(bool RunnerRunning, bool ListRunning, bool DecoratedRunning)>();
+        sequence.BetweenPasses = () =>
         {
             var runnerStatus = bench.ThdRunner.Status;
-            if (!runnerStatus.Running && sequence.Running)
-            {
-                sawTheGap = true;
-                Assert.True(sequence.Decorate(runnerStatus).Running);
-            }
-            await Task.Delay(1);
-        }
+            gaps.Add((runnerStatus.Running, sequence.Running, sequence.Decorate(runnerStatus).Running));
+            return Task.CompletedTask;
+        };
+
+        await sequence.StartAsync(Sweep(), [-20.0, -10.0], typeId, null, null, CancellationToken.None);
         await sequence.Completion;
-        Assert.True(sawTheGap, "never observed the runner idle while the list ran -- the save between passes takes time, so this should not happen");
+
+        var gap = Assert.Single(gaps);
+        Assert.False(gap.RunnerRunning);
+        Assert.True(gap.ListRunning);
+        Assert.True(gap.DecoratedRunning);
         Assert.False(sequence.Decorate(bench.ThdRunner.Status).Running);
 
         var status = sequence.Status!;

@@ -63,6 +63,13 @@ public sealed class ThdLevelSequence(
     internal Task Completion => _task ?? Task.CompletedTask;
 
     /// <summary>
+    /// For tests: awaited in the gap between two passes -- after a pass is saved and before the next
+    /// one starts, i.e. exactly while the runner is idle and the list is not. A test that polled for
+    /// that gap instead missed it under a loaded suite, the save being shorter than one timer tick.
+    /// </summary>
+    internal Func<Task>? BetweenPasses { get; set; }
+
+    /// <summary>
     /// The runner's status with the list put on it: <c>Running</c> stays true between passes, which
     /// is what keeps a client from reading the gap after a pass as the end of the run.
     /// </summary>
@@ -167,6 +174,8 @@ public sealed class ThdLevelSequence(
             {
                 if (i > 0)
                 {
+                    if (BetweenPasses is { } betweenPasses)
+                        await betweenPasses().ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
                     SetPass(i + 1);
                     await runner.StartAsync(passes[i], ct).ConfigureAwait(false);

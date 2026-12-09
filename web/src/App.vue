@@ -441,6 +441,25 @@ const drawerBadges = computed(() => ({
 // SweepDisplayPanel each, drawn from one v-for so the twenty-five models are bound once; the chart's
 // Autofit asks whichever instance is there, all of them writing the same models.
 const SWEEP_DISPLAY_SECTIONS = ['level', 'xaxis', 'display'] as const
+// The sweep chart card's status strip (ThdSweepChart `chrome`), from what MeasurementStatusBar showed.
+// Not the count while running: the headline is then "Point 7/31", the point being measured, and a
+// count of points done beside it read as the two disagreeing.
+const sweepRunDetail = computed(() => {
+  const parts: string[] = []
+  if (sweepTotal.value > 0 && !sweepRunning.value) parts.push(`${Math.min(sweepIndex.value, sweepTotal.value)} / ${sweepTotal.value}`)
+  else if (!sweepRunning.value && sweepPoints.value.length) parts.push(`${sweepPoints.value.length} readings`)
+  if (sweepStatusDetail.value) parts.push(sweepStatusDetail.value)
+  return parts.length ? parts.join(' · ') : null
+})
+// The IMD runner has no generator level of its own (its x axis is the level), so without the kind test
+// this showed the THD runner's leftover figure; and 0.00 dBV is a level anyone sweeps at.
+const sweepRunSettings = computed(() => {
+  const parts: string[] = []
+  if (sweepRunning.value && sweepRemainingLabel.value) parts.push(sweepRemainingLabel.value)
+  if (!isImdSweep.value && (sweepRunning.value || sweepPoints.value.length) && Number.isFinite(sweepGeneratorAmpDbv.value))
+    parts.push(`gen ${sweepGeneratorAmpDbv.value.toFixed(2)} dBV`)
+  return parts.length ? parts.join(' · ') : null
+})
 const sweepDrawerTabList = sweepDrawerTabs()
 const sweepRailItemList = computed(() => sweepRailItems(!isAmplitudeSweep.value && !isImdSweep.value))
 // A function ref rather than an array ref: the instances come from a v-for over *slots*.
@@ -8323,31 +8342,6 @@ onBeforeUnmount(() => stopLoadPolling?.())
               </template>
 
               <div class="flex min-w-0 flex-col gap-2">
-                <MeasurementStatusBar
-                  :tone="sweepTone"
-                  :label="sweepStatusHeadline"
-                  :done="sweepIndex"
-                  :total="sweepTotal"
-                >
-                  <!-- Not while running: the headline is then "Point 7/31", the point being measured,
-                       and this counts the points done -- "6 / 31" beside it read as the two
-                       disagreeing. Once the run stops it is the only count on the bar. -->
-                  <span v-if="sweepTotal > 0 && !sweepRunning" class="font-mono text-neutral-700 dark:text-neutral-200">
-                    {{ Math.min(sweepIndex, sweepTotal) }} / {{ sweepTotal }}
-                  </span>
-                  <span v-else-if="sweepPoints.length" class="font-mono text-neutral-700 dark:text-neutral-200">
-                    {{ sweepPoints.length }} readings
-                  </span>
-                  <span v-if="sweepStatusDetail">{{ sweepStatusDetail }}</span>
-                  <span v-if="sweepRunning && sweepRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ sweepRemainingLabel }}</span>
-                  <!-- `v-if` on the value itself hid the readout at exactly 0.00 dBV, which is a level
-                       anyone sweeps at; and the IMD runner has no level of its own (its x axis IS the
-                       level), so without the kind test this showed the THD runner's leftover figure. -->
-                  <span v-if="!isImdSweep && (sweepRunning || sweepPoints.length) && Number.isFinite(sweepGeneratorAmpDbv)">
-                    gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ sweepGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                  </span>
-                </MeasurementStatusBar>
-
                 <p v-if="sweepError" class="text-xs text-red-600 dark:text-red-400">{{ sweepError }}</p>
                 <p v-else-if="sweepStopReason" class="text-xs text-amber-600 dark:text-amber-400">
                   {{ sweepStopReason }}
@@ -8361,23 +8355,30 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:annotation-armed="annotationArmed"
                   ref="sweepChart"
                   readings-to="#sweep-readings-host"
-                  offer-autofit
+                  chrome
+                  v-model:autofit-on-done="sweepAutofitOnDone"
+                  :run-tone="sweepTone"
+                  :run-label="sweepStatusHeadline"
+                  :run-done="sweepIndex"
+                  :run-total="sweepTotal"
+                  :run-detail="sweepRunDetail"
+                  :run-settings="sweepRunSettings"
                   @autofit="autofitSweepChart"
-                  :unit="sweepUnit"
-                  :show-noise-floor="sweepShowNoiseFloor"
-                  :show-magnitude="sweepShowMagnitude"
-                  :show-thd="sweepShowThd"
-                  :show-d2="sweepShowD2"
-                  :show-d3="sweepShowD3"
-                  :show-d4="sweepShowD4"
-                  :show-d5="sweepShowD5"
-                  :show-d6-plus="sweepShowD6Plus"
-                  :show-thd-n="sweepShowThdN"
-                  :show-snr="sweepShowSnr"
-                  :show-left="sweepShowLeft"
-                  :show-right="sweepShowRight"
-                  :thick-lines="sweepThickLines"
-                  :show-data-points="sweepShowDataPoints"
+                  v-model:unit="sweepUnit"
+                  v-model:show-noise-floor="sweepShowNoiseFloor"
+                  v-model:show-magnitude="sweepShowMagnitude"
+                  v-model:show-thd="sweepShowThd"
+                  v-model:show-d2="sweepShowD2"
+                  v-model:show-d3="sweepShowD3"
+                  v-model:show-d4="sweepShowD4"
+                  v-model:show-d5="sweepShowD5"
+                  v-model:show-d6-plus="sweepShowD6Plus"
+                  v-model:show-thd-n="sweepShowThdN"
+                  v-model:show-snr="sweepShowSnr"
+                  v-model:show-left="sweepShowLeft"
+                  v-model:show-right="sweepShowRight"
+                  v-model:thick-lines="sweepThickLines"
+                  v-model:show-data-points="sweepShowDataPoints"
                   :y-max-percent="sweepYMaxPercent"
                   :y-min-percent="sweepYMinPercent"
                   :y-top-db="sweepYTopDb"

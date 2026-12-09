@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AnnotationStyle, ChartAnnotation } from '../measurements/chartAnnotations'
 import { useAnnotationOverlay } from '../charts/useAnnotationOverlay'
 import { annotationTheme } from '../charts/annotationPainter'
@@ -29,6 +29,13 @@ import {
 import ExpandToggle from './ExpandToggle.vue'
 import ChartZoomControls from './ChartZoomControls.vue'
 import ToolbarIcon from './ToolbarIcon.vue'
+import ToolbarPopover from './ToolbarPopover.vue'
+import ToggleSwitch from './ToggleSwitch.vue'
+import SweepSetAxisPopover from './SweepSetAxisPopover.vue'
+import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
+import { sweepReadoutChips } from '../sweep/readoutChips'
+import { sweepTraceColor } from '../sweep/traceColors'
+import { useMeasurements } from '../composables/useMeasurements'
 import type { ZoomWindow } from '../charts/zoomHistory'
 import { useAppTheme } from '../composables/useAppTheme'
 import { useLoadOhms } from '../composables/useLoadOhms'
@@ -42,7 +49,7 @@ import {
   type SweepTraceKey,
 } from '../sweep/points'
 import { SWEEP_TRACE_COLORS } from '../sweep/traceColors'
-import { imdHighestOrder, sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepReadoutLines } from '../sweep/readings'
+import { imdHighestOrder, sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepReadoutLines, type SweepUnit } from '../sweep/readings'
 import { isSuspect, suspectSentence } from '../sweep/suspect'
 import {
   decadeOrFallbackSplits,
@@ -105,11 +112,24 @@ const props = withDefaults(defineProps<{
    */
   readingsTo?: string
   /**
-   * Draw an Autofit button in the header and emit `autofit` from it. The sweep screens' Autofit moved
-   * off the display rail with the icon-rail frame, and the fit itself stays in SweepDisplayPanel,
-   * which owns the axis models it writes.
+   * The narrow-design chart card (HANDOVER.md §2.4–2.6, the FFT chart's three rows): a status strip,
+   * a toolbar with the readout chips, the % / dB / SINAD switch, Autofit, Set axis, the zoom buttons
+   * and View, and a legend row whose chips switch the traces, the channels and the stored results.
+   * The switches are emitted as `update:*`, so the screen binds them with `v-model` to the same refs
+   * the rail's Display panel writes — a shortcut, never a copy. Left out — a report — the chart keeps
+   * its old one-line header and the legend under the plot. `autofit` is emitted for the fit, which
+   * lives in SweepDisplayPanel beside the axis models it writes.
    */
-  offerAutofit?: boolean
+  chrome?: boolean
+  /** The status strip's run state, as MeasurementStatusBar took it. Only read with `chrome`. */
+  runTone?: RunTone
+  runLabel?: string
+  runDone?: number
+  runTotal?: number
+  runDetail?: string | null
+  runSettings?: string | null
+  /** For the View menu's "Autofit when measurement done"; emitted, never read elsewhere here. */
+  autofitOnDone?: boolean
   /** Per-trace visibility. Every trace is individually switchable from the display panel. */
   showMagnitude: boolean
   showThd: boolean
@@ -195,7 +215,7 @@ const props = withDefaults(defineProps<{
    * Absent on the report's headless render, which has no cursor and draws no line.
    */
   pinnedX?: number | null
-}>(), { annotationNumbers: true, ySinadTopDb: 120, ySinadBottomDb: 0 })
+}>(), { annotationNumbers: true, ySinadTopDb: 120, ySinadBottomDb: 0, runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runSettings: null, autofitOnDone: false })
 
 const family = computed(() => props.traceFamily ?? 'thd')
 /** The chart's heading, which the PNG export repeats. SINAD is not a distortion figure, so it says so. */
@@ -233,7 +253,45 @@ function familyOf(overlay: OverlayEntry): SweepTraceFamily {
  */
 const DRAG_RESTING: BoxDragResting = { y: true, uni: 12 }
 
-const emit = defineEmits<{ cursorX: [x: number | null]; cursorPin: [x: number | null]; axisWindow: [window: ZoomWindow]; autofit: [] }>()
+const emit = defineEmits<{
+  cursorX: [x: number | null]
+  cursorPin: [x: number | null]
+  axisWindow: [window: ZoomWindow]
+  autofit: []
+  'update:unit': [unit: SweepUnit]
+  'update:showMagnitude': [on: boolean]
+  'update:showThd': [on: boolean]
+  'update:showD2': [on: boolean]
+  'update:showD3': [on: boolean]
+  'update:showD4': [on: boolean]
+  'update:showD5': [on: boolean]
+  'update:showD6Plus': [on: boolean]
+  'update:showNoiseFloor': [on: boolean]
+  'update:showThdN': [on: boolean]
+  'update:showSnr': [on: boolean]
+  'update:showLeft': [on: boolean]
+  'update:showRight': [on: boolean]
+  'update:thickLines': [on: boolean]
+  'update:showDataPoints': [on: boolean]
+  'update:autofitOnDone': [on: boolean]
+}>()
+
+/** One of the boolean switches the card's chips and View menu flip -- emitted, the screen owning the ref. */
+type CardToggle = TraceToggle | 'showLeft' | 'showRight' | 'thickLines' | 'showDataPoints' | 'autofitOnDone'
+function setToggle(key: CardToggle, on: boolean) {
+  ;(emit as unknown as (event: string, value: boolean) => void)(`update:${key}`, on)
+}
+function setUnit(unit: SweepUnit) {
+  emit('update:unit', unit)
+}
+
+/** Set axis, applied: the window goes to the panel's boxes, then the zoom gives way to it. */
+function applySetAxis(w: ZoomWindow) {
+  emit('axisWindow', w)
+  // The boxes reach this chart as props on the parent's next render; reset to them after it.
+  void nextTick(() => resetZoom())
+}
+
 
 /** "Set axis": hands the window on screen up, for the display panel's own boxes to take it on. */
 function applyZoomToAxis() {
@@ -988,6 +1046,87 @@ function legendGroupsFor(dark: boolean) {
 
 const legendGroups = computed(() => legendGroupsFor(isDark.value))
 
+// ---- the chart card's three rows (`chrome`) --------------------------------------------------
+const runLook = computed(() => runToneLook(props.runTone))
+const runFraction = computed(() => progressFraction(props.runTone, props.runDone, props.runTotal))
+
+/** THD / THD+N / SINAD at the selected point -- sweep/readoutChips.ts. */
+const readoutChips = computed(() =>
+  sweepReadoutChips(props.selectedLeft, props.selectedRight, thdMethod.value, family.value, props.unit, props.xAxis),
+)
+
+/** The toolbar's view switch: SINAD only where a point carries THD+N, i.e. not on the IMD screen. */
+const UNIT_OPTIONS: { value: SweepUnit; label: string; title: string }[] = [
+  { value: 'percent', label: '%', title: 'Distortion as a percentage of the fundamental, on a log axis.' },
+  { value: 'db', label: 'dB', title: 'Distortion in dB below the fundamental. Magnitude can be drawn on this axis.' },
+  { value: 'sinad', label: 'SINAD', title: 'SINAD in dB, counting upward: signal over noise and distortion, i.e. THD+N turned over. Drawn alone on its own axis.' },
+]
+const unitOptions = computed(() => (family.value === 'imd' ? UNIT_OPTIONS.slice(0, 2) : UNIT_OPTIONS))
+
+/**
+ * The legend row's trace chips: the display panel's Graph data list, in its order and under the
+ * same rules -- Magnitude on the dB axis only, THD+N and SNR not on the IMD screen -- each in the
+ * colour its line is drawn in.
+ */
+const legendTraces = computed(() =>
+  TRACES.filter(
+    (t) =>
+      t.key !== 'sinad' &&
+      (t.key !== 'magnitude' || props.unit === 'db') &&
+      (family.value !== 'imd' || (t.key !== 'thdn' && t.key !== 'snr')),
+  ).map((t) => ({
+    key: t.key,
+    show: t.show as TraceToggle,
+    on: props[t.show as TraceToggle],
+    label: sweepTraceLabel(t.key, thdMethod.value, family.value),
+    color: sweepTraceColor(t.key, isDark.value),
+  })),
+)
+const sinadSwatch = computed(() => sweepTraceColor('sinad', isDark.value))
+
+/**
+ * One chip per stored result of this screen that is loaded, drawn or not, with the dash its run is
+ * drawn in -- the FFT legend's history chips, the sweep chart telling runs apart by dash rather than
+ * by colour. Switching one off hides it, as the eye in History does.
+ */
+const { setOverlayVisible } = useMeasurements()
+const THD_TRACE = TRACES.find((t) => t.key === 'thd')!
+const historyChips = computed(() => {
+  const screen = sweepOverlayScreen(props.kind)
+  if (screen === null) return []
+  return props.overlays
+    .filter((o) => o.sweepPoints?.length && sweepOverlayScreen(o.detail.kind) === screen)
+    .map((o) => {
+      const i = activeOverlays.value.findIndex((a) => a.id === o.id)
+      const style = i >= 0 ? styleOf(overlayRun(i), 0, THD_TRACE, isDark.value) : null
+      return { id: o.id, name: o.detail.name, visible: o.visible, dash: style ? dashAttr(style.dash) : undefined }
+    })
+})
+
+/** The legend row's grey meta at the right: what x plots and how many points the live run has. */
+const legendMeta = computed(() =>
+  liveDrawn.value ? `${sweepXLabel(props.xAxis)} · ${points.value.length} points · click to pin` : chartTitle.value,
+)
+
+/** Set axis opens on the window on screen -- the zoomed one when zoomed -- else the panel's. */
+const setAxisSeed = ref<ZoomWindow>({ xMin: 20, xMax: 20000, yMin: 0.0001, yMax: 10 })
+function seedSetAxis() {
+  const y =
+    props.unit === 'percent'
+      ? { yMin: props.yMinPercent, yMax: props.yMaxPercent }
+      : props.unit === 'sinad'
+        ? { yMin: props.ySinadBottomDb, yMax: props.ySinadTopDb }
+        : { yMin: props.yBottomDb, yMax: props.yTopDb }
+  setAxisSeed.value = currentWindow() ?? { xMin: props.xFrom, xMax: props.xTo, ...y }
+}
+
+const CHIP =
+  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium disabled:cursor-default'
+const CHIP_ON = 'border-blue-200 bg-blue-50/60 text-neutral-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-neutral-100'
+const CHIP_OFF = 'border-neutral-200 text-neutral-400 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-500 dark:hover:bg-neutral-800'
+/** The sweep chart's own channel inks -- left blue, right red, as its traces and readings table. */
+const CHANNEL_COLOR = ['#2563eb', '#dc2626'] as const
+
 let plot: uPlot | null = null
 
 // Everything baked into series/axes at construction time — uPlot has no live setter for any of it,
@@ -1388,59 +1527,286 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section ref="rootRef" class="relative flex flex-col gap-2 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
-    <ExpandToggle class="absolute right-3 top-3" :target="rootRef" />
-    <div class="min-h-6 pr-9 flex items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-      <span class="flex items-center gap-2">
-        <span>{{ chartTitle }}</span>
-        <!-- Only shown while something is pinned, and it is also the way out: the pin is released
-             by clicking its own line, which is discoverable once you know it and not before. -->
+  <!-- With `chrome` (the sweep screens in the icon-rail frame, 2026-12-09): the FFT chart card's three
+       rows above the plot -- the 28 px status strip, the 44 px toolbar and the 36 px legend row
+       (HANDOVER.md §2.4–2.6, §3.5). Every switch on them is emitted as `update:*`, the screen binding
+       it to the same ref the rail's Display panel writes. Without it -- a report -- the old one-line
+       header and the legend under the plot. -->
+  <section
+    ref="rootRef"
+    class="relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800"
+    :class="props.chrome ? '' : 'gap-2 p-3'"
+  >
+    <template v-if="props.chrome">
+      <!-- STATUS STRIP: the state in its colour, the counter, a 3 px bar filling the free space, and
+           the run's figures in mono at the right. -->
+      <div
+        class="flex h-7 shrink-0 items-center gap-2 border-b border-slate-100 px-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400"
+        data-chart-status-strip
+      >
+        <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold" :class="runLook.label">
+          <span class="h-[7px] w-[7px] shrink-0 rounded-full" :class="[runLook.dot, props.runTone === 'busy' ? 'animate-pulse' : '']"></span>
+          <span>{{ props.runLabel }}</span>
+        </span>
+        <span v-if="props.runDetail" class="shrink-0 whitespace-nowrap text-[12px] text-neutral-600 dark:text-neutral-300">{{ props.runDetail }}</span>
+        <span v-else-if="!hasData" class="shrink-0 whitespace-nowrap">No sweep data yet — press Run sweep.</span>
+        <div
+          class="h-[3px] min-w-[40px] flex-1 overflow-hidden rounded-full"
+          style="background-color: var(--surface-progress)"
+          role="progressbar"
+          :aria-label="props.runLabel"
+          :aria-valuemin="0"
+          :aria-valuemax="props.runTotal || 100"
+          :aria-valuenow="props.runTotal ? props.runDone : Math.round((runFraction ?? 0) * 100)"
+        >
+          <div class="h-full rounded-full transition-[width] duration-200" :class="runLook.fill" :style="{ width: `${(runFraction ?? 0) * 100}%` }"></div>
+        </div>
+        <span v-if="props.runSettings" class="min-w-0 max-w-[45%] shrink truncate font-mono text-[11.5px]" :title="props.runSettings">{{ props.runSettings }}</span>
+      </div>
+
+      <!-- TOOLBAR: the readouts at the selected point on the left, wrapping rather than scrolling;
+           the view switch and the chart's actions on the right, in the handover's order. -->
+      <div class="flex min-h-[44px] shrink-0 items-start gap-1.5 px-2.5 py-[7px] text-xs text-neutral-500 dark:text-neutral-400">
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" data-sweep-readouts>
+          <span
+            v-for="chip in readoutChips"
+            :key="chip.key"
+            class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-l-[3px] border-neutral-200 px-2 dark:border-neutral-700"
+            :style="{ borderLeftColor: sweepTraceColor(chip.color, isDark) }"
+            :title="`${chip.label}${chip.channel ? ` (${chip.channel === 'L' ? 'left' : 'right'})` : ''} at the selected point: the one being measured while a sweep runs, else the one under the cursor or pinned.`"
+          >
+            <span class="text-[11px] font-semibold" :style="{ color: sweepTraceColor(chip.color, isDark) }">
+              <span v-if="chip.channel" :style="{ color: CHANNEL_COLOR[chip.channel === 'L' ? 0 : 1] }">{{ chip.channel }} </span>{{ chip.label }}
+            </span>
+            <span class="font-mono text-[13.5px] font-semibold text-neutral-900 dark:text-neutral-100">{{ chip.value }}</span>
+            <span class="font-mono text-[11px] text-neutral-400">{{ chip.at }}</span>
+          </span>
+          <span v-if="readoutChips.length === 0" class="py-1.5 text-[12px] text-neutral-400 dark:text-neutral-500">
+            THD, THD+N and SINAD at the selected point appear here.
+          </span>
+        </div>
+
+        <div class="flex h-[30px] shrink-0 items-center gap-1.5">
+          <div class="inline-flex h-[30px] rounded-lg border border-neutral-200 p-0.5 dark:border-neutral-700" role="radiogroup" aria-label="Units">
+            <button
+              v-for="option in unitOptions"
+              :key="option.value"
+              type="button"
+              role="radio"
+              class="rounded-md px-2.5 text-[12.5px] font-medium"
+              :class="
+                props.unit === option.value
+                  ? 'bg-[var(--surface-control)] font-semibold text-red-600 shadow-sm dark:text-red-400'
+                  : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
+              "
+              :aria-checked="props.unit === option.value"
+              :title="option.title"
+              @click="setUnit(option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-semibold hover:brightness-95"
+            :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
+            title="Fits both axes to every currently-checked trace: the sweep axis to the measured span, and the distortion axis to the highest and lowest value in it."
+            @click="emit('autofit')"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 20 20 4M14 4h6v6M10 20H4v-6" />
+            </svg>
+            Autofit
+          </button>
+
+          <ToolbarPopover label="Set axis" role="dialog" :width="300" @opened="seedSetAxis">
+            <template #button="{ open, toggle }">
+              <button
+                type="button"
+                class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-semibold"
+                :class="
+                  open
+                    ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300'
+                    : 'border-blue-200 text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950/40'
+                "
+                :aria-expanded="open"
+                aria-haspopup="dialog"
+                title="Type the distortion and x-axis window. Opens on the window on screen, so zoom first and Apply to keep a zoom."
+                @click="toggle"
+              >
+                <ToolbarIcon name="set-axis" />
+                Set axis
+              </button>
+            </template>
+            <template #default="{ close }">
+              <SweepSetAxisPopover :seed="setAxisSeed" :unit="props.unit" :x-axis="props.xAxis" @apply="applySetAxis" @autofit="emit('autofit')" @close="close" />
+            </template>
+          </ToolbarPopover>
+
+          <ChartZoomControls
+            icons
+            :zoomed="zoomed"
+            :can-go-back="canGoBack"
+            reset-title="Back to the window set in the Level and x-axis panels."
+            @back="zoomBack"
+            @reset="resetZoom"
+          />
+
+          <ToolbarPopover label="View" role="menu" :width="260">
+            <template #button="{ open, toggle }">
+              <button
+                type="button"
+                class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium text-neutral-700 dark:text-neutral-200"
+                :class="open ? 'border-neutral-300 bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-800' : 'border-neutral-200 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800'"
+                :aria-expanded="open"
+                aria-haspopup="menu"
+                title="Line style and Autofit when measurement done. The same switches as the rail's Display panel."
+                @click="toggle"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M4 6h16M4 12h16M4 18h10" />
+                </svg>
+                View
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+            </template>
+            <div class="flex flex-col p-1.5" data-sweep-view-menu>
+              <div class="px-2.5 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">Lines</div>
+              <ToggleSwitch :model-value="props.thickLines" @update:model-value="setToggle('thickLines', $event)">Thick lines</ToggleSwitch>
+              <ToggleSwitch :model-value="props.showDataPoints" @update:model-value="setToggle('showDataPoints', $event)">Show data points</ToggleSwitch>
+              <div class="mx-1 my-1.5 h-px bg-neutral-100 dark:bg-neutral-800" aria-hidden="true"></div>
+              <ToggleSwitch :model-value="props.autofitOnDone" @update:model-value="setToggle('autofitOnDone', $event)">Autofit when measurement done</ToggleSwitch>
+            </div>
+          </ToolbarPopover>
+
+          <ExpandToggle :target="rootRef" />
+        </div>
+      </div>
+
+      <!-- LEGEND ROW: what is drawn, and the switches that draw it, as one thing. -->
+      <div class="flex min-h-[36px] shrink-0 flex-wrap items-center gap-1.5 px-2.5 pb-1.5" data-sweep-legend>
+        <span class="mr-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">Show</span>
+        <button
+          v-for="ch in [0, 1]"
+          :key="ch"
+          type="button"
+          class="flex h-[26px] w-[30px] shrink-0 items-center justify-center rounded-md border text-[12px] font-bold"
+          :style="
+            (ch === 0 ? props.showLeft : props.showRight)
+              ? { backgroundColor: CHANNEL_COLOR[ch], borderColor: CHANNEL_COLOR[ch], color: '#ffffff' }
+              : { color: CHANNEL_COLOR[ch] }
+          "
+          :class="(ch === 0 ? props.showLeft : props.showRight) ? '' : 'border-neutral-200 dark:border-neutral-700'"
+          :aria-pressed="ch === 0 ? props.showLeft : props.showRight"
+          :aria-label="ch === 0 ? 'Show the left channel' : 'Show the right channel'"
+          :title="`Draws the ${ch === 0 ? 'left' : 'right'} channel's traces. Which channels are measured is the Sweep panel's Left and Right.`"
+          @click="ch === 0 ? setToggle('showLeft', !props.showLeft) : setToggle('showRight', !props.showRight)"
+        >
+          {{ ch === 0 ? 'L' : 'R' }}
+        </button>
+
+        <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
+
+        <span
+          v-if="props.unit === 'sinad'"
+          :class="[CHIP, CHIP_ON]"
+          title="The SINAD axis draws SINAD alone; switch the units back to % or dB to choose the distortion traces."
+        >
+          <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: sinadSwatch }" aria-hidden="true"></span>
+          SINAD
+        </span>
+        <template v-else>
+          <button
+            v-for="trace in legendTraces"
+            :key="trace.key"
+            type="button"
+            :class="[CHIP, trace.on ? CHIP_ON : CHIP_OFF]"
+            :aria-pressed="trace.on"
+            :title="`${trace.on ? 'Hide' : 'Draw'} ${trace.label}.`"
+            @click="setToggle(trace.show, !trace.on)"
+          >
+            <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: trace.color }" aria-hidden="true"></span>
+            {{ trace.label }}
+          </button>
+        </template>
+
+        <template v-if="historyChips.length > 0">
+          <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
+          <button
+            v-for="chip in historyChips"
+            :key="chip.id"
+            type="button"
+            :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
+            :aria-pressed="chip.visible"
+            :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
+            @click="setOverlayVisible(chip.id, !chip.visible)"
+          >
+            <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+              <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
+            </svg>
+            <span class="truncate">{{ chip.name }}</span>
+          </button>
+        </template>
+
+        <!-- Only while something is pinned, and it is also the way out. -->
         <button
           v-if="props.pinnedX != null"
           type="button"
-          class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 btn-action"
-          title="The readings below and the FFT/oscilloscope previews are held at this point, and hovering the chart no longer moves them. Click here, or the pinned line itself, to release."
+          :class="[CHIP, CHIP_ON, 'ml-1']"
+          title="The readings and the Live sweep previews are held at this point, and hovering the chart no longer moves them. Click here, or the pinned line itself, to release."
           @click="clearPin"
         >
           <ToolbarIcon name="pin" />
           Pinned
         </button>
-      </span>
-      <span class="flex items-center gap-2">
-      <span v-if="!hasData">No sweep data yet — press Run sweep.</span>
-      <!-- The only visible sign that the axes are no longer the window the display panel's
-           dropdowns name — double-clicking the plot does the same thing, but nothing on screen
-           would say so. The hint takes its place while unzoomed rather than sitting alongside it,
-           so the header never carries two competing messages about the same gesture. -->
-      <ChartZoomControls
-        v-else-if="zoomed"
-        :zoomed="zoomed"
-        :can-go-back="canGoBack"
-        reset-title="Back to the From/To and distortion-range window set in the display panel."
-        apply-title="Write this window into the display panel's From/To and distortion-range boxes."
-        @back="zoomBack"
-        @apply="applyZoomToAxis"
-        @reset="resetZoom"
-      />
-      <span v-else>Click a point to pin · drag to zoom</span>
-      <!-- The chart's one Autofit (Joost, 2026-09-30: one per chart, fitting every axis), here since
-           the display rail became rail items. The FFT chart's violet button. -->
-      <button
-        v-if="props.offerAutofit"
-        type="button"
-        class="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-semibold hover:brightness-95"
-        :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
-        title="Fits both axes to every currently-checked trace: the sweep axis to the measured span, and the distortion axis to the highest and lowest value in it."
-        @click="emit('autofit')"
-      >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 20 20 4M14 4h6v6M10 20H4v-6" />
-        </svg>
-        Autofit
-      </button>
-      </span>
-    </div>
-    <div class="relative" :class="annotationArmed ? 'cursor-crosshair' : ''">
+
+        <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>
+          {{ legendMeta }}
+        </span>
+      </div>
+    </template>
+    <template v-else>
+      <ExpandToggle class="absolute right-3 top-3" :target="rootRef" />
+      <div class="min-h-6 pr-9 flex items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
+        <span class="flex items-center gap-2">
+          <span>{{ chartTitle }}</span>
+          <!-- Only shown while something is pinned, and it is also the way out: the pin is released
+               by clicking its own line, which is discoverable once you know it and not before. -->
+          <button
+            v-if="props.pinnedX != null"
+            type="button"
+            class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 btn-action"
+            title="The readings below and the FFT/oscilloscope previews are held at this point, and hovering the chart no longer moves them. Click here, or the pinned line itself, to release."
+            @click="clearPin"
+          >
+            <ToolbarIcon name="pin" />
+            Pinned
+          </button>
+        </span>
+        <span class="flex items-center gap-2">
+        <span v-if="!hasData">No sweep data yet — press Run sweep.</span>
+        <!-- The only visible sign that the axes are no longer the window the display panel's
+             dropdowns name — double-clicking the plot does the same thing, but nothing on screen
+             would say so. The hint takes its place while unzoomed rather than sitting alongside it,
+             so the header never carries two competing messages about the same gesture. -->
+        <ChartZoomControls
+          v-else-if="zoomed"
+          :zoomed="zoomed"
+          :can-go-back="canGoBack"
+          reset-title="Back to the From/To and distortion-range window set in the display panel."
+          apply-title="Write this window into the display panel's From/To and distortion-range boxes."
+          @back="zoomBack"
+          @apply="applyZoomToAxis"
+          @reset="resetZoom"
+        />
+        <span v-else>Click a point to pin · drag to zoom</span>
+        </span>
+      </div>
+    </template>
+    <div class="relative" :class="[annotationArmed ? 'cursor-crosshair' : '', props.chrome ? 'px-3 pb-3' : '']">
       <div ref="containerRef" class="sweep-chart w-full"></div>
       <ChartAnnotationOverlay :controller="annotationOverlay" />
       <!-- Off-scale cue: a checked trace has a value above/below the currently visible y window. -->
@@ -1463,7 +1829,7 @@ onBeforeUnmount(() => {
     <!-- Replaces uPlot's own legend, which could only draw a solid or dashed marker and so could
          never say which of the three history patterns a row belonged to. Every swatch is drawn
          from the same styleOf() that built the series, so it shows the actual line. -->
-    <div v-if="hasData" class="flex flex-col gap-1.5 border-t border-neutral-200 pt-2 dark:border-neutral-800">
+    <div v-if="hasData && !props.chrome" class="flex flex-col gap-1.5 border-t border-neutral-200 pt-2 dark:border-neutral-800">
       <div v-for="group in legendGroups" :key="group.key" class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="w-28 shrink-0 truncate text-xs text-neutral-500 dark:text-neutral-400" :title="group.name">
           {{ group.name }}

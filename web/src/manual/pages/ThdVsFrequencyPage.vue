@@ -260,6 +260,17 @@ const { showPage } = useManual()
       stored result, whose eye draws it on the chart.
     </p>
     <p>
+      The chart has three rows above the plot. The top one is the run: its state, the point being
+      measured, a progress bar and how long is left. The second holds <strong>THD</strong>,
+      <strong>THD+N</strong> and <strong>SINAD</strong> at the selected point, the
+      <strong>%</strong> / <strong>dB</strong> / <strong>SINAD</strong> switch, <strong>Autofit</strong>,
+      <strong>Set axis</strong>, the zoom buttons, <strong>View</strong> (thick lines, data points,
+      Autofit when measurement done) and full screen. The third, after <strong>Show</strong>, has
+      <strong>L</strong> and <strong>R</strong>, a chip per trace in its line colour, and a chip per
+      stored result in its dash. These are shortcuts to the same settings as the Display panel, so
+      the two always agree.
+    </p>
+    <p>
       <strong>Run sweep</strong> walks the points once and stops on its own.
       <strong>Cancel</strong> stops it early and keeps whatever was measured — a cancelled sweep can
       still be saved. <strong>Clear</strong> discards the points on screen, and is deliberately
@@ -587,10 +598,11 @@ const { showPage } = useManual()
     <h2>Zooming</h2>
     <p>
       Drag a box anywhere on the plot to zoom both axes; double-click, or press
-      <strong>Reset zoom</strong>, to return to the window the display panel names.
-      <strong>Back</strong> steps out one zoom at a time, and <strong>Set axis</strong> writes the
-      zoomed window into the display panel so it is kept with the measurement — the frequency and
-      percent boxes are lists, so it widens to the nearest values they offer.
+      <strong>Reset zoom</strong>, to return to the window the Level and Freq. panels name.
+      <strong>Back</strong> steps out one zoom at a time. <strong>Set axis</strong> opens on the
+      window on screen, the zoomed one when there is one; <strong>Apply</strong> writes it into the
+      panels so it is kept with the measurement — the frequency and percent boxes are lists, so it
+      widens to the nearest values they offer.
     </p>
 
     <h2>Reading it</h2>

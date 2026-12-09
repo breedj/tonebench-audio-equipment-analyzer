@@ -145,10 +145,12 @@ describe('time remaining, measured from the run', () => {
     expect(formatRemaining(14 * 60 + 40)).toBe('about 15 min left')
   })
 
-  it('is on the status bar of both sweep screens', () => {
+  it('is on the status strip of both sweep screens', () => {
     const app = read('App.vue')
     expect(app).toContain('isImdSweep.value ? imdSweep.remainingLabel.value : thdSweepRemainingLabel.value')
-    expect(app).toContain('{{ sweepRemainingLabel }}')
+    // The chart card's strip (ThdSweepChart `chrome`) since the icon-rail port, 2026-12-09.
+    expect(app).toContain('if (sweepRunning.value && sweepRemainingLabel.value) parts.push(sweepRemainingLabel.value)')
+    expect(app).toContain(':run-settings="sweepRunSettings"')
   })
 })
 

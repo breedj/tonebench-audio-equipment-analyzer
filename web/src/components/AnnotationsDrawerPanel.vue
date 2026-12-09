@@ -3,10 +3,10 @@
  * The results drawer's Annotations tab: the handover's "FFT · Annotations open".
  *
  * <p>One table for every chart the screen stacks, where the rail carried a section per chart
- * (AnnotationsPanel, which the screens not yet on the icon rail still use). The tools live in the
- * section's header-right, which the drawer moves into its tab strip: the style picker, <b>+ Add on
- * chart</b>, <b>Show</b> and <b>Remove all</b>. The body is {@link AnnotationRows} in its table
- * mode, so a row here and a row in the Edit dialog are one definition.</p>
+ * (AnnotationsPanel, which the screens not yet on the icon rail still use). The tools are a row at
+ * the top of the panel rather than in the drawer's tab strip (Joost, 2026-12-09): the style picker,
+ * <b>+ Add on chart</b>, <b>Show</b> and <b>Remove all</b>. The body is {@link AnnotationRows} in its
+ * table mode, so a row here and a row in the Edit dialog are one definition.</p>
  *
  * <p>The picker offers every style the charts listed here take, in the usual order — Point and Box,
  * and Rule once the spectrogram is on screen, a rule being the only style that chart can honestly
@@ -96,8 +96,9 @@ function removeAll() {
 
 <template>
   <CollapsibleSection title="Annotations" size="xs" icon="notes" tone="violet">
-    <template #header-right>
-      <span class="flex items-center gap-1.5">
+    <div class="flex flex-col gap-1.5" data-annotations-drawer>
+      <!-- The tools, one row in the panel rather than in the tab strip (Joost, 2026-12-09). -->
+      <div class="flex flex-wrap items-center gap-1.5 pb-1" data-annotations-tools>
         <SegmentedToggle v-if="options.length > 1" v-model="style" :options="options" group-label="Annotation style" />
         <button
           type="button"
@@ -136,10 +137,7 @@ function removeAll() {
         >
           Remove all
         </button>
-      </span>
-    </template>
-
-    <div class="flex flex-col gap-1.5" data-annotations-drawer>
+      </div>
       <!-- Which set is being edited, where that is not the obvious one: it changes what Add means. -->
       <p v-if="resultShown !== null" class="text-[11.5px] leading-snug text-violet-700 dark:text-violet-300">
         The saved result <strong>{{ resultShown }}</strong

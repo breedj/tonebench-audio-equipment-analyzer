@@ -1069,7 +1069,7 @@ const { showPage } = useManual()
           <td>
             One table of every note on the charts on screen: its number, <strong>Name</strong>,
             <strong>Kind</strong>, where it is (one figure for a point, two for a box) and the
-            channel it was read off. Every figure can be retyped. At the right of the tab strip:
+            channel it was read off. Every figure can be retyped. In a row above the table:
             the style (<strong>Point</strong>, <strong>Box</strong>, and <strong>Rule</strong> while
             the spectrogram is on), <strong>+ Add on chart</strong>, <strong>Show</strong> and
             <strong>Remove all</strong>. Hovering a row rings its label on the chart, and hovering a

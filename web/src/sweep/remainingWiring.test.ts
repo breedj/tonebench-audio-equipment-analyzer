@@ -31,10 +31,13 @@ describe('time left on the response, impulse and impedance screens', () => {
       expect(text).toMatch(/\n\s+remainingLabel,\r?\n/)
     })
 
-    it(`App.vue renders ${prefix}RemainingLabel on its status bar`, () => {
+    it(`App.vue renders ${prefix}RemainingLabel on its status bar or chart card`, () => {
       const app = read('App.vue')
       expect(app).toContain(`remainingLabel: ${prefix}RemainingLabel,`)
-      expect(app).toContain(`{{ ${prefix}RemainingLabel }}`)
+      // On a status bar, or — on a screen with a chart card — in the strip's figures.
+      const onBar = app.includes(`{{ ${prefix}RemainingLabel }}`)
+      const onStrip = app.includes(`if (${prefix}RemainingLabel.value) parts.push(${prefix}RemainingLabel.value)`)
+      expect(onBar || onStrip, `${prefix}RemainingLabel is drawn somewhere`).toBe(true)
     })
   }
 

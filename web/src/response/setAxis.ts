@@ -41,9 +41,14 @@ export function parseResponseAxisDrafts(drafts: ResponseAxisDrafts, withLevel: b
   return { ok: true, window: { xMin: from, xMax: to, yMin, yMax } }
 }
 
-/** A window written back into the boxes: three significant figures in Hz, a tenth of a decibel. */
-export function responseAxisDraftsOf(window: ZoomWindow): ResponseAxisDrafts {
-  const db = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 10) / 10) : '')
+/**
+ * A window written back into the boxes: three significant figures in Hz, and on the value axis a
+ * tenth of a decibel — or, for an axis in ohms (`'sig3'`), three significant figures, a tenth of an
+ * ohm being the whole of a fixture's milliohms.
+ */
+export function responseAxisDraftsOf(window: ZoomWindow, level: 'tenth' | 'sig3' = 'tenth'): ResponseAxisDrafts {
+  const db = (v: number) =>
+    !Number.isFinite(v) ? '' : level === 'sig3' ? String(Number(v.toPrecision(3))) : String(Math.round(v * 10) / 10)
   const hz = (v: number) => (Number.isFinite(v) ? String(Number(v.toPrecision(3))) : '')
   return { top: db(window.yMax), bottom: db(window.yMin), from: hz(window.xMin), to: hz(window.xMax) }
 }

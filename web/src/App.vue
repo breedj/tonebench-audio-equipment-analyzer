@@ -211,6 +211,7 @@ import ResponsePolarChart from './components/ResponsePolarChart.vue'
 import ResponseSPlaneChart from './components/ResponseSPlaneChart.vue'
 import ResponseStabilityPanel from './components/ResponseStabilityPanel.vue'
 import ResponseChartChrome from './components/ResponseChartChrome.vue'
+import ImpedanceChartChrome from './components/ImpedanceChartChrome.vue'
 import ResponsePoleZeroPanel from './components/ResponsePoleZeroPanel.vue'
 import ResponseFormulaPanel from './components/ResponseFormulaPanel.vue'
 import ResponseMeasurementsPanel from './components/ResponseMeasurementsPanel.vue'
@@ -1861,6 +1862,20 @@ watch(
 const responseConfigPanel = ref<InstanceType<typeof FrequencyResponseConfigPanel> | null>(null)
 const impedanceConfigPanel = ref<InstanceType<typeof ImpedanceConfigPanel> | null>(null)
 const impedanceDisplayPanel = ref<InstanceType<typeof ImpedanceDisplayPanel> | null>(null)
+// The chart card's strip (ImpedanceChartChrome): the count while stopped, the runner label's remainder
+// while running (its headline already carries the count), and the figures MeasurementStatusBar carried.
+const impedanceRunDetail = computed(() => {
+  if (impedanceTone.value === 'busy' || impedanceTone.value === 'waiting') return impedanceStatusDetail.value || null
+  return impedanceProgress.value.total > 0 ? `${impedanceProgress.value.done} / ${impedanceProgress.value.total}` : impedanceStatusDetail.value || null
+})
+const impedanceRunSettings = computed(() => {
+  const parts: string[] = []
+  if (impedanceRemainingLabel.value) parts.push(impedanceRemainingLabel.value)
+  // Number.isFinite, not truthiness: 0 dBV is an ordinary drive level.
+  if (Number.isFinite(impedanceGeneratorAmpDbv.value) && impedanceTraces.value.length) parts.push(`gen ${impedanceGeneratorAmpDbv.value.toFixed(2)} dBV`)
+  if (impedanceBinHz.value) parts.push(`${impedanceBinHz.value.toFixed(2)} Hz/bin`)
+  return parts.length ? parts.join(' · ') : null
+})
 const IMPEDANCE_DRAWER_TABS = impedanceDrawerTabs()
 /** The Annotations tab: the notes of whichever view is on screen, `impedanceView` being the annotation view id. */
 const impedanceAnnotationTable = computed<AnnotationTableView[]>(() => [
@@ -6365,8 +6380,19 @@ function onImpulseFreqAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
   setAxisWindow(w, { from: impulseFreqFromHz, to: impulseFreqToHz }, { top: impulseYTopDb, bottom: impulseYBottomDb })
 }
 
+/**
+ * Set axis and "write this zoom into the panel": the frequency pair snapped outward onto the Range
+ * panel's dropdowns (the response screens' own lists — written raw they rendered as blank selects),
+ * the ohms as typed. A window with no ohms (Set axis under the complex plane) leaves them alone, and
+ * a log axis is kept off zero, which it cannot reach.
+ */
 function onImpedanceAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  setAxisWindow(w, { from: impedanceXFromHz, to: impedanceXToHz }, { top: impedanceZTopOhms, bottom: impedanceZBottomOhms })
+  const snapped = snapResponseXWindow(w.xMin, w.xMax)
+  impedanceXFromHz.value = snapped.fromHz
+  impedanceXToHz.value = snapped.toHz
+  if (!Number.isFinite(w.yMin) || !Number.isFinite(w.yMax)) return
+  impedanceZTopOhms.value = axisNumber(w.yMax)
+  impedanceZBottomOhms.value = impedanceZScale.value === 'Log' && w.yMin <= 0 ? 0.001 : axisNumber(Math.max(0, w.yMin))
 }
 
 function onOutputImpedanceAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
@@ -8408,38 +8434,6 @@ onBeforeUnmount(() => stopLoadPolling?.())
               </template>
 
               <div class="flex min-w-0 flex-col gap-2">
-                <div class="flex items-center gap-2">
-                  <div class="min-w-0 flex-1">
-                    <MeasurementStatusBar
-                      :tone="impedanceTone"
-                      :label="impedanceStatusHeadline"
-                      :done="impedanceProgress.done"
-                      :total="impedanceProgress.total"
-                    >
-                      <span v-if="impedanceProgress.total > 0" class="font-mono text-neutral-700 dark:text-neutral-200">
-                        {{ impedanceProgress.done }} / {{ impedanceProgress.total }}
-                      </span>
-                      <span v-if="impedanceStatusDetail">{{ impedanceStatusDetail }}</span>
-                      <span v-if="impedanceRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ impedanceRemainingLabel }}</span>
-                      <!-- Number.isFinite, not truthiness: 0 dBV is an ordinary drive level. -->
-                      <span v-if="Number.isFinite(impedanceGeneratorAmpDbv) && impedanceTraces.length">
-                        gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impedanceGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                      </span>
-                      <span v-if="impedanceBinHz">
-                        <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impedanceBinHz.toFixed(2) }}</span> Hz/bin
-                      </span>
-                    </MeasurementStatusBar>
-                  </div>
-                  <button
-                    type="button"
-                    class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold hover:brightness-95"
-                    :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
-                    title="Fits every axis to what is drawn: the frequency window to the measured band, then the impedance and phase axes to the curves inside it (including the short standard when it is shown)."
-                    @click="impedanceDisplayPanel?.autofitAll()"
-                  >
-                    Autofit
-                  </button>
-                </div>
                 <p v-if="impedanceError" class="text-xs text-red-600 dark:text-red-400">{{ impedanceError }}</p>
                 <!-- Amber, not red: the run succeeded, the curve is drawn — it is the setup that is wrong. -->
                 <p v-if="impedanceWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ impedanceWarning }}</p>
@@ -8465,7 +8459,44 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :x-to-hz="impedanceXToHz"
                   :phase-top-deg="impedancePhaseTopDeg"
                   :phase-bottom-deg="impedancePhaseBottomDeg"
-                />
+                  chrome
+                >
+                  <template #chrome="z">
+                    <ImpedanceChartChrome
+                      :run-tone="impedanceTone"
+                      :run-label="impedanceStatusHeadline"
+                      :run-done="impedanceProgress.done"
+                      :run-total="impedanceProgress.total"
+                      :run-detail="impedanceRunDetail"
+                      :run-settings="impedanceRunSettings"
+                      :traces="impedanceTraces"
+                      :reference-ohms="impedanceReferenceOhms"
+                      :generator-amp-dbv="impedanceTraces.length > 0 && Number.isFinite(impedanceGeneratorAmpDbv) ? impedanceGeneratorAmpDbv : null"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :current-window="z.currentWindow"
+                      :x-from-hz="impedanceXFromHz"
+                      :x-to-hz="impedanceXToHz"
+                      :z-top-ohms="impedanceZTopOhms"
+                      :z-bottom-ohms="impedanceZBottomOhms"
+                      :overlays="overlays"
+                      :drawn-overlays="visibleImpedanceOverlays"
+                      v-model:view="impedanceView"
+                      v-model:show-phase="impedanceShowPhase"
+                      v-model:show-coherence="impedanceShowCoherence"
+                      v-model:show-short-cal="impedanceShowShortCal"
+                      v-model:z-scale="impedanceZScale"
+                      v-model:thick-lines="impedanceThickLines"
+                      v-model:show-data-points="impedanceShowDataPoints"
+                      v-model:autofit-on-done="impedanceAutofitOnDone"
+                      @autofit="impedanceDisplayPanel?.autofitAll()"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onImpedanceAxisWindow"
+                    />
+                  </template>
+                </ImpedanceChart>
                 <ImpedancePlaneChart
                   v-model:annotations="shownAnnotations"
                   v-model:annotation-armed="annotationArmed"
@@ -8476,7 +8507,44 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :x-from-hz="impedanceXFromHz"
                   :x-to-hz="impedanceXToHz"
                   :thick-lines="impedanceThickLines"
-                />
+                  chrome
+                >
+                  <template #chrome="z">
+                    <ImpedanceChartChrome
+                      :run-tone="impedanceTone"
+                      :run-label="impedanceStatusHeadline"
+                      :run-done="impedanceProgress.done"
+                      :run-total="impedanceProgress.total"
+                      :run-detail="impedanceRunDetail"
+                      :run-settings="impedanceRunSettings"
+                      :traces="impedanceTraces"
+                      :reference-ohms="impedanceReferenceOhms"
+                      :generator-amp-dbv="impedanceTraces.length > 0 && Number.isFinite(impedanceGeneratorAmpDbv) ? impedanceGeneratorAmpDbv : null"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :current-window="z.currentWindow"
+                      :x-from-hz="impedanceXFromHz"
+                      :x-to-hz="impedanceXToHz"
+                      :z-top-ohms="impedanceZTopOhms"
+                      :z-bottom-ohms="impedanceZBottomOhms"
+                      :overlays="overlays"
+                      :drawn-overlays="visibleImpedanceOverlays"
+                      v-model:view="impedanceView"
+                      v-model:show-phase="impedanceShowPhase"
+                      v-model:show-coherence="impedanceShowCoherence"
+                      v-model:show-short-cal="impedanceShowShortCal"
+                      v-model:z-scale="impedanceZScale"
+                      v-model:thick-lines="impedanceThickLines"
+                      v-model:show-data-points="impedanceShowDataPoints"
+                      v-model:autofit-on-done="impedanceAutofitOnDone"
+                      @autofit="impedanceDisplayPanel?.autofitAll()"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onImpedanceAxisWindow"
+                    />
+                  </template>
+                </ImpedancePlaneChart>
               </div>
 
               <ResultsDrawer :tabs="IMPEDANCE_DRAWER_TABS">

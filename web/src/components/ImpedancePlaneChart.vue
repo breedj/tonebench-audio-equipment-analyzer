@@ -43,6 +43,12 @@ const annotationList = defineModel<ChartAnnotation[]>('annotations', { default: 
 const props = withDefaults(defineProps<{
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
+  /**
+   * The chart card's three rows above the plot, drawn by ImpedanceChartChrome through the `chrome`
+   * slot: the chart drops its frame padding, its expand button and the controls the card carries.
+   * Left out — the damping-factor screen, a report — it is as it was.
+   */
+  chrome?: boolean
   traces: ImpedanceTrace[]
   /**
    * The stored measurements ticked in History, drawn alongside the live locus.
@@ -605,9 +611,17 @@ watch([isDark, () => props.thickLines], () => draw())
 </script>
 
 <template>
-  <div ref="root" class="relative flex flex-col gap-2">
-    <ExpandToggle class="absolute right-0 top-0" :target="root" />
-    <div class="min-h-6 pr-9 flex items-start justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
+  <!-- With the card's rows (chrome) the chart is the card, as the |Z| view is; without, it stays the
+       bare plot it has always been in a report. -->
+  <div
+    ref="root"
+    class="relative flex flex-col"
+    :class="props.chrome ? 'panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800' : 'gap-2'"
+  >
+    <slot name="chrome" v-bind="{ zoomed: false, canGoBack: false, back: () => {}, reset: () => {}, root, currentWindow: () => null }" />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-2 px-3 pb-3' : 'contents'">
+    <ExpandToggle v-if="!props.chrome" class="absolute right-0 top-0" :target="root" />
+    <div class="min-h-6 flex items-start justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400" :class="props.chrome ? '' : 'pr-9'">
       <span v-if="hoverText" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono">
         <span v-if="hoverText.name" class="truncate text-neutral-800 dark:text-neutral-100">{{ hoverText.name }}</span>
         <span class="text-neutral-800 dark:text-neutral-100">{{ hoverText.freq }}</span>
@@ -617,7 +631,7 @@ watch([isDark, () => props.thickLines], () => draw())
         <span>{{ hoverText.kind }}</span>
       </span>
       <span v-else>Hover the curve for R, X and |Z| at a frequency</span>
-      <span class="shrink-0">Above the line is inductive, below is capacitive</span>
+      <span v-if="!props.chrome" class="shrink-0">Above the line is inductive, below is capacitive</span>
     </div>
 
     <div
@@ -654,5 +668,6 @@ watch([isDark, () => props.thickLines], () => draw())
     <p v-if="curves.length === 0" class="text-xs text-neutral-500 dark:text-neutral-400">
       No impedance measured yet. Press Run.
     </p>
+    </div>
   </div>
 </template>

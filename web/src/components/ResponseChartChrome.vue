@@ -7,7 +7,7 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { visibleCurveOverlays } from '../measurements/responseOverlayColors'
 import { curveOverlayScreen, type CurveOverlayScreen } from '../measurements/overlayScope'
-import { sweepOverlayDash } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, responseOverlayDash } from '../measurements/sweepOverlayStyles'
 import type { StabilityMargins } from '../response/margins'
 import { formatHz } from '../response/format'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -132,7 +132,10 @@ const historyChips = computed(() => {
       id: o.id,
       name: o.detail.name,
       visible: o.visible,
-      dash: (sweepOverlayDash(drawn, o.id, props.hasData, null) ?? [4, 3]).join(' '),
+      // The chart's own rule (responseOverlayDash over the drawn list), so a chip and its curve share a
+      // dash — none at all for a lone stored result drawn solid; a hidden one has no place in that
+      // list and is drawn as the first history dash.
+      dash: ((o.visible ? responseOverlayDash(drawn, o.id, props.hasData) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
     }))
 })
 

@@ -32,8 +32,17 @@ const { showPage } = useManual()
       <strong>Display</strong>. Each opens over the chart and closes with Esc or a click elsewhere,
       or can be pinned beside the chart with its pin. <strong>Run</strong>, <strong>Single</strong>
       and <strong>Stop</strong> (<strong>Run sweep</strong> and <strong>Stop</strong> on a stepped
-      sine) are in the bar above the chart, right after the measurement's name;
-      <strong>Autofit</strong> is beside the status line. Under the chart is the results drawer:
+      sine) are in the bar above the chart, right after the measurement's name. The chart card opens
+      with three rows: a status line with the run's progress; a toolbar with the curve's
+      <strong>Min |Z|</strong>, <strong>Median</strong> and <strong>Peak |Z|</strong> (the same
+      figures as Readings), the <strong>|Z| + phase</strong> / <strong>Complex plane</strong> switch,
+      <strong>Autofit</strong>, <strong>Set axis</strong>, the zoom buttons and a
+      <strong>View</strong> menu (the |Z| scale, the short calibration, line style and
+      <strong>Autofit each measurement</strong>); and a row of chips that show or hide
+      <strong>Phase</strong>, <strong>Coherence</strong>, <strong>Short cal.</strong> and each stored
+      result on the chart. <strong>Set axis</strong> opens on the window on screen, so zoom with a
+      drag and press it to keep the zoom: the frequencies are rounded outward to the Range panel's
+      steps and the ohms kept to three figures. Under the chart is the results drawer:
       <strong>Readings</strong> first, then <strong>Annotations</strong>, <strong>Notes</strong> and
       <strong>History</strong>, one tab at a time, each as tall as what it holds.
     </p>
@@ -759,7 +768,7 @@ const { showPage } = useManual()
 
     <h2>Fitting the axes</h2>
     <p>
-      <strong>Autofit</strong> beside the status line is the chart's only one — it sets the
+      <strong>Autofit</strong> on the chart's toolbar is the chart's only one — it sets the
       frequency window to the measured band and then the ohms and phase windows from everything the
       chart is currently drawing, rounded outward to a readable 1/2/5 step and taken only over the
       frequencies in view. On the linear scale the bottom is always zero — fitting it to the data's

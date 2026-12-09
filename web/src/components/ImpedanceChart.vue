@@ -71,6 +71,12 @@ const props = withDefaults(defineProps<{
   annotationView?: string
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
+  /**
+   * The chart card's three rows above the plot, drawn by ImpedanceChartChrome through the `chrome`
+   * slot: the chart drops its frame padding, its expand button and the controls the card carries.
+   * Left out — the damping-factor screen, a report — it is as it was.
+   */
+  chrome?: boolean
   traces: ImpedanceTrace[]
   /** Stored measurements checked on in the History list, drawn dashed behind the live curve. */
   overlays: OverlayEntry[]
@@ -706,6 +712,14 @@ function yWindowKey(): string {
 let plotXWindowKey = ''
 let plotYWindowKey = ''
 
+/** The window on screen, for the chart card's Set axis to open on. Null before the plot exists. */
+function currentWindow(): ZoomWindow | null {
+  const u = plot.value
+  const x = u ? windowOf(u.scales.x) : null
+  const y = u ? windowOf(u.scales.y) : null
+  return x && y ? { xMin: x.min, xMax: x.max, yMin: y.min, yMax: y.max } : null
+}
+
 function windowOf(scale: uPlot.Scale | undefined): { min: number; max: number } | null {
   return scale?.min != null && scale.max != null ? { min: scale.min, max: scale.max } : null
 }
@@ -1068,9 +1082,11 @@ const outOfRange = computed(() => {
   <!-- The chart is a card like every settings and display panel beside it (the 2026-10-12
        mockups): one surface, one 12 px radius, with the cursor readout and the plot inside it
        rather than the readout floating on the page ground above a bare plot. -->
-  <div ref="root" class="relative flex flex-col gap-2 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
-    <ExpandToggle class="absolute right-3 top-3" :target="root" />
-    <div class="min-h-6 pr-9 flex items-start justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
+  <div ref="root" class="relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800" :class="props.chrome ? '' : 'gap-2 p-3'">
+    <slot name="chrome" v-bind="{ zoomed, canGoBack: zoomHistory.canGoBack.value, back: zoomBack, reset: resetZoom, root, currentWindow }" />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-2 px-3 pb-3' : 'contents'">
+    <ExpandToggle v-if="!props.chrome" class="absolute right-3 top-3" :target="root" />
+    <div class="min-h-6 flex items-start justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400" :class="props.chrome ? '' : 'pr-9'">
       <!-- One row that is the legend at rest and gains values on hover, rather than a legend and a
            separate readout saying the same names twice. Each swatch is drawn with the series' own
            colour, width and dash pattern, which is the only thing that tells two history overlays
@@ -1104,6 +1120,7 @@ const outOfRange = computed(() => {
       </span>
 
       <ChartZoomControls
+        v-if="!props.chrome"
         :zoomed="zoomed"
         :can-go-back="zoomHistory.canGoBack.value"
         reset-title="Back to the frequency and impedance window set in the display panel."
@@ -1112,7 +1129,7 @@ const outOfRange = computed(() => {
         @apply="applyZoomToAxis"
         @reset="resetZoom"
       />
-      <span v-if="!zoomed" class="shrink-0">Drag to zoom · double-click to reset</span>
+      <span v-if="!zoomed && !props.chrome" class="shrink-0">Drag to zoom · double-click to reset</span>
     </div>
 
     <div
@@ -1144,5 +1161,6 @@ const outOfRange = computed(() => {
     >
       No {{ dampingFactorOn ? 'output impedance' : 'impedance' }} measured yet. Press {{ dampingFactorOn ? 'Run sweep' : 'Run' }}.
     </p>
+    </div>
   </div>
 </template>

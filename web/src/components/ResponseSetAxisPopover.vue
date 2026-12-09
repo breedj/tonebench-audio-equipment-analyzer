@@ -14,10 +14,14 @@ const props = defineProps<{
   seed: ZoomWindow
   /** The value axis's name and unit under Bode; null under the other projections, which have none here. */
   level: { name: string; unit: string } | null
+  /** How the value axis is written back into its boxes: a tenth (decibels) or three figures (ohms). */
+  levelPrecision?: 'tenth' | 'sig3'
+  /** The line under the frequency boxes. */
+  frequencyNote?: string
 }>()
 const emit = defineEmits<{ apply: [window: ZoomWindow]; autofit: []; close: [] }>()
 
-const drafts = ref(responseAxisDraftsOf(props.seed))
+const drafts = ref(responseAxisDraftsOf(props.seed, props.levelPrecision ?? 'tenth'))
 const topInput = ref<HTMLInputElement | null>(null)
 const fromInput = ref<HTMLInputElement | null>(null)
 void nextTick(() => (topInput.value ?? fromInput.value)?.select())
@@ -104,7 +108,7 @@ const HEADING = 'flex items-center gap-1.5 text-[12.5px] font-semibold text-neut
           </span>
         </label>
       </div>
-      <span class="text-[11px] text-slate-400 dark:text-neutral-500">Rounded outward to the Range panel's own steps.</span>
+      <span class="text-[11px] text-slate-400 dark:text-neutral-500">{{ props.frequencyNote ?? "Rounded outward to the Range panel's own steps." }}</span>
       <div class="flex gap-1.5">
         <button type="button" :class="CHIP" @click="audioBand">Audio 20–20k</button>
         <button type="button" :class="CHIP" @click="fit">Fit all</button>

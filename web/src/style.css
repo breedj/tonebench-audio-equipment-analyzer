@@ -101,6 +101,47 @@
   box-shadow: 12px 0 30px rgb(0 0 0 / 0.5);
 }
 
+/* Inside the icon rail's panels a checkbox is drawn as a switch (HANDOVER.md §2.3: 28 × 16 track,
+   12 px knob, blue on, grey off). By CSS on the input itself rather than by replacing each one with
+   ToggleSwitch, because the panels in the rail are the same components every other screen still
+   draws as a list of checkboxes: one rule here restyles them where they are in the new frame and
+   nowhere else, and nothing about what they bind changes. The knob is a radial gradient rather than
+   a pseudo-element, which an `<input>` is not guaranteed to render. History is left out on purpose:
+   its box means "draw this result on the chart", one of many in a list, which reads as a selection
+   rather than as a setting. Unlayered, so it outranks `.tb-check`'s size in the components layer. */
+[data-rail-item]:not([data-rail-item='history']) input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  border-radius: 8px;
+  background: radial-gradient(circle at 8px 50%, #ffffff 5.5px, transparent 6px), #cbd5e1;
+  cursor: pointer;
+}
+[data-rail-item]:not([data-rail-item='history']) input[type='checkbox']:checked {
+  background: radial-gradient(circle at 20px 50%, #ffffff 5.5px, transparent 6px), #2563eb;
+}
+.dark [data-rail-item]:not([data-rail-item='history']) input[type='checkbox']:not(:checked) {
+  background: radial-gradient(circle at 8px 50%, #e5e5e5 5.5px, transparent 6px), #525252;
+}
+[data-rail-item]:not([data-rail-item='history']) input[type='checkbox']:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+[data-rail-item]:not([data-rail-item='history']) input[type='checkbox']:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* The chart toolbar's Set axis popover and View menu (HANDOVER.md §4, "Popovers"). */
+.toolbar-popover {
+  box-shadow: 0 14px 36px rgb(15 23 42 / 0.16);
+}
+.dark .toolbar-popover {
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.55);
+}
+
 /* Text boxes, number fields, dropdowns and text areas, in both themes — Tailwind preflight gives
    them `background-color: transparent`, which would hand them whatever panel they sit on. `button`
    is deliberately left out: a great many buttons here are borderless and are *meant* to pick up

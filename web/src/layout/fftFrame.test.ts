@@ -14,7 +14,8 @@ import { railItemsInOrder } from './iconRail'
  * Stop buttons.</p>
  */
 
-const read = (relative: string) => readFileSync(resolve(__dirname, relative), 'utf8')
+// Line endings normalised: a Windows checkout (core.autocrlf) hands these files over as CRLF.
+const read = (relative: string) => readFileSync(resolve(__dirname, relative), 'utf8').replace(/\r\n/g, '\n')
 const app = read('../App.vue')
 
 /** The FFT screen's branch: from the `v-else` that ends the chain of screens to the frame's close. */

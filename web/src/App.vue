@@ -589,6 +589,21 @@ const fftRunDetailTitle = computed(() => {
   if (!spectrumConfig.value) return null
   return `Averages ${averagesLabel.value} · ${spectrumConfig.value.fftSize} pts`
 })
+/**
+ * The status strip's key settings, in mono at its right end (HANDOVER.md §2.4): the record length,
+ * the bin width it gives at the staged rate, and that rate — "65 536 pts · 2.93 Hz/bin · 192 kS/s".
+ * The staged rate rather than the last capture's, being what the next RUN will use and what the FFT
+ * panel shows.
+ */
+const fftRunSettings = computed(() => {
+  if (!spectrumConfig.value) return null
+  const points = spectrumConfig.value.fftSize
+  const rateHz = designerSampleRateHz.value
+  const binHz = rateHz / points
+  const grouped = String(points).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+  const bin = binHz >= 10 ? binHz.toFixed(1) : binHz.toFixed(binHz >= 1 ? 2 : 3)
+  return `${grouped} pts · ${bin} Hz/bin · ${Number((rateHz / 1000).toPrecision(4))} kS/s`
+})
 
 const {
   currentProject,
@@ -8452,6 +8467,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 :run-total="fftAverageCount"
                 :run-detail="fftRunDetail"
                 :run-detail-title="fftRunDetailTitle"
+                :run-settings="fftRunSettings"
                 @viewport-change="onSpectrumViewportChange"
               >
                 <template #readouts>

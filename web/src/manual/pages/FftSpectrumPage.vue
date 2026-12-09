@@ -41,7 +41,7 @@ const { showPage } = useManual()
       transforms one record at a time. Distortion figures are referred to the fundamental you asked
       the generator for. Noise-based figures — THD+N, SNR, the noise floor, the band RMS and the
       noise density — are integrated over the <strong>Bandwidth</strong> chosen behind the
-      <strong>+</strong> on the chart's header strip, which also keeps DC out of the sum, and optionally through a
+      <strong>+</strong> on the chart's toolbar, which also keeps DC out of the sum, and optionally through a
       <strong>Weighting</strong> curve (A, C, ITU-R 468, CCIR/ARM, RIAA, or your own table). A weighting changes what "noise"
       means and nothing else: the fundamental, the harmonics, THD, gain and peak are always measured
       flat, and THD+N and SNR keep the unweighted fundamental as their reference.
@@ -100,8 +100,10 @@ const { showPage } = useManual()
     </table>
     <p>
       A closed or floating panel keeps everything typed into it. Closing a fly-out hides it but
-      throws nothing away. <strong>Autofit</strong> sits on the chart's own header strip, beside the
-      zoom buttons, rather than in a panel.
+      throws nothing away. The View group's panels have shortcuts on the chart itself:
+      <strong>Set axis</strong> and <strong>View</strong> on its toolbar, and the trace switches on
+      its legend row — see <em>The chart card</em> below. They change the same settings as the
+      panels, so it does not matter which you use.
     </p>
 
     <h2>Running it</h2>
@@ -128,7 +130,7 @@ const { showPage } = useManual()
             take four and a half records rather than eight records' worth of nearly the same
             samples: at 65536 points that is about 1.9 s at 192 kHz and 6.5 s at 48 kHz, capture
             delay included. The FFT settings panel shows that figure as
-            <strong>SINGLE ≈ …</strong> before you press it, and the header strip counts down
+            <strong>SINGLE ≈ …</strong> before you press it, and the status strip counts down
             while it runs. RUN is not paced that way: it redraws as fast as the display allows.
           </td>
         </tr>
@@ -826,7 +828,7 @@ const { showPage } = useManual()
       how a record is <em>transformed</em>, while this decides what the numbers read from it
       <em>mean</em>. It applies live, like the FFT settings, and is saved with the measurement. The
       measurement band is the other half of that and lives behind the <strong>+</strong> on the
-      chart's header strip, with the readouts it governs — see Readout chips below.
+      chart's toolbar, with the readouts it governs — see Readout chips below.
     </p>
     <table>
       <thead>
@@ -846,7 +848,7 @@ const { showPage } = useManual()
             <strong>RIAA playback</strong> and <strong>RIAA record</strong> (its inverse — weighting
             a phono stage's output by the record curve reports its noise as a flat chain would).
             Every curve is 0 dB at 1 kHz except CCIR/ARM. Weighted readouts carry a small amber tag
-            naming the curve, and the chart's header strip shows the same name beside the run state.
+            naming the curve, and the chart's status strip shows the same name beside the run state.
           </td>
         </tr>
         <tr>
@@ -974,17 +976,71 @@ const { showPage } = useManual()
 
     <h2>What the views show</h2>
 
-    <h3>The header strip</h3>
+    <h3>The chart card</h3>
     <p>
-      This screen has no separate status bar: the run's state, every readout and the chart's own
-      actions share one row at the top of the chart card — two rows when there are more readings
-      than fit — and the progress bar is the thin line along its top edge: blue while a capture
-      runs, green once there is a spectrum to look at.
-      The row reads, from the left: a coloured dot and a word (<strong>Idle</strong>,
-      <strong>Acquiring</strong>, <strong>Single capture</strong>, <strong>Stopped</strong>), how
-      far the averaging has got (<em>7/8 avg</em>, with the averaging mode and the record length on
-      its tooltip), the weighting tag if a curve is in force, then the readouts, then the cursor
-      reading while the pointer is over the plot, and finally the zoom buttons and expand.
+      This screen has no separate status bar. Three rows sit at the top of the chart card, above the
+      plot.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Row</th><th>What it holds</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Status strip</td>
+          <td>
+            A coloured dot and a word (<strong>Idle</strong>, <strong>Acquiring</strong>,
+            <strong>Single capture</strong>, <strong>Stopped</strong>), how far the averaging has
+            got (<em>7/8 avg</em>, with the averaging mode and the record length on its tooltip),
+            the weighting tag if a curve is in force, a thin progress bar — blue while a capture
+            runs, green once there is a spectrum — and, at the right in mono, the record length, the
+            bin width and the sample rate the next RUN will use.
+          </td>
+        </tr>
+        <tr>
+          <td>Toolbar</td>
+          <td>
+            The readout chips on the left (see below), and on the right <strong>Autofit</strong>,
+            <strong>Set axis</strong>, the zoom buttons while zoomed, <strong>View</strong> and
+            expand.
+          </td>
+        </tr>
+        <tr>
+          <td>Legend row</td>
+          <td>
+            <strong>SHOW</strong>, then <strong>L</strong> and <strong>R</strong>, then a pill for
+            each trace the chart can draw — <strong>FFT data</strong>, <strong>Min/max</strong>,
+            <strong>Mean</strong>, <strong>Peak-hold</strong> — each with the line it is drawn in,
+            and a pill for each stored result ticked in History. Press a pill to show or hide that
+            trace. While Peak-hold is on, the ↺ beside it resets it. A channel the FFT panel does
+            not process is greyed out. At the far right, in grey, the unit and the frequency window;
+            while the pointer is over the plot, the cursor's reading takes its place.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      <strong>Set axis</strong> opens a small form: the level <strong>Units</strong>,
+      <strong>Top</strong> and <strong>Bottom</strong>, and the frequency <strong>From</strong> and
+      <strong>To</strong>. A frequency may be typed as <code>50000</code>, <code>50 000</code> or
+      <code>50k</code>. <strong>Apply</strong> (or Enter) sets all four together, or none: a window
+      the wrong way round is refused with the reason under the boxes. It opens on the window on
+      screen, so to keep a zoom, zoom and then press Set axis and Apply. The chips under the
+      frequency boxes fill in 20 Hz – 20 kHz, fit the frequency axis to the whole capture, or fit
+      the level axis. Changing the unit applies at once and refits the level window, as it does in
+      the Level panel.
+    </p>
+    <p>
+      <strong>View</strong> is a menu of switches: <strong>Thick lines</strong> and
+      <strong>Show data points</strong>; <strong>Harmonic markers</strong> (with dBc or dBV for their
+      labels) and <strong>Weighting curve</strong>; whether the <strong>Spectrogram</strong>,
+      <strong>Oscilloscope</strong>, <strong>Harmonics</strong> and <strong>Other peaks</strong>
+      appear below the chart; and <strong>Autofit when measurement done</strong>. Esc or a click
+      elsewhere closes it, and a rail panel that is open stays open.
+    </p>
+    <p>
+      Set axis, View and the legend row are shortcuts to the rail's Level, Freq. and Display panels:
+      a change in one shows in the other at once.
     </p>
     <h3>Readout chips</h3>
     <p>
@@ -1260,7 +1316,7 @@ const { showPage } = useManual()
       table against their known series is most of what the measurement is for. Both tables open
       with the panel and share one column layout, so a line in Other peaks can be read straight
       across against the harmonic above it. Both are drawn per channel, and only for the channels the
-      display panel's <strong>Channels</strong> row has ticked: with one channel the single column
+      legend row's <strong>L</strong> and <strong>R</strong> show: with one channel the single column
       sits in the middle of the page rather than beside an empty card for the one you are not
       measuring.
     </p>
@@ -1381,7 +1437,7 @@ const { showPage } = useManual()
     <h2>Display panel</h2>
     <p>
       <strong>Level range</strong> and <strong>Frequency range</strong> (the rail's <strong>Level</strong> and <strong>Freq.</strong>) set the spectrum's window.
-      One <strong>Autofit</strong>, on the chart's header strip, fits both: the frequency axis to 10 Hz and
+      One <strong>Autofit</strong>, on the chart's toolbar, fits both: the frequency axis to 10 Hz and
       just past Nyquist for the current sample rate, and the level axis to the highest and lowest
       point plotted with 10 dB of headroom. The two frequency lists overlap across the whole band —
       <strong>From</strong> runs 5 Hz to 50 kHz and <strong>To</strong> 10 Hz to 100 kHz — so a
@@ -1406,9 +1462,11 @@ const { showPage } = useManual()
       saved with the measurement, unlike the load. Note it is not the same as the
       <strong>Ext. gain</strong> on the status bar, which describes an attenuator or probe
       <em>between</em> the DUT's output and the analyzer and corrects every measured level. A history overlay converts with its own window, so two results taken at
-      different FFT sizes compare correctly on the density axis. Below those: <strong>Thick lines</strong>,
+      different FFT sizes compare correctly on the density axis. The rail's
+      <strong>Display</strong> panel holds the switches — in the rail a checkbox is drawn as an
+      on/off switch — that the chart's View menu and legend row also reach: <strong>Thick lines</strong>,
       <strong>Show data points</strong>, <strong>Autofit when measurement done</strong> (off
-      unless you tick it), the <strong>Channels</strong> row, the FFT data, Min/max,
+      unless you turn it on), the <strong>Channels</strong> row, the FFT data, Min/max,
       <strong>Mean</strong>, Peak-hold, Harmonic markers and Weighting curve toggles, and finally four checkboxes that show or hide the
       Spectrogram, Oscilloscope, Harmonics and Other peaks panels — so a measurement that only needs
       the spectrum does not have to scroll past the rest. A new measurement starts with the
@@ -1451,9 +1509,10 @@ const { showPage } = useManual()
       zoom — with the chart unarmed, or armed for a Point, a drag zooms exactly as it always did.
     </p>
     <p>
-      Drag horizontally across the spectrum to zoom the frequency axis; double-click, or press
-      <strong>Reset zoom</strong> in the chart header, to go back to the full span. The level axis
-      is not draggable — set it from the display rail.
+      Drag a rectangle across the spectrum to zoom both axes; a drag that is nearly flat zooms the
+      frequency axis alone, and one that is nearly upright the level axis alone. Double-click, or
+      press <strong>Reset zoom</strong> on the chart's toolbar, to go back to the full span. To type
+      a window instead, use <strong>Set axis</strong>.
     </p>
     <p>
       <strong>A zoom resolves more of the measurement, it does not magnify the picture.</strong>

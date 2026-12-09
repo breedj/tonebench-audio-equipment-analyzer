@@ -28,7 +28,13 @@ import { useAppTheme } from '../composables/useAppTheme'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import ExpandToggle from './ExpandToggle.vue'
+import ToolbarIcon from './ToolbarIcon.vue'
 import ChartZoomControls from './ChartZoomControls.vue'
+import ToolbarPopover from './ToolbarPopover.vue'
+import FftSetAxisPopover from './FftSetAxisPopover.vue'
+import FftViewMenu from './FftViewMenu.vue'
+import SpectrumLegendRow from './SpectrumLegendRow.vue'
+import type { AxisWindow } from '../charts/setAxis'
 import type { ZoomWindow } from '../charts/zoomHistory'
 import { freqAxis } from '../freqAxis'
 import { resampleColumnMax } from '../measurements/resample'
@@ -83,6 +89,12 @@ const props = withDefaults(
     /** The whole of what that shortened: the averaging mode and the record length, on the tooltip. */
     runDetailTitle?: string | null
     /**
+     * The key settings at the right end of the status strip, in mono — "262 144 pts · 0.73 Hz/bin ·
+     * 192 kS/s" (HANDOVER.md §2.4). Null draws nothing, which is what a report's headless render
+     * passes.
+     */
+    runSettings?: string | null
+    /**
      * The weighting in effect, as the annunciator names it ("A-weighted", "ITU-R 468 + User 1 (x)"),
      * or null when the trace is unweighted. Shown in the header and in the PNG export's title, so a
      * weighted trace is never mistaken for a flat one. See weighting.ts's weightingLabel.
@@ -92,7 +104,7 @@ const props = withDefaults(
   // The report renders this chart headlessly, with no live run behind it — `idle` and an empty
   // track are the honest answer there, and a required prop would throw on the one path that has
   // nothing to pass. See the runTone block above.
-  { runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runDetailTitle: null },
+  { runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runDetailTitle: null, runSettings: null },
 )
 
 /**
@@ -1101,6 +1113,35 @@ function applyZoomToAxis() {
   if (w) emit('axisWindow', w)
 }
 
+/**
+ * What the Set axis popover opens on: the window on screen, which is the zoom when there is one —
+ * so zooming and then opening Set axis is how a zoom is kept, the job the old "write this window
+ * into the panel" button did. Taken when it opens, not watched: the boxes are the user's from then.
+ */
+const setAxisSeed = ref<AxisWindow>({ top: 0, bottom: -100, fromHz: 10, toHz: 20000 })
+function seedSetAxis() {
+  const w = zoomed.value ? currentWindow() : null
+  setAxisSeed.value = w
+    ? { top: w.yMax, bottom: w.yMin, fromHz: w.xMin, toHz: w.xMax }
+    : { top: yTop.value, bottom: yBottom.value, fromHz: xFrom.value, toHz: xTo.value }
+}
+
+/** "10 Hz", "50 kHz", "1.5 kHz": an axis end as the legend row's meta writes it. */
+function axisHz(hz: number): string {
+  const short = (v: number) => String(Number(v.toPrecision(3)))
+  return hz >= 1000 ? `${short(hz / 1000)} kHz` : `${short(hz)} Hz`
+}
+
+/** The legend row's grey meta: the unit and the frequency window the panel asks for. */
+const legendMeta = computed(
+  () => `${unitSuffix(spectrumUnit.value)} · ${axisHz(xFrom.value)} – ${axisHz(xTo.value)}`,
+)
+const legendCursor = computed(() =>
+  cursorReadout.value
+    ? `${cursorReadout.value.freqHz.toFixed(1)} Hz · ${cursorReadout.value.dbv.toFixed(1)} ${unitSuffix(spectrumUnit.value)}`
+    : null,
+)
+
 
 /** Guards noteScale the same way resetZoom guards its own reset -- before a real span is known, fullHiFreqHz is a placeholder and would read as a bogus zoom. */
 function noteScaleIfReady(u: uPlot) {
@@ -1636,112 +1677,73 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- ONE STRIP (Joost's "A · one strip" mockup, 2026-11-28). The status bar, the metric tiles and
-       this chart's own header were three rows and two gaps above the plot — some 174 px of the view
-       before a single sample was drawn. They are one 46 px row at the top of the card now: the
-       run's state, every readout as a chip, and the chart's actions as icon buttons. 46 px while
-       the readouts fit, which is the ordinary case; they wrap onto a second row rather than
-       scrolling, so the strip is 46 px plus 36 for each row they need beyond the first.
+  <!-- THREE ROWS above the plot (the narrow-design "chart card", HANDOVER.md §2.4–2.6, 2026-12-09):
+       the 28 px status strip, the 44 px toolbar and the 36 px legend row. They replaced the
+       2026-11-28 one-strip header, which carried the state, every readout and the actions on one
+       46 px row and the trace switches nowhere at all — those were checkboxes on a rail.
 
-       Two consequences worth knowing before anything here is moved. The card is the first thing in
-       its column, so its top edge lines up with the RUN row across the gutter the way the status
-       bar used to — the strip is 46 px against that row's 44, which is the alignment that bar
-       existed for. And everything in here is the chart's own furniture, so useResultChartHeight
-       counts it without being told: nothing above this card is reserved any more. -->
+       Everything in here is the chart's own furniture, so useResultChartHeight counts it without
+       being told. The card is still the first thing in its column. A report renders this chart
+       headless with no display store of its own, so the toolbar's Set axis and View and the whole
+       legend row are drawn only on screen (`screenState`). -->
   <section ref="rootRef" class="relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800">
-    <!-- The progress bar, as a 3 px rule along the card's top edge: blue while a capture is
-         running, green once there is a spectrum to look at. A track behind it rather than bare
-         card, or a part-filled line reads as a line that stops rather than as a bar part of the way
-         along. `overflow-hidden` is what rounds the fill into the card's own corner. -->
+    <!-- STATUS STRIP: the state in its colour, the short counter, the weighting annunciator, a 3 px
+         bar filling the free space, and the key settings in mono at the right. -->
     <div
-      class="h-[3px] w-full shrink-0 overflow-hidden rounded-t-xl"
-      style="background-color: var(--surface-progress)"
-      role="progressbar"
-      :aria-label="runLabel"
-      :aria-valuemin="0"
-      :aria-valuemax="runTotal || 100"
-      :aria-valuenow="runTotal ? (runDone ?? 0) : Math.round((runFraction ?? 0) * 100)"
+      class="flex h-7 shrink-0 items-center gap-2 border-b border-slate-100 px-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400"
+      data-chart-status-strip
     >
+      <span
+        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold"
+        :class="runLook.label"
+        :title="runDetailTitle ?? undefined"
+      >
+        <span class="h-[7px] w-[7px] shrink-0 rounded-full" :class="[runLook.dot, runTone === 'busy' ? 'animate-pulse' : '']"></span>
+        <span>{{ runLabel }}</span>
+      </span>
+      <span v-if="runDetail" class="shrink-0 whitespace-nowrap text-[12px] text-neutral-600 dark:text-neutral-300" :title="runDetailTitle ?? undefined">{{
+        runDetail
+      }}</span>
+      <span v-else-if="!spectrum[0] && !spectrum[1]" class="shrink-0 whitespace-nowrap">Waiting for data…</span>
+
+      <!-- The weighting annunciator: a weighted trace and its noise figures read differently from
+           flat ones, and nothing else on the chart would say which it is. -->
+      <span
+        v-if="props.weightingLabel"
+        data-weighting-annunciator
+        class="shrink-0 rounded bg-amber-100 px-1.5 text-[11px] font-medium leading-[18px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+        :title="`The trace and the noise figures are weighted: ${props.weightingLabel}. The fundamental, harmonics and THD are not.`"
+      >
+        {{ props.weightingLabel }}
+      </span>
+
+      <!-- The progress bar fills whatever is left. A track behind it rather than bare card, or a
+           part-filled line reads as a line that stops rather than as a bar part of the way along. -->
       <div
-        class="h-full transition-[width] duration-200"
-        :class="runLook.fill"
-        :style="{ width: `${(runFraction ?? 0) * 100}%` }"
-      ></div>
+        class="h-[3px] min-w-[40px] flex-1 overflow-hidden rounded-full"
+        style="background-color: var(--surface-progress)"
+        role="progressbar"
+        :aria-label="runLabel"
+        :aria-valuemin="0"
+        :aria-valuemax="runTotal || 100"
+        :aria-valuenow="runTotal ? (runDone ?? 0) : Math.round((runFraction ?? 0) * 100)"
+      >
+        <div class="h-full rounded-full transition-[width] duration-200" :class="runLook.fill" :style="{ width: `${(runFraction ?? 0) * 100}%` }"></div>
+      </div>
+
+      <span v-if="runSettings" class="min-w-0 max-w-[45%] shrink truncate font-mono text-[11.5px]" :title="runSettings">{{ runSettings }}</span>
     </div>
 
-    <!-- `items-start`, so the state on the left and the actions on the right stay on the FIRST
-         row when the readouts wrap onto a second. Each of those two is its own 30 px group, which
-         is what centres them on that row rather than on the whole strip. -->
-    <div class="flex min-h-[43px] shrink-0 items-start gap-1.5 px-2.5 py-1.5 text-xs text-neutral-500 dark:text-neutral-400">
-      <div class="flex h-[30px] shrink-0 items-center gap-1.5">
-        <!-- The state, and after it the one short reading the row has room for. The sentence this
-             replaced — "Averages Linear x7 (7/7)" with the record length beside it — is on the
-             group's own tooltip; both are set two panels away in Acquisition. -->
-        <span
-          class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold"
-          :class="runLook.label"
-          :title="runDetailTitle ?? undefined"
-        >
-          <span
-            class="h-[7px] w-[7px] shrink-0 rounded-full"
-            :class="[runLook.dot, runTone === 'busy' ? 'animate-pulse' : '']"
-          ></span>
-          <span>{{ runLabel }}</span>
-          <span v-if="runDetail" class="font-mono text-[11.5px] font-medium text-neutral-500 dark:text-neutral-400">{{
-            runDetail
-          }}</span>
-        </span>
-
-        <!-- The weighting annunciator: a weighted trace and its noise figures read differently from
-             flat ones, and nothing else on the chart would say which it is. Beside the state rather
-             than among the chips, which carry their own per-figure qualifier. -->
-        <span
-          v-if="props.weightingLabel"
-          data-weighting-annunciator
-          class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-          :title="`The trace and the noise figures are weighted: ${props.weightingLabel}. The fundamental, harmonics and THD are not.`"
-        >
-          {{ props.weightingLabel }}
-        </span>
-
-        <span class="h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800"></span>
-      </div>
-
-      <!-- The readouts, and the control that adds one. More than the row can hold go on a SECOND
-           row beneath, and that is Joost's call of 2026-11-28 against the scrollbar this had for
-           an hour: a scrollbar is 15 px of a 43 px row in Chromium, so it cropped the 30 px chips
-           it was there to reach, and what it reached was off screen until somebody thought to
-           drag it. A wrapped row costs 36 px of the plot and shows every reading.
-
-           It is not rare: the default three readouts need 602 px and get 457 at a 1600 px window
-           with both rails open, against 777 at 1920. Folding a rail is the other way back to one
-           row. The fit follows, because the thing that makes a row appear or disappear is almost
-           always the width, and a width change resizes `<main>`, which is what
-           useResultChartHeight observes — see its own note on why it does not observe this root.
-           Adding or removing a reading at a fixed width is the exception, and costs the page a row
-           of scroll until the next resize. -->
+    <!-- TOOLBAR: the readout chips on the left — wrapping onto a second row rather than scrolling,
+         Joost's call of 2026-11-28 against a scrollbar that cropped the chips it was there to reach
+         — and the chart's actions on the right, on the first row whatever the chips do. -->
+    <div class="flex min-h-[44px] shrink-0 items-start gap-1.5 px-2.5 py-[7px] text-xs text-neutral-500 dark:text-neutral-400">
       <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         <slot name="readouts" />
-        <!-- The cursor reading is INSIDE the wrapping group, last, and `flex-1` — which is what
-             stops it moving a chip. A flex item with a zero basis has a hypothetical size of zero,
-             so line breaking never counts it: it is placed on whatever row the chips ended on and
-             then grows into the space left over there. Put it in the group on the right instead
-             and it takes 140-odd px off the chips the moment the pointer enters the plot, which at
-             the wrong width wraps one of them and moves the whole plot down under the pointer —
-             the jump the old header's three fixed slots were there to prevent. It truncates
-             instead, on the rare row that has nothing left to give it. -->
-        <span v-if="cursorReadout" class="min-w-0 flex-1 truncate text-right font-mono">
-          {{ cursorReadout.freqHz.toFixed(1) }} Hz · {{ cursorReadout.dbv.toFixed(1) }} {{ unitSuffix(spectrumUnit) }}
-        </span>
-        <span v-else-if="!spectrum[0] && !spectrum[1]" class="min-w-0 flex-1 truncate text-right">Waiting for data…</span>
       </div>
 
       <div class="flex h-[30px] shrink-0 items-center gap-1.5">
-        <!-- The chart's one Autofit (Joost, 2026-09-30: one per chart, fitting every axis), moved
-             here from the top of the display rail when the FFT screen took the icon-rail frame on
-             2026-12-08 — the handover's place for it, first of the chart's own actions. Fits x then
-             y, which matters on every other chart and costs nothing on this one. Not drawn in a
-             report's headless render, which has no screen state to fit. -->
+        <!-- The chart's one Autofit (Joost, 2026-09-30: one per chart, fitting every axis). -->
         <button
           v-if="screenState"
           type="button"
@@ -1755,21 +1757,74 @@ onBeforeUnmount(() => {
           </svg>
           Autofit
         </button>
-        <!-- The only visible sign that the frequency axis is no longer showing the full data span —
-             double-clicking does the same thing, but nothing else on screen would say so. -->
+
+        <ToolbarPopover v-if="screenState" label="Set axis" role="dialog" :width="300" @opened="seedSetAxis">
+          <template #button="{ open, toggle }">
+            <button
+              type="button"
+              class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-semibold"
+              :class="
+                open
+                  ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300'
+                  : 'border-blue-200 text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950/40'
+              "
+              :aria-expanded="open"
+              aria-haspopup="dialog"
+              title="Type the level and frequency window. Opens on the window on screen, so zoom first and Apply to keep a zoom."
+              @click="toggle"
+            >
+              <ToolbarIcon name="set-axis" />
+              Set axis
+            </button>
+          </template>
+          <template #default="{ close }">
+            <FftSetAxisPopover :seed="setAxisSeed" @applied="resetZoom" @close="close" />
+          </template>
+        </ToolbarPopover>
+
+        <!-- Back and Reset, while zoomed. The old third button, which wrote the zoom into the
+             panel's boxes, is Set axis now: it opens on the zoomed window. -->
         <ChartZoomControls
           icons
           :zoomed="zoomed"
           :can-go-back="canGoBack"
           reset-title="Back to the full frequency span."
-          apply-title="Write this window into the display panel's frequency and dBV boxes."
+          :apply-title="screenState ? undefined : 'Write this window into the display panel\'s frequency and dBV boxes.'"
           @back="zoomBack"
           @apply="applyZoomToAxis"
           @reset="resetZoom"
         />
+
+        <ToolbarPopover v-if="screenState" label="View" role="menu" :width="260">
+          <template #button="{ open, toggle }">
+            <button
+              type="button"
+              class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium text-neutral-700 dark:text-neutral-200"
+              :class="open ? 'border-neutral-300 bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-800' : 'border-neutral-200 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800'"
+              :aria-expanded="open"
+              aria-haspopup="menu"
+              title="Line style, overlays on the spectrum, the extra views under it, and Autofit when measurement done. The same switches as the rail's Display panel."
+              @click="toggle"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 6h16M4 12h16M4 18h10" />
+              </svg>
+              View
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+          </template>
+          <FftViewMenu :weighting-label="props.weightingLabel ?? null" />
+        </ToolbarPopover>
+
         <ExpandToggle :target="rootRef" />
       </div>
     </div>
+
+    <!-- LEGEND ROW: what is drawn, and the switches that draw it, as one thing. -->
+    <SpectrumLegendRow v-if="screenState" :meta="legendMeta" :cursor="legendCursor" />
+
     <!-- L/R/min-max/thick-lines/show-points/dBV-range/frequency-range controls now live in
          ChartDisplayPanel.vue, a sibling column next to the chart — see App.vue — all reading and
          writing the same useChartDisplay() state this component reacts to. -->

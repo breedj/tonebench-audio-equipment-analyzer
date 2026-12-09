@@ -91,6 +91,7 @@ import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
 import ScopeChartChrome from './components/ScopeChartChrome.vue'
+import DecaySurfaceGlChart from './components/DecaySurfaceGlChart.vue'
 import ScopeEyeChart from './components/ScopeEyeChart.vue'
 import ScopeOverviewStrip from './components/ScopeOverviewStrip.vue'
 import ScopeConfigPanel from './components/ScopeConfigPanel.vue'
@@ -2797,6 +2798,8 @@ const scopeConfigPanel = ref<InstanceType<typeof ScopeConfigPanel> | null>(null)
 /** The Display panel, for the Autofit beside the status line (its own button left the panel with the
  *  icon-rail port, 2026-12-09). */
 const scopeDisplayPanel = ref<InstanceType<typeof ScopeDisplayPanel> | null>(null)
+/** PROTOTYPE: draw the main 3D decay chart with three.js (charts/decayGl.ts). */
+const decayGlPrototype = typeof localStorage !== 'undefined' && localStorage.getItem('tb.decayGl') === '1'
 const SCOPE_DRAWER_TABS = scopeDrawerTabs()
 /** The frame, so a Math chip on the chart card can open the Math panel. */
 const scopeRail = ref<InstanceType<typeof IconRailLayout> | null>(null)
@@ -7530,7 +7533,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 >
                   {{ impulseDecaySubjects[0]?.label }}
                 </p>
-                <DecaySurface3dChart
+                <!-- PROTOTYPE (prototype/three-decay-3d): the three.js chart in place of this one when
+                     localStorage['tb.decayGl'] is '1'. -->
+                <component
+                  :is="decayGlPrototype ? DecaySurfaceGlChart : DecaySurface3dChart"
                   chrome
                   v-if="decayUses3d"
                   ref="impulseDecay3dChart"
@@ -7605,7 +7611,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       @set-axis="onImpulseSetAxis"
                     />
                   </template>
-                </DecaySurface3dChart>
+                </component>
                 <DecaySurfaceChart
                   chrome
                   v-else

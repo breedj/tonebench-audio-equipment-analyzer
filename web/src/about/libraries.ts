@@ -196,6 +196,14 @@ const SHIPPED: Library[] = [
     package: { manifest: 'npm', id: '@vue-flow/background' },
   },
   {
+    name: 'three.js',
+    version: '0.187.0',
+    url: 'https://threejs.org/',
+    licence: 'MIT',
+    role: 'PROTOTYPE: draws the 3D decay surface on WebGL, in place of vis-graph3d, when it is switched on for a comparison.',
+    package: { manifest: 'npm', id: 'three' },
+  },
+  {
     name: 'vis-graph3d',
     version: '7.0.4',
     url: 'https://visjs.github.io/vis-graph3d/',

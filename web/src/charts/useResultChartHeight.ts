@@ -4,6 +4,7 @@ import { useChartHeight } from '../composables/useChartHeight'
 import { useProjects } from '../composables/useProjects'
 import { CHART_HEIGHT_KEY_STEP_PX, chartHeightKey, heightFromDrag } from './chartHeightDrag'
 import { MIN_RESULT_CHART_HEIGHT_PX, RESULT_CHART_HEIGHT_PX } from './dimensions'
+import { MIN_PLOT_BESIDE_DRAWER_PX } from '../layout/resultsDrawer'
 
 /** The class the grab bar carries; its look is the `.chart-height-grip` rule in style.css. */
 export const CHART_GRIP_CLASS = 'chart-height-grip'
@@ -135,6 +136,28 @@ export function fitFrom<T extends { closest(selector: string): T | null }>(rootE
   return rootEl.closest(`[${CHART_STACK_ATTRIBUTE}]`) ?? rootEl
 }
 
+/**
+ * The results drawer that shares this chart's column, if it is in one (ResultsDrawer.vue, the
+ * icon-rail frame's foot). It follows the chart, so nothing measured above the chart sees it: the
+ * fit has to take its height off by name. A chart with a drawer under it also has no grip of its
+ * own — the drawer's grip is the one height control in that column, and two grips pulling on one
+ * budget would each undo the other.
+ */
+function drawerBelow(rootEl: HTMLElement): HTMLElement | null {
+  const column = rootEl.closest(`[${CHART_COLUMN_ATTRIBUTE}]`)
+  return column?.querySelector<HTMLElement>(':scope > [data-results-drawer]') ?? null
+}
+
+/** The drawer's height plus the column gap above it — what the drawer costs the chart. */
+function drawerCost(drawer: HTMLElement): number {
+  const column = drawer.parentElement
+  const gap = column ? parseFloat(getComputedStyle(column).rowGap) || 0 : 0
+  return drawer.getBoundingClientRect().height + gap
+}
+
+/** The attribute the plot box carries, so the drawer can read how much the plot can spare. */
+export const FIT_PLOT_ATTRIBUTE = 'data-fit-plot'
+
 function fitOffset(main: HTMLElement, rootEl: HTMLElement): number {
   return offsetAbove(main, fitFrom(rootEl))
 }
@@ -234,6 +257,7 @@ export function useResultChartHeight(
     const plotEl = plot.value
     const main = rootEl?.closest('main')
     if (!rootEl || !plotEl || !main) return
+    if (!plotEl.hasAttribute(FIT_PLOT_ATTRIBUTE)) plotEl.setAttribute(FIT_PLOT_ATTRIBUTE, '')
 
     if (expandedChart.value === rootEl) {
       const visible = window.innerHeight - (verticalPadding(rootEl) - rootPadding)
@@ -259,7 +283,8 @@ export function useResultChartHeight(
     // state that does not use it. Below the `main` check too, so a chart rendered for a report
     // (no `<main>` — see report/renderChart.ts) is drawn at its own height rather than at
     // whatever this bench last dragged a screen to.
-    if (override.value !== null) {
+    const drawer = drawerBelow(rootEl)
+    if (override.value !== null && !drawer) {
       height.value = override.value
       return
     }
@@ -268,7 +293,9 @@ export function useResultChartHeight(
     // The offset already holds the whole of `above`; the caller decides how much of it to keep.
     const above = options.above?.value
     if (above) visible += fullHeightWithMargin(above) - aboveHeight(above)
-    height.value = Math.max(MIN_RESULT_CHART_HEIGHT_PX, Math.round(visible - furniture))
+    if (drawer) visible -= drawerCost(drawer)
+    const floor = drawer ? MIN_PLOT_BESIDE_DRAWER_PX : MIN_RESULT_CHART_HEIGHT_PX
+    height.value = Math.max(floor, Math.round(visible - furniture))
   }
 
   function observeAbove(el: HTMLElement | null | undefined) {
@@ -410,7 +437,7 @@ export function useResultChartHeight(
     measure()
     const rootEl = root.value
     // Inside the page only: a report's charts are rendered headlessly, with no <main> above them.
-    if (rootEl?.closest('main')) createGrip(rootEl)
+    if (rootEl?.closest('main') && !drawerBelow(rootEl)) createGrip(rootEl)
     // A dragged height arriving — the store's first load, a measurement of another kind selected,
     // a key written by this grip or by the same chart in another tab — re-measures like any other
     // input to the fit.
@@ -422,6 +449,20 @@ export function useResultChartHeight(
       mainObserver.observe(main)
       const chartColumn = root.value?.closest(`[${CHART_COLUMN_ATTRIBUTE}]`)
       if (chartColumn) mainObserver.observe(chartColumn)
+      // A drag on the drawer's grip resizes neither of those.
+      const drawer = root.value ? drawerBelow(root.value) : null
+      if (drawer) {
+        mainObserver.observe(drawer)
+        // And with a drawer under it the column has no scroll to absorb a stale figure: a toolbar
+        // that wraps onto a second row (the zoom buttons appearing after a SINGLE, a readout added)
+        // pushed the drawer 36 px past the column's foot, measured 2026-12-09. So the chart's own
+        // rows are watched too — every child of the root but the one holding the plot, whose height
+        // is the one this writes and so cannot loop.
+        const plotEl = plot.value
+        for (const child of Array.from(root.value?.children ?? [])) {
+          if (plotEl && !child.contains(plotEl)) mainObserver.observe(child)
+        }
+      }
     }
     if (options.above) {
       aboveObserver = new ResizeObserver(measure)

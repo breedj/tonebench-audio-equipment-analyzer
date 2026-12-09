@@ -1,4 +1,5 @@
 import type { RailItemSpec } from './iconRail'
+import { DRAWER_ICON, type DrawerTabSpec } from './resultsDrawer'
 
 /**
  * The FFT screen's icon rail, top to bottom (HANDOVER.md §3.1, built 2026-12-08). Setup is the old
@@ -8,9 +9,9 @@ import type { RailItemSpec } from './iconRail'
  * <p><b>The ids are stored</b> — they are what `ui.railPins` keeps per kind — so renaming one drops
  * that pin on every bench. The labels and titles are free to change.</p>
  *
- * <p>Annotations and History are here for now only because the results drawer that the handover
- * gives them is step 3 of the redesign; until then the rail is the only place they can go once the
- * display column is gone.</p>
+ * <p>Annotations and History were rail items until the results drawer existed (step 3,
+ * 2026-12-09) and are drawer tabs now, as the handover gives them; a stored pin on either id is
+ * dropped on read.</p>
  *
  * <p>The hues are the handover's (Generator orange, FFT green, Level violet, Frequency cyan, Display
  * pink, History amber) where it names one, and otherwise the panel's own header hue from
@@ -24,6 +25,37 @@ export const FFT_RAIL_ITEMS: readonly RailItemSpec[] = [
   { id: 'level', label: 'Level', title: 'Level range', icon: 'rangeY', tone: 'violet', group: 'view' },
   { id: 'freq', label: 'Freq.', title: 'Frequency range', icon: 'rangeX', tone: 'cyan', group: 'view' },
   { id: 'display', label: 'Display', title: 'Display', icon: 'eye', tone: 'pink', group: 'view' },
-  { id: 'annotations', label: 'Annot.', title: 'Annotations', icon: 'notes', tone: 'violet', group: 'view' },
-  { id: 'history', label: 'History', title: 'History', icon: 'clock', tone: 'amber', group: 'view' },
 ]
+
+/** Which of the FFT screen's extra views the View menu has switched on. */
+export interface FftDrawerViews {
+  spectrogram: boolean
+  oscilloscope: boolean
+  harmonics: boolean
+  otherPeaks: boolean
+}
+
+/**
+ * The FFT screen's results drawer tabs, left to right (step 3, 2026-12-09).
+ *
+ * <p><b>The four extra views are tabs, and the View menu decides which exist.</b> They used to stack
+ * under the chart, the column scrolling to reach them — which the handover's frame does not have:
+ * the chart card never scrolls and everything under it is the drawer (§1, §6.4). So a view switched
+ * on is a tab, switched off is a hidden one — its body stays mounted, so the spectrogram keeps its
+ * history — and switching one on opens the drawer on it. They come first,
+ * being what a reader of a spectrum looks at while it runs; Annotations, Notes and History, the
+ * handover's three standard tabs, follow in its order.</p>
+ *
+ * <p><b>The ids are stored</b> (the open tab, per kind, on `ui.railPins`), like the rail's.</p>
+ */
+export function fftDrawerTabs(views: FftDrawerViews): DrawerTabSpec[] {
+  return [
+    { id: 'spectrogram', label: 'Spectrogram', paths: DRAWER_ICON.spectrogram, ink: '#0e7490', hidden: !views.spectrogram },
+    { id: 'oscilloscope', label: 'Oscilloscope', paths: DRAWER_ICON.oscilloscope, ink: '#2563eb', hidden: !views.oscilloscope },
+    { id: 'harmonics', label: 'Harmonics', paths: DRAWER_ICON.harmonics, ink: '#db2777', hidden: !views.harmonics },
+    { id: 'other-peaks', label: 'Other peaks', paths: DRAWER_ICON.peaks, ink: '#ca8a04', hidden: !views.otherPeaks },
+    { id: 'annotations', label: 'Annotations', paths: DRAWER_ICON.annotations, ink: '#7c3aed' },
+    { id: 'notes', label: 'Notes', paths: DRAWER_ICON.notes, ink: '#16a34a' },
+    { id: 'history', label: 'History', paths: DRAWER_ICON.history, ink: '#d97706' },
+  ]
+}

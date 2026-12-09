@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { api, type RailPinsConfig } from '../api/client'
+import { api, type RailPinsConfig, type ResultsDrawerStored } from '../api/client'
 import {
   DEFAULT_RAIL_SHORTCUT_MODIFIER,
   toRailShortcutModifier,
@@ -22,13 +22,18 @@ import {
  * <p>The same document carries the rail's <b>shortcut modifier</b> (Configuration ▸ General ▸ "Panel
  * shortcuts"), so every write sends both: writing the pins alone would put the modifier back to its
  * default the next time anything was pinned.</p>
+ *
+ * <p>It also carries each kind's <b>results drawer</b> — its tab, open state and height
+ * (layout/resultsDrawer.ts) — for the same reason and with the same rule: every write sends the
+ * whole document.</p>
  */
 const kinds = ref<RailPinsConfig['kinds']>({})
 const shortcutModifier = ref<RailShortcutModifier>(DEFAULT_RAIL_SHORTCUT_MODIFIER)
+const drawers = ref<Record<string, ResultsDrawerStored>>({})
 let loadPromise: Promise<void> | null = null
 
 function storedDocument(): RailPinsConfig {
-  return { kinds: kinds.value, shortcutModifier: shortcutModifier.value }
+  return { kinds: kinds.value, shortcutModifier: shortcutModifier.value, drawers: drawers.value }
 }
 
 export function useRailPins() {
@@ -39,6 +44,7 @@ export function useRailPins() {
         const stored = await api.getRailPins()
         kinds.value = stored.kinds ?? {}
         shortcutModifier.value = toRailShortcutModifier(stored.shortcutModifier)
+        drawers.value = stored.drawers ?? {}
       } catch {
         // Pins that could not be read are not worth an error on screen: nothing pinned is the
         // default, and the next pin writes a fresh document.
@@ -79,5 +85,22 @@ export function useRailPins() {
     }
   }
 
-  return { kinds, shortcutModifier, load, pinsFor, setPins, setShortcutModifier }
+  /** One kind's drawer as stored, unchecked — the caller reads it against its own tabs. */
+  function drawerFor(kind: string | null | undefined): ResultsDrawerStored | null {
+    if (!kind) return null
+    return drawers.value[kind] ?? null
+  }
+
+  /** Remembers a kind's drawer. Applied locally first, like a pin. */
+  async function setDrawer(kind: string | null | undefined, drawer: ResultsDrawerStored) {
+    if (!kind) return
+    drawers.value = { ...drawers.value, [kind]: { ...drawer } }
+    try {
+      await api.setRailPins(storedDocument())
+    } catch {
+      // See setPins.
+    }
+  }
+
+  return { kinds, shortcutModifier, drawers, load, pinsFor, setPins, setShortcutModifier, drawerFor, setDrawer }
 }

@@ -109,4 +109,44 @@ public class RailPinsConfigTests
         Assert.False(new RailPinsConfig(new Dictionary<string, string[]>(), " ").IsValid);
         Assert.False(new RailPinsConfig(new Dictionary<string, string[]>(), new string('x', 17)).IsValid);
     }
+
+    /// <summary>
+    /// The results drawer rides on the same document. A document written before it existed has no
+    /// such field and reads as null, keeping its pins; one written with it round-trips whole.
+    /// </summary>
+    [Fact]
+    public void TheDrawerState_SurvivesARoundTrip_AndItsAbsenceReadsAsNull()
+    {
+        var old = JsonSerializer.Deserialize<RailPinsConfig>("""{"kinds":{"FftSpectrum":["fft"]}}""", Web);
+        Assert.Null(old!.Drawers);
+
+        var pins = new RailPinsConfig(
+            new Dictionary<string, string[]> { ["FftSpectrum"] = ["fft"] },
+            "Alt",
+            new Dictionary<string, ResultsDrawerState> { ["FftSpectrum"] = new("history", true, 340) });
+
+        var back = JsonSerializer.Deserialize<RailPinsConfig>(JsonSerializer.Serialize(pins, Web), Web)!;
+
+        Assert.True(back.IsValid);
+        Assert.Equal(new ResultsDrawerState("history", true, 340), back.Drawers!["FftSpectrum"]);
+        Assert.Equal(["fft"], back.Kinds["FftSpectrum"]);
+    }
+
+    /// <summary>
+    /// A drawer entry is checked leniently: a tab this build does not render and a height out of
+    /// range are the client's to drop and clamp, so neither may make the pins beside them unreadable.
+    /// Only a missing entry, a blank kind or an absurd tab name is refused.
+    /// </summary>
+    [Fact]
+    public void ADrawerEntry_IsCheckedOnlyForShape()
+    {
+        RailPinsConfig With(string kind, ResultsDrawerState? drawer) => new(
+            new Dictionary<string, string[]>(), null, new Dictionary<string, ResultsDrawerState> { [kind] = drawer! });
+
+        Assert.True(With("FftSpectrum", new("a-tab-from-a-later-build", false, -5)).IsValid);
+        Assert.True(With("FftSpectrum", new(null, false, 0)).IsValid);
+        Assert.False(With(" ", new("notes", true, 280)).IsValid);
+        Assert.False(With("FftSpectrum", null).IsValid);
+        Assert.False(With("FftSpectrum", new(new string('x', 65), true, 280)).IsValid);
+    }
 }

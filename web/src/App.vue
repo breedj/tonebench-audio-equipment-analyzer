@@ -76,7 +76,8 @@ import AcImpedanceImportDialog from './components/AcImpedanceImportDialog.vue'
 import ChartDisplayPanel from './components/ChartDisplayPanel.vue'
 import MeasurementLayout from './components/MeasurementLayout.vue'
 import IconRailLayout from './components/IconRailLayout.vue'
-import { FFT_RAIL_ITEMS } from './layout/fftRailItems'
+import ResultsDrawer from './components/ResultsDrawer.vue'
+import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
 import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
@@ -416,6 +417,23 @@ const {
   applyLoadedLive: applyLoadedAnnotations,
 } = useAnnotations()
 
+// The FFT screen's results drawer (layout/fftRailItems.ts): the four extra views are tabs the View
+// menu shows or hides, and each standard tab carries what a reader wants to know before opening it.
+const { items: historyItems } = useMeasurements()
+const fftDrawerTabList = computed(() =>
+  fftDrawerTabs({
+    spectrogram: chartShowSpectrogram.value,
+    oscilloscope: chartShowOscilloscope.value,
+    harmonics: chartShowHarmonics.value,
+    otherPeaks: chartShowOtherPeaks.value,
+  }),
+)
+const fftDrawerBadges = computed(() => ({
+  annotations: shownAnnotations.value.length,
+  notes: typeNotes.value.trim() !== '' ? ('dot' as const) : null,
+  history: historyItems.value.length,
+}))
+
 // The user weighting tables' names, for the chart's annunciator and the report.
 const userWeighting = useUserWeighting()
 void userWeighting.load()
@@ -622,6 +640,7 @@ const {
   saveMeasurementType,
   saveMeasurementTypeAs,
   saveProject,
+  typeNotes,
 } = useProjects()
 const projectSession = useProjectSession()
 
@@ -8442,17 +8461,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
             <template #item-display>
               <ChartDisplayPanel :ranges="ranges" section="display" />
             </template>
-            <template #item-annotations>
-              <ChartDisplayPanel :ranges="ranges" section="annotations" />
-            </template>
-            <template #item-history>
-              <MeasurementChecklist @error="reportError" />
-            </template>
-
-            <!-- No status bar, and that is this screen's header change (Joost's "A · one strip"
-                 mockup, 2026-11-28): the state, the readouts and the chart's own actions are one
-                 46 px row at the top of the chart card. -->
-            <div class="min-w-0 flex-1">
+            <!-- The chart card (narrow design step 2) and, under it, the results drawer (step 3):
+                 the column no longer scrolls to reach anything — what used to stack under the chart
+                 is a drawer tab, and the chart is fitted to whatever height the drawer leaves it. -->
+            <div class="min-w-0">
               <SpectrumChart
                 ref="spectrumChart"
                 @axis-window="onSpectrumAxisWindow"
@@ -8506,85 +8518,85 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   </button>
                 </template>
               </SpectrumChart>
-              <!-- v-show, not v-if: the spectrogram's history is collected frame by frame by the
-                   mounted instance (it is what the report exports, see SpectrogramChart.exportPng),
-                   and the oscilloscope's period count and channel are its own state. Unchecking
-                   the panel hides it; unmounting it would throw all of that away. Both charts
-                   skip a zero-width resize while hidden and refit when shown again. -->
-              <SpectrogramChart
-                v-show="chartShowSpectrogram"
-                ref="spectrogramChart"
-                v-model:annotations="shownAnnotations"
-                v-model:annotation-armed="annotationArmed"
-                class="mt-3"
-                :spectrum="spectrum"
-              />
-              <OscilloscopeChart
-                v-show="chartShowOscilloscope"
-                v-model:annotations="shownAnnotations"
-                v-model:annotation-armed="annotationArmed"
-                class="mt-3"
-                :scope="scope"
-                :residual="scopeResidual"
-                :residual-withheld="scopeResidualWithheld"
-                :status="status"
-              />
-
-              <!-- The overlay list, in the chart column and directly above Notes (Joost,
-                   2026-10-18). It used to span the whole view below the layout, which gave the one
-                   panel on this screen that is a list of *curves on the chart* a width it had no
-                   use for and put it on the far side of the tables from the chart it belongs to.
-                   Here it is the chart's own width, which is Notes' width. -->
-              <OverlayList class="mt-3" />
-
-              <!-- The multitone table takes the harmonics table's place while a comb plays: it is
-                   the comb's own distortion reading, and the harmonics grid below is gated off for
-                   it. Its own container rather than a widening of that gate, which is there for a
-                   reason. Its columns follow the display rail's Channels checkboxes exactly as the
-                   harmonics grid below does -- see peakTableGridClass. -->
-              <div v-if="multitoneConfigured && chartShowHarmonics" :class="peakTableGridClass" class="mt-4">
-                <MultitoneTable v-if="chartVisibleL" :multitone="multitone" :channel="0" channel-label="L" />
-                <MultitoneTable v-if="chartVisibleR" :multitone="multitone" :channel="1" channel-label="R" />
-              </div>
-
-              <!-- Harmonics/other-peaks only mean something relative to a single fundamental tone —
-                   Multitone's comb and White noise have none (see showFundamentalMarkers above).
-                   The Display panel's own two checkboxes are on top of that, and can hide either
-                   table on a stimulus that does have a fundamental; its Channels checkboxes decide
-                   which columns exist at all (peakTableGridClass). -->
-              <div
-                v-if="showFundamentalMarkers && (chartShowHarmonics || chartShowOtherPeaks) && (chartVisibleL || chartVisibleR)"
-                :class="peakTableGridClass"
-                class="mt-4"
-              >
-                <div v-if="chartVisibleL" class="flex flex-col gap-4">
-                  <HarmonicsTable v-if="chartShowHarmonics" :meters="meters" :channel="0" channel-label="L" />
-                  <ImdProductsTable v-if="chartShowHarmonics && imdConfigured" :imd="intermodulation" :channel="0" channel-label="L" :configured="imdConfigured" :unresolved="imdUnresolved[0] ?? false" />
-                  <OtherPeaksTable v-if="chartShowOtherPeaks" :meters="meters" :channel="0" channel-label="L" />
-                </div>
-                <div v-if="chartVisibleR" class="flex flex-col gap-4">
-                  <HarmonicsTable v-if="chartShowHarmonics" :meters="meters" :channel="1" channel-label="R" />
-                  <ImdProductsTable v-if="chartShowHarmonics && imdConfigured" :imd="intermodulation" :channel="1" channel-label="R" :configured="imdConfigured" :unresolved="imdUnresolved[1] ?? false" />
-                  <OtherPeaksTable v-if="chartShowOtherPeaks" :meters="meters" :channel="1" channel-label="R" />
-                </div>
-              </div>
-
-              <!-- Notes sits under the tables and directly above History details, which is where
-                   the other six screens put it (Joost, 2026-11-28). It was above the tables until
-                   then, for a reason that this same change removes: the tables used to span the
-                   whole view *after* the layout, so they began below the longest rail — some six
-                   hundred pixels of nothing under a Notes box that was itself pinned above the gap,
-                   because following the tables down had put it three screens away (reported
-                   2026-10-14). In the chart column there is no gap to be on either side of: the
-                   chart, its tables and its notes are one run, and the rails sit beside them. -->
-              <MeasurementNotesPanel class="mt-4" />
-              <!-- History details is the last of that run, at the column's width like every other
-                   screen's (Joost, 2026-12-06). It used to span the whole view below the layout,
-                   which put it under the longest rail rather than under Notes -- so far below the
-                   column that it was not found at all, and with it the Re-analyse button. Its table
-                   scrolls sideways where a narrow column cannot hold a row. -->
-              <MeasurementHistoryPanel class="mt-4" @error="reportError" @report="openReport" />
             </div>
+
+            <ResultsDrawer :tabs="fftDrawerTabList" :badges="fftDrawerBadges">
+              <!-- The four extra views are tabs the View menu shows or hides; a hidden one's body
+                   stays mounted, so the spectrogram keeps its history (layout/fftRailItems.ts). -->
+              <template #tab-spectrogram>
+                <div class="p-3">
+                  <SpectrogramChart
+                    ref="spectrogramChart"
+                    v-model:annotations="shownAnnotations"
+                    v-model:annotation-armed="annotationArmed"
+                    :spectrum="spectrum"
+                  />
+                </div>
+              </template>
+              <template #tab-oscilloscope>
+                <div class="p-3">
+                  <OscilloscopeChart
+                    v-model:annotations="shownAnnotations"
+                    v-model:annotation-armed="annotationArmed"
+                    :scope="scope"
+                    :residual="scopeResidual"
+                    :residual-withheld="scopeResidualWithheld"
+                    :status="status"
+                  />
+                </div>
+              </template>
+              <template #tab-harmonics>
+                <div class="flex flex-col gap-4 p-3">
+                  <!-- The multitone table takes the harmonics table's place while a comb plays: it
+                       is the comb's own distortion reading. Its columns follow the Channels switches
+                       exactly as the harmonics grid does -- see peakTableGridClass. -->
+                  <div v-if="multitoneConfigured" :class="peakTableGridClass">
+                    <MultitoneTable v-if="chartVisibleL" :multitone="multitone" :channel="0" channel-label="L" />
+                    <MultitoneTable v-if="chartVisibleR" :multitone="multitone" :channel="1" channel-label="R" />
+                  </div>
+                  <div v-if="showFundamentalMarkers && (chartVisibleL || chartVisibleR)" :class="peakTableGridClass">
+                    <div v-if="chartVisibleL" class="flex flex-col gap-4">
+                      <HarmonicsTable :meters="meters" :channel="0" channel-label="L" />
+                      <ImdProductsTable v-if="imdConfigured" :imd="intermodulation" :channel="0" channel-label="L" :configured="imdConfigured" :unresolved="imdUnresolved[0] ?? false" />
+                    </div>
+                    <div v-if="chartVisibleR" class="flex flex-col gap-4">
+                      <HarmonicsTable :meters="meters" :channel="1" channel-label="R" />
+                      <ImdProductsTable v-if="imdConfigured" :imd="intermodulation" :channel="1" channel-label="R" :configured="imdConfigured" :unresolved="imdUnresolved[1] ?? false" />
+                    </div>
+                  </div>
+                  <p v-if="!multitoneConfigured && !showFundamentalMarkers" class="text-[12px] text-neutral-500 dark:text-neutral-400">
+                    No harmonics to list: this stimulus has no single fundamental for them to be harmonics of.
+                  </p>
+                </div>
+              </template>
+              <template #tab-other-peaks>
+                <div class="p-3">
+                  <div v-if="showFundamentalMarkers && (chartVisibleL || chartVisibleR)" :class="peakTableGridClass">
+                    <OtherPeaksTable v-if="chartVisibleL" :meters="meters" :channel="0" channel-label="L" />
+                    <OtherPeaksTable v-if="chartVisibleR" :meters="meters" :channel="1" channel-label="R" />
+                  </div>
+                  <p v-else class="text-[12px] text-neutral-500 dark:text-neutral-400">
+                    No other peaks to list: they are found relative to a single fundamental, and this stimulus has none.
+                  </p>
+                </div>
+              </template>
+              <template #tab-annotations>
+                <ChartDisplayPanel :ranges="ranges" section="annotations" />
+              </template>
+              <template #tab-notes>
+                <MeasurementNotesPanel />
+              </template>
+              <!-- The History list and History details together, the handover's merged tab. The list
+                   is the tab's first panel, so it is drawn bare with its tools in the strip; details
+                   stays a card under it until the two are one table. -->
+              <template #tab-history>
+                <MeasurementChecklist @error="reportError" />
+                <div class="flex flex-col gap-3 px-3.5 pb-3.5">
+                  <OverlayList />
+                  <MeasurementHistoryPanel @error="reportError" @report="openReport" />
+                </div>
+              </template>
+            </ResultsDrawer>
           </IconRailLayout>
 
           </template>

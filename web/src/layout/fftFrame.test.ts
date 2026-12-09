@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FFT_RAIL_ITEMS } from './fftRailItems'
+import { FFT_RAIL_ITEMS, fftDrawerTabs } from './fftRailItems'
 import { railItemsInOrder } from './iconRail'
 
 /**
@@ -76,5 +76,40 @@ describe('FFT_RAIL_ITEMS', () => {
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids.length).toBeLessThanOrEqual(9)
     expect(railItemsInOrder(FFT_RAIL_ITEMS).map((item) => item.id)).toEqual(ids)
+  })
+})
+
+describe('the FFT screen results drawer', () => {
+  const ALL_VIEWS_ON = { spectrogram: true, oscilloscope: true, harmonics: true, otherPeaks: true }
+
+  it('fills a slot for every drawer tab, and no slot nobody asked for', () => {
+    const branch = fftBranch()
+    expect(branch).toContain('<ResultsDrawer :tabs="fftDrawerTabList"')
+    const slots = [...branch.matchAll(/<template #tab-([a-z-]+)>/g)].map((match) => match[1])
+    expect(slots.sort()).toEqual(fftDrawerTabs(ALL_VIEWS_ON).map((tab) => tab.id).sort())
+  })
+
+  it('puts Notes, History details and the extra views in the drawer, not under the chart', () => {
+    const branch = fftBranch()
+    const drawer = branch.indexOf('<ResultsDrawer')
+    for (const tag of ['<SpectrogramChart', '<OscilloscopeChart', '<HarmonicsTable', '<OtherPeaksTable', '<MeasurementNotesPanel', '<MeasurementHistoryPanel', '<MeasurementChecklist', 'section="annotations"']) {
+      expect(branch.indexOf(tag), tag).toBeGreaterThan(drawer)
+    }
+  })
+
+  it('offers every tab when every view is on, and hides only the views that are off', () => {
+    expect(fftDrawerTabs(ALL_VIEWS_ON).filter((tab) => tab.hidden)).toEqual([])
+    const none = fftDrawerTabs({ spectrogram: false, oscilloscope: false, harmonics: false, otherPeaks: false })
+    expect(none.filter((tab) => !tab.hidden).map((tab) => tab.id)).toEqual(['annotations', 'notes', 'history'])
+    // Hidden, not absent: the spectrogram's body stays mounted and keeps its history.
+    expect(none.map((tab) => tab.id)).toContain('spectrogram')
+  })
+
+  it('keeps every tab body mounted: shown and hidden by v-show, never by v-if', () => {
+    const drawer = read('../components/ResultsDrawer.vue')
+    const panel = drawer.slice(drawer.indexOf('role="tabpanel"') - 200, drawer.indexOf('role="tabpanel"'))
+    expect(panel).toContain('v-for="tab in tabs"')
+    expect(panel).toContain('v-show=')
+    expect(panel).not.toContain('v-if=')
   })
 })

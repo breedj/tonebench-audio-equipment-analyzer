@@ -24,6 +24,7 @@ import ToolbarIcon from './ToolbarIcon.vue'
 import { panelIconFor, type PanelIconName } from '../panels/panelIcons'
 import { panelSlug } from '../panels/panelOrder'
 import { RAIL_ITEM_KEY } from '../layout/railItemContext'
+import { DRAWER_TAB_KEY } from '../layout/drawerTabContext'
 import type { MeasurementKindTone } from '../measurements/kinds'
 
 const props = withDefaults(
@@ -91,6 +92,15 @@ const railPlacement = computed(() => (ownsRailChrome && railItem ? railItem.plac
 /** A fly-out is always open — it was opened to be read — and draws no frame of its own: the host is the card. */
 const floating = computed(() => railPlacement.value === 'flyout')
 
+/**
+ * The first section in a results-drawer tab (layout/drawerTabContext.ts) is drawn bare: the tab
+ * strip already names it, so it has no header, no border and no way to fold, and its header tools
+ * are moved into the strip. Null on every other screen and in every other place.
+ */
+const drawerTab = railItem ? null : inject(DRAWER_TAB_KEY, null)
+const bare = drawerTab?.claim() ?? false
+const drawerTools = computed(() => (bare ? (drawerTab?.tools.value ?? null) : null))
+
 function toggleOpen() {
   if (!floating.value) open.value = !open.value
 }
@@ -143,6 +153,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('mouseup', disarm)
   if (ownsRailChrome) railItem?.release()
+  if (bare) drawerTab?.release()
 })
 </script>
 
@@ -150,7 +161,7 @@ onBeforeUnmount(() => {
   <section
     ref="root"
     class="panel-surface group/panel relative overflow-hidden"
-    :class="floating ? '' : 'rounded-xl border border-neutral-200 dark:border-neutral-800'"
+    :class="floating || bare ? '' : 'rounded-xl border border-neutral-200 dark:border-neutral-800'"
     :data-panel-id="id"
     :draggable="armed ? 'true' : undefined"
   >
@@ -176,7 +187,14 @@ onBeforeUnmount(() => {
         <circle cx="1.6" cy="12" r="1.1" /><circle cx="6.4" cy="12" r="1.1" />
       </svg>
     </button>
-    <div class="flex items-center gap-2.5 pl-3 pr-1.5" :class="size === 'xs' ? 'h-10' : 'h-11'">
+    <!-- Bare in a drawer tab: only the header's tools survive, moved into the tab strip. Rendered
+         here, in place, for the moment before the strip exists, and moved once it does. -->
+    <Teleport v-if="bare && $slots['header-right']" :to="drawerTools ?? 'body'" :disabled="drawerTools === null">
+      <div class="flex min-w-0 items-center gap-2" :class="drawerTools === null ? 'px-3.5 pt-3' : ''">
+        <slot name="header-right" />
+      </div>
+    </Teleport>
+    <div v-if="!bare" class="flex items-center gap-2.5 pl-3 pr-1.5" :class="size === 'xs' ? 'h-10' : 'h-11'">
       <!-- The title and its icon are one button: the whole left of the header toggles the body,
            which is a far easier target than the chevron and is what the mockup implies by putting
            no affordance on the title itself. -->
@@ -266,7 +284,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-    <div v-show="open || floating" class="flex flex-col gap-3 pt-0.5" :class="bodyPadding">
+    <div v-show="open || floating || bare" class="flex flex-col gap-3" :class="bare ? 'px-3.5 py-3' : ['pt-0.5', bodyPadding]">
       <slot />
     </div>
     <!-- The footer strip of the mockup's settings panels: what the form adds up to — the analysis
@@ -275,7 +293,7 @@ onBeforeUnmount(() => {
          summary indented like a field reads as one more setting. -->
     <div
       v-if="$slots.footer"
-      v-show="open || floating"
+      v-show="open || floating || bare"
       class="flex flex-col gap-1.5 border-t border-neutral-200 px-3.5 py-2.5 text-[12px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400"
       :style="{ backgroundColor: 'var(--surface-ground)' }"
     >

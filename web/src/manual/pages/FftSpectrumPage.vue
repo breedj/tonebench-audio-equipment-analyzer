@@ -62,8 +62,8 @@ const { showPage } = useManual()
       <strong>Setup</strong> decides what is measured — <strong>Generator</strong>,
       <strong>FFT</strong>, <strong>Weighting</strong> and <strong>Filters</strong>.
       <strong>View</strong> decides only what is drawn — <strong>Level</strong>,
-      <strong>Freq.</strong>, <strong>Display</strong>, <strong>Annot.</strong> and
-      <strong>History</strong>.
+      <strong>Freq.</strong> and <strong>Display</strong>. Annotations, Notes and History are in the
+      results drawer under the chart — see <em>The results drawer</em> below.
     </p>
     <table>
       <tbody>
@@ -1035,12 +1035,85 @@ const { showPage } = useManual()
       <strong>Show data points</strong>; <strong>Harmonic markers</strong> (with dBc or dBV for their
       labels) and <strong>Weighting curve</strong>; whether the <strong>Spectrogram</strong>,
       <strong>Oscilloscope</strong>, <strong>Harmonics</strong> and <strong>Other peaks</strong>
-      appear below the chart; and <strong>Autofit when measurement done</strong>. Esc or a click
+      have a tab in the results drawer (turning one on opens the drawer on it); and
+      <strong>Autofit when measurement done</strong>. Esc or a click
       elsewhere closes it, and a rail panel that is open stays open.
     </p>
     <p>
       Set axis, View and the legend row are shortcuts to the rail's Level, Freq. and Display panels:
       a change in one shows in the other at once.
+    </p>
+    <h3>The results drawer</h3>
+    <p>
+      Everything that used to be listed under the chart is in a drawer at the foot of the chart
+      column, one tab at a time. It shares the height with the chart: the chart is never covered, and
+      it shrinks as the drawer grows, down to 240 px. Nothing on this screen scrolls but a panel or the
+      drawer's own body.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Tab</th><th>What it holds</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Spectrogram, Oscilloscope, Harmonics, Other peaks</td>
+          <td>
+            The four extra views, each a tab only while the View menu (or the Display panel) has it on.
+            A view turned off keeps what it collected — the spectrogram's history is still there when
+            it comes back. Harmonics also carries the IMD products table and, while a Multitone comb
+            plays, the Multitone table.
+          </td>
+        </tr>
+        <tr>
+          <td>Annotations</td>
+          <td>
+            The spectrum's annotation list, with its show/hide button at the right of the tab strip,
+            and the spectrogram's and oscilloscope's own lists under it while those views are on. The
+            number on the tab is how many are on the charts.
+          </td>
+        </tr>
+        <tr>
+          <td>Notes</td>
+          <td>The measurement's notes. A green dot on the tab means there is text.</td>
+        </tr>
+        <tr>
+          <td>History</td>
+          <td>
+            The stored results — tick one to draw it on the chart — with <strong>Import sim…</strong>
+            and the plotted count at the right of the strip, then the overlay list and History details
+            (dates, CSV, Report, Delete). The number on the tab is how many results there are.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <table>
+      <tbody>
+        <tr>
+          <td>Open or close</td>
+          <td>
+            Press a tab to open the drawer on it; press the open tab, or the chevron at the right, to
+            close it to its strip. Closed, it remembers the tab and the height for next time.
+          </td>
+        </tr>
+        <tr>
+          <td>Resize</td>
+          <td>
+            Drag the grip on its top edge. Dragging it most of the way down closes the drawer. With
+            the grip focused, ↑ and ↓ resize it by a step and Enter opens or closes it.
+          </td>
+        </tr>
+        <tr>
+          <td>Maximise</td>
+          <td>
+            <strong>⤢</strong>, or a double-click on the grip, gives the drawer everything but the
+            chart's 240 px. Press it again to go back. Maximised is not remembered.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      The tab, whether the drawer is open and its height are remembered for every FFT measurement,
+      the way pinned panels are, and kept in the app's own settings rather than in the project file.
     </p>
     <h3>Readout chips</h3>
     <p>
@@ -1223,7 +1296,7 @@ const { showPage } = useManual()
       labelled with that order's level. Unticking it leaves the trace clean: at the low end of
       a log axis the first few orders land within a handful of pixels of one another, and over a
       dense trace or a two-channel capture the lines can hide more than they point at. The
-      <strong>Harmonics</strong> panel under the chart reads the same figures either way, and so does
+      <strong>Harmonics</strong> tab of the results drawer reads the same figures either way, and so does
       a report. It does not affect the gap markers a multitone stimulus draws, which belong to the
       multitone table rather than to any one fundamental.
     </p>
@@ -1467,12 +1540,11 @@ const { showPage } = useManual()
       on/off switch — that the chart's View menu and legend row also reach: <strong>Thick lines</strong>,
       <strong>Show data points</strong>, <strong>Autofit when measurement done</strong> (off
       unless you turn it on), the <strong>Channels</strong> row, the FFT data, Min/max,
-      <strong>Mean</strong>, Peak-hold, Harmonic markers and Weighting curve toggles, and finally four checkboxes that show or hide the
-      Spectrogram, Oscilloscope, Harmonics and Other peaks panels — so a measurement that only needs
-      the spectrum does not have to scroll past the rest. A new measurement starts with the
-      Oscilloscope and Harmonics shown and the Spectrogram and Other peaks hidden; tick them on where
-      you want them, and the choice is saved with the measurement. The spectrogram and oscilloscope
-      are only hidden: what they showed is still there when they are ticked back on.
+      <strong>Mean</strong>, Peak-hold, Harmonic markers and Weighting curve toggles, and finally four switches that give the
+      Spectrogram, Oscilloscope, Harmonics and Other peaks a tab in the results drawer or take it
+      away. A new measurement starts with the Oscilloscope and Harmonics on and the Spectrogram and
+      Other peaks off; turn them on where you want them, and the choice is saved with the measurement.
+      A view turned off is only hidden: what it showed is still there when it is turned back on.
     </p>
 
     <h2>Annotations</h2>
@@ -1488,8 +1560,8 @@ const { showPage } = useManual()
       that moment. No other chart snaps, and a box's edges never do — they are where you put them.
     </p>
     <p>
-      This screen stacks up to three charts, and each keeps its own notes: the rail carries an
-      <strong>Annotations</strong> panel for the spectrum and, while they are shown,
+      This screen has up to three charts, and each keeps its own notes: the results drawer's
+      <strong>Annotations</strong> tab lists the spectrum's and, while those views are on,
       <strong>Spectrogram notes</strong> and <strong>Oscilloscope notes</strong> beneath it. The
       spectrogram offers only a rule down the plot at one frequency; the oscilloscope takes points
       and regions, with the caveat that it refits its axes to every incoming frame, so a note there

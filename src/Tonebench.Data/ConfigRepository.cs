@@ -1054,7 +1054,18 @@ public sealed record PanelOrderConfig(Dictionary<string, PanelRailOrder> Kinds)
 /// value this build does not know falls back to the default on the client rather than making the
 /// whole document — and every pin in it — unreadable.
 /// </param>
-public sealed record RailPinsConfig(Dictionary<string, string[]> Kinds, string? ShortcutModifier = null)
+/// <param name="Drawers">
+/// The results drawer under the chart, per kind: which tab, whether it is open, and the height it
+/// was dragged to (narrow design step 3, 2026-12-09). On this document rather than one of its own
+/// because it is the same frame's per-kind layout, read at the same moment by the same component.
+/// Null on a document written before the drawer existed. Checked as leniently as the modifier, and
+/// for the same reason: the client clamps the height and drops a tab it does not render, so nothing
+/// a newer or older build wrote here may cost the pins beside it.
+/// </param>
+public sealed record RailPinsConfig(
+    Dictionary<string, string[]> Kinds,
+    string? ShortcutModifier = null,
+    Dictionary<string, ResultsDrawerState>? Drawers = null)
 {
     public static RailPinsConfig Default { get; } = new(new Dictionary<string, string[]>());
 
@@ -1064,8 +1075,17 @@ public sealed record RailPinsConfig(Dictionary<string, string[]> Kinds, string? 
         && Kinds.All(kind => !string.IsNullOrWhiteSpace(kind.Key)
                              && kind.Value is not null
                              && kind.Value.All(id => !string.IsNullOrWhiteSpace(id)))
-        && (ShortcutModifier is null || (!string.IsNullOrWhiteSpace(ShortcutModifier) && ShortcutModifier.Length <= 16));
+        && (ShortcutModifier is null || (!string.IsNullOrWhiteSpace(ShortcutModifier) && ShortcutModifier.Length <= 16))
+        && (Drawers is null || Drawers.All(drawer => !string.IsNullOrWhiteSpace(drawer.Key)
+                                                     && drawer.Value is not null
+                                                     && (drawer.Value.Tab is null || drawer.Value.Tab.Length <= 64)));
 }
+
+/// <summary>One kind's results drawer — see <see cref="RailPinsConfig.Drawers"/>.</summary>
+/// <param name="Tab">The tab last opened; kept while the drawer is closed, so the next open returns to it.</param>
+/// <param name="Open">False when only the tab strip shows.</param>
+/// <param name="HeightPx">The height last dragged to, in CSS pixels; 0 or less means the client's default.</param>
+public sealed record ResultsDrawerState(string? Tab, bool Open, int HeightPx);
 
 /// <summary>
 /// The height each measurement screen's chart was dragged to, in CSS pixels, keyed by the client's

@@ -4,6 +4,7 @@ import type { SegmentedOption } from '../panels/segmented'
 import type { HarmonicMarkerUnit } from '../spectrumUnits'
 import SegmentedToggle from './SegmentedToggle.vue'
 import ToggleSwitch from './ToggleSwitch.vue'
+import { useDrawerRequest } from '../composables/useDrawerRequest'
 
 /**
  * The FFT chart toolbar's **View ▾** menu: the display switches that were checkboxes on the old
@@ -32,6 +33,14 @@ const {
   showHarmonicMarkers,
   harmonicMarkerUnit,
 } = useChartDisplay()
+
+// The extra views are results-drawer tabs (layout/fftRailItems.ts): switching one on opens it.
+const { requestDrawerTab } = useDrawerRequest()
+function shown(tab: string) {
+  return (on: boolean) => {
+    if (on) requestDrawerTab(tab)
+  }
+}
 
 const HARMONIC_MARKER_UNIT_OPTIONS: SegmentedOption<HarmonicMarkerUnit>[] = [
   { value: 'dBc', label: 'dBc', title: "Each harmonic's level relative to the fundamental -- the figure a distortion number is quoted in." },
@@ -65,10 +74,10 @@ const HARMONIC_MARKER_UNIT_OPTIONS: SegmentedOption<HarmonicMarkerUnit>[] = [
     </ToggleSwitch>
 
     <div class="px-2.5 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">Extra views</div>
-    <ToggleSwitch v-model="showSpectrogram" hint="below">Spectrogram</ToggleSwitch>
-    <ToggleSwitch v-model="showOscilloscope" hint="below">Oscilloscope</ToggleSwitch>
-    <ToggleSwitch v-model="showHarmonics" hint="below">Harmonics</ToggleSwitch>
-    <ToggleSwitch v-model="showOtherPeaks" hint="below">Other peaks</ToggleSwitch>
+    <ToggleSwitch v-model="showSpectrogram" hint="tab" @update:model-value="shown('spectrogram')($event)">Spectrogram</ToggleSwitch>
+    <ToggleSwitch v-model="showOscilloscope" hint="tab" @update:model-value="shown('oscilloscope')($event)">Oscilloscope</ToggleSwitch>
+    <ToggleSwitch v-model="showHarmonics" hint="tab" @update:model-value="shown('harmonics')($event)">Harmonics</ToggleSwitch>
+    <ToggleSwitch v-model="showOtherPeaks" hint="tab" @update:model-value="shown('other-peaks')($event)">Other peaks</ToggleSwitch>
 
     <div class="mx-1 my-1.5 h-px bg-neutral-100 dark:bg-neutral-800" aria-hidden="true"></div>
     <ToggleSwitch v-model="autofitOnDone">Autofit when measurement done</ToggleSwitch>

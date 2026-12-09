@@ -928,6 +928,15 @@ export interface RailPinsConfig {
   kinds: Record<string, string[]>
   /** The rail's shortcut key, 'Alt' or 'Ctrl'; null or absent is the default, Alt — see layout/iconRail.ts. */
   shortcutModifier?: string | null
+  /** The results drawer under the chart, per kind — see layout/resultsDrawer.ts. Absent on an older document. */
+  drawers?: Record<string, ResultsDrawerStored> | null
+}
+
+/** One kind's results drawer as stored: the tab, whether it is open, the dragged height (0 = default). */
+export interface ResultsDrawerStored {
+  tab: string | null
+  open: boolean
+  heightPx: number
 }
 
 /**

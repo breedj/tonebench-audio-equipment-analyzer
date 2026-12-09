@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import AnnotationsPanel from './AnnotationsPanel.vue'
 import { computed } from 'vue'
 import type {
   BurstDecayResolutionName,
@@ -25,7 +24,6 @@ import {
   describeCsdFftLength,
   PALETTE_NAMES,
 } from '../measurements/decay'
-import { impulseReferenceLabel } from '../measurements/impulseReadings'
 import { chooseDelayUnit, delayFitStepUs, delayValuesOf, unitToUs, usToUnit } from '../response/delayAxis'
 import {
   DECAY_EXPLODE_Z,
@@ -38,6 +36,7 @@ import { harmonicsUnavailableNote } from '../measurements/harmonicsAvailability'
 import { harmonicOrderColor, harmonicOrdersWith, HARMONIC_ORDERS } from '../measurements/harmonicOrders'
 import { useAppTheme } from '../composables/useAppTheme'
 import CollapsibleSection from './CollapsibleSection.vue'
+import RailItemPortal from './RailItemPortal.vue'
 import { vFrequency } from '../directives/frequency'
 
 /**
@@ -125,7 +124,7 @@ const burstMaxPeriods = defineModel<number>('burstMaxPeriods', { required: true 
 const burstPointsPerPeriod = defineModel<number>('burstPointsPerPeriod', { required: true })
 const burstResolution = defineModel<BurstDecayResolutionName>('burstResolution', { required: true })
 
-const { impulse, traces, harmonics, status, gateResolutionHz, running } = useImpulseResponse()
+const { impulse, traces, harmonics, status } = useImpulseResponse()
 
 // The checked history items, which the two curve views draw alongside the measurement. Autofit has
 // to see them or it sizes the axis to the live data alone — and with only history on screen it had
@@ -521,41 +520,12 @@ function autofit() {
   }
 }
 
-// Shared with the report's impulse chapter, which prints this same block (measurements/impulseReadings.ts).
-const referenceLabel = computed(() => {
-  const s = status.value
-  return s ? impulseReferenceLabel(s.referenceMode, s.referenceCalibrationName) : null
-})
+/** The chart's Autofit and what it says about itself, which sit beside the status line (App.vue). */
+defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
 </script>
 
 <template>
-  <!-- The chart's one Autofit, at the top of the rail and in no section at all. It used to sit
-       inside the first axis section, which read as if it belonged to that one axis (Joost,
-       2026-10-18) — it has always fitted every axis the chart is showing, and now it looks like a
-       chart action rather than a range control. Above the sections rather than between them so it
-       is in the same place on every screen. Hidden under the two decay surfaces, which have no axis of
-       their own to fit. -->
-  <button
-    v-if="!isDecayView"
-    type="button"
-    class="btn-panel-accent"
-    :disabled="!canAutofit"
-    :title="autofitTitle"
-    @click="autofit"
-  >
-    Autofit
-  </button>
-  <!-- Why that button is dead, where there is a reason worth giving. Beside the control rather
-       than only under the chart: a disabled button with nothing near it reads as a fault, and the
-       rail is where somebody goes looking when a view draws nothing. Same wording as the chart's
-       own line, from one module. -->
-  <p
-    v-if="!canAutofit && autofitBlockedNote"
-    class="text-[11px] text-neutral-500 dark:text-neutral-400"
-  >
-    {{ autofitBlockedNote }}
-  </p>
-
+  <!-- Autofit is the chart's (App.vue, beside the status line until the chart card is built): exposed below. -->
   <CollapsibleSection title="Display">
     <label class="tb-field">
       View
@@ -580,28 +550,6 @@ const referenceLabel = computed(() => {
         <input v-model="normalisedImpulse" type="checkbox" class="tb-check" />
         Normalised (dB re peak)
       </label>
-
-      <div class="grid grid-cols-2 gap-2.5">
-        <label class="tb-field">
-          From (ms)
-          <input
-            v-model.number="timeFromMs"
-            type="number"
-            step="0.5"
-            class="tb-input"
-          />
-        </label>
-        <label class="tb-field">
-          To (ms)
-          <input
-            v-model.number="timeToMs"
-            type="number"
-            step="0.5"
-            class="tb-input"
-          />
-        </label>
-      </div>
-
     </template>
 
     <template v-else-if="view === 'Response'">
@@ -631,27 +579,6 @@ const referenceLabel = computed(() => {
           <option v-for="option in DELAY_VIEWS" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </label>
-
-      <div v-if="delayView !== 'None'" class="grid grid-cols-2 gap-2.5">
-        <label class="tb-field">
-          Delay top ({{ delayUnit }})
-          <input
-            v-model.number="delayTopInUnit"
-            type="number"
-            :step="delayUnit === 'ms' ? 0.1 : 10"
-            class="tb-input"
-          />
-        </label>
-        <label class="tb-field">
-          Delay bottom ({{ delayUnit }})
-          <input
-            v-model.number="delayBottomInUnit"
-            type="number"
-            :step="delayUnit === 'ms' ? 0.1 : 10"
-            class="tb-input"
-          />
-        </label>
-      </div>
     </template>
 
     <template v-else-if="view === 'Harmonics'">
@@ -679,40 +606,9 @@ const referenceLabel = computed(() => {
         <span class="flex-1">H{{ order }}</span>
         <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ background: harmonicOrderColor(order, isDark) }"></span>
       </label>
-
-      <div class="grid grid-cols-2 gap-2.5">
-        <label class="tb-field">
-          From (Hz)
-          <input v-frequency
-            v-model.number="freqFromHz"
-            type="text"
-            :max="freqCeilingHz"
-            step="10"
-            class="tb-input"
-            :title="freqFromTitle"
-            @change="clampFreqFrom"
-          />
-        </label>
-        <label class="tb-field">
-          To (Hz)
-          <input v-frequency
-            v-model.number="freqToHz"
-            type="text"
-            :max="freqCeilingHz"
-            step="1000"
-            class="tb-input"
-            :title="FREQ_TO_TITLE"
-            @change="clampFreqTo"
-
-          />
-        </label>
-      </div>
-
     </template>
 
-    <!-- The decay surfaces. Everything here is an analysis of the impulse response already
-         measured, so changing any of it redraws rather than re-measures — which is why it lives on
-         the display panel and not beside the sweep settings. -->
+    <!-- The decay surfaces' drawing. What is analysed is the Decay item's, the windows the Range item's. -->
     <template v-else>
       <label class="tb-field">
         Chart
@@ -907,7 +803,66 @@ const referenceLabel = computed(() => {
           </button>
         </CollapsibleSection>
       </template>
+    </template>
+  </CollapsibleSection>
 
+  <!-- Every axis window of the view on screen: the Range rail item (layout/impulseRailItems.ts),
+       carried there from this panel, which lives in the Display item, so the view's own controls and
+       its windows stay one instance. -->
+  <RailItemPortal item="range">
+    <CollapsibleSection title="Axis ranges" icon="rangeX" tone="cyan">
+      <template v-if="view === 'Impulse'">
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          From (ms)
+          <input
+            v-model.number="timeFromMs"
+            type="number"
+            step="0.5"
+            class="tb-input"
+          />
+        </label>
+        <label class="tb-field">
+          To (ms)
+          <input
+            v-model.number="timeToMs"
+            type="number"
+            step="0.5"
+            class="tb-input"
+          />
+        </label>
+      </div>
+      </template>
+      <template v-else-if="view === 'Harmonics'">
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          From (Hz)
+          <input v-frequency
+            v-model.number="freqFromHz"
+            type="text"
+            :max="freqCeilingHz"
+            step="10"
+            class="tb-input"
+            :title="freqFromTitle"
+            @change="clampFreqFrom"
+          />
+        </label>
+        <label class="tb-field">
+          To (Hz)
+          <input v-frequency
+            v-model.number="freqToHz"
+            type="text"
+            :max="freqCeilingHz"
+            step="1000"
+            class="tb-input"
+            :title="FREQ_TO_TITLE"
+            @change="clampFreqTo"
+
+          />
+        </label>
+      </div>
+      </template>
+      <template v-else-if="isDecayView">
       <label class="tb-field">
         Range (dB)
         <input
@@ -948,7 +903,57 @@ const referenceLabel = computed(() => {
           />
         </label>
       </div>
+      </template>
+    <div v-if="!isDecayView && (view !== 'Impulse' || normalisedImpulse)" class="grid grid-cols-2 gap-2.5">
+      <label class="tb-field">
+        Top (dB)
+        <input
+          v-model.number="yTopDb"
+          type="number"
+          step="1"
+          class="tb-input"
+        />
+      </label>
+      <label class="tb-field">
+        Bottom (dB)
+        <input
+          v-model.number="yBottomDb"
+          type="number"
+          step="1"
+          class="tb-input"
+        />
+      </label>
+    </div>
+      <template v-if="view === 'Response'">
+      <div v-if="delayView !== 'None'" class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          Delay top ({{ delayUnit }})
+          <input
+            v-model.number="delayTopInUnit"
+            type="number"
+            :step="delayUnit === 'ms' ? 0.1 : 10"
+            class="tb-input"
+          />
+        </label>
+        <label class="tb-field">
+          Delay bottom ({{ delayUnit }})
+          <input
+            v-model.number="delayBottomInUnit"
+            type="number"
+            :step="delayUnit === 'ms' ? 0.1 : 10"
+            class="tb-input"
+          />
+        </label>
+      </div>
+      </template>
+    </CollapsibleSection>
+  </RailItemPortal>
 
+  <!-- The decay surfaces' analysis — an analysis of the impulse already measured, so a change
+       redraws rather than re-measures. The Decay rail item; on any other view it says where it applies
+       rather than opening on nothing. -->
+  <RailItemPortal item="decay">
+    <CollapsibleSection title="Decay analysis" icon="waveform" tone="violet">
       <template v-if="view === 'Csd'">
         <label class="tb-field">
           Analysis
@@ -1033,8 +1038,7 @@ const referenceLabel = computed(() => {
           />
         </label>
       </template>
-
-      <template v-else>
+      <template v-else-if="view === 'BurstDecay'">
         <div class="grid grid-cols-2 gap-2.5">
           <label class="tb-field">
             Max periods
@@ -1077,59 +1081,10 @@ const referenceLabel = computed(() => {
           </select>
         </label>
       </template>
-    </template>
-
-
-    <div v-if="!isDecayView && (view !== 'Impulse' || normalisedImpulse)" class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field">
-        Top (dB)
-        <input
-          v-model.number="yTopDb"
-          type="number"
-          step="1"
-          class="tb-input"
-        />
-      </label>
-      <label class="tb-field">
-        Bottom (dB)
-        <input
-          v-model.number="yBottomDb"
-          type="number"
-          step="1"
-          class="tb-input"
-        />
-      </label>
-    </div>
-  </CollapsibleSection>
-
-  <CollapsibleSection title="Measurement">
-    <p v-if="!status" class="text-[11px] text-neutral-500 dark:text-neutral-400">Nothing measured yet.</p>
-    <template v-else>
-      <!-- Read off the status, not the config form: this describes the data on screen, which after a
-           settings change is not what the panel currently holds. -->
-      <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
-        <dt class="text-neutral-500 dark:text-neutral-400">Reference</dt>
-        <dd>{{ referenceLabel }}</dd>
-        <dt class="text-neutral-500 dark:text-neutral-400">Gate</dt>
-        <dd>−{{ status.gatePreMs }} / +{{ status.gatePostMs }} ms</dd>
-        <dt class="text-neutral-500 dark:text-neutral-400">Resolved above</dt>
-        <dd>{{ gateResolutionHz.toFixed(0) }} Hz</dd>
-        <dt class="text-neutral-500 dark:text-neutral-400">Records</dt>
-        <dd>{{ status.averagesTaken }} of {{ status.averageCount }}</dd>
-        <dt class="text-neutral-500 dark:text-neutral-400">Generator</dt>
-        <dd>{{ status.generatorAmpDbv.toFixed(2) }} dBV</dd>
-        <template v-if="status.latencySamples !== null">
-          <dt class="text-neutral-500 dark:text-neutral-400">DUT delay</dt>
-          <dd>{{ status.latencySamples.toFixed(1) }} samples</dd>
-        </template>
-      </dl>
-      <p v-if="running" class="text-[11px] text-neutral-500 dark:text-neutral-400">{{ status.phase }}…</p>
-      <p v-if="status.error" class="text-[11px] text-red-600 dark:text-red-400">{{ status.error }}</p>
-    </template>
-  </CollapsibleSection>
-
-  <!-- The notes of whichever chart is on screen. `view`'s values are the annotation view ids, so
-       this follows the Impulse/Response/Harmonics/CSD/burst switch with no mapping -- and on the
-       two decay surfaces, which carry no notes, it simply lists none. -->
-  <AnnotationsPanel :view="view" />
+      <p v-else class="text-[11px] text-neutral-500 dark:text-neutral-400">
+        These settings shape the two decay views. Choose <strong>Cumulative spectral decay</strong> or
+        <strong>Burst decay</strong> under Display ▸ View to use them.
+      </p>
+    </CollapsibleSection>
+  </RailItemPortal>
 </template>

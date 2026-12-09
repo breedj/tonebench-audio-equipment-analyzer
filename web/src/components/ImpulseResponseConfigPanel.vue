@@ -57,6 +57,7 @@ import { stimulusFloorNotice } from '../stimulusFloor'
 import { impulseGateBoundsMs } from '../measurements/impulseGate'
 import { useProjects } from '../composables/useProjects'
 import CollapsibleSection from './CollapsibleSection.vue'
+import RailItemPortal from './RailItemPortal.vue'
 import { MAX_AVERAGE_COUNT, averageCountError } from '../measurements/averaging'
 import EstimateBadge from './EstimateBadge.vue'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
@@ -770,152 +771,156 @@ defineExpose({ buildRequest, invalid, buildParamsJson, referenceCaptureDefaults,
 
   </CollapsibleSection>
 
-  <CollapsibleSection title="Gate">
-    <p class="text-[11px] text-neutral-500 dark:text-neutral-400">
-      How much of the impulse response to keep either side of the peak. Everything outside it —
-      room reflections, a loudspeaker's surroundings — is cut, and with it every frequency the
-      remaining window is too short to resolve.
-    </p>
+  <RailItemPortal item="gate">
+    <CollapsibleSection title="Gate">
+      <p class="text-[11px] text-neutral-500 dark:text-neutral-400">
+        How much of the impulse response to keep either side of the peak. Everything outside it —
+        room reflections, a loudspeaker's surroundings — is cut, and with it every frequency the
+        remaining window is too short to resolve.
+      </p>
 
-    <div class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field" title="Kept before the impulse. A band-limited impulse rings before itself, so this is not zero.">
-        Before (ms)
-        <input
-          v-model.number="form.gatePreMs"
-          type="number"
-          min="0.05"
-          step="0.05"
-          :disabled="running"
-          class="tb-input"
-        />
-      </label>
-      <label class="tb-field" title="Kept after the impulse. This is what decides the lowest frequency the gated response can describe.">
-        After (ms)
-        <input
-          v-model.number="form.gatePostMs"
-          type="number"
-          step="0.5"
-          :disabled="running"
-          @change="form.gatePostMs = clampNumberField(form.gatePostMs, 0.1)"
-          class="tb-input"
-        />
-      </label>
-    </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field" title="Kept before the impulse. A band-limited impulse rings before itself, so this is not zero.">
+          Before (ms)
+          <input
+            v-model.number="form.gatePreMs"
+            type="number"
+            min="0.05"
+            step="0.05"
+            :disabled="running"
+            class="tb-input"
+          />
+        </label>
+        <label class="tb-field" title="Kept after the impulse. This is what decides the lowest frequency the gated response can describe.">
+          After (ms)
+          <input
+            v-model.number="form.gatePostMs"
+            type="number"
+            step="0.5"
+            :disabled="running"
+            @change="form.gatePostMs = clampNumberField(form.gatePostMs, 0.1)"
+            class="tb-input"
+          />
+        </label>
+      </div>
 
-    <label
-      class="tb-field"
-      title="How the gate's edges are tapered. Rectangular is a bare cut, which is what you want when isolating a reflection exactly; the tapered windows trade a little time resolution for less ringing across the spectrum."
-    >
-      Gate window
-      <select
-        v-model="form.gateWindow"
-        :disabled="running"
-        class="tb-input"
+      <label
+        class="tb-field"
+        title="How the gate's edges are tapered. Rectangular is a bare cut, which is what you want when isolating a reflection exactly; the tapered windows trade a little time resolution for less ringing across the spectrum."
       >
-        <option v-for="option in IMPULSE_GATE_WINDOWS" :key="option.value" :value="option.value">
-          {{ option.label }}
-        </option>
-      </select>
-    </label>
-
-    <label class="tb-field" title="Smoothing applied to the gated magnitude curve.">
-      Smoothing
-      <select
-        v-model.number="form.smoothingDenominator"
-        :disabled="running"
-        class="tb-input"
-      >
-        <option v-for="option in RESPONSE_SMOOTHING" :key="option.denominator" :value="option.denominator">
-          {{ option.label }}
-        </option>
-      </select>
-    </label>
-
-    <template #footer>
-      <span class="leading-snug">
-        Reflections out to {{ gateReachMetres.toFixed(2) }} m of extra path are inside the gate ·
-        widest here: {{ maxGatePreMs.toFixed(2) }} / {{ maxGatePostMs.toFixed(0) }} ms
-      </span>
-      <!-- The number this whole panel exists to make visible. A gated response drawn below its own
-           resolution limit looks perfectly convincing and means nothing. -->
-      <span class="font-medium text-amber-700 dark:text-amber-500">
-        Nothing below ≈{{ gateResolutionHz.toFixed(0) }} Hz is real at this gate length.
-      </span>
-    </template>
-    <p v-if="gateProblem" class="text-[11px] text-red-600 dark:text-red-400">{{ gateProblem }}</p>
-
-  </CollapsibleSection>
-
-  <CollapsibleSection title="Reference">
-    <label class="tb-field" title="What the captured response is divided by, which decides what the result is a response OF.">
-      Divide by
-      <select
-        v-model="form.referenceMode"
-        :disabled="running"
-        class="tb-input"
-      >
-        <option v-for="mode in IMPULSE_REFERENCE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
-      </select>
-    </label>
-
-    <template v-if="usesStoredLoopback">
-      <label class="tb-field">
-        Calibration
+        Gate window
         <select
-          v-model.number="form.referenceCalibrationId"
+          v-model="form.gateWindow"
           :disabled="running"
           class="tb-input"
         >
-          <option :value="null">— none —</option>
-          <option v-for="reference in references" :key="reference.id" :value="reference.id">
-            {{ reference.name }} ({{ (reference.sampleRateHz / 1000).toFixed(0) }} kHz)
+          <option v-for="option in IMPULSE_GATE_WINDOWS" :key="option.value" :value="option.value">
+            {{ option.label }}
           </option>
         </select>
       </label>
-      <p v-if="referenceNotOnThisBench" class="text-[11.5px] text-amber-700 dark:text-amber-400">
-        The loopback calibration this measurement was set up with is not on this bench — a
-        calibration belongs to the analyzer that took it and does not travel with an imported
-        measurement. Any stored results are already corrected; pick a calibration here, or capture
-        one, before running it again.
+
+      <label class="tb-field" title="Smoothing applied to the gated magnitude curve.">
+        Smoothing
+        <select
+          v-model.number="form.smoothingDenominator"
+          :disabled="running"
+          class="tb-input"
+        >
+          <option v-for="option in RESPONSE_SMOOTHING" :key="option.denominator" :value="option.denominator">
+            {{ option.label }}
+          </option>
+        </select>
+      </label>
+
+      <template #footer>
+        <span class="leading-snug">
+          Reflections out to {{ gateReachMetres.toFixed(2) }} m of extra path are inside the gate ·
+          widest here: {{ maxGatePreMs.toFixed(2) }} / {{ maxGatePostMs.toFixed(0) }} ms
+        </span>
+        <!-- The number this whole panel exists to make visible. A gated response drawn below its own
+             resolution limit looks perfectly convincing and means nothing. -->
+        <span class="font-medium text-amber-700 dark:text-amber-500">
+          Nothing below ≈{{ gateResolutionHz.toFixed(0) }} Hz is real at this gate length.
+        </span>
+      </template>
+      <p v-if="gateProblem" class="text-[11px] text-red-600 dark:text-red-400">{{ gateProblem }}</p>
+
+    </CollapsibleSection>
+  </RailItemPortal>
+
+  <RailItemPortal item="reference">
+    <CollapsibleSection title="Reference">
+      <label class="tb-field" title="What the captured response is divided by, which decides what the result is a response OF.">
+        Divide by
+        <select
+          v-model="form.referenceMode"
+          :disabled="running"
+          class="tb-input"
+        >
+          <option v-for="mode in IMPULSE_REFERENCE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
+        </select>
+      </label>
+
+      <template v-if="usesStoredLoopback">
+        <label class="tb-field">
+          Calibration
+          <select
+            v-model.number="form.referenceCalibrationId"
+            :disabled="running"
+            class="tb-input"
+          >
+            <option :value="null">— none —</option>
+            <option v-for="reference in references" :key="reference.id" :value="reference.id">
+              {{ reference.name }} ({{ (reference.sampleRateHz / 1000).toFixed(0) }} kHz)
+            </option>
+          </select>
+        </label>
+        <p v-if="referenceNotOnThisBench" class="text-[11.5px] text-amber-700 dark:text-amber-400">
+          The loopback calibration this measurement was set up with is not on this bench — a
+          calibration belongs to the analyzer that took it and does not travel with an imported
+          measurement. Any stored results are already corrected; pick a calibration here, or capture
+          one, before running it again.
+        </p>
+        <button
+          type="button"
+          :disabled="running"
+          class="rounded border px-2 py-1 text-xs disabled:opacity-50 btn-action"
+          @click="emit('capture-reference')"
+        >
+          Capture new loopback…
+        </button>
+      </template>
+
+      <p class="text-[11px] text-neutral-500 dark:text-neutral-400">
+        <template v-if="form.referenceMode === 'None'">
+          The result includes the analyzer's own converters and filters.
+        </template>
+        <template v-else-if="form.referenceMode === 'RightChannel'">
+          Feed the same signal to the right input. Cancels the generator and the cabling, and makes the
+          reported delay the DUT's own — but nothing on the ADC side.
+        </template>
+        <template v-else>
+          Divides out the analyzer's own response, measured through a straight wire. Matters most at the
+          band edges, where the anti-alias filter would otherwise read as DUT roll-off.
+        </template>
       </p>
-      <button
-        type="button"
-        :disabled="running"
-        class="rounded border px-2 py-1 text-xs disabled:opacity-50 btn-action"
-        @click="emit('capture-reference')"
+      <p
+        v-if="referenceWarning"
+        class="text-[10px] leading-snug text-amber-700 dark:text-amber-400"
       >
-        Capture new loopback…
-      </button>
-    </template>
+        {{ referenceWarning }}
+      </p>
+      <p
+        v-else-if="referenceNote"
+        class="text-[10px] leading-snug text-neutral-500 dark:text-neutral-400"
+      >
+        {{ referenceNote }}
+      </p>
+      <p v-if="referenceProblem" class="text-[11px] text-red-600 dark:text-red-400">{{ referenceProblem }}</p>
 
-    <p class="text-[11px] text-neutral-500 dark:text-neutral-400">
-      <template v-if="form.referenceMode === 'None'">
-        The result includes the analyzer's own converters and filters.
-      </template>
-      <template v-else-if="form.referenceMode === 'RightChannel'">
-        Feed the same signal to the right input. Cancels the generator and the cabling, and makes the
-        reported delay the DUT's own — but nothing on the ADC side.
-      </template>
-      <template v-else>
-        Divides out the analyzer's own response, measured through a straight wire. Matters most at the
-        band edges, where the anti-alias filter would otherwise read as DUT roll-off.
-      </template>
-    </p>
-    <p
-      v-if="referenceWarning"
-      class="text-[10px] leading-snug text-amber-700 dark:text-amber-400"
-    >
-      {{ referenceWarning }}
-    </p>
-    <p
-      v-else-if="referenceNote"
-      class="text-[10px] leading-snug text-neutral-500 dark:text-neutral-400"
-    >
-      {{ referenceNote }}
-    </p>
-    <p v-if="referenceProblem" class="text-[11px] text-red-600 dark:text-red-400">{{ referenceProblem }}</p>
-
-  </CollapsibleSection>
+    </CollapsibleSection>
+  </RailItemPortal>
 
   <CollapsibleSection v-if="extractsHarmonics(form.stimulus)" title="Harmonics">
     <label

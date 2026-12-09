@@ -133,7 +133,7 @@ export function defaultImpulseDisplay(): ImpulseDisplay {
     // whatever span the measurement was actually taken at, and this is the figure for the default.
     decayFreqToHz: decayTopHz(DEFAULT_SPAN_HZ),
     decayMode: 'Waterfall',
-    decayPalette: 'Jet',
+    decayPalette: 'Viridis',
     decayColoredCurves: true,
     // On: a filled surface is the picture a decay is read for, and the stack of bare curves is the
     // one you drop to when a single curve's shape is the question. `decayColoredCurves` is left at

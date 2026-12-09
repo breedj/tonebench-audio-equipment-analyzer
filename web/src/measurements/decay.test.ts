@@ -856,3 +856,18 @@ describe('the Jet palette', () => {
     }
   })
 })
+
+describe('the Viridis palette (2026-12-09)', () => {
+  it('runs from the published dark violet to the published yellow', () => {
+    const lut = paletteLut('Viridis')
+    expect([...lut.slice(0, 3)]).toEqual([68, 1, 84])
+    expect([...lut.slice(lut.length - 3)]).toEqual([253, 231, 37])
+  })
+
+  it('is the impulse screen default, offered first, with Jet kept as an option', async () => {
+    const { defaultImpulseDisplay } = await import('./impulseDisplay')
+    expect(defaultImpulseDisplay().decayPalette).toBe('Viridis')
+    expect(PALETTE_NAMES[0]).toBe('Viridis')
+    expect(PALETTE_NAMES).toContain('Jet')
+  })
+})

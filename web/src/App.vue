@@ -85,6 +85,7 @@ import { sweepDrawerTabs, sweepRailItems } from './layout/sweepRailItems'
 import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
 import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './layout/responseRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
+import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
 import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
@@ -212,6 +213,7 @@ import ResponseSPlaneChart from './components/ResponseSPlaneChart.vue'
 import ResponseStabilityPanel from './components/ResponseStabilityPanel.vue'
 import ResponseChartChrome from './components/ResponseChartChrome.vue'
 import ImpedanceChartChrome from './components/ImpedanceChartChrome.vue'
+import ImpulseMeasurementSummary from './components/ImpulseMeasurementSummary.vue'
 import ResponsePoleZeroPanel from './components/ResponsePoleZeroPanel.vue'
 import ResponseFormulaPanel from './components/ResponseFormulaPanel.vue'
 import ResponseMeasurementsPanel from './components/ResponseMeasurementsPanel.vue'
@@ -5533,6 +5535,17 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
 // the chirp and the gated magnitude/phase curves, but the impulse itself, the gate and the harmonic
 // curves have no counterpart there, and the two run through different endpoints.
 const impulseConfigPanel = ref<InstanceType<typeof ImpulseResponseConfigPanel> | null>(null)
+const impulseDisplayPanel = ref<InstanceType<typeof ImpulseResponseDisplayPanel> | null>(null)
+const IMPULSE_DRAWER_TABS = impulseDrawerTabs()
+/**
+ * The Annotations tab: the notes of whichever view is on screen, `impulseView` being the annotation
+ * view id. Empty under the two decay surfaces, which carry no notes, and the tab then says so.
+ */
+const impulseAnnotationTable = computed<AnnotationTableView[]>(() => {
+  const labels: Partial<Record<string, string>> = { Impulse: 'Impulse response', Response: 'Gated response', Harmonics: 'Harmonics' }
+  const label = labels[impulseView.value]
+  return label ? [{ view: impulseView.value, label, styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' }] : []
+})
 const loopbackDialogOpen = ref(false)
 
 const impulseView = ref<import('./api/client').ImpulseView>('Impulse')
@@ -6773,6 +6786,32 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <!-- SINGLE / STOP and no RUN (Joost, 2026-10-27): one impulse pass is a sweep of seconds,
+                 a deconvolution and, with a decay view open, a whole surface recomputed, and the
+                 result it replaces is the one being read. Alone, SINGLE is the button that starts
+                 the measurement, which on every screen is the green one. -->
+            <div v-else-if="isImpulseResponse" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="impulseRunning || !!impulseConfigPanel?.invalid"
+                :title="impulseConfigPanel?.invalid ?? 'Measures the impulse response once and stops.'"
+                @click="runImpulseResponse(false)"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Single
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!impulseRunning"
+                title="Stops the measurement and silences the generator. The last completed pass stays on screen."
+                @click="cancelImpulseResponse"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <!-- Separates what is selected from what can be done to it. Purely a rule: `aria-hidden`
                  so it is not read out as a control. -->
             <span class="mx-2 h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800" aria-hidden="true"></span>
@@ -7018,38 +7057,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                harmonic distortion pulled out of the stretch of record the frequency-response
                measurement discards. -->
           <template v-if="isImpulseResponse">
-            <MeasurementLayout>
-              <template #rail>
-                <!-- SINGLE / STOP. There is deliberately no RUN here (Joost, 2026-10-27): a
-                     continuous impulse run repeats a sweep that takes seconds, re-deconvolves it
-                     and recomputes whichever decay surface is on screen, and the result it
-                     replaces is the one you were reading. Every other kind's SINGLE sits beside a
-                     green RUN and so is blue; alone, it is the button that starts the measurement,
-                     which on every screen here is the green one. The server still accepts a
-                     continuous request — nothing in the UI now sends one. -->
-                <div class="flex gap-3">
-                  <button
-                    type="button"
-                    class="btn-run-go"
-                    :disabled="impulseRunning || !!impulseConfigPanel?.invalid"
-                    :title="impulseConfigPanel?.invalid ?? 'Measures the impulse response once and stops.'"
-                    @click="runImpulseResponse(false)"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                    Single
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-run-stop"
-                    :disabled="!impulseRunning"
-                    title="Stops the measurement and silences the generator. The last completed pass stays on screen."
-                    @click="cancelImpulseResponse"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                    Stop
-                  </button>
-                </div>
-
+            <IconRailLayout :items="IMPULSE_RAIL_ITEMS">
+              <template #item-stimulus>
                 <ImpulseResponseConfigPanel
                   ref="impulseConfigPanel"
                   :running="impulseRunning"
@@ -7065,25 +7074,142 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   @capture-reference="loopbackDialogOpen = true"
                 />
               </template>
-
-              <template #status>
-                <MeasurementStatusBar
-                  :tone="impulseTone"
-                  :label="impulseStatusHeadline"
-                  :done="impulseAveragesTaken"
-                  :total="impulseAverageCount"
-                  :caption="impulseAverageCount > 0 ? `Record ${Math.min(Math.max(impulseAveragesTaken, 1), impulseAverageCount)} of ${impulseAverageCount}` : impulseStatusDetail"
-                  :caption-right="impulseBinHz ? `${impulseBinHz.toFixed(2)} Hz/bin` : ''"
-                >
-                  <!-- "about 30 s left" while a single run goes -- see sweep/remaining.ts. -->
-                  <span v-if="impulseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ impulseRemainingLabel }}</span>
-                  <span v-if="Number.isFinite(impulseGeneratorAmpDbv) && impulseTraces.length">
-                    gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impulseGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                  </span>
-                </MeasurementStatusBar>
+              <template #item-display>
+                <ImpulseResponseDisplayPanel
+                  ref="impulseDisplayPanel"
+                  :surface3d="decayUses3d"
+                  v-model:view="impulseView"
+                  v-model:normalised-impulse="impulseNormalised"
+                  v-model:show-phase="impulseShowPhase"
+                  v-model:show-coherence="impulseShowCoherence"
+                  v-model:thick-lines="impulseThickLines"
+                  v-model:show-data-points="impulseShowDataPoints"
+                  v-model:harmonic-orders="impulseHarmonicOrders"
+                  v-model:y-top-db="impulseYTopDb"
+                  v-model:y-bottom-db="impulseYBottomDb"
+                  v-model:time-from-ms="impulseTimeFromMs"
+                  v-model:time-to-ms="impulseTimeToMs"
+                  v-model:freq-from-hz="impulseFreqFromHz"
+                  v-model:freq-to-hz="impulseFreqToHz"
+                  v-model:decay-freq-to-hz="impulseDecayFreqToHz"
+                  v-model:delay-view="impulseDelayView"
+                  v-model:delay-top-us="impulseDelayTopUs"
+                  v-model:delay-bottom-us="impulseDelayBottomUs"
+                  v-model:decay-mode="impulseDecayMode"
+                  v-model:decay-palette="impulseDecayPalette"
+                  v-model:decay-colored-curves="impulseDecayColoredCurves"
+                  v-model:decay-filled="impulseDecayFilled"
+                  v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
+                  v-model:decay-mesh-time="impulseDecayMeshTime"
+                  v-model:decay-rotation-deg="impulseDecayRotationDeg"
+                  v-model:decay-depth-percent="impulseDecayDepthPercent"
+                  v-model:decay-move-x="impulseDecayMoveX"
+                  v-model:decay-move-y="impulseDecayMoveY"
+                  v-model:decay-magnification="impulseDecayMagnification"
+                  v-model:decay-explode-z="impulseDecayExplodeZ"
+                  v-model:decay-range-db="impulseDecayRangeDb"
+                  v-model:csd-fft-length="impulseCsdFftLength"
+                  v-model:csd-span-ms="impulseCsdSpanMs"
+                  v-model:csd-slices="impulseCsdSlices"
+                  v-model:csd-start-before-peak-ms="impulseCsdStartBeforePeakMs"
+                  v-model:csd-window-mode="impulseCsdWindowMode"
+                  v-model:csd-rise-time-ms="impulseCsdRiseTimeMs"
+                  v-model:burst-max-periods="impulseBurstMaxPeriods"
+                  v-model:burst-points-per-period="impulseBurstPointsPerPeriod"
+                  v-model:burst-resolution="impulseBurstResolution"
+                />
               </template>
 
-              <template #default>
+              <div class="flex min-w-0 flex-col gap-2">
+                <div class="flex items-center gap-2">
+                  <div class="min-w-0 flex-1">
+                    <MeasurementStatusBar
+                      :tone="impulseTone"
+                      :label="impulseStatusHeadline"
+                      :done="impulseAveragesTaken"
+                      :total="impulseAverageCount"
+                      :caption="impulseAverageCount > 0 ? `Record ${Math.min(Math.max(impulseAveragesTaken, 1), impulseAverageCount)} of ${impulseAverageCount}` : impulseStatusDetail"
+                      :caption-right="impulseBinHz ? `${impulseBinHz.toFixed(2)} Hz/bin` : ''"
+                    >
+                      <!-- "about 30 s left" while a single run goes -- see sweep/remaining.ts. -->
+                      <span v-if="impulseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ impulseRemainingLabel }}</span>
+                      <span v-if="Number.isFinite(impulseGeneratorAmpDbv) && impulseTraces.length">
+                        gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impulseGeneratorAmpDbv.toFixed(2) }} dBV</span>
+                      </span>
+                    </MeasurementStatusBar>
+                  </div>
+                  <!-- The chart's one Autofit, beside the status line until the chart card is built.
+                       Not under the two decay surfaces, which have no axis of their own to fit. -->
+                  <button
+                    v-if="impulseView !== 'Csd' && impulseView !== 'BurstDecay'"
+                    type="button"
+                    class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold hover:brightness-95 disabled:opacity-50"
+                    :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
+                    :disabled="!impulseDisplayPanel?.canAutofit"
+                    :title="impulseDisplayPanel?.autofitTitle"
+                    @click="impulseDisplayPanel?.autofit()"
+                  >
+                    Autofit
+                  </button>
+                </div>
+                <!-- Why that button is dead, where there is a reason worth giving: a disabled button
+                     with nothing near it reads as a fault. -->
+                <p
+                  v-if="impulseView !== 'Csd' && impulseView !== 'BurstDecay' && !impulseDisplayPanel?.canAutofit && impulseDisplayPanel?.autofitBlockedNote"
+                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
+                >
+                  {{ impulseDisplayPanel?.autofitBlockedNote }}
+                </p>
+                <!-- The view's own captions, above the chart rather than under it: the height fit
+                     reserves what is above a chart and the drawer's strip below it, so a caption
+                     under the chart pushed that strip off the bottom of the window (2026-12-09). -->
+                <!-- Why the harmonics view is empty, when it is empty for a reason the screen can
+                     name. A noise run produces no harmonic curves at all, so without this the view
+                     draws nothing and the Autofit button beside it sits disabled, both correct and
+                     neither saying so — reported 2026-10-26 as the display not working any more. -->
+                <p
+                  v-if="impulseView === 'Harmonics' && harmonicsNote"
+                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
+                >
+                  {{ harmonicsNote }}
+                </p>
+
+                <!-- What 0 dB means here, restated over the chart, because it is not the same
+                     thing in the two measurements and the difference decides how the picture is
+                     read. -->
+                <p
+                  v-if="impulseView === 'Csd' && impulseCsdSurface"
+                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
+                >
+                  0 dB is the loudest point of the whole surface, so the front slice still carries the DUT's
+                  frequency response. Nothing below ≈{{ impulseCsdSurface.resolutionLimitHz.toFixed(0) }} Hz is
+                  resolved by a {{ impulseCsdFftLength }}-point transform.
+                </p>
+                <p
+                  v-else-if="impulseView === 'BurstDecay' && impulseBurstSurface"
+                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
+                >
+                  Every frequency is normalised to its own maximum, so this says how long each one rings and
+                  nothing about how loud it is. The first period or two is the analysis opening up, not the DUT.
+                  <template v-if="impulseBurstFullDepthHz > 0">
+                    Curves stop short at the left because the record does: only above
+                    ≈{{ impulseBurstFullDepthHz.toFixed(0) }} Hz does it hold
+                    {{ impulseBurstMaxPeriods }} whole periods plus the analysis window, so the lower ones end
+                    early. A finer resolution lengthens the record.
+                  </template>
+                </p>
+
+                <!-- The gate's resolution limit, restated over the chart it applies to. It is the
+                     one number that decides whether the left-hand end of a gated response means
+                     anything, and a reader looking at the curve is not looking at the settings rail. -->
+                <p
+                  v-if="impulseView === 'Response' && impulseGateResolutionHz > 0"
+                  class="text-[11px] text-amber-700 dark:text-amber-500"
+                >
+                  Gated to {{ impulseStatus?.gatePreMs }}/{{ impulseStatus?.gatePostMs }} ms — nothing below
+                  ≈{{ impulseGateResolutionHz.toFixed(0) }} Hz is resolved, however convincing the curve looks there.
+                </p>
+
                 <p v-if="impulseError" class="text-xs text-red-600 dark:text-red-400">{{ impulseError }}</p>
                 <p v-else-if="impulseWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ impulseWarning }}</p>
 
@@ -7270,104 +7396,27 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 </template>
                 </div>
 
-                <!-- Why the harmonics view is empty, when it is empty for a reason the screen can
-                     name. A noise run produces no harmonic curves at all, so without this the view
-                     draws nothing and the Autofit button beside it sits disabled, both correct and
-                     neither saying so — reported 2026-10-26 as the display not working any more. -->
-                <p
-                  v-if="impulseView === 'Harmonics' && harmonicsNote"
-                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
-                >
-                  {{ harmonicsNote }}
-                </p>
+              </div>
 
-                <!-- What 0 dB means here, restated under the chart, because it is not the same
-                     thing in the two measurements and the difference decides how the picture is
-                     read. -->
-                <p
-                  v-if="impulseView === 'Csd' && impulseCsdSurface"
-                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
-                >
-                  0 dB is the loudest point of the whole surface, so the front slice still carries the DUT's
-                  frequency response. Nothing below ≈{{ impulseCsdSurface.resolutionLimitHz.toFixed(0) }} Hz is
-                  resolved by a {{ impulseCsdFftLength }}-point transform.
-                </p>
-                <p
-                  v-else-if="impulseView === 'BurstDecay' && impulseBurstSurface"
-                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
-                >
-                  Every frequency is normalised to its own maximum, so this says how long each one rings and
-                  nothing about how loud it is. The first period or two is the analysis opening up, not the DUT.
-                  <template v-if="impulseBurstFullDepthHz > 0">
-                    Curves stop short at the left because the record does: only above
-                    ≈{{ impulseBurstFullDepthHz.toFixed(0) }} Hz does it hold
-                    {{ impulseBurstMaxPeriods }} whole periods plus the analysis window, so the lower ones end
-                    early. A finer resolution lengthens the record.
-                  </template>
-                </p>
-
-                <!-- The gate's resolution limit, restated under the chart it applies to. It is the
-                     one number that decides whether the left-hand end of a gated response means
-                     anything, and a reader looking at the curve is not looking at the settings rail. -->
-                <p
-                  v-if="impulseView === 'Response' && impulseGateResolutionHz > 0"
-                  class="text-[11px] text-amber-700 dark:text-amber-500"
-                >
-                  Gated to {{ impulseStatus?.gatePreMs }}/{{ impulseStatus?.gatePostMs }} ms — nothing below
-                  ≈{{ impulseGateResolutionHz.toFixed(0) }} Hz is resolved, however convincing the curve looks there.
-                </p>
-
-                <MeasurementNotesPanel />
-                <MeasurementHistoryPanel @error="reportError" @report="openReport" />
-              </template>
-
-              <template #aside>
-                <ImpulseResponseDisplayPanel
-                  :surface3d="decayUses3d"
-                  v-model:view="impulseView"
-                  v-model:normalised-impulse="impulseNormalised"
-                  v-model:show-phase="impulseShowPhase"
-                  v-model:show-coherence="impulseShowCoherence"
-                  v-model:thick-lines="impulseThickLines"
-                  v-model:show-data-points="impulseShowDataPoints"
-                  v-model:harmonic-orders="impulseHarmonicOrders"
-                  v-model:y-top-db="impulseYTopDb"
-                  v-model:y-bottom-db="impulseYBottomDb"
-                  v-model:time-from-ms="impulseTimeFromMs"
-                  v-model:time-to-ms="impulseTimeToMs"
-                  v-model:freq-from-hz="impulseFreqFromHz"
-                  v-model:freq-to-hz="impulseFreqToHz"
-                  v-model:decay-freq-to-hz="impulseDecayFreqToHz"
-                  v-model:delay-view="impulseDelayView"
-                  v-model:delay-top-us="impulseDelayTopUs"
-                  v-model:delay-bottom-us="impulseDelayBottomUs"
-                  v-model:decay-mode="impulseDecayMode"
-                  v-model:decay-palette="impulseDecayPalette"
-                  v-model:decay-colored-curves="impulseDecayColoredCurves"
-                  v-model:decay-filled="impulseDecayFilled"
-                  v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
-                  v-model:decay-mesh-time="impulseDecayMeshTime"
-                  v-model:decay-rotation-deg="impulseDecayRotationDeg"
-                  v-model:decay-depth-percent="impulseDecayDepthPercent"
-                  v-model:decay-move-x="impulseDecayMoveX"
-                  v-model:decay-move-y="impulseDecayMoveY"
-                  v-model:decay-magnification="impulseDecayMagnification"
-                  v-model:decay-explode-z="impulseDecayExplodeZ"
-                  v-model:decay-range-db="impulseDecayRangeDb"
-                  v-model:csd-fft-length="impulseCsdFftLength"
-                  v-model:csd-span-ms="impulseCsdSpanMs"
-                  v-model:csd-slices="impulseCsdSlices"
-                  v-model:csd-start-before-peak-ms="impulseCsdStartBeforePeakMs"
-                  v-model:csd-window-mode="impulseCsdWindowMode"
-                  v-model:csd-rise-time-ms="impulseCsdRiseTimeMs"
-                  v-model:burst-max-periods="impulseBurstMaxPeriods"
-                  v-model:burst-points-per-period="impulseBurstPointsPerPeriod"
-                  v-model:burst-resolution="impulseBurstResolution"
-                />
-
-                <MeasurementChecklist @error="reportError" />
-              </template>
-            </MeasurementLayout>
+              <ResultsDrawer :tabs="IMPULSE_DRAWER_TABS">
+                <template #tab-measurement>
+                  <ImpulseMeasurementSummary />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel v-if="impulseAnnotationTable.length" :views="impulseAnnotationTable" />
+                  <p v-else class="p-3 text-[12px] text-neutral-500 dark:text-neutral-400">
+                    The decay surfaces carry no notes. Switch to the impulse, the gated response or the
+                    harmonics to annotate them.
+                  </p>
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
 
             <LoopbackReferenceDialog
               :open="loopbackDialogOpen"

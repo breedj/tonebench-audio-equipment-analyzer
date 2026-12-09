@@ -2969,7 +2969,7 @@ export interface ImpulseResponseParameters {
  */
 export type DecayChartMode = 'Waterfall' | 'WaterfallPeriods' | 'Sonogram'
 
-export type DecayPalette = 'Jet' | 'Hot' | 'Grey'
+export type DecayPalette = 'Viridis' | 'Jet' | 'Hot' | 'Grey'
 
 /** Which of the things an impulse-response measurement can be read as is on screen. */
 export type ImpulseView = 'Impulse' | 'Response' | 'Harmonics' | 'Csd' | 'BurstDecay'

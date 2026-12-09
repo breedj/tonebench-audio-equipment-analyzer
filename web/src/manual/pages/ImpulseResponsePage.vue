@@ -21,7 +21,20 @@ const { showPage } = useManual()
       <strong>Single</strong> and <strong>Stop</strong> are the only two buttons, where every other
       measurement screen also offers <strong>Run</strong>. That is deliberate: one pass here is a
       sweep of a second or more, a deconvolution and — if a decay view is open — a whole surface
-      recomputed, and what each pass replaces is the picture you were reading.
+      recomputed, and what each pass replaces is the picture you were reading. Both sit in the bar
+      at the top, beside the measurement's name.
+    </p>
+
+    <p>
+      The settings are on the icon rail at the left. Under <strong>Setup</strong>:
+      <strong>Stimulus</strong> (the sweep or noise, its level and length, and the Harmonics
+      section when the stimulus can extract them), <strong>Gate</strong> and
+      <strong>Reference</strong>. Under <strong>View</strong>: <strong>Decay</strong> (the analysis
+      behind the two decay surfaces; on the other views it just says so), <strong>Range</strong>
+      (every axis window of the view on screen) and <strong>Display</strong> (which view, and how
+      it is drawn). Each opens over the chart, or pins beside it. Under the chart, the results
+      drawer holds <strong>Measurement</strong>, <strong>Annotations</strong>, <strong>Notes</strong>
+      and <strong>History</strong>.
     </p>
 
     <p>
@@ -129,8 +142,8 @@ const { showPage } = useManual()
     </p>
     <p>
       So on a run made with any PN signal the <strong>Harmonics</strong> view has nothing to draw
-      and its <strong>Autofit</strong> button is disabled. Both the view and the display rail, under
-      that disabled button, say which signal the run played and what to measure instead; it is not a
+      and its <strong>Autofit</strong> button is disabled. Both the view and the line under that
+      disabled button say which signal the run played and what to measure instead; it is not a
       fault, and nothing is missing from the measurement itself.
     </p>
     <p>
@@ -199,7 +212,7 @@ const { showPage } = useManual()
       curve for the orders above it, and the chart's legend says which orders it holds.
     </p>
     <p>
-      The display panel's <strong>Measurement</strong> block describes the data on screen rather
+      The drawer's <strong>Measurement</strong> tab describes the data on screen rather
       than the settings in the panel, which after an edit are not the same thing: the
       <strong>Reference</strong> the run divided by, the <strong>Gate</strong> and what it
       <strong>resolves above</strong>, how many <strong>records</strong> of the requested average
@@ -227,7 +240,8 @@ const { showPage } = useManual()
       sizes the level axis to everything drawn, overlays included — which matters on the gated
       response, where a stored amplifier run sits tens of dB above a window left at 0 dB and would
       otherwise be off the top of the plot — and it sets the horizontal window with it, to the
-      measured gate on the impulse and to the band the curves cover on Harmonics.
+      measured gate on the impulse and to the band the curves cover on Harmonics. It sits at the
+      right of the status line above the chart.
     </p>
     <p>
       On the waveform the overlay is put on the measurement's own time columns, so checking one on
@@ -239,8 +253,10 @@ const { showPage } = useManual()
     <p>
       <strong>Cumulative spectral decay</strong> and <strong>Burst decay</strong> are the two decay
       surfaces, described below. Both are computed from the impulse response already on screen, so
-      every one of their settings redraws rather than re-measures — which is why they sit on the
-      Display panel and not with the sweep settings.
+      every one of their settings redraws rather than re-measures — which is why they sit under
+      View (the <strong>Decay</strong> item, with their window under <strong>Range</strong> and the
+      drawing under <strong>Display</strong>) and not with the sweep settings. A new measurement
+      draws them in the <strong>Viridis</strong> palette.
     </p>
 
     <h2>How a DUT stops</h2>
@@ -538,11 +554,15 @@ const { showPage } = useManual()
       along with the axes when <strong>Show axes</strong> is cleared.
     </p>
     <p>
-      <strong>Jet</strong> is the classic analyzer ramp: dark blue through cyan, green and yellow to
-      dark red. All three palettes are lifted off their own feet, so the bottom of the dB scale is a
+      <strong>Viridis</strong>, the default, runs from dark violet through blue and green to
+      yellow. It is perceptually even &mdash; a step in level looks the same size anywhere on the
+      ramp &mdash; and stays in order when printed in grey. <strong>Jet</strong> is the classic
+      analyzer ramp: dark blue through cyan, green and yellow to dark red; its bright cyan and yellow
+      bands make some levels stand out more than others. A measurement keeps the palette it was
+      saved with. All four palettes are lifted off their own feet, so the bottom of the dB scale is a
       colour with some shape in it rather than a near-black that paints the quiet half of a surface
       in nothing. <strong>Hot</strong> and <strong>Grey</strong> are lifted furthest, their feet
-      being a near-black red and a near-black grey; Jet is lifted by a seventh, which is enough to
+      being a near-black red and a near-black grey; Viridis and Jet are lifted by a seventh, which is enough to
       start the scale on a readable blue and little enough to keep the blue end &mdash; most of the
       picture &mdash; on the chart.
     </p>

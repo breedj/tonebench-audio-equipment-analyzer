@@ -279,6 +279,24 @@ type Stop = [number, number, number, number]
 
 const PALETTES: Record<DecayPalette, Stop[]> = {
   /**
+   * <b>Matplotlib's viridis</b>, the impulse screen's default since 2026-12-09 (the narrow-design
+   * handover, §3.2): perceptually even — a step in level is a step the eye sees as the same size
+   * anywhere on the ramp, which Jet's bright cyan and yellow bands are not — and still ordered when
+   * printed in grey. Nine stops at k/8 of the published table; the interpolation between them stays
+   * within a few counts of the 256-entry original. Jet stays as an option.
+   */
+  Viridis: [
+    [0.0, 68, 1, 84],
+    [0.125, 72, 36, 117],
+    [0.25, 59, 82, 139],
+    [0.375, 44, 114, 142],
+    [0.5, 33, 145, 140],
+    [0.625, 40, 174, 128],
+    [0.75, 94, 201, 98],
+    [0.875, 173, 220, 48],
+    [1.0, 253, 231, 37],
+  ],
+  /**
    * <b>GigaSoft's own ramp, from the ProEssentials 3D surface demo</b>
    * (gigasoft.com/javascript-3d-surface-chart-live-demo, <c>app/colors.js</c>), asked for
    * 2026-10-29 so this chart and the one it is modelled on read alike.
@@ -471,6 +489,8 @@ export const JET_FLOOR_FRACTION = 1 / 7
  * a readable dark blue and wants only the gentler lift above.</p>
  */
 export const PALETTE_FLOOR_FRACTIONS: Record<DecayPalette, number> = {
+  // Viridis's foot is a dark violet rather than black, readable on both pages: Jet's gentle lift.
+  Viridis: JET_FLOOR_FRACTION,
   Jet: JET_FLOOR_FRACTION,
   Hot: PALETTE_FLOOR_FRACTION,
   Grey: PALETTE_FLOOR_FRACTION,

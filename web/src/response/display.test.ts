@@ -152,7 +152,7 @@ describe('responseDisplayFromParams', () => {
   it('ignores an s-plane scale or a palette it does not know', () => {
     expect(responseDisplayFromParams(JSON.stringify({ chartSurfaceScale: 'logmodulus' })).surfaceScale).toBe('Linear')
     // A palette that was removed, or a hand-edited name, must not reach `paletteLut`.
-    expect(responseDisplayFromParams(JSON.stringify({ chartSurfacePalette: 'Viridis' })).surfacePalette).toBe('Jet')
+    expect(responseDisplayFromParams(JSON.stringify({ chartSurfacePalette: 'Magma' })).surfacePalette).toBe('Jet')
     expect(responseDisplayFromParams(JSON.stringify({ chartSurfacePalette: 'Hot' })).surfacePalette).toBe('Hot')
   })
 

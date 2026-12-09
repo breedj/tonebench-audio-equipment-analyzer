@@ -46,7 +46,7 @@ const props = defineProps<{ items: readonly RailItemSpec[] }>()
 const { types, currentTypeId } = useProjects()
 const currentKind = computed(() => types.value.find((type) => type.id === currentTypeId.value)?.kind ?? null)
 
-const { load, pinsFor, setPins } = useRailPins()
+const { load, pinsFor, setPins, shortcutModifier } = useRailPins()
 void load()
 
 const ordered = computed(() => railItemsInOrder(props.items))
@@ -121,7 +121,7 @@ function onKeydown(event: KeyboardEvent) {
     }
     return
   }
-  const id = railItemForShortcut(props.items, event)
+  const id = railItemForShortcut(props.items, event, shortcutModifier.value)
   if (id === null) return
   event.preventDefault()
   press(id)
@@ -233,7 +233,7 @@ const flyoutLeft = computed(() => flyoutLeftPx(pinned.value.length))
 
 <template>
   <div class="relative flex gap-3" style="flex: 1 1 0; min-height: 0">
-    <IconRail ref="railHost" :items="items" :state="state" @press="press" />
+    <IconRail ref="railHost" :items="items" :state="state" :modifier="shortcutModifier" @press="press" />
 
     <!-- The docked column, and the DOM home of EVERY panel whatever its placement — see
          RailItemHost. Static on purpose: a positioned column would become the fly-out's containing

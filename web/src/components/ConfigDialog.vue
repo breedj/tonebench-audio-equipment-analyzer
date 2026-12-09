@@ -11,6 +11,8 @@ import { useAutosave } from '../composables/useAutosave'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { MAINS_FREQUENCY_OPTIONS, useMainsFrequency } from '../composables/useMainsFrequency'
 import { useDateTimeFormat } from '../composables/useDateTimeFormat'
+import { useRailPins } from '../composables/useRailPins'
+import { RAIL_SHORTCUT_MODIFIERS, toRailShortcutModifier } from '../layout/iconRail'
 import { useDiagnosticLogging } from '../composables/useDiagnosticLogging'
 import { useDiagnostics } from '../composables/useDiagnostics'
 import { commitNumber } from '../config/numberField'
@@ -37,6 +39,12 @@ const { autosaveEnabled, load: loadAutosave, setAutosaveEnabled } = useAutosave(
 void loadAutosave()
 const { dateTimeFormat, load: loadDateTimeFormat, setDateTimeFormat } = useDateTimeFormat()
 void loadDateTimeFormat()
+const {
+  shortcutModifier: railShortcutModifier,
+  load: loadRailPins,
+  setShortcutModifier: setRailShortcutModifier,
+} = useRailPins()
+void loadRailPins()
 const {
   enabled: diagnosticLoggingEnabled,
   logsDirectory,
@@ -512,6 +520,20 @@ async function clearStoredCalibration() {
               @change="setDateTimeFormat(($event.target as HTMLSelectElement).value as DateTimeFormatId)"
             >
               <option v-for="o in dateFormatOptions" :key="o.id" :value="o.id">{{ o.label }}</option>
+            </select>
+          </label>
+
+          <label
+            class="flex flex-col gap-1"
+            title="The key held with 1 to 9 to open the n-th button of a measurement screen's panel rail. Alt suits most keyboard layouts; Ctrl+digit is also the browser's own switch-to-tab shortcut, and on Linux Firefox so is Alt+digit, so pick whichever one this browser leaves free."
+          >
+            Panel shortcuts
+            <select
+              :value="railShortcutModifier"
+              class="w-64 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"
+              @change="setRailShortcutModifier(toRailShortcutModifier(($event.target as HTMLSelectElement).value))"
+            >
+              <option v-for="m in RAIL_SHORTCUT_MODIFIERS" :key="m" :value="m">{{ m }} + 1 … 9</option>
             </select>
           </label>
 

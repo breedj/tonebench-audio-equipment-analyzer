@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 
 namespace Tonebench.Data.Tests;
 
@@ -69,5 +69,44 @@ public class RailPinsConfigTests
         {
             ["FftSpectrum"] = ["a-panel-removed-later", "generator"],
         }).IsValid);
+    }
+
+    /// <summary>
+    /// The shortcut modifier rides on the same document, and a document written before it existed
+    /// has no such field: that reads as null, which the client takes as its default, Alt.
+    /// </summary>
+    [Fact]
+    public void ADocumentWithoutAShortcutModifier_ReadsAsNull_AndKeepsItsPins()
+    {
+        var back = JsonSerializer.Deserialize<RailPinsConfig>("""{"kinds":{"FftSpectrum":["display"]}}""", Web);
+
+        Assert.NotNull(back);
+        Assert.True(back.IsValid);
+        Assert.Null(back.ShortcutModifier);
+        Assert.Equal(["display"], back.Kinds["FftSpectrum"]);
+    }
+
+    [Theory]
+    [InlineData("Alt")]
+    [InlineData("Ctrl")]
+    public void AShortcutModifier_SurvivesARoundTrip(string modifier)
+    {
+        var pins = new RailPinsConfig(new Dictionary<string, string[]>(), modifier);
+
+        var back = JsonSerializer.Deserialize<RailPinsConfig>(JsonSerializer.Serialize(pins, Web), Web);
+
+        Assert.Equal(modifier, back!.ShortcutModifier);
+    }
+
+    /// <summary>
+    /// Only a blank or absurd value is refused. A name this build does not know is the client's to
+    /// fall back on, so it must not make the document — and every pin in it — unreadable.
+    /// </summary>
+    [Fact]
+    public void AnUnknownShortcutModifier_IsKept_AndABlankOneRefused()
+    {
+        Assert.True(new RailPinsConfig(new Dictionary<string, string[]>(), "Hyper").IsValid);
+        Assert.False(new RailPinsConfig(new Dictionary<string, string[]>(), " ").IsValid);
+        Assert.False(new RailPinsConfig(new Dictionary<string, string[]>(), new string('x', 17)).IsValid);
     }
 }

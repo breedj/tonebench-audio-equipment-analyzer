@@ -88,8 +88,13 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
-          <td>Ctrl+1 … Ctrl+9</td>
-          <td>Open the rail's items in order, top to bottom, the same as pressing them.</td>
+          <td>Alt+1 … Alt+9</td>
+          <td>
+            Open the rail's items in order, top to bottom, the same as pressing them. The key held
+            with the digit is <strong>Alt</strong> unless Configuration ▸ General ▸
+            <strong>Panel shortcuts</strong> says <strong>Ctrl</strong>; the rail's foot and each
+            button's tooltip show whichever is in force.
+          </td>
         </tr>
       </tbody>
     </table>

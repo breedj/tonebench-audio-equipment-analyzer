@@ -12,9 +12,17 @@
  */
 import { computed } from 'vue'
 import { PANEL_GLYPHS } from '../panels/panelIcons'
-import { placementOf, railItemsInOrder, type RailItemSpec, type RailState } from '../layout/iconRail'
+import {
+  placementOf,
+  railItemsInOrder,
+  railShortcutAria,
+  railShortcutLabel,
+  type RailItemSpec,
+  type RailShortcutModifier,
+  type RailState,
+} from '../layout/iconRail'
 
-const props = defineProps<{ items: readonly RailItemSpec[]; state: RailState }>()
+const props = defineProps<{ items: readonly RailItemSpec[]; state: RailState; modifier: RailShortcutModifier }>()
 const emit = defineEmits<{ press: [id: string] }>()
 
 const ordered = computed(() => railItemsInOrder(props.items))
@@ -33,7 +41,7 @@ function shortcutOf(id: string): number | null {
 function tooltip(item: RailItemSpec): string {
   const placement = placementOf(props.state, item.id)
   const digit = shortcutOf(item.id)
-  const key = digit === null ? '' : ` (Ctrl+${digit})`
+  const key = digit === null ? '' : ` (${railShortcutLabel(props.modifier)}+${digit})`
   if (placement === 'pinned') return `${item.title}${key} — pinned beside the chart`
   return `${item.title}${key}`
 }
@@ -73,7 +81,7 @@ const lastShortcut = computed(() => Math.min(9, ordered.value.length))
         :title="tooltip(item)"
         :aria-label="item.title"
         :aria-expanded="placementOf(state, item.id) !== 'hidden'"
-        :aria-keyshortcuts="shortcutOf(item.id) === null ? undefined : `Control+${shortcutOf(item.id)}`"
+        :aria-keyshortcuts="shortcutOf(item.id) === null ? undefined : railShortcutAria(modifier, shortcutOf(item.id)!)"
         :data-rail-button="item.id"
         @click="emit('press', item.id)"
       >
@@ -94,7 +102,7 @@ const lastShortcut = computed(() => Math.min(9, ordered.value.length))
       </button>
     </template>
     <span class="mt-auto shrink-0 pt-2 text-[10px] text-neutral-400 dark:text-neutral-500" aria-hidden="true">
-      Ctrl 1–{{ lastShortcut }}
+      {{ railShortcutLabel(modifier) }} 1–{{ lastShortcut }}
     </span>
   </nav>
 </template>

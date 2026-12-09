@@ -1,5 +1,10 @@
 import { ref } from 'vue'
 import { api, type RailPinsConfig } from '../api/client'
+import {
+  DEFAULT_RAIL_SHORTCUT_MODIFIER,
+  toRailShortcutModifier,
+  type RailShortcutModifier,
+} from '../layout/iconRail'
 
 /**
  * Which icon-rail panels each measurement kind has pinned beside its chart, top first — the docked
@@ -13,9 +18,18 @@ import { api, type RailPinsConfig } from '../api/client'
  *
  * <p>Empty until the load answers, which reads as "nothing pinned" — the chart paints at full width
  * and then makes room, rather than the reverse.</p>
+ *
+ * <p>The same document carries the rail's <b>shortcut modifier</b> (Configuration ▸ General ▸ "Panel
+ * shortcuts"), so every write sends both: writing the pins alone would put the modifier back to its
+ * default the next time anything was pinned.</p>
  */
 const kinds = ref<RailPinsConfig['kinds']>({})
+const shortcutModifier = ref<RailShortcutModifier>(DEFAULT_RAIL_SHORTCUT_MODIFIER)
 let loadPromise: Promise<void> | null = null
+
+function storedDocument(): RailPinsConfig {
+  return { kinds: kinds.value, shortcutModifier: shortcutModifier.value }
+}
 
 export function useRailPins() {
   async function load() {
@@ -24,6 +38,7 @@ export function useRailPins() {
       try {
         const stored = await api.getRailPins()
         kinds.value = stored.kinds ?? {}
+        shortcutModifier.value = toRailShortcutModifier(stored.shortcutModifier)
       } catch {
         // Pins that could not be read are not worth an error on screen: nothing pinned is the
         // default, and the next pin writes a fresh document.
@@ -48,11 +63,21 @@ export function useRailPins() {
     // Replaced rather than mutated, so a watcher on the map sees it move.
     kinds.value = { ...kinds.value, [kind]: ids.slice() }
     try {
-      await api.setRailPins({ kinds: kinds.value })
+      await api.setRailPins(storedDocument())
     } catch {
       // See above.
     }
   }
 
-  return { kinds, load, pinsFor, setPins }
+  /** Configuration ▸ General ▸ "Panel shortcuts". Applied at once, like a pin. */
+  async function setShortcutModifier(modifier: RailShortcutModifier) {
+    shortcutModifier.value = modifier
+    try {
+      await api.setRailPins(storedDocument())
+    } catch {
+      // See setPins.
+    }
+  }
+
+  return { kinds, shortcutModifier, load, pinsFor, setPins, setShortcutModifier }
 }

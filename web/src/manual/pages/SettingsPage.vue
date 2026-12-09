@@ -100,6 +100,16 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
+          <td>Panel shortcuts</td>
+          <td>
+            The key held with a digit, 1 to 9, to open the buttons of a measurement screen's panel
+            rail in order — <strong>Alt</strong> (the default) or <strong>Ctrl</strong>. Alt+digit
+            sits under the hand on most keyboard layouts, including those whose top row types
+            accents rather than digits; Ctrl+digit is also the browser's own switch-to-tab shortcut,
+            and on Linux Firefox so is Alt+digit, so pick whichever one your browser leaves free.
+          </td>
+        </tr>
+        <tr>
           <td>Check for updates</td>
           <td>
             Periodically checks for a newer release and shows a dismissible banner. It never

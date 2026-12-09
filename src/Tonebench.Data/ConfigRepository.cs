@@ -1,4 +1,4 @@
-using Dapper;
+﻿using Dapper;
 using Tonebench.Dsp;
 
 namespace Tonebench.Data;
@@ -1046,7 +1046,15 @@ public sealed record PanelOrderConfig(Dictionary<string, PanelRailOrder> Kinds)
 /// dropped by the client, not refused here.</para>
 /// </summary>
 /// <param name="Kinds">The pinned item ids per kind, keyed by the client's measurement-kind name.</param>
-public sealed record RailPinsConfig(Dictionary<string, string[]> Kinds)
+/// <param name="ShortcutModifier">
+/// The key held with a digit to open the n-th rail button — Configuration ▸ General ▸ "Panel
+/// shortcuts". The client's vocabulary (<c>Alt</c> or <c>Ctrl</c>, see <c>web/src/layout/iconRail.ts</c>);
+/// null means the client's default, Alt, which is what a document written before the setting
+/// existed reads as. Checked here for length only, like <see cref="DateTimeFormatConfig"/>, so a
+/// value this build does not know falls back to the default on the client rather than making the
+/// whole document — and every pin in it — unreadable.
+/// </param>
+public sealed record RailPinsConfig(Dictionary<string, string[]> Kinds, string? ShortcutModifier = null)
 {
     public static RailPinsConfig Default { get; } = new(new Dictionary<string, string[]>());
 
@@ -1055,7 +1063,8 @@ public sealed record RailPinsConfig(Dictionary<string, string[]> Kinds)
         Kinds is not null
         && Kinds.All(kind => !string.IsNullOrWhiteSpace(kind.Key)
                              && kind.Value is not null
-                             && kind.Value.All(id => !string.IsNullOrWhiteSpace(id)));
+                             && kind.Value.All(id => !string.IsNullOrWhiteSpace(id)))
+        && (ShortcutModifier is null || (!string.IsNullOrWhiteSpace(ShortcutModifier) && ShortcutModifier.Length <= 16));
 }
 
 /// <summary>

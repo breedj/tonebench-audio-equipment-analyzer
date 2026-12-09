@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_RAIL_SHORTCUT_MODIFIER,
   EMPTY_RAIL_STATE,
   PANEL_COLUMN_WIDTH_PX,
   RAIL_GAP_PX,
@@ -12,6 +13,8 @@ import {
   railItemPressed,
   railItemsInOrder,
   railPinToggled,
+  railShortcutAria,
+  toRailShortcutModifier,
   type RailItemSpec,
   type RailState,
 } from './iconRail'
@@ -23,7 +26,7 @@ const ITEMS: RailItemSpec[] = [
   { id: 'display', label: 'Display', title: 'Display', icon: 'eye', tone: 'pink', group: 'view' },
 ]
 
-const key = (k: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) => ({
+const key = (k: string, mods: Partial<{ code: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) => ({
   key: k,
   ctrlKey: false,
   altKey: false,
@@ -141,26 +144,63 @@ describe('railItemsInOrder', () => {
 })
 
 describe('railItemForShortcut', () => {
-  it('Ctrl+n is the n-th button down the rail as drawn', () => {
-    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true }))).toBe('generator')
-    expect(railItemForShortcut(ITEMS, key('2', { ctrlKey: true }))).toBe('fft')
-    expect(railItemForShortcut(ITEMS, key('3', { ctrlKey: true }))).toBe('level')
+  it('Alt+n is the n-th button down the rail as drawn, and Alt is the default', () => {
+    expect(railItemForShortcut(ITEMS, key('1', { altKey: true }))).toBe('generator')
+    expect(railItemForShortcut(ITEMS, key('2', { altKey: true }), 'Alt')).toBe('fft')
+    expect(railItemForShortcut(ITEMS, key('3', { altKey: true }))).toBe('level')
+    expect(DEFAULT_RAIL_SHORTCUT_MODIFIER).toBe('Alt')
   })
 
-  it('Meta stands in for Ctrl, for macOS', () => {
-    expect(railItemForShortcut(ITEMS, key('4', { metaKey: true }))).toBe('display')
+  it('reads the physical key, so a layout whose top row is not digits still works', () => {
+    // AZERTY: the key marked 1 types "&" unshifted.
+    expect(railItemForShortcut(ITEMS, key('&', { altKey: true, code: 'Digit1' }))).toBe('generator')
+    // macOS: Option+2 types "™".
+    expect(railItemForShortcut(ITEMS, key('™', { altKey: true, code: 'Digit2' }))).toBe('fft')
   })
 
-  it('is somebody else’s shortcut with Shift or Alt, or with no modifier at all', () => {
+  it('ignores the number pad, which with Alt is how Windows types a character by code', () => {
+    expect(railItemForShortcut(ITEMS, key('1', { altKey: true, code: 'Numpad1' }))).toBeNull()
+  })
+
+  it('in Alt mode, refuses AltGr (Ctrl+Alt on Windows), Shift, Meta, Ctrl alone and no modifier', () => {
+    expect(railItemForShortcut(ITEMS, key('1', { altKey: true, ctrlKey: true }))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { altKey: true, shiftKey: true }))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { altKey: true, metaKey: true }))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true }))).toBeNull()
     expect(railItemForShortcut(ITEMS, key('1'))).toBeNull()
-    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, shiftKey: true }))).toBeNull()
-    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, altKey: true }))).toBeNull()
-    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, metaKey: true }))).toBeNull()
+  })
+
+  it('in Ctrl mode, Ctrl+n works and Meta stands in for Ctrl, for macOS', () => {
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true }), 'Ctrl')).toBe('generator')
+    expect(railItemForShortcut(ITEMS, key('4', { metaKey: true }), 'Ctrl')).toBe('display')
+  })
+
+  it('in Ctrl mode, is somebody else’s shortcut with Shift or Alt, both Ctrl and Meta, or Alt alone', () => {
+    expect(railItemForShortcut(ITEMS, key('1'), 'Ctrl')).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, shiftKey: true }), 'Ctrl')).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, altKey: true }), 'Ctrl')).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { ctrlKey: true, metaKey: true }), 'Ctrl')).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('1', { altKey: true }), 'Ctrl')).toBeNull()
   })
 
   it('a digit past the last button, or 0, opens nothing', () => {
-    expect(railItemForShortcut(ITEMS, key('5', { ctrlKey: true }))).toBeNull()
-    expect(railItemForShortcut(ITEMS, key('0', { ctrlKey: true }))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('5', { altKey: true }))).toBeNull()
+    expect(railItemForShortcut(ITEMS, key('0', { altKey: true }))).toBeNull()
+  })
+})
+
+describe('toRailShortcutModifier', () => {
+  it('keeps the two it knows and reads anything else as Alt', () => {
+    expect(toRailShortcutModifier('Ctrl')).toBe('Ctrl')
+    expect(toRailShortcutModifier('Alt')).toBe('Alt')
+    expect(toRailShortcutModifier(null)).toBe('Alt')
+    expect(toRailShortcutModifier(undefined)).toBe('Alt')
+    expect(toRailShortcutModifier('Hyper')).toBe('Alt')
+  })
+
+  it('spells Ctrl as Control for aria-keyshortcuts, which is that attribute’s own name for it', () => {
+    expect(railShortcutAria('Ctrl', 3)).toBe('Control+3')
+    expect(railShortcutAria('Alt', 3)).toBe('Alt+3')
   })
 })
 

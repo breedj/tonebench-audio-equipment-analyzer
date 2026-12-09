@@ -112,9 +112,38 @@ export function normalisePins(stored: readonly string[] | null | undefined, item
   return out
 }
 
+/**
+ * The key held with a digit to open the n-th rail button — Configuration ▸ General ▸ "Panel
+ * shortcuts". **Alt is the default** (Joost, 2026-12-09): Ctrl+digit is the browser's own "switch to
+ * tab n" in Chrome and Firefox, which a page may or may not be allowed to take, and Alt+digit sits
+ * under the hand on more keyboard layouts. Ctrl stays offered for a bench where Alt+digit is taken
+ * (Linux Firefox switches tabs on it).
+ */
+export type RailShortcutModifier = 'Alt' | 'Ctrl'
+
+export const DEFAULT_RAIL_SHORTCUT_MODIFIER: RailShortcutModifier = 'Alt'
+
+export const RAIL_SHORTCUT_MODIFIERS: readonly RailShortcutModifier[] = ['Alt', 'Ctrl']
+
+/** A stored value read back: anything this build does not know is the default, never an error. */
+export function toRailShortcutModifier(value: unknown): RailShortcutModifier {
+  return value === 'Ctrl' || value === 'Alt' ? value : DEFAULT_RAIL_SHORTCUT_MODIFIER
+}
+
+/** How the modifier is spelled on screen ("Alt+3") and in `aria-keyshortcuts` ("Alt+3", "Control+3"). */
+export function railShortcutLabel(modifier: RailShortcutModifier): string {
+  return modifier
+}
+
+export function railShortcutAria(modifier: RailShortcutModifier, digit: number): string {
+  return `${modifier === 'Ctrl' ? 'Control' : 'Alt'}+${digit}`
+}
+
 /** What a keyboard shortcut handler needs to see of a key event. */
 export interface ShortcutKey {
   key: string
+  /** The physical key. Optional so a synthetic event without one still works off `key`. */
+  code?: string
   ctrlKey: boolean
   altKey: boolean
   metaKey: boolean
@@ -122,16 +151,44 @@ export interface ShortcutKey {
 }
 
 /**
- * The item **Ctrl+n** opens: the n-th button down the rail, counted across both groups, which is
- * the order the rail draws them in. Ctrl alone — with Shift, Alt or Meta it is somebody else's
- * shortcut — and only 1 to 9, there being no key for a tenth. Meta (⌘) is accepted in Ctrl's place
- * on macOS, where Ctrl+digit means nothing to anybody.
+ * The digit a key event is, 1 to 9, or null. Read off the **physical key** (`code`) first, because
+ * that is the only thing that is the same on every layout: on AZERTY the unshifted top row types
+ * "&é\"'(", on macOS Option+1 types "¡", and in both cases `key` is not a digit while the key pressed
+ * plainly is. The number pad is deliberately not a digit here — Alt with a number-pad digit is how
+ * Windows types a character by its code.
  */
-export function railItemForShortcut(items: readonly RailItemSpec[], event: ShortcutKey): string | null {
-  if (event.shiftKey || event.altKey) return null
-  if (event.ctrlKey === event.metaKey) return null
-  if (!/^[1-9]$/.test(event.key)) return null
-  return railItemsInOrder(items)[Number(event.key) - 1]?.id ?? null
+function shortcutDigit(event: ShortcutKey): number | null {
+  const fromCode = event.code ? /^Digit([1-9])$/.exec(event.code) : null
+  if (fromCode) return Number(fromCode[1])
+  if (event.code) return null
+  return /^[1-9]$/.test(event.key) ? Number(event.key) : null
+}
+
+/**
+ * The item **modifier+n** opens: the n-th button down the rail, counted across both groups, which is
+ * the order the rail draws them in, and only 1 to 9, there being no key for a tenth. The modifier
+ * must be held **alone** — with anything else it is somebody else's shortcut:
+ *
+ * - **Alt**: Alt and nothing else. That also rules out **AltGr**, which Windows reports as Ctrl and
+ *   Alt together and which types characters on many European layouts.
+ * - **Ctrl**: Ctrl or Meta (⌘, for macOS, where Ctrl+digit means nothing to anybody), not both, and
+ *   no Shift or Alt.
+ */
+export function railItemForShortcut(
+  items: readonly RailItemSpec[],
+  event: ShortcutKey,
+  modifier: RailShortcutModifier = DEFAULT_RAIL_SHORTCUT_MODIFIER,
+): string | null {
+  if (event.shiftKey) return null
+  if (modifier === 'Alt') {
+    if (!event.altKey || event.ctrlKey || event.metaKey) return null
+  } else {
+    if (event.altKey) return null
+    if (event.ctrlKey === event.metaKey) return null
+  }
+  const digit = shortcutDigit(event)
+  if (digit === null) return null
+  return railItemsInOrder(items)[digit - 1]?.id ?? null
 }
 
 /** The rail in drawing order: Setup first, then View, each group in the order the screen listed it. */

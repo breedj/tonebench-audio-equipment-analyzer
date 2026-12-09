@@ -926,6 +926,8 @@ export interface PanelOrderConfig {
  */
 export interface RailPinsConfig {
   kinds: Record<string, string[]>
+  /** The rail's shortcut key, 'Alt' or 'Ctrl'; null or absent is the default, Alt — see layout/iconRail.ts. */
+  shortcutModifier?: string | null
 }
 
 /**

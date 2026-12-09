@@ -67,6 +67,7 @@ import MultitoneTable from './components/MultitoneTable.vue'
 import OtherPeaksTable from './components/OtherPeaksTable.vue'
 import MeasurementHistoryPanel from './components/MeasurementHistoryPanel.vue'
 import MeasurementNotesPanel from './components/MeasurementNotesPanel.vue'
+import CollapsibleSection from './components/CollapsibleSection.vue'
 import MeasurementChecklist from './components/MeasurementChecklist.vue'
 import HistoryTable from './components/HistoryTable.vue'
 import { closeSimulationImport, simulationImportOpen } from './measurements/simulationImport'
@@ -82,6 +83,7 @@ import ResultsDrawer from './components/ResultsDrawer.vue'
 import AnnotationsDrawerPanel, { type AnnotationTableView } from './components/AnnotationsDrawerPanel.vue'
 import { sweepDrawerTabs, sweepRailItems } from './layout/sweepRailItems'
 import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
+import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './layout/responseRailItems'
 import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
@@ -2001,6 +2003,42 @@ const responsePoleZeroPanel = ref<InstanceType<typeof ResponsePoleZeroPanel> | n
  * what keeps the table describing the same points the picture draws — see `useResponseComplexCurve`.
  */
 const responseComplexChart = computed(() => responsePolarChart.value ?? responseSPlaneChart.value)
+
+// The frequency-response screen's rail and drawer (layout/responseRailItems.ts). The two View items
+// are one FrequencyResponseDisplayPanel each, from one v-for so the thirty-odd models are bound once;
+// the chart's Autofit asks whichever instance is there, all of them writing the same models.
+const RESPONSE_DISPLAY_SECTIONS = ['range', 'display'] as const
+const responseDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onResponseDisplayPanel(section: string, el: unknown) {
+  if (el) responseDisplayPanels.set(section, el as { autofitAll: () => void })
+  else responseDisplayPanels.delete(section)
+}
+function autofitResponseChart() {
+  ;(responseDisplayPanels.get('display') ?? responseDisplayPanels.get('range'))?.autofitAll()
+}
+const responseDrawerTabList = computed(() =>
+  responseDrawerTabs({
+    stepped: isSteppedResponse.value,
+    fitted: activeResponseProjection.value !== 'Bode' && !!responseComplexChart.value,
+  }),
+)
+const RESPONSE_PROJECTION_LABEL: Record<string, string> = {
+  Bode: 'Bode',
+  Nyquist: 'Nyquist',
+  Nichols: 'Nichols',
+  PoleZero: 'Poles/zeros',
+  SPlane: '|H(s)|',
+}
+// One chart on screen at a time, so the table holds the projection showing — each projection keeps
+// its own notes, as the old rail's Annotations panel did.
+const responseAnnotationTable = computed<AnnotationTableView[]>(() => [
+  {
+    view: activeResponseProjection.value,
+    label: RESPONSE_PROJECTION_LABEL[activeResponseProjection.value] ?? activeResponseProjection.value,
+    styles: DEFAULT_ANNOTATION_STYLES,
+    pointHint: 'Click the chart to place it.',
+  },
+])
 
 // Fit settings. Persisted into params_json since 2026-09-24, at Joost's request. They were left out
 // originally on the grounds that they describe an *analysis* rather than how the screen is set up,
@@ -6778,10 +6816,57 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Cancel
               </button>
             </div>
+            <!-- The frequency response's trio, verbatim from the top of its old settings rail: Run and
+                 Single for the chirp, Run sweep for the stepped sine (a run of minutes, so repeating it
+                 is not a mode anyone wants), and Stop for both. -->
+            <div v-else-if="isFrequencyResponse" class="ml-auto flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                v-if="isChirpResponse"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="responseRunning || !!responseConfigPanel?.invalid"
+                :title="responseConfigPanel?.invalid ?? 'Sweeps a chirp across the band and re-measures until you press Stop.'"
+                @click="runFrequencyResponse(true)"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                v-if="isChirpResponse"
+                type="button"
+                class="btn-run-single h-9 flex-none px-4"
+                :disabled="responseRunning || !!responseConfigPanel?.invalid"
+                :title="responseConfigPanel?.invalid ?? 'Measures the frequency response once and stops.'"
+                @click="runFrequencyResponse(false)"
+              >
+                Single
+              </button>
+              <button
+                v-if="isSteppedResponse"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="responseRunning || !!steppedResponseConfigPanel?.invalid"
+                :title="steppedResponseConfigPanel?.invalid ?? 'Steps a tone across the band, measuring level and phase at each point.'"
+                @click="steppedResponseConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run sweep
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!responseRunning"
+                title="Stops the measurement and silences the generator. The curves from the last completed pass stay on screen."
+                @click="cancelFrequencyResponse"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <button
               type="button"
               class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#2563eb]/40 bg-[#2563eb]/[0.18] text-xs font-semibold text-[#2563eb] hover:bg-[#2563eb]/30"
-              :class="isFftScreen || isSweepKind ? 'ml-3' : 'ml-auto'"
+              :class="isFftScreen || isSweepKind || isFrequencyResponse ? 'ml-3' : 'ml-auto'"
               :aria-label="`Help for ${currentType?.kind ? currentType.name : 'this measurement'}`"
               title="Open this measurement's chapter of the manual."
               @click="openManualForKind(currentType?.kind)"
@@ -7167,71 +7252,12 @@ onBeforeUnmount(() => stopLoadPolling?.())
           </template>
 
           <template v-else-if="isFrequencyResponse">
-            <!-- The one screen with a wide settings rail: its generator block carries sentences
-                 ("at 5-10 Hz (bandwidth reference)", the stepped sweep's point and time estimate)
-                 that wrap to three lines at the default 16rem. -->
-            <MeasurementLayout>
-              <template #rail>
-                <!-- RUN / SINGLE / STOP, the same trio and the same shape as the FFT screen's, so
-                     the button that starts a measurement sits in one place whichever screen you are
-                     on. RUN repeats until stopped; SINGLE measures once and stops itself. -->
-                <div class="flex gap-3">
-                  <button
-                    v-if="isChirpResponse"
-                    type="button"
-                    class="btn-run-go"
-                    :disabled="responseRunning || !!responseConfigPanel?.invalid"
-                    :title="
-                      responseConfigPanel?.invalid ??
-                      'Sweeps a chirp across the band and re-measures until you press Stop.'
-                    "
-                    @click="runFrequencyResponse(true)"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                    Run
-                  </button>
-                  <button
-                    v-if="isChirpResponse"
-                    type="button"
-                    class="btn-run-single"
-                    :disabled="responseRunning || !!responseConfigPanel?.invalid"
-                    :title="
-                      responseConfigPanel?.invalid ??
-                      'Measures the frequency response once and stops.'
-                    "
-                    @click="runFrequencyResponse(false)"
-                  >
-                    Single
-                  </button>
-                  <!-- One button rather than the chirp's RUN/SINGLE pair: a stepped run is minutes
-                       long, so repeating it until stopped is not a mode anyone wants. Same shape and
-                       same slot as the sweep screen's RUN SWEEP. -->
-                  <button
-                    v-if="isSteppedResponse"
-                    type="button"
-                    class="btn-run-go"
-                    :disabled="responseRunning || !!steppedResponseConfigPanel?.invalid"
-                    :title="
-                      steppedResponseConfigPanel?.invalid ??
-                      'Steps a tone across the band, measuring level and phase at each point.'
-                    "
-                    @click="steppedResponseConfigPanel?.run()"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                    Run sweep
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-run-stop"
-                    :disabled="!responseRunning"
-                    title="Stops the measurement and silences the generator. The curves from the last completed pass stay on screen."
-                    @click="cancelFrequencyResponse"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                    Stop
-                  </button>
-                </div>
-
+            <!-- The icon-rail frame (HANDOVER.md §3.3, layout/responseRailItems.ts): the measurement's
+                 settings and the stability margins under Setup, the axis windows and the display
+                 switches under View, the chart beside them and the results drawer under it. Run /
+                 Single / Stop are in the measurement bar. -->
+            <IconRailLayout :items="RESPONSE_RAIL_ITEMS">
+              <template #item-generator>
                 <FrequencyResponseConfigPanel
                   v-if="isChirpResponse"
                   ref="responseConfigPanel"
@@ -7255,43 +7281,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   @run="runSteppedResponse"
                 />
 
-                <!-- The spectrum and waveform behind the point being measured (while a sweep runs)
-                     or the pinned one (once it is pinned) — the sweep screen's pair, fed this
-                     screen's points. Only the stepped sine has points to look inside: a chirp
-                     excites the whole band at once, so there is no "the capture at 1 kHz" to show.
-                     Hidden entirely until something has been measured, so Clear makes them
-                     disappear rather than go blank. -->
-                <template v-if="isSteppedResponse && responsePreviews.length > 0">
-                  <SweepFftPreviewChart
-                    :point-left="responseSelectedLeft"
-                    :point-right="responseSelectedRight"
-                    :fit-range="responsePreviewFitRange"
-                  />
-                  <SweepScopePreviewChart
-                    :point-left="responseSelectedLeft"
-                    :point-right="responseSelectedRight"
-                    :fit-range="responseScopeFitRange"
-                  />
-                </template>
-
-                <!-- One more pair per checked history run, underneath the live one and fed that
-                     run's own points at the same pinned frequency — the sweep screen's arrangement. -->
-                <template v-for="overlay in (isSteppedResponse ? visibleResponsePreviewOverlays : [])" :key="overlay.id">
-                  <SweepFftPreviewChart
-                    :label="overlay.detail.name"
-                    :point-left="selectedResponsePreviewForOverlay(overlay, 0)"
-                    :point-right="selectedResponsePreviewForOverlay(overlay, 1)"
-                    :fit-range="responsePreviewFitRange"
-                  />
-                  <SweepScopePreviewChart
-                    :label="overlay.detail.name"
-                    :point-left="selectedResponsePreviewForOverlay(overlay, 0)"
-                    :point-right="selectedResponsePreviewForOverlay(overlay, 1)"
-                    :fit-range="responseScopeFitRange"
-                  />
-                </template>
-
-                <!-- Margins belong to the contour views; the pole–zero map has no −1 point to measure from. -->
+              </template>
+              <!-- Margins belong to the contour views; under the other three the item stays, saying
+                   where they are read, so a pin on it survives a projection change. -->
+              <template #item-stability>
                 <ResponseStabilityPanel
                   v-if="(activeResponseProjection === 'Nyquist' || activeResponseProjection === 'Nichols') && responsePolarChart"
                   :margins="responsePolarChart.margins"
@@ -7299,40 +7292,98 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :projection="activeResponseProjection"
                   v-model:invert-sign="responseInvertLoopSign"
                 />
-
+                <CollapsibleSection v-else title="Stability">
+                  <p class="text-[12.5px] text-neutral-600 dark:text-neutral-400">
+                    Phase and gain margins are read off the Nyquist and Nichols views. Pick one of them
+                    under Display › Projection to see them.
+                  </p>
+                </CollapsibleSection>
+              </template>
+              <!-- One FrequencyResponseDisplayPanel per View item, each drawing its own sections. -->
+              <template v-for="section in RESPONSE_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <FrequencyResponseDisplayPanel
+                  :ref="(el) => onResponseDisplayPanel(section, el)"
+                  :section="section"
+                  :allow-coherence="isChirpResponse"
+                  v-model:view="responseView"
+                  v-model:projection="responseProjection"
+                  v-model:nyquist-radius="responseNyquistRadius"
+                  v-model:nyquist-radius-floor-db="responseNyquistRadiusFloorDb"
+                  v-model:nichols-auto-gain="responseNicholsAutoGain"
+                  v-model:nichols-top-db="responseNicholsTopDb"
+                  v-model:nichols-bottom-db="responseNicholsBottomDb"
+                  v-model:pole-zero-auto-window="responsePoleZeroAutoWindow"
+                  v-model:pole-zero-x-min-hz="responsePoleZeroXMinHz"
+                  v-model:pole-zero-x-max-hz="responsePoleZeroXMaxHz"
+                  v-model:pole-zero-y-min-hz="responsePoleZeroYMinHz"
+                  v-model:pole-zero-y-max-hz="responsePoleZeroYMaxHz"
+                  :auto-window="responsePolarChart?.autoWindow ?? null"
+                  v-model:show-fitted-model="responseShowFittedModel"
+                  v-model:hide-out-of-band-roots="responseHideOutOfBandRoots"
+                  v-model:surface-scale="responseSurfaceScale"
+                  v-model:surface-mode="responseSurfaceMode"
+                  v-model:restore-delay="responseRestoreDelay"
+                  v-model:show-left="responseShowLeft"
+                  v-model:show-right="responseShowRight"
+                  v-model:show-phase="responseShowPhase"
+                  v-model:show-coherence="responseShowCoherence"
+                  v-model:thick-lines="responseThickLines"
+                  v-model:show-data-points="responseShowDataPoints"
+                  v-model:y-top-db="responseYTopDb"
+                  v-model:y-bottom-db="responseYBottomDb"
+                  v-model:y-top-dbv="responseYTopDbv"
+                  v-model:y-bottom-dbv="responseYBottomDbv"
+                  v-model:x-from-hz="responseXFromHz"
+                  v-model:x-to-hz="responseXToHz"
+                  v-model:delay-view="responseDelayView"
+                  v-model:delay-top-us="responseDelayTopUs"
+                  v-model:delay-bottom-us="responseDelayBottomUs"
+                  v-model:autofit-on-done="responseAutofitOnDone"
+                />
               </template>
 
-              <template #status>
-                <!-- The status bar, `h-11` like the RUN row across the gutter so the settings panel under
-                     the one and the chart card under the other start at the same height. It carries the
-                     caption row of the mockup: what is being counted on the left, what it is being
-                     measured at on the right, and the track under both. -->
-                <MeasurementStatusBar
-                  :tone="responseTone"
-                  :label="responseStatusHeadline"
-                  :done="responseDone"
-                  :total="responseTotal"
-                  :caption="responseCaption"
-                  :caption-right="responseCaptionRight"
-                >
-                  <span v-if="responseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ responseRemainingLabel }}</span>
-                  <!-- Number.isFinite, not truthiness: 0 dBV is a perfectly ordinary drive level
-                       and a plain v-if hides it, which is exactly what a loopback measurement shows. -->
-                  <span v-if="Number.isFinite(responseGeneratorAmpDbv) && responseTraces.length">
-                    gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ responseGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                  </span>
-                  <!-- Only shown when the right input was the reference: that is the one case
-                       where the recovered rotation is the DUT's delay rather than the record's
-                       arbitrary start point in a periodic stimulus. -->
-                  <span v-if="responseLatencySamples !== null">
-                    DUT delay
-                    <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ responseLatencySamples.toFixed(1) }}</span>
-                    samples
-                  </span>
-                </MeasurementStatusBar>
-              </template>
-
-              <template #default>
+              <div class="flex min-w-0 flex-col gap-2">
+                <div class="flex items-center gap-2">
+                  <div class="min-w-0 flex-1">
+                    <MeasurementStatusBar
+                      :tone="responseTone"
+                      :label="responseStatusHeadline"
+                      :done="responseDone"
+                      :total="responseTotal"
+                      :caption="responseCaption"
+                      :caption-right="responseCaptionRight"
+                    >
+                      <span v-if="responseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ responseRemainingLabel }}</span>
+                      <!-- Number.isFinite, not truthiness: 0 dBV is a perfectly ordinary drive level
+                           and a plain v-if hides it, which is exactly what a loopback measurement shows. -->
+                      <span v-if="Number.isFinite(responseGeneratorAmpDbv) && responseTraces.length">
+                        gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ responseGeneratorAmpDbv.toFixed(2) }} dBV</span>
+                      </span>
+                      <!-- Only shown when the right input was the reference: that is the one case
+                           where the recovered rotation is the DUT's delay rather than the record's
+                           arbitrary start point in a periodic stimulus. -->
+                      <span v-if="responseLatencySamples !== null">
+                        DUT delay
+                        <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ responseLatencySamples.toFixed(1) }}</span>
+                        samples
+                      </span>
+                    </MeasurementStatusBar>
+                  </div>
+                  <!-- The chart's one Autofit, off the old display rail: it fits every axis the
+                       projection shows, through whichever display instance is there. -->
+                  <button
+                    type="button"
+                    class="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-semibold hover:brightness-95"
+                    :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
+                    title="Fits every axis the chart is showing to what is drawn: the frequency window to the measured band, and then whichever value axes the projection has."
+                    @click="autofitResponseChart"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4 20 20 4M14 4h6v6M10 20H4v-6" />
+                    </svg>
+                    Autofit
+                  </button>
+                </div>
                 <p v-if="responseError" class="text-xs text-red-600 dark:text-red-400">{{ responseError }}</p>
                 <p v-else-if="responseWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ responseWarning }}</p>
 
@@ -7430,19 +7481,52 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :show-fitted-model="responseShowFittedModel"
                   :hide-out-of-band-roots="responseHideOutOfBandRoots"
                 />
+              </div>
 
-                <!-- Measurements, then the roots, then the formula — all in the chart column, where
-                     a table of readings and a factored H(s) have the width they need. Joost's request,
-                     2026-09-27; the rail keeps only what is genuinely a display choice. -->
-                <ResponseMeasurementsPanel
-                  v-model:show-one-db="responseShowOneDb"
-                  v-model:show-three-db="responseShowThreeDb"
-                  :traces="responseTraces"
-                  :view="responseView"
-                  :show-left="responseShowLeft"
-                  :phase-kind="effectiveResponsePhaseKind"
-                  :stepped="!isChirpResponse"
-                />
+              <ResultsDrawer :tabs="responseDrawerTabList" :badges="drawerBadges">
+                <!-- The stepped sine's spectrum and waveform behind the point being measured or the
+                     pinned one, then one more pair per history item drawn on the chart — the sweep
+                     screens' Live sweep tab. A chirp has no such capture, and the tab is hidden. -->
+                <template #tab-live>
+                  <div class="flex min-w-0 flex-col gap-3 p-3">
+                    <div v-if="isSteppedResponse && responsePreviews.length > 0" class="grid grid-cols-2 gap-3">
+                      <SweepFftPreviewChart
+                        :point-left="responseSelectedLeft"
+                        :point-right="responseSelectedRight"
+                        :fit-range="responsePreviewFitRange"
+                      />
+                      <SweepScopePreviewChart
+                        :point-left="responseSelectedLeft"
+                        :point-right="responseSelectedRight"
+                        :fit-range="responseScopeFitRange"
+                      />
+                    </div>
+                    <p v-else class="text-xs text-neutral-500 dark:text-neutral-400">
+                      The spectrum and waveform of the point being measured appear here once a sweep runs.
+                    </p>
+                    <div
+                      v-for="overlay in (isSteppedResponse ? visibleResponsePreviewOverlays : [])"
+                      :key="overlay.id"
+                      class="grid grid-cols-2 gap-3"
+                    >
+                      <SweepFftPreviewChart
+                        :label="overlay.detail.name"
+                        :point-left="selectedResponsePreviewForOverlay(overlay, 0)"
+                        :point-right="selectedResponsePreviewForOverlay(overlay, 1)"
+                        :fit-range="responsePreviewFitRange"
+                      />
+                      <SweepScopePreviewChart
+                        :label="overlay.detail.name"
+                        :point-left="selectedResponsePreviewForOverlay(overlay, 0)"
+                        :point-right="selectedResponsePreviewForOverlay(overlay, 1)"
+                        :fit-range="responseScopeFitRange"
+                      />
+                    </div>
+                  </div>
+                </template>
+                <!-- The fit's two panels: mounted whenever a complex chart is, whichever tab is open,
+                     the charts reading the fit from the Poles & zeros panel. -->
+                <template #tab-poles>
                 <ResponsePoleZeroPanel
                   v-if="activeResponseProjection !== 'Bode' && responseComplexChart"
                   ref="responsePoleZeroPanel"
@@ -7455,9 +7539,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:zero-order="responseFitZeroOrder"
                   v-model:auto-order="responseFitAutoOrder"
                 />
-                <!-- In the chart column rather than the rail: the factored formula of a fifth-order
-                     fit is far wider than a 16rem rail, and wrapping it made it unreadable.
-                     Joost's request, 2026-09-27 — provisional, may move back. -->
+                </template>
+                <template #tab-formula>
                 <ResponseFormulaPanel
                   v-if="activeResponseProjection !== 'Bode' && responseComplexChart"
                   :curve="responseComplexChart.curve"
@@ -7465,53 +7548,29 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :zero-order="responseFitZeroOrder"
                   :auto-order="responseFitAutoOrder"
                 />
-
-                <MeasurementNotesPanel />
-                <MeasurementHistoryPanel @error="reportError" @report="openReport" />
-              </template>
-
-              <template #aside>
-                <FrequencyResponseDisplayPanel
-                  :allow-coherence="isChirpResponse"
-                  v-model:view="responseView"
-                  v-model:projection="responseProjection"
-                  v-model:nyquist-radius="responseNyquistRadius"
-                  v-model:nyquist-radius-floor-db="responseNyquistRadiusFloorDb"
-                  v-model:nichols-auto-gain="responseNicholsAutoGain"
-                  v-model:nichols-top-db="responseNicholsTopDb"
-                  v-model:nichols-bottom-db="responseNicholsBottomDb"
-                  v-model:pole-zero-auto-window="responsePoleZeroAutoWindow"
-                  v-model:pole-zero-x-min-hz="responsePoleZeroXMinHz"
-                  v-model:pole-zero-x-max-hz="responsePoleZeroXMaxHz"
-                  v-model:pole-zero-y-min-hz="responsePoleZeroYMinHz"
-                  v-model:pole-zero-y-max-hz="responsePoleZeroYMaxHz"
-                  :auto-window="responsePolarChart?.autoWindow ?? null"
-                  v-model:show-fitted-model="responseShowFittedModel"
-                  v-model:hide-out-of-band-roots="responseHideOutOfBandRoots"
-                  v-model:surface-scale="responseSurfaceScale"
-                  v-model:surface-mode="responseSurfaceMode"
-                  v-model:restore-delay="responseRestoreDelay"
-                  v-model:show-left="responseShowLeft"
-                  v-model:show-right="responseShowRight"
-                  v-model:show-phase="responseShowPhase"
-                  v-model:show-coherence="responseShowCoherence"
-                  v-model:thick-lines="responseThickLines"
-                  v-model:show-data-points="responseShowDataPoints"
-                  v-model:y-top-db="responseYTopDb"
-                  v-model:y-bottom-db="responseYBottomDb"
-                  v-model:y-top-dbv="responseYTopDbv"
-                  v-model:y-bottom-dbv="responseYBottomDbv"
-                  v-model:x-from-hz="responseXFromHz"
-                  v-model:x-to-hz="responseXToHz"
-                  v-model:delay-view="responseDelayView"
-                  v-model:delay-top-us="responseDelayTopUs"
-                  v-model:delay-bottom-us="responseDelayBottomUs"
-                  v-model:autofit-on-done="responseAutofitOnDone"
+                </template>
+                <template #tab-measurements>
+                <ResponseMeasurementsPanel
+                  v-model:show-one-db="responseShowOneDb"
+                  v-model:show-three-db="responseShowThreeDb"
+                  :traces="responseTraces"
+                  :view="responseView"
+                  :show-left="responseShowLeft"
+                  :phase-kind="effectiveResponsePhaseKind"
+                  :stepped="!isChirpResponse"
                 />
-
-                <MeasurementChecklist @error="reportError" />
-              </template>
-            </MeasurementLayout>
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="responseAnnotationTable" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
           </template>
 
           <template v-else-if="isOscilloscope">

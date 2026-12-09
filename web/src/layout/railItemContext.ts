@@ -15,18 +15,28 @@ import type { RailPlacement } from './iconRail'
  *
  * <p><b>One panel per host takes the chrome.</b> A host can hold more than one section — the FFT
  * screen's Annotations item holds up to three — and three pin buttons for one rail item would be
- * three controls doing one thing. The first section to mount calls {@link RailItemContext.claim} and
- * gets it; the others are drawn as ordinary sections inside the same fly-out.</p>
+ * three controls doing one thing. Every section calls {@link RailItemContext.claim} as it mounts and
+ * the <b>oldest one still mounted</b> holds the chrome; the others are drawn as ordinary sections
+ * inside the same fly-out. Reactive rather than first-come-for-ever because a host's sections can come
+ * and go: the frequency response's Range item holds a level window only under Bode, so when that
+ * section — the one that claimed first — is taken off by a projection change, the frequency window
+ * under it has to take the pin and the close button over, or the fly-out has no way to be closed.</p>
  */
 export interface RailItemContext {
   /** Where the host is drawn right now. */
   placement: ComputedRef<RailPlacement>
-  /** True for the first caller only: the section that carries the pin and the close button. */
-  claim(): boolean
-  /** Gives the chrome back when the section that claimed it unmounts. */
-  release(): void
+  /**
+   * Registers a section; the claim's `owns` is true while it is the oldest one still registered,
+   * i.e. the section that carries the pin and the close button. `release` when it unmounts.
+   */
+  claim(): RailChromeClaim
   togglePin(): void
   close(): void
+}
+
+export interface RailChromeClaim {
+  owns: ComputedRef<boolean>
+  release(): void
 }
 
 export const RAIL_ITEM_KEY: InjectionKey<RailItemContext> = Symbol('railItem')

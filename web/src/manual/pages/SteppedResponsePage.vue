@@ -53,7 +53,8 @@ const { showPage } = useManual()
 
     <h2>Running it</h2>
     <p>
-      One button: <strong>Run sweep</strong>, which walks the points once and stops.
+      One button, at the right of the bar above the chart: <strong>Run sweep</strong>, which walks
+      the points once and stops.
       <strong>Stop</strong> ends it early and keeps what was measured. There is no repeat-until-stopped
       mode, because a run of minutes is not something anyone wants looping.
     </p>
@@ -236,7 +237,7 @@ const { showPage } = useManual()
 
     <h3>The point previews</h3>
     <p>
-      Under the settings in the left rail, the <strong>spectrum</strong> and the
+      In the results drawer's <strong>Live sweep</strong> tab, the <strong>spectrum</strong> and the
       <strong>waveform</strong> of one measured point, left blue and right red — the point being
       measured while the sweep runs, and afterwards the nearest point to the pointer as it moves
       over the chart, or the pinned one once a point is pinned. They are the capture

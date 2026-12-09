@@ -84,11 +84,11 @@ const open = ref(props.defaultOpen)
  * every screen that does not use it — on those nothing below changes. Only the section that claims
  * the host's chrome gets a placement; a second section in the same host is an ordinary panel inside
  * it (layout/railItemContext.ts). Claimed in setup, synchronously, so the first section in the
- * template is the one that wins.
+ * template is the one that wins — and when it unmounts the next one still mounted takes over.
  */
 const railItem = inject(RAIL_ITEM_KEY, null)
-const ownsRailChrome = railItem?.claim() ?? false
-const railPlacement = computed(() => (ownsRailChrome && railItem ? railItem.placement.value : null))
+const railClaim = railItem?.claim() ?? null
+const railPlacement = computed(() => (railClaim?.owns.value && railItem ? railItem.placement.value : null))
 /** A fly-out is always open — it was opened to be read — and draws no frame of its own: the host is the card. */
 const floating = computed(() => railPlacement.value === 'flyout')
 
@@ -152,7 +152,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('mouseup', disarm)
-  if (ownsRailChrome) railItem?.release()
+  railClaim?.release()
   if (bare) drawerTab?.release()
 })
 </script>

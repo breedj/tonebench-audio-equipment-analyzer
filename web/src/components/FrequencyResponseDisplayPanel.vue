@@ -43,9 +43,19 @@ const props = withDefaults(
      * hold rather than being reset to a default that has nothing to do with the DUT.
      */
     autoWindow?: ResponseAutoWindow | null
+    /**
+     * Which of the panel's sections this instance draws, on the icon-rail frame: `range` is every axis
+     * window, `display` the Display section — one instance per rail item, all reading and writing the
+     * same models (layout/responseRailItems.ts). Left out it draws everything, Autofit and the
+     * annotations panel included, which is how a screen not yet in the frame shows it.
+     */
+    section?: 'range' | 'display'
   }>(),
-  { allowCoherence: true, autoWindow: null },
+  { allowCoherence: true, autoWindow: null, section: undefined },
 )
+
+/** Whether this instance draws `name` -- every section when no section was asked for. */
+const shows = (name: 'range' | 'display') => !props.section || props.section === name
 
 const view = defineModel<ResponseView>('view', { required: true })
 const projection = defineModel<ResponseProjection>('projection', { required: true })
@@ -502,7 +512,13 @@ function autofitAll() {
   if (delayView.value !== 'None' && phaseAvailable.value) autofitDelay()
 }
 
+/** The chart's Autofit button, which App.vue reaches through a ref now the button is off the rail. */
+defineExpose({ autofitAll })
+
 watch(running, (isRunning, wasRunning) => {
+  // One instance does it: with the panel split over rail items every instance watches `running`,
+  // and a finished run would otherwise be fitted once per item.
+  if (props.section && props.section !== 'display') return
   // Under a polar projection only the frequency window is fitted — autofitAll's own gate. The dB,
   // phase and delay windows belong to the Bode chart, and rewriting them from here would change a
   // window the user cannot see.
@@ -518,6 +534,7 @@ watch(running, (isRunning, wasRunning) => {
        is in the same place on every screen. It also replaced four copies of itself, one
        per projection, each in whichever section happened to come first there. -->
   <button
+    v-if="!section"
     type="button"
     class="btn-panel-accent"
     title="Fits every axis the chart is showing to what is drawn: the frequency window to the measured band, and then whichever value axes the projection has — the level or gain window, the plane's window, and the phase and delay windows when those curves are on."
@@ -527,11 +544,37 @@ watch(running, (isRunning, wasRunning) => {
   </button>
 
 
+  <!-- The frequency window first: it is on screen under every projection, so in the icon rail's
+       Range item it is the section that holds the pin and the close button whatever else comes and
+       goes beneath it (layout/railItemContext.ts). -->
+  <CollapsibleSection v-if="shows('range')" title="Frequency range (Hz)" size="xs">
+    <div class="grid grid-cols-2 gap-2.5">
+      <label class="tb-field">
+        From
+        <select
+          v-model.number="xFromHz"
+          class="tb-input"
+        >
+          <option v-for="hz in X_FROM_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
+        </select>
+      </label>
+      <label class="tb-field">
+        To
+        <select
+          v-model.number="xToHz"
+          class="tb-input"
+        >
+          <option v-for="hz in X_TO_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
+        </select>
+      </label>
+    </div>
+  </CollapsibleSection>
+
   <!-- The axis windows, first in the rail and laid out the way the FFT screen's Level range /
        Frequency range are (ChartDisplayPanel.vue): label over a full-width field. Multi-root, so
        they flow into MeasurementLayout's aside grid one by one like SweepDisplayPanel's. -->
   <CollapsibleSection
-    v-if="bodeShowing"
+    v-if="shows('range') && bodeShowing"
     :title="view === 'Dbv' ? 'dBV range' : 'Gain range'"
     panel-id="level-range"
     size="xs"
@@ -563,7 +606,7 @@ watch(running, (isRunning, wasRunning) => {
   <!-- Nichols' own value axis. Its *phase* axis has no section, and that is deliberate: unwrapped
        degrees make its span a property of the DUT rather than a preference (see
        response/projection.ts), and the frequency window below is what narrows it. -->
-  <CollapsibleSection v-if="nicholsShowing" title="Gain range (dB)" size="xs">
+  <CollapsibleSection v-if="shows('range') && nicholsShowing" title="Gain range (dB)" size="xs">
     <label
       class="tb-check-row"
       title="Fits the gain axis to the curve on every pass, and always keeps 0 dB and the −180° marker in view. Untick to set the window yourself — the boxes start from the window that was on screen, so unticking changes nothing until you edit them."
@@ -602,7 +645,7 @@ watch(running, (isRunning, wasRunning) => {
   </CollapsibleSection>
 
   <!-- The map's own window, in hertz on both axes like the chart's labels: σ/2π across, jω/2π up. -->
-  <CollapsibleSection v-if="poleZeroShowing" title="Pole/zero range (Hz)" size="xs">
+  <CollapsibleSection v-if="shows('range') && poleZeroShowing" title="Pole/zero range (Hz)" size="xs">
     <label
       class="tb-check-row"
       title="Fits the window to the fitted roots, square, so damping still reads as an angle from the origin. Untick to set the four bounds yourself — the boxes start from the window that was on screen."
@@ -658,31 +701,6 @@ watch(running, (isRunning, wasRunning) => {
     </template>
   </CollapsibleSection>
 
-  <CollapsibleSection title="Frequency range (Hz)" size="xs">
-    <div class="grid grid-cols-2 gap-2.5">
-      <label class="tb-field">
-        From
-        <select
-          v-model.number="xFromHz"
-          class="tb-input"
-        >
-          <option v-for="hz in X_FROM_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-        </select>
-      </label>
-      <label class="tb-field">
-        To
-        <select
-          v-model.number="xToHz"
-          class="tb-input"
-        >
-          <option v-for="hz in X_TO_OPTIONS" :key="hz" :value="hz">{{ hz }}</option>
-        </select>
-      </label>
-    </div>
-    <!-- The chart's one Autofit lives in its first axis section; under Bode, Nichols and the
-         pole-zero map that is a section above this one, and this is where the projections with no
-         value axis of their own (Nyquist, |H(s)|) get it. -->
-  </CollapsibleSection>
 
   <!-- Only meaningful while the Phase trace is on and there is one to draw -- hidden rather than
        shown-but-inert, since the axis it configures is not drawn otherwise. -->
@@ -692,7 +710,7 @@ watch(running, (isRunning, wasRunning) => {
 
   <!-- The delay axis still has a window of its own, and this is its pair of boxes. -->
   <CollapsibleSection
-    v-if="bodeShowing && delayView !== 'None' && phaseAvailable"
+    v-if="shows('range') && bodeShowing && delayView !== 'None' && phaseAvailable"
     :title="`Delay range (${delayUnit})`"
     panel-id="delay-range"
     size="xs"
@@ -726,7 +744,7 @@ watch(running, (isRunning, wasRunning) => {
        the delay range as well as the frequency one, so every axis window stays together — with no
        delay curve selected, which is the default, that section is not rendered and Display is
        directly below Frequency range. -->
-  <CollapsibleSection title="Display">
+  <CollapsibleSection v-if="shows('display')" title="Display">
     <!-- Every "which one of these is on" control in this rail is a SegmentedToggle, so one look
          answers it on every display rail in the app. -->
     <span class="tb-group">Projection</span>
@@ -915,6 +933,6 @@ watch(running, (isRunning, wasRunning) => {
 
   <!-- The notes of whichever projection is on screen. `projection`'s values are the annotation view
        ids, so this follows the Bode/Nyquist/Nichols/pole-zero/s-plane switch with no mapping. -->
-  <AnnotationsPanel :view="projection" />
+  <AnnotationsPanel v-if="!section" :view="projection" />
 
 </template>

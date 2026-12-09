@@ -14,7 +14,7 @@
  * positioned fly-out's containing block is the frame, and the column's overflow neither clips it nor
  * scrolls it. Make the column `relative` and every fly-out vanishes behind its 0 px width.</p>
  */
-import { computed, provide } from 'vue'
+import { computed, provide, shallowRef } from 'vue'
 import { PANEL_COLUMN_WIDTH_PX, type RailItemSpec, type RailPlacement } from '../layout/iconRail'
 import { RAIL_ITEM_KEY } from '../layout/railItemContext'
 
@@ -31,16 +31,19 @@ const emit = defineEmits<{ pin: []; close: [] }>()
 
 const placement = computed(() => props.placement)
 
-let claimed = false
+/** The sections that have claimed the chrome, oldest first; the first one holds it. */
+const claimants = shallowRef<readonly symbol[]>([])
 provide(RAIL_ITEM_KEY, {
   placement,
   claim() {
-    if (claimed) return false
-    claimed = true
-    return true
-  },
-  release() {
-    claimed = false
+    const token = Symbol('railSection')
+    claimants.value = [...claimants.value, token]
+    return {
+      owns: computed(() => claimants.value[0] === token),
+      release: () => {
+        claimants.value = claimants.value.filter((t) => t !== token)
+      },
+    }
   },
   togglePin: () => emit('pin'),
   close: () => emit('close'),

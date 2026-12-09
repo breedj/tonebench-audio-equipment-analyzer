@@ -101,6 +101,19 @@ const { showPage } = useManual()
     </p>
 
     <h2>Running it</h2>
+    <p>
+      The screen is laid out like the FFT screen's. The settings are under <strong>Generator</strong>
+      in the icon rail on the left, and the gain and phase margins under <strong>Stability</strong>;
+      <strong>Range</strong> and <strong>Display</strong> under View hold the axis windows and the
+      display switches. Each opens over the chart and closes with Esc or a click elsewhere, or can be
+      pinned beside the chart with its pin. <strong>Run</strong>, <strong>Single</strong> and
+      <strong>Stop</strong> (<strong>Run sweep</strong> and <strong>Stop</strong> on a stepped sine)
+      are at the right of the bar above the chart. Under the chart is the results drawer:
+      <strong>Poles &amp; zeros</strong> and <strong>Transfer function</strong> under the four views
+      that fit a model, then <strong>Measurements</strong>, <strong>Annotations</strong>,
+      <strong>Notes</strong> and <strong>History</strong>, one row per stored result, whose eye draws
+      it on the chart.
+    </p>
     <table>
       <tbody>
         <tr>
@@ -491,7 +504,7 @@ const { showPage } = useManual()
 
     <h3>Measurements panel</h3>
     <p>
-      Under the settings: the lower corner, upper corner and width of each band, plus the peak level,
+      In the drawer's <strong>Measurements</strong> tab: the lower corner, upper corner and width of each band, plus the peak level,
       the frequency it occurs at, and the reference the corners were measured from. A corner shown
       with <strong>&lt;</strong> or <strong>&gt;</strong> was never reached inside the measured band —
       that is where the search stopped, not where the response rolls off. Widen the sweep before
@@ -627,7 +640,8 @@ const { showPage } = useManual()
 
     <h3>Stability panel</h3>
     <p>
-      Gain and phase margins with the frequency each occurs at, and an <strong>Invert loop sign</strong>
+      Under <strong>Stability</strong> in the rail, filled under Nyquist and Nichols — the other views
+      have no −1 point to measure from, and there it says so. Gain and phase margins with the frequency each occurs at, and an <strong>Invert loop sign</strong>
       toggle for whether the summing-junction inversion sits inside the measured path.
     </p>
     <div class="manual-note">
@@ -641,7 +655,9 @@ const { showPage } = useManual()
 
     <h3>Poles and zeros</h3>
     <p>
-      A rational s-domain fit of whatever band is currently plotted. Four tiles head it — the
+      The drawer's <strong>Poles &amp; zeros</strong> tab, with the written-out H(s) in
+      <strong>Transfer function</strong> beside it; both tabs are there under the four views that
+      fit a model, and not under Bode. A rational s-domain fit of whatever band is currently plotted. Four tiles head it — the
       model's <strong>Order</strong>, the <strong>Fit error</strong> (green while the model tracks
       the measurement, amber when it does not), the <strong>DC gain</strong> and how many
       <strong>Roots out of band</strong> there are. Under them a frequency map lays every root on a
@@ -707,14 +723,16 @@ const { showPage } = useManual()
 
     <h2>Display panels</h2>
     <p>
-      One <strong>Autofit</strong> for the chart sits at the top of the rail, above everything it
-      acts on: it fits every axis the view is showing, frequency first. The axis windows follow,
-      laid out the way the FFT screen's are:
+      One <strong>Autofit</strong> for the chart sits beside the progress line above it: it fits
+      every axis the view is showing, frequency first. The axis windows are under
+      <strong>Range</strong> in the rail, <strong>Frequency range (Hz)</strong> first, then whichever
+      the view has:
       <strong>Gain range</strong> (or <strong>dBV range</strong>, whichever view is showing — each
-      remembers its own), <strong>Frequency range (Hz)</strong>, and <strong>Delay range</strong>
+      remembers its own) and <strong>Delay range</strong>
       (in µs or ms, following the window's size) while a delay trace is selected. The phase has no
       window of its own: it is drawn wrapped into ±180° on an axis fixed to the bottom half of the
-      plot, as STEPS draws one, so there is nothing to set and nothing for Autofit to fit. Under them, <strong>Display</strong>:
+      plot, as STEPS draws one, so there is nothing to set and nothing for Autofit to fit.
+      <strong>Display</strong> in the rail holds the rest:
       <strong>Projection</strong> chooses Bode, Nyquist, Nichols, Poles/zeros or |H(s)|, and under Bode
       <strong>View</strong> switches FR (dBV) against Gain (dB); then the channel checkboxes, the
       bandwidth markers and the extra traces — the Phase and Coherence checkboxes and the

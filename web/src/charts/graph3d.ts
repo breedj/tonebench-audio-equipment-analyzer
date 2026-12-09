@@ -267,6 +267,8 @@ interface LibraryInternals {
   _inSurfaceCell?: boolean
   /** The mesh this chart rules with; see {@link Graph3dInstance._surfaceMesh}. */
   _surfaceMesh?: SurfaceMesh
+  /** Draft painting while a view slider is dragged; see {@link setDraftPainting}. */
+  _draftPainting?: boolean
 }
 
 type ColormapFn = (this: LibraryInternals, x: number, v?: number) => string
@@ -348,6 +350,22 @@ export function patchSurfacePainting(): void {
     fillStyle?: string | CanvasGradient,
     strokeStyle?: string | CanvasGradient,
   ): void {
+    // <p><b>A draft cell is one flat fill and nothing else</b> — no gradient, no seam stroke and no
+    // mesh — which is what a view slider's drag is drawn with (see {@link setDraftPainting}). The
+    // library strokes every cell after filling it, so this halves the canvas calls on its own, and
+    // the gradient and the mesh are most of the rest. The seams that open are a hairline, and the
+    // full picture is drawn the moment the slider stops.</p>
+    if (this._inSurfaceCell && this._draftPainting) {
+      if (points.length < 2) return
+      if (fillStyle !== undefined) ctx.fillStyle = fillStyle
+      ctx.beginPath()
+      ctx.moveTo(points[0].screen.x, points[0].screen.y)
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].screen.x, points[i].screen.y)
+      ctx.closePath()
+      ctx.fill()
+      return
+    }
+
     const mesh = this._inSurfaceCell ? activeMesh(this) : undefined
 
     // <p><b>A surface cell's outline is this app's business and not the library's.</b> Whatever
@@ -397,6 +415,15 @@ export function patchSurfacePainting(): void {
     }
     ctx.stroke()
   }
+}
+
+/**
+ * Draws this chart's surface cells as plain flat fills on its following redraws, or as the full
+ * picture again. For the length of a view slider's drag: the redraw that keeps up with a slider
+ * needs to be cheap far more than it needs to be exact, and the exact one follows when it stops.
+ */
+export function setDraftPainting(chart: Graph3dInstance, on: boolean): void {
+  ;(chart as unknown as LibraryInternals)._draftPainting = on
 }
 
 /**

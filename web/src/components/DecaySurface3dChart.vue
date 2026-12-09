@@ -23,11 +23,13 @@ import {
   applyVerticalRatio,
   createGraph3d,
   destroyGraph3d,
+  setDraftPainting,
   type Graph3dInstance,
   type Graph3dOptions,
   type Graph3dPoint,
 } from '../charts/graph3d'
 import { drawDecayLevelKey } from '../charts/decayLevelKey'
+import { nextRedrawDelayMs, SLIDER_SETTLE_MS } from '../charts/redrawPacer'
 import { CHART_EXPORT_HEADER_PX, composeChartPng, type ChartExportOptions } from '../charts/exportChart'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -141,7 +143,22 @@ let chart: Graph3dInstance | null = null
 let cloud: DecayPointCloud | null = null
 let disposed = false
 let observer: ResizeObserver | null = null
+let visibility: IntersectionObserver | null = null
 let redrawFrame = 0
+/** The wait before the next paced redraw — see charts/redrawPacer.ts. */
+let redrawTimer = 0
+/** The full-quality redraw that ends a drag. */
+let settleTimer = 0
+let lastRedrawEndMs: number | null = null
+let lastRedrawMs = 0
+/** A view slider moved within the last SLIDER_SETTLE_MS: redraws are drafts until it stops. */
+let interacting = false
+/**
+ * Whether any of the chart is in the viewport. Several of these are stacked when History results
+ * are ticked, each one view tall, so all but one or two sit below the fold — and every one of them
+ * redrew on every slider step. Off screen the work is left pending, and done when it scrolls in.
+ */
+let onScreen = true
 
 /**
  * Repaints the colour key over the chart.
@@ -353,6 +370,10 @@ function teardown() {
     cancelAnimationFrame(redrawFrame)
     redrawFrame = 0
   }
+  window.clearTimeout(redrawTimer)
+  window.clearTimeout(settleTimer)
+  redrawTimer = settleTimer = 0
+  interacting = false
   chart = null
   cloud = null
   drawn.value = false
@@ -367,12 +388,21 @@ onMounted(() => {
   if (!container.value) return
   observer = new ResizeObserver(() => resize())
   observer.observe(container.value)
+  visibility = new IntersectionObserver((entries) => {
+    const was = onScreen
+    onScreen = entries.some((entry) => entry.isIntersecting)
+    // Scrolled into view with work left over from while it was not: do it now.
+    if (onScreen && !was && hasPending()) requestRedraw()
+  })
+  visibility.observe(container.value)
 })
 
 onBeforeUnmount(() => {
   disposed = true
   observer?.disconnect()
   observer = null
+  visibility?.disconnect()
+  visibility = null
   teardown()
 })
 
@@ -389,20 +419,67 @@ onBeforeUnmount(() => {
  * Only the palette, the theme and the surface itself go through <c>setOptions</c>, which rebuilds
  * the grid on the way — and none of those three is a slider.</p>
  */
-type Pending = { camera: boolean; layout: boolean; options: boolean; mesh: boolean }
-const pending: Pending = { camera: false, layout: false, options: false, mesh: false }
+type Pending = { camera: boolean; layout: boolean; options: boolean; mesh: boolean; quality: boolean }
+const pending: Pending = { camera: false, layout: false, options: false, mesh: false, quality: false }
 
+function hasPending(): boolean {
+  return pending.camera || pending.layout || pending.options || pending.mesh || pending.quality
+}
+
+/**
+ * <p><b>Three things keep a view slider's drag moving</b> (measured 2026-12-09: a redraw is 50–300
+ * ms here and a drag froze for up to 827 ms at a time):</p>
+ * <ul>
+ *   <li>a chart off screen does nothing until it scrolls in;</li>
+ *   <li>redraws are paced so the main thread is free at least half the time
+ *       (charts/redrawPacer.ts), and the last value always lands;</li>
+ *   <li>while a camera or layout slider moves, cells are painted as flat drafts, and the full
+ *       picture follows once it has been still for SLIDER_SETTLE_MS.</li>
+ * </ul>
+ */
 function schedule(what: keyof Pending) {
   pending[what] = true
-  if (redrawFrame !== 0) return
-  // Coalesced onto one animation frame, so a drag that fires its watcher once a step collapses
-  // into one redraw per frame rather than queueing a depth sort per step.
-  redrawFrame = requestAnimationFrame(() => {
-    redrawFrame = 0
-    if (disposed || !chart) return
-    const work = { ...pending }
-    pending.camera = pending.layout = pending.options = pending.mesh = false
-    try {
+  if (what === 'camera' || what === 'layout') noteInteraction()
+  requestRedraw()
+}
+
+function noteInteraction() {
+  interacting = true
+  window.clearTimeout(settleTimer)
+  settleTimer = window.setTimeout(() => {
+    settleTimer = 0
+    interacting = false
+    pending.quality = true
+    requestRedraw()
+  }, SLIDER_SETTLE_MS)
+}
+
+function requestRedraw() {
+  if (!onScreen || redrawFrame !== 0 || redrawTimer !== 0) return
+  const delay = nextRedrawDelayMs(performance.now(), lastRedrawEndMs, lastRedrawMs)
+  if (delay <= 0) {
+    // Coalesced onto one animation frame, so a drag that fires its watcher once a step collapses
+    // into one redraw per frame rather than queueing a depth sort per step.
+    redrawFrame = requestAnimationFrame(runRedraw)
+    return
+  }
+  redrawTimer = window.setTimeout(() => {
+    redrawTimer = 0
+    requestRedraw()
+  }, delay)
+}
+
+function runRedraw() {
+  redrawFrame = 0
+  if (disposed || !chart) return
+  // Scrolled out between the request and the frame: keep the work for when it is back.
+  if (!onScreen) return
+  const startedMs = performance.now()
+  const work = { ...pending }
+  pending.camera = pending.layout = pending.options = pending.mesh = pending.quality = false
+  setDraftPainting(chart, interacting)
+  try {
+    {
       // First, and never on its own path: it is a field the renderer reads, so whichever of the
       // three below ends up redrawing carries it.
       if (work.mesh) applySurfaceMesh(chart, meshFor(cloud))
@@ -423,10 +500,14 @@ function schedule(what: keyof Pending) {
         if (work.camera) chart.setCameraPosition(cameraFromProps())
         else if (!redrawn) chart.redraw()
       }
-    } catch {
-      // A redraw that throws leaves the last picture, which is better than an empty chart.
     }
-  })
+  } catch {
+    // A redraw that throws leaves the last picture, which is better than an empty chart.
+  }
+  lastRedrawEndMs = performance.now()
+  lastRedrawMs = lastRedrawEndMs - startedMs
+  // A change that arrived while this one was being drawn is drawn next, paced like any other.
+  if (hasPending()) requestRedraw()
 }
 
 function resize() {

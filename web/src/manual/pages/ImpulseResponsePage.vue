@@ -38,6 +38,22 @@ const { showPage } = useManual()
     </p>
 
     <p>
+      The chart card has three rows above the plot. The <strong>status strip</strong> says which
+      record is being taken and how long is left, with the bin width, the generator level and what
+      the gate resolves at the right. The <strong>toolbar</strong> starts with chips for the run on
+      screen &mdash; <strong>Gate</strong>, <strong>Resolved</strong> (amber on the gated response,
+      where it decides how far down the curve means anything), the <strong>CSD</strong> transform or
+      the <strong>Burst</strong> resolution and its <strong>Full depth</strong> limit on the decay
+      views, and the <strong>DUT delay</strong> when the reference was measured &mdash; then the view
+      select, and on the curve views <strong>Autofit</strong>, <strong>Set axis</strong> and the zoom
+      buttons, or on a decay surface the <strong>3D view</strong> popover; then
+      <strong>View</strong> (line style and what the view draws) and the expand button. The
+      <strong>legend row</strong> shows Phase and Coherence on the gated response, one chip per order
+      on Harmonics, Normalised on the impulse, and a <strong>Draw</strong> row on the decay surfaces
+      &mdash; the chart type and the mesh lines &mdash; with a chip per stored result after them.
+    </p>
+
+    <p>
       The estimate under the settings counts the capture delay, the probes before the first record,
       the record thrown away after the stimulus change and one record per average. Once two records
       have been taken the status bar adds how long is left, measured from how long they actually
@@ -142,8 +158,8 @@ const { showPage } = useManual()
     </p>
     <p>
       So on a run made with any PN signal the <strong>Harmonics</strong> view has nothing to draw
-      and its <strong>Autofit</strong> button is disabled. Both the view and the line under that
-      disabled button say which signal the run played and what to measure instead; it is not a
+      and its <strong>Autofit</strong> button is disabled. Both the view and the line above the chart
+      say which signal the run played and what to measure instead; it is not a
       fault, and nothing is missing from the measurement itself.
     </p>
     <p>
@@ -240,8 +256,10 @@ const { showPage } = useManual()
       sizes the level axis to everything drawn, overlays included — which matters on the gated
       response, where a stored amplifier run sits tens of dB above a window left at 0 dB and would
       otherwise be off the top of the plot — and it sets the horizontal window with it, to the
-      measured gate on the impulse and to the band the curves cover on Harmonics. It sits at the
-      right of the status line above the chart.
+      measured gate on the impulse and to the band the curves cover on Harmonics. It is on the chart's
+      toolbar, beside <strong>Set axis</strong>, which types the same windows: time in milliseconds
+      on the impulse (negative is before it), frequency on the other two, and decibels where the
+      view has a typed level &mdash; not the impulse in volts, which fits its own.
     </p>
     <p>
       On the waveform the overlay is put on the measurement's own time columns, so checking one on
@@ -471,7 +489,8 @@ const { showPage } = useManual()
       one replacing the other.
     </p>
     <p>
-      <strong>Rotation</strong> and <strong>Tilt</strong> are the projection. Rotation is which way
+      <strong>Rotation</strong> and <strong>Tilt</strong>, in the toolbar's <strong>3D view</strong>
+      popover, are the projection. Rotation is which way
       the stack recedes, in degrees from straight down: positive leans it to the left, as ARTA draws
       it, zero stacks the curves straight down the chart, and a negative angle sends them to the
       right. Tilt is how far the view leans back. On this projection that is how much of the chart's
@@ -510,7 +529,7 @@ const { showPage } = useManual()
       after a drag is the picture on screen, not the one the fields describe.
     </p>
     <p>
-      <strong>Surface view</strong>, collapsed below them, holds four more. <strong>Move
+      The same popover holds four more on the 3D surface. <strong>Move
       horizontally</strong> and <strong>Move vertically</strong> slide the surface within the plot
       and <strong>Magnification</strong> sets how large it is drawn, as a percentage of the view the
       chart opens on. Every step of it moves the picture, and it does not stop at the edge of the
@@ -541,9 +560,9 @@ const { showPage } = useManual()
       that is what carries over.
     </p>
     <p>
-      <strong>Reset view</strong>, at the foot of the section, puts all six back where a new
-      measurement starts &mdash; the four in the section, and Rotation and Tilt above it, which are
-      the camera and so belong to the same view. It is a change like any other slider's: it marks
+      <strong>Reset view</strong>, at the foot of the popover, puts all six back where a new
+      measurement starts &mdash; the four position sliders, and Rotation and Tilt above them, which
+      are the camera and so belong to the same view. It is a change like any other slider's: it marks
       the measurement unsaved and is kept when you save it. Nothing already saved is touched by it,
       or by a later change to what the defaults are.
     </p>
@@ -571,10 +590,11 @@ const { showPage } = useManual()
       map and there is no surface to turn &mdash; but its colours are now blended across each cell
       rather than filled flat, so it carries the same smooth gradient the surface does and a
       resonance reads as a ridge instead of a staircase. And <strong>Filled</strong> and <strong>Coloured
-      curves</strong> describe how a stack of curves is drawn, so they are not shown at all on the
-      3D surface. Its own counterpart is a pair of mesh settings, <strong>Frequency mesh
-      lines</strong> and <strong>Time mesh lines</strong> &mdash; <strong>Period mesh lines</strong>
-      on a burst decay, following that surface&rsquo;s own axis.
+      curves</strong> (in the <strong>View</strong> menu and the Display panel) describe how a stack of
+      curves is drawn, so they are not shown at all on the 3D surface. Its own counterpart is a pair
+      of mesh settings, <strong>Frequency mesh</strong> and <strong>Time mesh</strong> on the legend
+      row's <strong>Draw</strong> chips &mdash; <strong>Period mesh</strong> on a burst decay,
+      following that surface&rsquo;s own axis.
     </p>
     <p>
       <strong>The two rule different pictures, which is why they are two boxes.</strong> The

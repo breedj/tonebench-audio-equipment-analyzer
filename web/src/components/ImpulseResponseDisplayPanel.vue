@@ -13,11 +13,9 @@ import type { ResponseTrace } from '../composables/useFrequencyResponse'
 import { useImpulseResponse } from '../composables/useImpulseResponse'
 import { useMeasurements } from '../composables/useMeasurements'
 import { autofitRange, autofitRangeInBand } from '../measurements/autofitRange'
-import { clampNumberField, formatSliderValue } from '../numberField'
+import { clampNumberField } from '../numberField'
 import {
   CSD_FFT_LENGTHS,
-  DECAY_DEPTH_PERCENT,
-  DECAY_ROTATION_DEG,
   DEFAULT_CSD_ANALYSIS,
   csdAchievedSpanMs,
   csdSliceStepSamples,
@@ -25,13 +23,6 @@ import {
   PALETTE_NAMES,
 } from '../measurements/decay'
 import { chooseDelayUnit, delayFitStepUs, delayValuesOf, unitToUs, usToUnit } from '../response/delayAxis'
-import {
-  DECAY_EXPLODE_Z,
-  DECAY_VIEW_MAGNIFICATION,
-  DECAY_VIEW_MOVE_X,
-  DECAY_VIEW_MOVE_Y,
-  decayViewDefaults,
-} from '../measurements/decay3d'
 import { harmonicsUnavailableNote } from '../measurements/harmonicsAvailability'
 import { harmonicOrderColor, harmonicOrdersWith, HARMONIC_ORDERS } from '../measurements/harmonicOrders'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -107,12 +98,6 @@ const decayColoredCurves = defineModel<boolean>('decayColoredCurves', { required
 const decayFilled = defineModel<boolean>('decayFilled', { required: true })
 const decayMeshFrequency = defineModel<boolean>('decayMeshFrequency', { required: true })
 const decayMeshTime = defineModel<boolean>('decayMeshTime', { required: true })
-const decayRotationDeg = defineModel<number>('decayRotationDeg', { required: true })
-const decayMoveX = defineModel<number>('decayMoveX', { required: true })
-const decayMoveY = defineModel<number>('decayMoveY', { required: true })
-const decayMagnification = defineModel<number>('decayMagnification', { required: true })
-const decayExplodeZ = defineModel<number>('decayExplodeZ', { required: true })
-const decayDepthPercent = defineModel<number>('decayDepthPercent', { required: true })
 const decayRangeDb = defineModel<number>('decayRangeDb', { required: true })
 const csdFftLength = defineModel<number>('csdFftLength', { required: true })
 const csdSpanMs = defineModel<number>('csdSpanMs', { required: true })
@@ -196,19 +181,6 @@ const decayDepthQuantityLabel = computed(() => (view.value === 'BurstDecay' ? 'P
  * <p>It writes the models rather than touching the chart, so it marks the measurement dirty like
  * any other slider, is saved like any other setting, and the chart follows because it follows them.</p>
  */
-function resetView() {
-  const d = decayViewDefaults()
-  decayRotationDeg.value = d.decayRotationDeg
-  decayDepthPercent.value = d.decayDepthPercent
-  decayMoveX.value = d.decayMoveX
-  decayMoveY.value = d.decayMoveY
-  decayMagnification.value = d.decayMagnification
-  decayExplodeZ.value = d.decayExplodeZ
-}
-
-const resetViewTitle =
-  'Puts the camera and the box back where a new measurement starts — these four sliders, and Rotation and Tilt above them.'
-
 const CSD_WINDOW_MODES: { value: CsdWindowModeName; label: string }[] = [
   { value: 'Apodizing', label: 'CSD, apodizing window' },
   { value: 'Hann', label: 'STF, Hann window' },
@@ -681,127 +653,9 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
           Coloured curves
         </label>
 
-        <!-- Two ends of one thing — where the depth axis points and how far it runs — so they are
-             read and set together. Sliders rather than boxes: neither has a figure anybody knows in
-             advance, they are turned until the picture looks right, and the chart follows the drag.
-             Stacked rather than side by side, because a slider needs the width to be worth
-             dragging. -->
-        <label class="tb-field">
-          <span class="tb-field-row">
-            <span>Rotation</span>
-            <span class="tb-field-value">{{ formatSliderValue(decayRotationDeg) }}°</span>
-          </span>
-          <input
-            v-model.number="decayRotationDeg"
-            type="range"
-            :min="DECAY_ROTATION_DEG.min"
-            :max="DECAY_ROTATION_DEG.max"
-            step="1"
-            class="tb-range"
-            title="Which way the stack recedes, in degrees from straight down. Positive leans it to the left, as ARTA draws it; zero stacks the curves straight down the chart, and a negative angle sends them to the right."
-          />
-        </label>
-        <label class="tb-field">
-          <span class="tb-field-row">
-            <span>Tilt</span>
-            <span class="tb-field-value">{{ formatSliderValue(decayDepthPercent) }}%</span>
-          </span>
-          <input
-            v-model.number="decayDepthPercent"
-            type="range"
-            :min="DECAY_DEPTH_PERCENT.min"
-            :max="DECAY_DEPTH_PERCENT.max"
-            step="1"
-            class="tb-range"
-            title="How far the view is tilted back. On the flat projection that is how much of the chart's height the depth axis takes, so a deep-looking surface is one with a squashed dB scale; on the 3D surface it raises the camera."
-          />
-        </label>
-
-        <!-- Where the box sits, how large it is drawn and how tall. In a section of their own and
-             collapsed, because none of them is touched on an ordinary visit: the defaults are the
-             view the chart opens on, and these are for matching a picture or reading an awkward
-             surface. Only on the 3D chart — the flat projection has no camera, so there would be
-             nothing for any of them to move. -->
-        <CollapsibleSection
-          v-if="props.surface3d"
-          title="Surface view"
-          size="xs"
-          icon="sliders"
-          :default-open="false"
-        >
-          <label class="tb-field">
-            <span class="tb-field-row">
-              <span>Move horizontally</span>
-              <span class="tb-field-value">{{ formatSliderValue(decayMoveX) }}</span>
-            </span>
-            <input
-              v-model.number="decayMoveX"
-              type="range"
-              :min="DECAY_VIEW_MOVE_X.min"
-              :max="DECAY_VIEW_MOVE_X.max"
-              :step="DECAY_VIEW_MOVE_X.step"
-              class="tb-range"
-              title="Slides the surface across the plot. The engine's own translation, which is a fine adjustment here rather than a coarse one — the whole range is a few tens of pixels."
-            />
-          </label>
-
-          <label class="tb-field">
-            <span class="tb-field-row">
-              <span>Move vertically</span>
-              <span class="tb-field-value">{{ formatSliderValue(decayMoveY) }}</span>
-            </span>
-            <input
-              v-model.number="decayMoveY"
-              type="range"
-              :min="DECAY_VIEW_MOVE_Y.min"
-              :max="DECAY_VIEW_MOVE_Y.max"
-              :step="DECAY_VIEW_MOVE_Y.step"
-              class="tb-range"
-              title="Slides the surface up and down the plot."
-            />
-          </label>
-
-          <label class="tb-field">
-            <span class="tb-field-row">
-              <span>Magnification</span>
-              <span class="tb-field-value">{{ formatSliderValue(decayMagnification) }}%</span>
-            </span>
-            <input
-              v-model.number="decayMagnification"
-              type="range"
-              :min="DECAY_VIEW_MAGNIFICATION.min"
-              :max="DECAY_VIEW_MAGNIFICATION.max"
-              step="5"
-              class="tb-range"
-              title="How large the surface is drawn, as a percentage of the framing the plot's own shape gives it. 100% is that framing; past it the surface can run off the plot, which is what the two Move sliders are then for."
-            />
-          </label>
-
-          <label class="tb-field">
-            <span class="tb-field-row">
-              <span>Explode Z axis</span>
-              <span class="tb-field-value">{{ formatSliderValue(decayExplodeZ) }}</span>
-            </span>
-            <input
-              v-model.number="decayExplodeZ"
-              type="range"
-              :min="DECAY_EXPLODE_Z.min"
-              :max="DECAY_EXPLODE_Z.max"
-              :step="DECAY_EXPLODE_Z.step"
-              class="tb-range"
-              title="How tall the box is drawn against its own floor. The floor's two axes are frequency and time, which have no common unit and so no proportion to be right; what is worth stretching is the level, which is the axis a decay is read along. Raise it to pull a shallow decay apart, lower it to see the whole band at once."
-            />
-          </label>
-
-          <!-- At the foot of the section rather than in its header: beside the chevron it would be
-               hit by anyone reaching to collapse the panel, and six sliders is a lot to put back by
-               hand. It covers Rotation and Tilt too, although their sliders are above this section
-               — they are the camera, and a reset that left the box at whatever angle the last turn
-               gave it would not be handing back the view it promises. The title says so. -->
-          <button type="button" class="btn-panel-accent w-full" :title="resetViewTitle" @click="resetView">
-            Reset view
-          </button>
-        </CollapsibleSection>
+        <!-- Rotation, Tilt and the 3D surface's camera (move, magnification, explode, Reset view) are
+             the chart card's 3D view popover (ImpulseChartChrome), the handover's one place for them;
+             dragging the plot does the same. -->
       </template>
     </template>
   </CollapsibleSection>
@@ -833,7 +687,8 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
         </label>
       </div>
       </template>
-      <template v-else-if="view === 'Harmonics'">
+      <!-- The gated response and the harmonics share one frequency window. -->
+      <template v-else-if="view === 'Harmonics' || view === 'Response'">
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           From (Hz)

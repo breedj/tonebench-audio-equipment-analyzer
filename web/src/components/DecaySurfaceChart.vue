@@ -69,6 +69,8 @@ import {
  * exactly the kind of thing that fails by drawing a convincing picture of the wrong data.</p>
  */
 const props = defineProps<{
+  /** Drawn inside the impulse screen's chart card (ImpulseChartChrome, through the `chrome` slot). */
+  chrome?: boolean
   surface: DecaySurface | null
   mode: DecayChartMode
   palette: DecayPalette
@@ -117,7 +119,9 @@ const container = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
 // Fitted to the view — see charts/useResultChartHeight.ts. This chart has no furniture of its own:
 // the container is the root and the canvas fills it, so the fit is the view's height outright.
-const chartHeight = useResultChartHeight(container, canvas, { pageHeightPx: () => props.pageHeightPx })
+const card = ref<HTMLDivElement | null>(null)
+const fitRoot = computed<HTMLElement | null>(() => (props.chrome ? card.value : container.value))
+const chartHeight = useResultChartHeight(fitRoot, canvas, { pageHeightPx: () => props.pageHeightPx })
 watch(chartHeight, () => draw())
 /**
  * The marker under the cursor, on its own canvas over the chart. A mousemove must not redraw the
@@ -1213,13 +1217,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- The impulse screen's chart card when `chrome` (ImpulseChartChrome through the slot): the card
+       is then the root the height fit and the expand button work on, and this chart's own expand
+       button goes. Otherwise both wrappers are `contents`, and the chart is as it was. -->
+  <div ref="card" :class="props.chrome ? 'relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800' : 'contents'">
+  <slot name="chrome" v-bind="{ root: card }" />
+  <div :class="props.chrome ? 'px-3 pb-3' : 'contents'">
   <div ref="container" class="relative w-full">
     <!-- <p>z-[5], not z-10: the measurement bar at the top of every screen is `sticky z-10`, and
          this chart comes after it in the DOM — so at the same level the button painted *over* the
          bar as the page scrolled under it (reported 2026-11-01). Below the bar and above the
          overlay canvas that follows it here, which is what it needs a level for at all; the other
          thirteen charts' toggles have none, and so already paint under the bar.</p> -->
-    <ExpandToggle class="absolute right-2 top-2 z-[5]" :target="container" />
+    <ExpandToggle v-if="!props.chrome" class="absolute right-2 top-2 z-[5]" :target="container" />
     <canvas
       ref="canvas"
       class="block w-full"
@@ -1259,5 +1269,7 @@ onBeforeUnmount(() => {
     <p v-if="hover" class="absolute left-2 top-1 font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
       {{ hover }}
     </p>
+  </div>
+  </div>
   </div>
 </template>

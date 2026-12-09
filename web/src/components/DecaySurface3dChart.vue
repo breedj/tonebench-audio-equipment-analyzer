@@ -52,6 +52,8 @@ import ExpandToggle from './ExpandToggle.vue'
  * about which way round a waterfall goes or where a ragged slice begins.</p>
  */
 const props = defineProps<{
+  /** Drawn inside the impulse screen's chart card (ImpulseChartChrome, through the `chrome` slot). */
+  chrome?: boolean
   surface: DecaySurface | null
   mode: DecayChartMode
   palette: DecayPalette
@@ -114,7 +116,9 @@ const host = ref<HTMLDivElement | null>(null)
 const keyCanvas = ref<HTMLCanvasElement | null>(null)
 // First in setup, so the chart is built at the height it will keep rather than resized a frame
 // later — see the composable's own remarks.
-const chartHeight = useResultChartHeight(container, host, { pageHeightPx: () => props.pageHeightPx })
+const card = ref<HTMLDivElement | null>(null)
+const fitRoot = computed<HTMLElement | null>(() => (props.chrome ? card.value : container.value))
+const chartHeight = useResultChartHeight(fitRoot, host, { pageHeightPx: () => props.pageHeightPx })
 
 const { isDark } = useAppTheme()
 
@@ -610,13 +614,19 @@ defineExpose({ exportPng })
 </script>
 
 <template>
+  <!-- The impulse screen's chart card when `chrome` (ImpulseChartChrome through the slot): the card
+       is then the root the height fit and the expand button work on, and this chart's own expand
+       button goes. Otherwise both wrappers are `contents`, and the chart is as it was. -->
+  <div ref="card" :class="props.chrome ? 'relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800' : 'contents'">
+  <slot name="chrome" v-bind="{ root: card }" />
+  <div :class="props.chrome ? 'px-3 pb-3' : 'contents'">
   <div ref="container" class="relative w-full">
     <!-- <p>z-[5], not z-10: the measurement bar at the top of every screen is `sticky z-10`, and
          this chart comes after it in the DOM — so at the same level the button painted *over* the
          bar as the page scrolled under it (reported 2026-11-01). Below the bar and above the
          overlay canvas that follows it here, which is what it needs a level for at all; the other
          thirteen charts' toggles have none, and so already paint under the bar.</p> -->
-    <ExpandToggle class="absolute right-2 top-2 z-[5]" :target="container" />
+    <ExpandToggle v-if="!props.chrome" class="absolute right-2 top-2 z-[5]" :target="container" />
 
     <!-- <p><b>The host is the empty well when there is nothing to draw.</b> The library cannot be
          built with an empty surface at all (see `refreshSurface`), so with nothing measured there
@@ -660,5 +670,7 @@ defineExpose({ exportPng })
     >
       {{ emptyMessage }}
     </p>
+  </div>
+  </div>
   </div>
 </template>

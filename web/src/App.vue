@@ -214,6 +214,7 @@ import ResponseStabilityPanel from './components/ResponseStabilityPanel.vue'
 import ResponseChartChrome from './components/ResponseChartChrome.vue'
 import ImpedanceChartChrome from './components/ImpedanceChartChrome.vue'
 import ImpulseMeasurementSummary from './components/ImpulseMeasurementSummary.vue'
+import ImpulseChartChrome from './components/ImpulseChartChrome.vue'
 import ResponsePoleZeroPanel from './components/ResponsePoleZeroPanel.vue'
 import ResponseFormulaPanel from './components/ResponseFormulaPanel.vue'
 import ResponseMeasurementsPanel from './components/ResponseMeasurementsPanel.vue'
@@ -5537,6 +5538,37 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
 const impulseConfigPanel = ref<InstanceType<typeof ImpulseResponseConfigPanel> | null>(null)
 const impulseDisplayPanel = ref<InstanceType<typeof ImpulseResponseDisplayPanel> | null>(null)
 const IMPULSE_DRAWER_TABS = impulseDrawerTabs()
+/** The chart card's status strip: which record, and how long is left. */
+const impulseRunDetail = computed(() => {
+  const n = impulseAverageCount.value
+  const parts: string[] = []
+  const record = n > 0 ? `Record ${Math.min(Math.max(impulseAveragesTaken.value, 1), n)} of ${n}` : impulseStatusDetail.value
+  if (record) parts.push(record)
+  if (impulseRemainingLabel.value) parts.push(impulseRemainingLabel.value)
+  return parts.length ? parts.join(' · ') : null
+})
+/** Its right-hand figures: the bin, the generator, and what the gate resolves. */
+const impulseRunSettings = computed(() => {
+  const parts: string[] = []
+  if (impulseBinHz.value) parts.push(`${impulseBinHz.value.toFixed(2)} Hz/bin`)
+  if (Number.isFinite(impulseGeneratorAmpDbv.value) && impulseTraces.value.length) parts.push(`gen ${impulseGeneratorAmpDbv.value.toFixed(2)} dBV`)
+  if (impulseGateResolutionHz.value > 0 && impulseTraces.value.length) parts.push(`resolved above ${impulseGateResolutionHz.value.toFixed(0)} Hz`)
+  return parts.length ? parts.join(' · ') : null
+})
+/** Whether the live run draws on the view on screen, which is what the overlays' dash rule counts. */
+const impulseLiveDrawn = computed(() => {
+  if (impulseView.value === 'Impulse') return impulseTrace.value !== null
+  if (impulseView.value === 'Response') return impulseTraces.value.length > 0
+  if (impulseView.value === 'Harmonics') return impulseHarmonics.value.length > 0
+  return false
+})
+/** The stored results the view on screen draws as curves, in its chart's order; none on a decay surface. */
+const impulseDrawnOverlays = computed(() => {
+  if (impulseView.value === 'Impulse') return visibleImpulseOverlays.value
+  if (impulseView.value === 'Response') return visibleImpulseResponseOverlays.value
+  if (impulseView.value === 'Harmonics') return visibleHarmonicOverlays.value
+  return []
+})
 /**
  * The Annotations tab: the notes of whichever view is on screen, `impulseView` being the annotation
  * view id. Empty under the two decay surfaces, which carry no notes, and the tab then says so.
@@ -6387,11 +6419,28 @@ function onCrosstalkAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
 }
 
 function onImpulseTimeAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  setAxisWindow(w, { from: impulseTimeFromMs, to: impulseTimeToMs }, { top: impulseYTopDb, bottom: impulseYBottomDb })
+  impulseTimeFromMs.value = axisNumber(w.xMin)
+  impulseTimeToMs.value = axisNumber(w.xMax)
+  // No value window: the impulse in volts fits its own, and Set axis then sends none.
+  if (!Number.isFinite(w.yMin) || !Number.isFinite(w.yMax)) return
+  impulseYTopDb.value = axisNumber(w.yMax)
+  impulseYBottomDb.value = axisNumber(w.yMin)
 }
 
+/** The frequency pair rounded out to whole hertz, which the Range panel's typed boxes hold. */
 function onImpulseFreqAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
-  setAxisWindow(w, { from: impulseFreqFromHz, to: impulseFreqToHz }, { top: impulseYTopDb, bottom: impulseYBottomDb })
+  const hz = wholeHzWindow(w.xMin, w.xMax)
+  impulseFreqFromHz.value = hz.fromHz
+  impulseFreqToHz.value = hz.toHz
+  if (!Number.isFinite(w.yMin) || !Number.isFinite(w.yMax)) return
+  impulseYTopDb.value = axisNumber(w.yMax)
+  impulseYBottomDb.value = axisNumber(w.yMin)
+}
+
+/** The chart card's Set axis: time on the impulse, frequency on the two curve views beside it. */
+function onImpulseSetAxis(w: import('./charts/zoomHistory').ZoomWindow) {
+  if (impulseView.value === 'Impulse') onImpulseTimeAxisWindow(w)
+  else onImpulseFreqAxisWindow(w)
 }
 
 /**
@@ -7101,12 +7150,6 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:decay-filled="impulseDecayFilled"
                   v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
                   v-model:decay-mesh-time="impulseDecayMeshTime"
-                  v-model:decay-rotation-deg="impulseDecayRotationDeg"
-                  v-model:decay-depth-percent="impulseDecayDepthPercent"
-                  v-model:decay-move-x="impulseDecayMoveX"
-                  v-model:decay-move-y="impulseDecayMoveY"
-                  v-model:decay-magnification="impulseDecayMagnification"
-                  v-model:decay-explode-z="impulseDecayExplodeZ"
                   v-model:decay-range-db="impulseDecayRangeDb"
                   v-model:csd-fft-length="impulseCsdFftLength"
                   v-model:csd-span-ms="impulseCsdSpanMs"
@@ -7121,46 +7164,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               </template>
 
               <div class="flex min-w-0 flex-col gap-2">
-                <div class="flex items-center gap-2">
-                  <div class="min-w-0 flex-1">
-                    <MeasurementStatusBar
-                      :tone="impulseTone"
-                      :label="impulseStatusHeadline"
-                      :done="impulseAveragesTaken"
-                      :total="impulseAverageCount"
-                      :caption="impulseAverageCount > 0 ? `Record ${Math.min(Math.max(impulseAveragesTaken, 1), impulseAverageCount)} of ${impulseAverageCount}` : impulseStatusDetail"
-                      :caption-right="impulseBinHz ? `${impulseBinHz.toFixed(2)} Hz/bin` : ''"
-                    >
-                      <!-- "about 30 s left" while a single run goes -- see sweep/remaining.ts. -->
-                      <span v-if="impulseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ impulseRemainingLabel }}</span>
-                      <span v-if="Number.isFinite(impulseGeneratorAmpDbv) && impulseTraces.length">
-                        gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ impulseGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                      </span>
-                    </MeasurementStatusBar>
-                  </div>
-                  <!-- The chart's one Autofit, beside the status line until the chart card is built.
-                       Not under the two decay surfaces, which have no axis of their own to fit. -->
-                  <button
-                    v-if="impulseView !== 'Csd' && impulseView !== 'BurstDecay'"
-                    type="button"
-                    class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold hover:brightness-95 disabled:opacity-50"
-                    :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
-                    :disabled="!impulseDisplayPanel?.canAutofit"
-                    :title="impulseDisplayPanel?.autofitTitle"
-                    @click="impulseDisplayPanel?.autofit()"
-                  >
-                    Autofit
-                  </button>
-                </div>
-                <!-- Why that button is dead, where there is a reason worth giving: a disabled button
-                     with nothing near it reads as a fault. -->
-                <p
-                  v-if="impulseView !== 'Csd' && impulseView !== 'BurstDecay' && !impulseDisplayPanel?.canAutofit && impulseDisplayPanel?.autofitBlockedNote"
-                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
-                >
-                  {{ impulseDisplayPanel?.autofitBlockedNote }}
-                </p>
-                <!-- The view's own captions, above the chart rather than under it: the height fit
+                <!-- The view's own caption, above the chart rather than under it: the height fit
                      reserves what is above a chart and the drawer's strip below it, so a caption
                      under the chart pushed that strip off the bottom of the window (2026-12-09). -->
                 <!-- Why the harmonics view is empty, when it is empty for a reason the screen can
@@ -7174,46 +7178,17 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   {{ harmonicsNote }}
                 </p>
 
-                <!-- What 0 dB means here, restated over the chart, because it is not the same
-                     thing in the two measurements and the difference decides how the picture is
-                     read. -->
-                <p
-                  v-if="impulseView === 'Csd' && impulseCsdSurface"
-                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
-                >
-                  0 dB is the loudest point of the whole surface, so the front slice still carries the DUT's
-                  frequency response. Nothing below ≈{{ impulseCsdSurface.resolutionLimitHz.toFixed(0) }} Hz is
-                  resolved by a {{ impulseCsdFftLength }}-point transform.
-                </p>
-                <p
-                  v-else-if="impulseView === 'BurstDecay' && impulseBurstSurface"
-                  class="text-[11px] text-neutral-500 dark:text-neutral-400"
-                >
-                  Every frequency is normalised to its own maximum, so this says how long each one rings and
-                  nothing about how loud it is. The first period or two is the analysis opening up, not the DUT.
-                  <template v-if="impulseBurstFullDepthHz > 0">
-                    Curves stop short at the left because the record does: only above
-                    ≈{{ impulseBurstFullDepthHz.toFixed(0) }} Hz does it hold
-                    {{ impulseBurstMaxPeriods }} whole periods plus the analysis window, so the lower ones end
-                    early. A finer resolution lengthens the record.
-                  </template>
-                </p>
-
-                <!-- The gate's resolution limit, restated over the chart it applies to. It is the
-                     one number that decides whether the left-hand end of a gated response means
-                     anything, and a reader looking at the curve is not looking at the settings rail. -->
-                <p
-                  v-if="impulseView === 'Response' && impulseGateResolutionHz > 0"
-                  class="text-[11px] text-amber-700 dark:text-amber-500"
-                >
-                  Gated to {{ impulseStatus?.gatePreMs }}/{{ impulseStatus?.gatePostMs }} ms — nothing below
-                  ≈{{ impulseGateResolutionHz.toFixed(0) }} Hz is resolved, however convincing the curve looks there.
-                </p>
+                <!-- What 0 dB means on each decay surface, the burst decay's full-depth limit and the
+                     gate's resolution limit are on the chart card (ImpulseChartChrome): chips and
+                     the legend row's line. As captions here they appeared once a surface had been
+                     computed, after the height fit had measured, and pushed the drawer's strip off
+                     the window (2026-12-09). -->
 
                 <p v-if="impulseError" class="text-xs text-red-600 dark:text-red-400">{{ impulseError }}</p>
                 <p v-else-if="impulseWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ impulseWarning }}</p>
 
                 <ImpulseResponseChart
+                  chrome
                   v-model:annotations="shownAnnotations"
                   v-model:annotation-armed="annotationArmed"
                   v-if="impulseView === 'Impulse'"
@@ -7227,7 +7202,61 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :time-to-ms="impulseTimeToMs"
                   :y-top-db="impulseYTopDb"
                   :y-bottom-db="impulseYBottomDb"
-                />
+                >
+                  <template #chrome="z">
+                    <ImpulseChartChrome
+                      :run-tone="impulseTone"
+                      :run-label="impulseStatusHeadline"
+                      :run-done="impulseAveragesTaken"
+                      :run-total="impulseAverageCount"
+                      :run-detail="impulseRunDetail"
+                      :run-settings="impulseRunSettings"
+                      :status="impulseStatus"
+                      :live-drawn="impulseLiveDrawn"
+                      :surface3d="decayUses3d"
+                      :csd-fft-length="impulseCsdFftLength"
+                      :burst-resolution="impulseBurstResolution"
+                      :burst-full-depth-hz="impulseBurstFullDepthHz"
+                      :burst-max-periods="impulseBurstMaxPeriods"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :current-window="z.currentWindow"
+                      :expand-target="z.root"
+                      :can-autofit="!!impulseDisplayPanel?.canAutofit"
+                      :autofit-title="impulseDisplayPanel?.autofitTitle"
+                      :time-from-ms="impulseTimeFromMs"
+                      :time-to-ms="impulseTimeToMs"
+                      :freq-from-hz="impulseFreqFromHz"
+                      :freq-to-hz="impulseFreqToHz"
+                      :y-top-db="impulseYTopDb"
+                      :y-bottom-db="impulseYBottomDb"
+                      :overlays="overlays"
+                      :drawn-overlays="impulseDrawnOverlays"
+                      v-model:view="impulseView"
+                      v-model:thick-lines="impulseThickLines"
+                      v-model:normalised="impulseNormalised"
+                      v-model:show-phase="impulseShowPhase"
+                      v-model:show-coherence="impulseShowCoherence"
+                      v-model:show-data-points="impulseShowDataPoints"
+                      v-model:harmonic-orders="impulseHarmonicOrders"
+                      v-model:decay-mode="impulseDecayMode"
+                      v-model:decay-filled="impulseDecayFilled"
+                      v-model:decay-colored-curves="impulseDecayColoredCurves"
+                      v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
+                      v-model:decay-mesh-time="impulseDecayMeshTime"
+                      v-model:rotation-deg="impulseDecayRotationDeg"
+                      v-model:depth-percent="impulseDecayDepthPercent"
+                      v-model:move-x="impulseDecayMoveX"
+                      v-model:move-y="impulseDecayMoveY"
+                      v-model:magnification="impulseDecayMagnification"
+                      v-model:explode-z="impulseDecayExplodeZ"
+                      @autofit="impulseDisplayPanel?.autofit()"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onImpulseSetAxis"
+                    />
+                  </template>
+                </ImpulseResponseChart>
                 <!-- The gated magnitude and phase are the same curves a frequency response produces,
                      so they are drawn by the same chart rather than a second one that would have to
                      be kept in step with it.
@@ -7239,6 +7268,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                      time-domain view above still has none — the impulse itself is not a
                      response_trace row and is never loaded for an overlay. -->
                 <FrequencyResponseChart
+                  chrome
                   v-else-if="impulseView === 'Response'"
                   ref="impulseResponseChart"
                   run-label="Single"
@@ -7268,8 +7298,63 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :delay-bottom-us="impulseDelayBottomUs"
                   phase-kind="PerTrace"
                   :axis-titles="true"
-                />
+                >
+                  <template #chrome="z">
+                    <ImpulseChartChrome
+                      :run-tone="impulseTone"
+                      :run-label="impulseStatusHeadline"
+                      :run-done="impulseAveragesTaken"
+                      :run-total="impulseAverageCount"
+                      :run-detail="impulseRunDetail"
+                      :run-settings="impulseRunSettings"
+                      :status="impulseStatus"
+                      :live-drawn="impulseLiveDrawn"
+                      :surface3d="decayUses3d"
+                      :csd-fft-length="impulseCsdFftLength"
+                      :burst-resolution="impulseBurstResolution"
+                      :burst-full-depth-hz="impulseBurstFullDepthHz"
+                      :burst-max-periods="impulseBurstMaxPeriods"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :current-window="z.currentWindow"
+                      :expand-target="z.root"
+                      :can-autofit="!!impulseDisplayPanel?.canAutofit"
+                      :autofit-title="impulseDisplayPanel?.autofitTitle"
+                      :time-from-ms="impulseTimeFromMs"
+                      :time-to-ms="impulseTimeToMs"
+                      :freq-from-hz="impulseFreqFromHz"
+                      :freq-to-hz="impulseFreqToHz"
+                      :y-top-db="impulseYTopDb"
+                      :y-bottom-db="impulseYBottomDb"
+                      :overlays="overlays"
+                      :drawn-overlays="impulseDrawnOverlays"
+                      v-model:view="impulseView"
+                      v-model:thick-lines="impulseThickLines"
+                      v-model:normalised="impulseNormalised"
+                      v-model:show-phase="impulseShowPhase"
+                      v-model:show-coherence="impulseShowCoherence"
+                      v-model:show-data-points="impulseShowDataPoints"
+                      v-model:harmonic-orders="impulseHarmonicOrders"
+                      v-model:decay-mode="impulseDecayMode"
+                      v-model:decay-filled="impulseDecayFilled"
+                      v-model:decay-colored-curves="impulseDecayColoredCurves"
+                      v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
+                      v-model:decay-mesh-time="impulseDecayMeshTime"
+                      v-model:rotation-deg="impulseDecayRotationDeg"
+                      v-model:depth-percent="impulseDecayDepthPercent"
+                      v-model:move-x="impulseDecayMoveX"
+                      v-model:move-y="impulseDecayMoveY"
+                      v-model:magnification="impulseDecayMagnification"
+                      v-model:explode-z="impulseDecayExplodeZ"
+                      @autofit="impulseDisplayPanel?.autofit()"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onImpulseSetAxis"
+                    />
+                  </template>
+                </FrequencyResponseChart>
                 <ImpulseHarmonicsChart
+                  chrome
                   v-model:annotations="shownAnnotations"
                   v-model:annotation-armed="annotationArmed"
                   v-else-if="impulseView === 'Harmonics'"
@@ -7284,7 +7369,61 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :freq-to-hz="impulseFreqToHz"
                   :y-top-db="impulseYTopDb"
                   :y-bottom-db="impulseYBottomDb"
-                />
+                >
+                  <template #chrome="z">
+                    <ImpulseChartChrome
+                      :run-tone="impulseTone"
+                      :run-label="impulseStatusHeadline"
+                      :run-done="impulseAveragesTaken"
+                      :run-total="impulseAverageCount"
+                      :run-detail="impulseRunDetail"
+                      :run-settings="impulseRunSettings"
+                      :status="impulseStatus"
+                      :live-drawn="impulseLiveDrawn"
+                      :surface3d="decayUses3d"
+                      :csd-fft-length="impulseCsdFftLength"
+                      :burst-resolution="impulseBurstResolution"
+                      :burst-full-depth-hz="impulseBurstFullDepthHz"
+                      :burst-max-periods="impulseBurstMaxPeriods"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :current-window="z.currentWindow"
+                      :expand-target="z.root"
+                      :can-autofit="!!impulseDisplayPanel?.canAutofit"
+                      :autofit-title="impulseDisplayPanel?.autofitTitle"
+                      :time-from-ms="impulseTimeFromMs"
+                      :time-to-ms="impulseTimeToMs"
+                      :freq-from-hz="impulseFreqFromHz"
+                      :freq-to-hz="impulseFreqToHz"
+                      :y-top-db="impulseYTopDb"
+                      :y-bottom-db="impulseYBottomDb"
+                      :overlays="overlays"
+                      :drawn-overlays="impulseDrawnOverlays"
+                      v-model:view="impulseView"
+                      v-model:thick-lines="impulseThickLines"
+                      v-model:normalised="impulseNormalised"
+                      v-model:show-phase="impulseShowPhase"
+                      v-model:show-coherence="impulseShowCoherence"
+                      v-model:show-data-points="impulseShowDataPoints"
+                      v-model:harmonic-orders="impulseHarmonicOrders"
+                      v-model:decay-mode="impulseDecayMode"
+                      v-model:decay-filled="impulseDecayFilled"
+                      v-model:decay-colored-curves="impulseDecayColoredCurves"
+                      v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
+                      v-model:decay-mesh-time="impulseDecayMeshTime"
+                      v-model:rotation-deg="impulseDecayRotationDeg"
+                      v-model:depth-percent="impulseDecayDepthPercent"
+                      v-model:move-x="impulseDecayMoveX"
+                      v-model:move-y="impulseDecayMoveY"
+                      v-model:magnification="impulseDecayMagnification"
+                      v-model:explode-z="impulseDecayExplodeZ"
+                      @autofit="impulseDisplayPanel?.autofit()"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onImpulseSetAxis"
+                    />
+                  </template>
+                </ImpulseHarmonicsChart>
                 <!-- Both decay surfaces, drawn by one chart: they differ in what the depth axis
                      counts and in nothing about how it is drawn.
 
@@ -7307,6 +7446,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   {{ impulseDecaySubjects[0]?.label }}
                 </p>
                 <DecaySurface3dChart
+                  chrome
                   v-if="decayUses3d"
                   ref="impulseDecay3dChart"
                   :surface="impulseView === 'Csd' ? impulseCsdSurface : impulseBurstSurface"
@@ -7327,8 +7467,62 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :computing="impulseDecayComputing"
                   :error="impulseDecayError"
                   empty-message="Measure an impulse response, and this draws its decay."
-                />
+                >
+                  <template #chrome="z">
+                    <ImpulseChartChrome
+                      :run-tone="impulseTone"
+                      :run-label="impulseStatusHeadline"
+                      :run-done="impulseAveragesTaken"
+                      :run-total="impulseAverageCount"
+                      :run-detail="impulseRunDetail"
+                      :run-settings="impulseRunSettings"
+                      :status="impulseStatus"
+                      :live-drawn="impulseLiveDrawn"
+                      :surface3d="decayUses3d"
+                      :csd-fft-length="impulseCsdFftLength"
+                      :burst-resolution="impulseBurstResolution"
+                      :burst-full-depth-hz="impulseBurstFullDepthHz"
+                      :burst-max-periods="impulseBurstMaxPeriods"
+                      :zoomed="false"
+                      :can-go-back="false"
+                      :current-window="() => null"
+                      :expand-target="z.root"
+                      :can-autofit="!!impulseDisplayPanel?.canAutofit"
+                      :autofit-title="impulseDisplayPanel?.autofitTitle"
+                      :time-from-ms="impulseTimeFromMs"
+                      :time-to-ms="impulseTimeToMs"
+                      :freq-from-hz="impulseFreqFromHz"
+                      :freq-to-hz="impulseFreqToHz"
+                      :y-top-db="impulseYTopDb"
+                      :y-bottom-db="impulseYBottomDb"
+                      :overlays="overlays"
+                      :drawn-overlays="impulseDrawnOverlays"
+                      v-model:view="impulseView"
+                      v-model:thick-lines="impulseThickLines"
+                      v-model:normalised="impulseNormalised"
+                      v-model:show-phase="impulseShowPhase"
+                      v-model:show-coherence="impulseShowCoherence"
+                      v-model:show-data-points="impulseShowDataPoints"
+                      v-model:harmonic-orders="impulseHarmonicOrders"
+                      v-model:decay-mode="impulseDecayMode"
+                      v-model:decay-filled="impulseDecayFilled"
+                      v-model:decay-colored-curves="impulseDecayColoredCurves"
+                      v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
+                      v-model:decay-mesh-time="impulseDecayMeshTime"
+                      v-model:rotation-deg="impulseDecayRotationDeg"
+                      v-model:depth-percent="impulseDecayDepthPercent"
+                      v-model:move-x="impulseDecayMoveX"
+                      v-model:move-y="impulseDecayMoveY"
+                      v-model:magnification="impulseDecayMagnification"
+                      v-model:explode-z="impulseDecayExplodeZ"
+                      @autofit="impulseDisplayPanel?.autofit()"
+                      
+                      @set-axis="onImpulseSetAxis"
+                    />
+                  </template>
+                </DecaySurface3dChart>
                 <DecaySurfaceChart
+                  chrome
                   v-else
                   ref="impulseDecayChart"
                   :surface="impulseView === 'Csd' ? impulseCsdSurface : impulseBurstSurface"
@@ -7345,7 +7539,60 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   empty-message="Measure an impulse response, and this draws its decay."
                   @update:rotation-deg="impulseDecayRotationDeg = $event"
                   @update:depth-percent="impulseDecayDepthPercent = $event"
-                />
+                >
+                  <template #chrome="z">
+                    <ImpulseChartChrome
+                      :run-tone="impulseTone"
+                      :run-label="impulseStatusHeadline"
+                      :run-done="impulseAveragesTaken"
+                      :run-total="impulseAverageCount"
+                      :run-detail="impulseRunDetail"
+                      :run-settings="impulseRunSettings"
+                      :status="impulseStatus"
+                      :live-drawn="impulseLiveDrawn"
+                      :surface3d="decayUses3d"
+                      :csd-fft-length="impulseCsdFftLength"
+                      :burst-resolution="impulseBurstResolution"
+                      :burst-full-depth-hz="impulseBurstFullDepthHz"
+                      :burst-max-periods="impulseBurstMaxPeriods"
+                      :zoomed="false"
+                      :can-go-back="false"
+                      :current-window="() => null"
+                      :expand-target="z.root"
+                      :can-autofit="!!impulseDisplayPanel?.canAutofit"
+                      :autofit-title="impulseDisplayPanel?.autofitTitle"
+                      :time-from-ms="impulseTimeFromMs"
+                      :time-to-ms="impulseTimeToMs"
+                      :freq-from-hz="impulseFreqFromHz"
+                      :freq-to-hz="impulseFreqToHz"
+                      :y-top-db="impulseYTopDb"
+                      :y-bottom-db="impulseYBottomDb"
+                      :overlays="overlays"
+                      :drawn-overlays="impulseDrawnOverlays"
+                      v-model:view="impulseView"
+                      v-model:thick-lines="impulseThickLines"
+                      v-model:normalised="impulseNormalised"
+                      v-model:show-phase="impulseShowPhase"
+                      v-model:show-coherence="impulseShowCoherence"
+                      v-model:show-data-points="impulseShowDataPoints"
+                      v-model:harmonic-orders="impulseHarmonicOrders"
+                      v-model:decay-mode="impulseDecayMode"
+                      v-model:decay-filled="impulseDecayFilled"
+                      v-model:decay-colored-curves="impulseDecayColoredCurves"
+                      v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
+                      v-model:decay-mesh-time="impulseDecayMeshTime"
+                      v-model:rotation-deg="impulseDecayRotationDeg"
+                      v-model:depth-percent="impulseDecayDepthPercent"
+                      v-model:move-x="impulseDecayMoveX"
+                      v-model:move-y="impulseDecayMoveY"
+                      v-model:magnification="impulseDecayMagnification"
+                      v-model:explode-z="impulseDecayExplodeZ"
+                      @autofit="impulseDisplayPanel?.autofit()"
+                      
+                      @set-axis="onImpulseSetAxis"
+                    />
+                  </template>
+                </DecaySurfaceChart>
 
                 <!-- One chart per checked history item, stacked under the primary. A decay surface
                      is a heatmap and cannot overlay, so this is what comparing runs looks like

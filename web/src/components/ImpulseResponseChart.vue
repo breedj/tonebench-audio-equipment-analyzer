@@ -49,6 +49,8 @@ const annotationList = defineModel<ChartAnnotation[]>('annotations', { default: 
 // with no default to `false`, which silently turned the ordinal badges off on every chart but
 // the FFT's -- see AnnotationOverlayOptions.numbers for the whole of it.
 const props = withDefaults(defineProps<{
+  /** Drawn inside the impulse screen's chart card (ImpulseChartChrome, through the `chrome` slot). */
+  chrome?: boolean
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
   impulse: ImpulseTraceJson | null
@@ -566,9 +568,13 @@ watch(
 
 <template>
   <!-- A card like every panel beside it — the 2026-10-12 mockups. -->
-  <section ref="root" class="relative flex flex-col gap-1 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
-    <ExpandToggle class="absolute right-3 top-3" :target="root" />
-    <div class="min-h-6 pr-9 flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
+  <section ref="root" class="relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800" :class="props.chrome ? '' : 'gap-1 p-3'">
+    <!-- The impulse screen's chart card (ImpulseChartChrome) when `chrome`: it replaces this chart's
+         header and expand button. Left out — a report — the chart is as it was. -->
+    <slot name="chrome" v-bind="{ zoomed, canGoBack, back: zoomBack, reset: resetZoom, root, currentWindow }" />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-1 px-3 pb-3' : 'contents'">
+    <ExpandToggle v-if="!props.chrome" class="absolute right-3 top-3" :target="root" />
+    <div v-if="!props.chrome" class="min-h-6 pr-9 flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
       <span>Impulse response</span>
       <span v-if="impulse">
         peak {{ peakLabel }} · gate −{{ impulse.gatePreMs }}/+{{ impulse.gatePostMs }} ms ·
@@ -590,6 +596,7 @@ watch(
     <div class="relative" :class="annotationArmed ? 'cursor-crosshair' : ''">
       <div ref="container" class="w-full"></div>
       <ChartAnnotationOverlay :controller="annotationOverlay" />
+    </div>
     </div>
   </section>
 </template>

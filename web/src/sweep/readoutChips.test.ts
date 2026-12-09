@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ThdSweepPoint } from '../api/client'
 import { sweepReadoutChips } from './readoutChips'
-import { formatDistortion, sweepMetricColumns, sweepMetricRow } from './readings'
+import { formatDistortion, sweepMetricColumnColors, sweepMetricColumns, sweepMetricRow } from './readings'
 import { parseSweepAxisDrafts, sweepAxisDraftsOf } from './setAxis'
 
 function point(overrides: Partial<ThdSweepPoint> = {}): ThdSweepPoint {
@@ -128,5 +128,25 @@ describe('the sweep chart card', () => {
   it('draws the old header and legend only without chrome, the report\'s render', () => {
     expect(chart).toContain('<div v-if="hasData && !props.chrome"')
     expect(chart).toContain('<template v-if="props.chrome">')
+  })
+})
+
+describe('the readings table header colours', () => {
+  it('gives each trace column its line colour, one entry per column, and none to the rest', () => {
+    for (const family of ['thd', 'imd'] as const) {
+      for (const highest of [5, 9]) {
+        const columns = sweepMetricColumns('Conventional', family, 'frequency', highest)
+        const colors = sweepMetricColumnColors('Conventional', family, 'frequency', highest)
+        expect(colors.length).toBe(columns.length)
+      }
+    }
+    const columns = sweepMetricColumns('FrequencyNormalized', 'thd', 'frequency')
+    const colors = sweepMetricColumnColors('FrequencyNormalized', 'thd', 'frequency')
+    const byLabel = Object.fromEntries(columns.map((label, i) => [label, colors[i]]))
+    expect(byLabel).toMatchObject({ nTHD: 'thd', nD2: 'd2', nD3: 'd3', 'nD6+': 'd6plus', 'THD+N': 'thdn', SNR: 'snr', SINAD: 'sinad', 'Noise floor': 'noise', Magnitude: 'magnitude', Frequency: null, Generator: null, Power: null })
+    const imd = sweepMetricColumns('Conventional', 'imd', 'outputVolt', 8)
+    const imdColors = sweepMetricColumnColors('Conventional', 'imd', 'outputVolt', 8)
+    expect(imdColors[imd.indexOf('IM7')]).toBe('d6plus')
+    expect(imdColors[imd.indexOf('Pair RMS')]).toBeNull()
   })
 })

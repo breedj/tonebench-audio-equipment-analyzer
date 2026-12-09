@@ -1,6 +1,7 @@
 import type { ThdMethodName, ThdSweepPoint } from '../api/client'
 import { sinadDb, sweepDistortionDb, sweepTraceLabel, sweepTraceValue, type SweepTraceFamily, type SweepTraceKey } from './points'
 import { dbvToVolt, formatSweepX, sweepXLabel, sweepXValue, type SweepXAxis } from './xAxis'
+import type { SweepTraceColorKey } from './traceColors'
 
 /**
  * The sweep chart's metrics table as pure functions: the columns, one row per point, and the
@@ -103,6 +104,8 @@ interface MetricColumnSpec {
   label: string
   /** 0 = what was played and what came back; 1 = the distortion orders. See {@link sweepReadoutLines}. */
   readoutLine: 0 | 1
+  /** The trace this column is a reading of, whose line colour its header takes -- null for none. */
+  color: SweepTraceColorKey | null
 }
 
 /**
@@ -123,26 +126,27 @@ function sweepMetricColumnSpecs(
   highestImdOrder: number,
 ): MetricColumnSpec[] {
   const t = (key: SweepTraceKey) => sweepTraceLabel(key, method, family)
-  const level = (label: string): MetricColumnSpec => ({ label, readoutLine: 0 })
-  const order = (label: string): MetricColumnSpec => ({ label, readoutLine: 1 })
+  const level = (label: string, color: SweepTraceColorKey | null = null): MetricColumnSpec => ({ label, readoutLine: 0, color })
+  const order = (label: string, color: SweepTraceColorKey): MetricColumnSpec => ({ label, readoutLine: 1, color })
   if (family === 'imd') {
     return [
       level(sweepXLabel(xAxis)),
       ...(showsGeneratorColumn(xAxis) ? [level('Generator')] : []),
-      order(t('thd')), level('Magnitude'),
-      order(t('d2')), order(t('d3')), order(t('d4')), order(t('d5')),
-      ...imdHighOrderLabels(highestImdOrder).map(order),
-      level('Power'), level('Noise floor'),
+      order(t('thd'), 'thd'), level('Magnitude', 'magnitude'),
+      order(t('d2'), 'd2'), order(t('d3'), 'd3'), order(t('d4'), 'd4'), order(t('d5'), 'd5'),
+      // Every order past IM5 is drawn as the one IM6+ trace, so each takes its colour.
+      ...imdHighOrderLabels(highestImdOrder).map((label) => order(label, 'd6plus')),
+      level('Power'), level('Noise floor', 'noise'),
       level('Low tone'), level('High tone'), level('Pair RMS'),
     ]
   }
   return [
     level(sweepXLabel(xAxis)),
     ...(showsGeneratorColumn(xAxis) ? [level('Generator')] : []),
-    order(t('thd')), level('Magnitude'),
-    order(t('d2')), order(t('d3')), order(t('d4')), order(t('d5')), order(t('d6plus')),
-    level('Power'), level('Noise floor'),
-    level('THD+N'), level('SNR'), level('SINAD'),
+    order(t('thd'), 'thd'), level('Magnitude', 'magnitude'),
+    order(t('d2'), 'd2'), order(t('d3'), 'd3'), order(t('d4'), 'd4'), order(t('d5'), 'd5'), order(t('d6plus'), 'd6plus'),
+    level('Power'), level('Noise floor', 'noise'),
+    level('THD+N', 'thdn'), level('SNR', 'snr'), level('SINAD', 'sinad'),
   ]
 }
 
@@ -182,6 +186,20 @@ function formatDbv(dbv: number | undefined): string {
  */
 export function sweepMetricColumns(method: ThdMethodName, family: SweepTraceFamily, xAxis: SweepXAxis, highestImdOrder = 5): string[] {
   return sweepMetricColumnSpecs(method, family, xAxis, highestImdOrder).map((c) => c.label)
+}
+
+/**
+ * Which trace each of those columns reads, in the same order -- the screen's readout colours a header
+ * with its line's colour, the legend chips' swatches, so THD, D2 … read as the lines they are. Null
+ * for a column that is no trace (the x value, the generator, the power, the tone levels).
+ */
+export function sweepMetricColumnColors(
+  method: ThdMethodName,
+  family: SweepTraceFamily,
+  xAxis: SweepXAxis,
+  highestImdOrder = 5,
+): (SweepTraceColorKey | null)[] {
+  return sweepMetricColumnSpecs(method, family, xAxis, highestImdOrder).map((c) => c.color)
 }
 
 /**

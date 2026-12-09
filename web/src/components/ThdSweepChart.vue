@@ -49,7 +49,7 @@ import {
   type SweepTraceKey,
 } from '../sweep/points'
 import { SWEEP_TRACE_COLORS } from '../sweep/traceColors'
-import { imdHighestOrder, sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepReadoutLines, type SweepUnit } from '../sweep/readings'
+import { imdHighestOrder, sweepLoadOhmsFromParams, sweepMetricColumnColors, sweepMetricColumns, sweepMetricRow, sweepReadoutLines, type SweepUnit } from '../sweep/readings'
 import { isSuspect, suspectSentence } from '../sweep/suspect'
 import {
   decadeOrFallbackSplits,
@@ -949,6 +949,8 @@ const metricGroups = computed(() => {
     key: string
     name: string | null
     columns: string[]
+    /** Each column's trace colour, or null -- its header is drawn in its line's colour. */
+    colors: (string | null)[]
     /** Indices into `columns`/`values`, one array per readout line — see sweepReadoutLines. */
     lines: number[][]
     rows: { key: string; label: string; colorClass: string; values: string[]; suspect: string }[]
@@ -985,6 +987,7 @@ const metricGroups = computed(() => {
         key,
         name,
         columns: metricColumns(method, traceFamily, highestOrder),
+        colors: sweepMetricColumnColors(method, traceFamily, props.xAxis, highestOrder).map((c) => (c ? sweepTraceColor(c, isDark.value) : null)),
         lines: metricLines(method, traceFamily, highestOrder),
         rows,
       })
@@ -1903,7 +1906,13 @@ onBeforeUnmount(() => {
           <template v-for="(line, lineIdx) in group.lines" :key="lineIdx">
             <tr class="text-neutral-400 dark:text-neutral-500">
               <th class="py-0.5 pr-2 text-left font-normal"><span class="sr-only">Channel</span></th>
-              <th v-for="i in line" :key="i" class="py-0.5 pr-2 text-left font-normal">
+              <th
+                v-for="i in line"
+                :key="i"
+                class="py-0.5 pr-2 text-left"
+                :class="group.colors[i] ? 'font-semibold' : 'font-normal'"
+                :style="group.colors[i] ? { color: group.colors[i]! } : undefined"
+              >
                 {{ group.columns[i] }}
               </th>
             </tr>

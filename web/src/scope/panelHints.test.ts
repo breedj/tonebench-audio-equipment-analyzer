@@ -274,9 +274,10 @@ describe('the Force trigger button', () => {
   })
 
   it('shares a row with Autoset rather than taking one of its own', () => {
+    // In the measurement bar's run controls since the icon-rail port (HANDOVER.md §3.4), before Run.
     const autoset = app.indexOf('@click="autosetOscilloscope"')
     const force = app.indexOf('@click="forceOscilloscopeTrigger"')
-    const row = app.lastIndexOf('<div class="grid grid-cols-2 gap-2">', autoset)
+    const row = app.lastIndexOf('<div v-else-if="isOscilloscope" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">', autoset)
 
     expect(row).toBeGreaterThan(-1)
     expect(force).toBeGreaterThan(autoset)

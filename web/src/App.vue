@@ -28,7 +28,7 @@ import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
 import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
-import { SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
+import { OSCILLOSCOPE_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -86,6 +86,7 @@ import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
 import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './layout/responseRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
+import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
 import SaveMeasurementDialog from './components/SaveMeasurementDialog.vue'
 import OscilloscopeScreenChart from './components/OscilloscopeScreenChart.vue'
 import ScopeXyChart from './components/ScopeXyChart.vue'
@@ -2791,6 +2792,14 @@ watch(
 )
 
 const scopeConfigPanel = ref<InstanceType<typeof ScopeConfigPanel> | null>(null)
+/** The Display panel, for the Autofit beside the status line (its own button left the panel with the
+ *  icon-rail port, 2026-12-09). */
+const scopeDisplayPanel = ref<InstanceType<typeof ScopeDisplayPanel> | null>(null)
+const SCOPE_DRAWER_TABS = scopeDrawerTabs()
+/** The drawer's Annotations tab: the scope has one chart that carries notes. */
+const SCOPE_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: OSCILLOSCOPE_ANNOTATION_VIEW, label: 'Oscilloscope', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
 const scopeGeneratorPanel = ref<InstanceType<typeof GeneratorPanel> | null>(null)
 
 /** This screen's own staged stimulus, never the FFT screen's — see useScopeStimulus.ts. */
@@ -6861,6 +6870,70 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <!-- AUTOSET and FORCE TRIGGER as light buttons before the run trio (HANDOVER.md §3.4): what
+                 Autoset writes crosses two panels, and Force is what gives it something to read on a
+                 Normal run nothing is crossing. Run arms in whatever mode is staged; SINGLE captures
+                 one record and holds it whatever the Mode says, as a bench scope's own Single does. -->
+            <div v-else-if="isOscilloscope" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                type="button"
+                class="btn-panel-accent h-9 w-auto flex-none px-3"
+                :disabled="!scopeExtremes"
+                :title="
+                  scopeExtremes
+                    ? 'Fits the vertical to the signal, sets the timebase to about three of its cycles and the trigger to the middle of it, and shows the whole record.'
+                    : 'Capture something first — Autoset reads the record on screen.'
+                "
+                @click="autosetOscilloscope"
+              >
+                Autoset
+              </button>
+              <button
+                type="button"
+                class="btn-panel-accent h-9 w-auto flex-none px-3"
+                :disabled="!scopeCanForceTrigger"
+                :title="
+                  scopeCanForceTrigger
+                    ? 'Captures a record now, without waiting for a trigger. For a run whose level nothing is crossing: the record is drawn flagged Untriggered, and the run then goes on waiting.'
+                    : scopeMode === 'Roll' && scopeRunning
+                      ? 'Roll has no trigger to force — it draws the newest window continuously.'
+                      : 'Press Run or Single first — there is no trigger to force on a stopped scope.'
+                "
+                @click="forceOscilloscopeTrigger"
+              >
+                Force trigger
+              </button>
+              <button
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="scopeRunning || !!scopeConfigPanel?.invalid"
+                :title="scopeConfigPanel?.invalid ?? 'Arms the trigger in the staged mode and keeps capturing.'"
+                @click="scopeConfigPanel?.run()"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                type="button"
+                class="btn-run-single h-9 flex-none px-4"
+                :disabled="scopeRunning || !!scopeConfigPanel?.invalid"
+                :title="scopeConfigPanel?.invalid ?? 'Captures one record and holds it, whatever the Mode dropdown says.'"
+                @click="scopeConfigPanel?.run(true)"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
+                Single
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!scopeRunning"
+                title="Stops the run and silences the generator. Whatever was last captured stays on screen."
+                @click="cancelOscilloscopeRun"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <!-- Separates what is selected from what can be done to it. Purely a rule: `aria-hidden`
                  so it is not read out as a control. -->
             <span class="mx-2 h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800" aria-hidden="true"></span>
@@ -8097,173 +8170,134 @@ onBeforeUnmount(() => stopLoadPolling?.())
           </template>
 
           <template v-else-if="isOscilloscope">
-            <MeasurementLayout>
-              <template #rail>
-                <!-- RUN / SINGLE / STOP. Run arms in whatever mode is staged -- Auto and Normal
-                     re-arm themselves, Roll never triggers at all -- and SINGLE captures one record
-                     and holds it whatever the Mode dropdown says, which is how a bench scope's own
-                     Single button behaves. -->
-                <div class="flex gap-3">
-                  <button
-                    type="button"
-                    class="btn-run-go"
-                    :disabled="scopeRunning || !!scopeConfigPanel?.invalid"
-                    :title="scopeConfigPanel?.invalid ?? 'Arms the trigger in the staged mode and keeps capturing.'"
-                    @click="scopeConfigPanel?.run()"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                    Run
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-run-single"
-                    :disabled="scopeRunning || !!scopeConfigPanel?.invalid"
-                    :title="scopeConfigPanel?.invalid ?? 'Captures one record and holds it, whatever the Mode dropdown says.'"
-                    @click="scopeConfigPanel?.run(true)"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
-                    Single
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-run-stop"
-                    :disabled="!scopeRunning"
-                    title="Stops the run and silences the generator. Whatever was last captured stays on screen."
-                    @click="cancelOscilloscopeRun"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                    Stop
-                  </button>
-                </div>
+            <!-- The icon-rail frame (HANDOVER.md §3.4, 2026-12-09). Run, Single, Stop, Autoset and
+                 Force trigger are in the measurement bar; Selected measurements, Reading over time,
+                 annotations, notes and history are the results drawer. ScopeConfigPanel and
+                 ScopeDisplayPanel are each one form, mounted once (Acquire, Display) with their
+                 other sections carried to their own items by RailItemPortal. -->
+            <IconRailLayout :items="SCOPE_RAIL_ITEMS">
+              <template #item-generator>
+                  <GeneratorPanel
+                    ref="scopeGeneratorPanel"
+                    :ranges="ranges"
+                    :device-kind="status?.deviceKind"
+                    :restore="scopeGeneratorRestore"
+                    :stimulus="scopeStimulus"
+                    :show-load="false"
+                    :staged-sample-rate-hz="scopeStagedSampleRateHz"
+                    filtered
+                    @change="applyScopeGeneratorLive"
+                  />
+              </template>
+              <template #item-acquire>
+                  <ScopeConfigPanel
+                    ref="scopeConfigPanel"
+                    :running="scopeRunning"
+                    :ranges="ranges"
+                    :measured-max-v="scopeExtremes?.maxV ?? null"
+                    :measured-min-v="scopeExtremes?.minV ?? null"
+                    :trigger-level-offset-v="scopeTriggerLevelOffsetV"
+                    :stimulus-kind="scopeStimulus.kind.value"
+                    v-model:trigger-level-v="scopeTriggerLevelV"
+                    v-model:trigger-hysteresis-v="scopeTriggerHysteresisV"
+                    v-model:trigger-source="scopeTriggerSource"
+                    v-model:trigger-kind="scopeTriggerKind"
+                    v-model:trigger-level-low-v="scopeTriggerLevelLowV"
+                    v-model:record-seconds="scopeRecordSeconds"
+                    v-model:autoscale-timebase="scopeAutoscaleTimebase"
+                    v-model:pre-trigger-fraction="scopePreTriggerFraction"
+                    v-model:mode="scopeMode"
+                    v-model:accumulation="scopeAccumulation"
+                    v-model:average-count="scopeAverageCount"
+                    v-model:sample-rate-hz="scopeStagedSampleRateHz"
+                    @run="runOscilloscope"
+                    @retune="onScopeRetune"
+                    @auto-timebase="autoscopeTimebase"
+                    @lf-reject-change="scopeTriggerLfReject = $event"
+                  />
 
-                <!-- AUTOSET. In the run row rather than the display rail, which is where a bench
-                     instrument puts it and is the honest place: what it writes crosses two panels.
-                     Disabled with nothing captured, because every figure it uses is measured.
-
-                     In the panel action's own violet rather than the outlined grey it wore until
-                     2026-11-21 (Joost): it is the same kind of control as Autofit at the top of the
-                     display rail — one press that frames the trace — so the two read as the pair they
-                     are, and neither is mistaken for the saturated blocks beside it that start a run.
-
-                     What it did used to be reported on a line under it, and that line is gone with
-                     the same change: it appeared after the first press and stayed for the rest of
-                     the session, taking two rows off the rail to describe a press whose whole
-                     result is already on screen in the controls it wrote. -->
-                <!-- FORCE beside it (2026-12-01), a bench scope's Force Trig. One row for the two
-                     because they are the pair a reader reaches for together: a Normal run on a
-                     level nothing crosses shows nothing, so Autoset has nothing to read -- Force
-                     puts a record on screen, and Autoset can then set the level from it. Enabled
-                     only while a triggered run is going: a stopped scope has nothing to force and
-                     Roll has no trigger at all. -->
-                <div class="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    class="btn-panel-accent"
-                    :disabled="!scopeExtremes"
-                    :title="
-                      scopeExtremes
-                        ? 'Fits the vertical to the signal, sets the timebase to about three of its cycles and the trigger to the middle of it, and shows the whole record.'
-                        : 'Capture something first — Autoset reads the record on screen.'
-                    "
-                    @click="autosetOscilloscope"
-                  >
-                    Autoset
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-panel-accent"
-                    :disabled="!scopeCanForceTrigger"
-                    :title="
-                      scopeCanForceTrigger
-                        ? 'Captures a record now, without waiting for a trigger. For a run whose level nothing is crossing: the record is drawn flagged Untriggered, and the run then goes on waiting.'
-                        : scopeMode === 'Roll' && scopeRunning
-                          ? 'Roll has no trigger to force — it draws the newest window continuously.'
-                          : 'Press Run or Single first — there is no trigger to force on a stopped scope.'
-                    "
-                    @click="forceOscilloscopeTrigger"
-                  >
-                    Force trigger
-                  </button>
-                </div>
-
-                <GeneratorPanel
-                  ref="scopeGeneratorPanel"
-                  :ranges="ranges"
-                  :device-kind="status?.deviceKind"
-                  :restore="scopeGeneratorRestore"
-                  :stimulus="scopeStimulus"
-                  :show-load="false"
-                  :staged-sample-rate-hz="scopeStagedSampleRateHz"
-                  filtered
-                  @change="applyScopeGeneratorLive"
-                />
-
-                <ScopeConfigPanel
-                  ref="scopeConfigPanel"
-                  :running="scopeRunning"
-                  :ranges="ranges"
-                  :measured-max-v="scopeExtremes?.maxV ?? null"
-                  :measured-min-v="scopeExtremes?.minV ?? null"
-                  :trigger-level-offset-v="scopeTriggerLevelOffsetV"
-                  :stimulus-kind="scopeStimulus.kind.value"
-                  v-model:trigger-level-v="scopeTriggerLevelV"
-                  v-model:trigger-hysteresis-v="scopeTriggerHysteresisV"
-                  v-model:trigger-source="scopeTriggerSource"
-                  v-model:trigger-kind="scopeTriggerKind"
-                  v-model:trigger-level-low-v="scopeTriggerLevelLowV"
-                  v-model:record-seconds="scopeRecordSeconds"
-                  v-model:autoscale-timebase="scopeAutoscaleTimebase"
-                  v-model:pre-trigger-fraction="scopePreTriggerFraction"
-                  v-model:mode="scopeMode"
-                  v-model:accumulation="scopeAccumulation"
-                  v-model:average-count="scopeAverageCount"
-                  v-model:sample-rate-hz="scopeStagedSampleRateHz"
-                  @run="runOscilloscope"
-                  @retune="onScopeRetune"
-                  @auto-timebase="autoscopeTimebase"
-                  @lf-reject-change="scopeTriggerLfReject = $event"
-                />
-
-                <!-- The staged pair as well as the window: the panel's badges are what the next
-                     capture will be, which the Acquisition controls above decide. -->
-                <ScopeMeasurementsPanel
-                  :time-from-s="scopeTimeFromS"
-                  :time-to-s="scopeTimeToS"
-                  :staged-record-seconds="scopeRecordSeconds"
-                  :staged-sample-rate-hz="scopeStagedSampleRateHz"
-                />
-
-                <!-- The generator end only. This screen's capture is taken in `PumpAsync` before
-                     the analysis pipeline, so an analysis patch composed here would filter
-                     nothing, reach no analyzer and be stored in no measurement -- see
-                     `ALL_FILTER_GROUPS`. What it buys is a band-limited square: the rise time this
-                     analyzer's own DAC imposes is about the edge it can produce, and a square
-                     rolled off at a stated corner is a figure rather than an artefact.
-
-                     At the foot of the column by default (asked for in docs/TODO.txt): it is set up
-                     once and left, where every panel above it is touched on every run. A reader who
-                     wants it higher can drag it, and that order is kept per kind. -->
+                  <!-- The staged pair as well as the window: the panel's badges are what the next
+                       capture will be, which the Acquisition controls above decide. Here until the
+                       chart card's status strip says it (HANDOVER.md §3.4). -->
+                  <ScopeMeasurementsPanel
+                    :time-from-s="scopeTimeFromS"
+                    :time-to-s="scopeTimeToS"
+                    :staged-record-seconds="scopeRecordSeconds"
+                    :staged-sample-rate-hz="scopeStagedSampleRateHz"
+                  />
+              </template>
+              <template #item-filters>
+                <!-- The generator end only: this screen's capture is taken before the analysis
+                     pipeline, so an analysis patch here would filter nothing -- see
+                     `ALL_FILTER_GROUPS`. -->
                 <FilterChainPanel :groups="GENERATOR_FILTER_GROUPS" />
               </template>
-
-              <template #status>
-                <MeasurementStatusBar
-                  :tone="responseRunToneByName(scopePhase)"
-                  :label="scopeProgressLabel"
-                  :done="scopeRecordsTaken"
-                  :total="0"
-                  :badge="scopeTriggerState.state"
-                  :badge-detail="scopeTriggerState.detail"
-                  :badge-tone="scopeTriggerState.tone"
-                >
-                  <span v-if="scopeRecord">
-                    <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ scopeRecord.frameCount.toLocaleString() }}</span>
-                    samples
-                  </span>
-                </MeasurementStatusBar>
+              <template #item-display>
+                  <ScopeDisplayPanel
+                    ref="scopeDisplayPanel"
+                    :record-seconds="scopeRecordSeconds"
+                    :pre-trigger-fraction="scopeDisplayPreTriggerFraction"
+                    v-model:volts-per-division="scopeVoltsPerDivision"
+                    v-model:volt-offset-v="scopeVoltOffsetV"
+                    v-model:autoscale-volts="scopeAutoscaleVolts"
+                    v-model:time-from-s="scopeTimeFromS"
+                    v-model:time-to-s="scopeTimeToS"
+                    v-model:thick-lines="scopeThickLines"
+                    v-model:show-data-points="scopeShowDataPoints"
+                    v-model:show-trigger-level="scopeShowTriggerLevel"
+                    v-model:show-left="scopeShowLeft"
+                    v-model:show-right="scopeShowRight"
+                    v-model:show-residual="scopeShowResidual"
+                    v-model:cursor-style="scopeCursorStyle"
+                    v-model:persistence="scopePersistence"
+                    v-model:intensity-mode="scopeIntensityMode"
+                    v-model:intensity-palette="scopeIntensityPalette"
+                    v-model:maths="scopeMaths"
+                    v-model:math-axes="scopeMathAxes"
+                    v-model:chart-view="scopeChartView"
+                    v-model:drawing="scopeDrawing"
+                    v-model:cursors="scopeCursors"
+                    v-model:mask-on="scopeMaskOn"
+                    v-model:mask-tolerance-v="scopeMaskToleranceV"
+                    v-model:mask-tolerance-s="scopeMaskToleranceS"
+                    :references="visibleScopeOverlays"
+                    :mask-reference-name="scopeMaskReferenceName"
+                    :mask-tally="scopeMaskTally"
+                    @cursors-committed="onScopeCursorsCommitted"
+                    @clear-persistence="scopePersistenceCleared++"
+                  />
               </template>
 
-              <template #default>
+              <div class="flex min-w-0 flex-col gap-2">
+                <div class="flex items-center gap-2">
+                  <div class="min-w-0 flex-1">
+                    <MeasurementStatusBar
+                      :tone="responseRunToneByName(scopePhase)"
+                      :label="scopeProgressLabel"
+                      :done="scopeRecordsTaken"
+                      :total="0"
+                      :badge="scopeTriggerState.state"
+                      :badge-detail="scopeTriggerState.detail"
+                      :badge-tone="scopeTriggerState.tone"
+                    >
+                      <span v-if="scopeRecord">
+                        <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ scopeRecord.frameCount.toLocaleString() }}</span>
+                        samples
+                      </span>
+                    </MeasurementStatusBar>
+                  </div>
+                  <!-- The chart's one Autofit, beside the status line until the chart card is built. -->
+                  <button
+                    type="button"
+                    class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold hover:brightness-95 disabled:opacity-50"
+                    :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
+                    title="Fits both axes to the record on screen: the time window to the whole record, the V/div and centre to the trace inside it."
+                    @click="scopeDisplayPanel?.autofitAll()"
+                  >
+                    Autofit
+                  </button>
+                </div>
+
                 <p v-if="scopeRunError" class="text-xs text-red-600 dark:text-red-400">{{ scopeRunError }}</p>
                 <p v-else-if="scopeError" class="text-xs text-red-600 dark:text-red-400">{{ scopeError }}</p>
 
@@ -8353,60 +8387,34 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   @trigger-level-committed="onScopeTriggerLevelCommitted"
                   @cursors-committed="onScopeCursorsCommitted"
                 />
+              </div>
 
-                <ScopeMeasurementTable
-                  :rows="scopeMeasurementTableRows"
-                  :gated="scopeGated"
-                  @pick-measurements="scopeMeasurementPickerOpen = true"
-                />
-
-                <ScopeTrendPanel
-                  :rows="scopeMeasurementTableRows"
-                  v-model:row-key="scopeTrendRow"
-                  v-model:view="scopeTrendView"
-                />
-
-                <MeasurementNotesPanel />
-                <MeasurementHistoryPanel @error="reportError" @report="openReport" />
-              </template>
-
-              <template #aside>
-                <ScopeDisplayPanel
-                  :record-seconds="scopeRecordSeconds"
-                  :pre-trigger-fraction="scopeDisplayPreTriggerFraction"
-                  v-model:volts-per-division="scopeVoltsPerDivision"
-                  v-model:volt-offset-v="scopeVoltOffsetV"
-                  v-model:autoscale-volts="scopeAutoscaleVolts"
-                  v-model:time-from-s="scopeTimeFromS"
-                  v-model:time-to-s="scopeTimeToS"
-                  v-model:thick-lines="scopeThickLines"
-                  v-model:show-data-points="scopeShowDataPoints"
-                  v-model:show-trigger-level="scopeShowTriggerLevel"
-                  v-model:show-left="scopeShowLeft"
-                  v-model:show-right="scopeShowRight"
-                  v-model:show-residual="scopeShowResidual"
-                  v-model:cursor-style="scopeCursorStyle"
-                  v-model:persistence="scopePersistence"
-                  v-model:intensity-mode="scopeIntensityMode"
-                  v-model:intensity-palette="scopeIntensityPalette"
-                  v-model:maths="scopeMaths"
-                  v-model:math-axes="scopeMathAxes"
-                  v-model:chart-view="scopeChartView"
-                  v-model:drawing="scopeDrawing"
-                  v-model:cursors="scopeCursors"
-                  v-model:mask-on="scopeMaskOn"
-                  v-model:mask-tolerance-v="scopeMaskToleranceV"
-                  v-model:mask-tolerance-s="scopeMaskToleranceS"
-                  :references="visibleScopeOverlays"
-                  :mask-reference-name="scopeMaskReferenceName"
-                  :mask-tally="scopeMaskTally"
-                  @cursors-committed="onScopeCursorsCommitted"
-                  @clear-persistence="scopePersistenceCleared++"
-                />
-
-                <MeasurementChecklist @error="reportError" />
-              </template>
-            </MeasurementLayout>
+              <ResultsDrawer :tabs="SCOPE_DRAWER_TABS">
+                <template #tab-measurements>
+                  <ScopeMeasurementTable
+                    :rows="scopeMeasurementTableRows"
+                    :gated="scopeGated"
+                    @pick-measurements="scopeMeasurementPickerOpen = true"
+                  />
+                </template>
+                <template #tab-trend>
+                  <ScopeTrendPanel
+                    :rows="scopeMeasurementTableRows"
+                    v-model:row-key="scopeTrendRow"
+                    v-model:view="scopeTrendView"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="SCOPE_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
           </template>
 
           <template v-else-if="isCrosstalk">

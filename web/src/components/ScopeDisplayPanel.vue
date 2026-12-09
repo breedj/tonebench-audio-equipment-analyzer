@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import CollapsibleSection from './CollapsibleSection.vue'
-import AnnotationsPanel from './AnnotationsPanel.vue'
-import { OSCILLOSCOPE_ANNOTATION_VIEW } from '../charts/annotationViews'
+import RailItemPortal from './RailItemPortal.vue'
 import { useNumberDrafts } from '../composables/useNumberDrafts'
 import { useOscilloscope } from '../composables/useOscilloscope'
 import { recordExtremes } from '../scope/measurements'
@@ -841,20 +840,14 @@ function stepOffset(direction: 1 | -1) {
   // window's fraction of a division for ever.
   voltOffsetV.value = roundVoltsForWindow(voltOffsetV.value + direction * step, step * 8)
 }
+
+defineExpose({ autofitAll })
 </script>
 
 <template>
-  <!-- The chart's one Autofit, at the top of the rail and in no section at all — the same place on
-       every screen. -->
-  <button
-    type="button"
-    class="btn-panel-accent"
-    title="Fits both axes to the record on screen: the time window to the whole record, the V/div and centre to the trace inside it."
-    @click="autofitAll"
-  >
-    Autofit
-  </button>
-
+  <!-- The chart's one Autofit is beside the status line on the icon-rail screen (2026-12-09) and
+       calls autofitAll through defineExpose: in a rail item a button above the first section would
+       sit above the panel's own header. -->
   <CollapsibleSection
     title="View"
     size="xs"
@@ -879,6 +872,8 @@ function stepOffset(direction: 1 | -1) {
     </p>
   </CollapsibleSection>
 
+  <!-- Its own rail item (Vertical), carried there by the portal: one panel, one form. -->
+  <RailItemPortal item="vertical">
   <CollapsibleSection
     title="Vertical"
     size="xs"
@@ -925,6 +920,7 @@ function stepOffset(direction: 1 | -1) {
       </StepperTile>
     </div>
   </CollapsibleSection>
+  </RailItemPortal>
 
   <!-- The window is the zoom bar's, and these boxes are gone with it (Joost, 2026-11-21): the bar
        is under the chart on every waveform screen, it moves the same one value, and the two of them
@@ -1054,9 +1050,12 @@ function stepOffset(direction: 1 | -1) {
   </CollapsibleSection>
 
 
+  <RailItemPortal item="math">
   <CollapsibleSection
     title="Math"
     size="xs"
+    icon="formula"
+    tone="violet"
     hint="Two channels, each combining two inputs you choose. Each is drawn against its own axis on the right — violet for Math 1, pink and dashed for Math 2 — because a derived quantity is frequently not in volts and, even when it is, routinely far smaller than what it came from."
   >
     <!-- One button per channel, each showing what it computes and opening its own dialog. The
@@ -1155,6 +1154,7 @@ function stepOffset(direction: 1 | -1) {
       @apply="onMathApply"
     />
   </CollapsibleSection>
+  </RailItemPortal>
 
   <CollapsibleSection
     title="Persistence"
@@ -1351,6 +1351,8 @@ function stepOffset(direction: 1 | -1) {
     </table>
   </CollapsibleSection>
 
+  <!-- Under Setup on the rail (HANDOVER.md §3.4): set up once against a reference, then left. -->
+  <RailItemPortal item="mask">
   <CollapsibleSection
     title="Mask"
     size="xs"
@@ -1419,6 +1421,7 @@ function stepOffset(direction: 1 | -1) {
       — of the records this screen read.
     </p>
   </CollapsibleSection>
+  </RailItemPortal>
 
-  <AnnotationsPanel :view="OSCILLOSCOPE_ANNOTATION_VIEW" />
+  <!-- The chart's annotations are the results drawer's Annotations tab (2026-12-09). -->
 </template>

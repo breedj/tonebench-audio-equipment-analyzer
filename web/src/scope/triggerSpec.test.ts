@@ -468,9 +468,12 @@ describe('the Trigger panel\u2019s lists', () => {
   const lists = source.match(/<IconSelect[\s\S]*?\/>/g) ?? []
 
   it('replaced every one of the panel\u2019s dropdowns', () => {
-    // Mode, Records, Source, Kind, Slope, Condition. The sample rate stays a <select>: its options
-    // are a list of numbers, which no figure says anything about.
-    expect(lists).toHaveLength(6)
+    // Mode, Records, Source, Kind, Condition. The sample rate stays a <select>: its options
+    // are a list of numbers, which no figure says anything about. Slope was the sixth until the
+    // icon-rail port (2026-12-09), which made it a segmented control (HANDOVER.md §3.4): three
+    // options, each with its figure, changed in one press.
+    expect(lists).toHaveLength(5)
+    expect(source).toMatch(/<SegmentedToggle v-model="form\.slope" :options="slopeOptions" group-label="Trigger slope" \/>/)
     // And it is now the *only* one. The timebase was the second until 2026-11-21, when it became a
     // stepper tile: its options are numbers too, so a figure would say nothing about them either,
     // but a ladder is driven a step at a time with the trace in view and a popup covers it.

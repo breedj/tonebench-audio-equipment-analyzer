@@ -14,6 +14,8 @@ import { useCaptureDelay } from '../composables/useCaptureDelay'
 import CollapsibleSection from './CollapsibleSection.vue'
 import ChannelPair from './ChannelPair.vue'
 import IconSelect from './IconSelect.vue'
+import RailItemPortal from './RailItemPortal.vue'
+import SegmentedToggle from './SegmentedToggle.vue'
 import ScopeToggleIcon from './ScopeToggleIcon.vue'
 import StepperTile from './StepperTile.vue'
 import { stepLadder } from '../panels/stepperGrid'
@@ -628,7 +630,11 @@ const kindOptions = computed(() =>
 )
 /** The slope's meaning is the <em>kind's</em>, not the option's — the word is the same and the thing it selects is not. */
 const slopeOptions = computed(() =>
-  SCOPE_TRIGGER_SLOPES.map((option) => ({ ...option, title: SCOPE_TRIGGER_SLOPE_HINTS[triggerKind.value] })),
+  SCOPE_TRIGGER_SLOPES.map((option) => ({
+    ...option,
+    title: SCOPE_TRIGGER_SLOPE_HINTS[triggerKind.value],
+    disabled: rolling.value,
+  })),
 )
 const conditionOptions = computed(() => SCOPE_PULSE_CONDITIONS.map((option) => ({ ...option })))
 
@@ -1040,6 +1046,8 @@ function onAutoTimeoutChange(event: Event) {
          beside the record they describe, instead of twice three sections apart. -->
   </CollapsibleSection>
 
+  <!-- Its own rail item (Trigger), carried there by the portal: one panel, one form. -->
+  <RailItemPortal item="trigger">
   <CollapsibleSection title="Trigger">
     <!--
       A listbox showing the chosen option's own figure, rather than a <select>. Every choice in
@@ -1130,7 +1138,9 @@ function onAutoTimeoutChange(event: Event) {
         trigger it decides which stretch IS the pulse, and on a window trigger whether entering or
         leaving fires. Hence the title rather than three dropdowns.
       -->
-      <IconSelect v-model="form.slope" :options="slopeOptions" group-label="Trigger slope" :disabled="rolling" />
+      <!-- A segmented control rather than a listbox (HANDOVER.md §3.4): three options, each with its
+           figure, read at a glance and changed in one press. -->
+      <SegmentedToggle v-model="form.slope" :options="slopeOptions" group-label="Trigger slope" />
     </div>
 
     <!-- The level's box is the precise fallback; the line on the chart is how it is normally set. -->
@@ -1347,4 +1357,5 @@ function onAutoTimeoutChange(event: Event) {
 
     <p v-if="invalid" class="text-xs text-red-600 dark:text-red-400">{{ invalid }}</p>
   </CollapsibleSection>
+  </RailItemPortal>
 </template>

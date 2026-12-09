@@ -29,6 +29,20 @@ const { showPage } = useManual()
       be touched to take a capture — a stimulus, a trigger level and <strong>Run</strong> are
       enough. The rest is for when the picture has raised a question.
     </p>
+    <p>
+      The settings are on the icon rail at the left. Under <strong>Setup</strong>:
+      <strong>Generator</strong>, <strong>Acquire</strong> (the sample rate, the timebase, the
+      pre-trigger and the channels, with the <strong>Record</strong> panel under them),
+      <strong>Trigger</strong>, <strong>Filters</strong> and <strong>Mask</strong>. Under
+      <strong>View</strong>: <strong>Vertical</strong>, <strong>Math</strong> and
+      <strong>Display</strong> (the view, which traces are drawn and how, persistence and the
+      cursors). Each opens over the chart, or pins beside it and the chart makes room.
+      <strong>Autoset</strong>, <strong>Force trigger</strong>, <strong>Run</strong>,
+      <strong>Single</strong> and <strong>Stop</strong> are in the bar at the top, beside the
+      measurement's name. Under the chart, the results drawer holds <strong>Selected
+      measurements</strong>, <strong>Reading over time</strong>, <strong>Annotations</strong>,
+      <strong>Notes</strong> and <strong>History</strong>.
+    </p>
 
     <h3>Acquisition</h3>
     <ul>
@@ -406,7 +420,7 @@ const { showPage } = useManual()
           <td>
             Which inputs are captured — a scope's CH1 and CH2 buttons. An input that is not captured
             is not drawn, is not measured and is not saved; whether a <em>captured</em> channel is
-            drawn is the display rail's own pair.
+            drawn is the Display item's own pair.
           </td>
         </tr>
       </tbody>
@@ -957,7 +971,7 @@ const { showPage } = useManual()
 
     <h2>The generator</h2>
     <p>
-      This screen has its own, at the top of the settings rail, and it is staged and saved with the
+      This screen has its own, the rail's <strong>Generator</strong> item, and it is staged and saved with the
       measurement — independently of the FFT screen's. Press <strong>Run</strong> or
       <strong>Single</strong> and the stimulus goes out with the capture; change it while the scope
       runs and the change reaches the device without interrupting anything. <strong>Stop</strong>
@@ -1032,7 +1046,7 @@ const { showPage } = useManual()
       <em>every sample drawn</em> is what makes an edge or a rise time believable. Zoomed out, each
       column carries both extremes of what it spans, so nothing narrower than a column can hide.
       <strong>Back</strong> steps out one zoom at a time, <strong>Set axis</strong> writes the
-      window into the display rail's boxes, and <strong>Reset zoom</strong> goes all the way out.
+      window into the Vertical item's boxes, and <strong>Reset zoom</strong> goes all the way out.
     </p>
 
     <h3>Display</h3>
@@ -1157,7 +1171,7 @@ const { showPage } = useManual()
             Fits both axes to what is on screen: the time window to the whole record, the V/div and
             centre to the visible traces — the checked history items included, so a stored capture
             taller than the live one is framed rather than left running off the top. A press, never
-            automatic — see <strong>Autoset</strong> in the run row for the other way to frame an
+            automatic — see <strong>Autoset</strong> in the top bar for the other way to frame an
             unknown signal.
           </td>
         </tr>
@@ -1615,7 +1629,7 @@ const { showPage } = useManual()
 
     <h2>The readout under the chart</h2>
     <p>
-      The <strong>Selected measurements</strong> table under the chart shows the readings you are
+      The <strong>Selected measurements</strong> tab of the drawer under the chart shows the readings you are
       watching, large enough to read at a glance. Its header carries three buttons:
       <strong>+</strong> opens the picker, the bar-chart button turns the
       <strong>statistics</strong> columns on and off, and the circular arrow
@@ -1786,7 +1800,7 @@ const { showPage } = useManual()
     <h2 id="scope-math">The math channels</h2>
     <p>
       <strong>Math 1</strong> and <strong>Math 2</strong> each draw one more trace, computed from
-      the captured waveforms. Press either button in the display rail and a dialog offers the seven
+      the captured waveforms. Press either button under Math and a dialog offers the seven
       operations as figures, with <strong>Source A</strong> and <strong>Source B</strong> under
       them — so <em>which</em> inputs the expression reads is yours, and the button and the axis
       then write the sockets rather than A and B: <em>L − R</em>, <em>R − L</em>,
@@ -2092,7 +2106,7 @@ const { showPage } = useManual()
 
     <h2>Autoset</h2>
     <p>
-      <strong>Autoset</strong>, under the run buttons, is one press that makes an unknown signal
+      <strong>Autoset</strong>, in the top bar before the run buttons, is one press that makes an unknown signal
       readable and standing still: it fits the vertical to the measured extremes, sets the
       <strong>timebase</strong> to about five of the signal's own cycles, sets the trigger level
       to the middle of it, and shows the whole of the record it has just asked for. It is a
@@ -2107,7 +2121,7 @@ const { showPage } = useManual()
     </p>
     <div class="manual-note">
       <p>
-        <strong>It is not Autofit.</strong> Autofit, at the top of the display rail, frames the
+        <strong>It is not Autofit.</strong> Autofit, beside the status line above the chart, frames the
         <em>record</em> — the whole of it across. That is the right answer for looking at a capture
         and the wrong one for looking at a waveform: a 20 ms record of a 1 kHz tone drawn whole is
         twenty cycles in a few hundred pixels, where nothing about the shape of one can be read.
@@ -2154,8 +2168,8 @@ const { showPage } = useManual()
 
     <h2 id="scope-autoscale">Autoscale</h2>
     <p>
-      Each of the two knobs — <strong>V/div</strong> on the display rail and
-      <strong>Time/div</strong> under Acquisition — carries an <strong>Autoscale</strong> button at
+      Each of the two knobs — <strong>V/div</strong> under Vertical and
+      <strong>Time/div</strong> under Acquire — carries an <strong>Autoscale</strong> button at
       its right-hand end. It is a <em>toggle</em>, not a press: it lights while it is on, and while
       it is on the knob follows the signal. Turn one on and it fits at once; turn it off and the
       setting stays where the last fit left it.
@@ -2379,7 +2393,7 @@ const { showPage } = useManual()
 
     <h2>The residual</h2>
     <p>
-      Tick <strong>Residual</strong> in the display rail and each drawn channel gets a second,
+      Tick <strong>Residual</strong> under Display and each drawn channel gets a second,
       dashed trace: the window with <strong>one fitted sine subtracted</strong>. What is left is the
       distortion, the noise and anything else the fundamental does not explain — the same view the
       FFT screen's waveform panel offers, on a window you can set.
@@ -2417,7 +2431,7 @@ const { showPage } = useManual()
 
     <h2>Cursors</h2>
     <p>
-      Two pairs of measuring lines, switched on with the two buttons in the display rail and
+      Two pairs of measuring lines, switched on with the two buttons under Display and
       <strong>dragged by the lettered grips on the chart</strong> — time along the bottom edge,
       level down the left. The number boxes beside each are the precise fallback. Switching a pair
       on places it a quarter and three quarters across the window, so it is never stacked somewhere

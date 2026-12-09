@@ -752,6 +752,8 @@ public sealed class OutputImpedanceRunner(
         double resolutionOhms = OutputImpedanceMath.ResolutionOhms(request.LoadOhms, request.SecondLoadOhms);
         var unresolvedHz = new List<double>();
         var unsolvableHz = new List<double>();
+        double magnitudeOnlyLimitOhms = OutputImpedanceMath.MagnitudeOnlyLimitOhms(request.LoadOhms, request.SecondLoadOhms);
+        var magnitudeOnlyHz = new List<double>();
 
         for (int i = 0; i < n; i++)
         {
@@ -770,7 +772,8 @@ public sealed class OutputImpedanceRunner(
             }
             else
             {
-                // A ratio of magnitudes assumes Zout in phase with the loads; a reactive Zout reads low.
+                // A ratio of magnitudes assumes Zout in phase with the loads; a reactive Zout reads low
+                // while it is small against them and high once it is not (MagnitudeOnlyLimitOhms).
                 // Floored at zero: noise can put the two readings a hair the wrong way round, and a
                 // negative resistance is not something this method can report.
                 var z = OutputImpedanceMath.Solve(new Complex(magnitudeRatio, 0.0), request.LoadOhms, request.SecondLoadOhms);
@@ -785,6 +788,8 @@ public sealed class OutputImpedanceRunner(
                 unsolvableHz.Add(a.FreqHz);
             else if (magnitude < resolutionOhms)
                 unresolvedHz.Add(a.FreqHz);
+            else if (!request.RightChannelIsReference && magnitude >= magnitudeOnlyLimitOhms)
+                magnitudeOnlyHz.Add(a.FreqHz);
         }
 
         var trace = ImpedanceTraceBuilder.BuildPoints(ImpedanceTraceKind.Impedance, freqHz, zout, coherence);
@@ -795,6 +800,7 @@ public sealed class OutputImpedanceRunner(
                 + " — those points compare levels read at different ranges, and their Zout is not trustworthy.";
         warning = ResponseCaptureSupport.JoinWarnings(warning, ResolutionWarning(unresolvedHz, n, resolutionOhms, request.NominalOhms));
         warning = ResponseCaptureSupport.JoinWarnings(warning, UnsolvableWarning(unsolvableHz));
+        warning = ResponseCaptureSupport.JoinWarnings(warning, MagnitudeOnlyWarning(magnitudeOnlyHz, magnitudeOnlyLimitOhms, request.SecondLoadOhms is null));
 
         lock (_stateLock)
         {
@@ -857,6 +863,22 @@ public sealed class OutputImpedanceRunner(
             : $"At {SteppedCaptureSupport.Where(unsolvableHz)} the two gains solve to no impedance a source can have, so "
                 + $"{(unsolvableHz.Count == 1 ? "that point is" : "those points are")} not a measurement: check that the load "
                 + "was changed as asked and that the output is connected.";
+
+    /// <summary>
+    /// The sentence for the magnitude-only points whose solved Zout reached the smaller load, where the
+    /// method's in-phase assumption stops being a small error (see
+    /// <see cref="OutputImpedanceMath.MagnitudeOnlyLimitOhms"/>). Null when there are none. With an open
+    /// second pass the solve has no pole, <c>R₁(|1 + Z/R₁| − 1)</c>, so a reactive Zout only ever reads
+    /// low there; with two loads it reads high once past the limit, and the sentence says which.
+    /// </summary>
+    internal static string? MagnitudeOnlyWarning(IReadOnlyList<double> magnitudeOnlyHz, double limitOhms, bool secondPassOpen) =>
+        magnitudeOnlyHz.Count == 0
+            ? null
+            : $"At {SteppedCaptureSupport.Where(magnitudeOnlyHz)} Zout solved to {FormatOhms(limitOhms)} or more, as large as "
+                + "the load. A magnitude-only run assumes Zout is resistive, and there a reactive one — an output transformer's "
+                + "leakage inductance, an output coil — reads far from the truth: "
+                + (secondPassOpen ? "lower than it is. " : "higher than it is, and climbing steeply with frequency. ")
+                + "Turn on Right channel is reference to measure it with its phase.";
 
     /// <summary>"4.61 mΩ" / "0.12 Ω" -- an impedance at the precision a resolution figure needs.</summary>
     internal static string FormatOhms(double ohms) =>

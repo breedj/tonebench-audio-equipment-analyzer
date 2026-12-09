@@ -22,8 +22,12 @@ namespace Tonebench.App.Services;
 ///
 /// <para><see cref="RightChannelIsReference"/> decides what the ratio is. Off, each pass reads the
 /// tone's <em>level</em> on the left input and the ratio is a ratio of magnitudes — the QA40x's
-/// figure, which assumes Zout is in phase with the load and under-reads a reactive one (an output
-/// coil's j0.19 Ω into 8 Ω moves the level by 0.03 dB, as if it were 0.03 Ω). On, the right output
+/// figure, which assumes Zout is in phase with the load. A reactive Zout then reads wrong in both
+/// directions: <b>low</b> while it is small against the loads (an output coil's j0.19 Ω into 8 Ω
+/// moves the level by 0.03 dB, as if it were 0.03 Ω), and <b>high, climbing steeply</b> once it is
+/// comparable with them — with two loads the solve's denominator runs to zero, so a tube amplifier's
+/// 2 Ω + 0.3 mH reads 47 Ω at 10 kHz and 180 Ω at 20 kHz against a true 19 and 38 (2026-12-09). See
+/// <see cref="OutputImpedanceMath.MagnitudeOnlyLimitOhms"/> for the warning that marks it. On, the right output
 /// is looped to the right input in both passes so each gain is a complex value and the ratio is
 /// complex too: Zout comes out with its phase and the coil is recovered.</para>
 /// </summary>
@@ -232,8 +236,8 @@ public static class OutputImpedanceMath
     /// <c>Z = R₁·R₂·(q − 1) / (R₂ − R₁·q)</c>. With the second pass open (<paramref name="secondLoadOhms"/>
     /// null) that is the tutorial's <c>Z = R₁·(q − 1)</c>.
     ///
-    /// <para>A magnitude-only ratio assumes Z in phase with the loads, and a reactive Z reads low —
-    /// see <see cref="OutputImpedanceRequest"/>. For any positive Z the denominator has the sign of
+    /// <para>A magnitude-only ratio assumes Z in phase with the loads, and a reactive Z reads low while
+    /// it is small against them and high once it is not — see <see cref="OutputImpedanceRequest"/>. For any positive Z the denominator has the sign of
     /// <c>R₂ − R₁</c> (it is <c>R₂·(R₂ − R₁)/(R₂ + Z)</c>); a ratio that puts it at zero or the wrong
     /// side — which no positive Z produces, but noise on a very high damping factor can — is clamped
     /// to <see cref="ImpedanceMath.MaxOhms"/> rather than returned as a negative or infinite resistance.</para>
@@ -273,6 +277,23 @@ public static class OutputImpedanceMath
         double q = secondLoadOhms is { } r2 && r2 < firstLoadOhms ? 1.0 / step : step;
         return Solve(new Complex(q, 0.0), firstLoadOhms, secondLoadOhms).Magnitude;
     }
+
+    /// <summary>
+    /// The solved |Zout| at and above which a <em>magnitude-only</em> point is flagged: the smaller of
+    /// the two loads, or the one load when the second pass is open.
+    ///
+    /// <para>A magnitude ratio cannot tell resistance from reactance, and the method assumes the first.
+    /// While Zout is small against the loads that costs little and reads a reactive Zout low; once it
+    /// is comparable with them the error is tens of percent either way — a pure reactance equal to a
+    /// 4 Ω second load reads 2.9 Ω with 8 Ω first, and one equal to 8 Ω reads 11.1 Ω — and beyond, with
+    /// two loads, it runs away: <c>R₂ − R₁·q</c> is <c>R₂(R₂ − R₁)/(R₂ + Z)</c> for a resistive Z, at
+    /// half its low-Zout value at this limit and heading for zero, so every point past it is mostly the
+    /// method's assumption and the passes' noise. Found on the simulator's tube model, which read
+    /// 1457.5 Ω at 20 kHz for a source of 107.5 Ω (2026-12-09). A referenced run solves the complex
+    /// ratio and is exact there, so it is never flagged.</para>
+    /// </summary>
+    public static double MagnitudeOnlyLimitOhms(double firstLoadOhms, double? secondLoadOhms) =>
+        secondLoadOhms is { } r2 ? Math.Min(firstLoadOhms, r2) : firstLoadOhms;
 
     /// <summary>
     /// <paramref name="z"/>, or <see cref="ImpedanceMath.MaxOhms"/> where it is past it or not a

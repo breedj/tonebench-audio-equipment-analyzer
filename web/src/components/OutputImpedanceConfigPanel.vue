@@ -527,7 +527,7 @@ function run() {
 
     <label
       class="tb-check-row"
-      title="Loop the right output to the right input, in both passes, and measure each gain as a complex value. Off, the ratio is one of levels and Zout is assumed in phase with the load — an output coil's reactance is then under-read (the tutorial's 0.066 Ω against 0.19 Ω from its 1.5 µH). On, Zout comes out with its phase and the coil is recovered."
+      title="Loop the right output to the right input, in both passes, and measure each gain as a complex value. Off, the ratio is one of levels and Zout is assumed in phase with the load — a reactive Zout is then read low while small (the tutorial's 0.066 Ω against 0.19 Ω from its 1.5 µH) and high once it is as large as the load (a tube amplifier's transformer: 180 Ω at 20 kHz against 38). On, Zout comes out with its phase and the coil is recovered."
     >
       <input v-model="form.rightChannelIsReference" type="checkbox" :disabled="running" />
       Right channel is reference

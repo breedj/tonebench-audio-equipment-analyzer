@@ -8763,6 +8763,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
 
               <div class="flex min-w-0 flex-col gap-2">
                 <p v-if="outputImpedanceError" class="text-xs text-red-600 dark:text-red-400">{{ outputImpedanceError }}</p>
+                <!-- The run's warning line above the chart, as on the crosstalk and response screens: it
+                     names the points that are not to be read as figures, and the Measurements tab it
+                     also prints in sits behind the drawer. -->
+                <p v-else-if="outputImpedanceWarning" class="text-xs text-amber-700 dark:text-amber-400" data-output-impedance-warning>{{ outputImpedanceWarning }}</p>
 
                 <!-- The pause, made impossible to miss: the run is holding the bench and nothing
                      happens until the load has been changed and CONTINUE pressed. -->

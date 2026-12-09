@@ -271,11 +271,21 @@ const { showPage } = useManual()
     <p>
       With <strong>Right channel is reference</strong> off, each pass reads the tone's <em>level</em>
       on the left input and the ratio between the passes is a ratio of magnitudes — the figure the
-      QA40x software reports. It assumes Zout is in phase with the load, and a reactive Zout is
-      under-read: an output coil's reactance sits in quadrature with the load, so
-      <code>|1 + Zout/R|</code> barely moves. The tutorial's own BC-1 shows it — the automated test
-      read 0.066 Ω at 20 kHz against the 0.19 Ω its 1.5 µH coil computes to, which its author noted
-      as "a bit higher than measured by this test".
+      QA40x software reports. It assumes Zout is in phase with the load, and a reactive Zout is read
+      wrong. While it is small against the loads it reads <strong>low</strong>: an output coil's
+      reactance sits in quadrature with the load, so <code>|1 + Zout/R|</code> barely moves. The
+      tutorial's own BC-1 shows it — the automated test read 0.066 Ω at 20 kHz against the 0.19 Ω its
+      1.5 µH coil computes to, which its author noted as "a bit higher than measured by this test".
+    </p>
+    <p>
+      Once it is comparable with the loads it reads <strong>high</strong>, and with two loads it
+      runs away: the arithmetic that turns the two gains into an impedance divides by something that
+      heads for zero. A tube amplifier's output transformer is the usual case — 2 Ω behind 0.3 mH of
+      leakage inductance, measured into 8 Ω and then 4 Ω, reads 2.47 Ω at 1 kHz against a true
+      2.75, but 47 Ω at 10 kHz against 19 and 180 Ω at 20 kHz against 38. With an open second pass
+      it only ever reads low. So wherever a magnitude-only run's Zout reaches the smaller load, the
+      warning line names those points and says which way they are off. Neither can be corrected
+      afterwards: a ratio of levels does not say how much of Zout is reactive.
     </p>
     <p>
       With it on, the right output is looped to the right input in both passes, each gain is measured

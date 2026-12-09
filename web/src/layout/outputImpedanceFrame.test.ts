@@ -74,6 +74,12 @@ describe('the output-impedance screen in the icon-rail frame', () => {
     expect(bar).toContain('@click="cancelOutputImpedance"')
   })
 
+  it('shows the warning line above the chart, not only in the drawer', () => {
+    const branch = zoutBranch()
+    expect(branch.indexOf('data-output-impedance-warning')).toBeGreaterThan(0)
+    expect(branch.indexOf('data-output-impedance-warning')).toBeLessThan(branch.indexOf('<ImpedanceChart'))
+  })
+
   it('keeps the load-change banner above the chart, where it cannot be missed', () => {
     const branch = zoutBranch()
     expect(branch.indexOf('data-output-impedance-waiting')).toBeGreaterThan(0)

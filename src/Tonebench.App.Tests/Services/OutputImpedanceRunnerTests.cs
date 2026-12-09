@@ -358,6 +358,76 @@ public class OutputImpedanceRunnerTests
         Assert.True(OhmsAt(referenced, top) > 3.0 * OhmsAt(magnitudeOnly, top));
     }
 
+    /// <summary>
+    /// The other half of the rule, which this file used to state as "reads low" without a condition.
+    /// With two loads the magnitude-only solve has a pole: <c>R₂ − R₁·q</c> heads for zero as |Z|
+    /// outgrows the loads, so a reactive Zout reads low only while it is small against them and then
+    /// high, steeply. A tube amplifier's 2 Ω + 0.3 mH, 8 Ω then 4 Ω, worked through the solve itself
+    /// (2026-12-09) — no simulator, these are the figures a real bench gets.
+    /// </summary>
+    [Theory]
+    [InlineData(1_000.0, 2.47, 2.75)]
+    [InlineData(10_000.0, 46.84, 18.96)]
+    [InlineData(20_000.0, 180.13, 37.75)]
+    public void WithTwoLoads_AReactiveZout_ReadsLowWhileSmall_AndHighOnceItIsNot(double freqHz, double magnitudeOnlyOhms, double trueOhms)
+    {
+        var z = new Complex(2.0, 2.0 * Math.PI * freqHz * 0.3e-3);
+        double q = (4.0 / (4.0 + z)).Magnitude / (8.0 / (8.0 + z)).Magnitude;
+
+        double solved = OutputImpedanceMath.Solve(new Complex(q, 0.0), 8.0, 4.0).Real;
+
+        Assert.Equal(magnitudeOnlyOhms, solved, 2);
+        Assert.Equal(trueOhms, z.Magnitude, 2);
+        // And the complex ratio, which a referenced run solves, is exact at every one of them.
+        Assert.Equal(z.Magnitude, OutputImpedanceMath.Solve((4.0 / (4.0 + z)) / (8.0 / (8.0 + z)), 8.0, 4.0).Magnitude, 9);
+    }
+
+    [Fact]
+    public void TheMagnitudeOnlyLimit_IsTheSmallerLoad_AndItsSentenceSaysWhichWayItReads()
+    {
+        Assert.Equal(4.0, OutputImpedanceMath.MagnitudeOnlyLimitOhms(8.0, 4.0));
+        Assert.Equal(4.0, OutputImpedanceMath.MagnitudeOnlyLimitOhms(4.0, 8.0));
+        Assert.Equal(8.0, OutputImpedanceMath.MagnitudeOnlyLimitOhms(8.0, null));
+
+        Assert.Null(OutputImpedanceRunner.MagnitudeOnlyWarning([], 4.0, secondPassOpen: false));
+        string twoLoads = OutputImpedanceRunner.MagnitudeOnlyWarning([10_000.0, 20_000.0], 4.0, secondPassOpen: false)!;
+        Assert.StartsWith("At 10 kHz, 20 kHz Zout solved to 4 Ω or more, as large as the load.", twoLoads);
+        Assert.Contains("higher than it is", twoLoads);
+        Assert.Contains("Right channel is reference", twoLoads);
+        Assert.Contains("lower than it is", OutputImpedanceRunner.MagnitudeOnlyWarning([20_000.0], 8.0, secondPassOpen: true));
+    }
+
+    /// <summary>
+    /// The run itself: the simulator's tube model, 8 Ω then 4 Ω, across the top octaves where its
+    /// coil outgrows the loads. Magnitude-only says so on its warning line; referenced, the same run is
+    /// exact and says nothing; and below the limit, magnitude-only says nothing either.
+    /// </summary>
+    [Fact]
+    public async Task AMagnitudeOnlyRun_WhoseZoutOutgrowsTheLoad_SaysSo_AndAReferencedOneDoesNot()
+    {
+        async Task<OutputImpedanceStatus> Run(OutputImpedanceRequest request)
+        {
+            var device = CleanDevice();
+            device.SignalProfile = device.SignalProfile with { OutputStage = SimulatedOutputStageModel.TubeAmp, Load = SimulatedLoad.EightOhms };
+            var harness = await CreateAsync(device);
+            var status = await RunBothPassesAsync(
+                harness, request, () => device.SignalProfile = device.SignalProfile with { Load = SimulatedLoad.FourOhms });
+            AssertFinished(status);
+            return status;
+        }
+
+        var top = Request(startFreqHz: 5000.0, endFreqHz: 20_000.0, stepsPerOctave: 1, secondLoadOhms: 4.0);
+        var magnitudeOnly = await Run(top);
+        Assert.Contains("Zout solved to 4 Ω or more", magnitudeOnly.Warning ?? "");
+        Assert.Contains("higher than it is", magnitudeOnly.Warning ?? "");
+
+        var referenced = await Run(top with { RightChannelIsReference = true });
+        Assert.DoesNotContain("Zout solved to", referenced.Warning ?? "");
+
+        var low = await Run(Request(startFreqHz: 100.0, endFreqHz: 1000.0, stepsPerOctave: 1, secondLoadOhms: 4.0));
+        Assert.DoesNotContain("Zout solved to", low.Warning ?? "");
+    }
+
     private static async Task<ImpedanceTrace> RunAgainstSimulatorAsync(OutputImpedanceRequest request)
     {
         var device = CleanDevice();

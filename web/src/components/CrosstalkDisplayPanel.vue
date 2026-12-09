@@ -3,8 +3,6 @@ import { computed, watch } from 'vue'
 import { useFrequencyResponse, type ResponseTrace } from '../composables/useFrequencyResponse'
 import { useMeasurements } from '../composables/useMeasurements'
 import { snapResponseXWindow } from '../response/display'
-import AnnotationsPanel from './AnnotationsPanel.vue'
-import { CROSSTALK_ANNOTATION_VIEW } from '../charts/annotationViews'
 import { fitDbWindow, type DbWindowBounds } from '../charts/dbWindow'
 import CollapsibleSection from './CollapsibleSection.vue'
 import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
@@ -14,7 +12,16 @@ import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
  * two style toggles. Its own small panel rather than a `crosstalk` flag on
  * FrequencyResponseDisplayPanel — that panel is a projection/view/phase/coherence/bandwidth rail
  * for a Bode plot, and every one of those controls would be hidden here.
+ *
+ * <p>On the icon rail (2026-12-09) it is mounted once per View item and draws only that item's
+ * sections: `range` the two windows, `display` the rest. Its Autofit is the chart card's button now,
+ * reaching {@link autofitAll} through the exposed instance, and its annotations are the drawer's.</p>
  */
+const props = defineProps<{
+  /** Which sections this instance draws; every section when not given. */
+  section?: 'range' | 'display'
+}>()
+const shows = (name: 'range' | 'display') => !props.section || props.section === name
 const yTopDb = defineModel<number>('yTopDb', { required: true })
 const yBottomDb = defineModel<number>('yBottomDb', { required: true })
 const xFromHz = defineModel<number>('xFromHz', { required: true })
@@ -109,27 +116,17 @@ function autofitAll() {
   autofitDb()
 }
 
+// Only one instance fits when a run ends, or two View items would fit twice.
 watch(running, (isRunning, wasRunning) => {
+  if (props.section && props.section !== 'display') return
   if (wasRunning && !isRunning && autofitOnDone.value) autofitAll()
 })
+
+defineExpose({ autofitAll })
 </script>
 
 <template>
-  <!-- The chart's one Autofit, at the top of the rail and in no section at all. It used to sit
-       inside the first axis section, which read as if it belonged to that one axis (Joost,
-       2026-10-18) — it has always fitted every axis the chart is showing, and now it looks like a
-       chart action rather than a range control. Above the sections rather than between them so it
-       is in the same place on every screen. -->
-  <button
-    type="button"
-    class="btn-panel-accent"
-    title="Fits both axes to every crosstalk curve on the chart, live and history: the frequency range to the measured span, the dB window to the curves inside it."
-    @click="autofitAll"
-  >
-    Autofit
-  </button>
-
-  <CollapsibleSection title="Crosstalk range (dB)" size="xs">
+  <CollapsibleSection v-if="shows('range')" title="Crosstalk range (dB)" size="xs">
     <!-- Bottom first, then Top (Joost, 2026-10-28) — the one panel in the app with that order, and
          deliberately so: crosstalk is read as "how far down", so the pair reads as a span from the
          figure that matters outward. -->
@@ -157,11 +154,11 @@ watch(running, (isRunning, wasRunning) => {
     </div>
   </CollapsibleSection>
 
-  <CollapsibleSection title="Frequency range (Hz)" size="xs">
+  <CollapsibleSection v-if="shows('range')" title="Frequency range (Hz)" size="xs">
     <FrequencyRangeBoxes v-model:from="xFromHz" v-model:to="xToHz" from-label="From" to-label="To" />
   </CollapsibleSection>
 
-  <CollapsibleSection title="Display">
+  <CollapsibleSection v-if="shows('display')" title="Display">
     <label class="tb-check-row">
       <input v-model="autofitOnDone" type="checkbox" class="tb-check" /> Autofit when measurement done
     </label>
@@ -172,5 +169,4 @@ watch(running, (isRunning, wasRunning) => {
     </div>
   </CollapsibleSection>
 
-  <AnnotationsPanel :view="CROSSTALK_ANNOTATION_VIEW" />
 </template>

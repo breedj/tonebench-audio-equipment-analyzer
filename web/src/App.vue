@@ -28,7 +28,7 @@ import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
 import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
-import { OSCILLOSCOPE_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
+import { CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -84,6 +84,7 @@ import AnnotationsDrawerPanel, { type AnnotationTableView } from './components/A
 import { sweepDrawerTabs, sweepRailItems } from './layout/sweepRailItems'
 import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
 import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './layout/responseRailItems'
+import { CROSSTALK_DRAWER_TABS, CROSSTALK_RAIL_ITEMS } from './layout/crosstalkRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
 import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
@@ -216,6 +217,7 @@ import ResponsePolarChart from './components/ResponsePolarChart.vue'
 import ResponseSPlaneChart from './components/ResponseSPlaneChart.vue'
 import ResponseStabilityPanel from './components/ResponseStabilityPanel.vue'
 import ResponseChartChrome from './components/ResponseChartChrome.vue'
+import CrosstalkChartChrome from './components/CrosstalkChartChrome.vue'
 import ImpedanceChartChrome from './components/ImpedanceChartChrome.vue'
 import ImpulseMeasurementSummary from './components/ImpulseMeasurementSummary.vue'
 import ImpulseChartChrome from './components/ImpulseChartChrome.vue'
@@ -1097,12 +1099,6 @@ const responseCaption = computed(() => {
   const noun = responseCountsPoints.value ? 'Point' : 'Record'
   if (responseTotal.value <= 0) return responseStatusDetail.value
   return `${noun} ${Math.min(Math.max(responseDone.value, responseTone.value === 'ok' ? responseTotal.value : 1), responseTotal.value)} of ${responseTotal.value}`
-})
-/** The right-hand caption: the resolution the curve was measured at, which is the one figure the bar can
- *  always produce — the band and the record length live in the settings panel's own form. */
-const responseCaptionRight = computed(() => {
-  if (!responseBinHz.value) return responseStatusDetail.value
-  return `${responseBinHz.value.toFixed(2)} Hz/bin · ${(1 / responseBinHz.value).toFixed(2)} s/record`
 })
 
 // The other four screens' bars. Each is the same three readings — which of five states, how far
@@ -6433,6 +6429,29 @@ function onResponseAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
   y.bottom.value = axisNumber(w.yMin)
 }
 
+// The crosstalk screen's rail and drawer (layout/crosstalkRailItems.ts). The two View items are one
+// CrosstalkDisplayPanel each; the chart card's Autofit asks whichever instance is there.
+const CROSSTALK_DISPLAY_SECTIONS = ['range', 'display'] as const
+const crosstalkDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onCrosstalkDisplayPanel(section: string, el: unknown) {
+  if (el) crosstalkDisplayPanels.set(section, el as { autofitAll: () => void })
+  else crosstalkDisplayPanels.delete(section)
+}
+function autofitCrosstalkChart() {
+  ;(crosstalkDisplayPanels.get('display') ?? crosstalkDisplayPanels.get('range'))?.autofitAll()
+}
+const CROSSTALK_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: CROSSTALK_ANNOTATION_VIEW, label: 'Crosstalk', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
+// The strip's figures are what MeasurementStatusBar carried: the time left and the generator level.
+const crosstalkRunSettings = computed(() => {
+  const parts: string[] = []
+  if (responseRemainingLabel.value) parts.push(responseRemainingLabel.value)
+  // Number.isFinite, not truthiness: 0 dBV is an ordinary drive level.
+  if (Number.isFinite(responseGeneratorAmpDbv.value) && responseTraces.value.length) parts.push(`gen ${responseGeneratorAmpDbv.value.toFixed(2)} dBV`)
+  return parts.length ? parts.join(' · ') : null
+})
+
 function onCrosstalkAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
   const snapped = wholeHzWindow(w.xMin, w.xMax)
   crosstalkXFromHz.value = snapped.fromHz
@@ -6862,6 +6881,33 @@ onBeforeUnmount(() => stopLoadPolling?.())
                  a deconvolution and, with a decay view open, a whole surface recomputed, and the
                  result it replaces is the one being read. Alone, SINGLE is the button that starts
                  the measurement, which on every screen is the green one. -->
+            <!-- Crosstalk's Run sweep / Stop, verbatim from the top of its old settings rail: the stepped
+                 response's pair, this being the same kind of run, minutes long and single-shot. -->
+            <div v-else-if="isCrosstalk" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="responseRunning || !!crosstalkConfigPanel?.invalid"
+                :title="
+                  crosstalkConfigPanel?.invalid ??
+                  'Drives one channel with a tone stepped across the band and reads what leaks into the other.'
+                "
+                @click="crosstalkConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run sweep
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!responseRunning"
+                title="Stops the measurement and silences the generator. Every point measured so far stays on screen."
+                @click="cancelFrequencyResponse"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <div v-else-if="isImpulseResponse" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
               <button
                 type="button"
@@ -8493,36 +8539,11 @@ onBeforeUnmount(() => stopLoadPolling?.())
           </template>
 
           <template v-else-if="isCrosstalk">
-            <MeasurementLayout>
-              <template #rail>
-                <!-- RUN SWEEP / STOP — the stepped-sine response's pair, since this is the same kind
-                     of run: minutes long, single-shot. -->
-                <div class="flex gap-3">
-                  <button
-                    type="button"
-                    class="btn-run-go"
-                    :disabled="responseRunning || !!crosstalkConfigPanel?.invalid"
-                    :title="
-                      crosstalkConfigPanel?.invalid ??
-                      'Drives one channel with a tone stepped across the band and reads what leaks into the other.'
-                    "
-                    @click="crosstalkConfigPanel?.run()"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
-                    Run sweep
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-run-stop"
-                    :disabled="!responseRunning"
-                    title="Stops the measurement and silences the generator. Every point measured so far stays on screen."
-                    @click="cancelFrequencyResponse"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
-                    Stop
-                  </button>
-                </div>
-
+            <!-- The icon-rail frame (ported 2026-12-09; the handover draws no page for this kind, so it
+                 takes the stepped response's shape). Run sweep / Stop are in the measurement bar; the
+                 readings, annotations, notes and history are the results drawer. -->
+            <IconRailLayout :items="CROSSTALK_RAIL_ITEMS">
+              <template #item-sweep>
                 <CrosstalkConfigPanel
                   ref="crosstalkConfigPanel"
                   :running="responseRunning"
@@ -8530,31 +8551,23 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :output-ranges-dbv="ranges?.outputRangesDbv"
                   @run="runCrosstalk"
                 />
-
-                <CrosstalkMeasurementsPanel
-                  :traces="responseTraces"
-                  :generator-amp-dbv="responseGeneratorAmpDbv"
-                  :floored="responseFloored"
+              </template>
+              <!-- One CrosstalkDisplayPanel per View item, each drawing its own sections. -->
+              <template v-for="section in CROSSTALK_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <CrosstalkDisplayPanel
+                  :ref="(el) => onCrosstalkDisplayPanel(section, el)"
+                  :section="section"
+                  v-model:y-top-db="crosstalkYTopDb"
+                  v-model:y-bottom-db="crosstalkYBottomDb"
+                  v-model:x-from-hz="crosstalkXFromHz"
+                  v-model:x-to-hz="crosstalkXToHz"
+                  v-model:thick-lines="crosstalkThickLines"
+                  v-model:show-data-points="crosstalkShowDataPoints"
+                  v-model:autofit-on-done="crosstalkAutofitOnDone"
                 />
               </template>
 
-              <template #status>
-                <MeasurementStatusBar
-                  :tone="responseTone"
-                  :label="responseStatusHeadline"
-                  :done="responseDone"
-                  :total="responseTotal"
-                  :caption="responseCaption"
-                  :caption-right="responseCaptionRight"
-                >
-                  <span v-if="responseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ responseRemainingLabel }}</span>
-                  <span v-if="Number.isFinite(responseGeneratorAmpDbv) && responseTraces.length">
-                    gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ responseGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                  </span>
-                </MeasurementStatusBar>
-              </template>
-
-              <template #default>
+              <div class="flex min-w-0 flex-col gap-2">
                 <p v-if="responseError" class="text-xs text-red-600 dark:text-red-400">{{ responseError }}</p>
                 <p v-else-if="responseWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ responseWarning }}</p>
 
@@ -8590,26 +8603,60 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :pinned-x="pinnedResponseHz"
                   @cursor-x="onResponseCursorX"
                   @cursor-pin="onResponseCursorPin"
-                />
+                  chrome
+                >
+                  <!-- The card's status strip, toolbar and legend row, drawn inside the chart so its
+                       expand and its height fit take them in; the slot hands up its zoom. -->
+                  <template #chrome="z">
+                    <CrosstalkChartChrome
+                      :run-tone="responseTone"
+                      :run-label="responseStatusHeadline"
+                      :run-done="responseDone"
+                      :run-total="responseTotal"
+                      :run-detail="responseRunDetail"
+                      :run-settings="crosstalkRunSettings"
+                      :traces="responseTraces"
+                      :floored="responseFloored"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :current-window="z.currentWindow"
+                      :x-from-hz="crosstalkXFromHz"
+                      :x-to-hz="crosstalkXToHz"
+                      :y-top-db="crosstalkYTopDb"
+                      :y-bottom-db="crosstalkYBottomDb"
+                      :overlays="overlays"
+                      v-model:thick-lines="crosstalkThickLines"
+                      v-model:show-data-points="crosstalkShowDataPoints"
+                      v-model:autofit-on-done="crosstalkAutofitOnDone"
+                      @autofit="autofitCrosstalkChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onCrosstalkAxisWindow"
+                    />
+                  </template>
+                </FrequencyResponseChart>
+              </div>
 
-                <MeasurementNotesPanel />
-                <MeasurementHistoryPanel @error="reportError" @report="openReport" />
-              </template>
-
-              <template #aside>
-                <CrosstalkDisplayPanel
-                  v-model:y-top-db="crosstalkYTopDb"
-                  v-model:y-bottom-db="crosstalkYBottomDb"
-                  v-model:x-from-hz="crosstalkXFromHz"
-                  v-model:x-to-hz="crosstalkXToHz"
-                  v-model:thick-lines="crosstalkThickLines"
-                  v-model:show-data-points="crosstalkShowDataPoints"
-                  v-model:autofit-on-done="crosstalkAutofitOnDone"
-                />
-
-                <MeasurementChecklist @error="reportError" />
-              </template>
-            </MeasurementLayout>
+              <ResultsDrawer :tabs="CROSSTALK_DRAWER_TABS" :badges="drawerBadges">
+                <template #tab-measurements>
+                  <CrosstalkMeasurementsPanel
+                    :traces="responseTraces"
+                    :generator-amp-dbv="responseGeneratorAmpDbv"
+                    :floored="responseFloored"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="CROSSTALK_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
           </template>
 
           <template v-else-if="isOutputImpedance">

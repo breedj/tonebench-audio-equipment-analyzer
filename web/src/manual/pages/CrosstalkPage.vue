@@ -52,8 +52,9 @@ const { showPage } = useManual()
 
     <h2>Running it</h2>
     <p>
-      One button: <strong>Run sweep</strong>, which walks the points once for each direction chosen
-      and stops. <strong>Stop</strong> ends it early and keeps what was measured — every completed
+      One button, in the bar at the top beside the measurement's name: <strong>Run sweep</strong>,
+      which walks the points once for each direction chosen and stops. Its settings are the
+      <strong>Sweep</strong> item on the icon rail at the left. <strong>Stop</strong> ends it early and keeps what was measured — every completed
       direction and the part of the current one. There is no repeat mode: a run of minutes is not
       something anyone wants looping.
     </p>
@@ -94,7 +95,7 @@ const { showPage } = useManual()
       A good amplifier's crosstalk is below the analyzer's own floor across much of the band, and a
       point read there is the floor, not the amplifier. A point whose victim reading is within 10 dB
       of that input's own floor around the tone is marked: the curve keeps the value, the
-      Measurements panel and the report print it as <strong>≤ −112.0 dB (floor)</strong> — the
+      Measurements tab and the report print it as <strong>≤ −112.0 dB (floor)</strong> — the
       crosstalk is no worse than that, and may be much better — and <strong>Worst</strong> is taken
       only from the points above the floor. The amber line says which points they are. One thing it
       cannot tell apart: a hum line on the victim at a test frequency sits above the floor and reads
@@ -173,13 +174,16 @@ const { showPage } = useManual()
       One curve per direction, in dB, on the response chart's frequency axis: <strong>L→R</strong>
       in blue, <strong>R→L</strong> in orange, negative numbers with the better figure lower on the
       chart. There is no phase, no coherence and no bandwidth reading — a crosstalk curve has none
-      of those to offer — so the display panel is the dB window, the frequency window and the two
-      style toggles. <strong>Autofit</strong> fits both windows to every crosstalk curve on the
-      chart, history included, and <strong>Autofit when measurement done</strong> does it as a run
-      ends.
+      of those to offer — so the rail's <strong>Range</strong> item is the dB window and the
+      frequency window, and <strong>Display</strong> the two style toggles. <strong>Autofit</strong>,
+      on the chart's toolbar, fits both windows to every crosstalk curve on the chart, history
+      included, and <strong>Autofit when measurement done</strong> does it as a run ends. The
+      toolbar also quotes each direction's 1 kHz and worst figures as chips, and
+      <strong>Set axis</strong> types both windows at once.
     </p>
     <p>
-      The <strong>Measurements</strong> panel quotes each direction four ways: the point nearest
+      The <strong>Measurements</strong> tab of the results drawer under the chart quotes each
+      direction four ways: the point nearest
       <strong>1 kHz</strong>, which is the figure a specification sheet gives; the
       <strong>worst</strong> point above the floor and where it is; and the two ends of the band. A
       figure read at the floor carries the <strong>≤ … (floor)</strong> mark described above. Under it is the

@@ -209,6 +209,7 @@ import LoopbackReferenceDialog from './components/LoopbackReferenceDialog.vue'
 import ResponsePolarChart from './components/ResponsePolarChart.vue'
 import ResponseSPlaneChart from './components/ResponseSPlaneChart.vue'
 import ResponseStabilityPanel from './components/ResponseStabilityPanel.vue'
+import ResponseChartChrome from './components/ResponseChartChrome.vue'
 import ResponsePoleZeroPanel from './components/ResponsePoleZeroPanel.vue'
 import ResponseFormulaPanel from './components/ResponseFormulaPanel.vue'
 import ResponseMeasurementsPanel from './components/ResponseMeasurementsPanel.vue'
@@ -2012,6 +2013,46 @@ const responseDisplayPanels = new Map<string, { autofitAll: () => void }>()
 function onResponseDisplayPanel(section: string, el: unknown) {
   if (el) responseDisplayPanels.set(section, el as { autofitAll: () => void })
   else responseDisplayPanels.delete(section)
+}
+// The chart card (ResponseChartChrome). The strip's figures are what MeasurementStatusBar carried:
+// the time left, the generator level, the DUT delay where it is one, and the bin width.
+const responseRunSettings = computed(() => {
+  const parts: string[] = []
+  if (responseRemainingLabel.value) parts.push(responseRemainingLabel.value)
+  // Number.isFinite, not truthiness: 0 dBV is an ordinary drive level.
+  if (Number.isFinite(responseGeneratorAmpDbv.value) && responseTraces.value.length) parts.push(`gen ${responseGeneratorAmpDbv.value.toFixed(2)} dBV`)
+  if (responseLatencySamples.value !== null) parts.push(`DUT delay ${responseLatencySamples.value.toFixed(1)} samples`)
+  if (responseBinHz.value) parts.push(`${responseBinHz.value.toFixed(2)} Hz/bin`)
+  return parts.length ? parts.join(' · ') : null
+})
+// While running, the runner's own label is the headline and already carries the count, so the
+// detail is its remainder (the frequency, the pass); once it stops, the count is the detail.
+const responseRunDetail = computed(() =>
+  responseTone.value === 'busy' || responseTone.value === 'waiting' ? responseStatusDetail.value || null : responseCaption.value || null,
+)
+// The display panel's own test: a type that has run nothing has no phase yet, and is not refused.
+const responseComplexOffered = computed(() => responseHasComplexResponse.value || responseTraces.value.length === 0)
+const responseProjectionHint = computed(() =>
+  responseComplexOffered.value
+    ? 'Bode is magnitude and phase against frequency; Nyquist and Nichols are the same data as one complex curve; P/Z is the fitted model’s roots in the s-plane, and |H(s)| is that same model’s magnitude over the whole plane.'
+    : effectiveResponsePhaseKind.value === 'ChannelDifference'
+      ? 'This run measures gain against the generator but phase against the right input, so it has no single complex response. Make the right channel the reference.'
+      : 'This run measured no phase. Turn the right-channel generator on and make it the reference.',
+)
+const responseSetAxisLevel = computed(() =>
+  responseView.value === 'Dbv'
+    ? { name: 'Level', unit: 'dBV', top: responseYTopDbv.value, bottom: responseYBottomDbv.value }
+    : { name: 'Gain', unit: 'dB', top: responseYTopDb.value, bottom: responseYBottomDb.value },
+)
+/** Set axis: both windows under Bode, the frequency pair alone elsewhere (response/setAxis.ts). */
+function onResponseSetAxis(w: import('./charts/zoomHistory').ZoomWindow) {
+  if (activeResponseProjection.value === 'Bode') {
+    onResponseAxisWindow(w)
+    return
+  }
+  const snapped = snapResponseXWindow(w.xMin, w.xMax)
+  responseXFromHz.value = snapped.fromHz
+  responseXToHz.value = snapped.toHz
 }
 function autofitResponseChart() {
   ;(responseDisplayPanels.get('display') ?? responseDisplayPanels.get('range'))?.autofitAll()
@@ -7343,47 +7384,6 @@ onBeforeUnmount(() => stopLoadPolling?.())
               </template>
 
               <div class="flex min-w-0 flex-col gap-2">
-                <div class="flex items-center gap-2">
-                  <div class="min-w-0 flex-1">
-                    <MeasurementStatusBar
-                      :tone="responseTone"
-                      :label="responseStatusHeadline"
-                      :done="responseDone"
-                      :total="responseTotal"
-                      :caption="responseCaption"
-                      :caption-right="responseCaptionRight"
-                    >
-                      <span v-if="responseRemainingLabel" class="text-neutral-700 dark:text-neutral-200">{{ responseRemainingLabel }}</span>
-                      <!-- Number.isFinite, not truthiness: 0 dBV is a perfectly ordinary drive level
-                           and a plain v-if hides it, which is exactly what a loopback measurement shows. -->
-                      <span v-if="Number.isFinite(responseGeneratorAmpDbv) && responseTraces.length">
-                        gen <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ responseGeneratorAmpDbv.toFixed(2) }} dBV</span>
-                      </span>
-                      <!-- Only shown when the right input was the reference: that is the one case
-                           where the recovered rotation is the DUT's delay rather than the record's
-                           arbitrary start point in a periodic stimulus. -->
-                      <span v-if="responseLatencySamples !== null">
-                        DUT delay
-                        <span class="font-mono text-neutral-700 dark:text-neutral-200">{{ responseLatencySamples.toFixed(1) }}</span>
-                        samples
-                      </span>
-                    </MeasurementStatusBar>
-                  </div>
-                  <!-- The chart's one Autofit, off the old display rail: it fits every axis the
-                       projection shows, through whichever display instance is there. -->
-                  <button
-                    type="button"
-                    class="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-semibold hover:brightness-95"
-                    :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
-                    title="Fits every axis the chart is showing to what is drawn: the frequency window to the measured band, and then whichever value axes the projection has."
-                    @click="autofitResponseChart"
-                  >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M4 20 20 4M14 4h6v6M10 20H4v-6" />
-                    </svg>
-                    Autofit
-                  </button>
-                </div>
                 <p v-if="responseError" class="text-xs text-red-600 dark:text-red-400">{{ responseError }}</p>
                 <p v-else-if="responseWarning" class="text-xs text-amber-700 dark:text-amber-400">{{ responseWarning }}</p>
 
@@ -7426,7 +7426,54 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :pinned-x="pinnedResponseHz"
                   @cursor-x="onResponseCursorX"
                   @cursor-pin="onResponseCursorPin"
-                />
+                  chrome
+                >
+                  <!-- The card's status strip, toolbar and legend row (ResponseChartChrome), drawn inside the
+                       chart so its expand and its height fit take them in; the slot hands up its zoom. -->
+                  <template #chrome="z">
+                    <ResponseChartChrome
+                      :run-tone="responseTone"
+                      :run-label="responseStatusHeadline"
+                      :run-done="responseDone"
+                      :run-total="responseTotal"
+                      :run-detail="responseRunDetail"
+                      :run-settings="responseRunSettings"
+                      :has-data="responseTraces.length > 0"
+                      :complex-available="responseComplexOffered"
+                      :projection-hint="responseProjectionHint"
+                      :active-projection="activeResponseProjection"
+                      :margins="responsePolarChart?.margins ?? null"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :current-window="z.currentWindow"
+                      :x-from-hz="responseXFromHz"
+                      :x-to-hz="responseXToHz"
+                      :level="responseSetAxisLevel"
+                      :allow-coherence="isChirpResponse"
+                      :phase-available="responsePhaseAvailable"
+                      :right-is-reference="responseRightChannelIsReference"
+                      :overlays="overlays"
+                      :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      v-model:projection="responseProjection"
+                      v-model:show-left="responseShowLeft"
+                      v-model:show-right="responseShowRight"
+                      v-model:show-phase="responseShowPhase"
+                      v-model:show-coherence="responseShowCoherence"
+                      v-model:show-fitted-model="responseShowFittedModel"
+                      v-model:hide-out-of-band-roots="responseHideOutOfBandRoots"
+                      v-model:nyquist-radius="responseNyquistRadius"
+                      v-model:surface-scale="responseSurfaceScale"
+                      v-model:thick-lines="responseThickLines"
+                      v-model:show-data-points="responseShowDataPoints"
+                      v-model:autofit-on-done="responseAutofitOnDone"
+                      @autofit="autofitResponseChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onResponseSetAxis"
+                    />
+                  </template>
+                </FrequencyResponseChart>
                 <ResponseSPlaneChart
                   v-model:annotations="shownAnnotations"
                   v-model:annotation-armed="annotationArmed"
@@ -7447,7 +7494,54 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :phase-kind="effectiveResponsePhaseKind"
                   :x-from-hz="responseXFromHz"
                   :x-to-hz="responseXToHz"
-                />
+                  chrome
+                >
+                  <!-- The card's status strip, toolbar and legend row (ResponseChartChrome), drawn inside the
+                       chart so its expand and its height fit take them in; the slot hands up its zoom. -->
+                  <template #chrome="z">
+                    <ResponseChartChrome
+                      :run-tone="responseTone"
+                      :run-label="responseStatusHeadline"
+                      :run-done="responseDone"
+                      :run-total="responseTotal"
+                      :run-detail="responseRunDetail"
+                      :run-settings="responseRunSettings"
+                      :has-data="responseTraces.length > 0"
+                      :complex-available="responseComplexOffered"
+                      :projection-hint="responseProjectionHint"
+                      :active-projection="activeResponseProjection"
+                      :margins="responsePolarChart?.margins ?? null"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :current-window="z.currentWindow"
+                      :x-from-hz="responseXFromHz"
+                      :x-to-hz="responseXToHz"
+                      :level="responseSetAxisLevel"
+                      :allow-coherence="isChirpResponse"
+                      :phase-available="responsePhaseAvailable"
+                      :right-is-reference="responseRightChannelIsReference"
+                      :overlays="overlays"
+                      :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      v-model:projection="responseProjection"
+                      v-model:show-left="responseShowLeft"
+                      v-model:show-right="responseShowRight"
+                      v-model:show-phase="responseShowPhase"
+                      v-model:show-coherence="responseShowCoherence"
+                      v-model:show-fitted-model="responseShowFittedModel"
+                      v-model:hide-out-of-band-roots="responseHideOutOfBandRoots"
+                      v-model:nyquist-radius="responseNyquistRadius"
+                      v-model:surface-scale="responseSurfaceScale"
+                      v-model:thick-lines="responseThickLines"
+                      v-model:show-data-points="responseShowDataPoints"
+                      v-model:autofit-on-done="responseAutofitOnDone"
+                      @autofit="autofitResponseChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onResponseSetAxis"
+                    />
+                  </template>
+                </ResponseSPlaneChart>
                 <ResponsePolarChart
                   v-model:annotations="shownAnnotations"
                   v-model:annotation-armed="annotationArmed"
@@ -7480,7 +7574,54 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :fit="responsePoleZeroPanel?.fit ?? null"
                   :show-fitted-model="responseShowFittedModel"
                   :hide-out-of-band-roots="responseHideOutOfBandRoots"
-                />
+                  chrome
+                >
+                  <!-- The card's status strip, toolbar and legend row (ResponseChartChrome), drawn inside the
+                       chart so its expand and its height fit take them in; the slot hands up its zoom. -->
+                  <template #chrome="z">
+                    <ResponseChartChrome
+                      :run-tone="responseTone"
+                      :run-label="responseStatusHeadline"
+                      :run-done="responseDone"
+                      :run-total="responseTotal"
+                      :run-detail="responseRunDetail"
+                      :run-settings="responseRunSettings"
+                      :has-data="responseTraces.length > 0"
+                      :complex-available="responseComplexOffered"
+                      :projection-hint="responseProjectionHint"
+                      :active-projection="activeResponseProjection"
+                      :margins="responsePolarChart?.margins ?? null"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :current-window="z.currentWindow"
+                      :x-from-hz="responseXFromHz"
+                      :x-to-hz="responseXToHz"
+                      :level="responseSetAxisLevel"
+                      :allow-coherence="isChirpResponse"
+                      :phase-available="responsePhaseAvailable"
+                      :right-is-reference="responseRightChannelIsReference"
+                      :overlays="overlays"
+                      :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      v-model:projection="responseProjection"
+                      v-model:show-left="responseShowLeft"
+                      v-model:show-right="responseShowRight"
+                      v-model:show-phase="responseShowPhase"
+                      v-model:show-coherence="responseShowCoherence"
+                      v-model:show-fitted-model="responseShowFittedModel"
+                      v-model:hide-out-of-band-roots="responseHideOutOfBandRoots"
+                      v-model:nyquist-radius="responseNyquistRadius"
+                      v-model:surface-scale="responseSurfaceScale"
+                      v-model:thick-lines="responseThickLines"
+                      v-model:show-data-points="responseShowDataPoints"
+                      v-model:autofit-on-done="responseAutofitOnDone"
+                      @autofit="autofitResponseChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onResponseSetAxis"
+                    />
+                  </template>
+                </ResponsePolarChart>
               </div>
 
               <ResultsDrawer :tabs="responseDrawerTabList" :badges="drawerBadges">

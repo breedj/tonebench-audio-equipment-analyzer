@@ -307,7 +307,7 @@ const { showPage } = useManual()
       <strong>Output power</strong>, the amplitude you enter is what should come <em>out</em> of the
       DUT, and the run starts by finding the generator level that produces it: a short chirp is
       played, the DUT's gain is read from it, the generator is corrected by the shortfall, and that
-      repeats until the level lands within half a decibel. The progress line shows the search as
+      repeats until the level lands within half a decibel. The status strip shows the search as
       it goes.
     </p>
     <p>
@@ -436,13 +436,39 @@ const { showPage } = useManual()
 
     <h2>What the views show</h2>
 
-    <h3>Progress line</h3>
+    <h3>The chart card</h3>
     <p>
-      Above the chart: the current phase of the run, the generator level it settled on, the bin
-      width, and — only when the right input was the reference — the recovered
+      Three rows sit above the plot. The <strong>status strip</strong> says what the run is doing and
+      how far it has got, with a thin progress bar, and at the right in small mono figures the time
+      left, the generator level the run settled on, the bin width, and — only when the right input was the reference — the recovered
       <strong>DUT delay</strong> in samples. That figure is a real propagation delay only in that
       mode; measured against the generated sweep, the rotation recovered is just where the record
       happened to start in a periodic stimulus, so it is not shown at all.
+    </p>
+    <p>
+      The <strong>toolbar</strong> under it carries the <strong>PM</strong> and <strong>GM</strong>
+      chips — the Stability panel's phase and gain margin with the frequency each is read at, green
+      when positive and red when negative — under Nyquist and Nichols; the view switch
+      <strong>Bode · Nyquist · Nichols · P/Z · |H(s)|</strong> (the four complex views greyed out when
+      the run measured no single complex response, its tooltip saying why);
+      <strong>Autofit</strong>; <strong>Set axis</strong>; the zoom buttons once the chart is zoomed;
+      <strong>View ▾</strong>; and the expand button. <strong>Set axis</strong> opens on the window
+      on screen — the zoom, when there is one — with From and To in hertz on every view and, under
+      Bode, Top and Bottom for the Gain or dBV axis; Apply writes them into the Range panel, the
+      frequency rounded outward to that panel's own steps, so zoom, open, Apply keeps a zoom.
+      <strong>View ▾</strong> holds the switches that are about how the chart is read: the Nyquist
+      radius, the Nichols phase or the s-plane radius as the view has one, the cursor readout's form,
+      <strong>Show fitted model</strong> and <strong>Hide roots out of band</strong> on the complex
+      views, <strong>Thick lines</strong>, <strong>Show data points</strong> and
+      <strong>Autofit when measurement done</strong>.
+    </p>
+    <p>
+      The <strong>legend row</strong> under Bode is <strong>L</strong> and <strong>R</strong> (R
+      absent while the right input is the reference), then <strong>Phase</strong> and — on a chirp —
+      <strong>Coherence</strong> as chips that draw or hide those curves; under Nyquist and Nichols a
+      <strong>Fitted model</strong> chip; and on every view a chip per stored result on the chart, in
+      its own dash, which hides or shows it. Each chip writes the same setting as its checkbox in the
+      Display panel, so the two always agree.
     </p>
 
     <h3>Bode</h3>
@@ -703,10 +729,10 @@ const { showPage } = useManual()
       <strong>Im</strong> on Nyquist. On Bode the frequency is also written on the x axis under the
       cursor line, and on the two complex planes a ring marks each curve where it is at that
       frequency. History item names lose whatever they all start with, which the Bode header lists
-      once as <strong>Traces:</strong>.
+      once in the Bode chart's header in a report.
     </p>
     <p>
-      <strong>Readout</strong> in the chart's header chooses where that table goes, and the choice is
+      <strong>Cursor readout</strong> in the <strong>View ▾</strong> menu chooses where that table goes, and the choice is
       one setting for all three views:
     </p>
     <ul>
@@ -723,7 +749,7 @@ const { showPage } = useManual()
 
     <h2>Display panels</h2>
     <p>
-      One <strong>Autofit</strong> for the chart sits beside the progress line above it: it fits
+      <strong>Autofit</strong> on the chart's toolbar fits
       every axis the view is showing, frequency first. The axis windows are under
       <strong>Range</strong> in the rail, <strong>Frequency range (Hz)</strong> first, then whichever
       the view has:
@@ -743,10 +769,12 @@ const { showPage } = useManual()
 
     <h2>Zooming</h2>
     <p>
-      Drag a box across the Bode plot to zoom both axes; double-click, press
-      <strong>Reset zoom</strong>, or change any of the display panel's own axis bounds, to return to
+      Drag a box across the Bode plot to zoom both axes; the toolbar then shows
+      <strong>Back</strong>, which steps back through the zooms, and <strong>Reset zoom</strong>.
+      Double-click, press Reset zoom, or change any of the display panel's own axis bounds, to return to
       the window the panel names — those bounds are the window, not a starting suggestion. On Nyquist and Nichols,
-      drag a box to zoom and use the same Reset zoom button. Zooming the Bode plot also narrows the
+      drag a box to zoom and use the same Reset zoom button. To keep a zoom, open
+      <strong>Set axis</strong> and press Apply. Zooming the Bode plot also narrows the
       band the pole–zero fit is taken over, which is the intended way to fit one region of a
       response rather than all of it.
     </p>

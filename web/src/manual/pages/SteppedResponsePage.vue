@@ -85,7 +85,7 @@ const { showPage } = useManual()
       The estimate under the settings counts what a point does: the capture delay and the audio
       still queued for the DAC, the record the tone change arms (thrown away, because it still holds
       part of the previous tone), the averages, and the probe at 1 kHz before the first point. Once
-      two points have been measured, the status bar adds how long is left — "about 2 min left" —
+      two points have been measured, the chart's status strip adds how long is left — "about 2 min left" —
       from how long the points so far have actually taken. With <strong>Adaptive resolution</strong>
       on, a point at 20 Hz takes many times as long as one at 20 kHz, so the points are weighed by
       their own predicted length rather than counted alike: otherwise the slow bottom of the band
@@ -218,7 +218,7 @@ const { showPage } = useManual()
         offered.
       </li>
       <li>
-        <strong>No delay figure in the progress line, and no delay removed.</strong> Nothing is
+        <strong>No delay figure in the status strip, and no delay removed.</strong> Nothing is
         deconvolved, so there is no bulk rotation to recover or restore — which is why the
         <strong>Delay</strong> trace (group delay, phase delay) and the Measurements panel's delay
         rows are the DUT's <em>physical</em> delay here, with nothing put back, whenever the right

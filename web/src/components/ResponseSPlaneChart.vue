@@ -92,6 +92,12 @@ const mode = defineModel<SurfaceMode>('mode', { required: true })
 // with no default to `false` -- see AnnotationOverlayOptions.numbers.
 const props = withDefaults(defineProps<{
   annotationNumbers?: boolean
+  /**
+   * The chart card's three rows above the plot (status strip, toolbar, legend), drawn by
+   * ResponseChartChrome through the `chrome` slot: the chart drops its own frame padding, its expand
+   * button and the header controls the chrome now carries. Left out — a report — it is as it was.
+   */
+  chrome?: boolean
   traces: ResponseTrace[]
   overlays: OverlayEntry[]
   /** The panel's fit, so the picture and the pole/zero table can never disagree. */
@@ -1565,7 +1571,9 @@ defineExpose({ curve: readCurve, fitRuns, fitRun, exportPng })
 
 <template>
   <!-- A card like every other chart: header, plot, legend, then the amber line when there is one. -->
-  <div ref="root" class="relative flex flex-col gap-2 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
+  <div ref="root" class="relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800" :class="props.chrome ? '' : 'gap-2 p-3'">
+    <slot name="chrome" v-bind="{ zoomed, canGoBack: false, back: resetZoom, reset: resetZoom, root, currentWindow: () => null }" />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-2 px-3 pb-3' : 'contents'">
     <div class="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-neutral-500 dark:text-neutral-400">
       <span v-if="fitSummary" class="min-w-0 text-[12.5px] text-neutral-700 dark:text-neutral-300">
         Fitted model<template v-if="fitRunLabel"> of <span class="font-medium">{{ fitRunLabel }}</span></template> · {{ fitSummary.order }} ·
@@ -1576,7 +1584,7 @@ defineExpose({ curve: readCurve, fitRuns, fitRun, exportPng })
       <span class="flex-1" />
       <span class="flex shrink-0 flex-wrap items-center gap-2">
         <button
-          v-if="zoomed"
+          v-if="zoomed && !props.chrome"
           type="button"
           class="inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 btn-action"
           title="Back to the window this view opens on."
@@ -1587,7 +1595,7 @@ defineExpose({ curve: readCurve, fitRuns, fitRun, exportPng })
         </button>
         <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-400 dark:text-neutral-500">Surface</span>
         <SegmentedToggle v-model="mode" :options="SURFACE_MODES" group-label="Surface" />
-        <ExpandToggle :target="root" />
+        <ExpandToggle v-if="!props.chrome" :target="root" />
       </span>
     </div>
 
@@ -1768,5 +1776,6 @@ defineExpose({ curve: readCurve, fitRuns, fitRun, exportPng })
       </template>
       <template v-else> Nothing inside the plotted frequency window. </template>
     </p>
+    </div>
   </div>
 </template>

@@ -88,6 +88,12 @@ const props = withDefaults(defineProps<{
   annotationView?: string
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
+  /**
+   * The chart card's three rows above the plot (status strip, toolbar, legend), drawn by
+   * ResponseChartChrome through the `chrome` slot: the chart drops its own frame padding, its expand
+   * button and the header controls the chrome now carries. Left out — a report — it is as it was.
+   */
+  chrome?: boolean
   traces: ResponseTrace[]
   /** Stored measurements checked on in the History list, drawn dashed behind the live curves. */
   overlays: OverlayEntry[]
@@ -1320,6 +1326,14 @@ function zoomBack() {
   u.setScale('y', { min: previous.yMin, max: previous.yMax })
 }
 
+/** The window on screen, for the chart card's Set axis to open on. Null before the plot exists. */
+function currentWindow(): { xMin: number; xMax: number; yMin: number; yMax: number } | null {
+  const u = plot.value
+  const x = u ? windowOf(u.scales.x) : null
+  const y = u ? windowOf(u.scales.y) : null
+  return x && y ? { xMin: x.min, xMax: x.max, yMin: y.min, yMax: y.max } : null
+}
+
 /** "Set axis": hands the window on screen up, for the display panel's own boxes to take it on. */
 function applyZoomToAxis() {
   const u = plot.value
@@ -1908,9 +1922,11 @@ watch(delayRange, () => refresh())
        mockups): one surface, one 12 px radius. The 2026-12-06 design moved the cursor readout off
        the header — where it wrapped as history items were ticked and pushed the plot down on every
        hover — into a card over the plot or a column beside it, and gave the header the curves. -->
-  <div ref="root" class="@container relative flex flex-col gap-2 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
-    <ExpandToggle class="absolute right-3 top-3" :target="root" />
-    <div class="min-h-6 pr-9 flex items-center justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
+  <div ref="root" class="@container relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800" :class="props.chrome ? '' : 'gap-2 p-3'">
+    <slot name="chrome" v-bind="{ zoomed, canGoBack: zoomHistory.canGoBack.value, back: zoomBack, reset: resetZoom, root, currentWindow }" />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-2 px-3 pb-3' : 'contents'">
+    <ExpandToggle v-if="!props.chrome" class="absolute right-3 top-3" :target="root" />
+    <div v-if="!props.chrome" class="min-h-6 pr-9 flex items-center justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
       <!-- What is on the chart: the start every history item's name shares, then a chip per curve. -->
       <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span v-if="headerChips.length > 0" class="text-[12.5px] text-neutral-700 dark:text-neutral-300">
@@ -2036,5 +2052,6 @@ watch(delayRange, () => refresh())
     <p v-if="traces.length === 0 && overlays.length === 0" class="text-xs text-neutral-500 dark:text-neutral-400">
       No {{ props.view === 'Crosstalk' ? 'crosstalk' : 'frequency response' }} measured yet. Press {{ props.runLabel ?? 'Run' }}.
     </p>
+    </div>
   </div>
 </template>

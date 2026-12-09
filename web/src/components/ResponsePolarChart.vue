@@ -122,6 +122,12 @@ const annotationList = defineModel<ChartAnnotation[]>('annotations', { default: 
 const props = withDefaults(defineProps<{
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
+  /**
+   * The chart card's three rows above the plot (status strip, toolbar, legend), drawn by
+   * ResponseChartChrome through the `chrome` slot: the chart drops its own frame padding, its expand
+   * button and the header controls the chrome now carries. Left out — a report — it is as it was.
+   */
+  chrome?: boolean
   traces: ResponseTrace[]
   overlays: OverlayEntry[]
   projection: 'Nyquist' | 'Nichols' | 'PoleZero'
@@ -2434,9 +2440,11 @@ defineExpose({ margins, curve: readCurve, fitRuns, fitRun, autoWindow, exportPng
        rather than the readout floating on the page ground above a bare plot. A container, so the
        Nyquist Crossings panel can sit beside the plot where the card is wide and under it where it
        is not. -->
-  <div ref="root" class="@container relative flex flex-col gap-2 panel-surface rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
-    <ExpandToggle class="absolute right-3 top-3" :target="root" />
-    <div class="min-h-6 pr-9 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+  <div ref="root" class="@container relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800" :class="props.chrome ? '' : 'gap-2 p-3'">
+    <slot name="chrome" v-bind="{ zoomed, canGoBack: false, back: resetZoom, reset: resetZoom, root, currentWindow: () => null }" />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-2 px-3 pb-3' : 'contents'">
+    <ExpandToggle v-if="!props.chrome" class="absolute right-3 top-3" :target="root" />
+    <div v-if="!props.chrome || props.projection === 'PoleZero'" class="min-h-6 pr-9 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs text-neutral-500 dark:text-neutral-400">
       <template v-if="props.projection === 'PoleZero'">
         <span v-if="hoverRoot" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono">
           <span class="text-neutral-800 dark:text-neutral-100">{{ hoverRoot.kind === 'pole' ? 'Pole' : 'Zero' }} {{ formatHz(hoverRoot.singularity.freqHz) }}</span>
@@ -2462,7 +2470,7 @@ defineExpose({ margins, curve: readCurve, fitRuns, fitRun, autoWindow, exportPng
         Hover any trace for values at a frequency · click to pin · drag a box to zoom
       </span>
 
-      <span class="flex shrink-0 flex-wrap items-center gap-2">
+      <span v-if="!props.chrome" class="flex shrink-0 flex-wrap items-center gap-2">
         <button
           v-if="zoomed"
           type="button"
@@ -2742,5 +2750,6 @@ defineExpose({ margins, curve: readCurve, fitRuns, fitRun, autoWindow, exportPng
       </template>
       <template v-else> Nothing inside the plotted frequency window. </template>
     </p>
+    </div>
   </div>
 </template>

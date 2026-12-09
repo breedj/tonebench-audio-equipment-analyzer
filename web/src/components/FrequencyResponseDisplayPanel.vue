@@ -27,6 +27,7 @@ import { seedNicholsGain, seedPoleZeroWindow, type ResponseAutoWindow } from '..
 import AnnotationsPanel from './AnnotationsPanel.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Whether coherence is a meaningful thing to offer. A chirp measures it from the cross-spectra of
@@ -657,18 +658,18 @@ watch(running, (isRunning, wasRunning) => {
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           σ/2π from
-          <input
+          <input v-frequency.signed
             :value="poleZeroXMinHz"
-            type="number"
+            type="text"
             class="tb-input"
             @change="onPoleZeroBoundChange($event, 'xMin')"
           />
         </label>
         <label class="tb-field">
           σ/2π to
-          <input
+          <input v-frequency.signed
             :value="poleZeroXMaxHz"
-            type="number"
+            type="text"
             class="tb-input"
             @change="onPoleZeroBoundChange($event, 'xMax')"
           />
@@ -677,18 +678,18 @@ watch(running, (isRunning, wasRunning) => {
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           jω/2π from
-          <input
+          <input v-frequency.signed
             :value="poleZeroYMinHz"
-            type="number"
+            type="text"
             class="tb-input"
             @change="onPoleZeroBoundChange($event, 'yMin')"
           />
         </label>
         <label class="tb-field">
           jω/2π to
-          <input
+          <input v-frequency.signed
             :value="poleZeroYMaxHz"
-            type="number"
+            type="text"
             class="tb-input"
             @change="onPoleZeroBoundChange($event, 'yMax')"
           />

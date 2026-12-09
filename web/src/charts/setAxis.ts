@@ -33,18 +33,41 @@ export function parseLevel(text: string): number | null {
   return Number.isFinite(value) ? value : null
 }
 
-/** A frequency box: "50000", "50 000", "50_000", "50k", "1.5k". */
+/**
+ * A frequency as typed into any box in the app (Joost, 2026-12-09): the number in hertz, or a k for
+ * a thousand, either after it or in place of the decimal point — "2.5k", "2k5" and "2500" are all
+ * 2500 Hz, and "11k.3" is 11 300. Spaces and underscores are ignored and a trailing "Hz" is allowed,
+ * so "50 000", "1.44 kHz" (what the filter cards print) and "20k" all read. Null for anything else:
+ * a box being retyped passes through states that are not frequencies, and none may move a setting.
+ *
+ * <p>The thousands are formed by moving the decimal point in the text rather than multiplying, so
+ * "11k.3" is exactly 11300 and not 11300.000000000002.</p>
+ */
 export function parseFrequency(text: string): number | null {
-  let cleaned = text.trim().replace(/[\s_]/g, '')
+  const cleaned = text.trim().replace(/[\s_]/g, '').toLowerCase().replace(/hz$/, '')
   if (cleaned === '') return null
-  let scale = 1
-  if (/k$/i.test(cleaned)) {
-    scale = 1000
-    cleaned = cleaned.slice(0, -1)
+  const k = cleaned.indexOf('k')
+  if (k < 0) {
+    const value = Number(cleaned)
+    return Number.isFinite(value) ? value : null
   }
-  // `Number('')` is 0, so a bare "k" would otherwise read as 0 Hz.
-  if (cleaned === '') return null
-  const value = Number(cleaned) * scale
+  if (cleaned.indexOf('k', k + 1) >= 0) return null
+  const left = cleaned.slice(0, k)
+  const right = cleaned.slice(k + 1)
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(left)) return null
+  let whole: string
+  let fraction: string
+  if (right === '') {
+    ;[whole, fraction = ''] = left.split('.') as [string, string?]
+  } else {
+    // The k is the decimal point: "2k5", "11k.3". A point on both sides of it says nothing sure.
+    if (left.includes('.')) return null
+    const digits = right.startsWith('.') ? right.slice(1) : right
+    if (!/^\d+$/.test(digits)) return null
+    whole = left
+    fraction = digits
+  }
+  const value = Number(`${whole || '0'}${fraction.padEnd(3, '0').slice(0, 3)}.${fraction.slice(3) || '0'}`)
   return Number.isFinite(value) ? value : null
 }
 

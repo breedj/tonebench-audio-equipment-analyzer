@@ -39,6 +39,7 @@ import {
   logPerOctave,
   referenceEndFreqHz,
 } from '../sweep/points'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Everything a THD-vs-frequency sweep needs, staged locally and only sent on Run — the same
@@ -472,11 +473,11 @@ function run() {
     <div class="grid grid-cols-2 gap-2.5">
       <label class="tb-field" title="Lowest frequency measured. The sweep steps upward from here.">
         Start (Hz)
-        <input v-model.number="form.startFreqHz" type="number" min="1" :disabled="running" class="tb-input" />
+        <input v-frequency v-model.number="form.startFreqHz" type="text" min="1" :disabled="running" class="tb-input" />
       </label>
       <label class="tb-field" title="Highest frequency measured. Anything above 98% of Nyquist is dropped.">
         End (Hz)
-        <input v-model.number="form.endFreqHz" type="number" min="2" :disabled="running" class="tb-input" />
+        <input v-frequency v-model.number="form.endFreqHz" type="text" min="2" :disabled="running" class="tb-input" />
       </label>
       <label
         class="tb-field"

@@ -61,6 +61,7 @@ import { MAX_AVERAGE_COUNT, averageCountError } from '../measurements/averaging'
 import EstimateBadge from './EstimateBadge.vue'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { broadbandRunSeconds } from '../sweep/estimate'
+import { vFrequency } from '../directives/frequency'
 
 const props = defineProps<{
   running: boolean
@@ -678,9 +679,9 @@ defineExpose({ buildRequest, invalid, buildParamsJson, referenceCaptureDefaults,
       title="Where the sweep starts. The reported band starts 25% above this value."
     >
       Chirp start (Hz)
-      <input
+      <input v-frequency
         v-model.number="form.chirpStartHz"
-        type="number"
+        type="text"
         min="0.5"
         max="1000"
         step="0.5"
@@ -695,9 +696,9 @@ defineExpose({ buildRequest, invalid, buildParamsJson, referenceCaptureDefaults,
       title="Where the sequence stops rising towards DC: flat below, its own slope above. Pure 1/f keeps climbing all the way down, which is spent DAC headroom and DC into whatever is being driven."
     >
       Noise cut-off (Hz)
-      <input
+      <input v-frequency
         v-model.number="form.noiseCutoffHz"
-        type="number"
+        type="text"
         min="1"
         max="1000"
         step="1"

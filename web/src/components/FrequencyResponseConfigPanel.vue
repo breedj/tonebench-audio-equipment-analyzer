@@ -54,6 +54,7 @@ import { MAX_AVERAGE_COUNT, MIN_AVERAGE_COUNT, averageCountError } from '../meas
 import EstimateBadge from './EstimateBadge.vue'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { broadbandRunSeconds } from '../sweep/estimate'
+import { vFrequency } from '../directives/frequency'
 
 const props = defineProps<{
   running: boolean
@@ -593,9 +594,9 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
         title="Where the sweep starts. Below about 10 Hz a transformer-coupled DUT sees several times the core flux it does in the band you read, because flux goes as V/f — so the bottom of the sweep can disturb the measurement above it. Raising this is how you find out. The reported band starts 25% above this value."
       >
         Start (Hz)
-        <input
+        <input v-frequency
           v-model.number="form.chirpStartHz"
-          type="number"
+          type="text"
           min="0.5"
           max="1000"
           step="0.5"
@@ -609,9 +610,9 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
         title="Where the sequence stops rising towards DC: flat below, its own slope above. Pure 1/f keeps climbing all the way down, which is spent DAC headroom and DC into whatever is being driven — set it near the bottom of the band you care about."
       >
         Cut-off (Hz)
-        <input
+        <input v-frequency
           v-model.number="form.noiseCutoffHz"
-          type="number"
+          type="text"
           min="1"
           max="1000"
           step="1"

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ImpedanceTrace } from '../composables/useImpedance'
 import { fitTransform, niceTicks, type Viewport } from '../charts/planeTransform'
+import { dragZoomViewport } from '../charts/dragZoom'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import { CHART_EXPORT_HEADER_PX, composeChartPng, type ChartExportOptions } from '../charts/exportChart'
 import ExpandToggle from './ExpandToggle.vue'
@@ -223,6 +224,50 @@ const dataViewport = computed<Viewport>(() => {
 })
 
 const viewport = computed<Viewport>(() => zoomViewport.value ?? dataViewport.value)
+const zoomed = computed(() => zoomViewport.value !== null)
+
+/**
+ * The windows a drag or a typed Set axis left behind, newest last, for the card's Back button; null
+ * is the fit. Cleared by Reset and whenever the zoom is dropped.
+ */
+const zoomStack = ref<(Viewport | null)[]>([])
+const canGoBack = computed(() => zoomStack.value.length > 0)
+
+/** Moves to a new window, remembering the one being left for Back. */
+function setWindow(next: Viewport) {
+  zoomStack.value = [...zoomStack.value, zoomViewport.value]
+  zoomViewport.value = next
+  hover.value = null
+  draw()
+}
+
+function zoomBack() {
+  const stack = zoomStack.value
+  if (stack.length === 0) return
+  zoomViewport.value = stack[stack.length - 1] ?? null
+  zoomStack.value = stack.slice(0, -1)
+  hover.value = null
+  draw()
+}
+
+function resetZoom() {
+  zoomViewport.value = null
+  zoomStack.value = []
+  hover.value = null
+  draw()
+}
+
+/**
+ * The window on screen for Set axis to open on: what the equal-aspect fit actually shows, which is
+ * the requested window widened on one axis, so the boxes name what the reader is looking at.
+ */
+function currentWindow(): Viewport | null {
+  const box = container.value
+  if (!box) return null
+  const width = box.clientWidth || 800
+  const height = box.clientHeight || chartHeight.value
+  return fitTransform(viewport.value, width, height, INSETS, true).viewport
+}
 
 /**
  * The nearest point to the pointer, and which locus it belongs to.
@@ -262,11 +307,18 @@ function draw() {
 
 /** The hovered point, on its own canvas so a mousemove costs one small redraw rather than the whole plot. */
 /** The whole picture — grid, axes, the locus — onto any context, in CSS pixels. */
-function renderScene(ctx: CanvasRenderingContext2D, width: number, height: number, dark: boolean, forExport = false) {
+function renderScene(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  dark: boolean,
+  forExport = false,
+  requested: Viewport = viewport.value,
+) {
   paintDark = dark
   paintExport = forExport
 
-  const transform = fitTransform(viewport.value, width, height, INSETS, true)
+  const transform = fitTransform(requested, width, height, INSETS, true)
   const view = transform.viewport
 
   ctx.font = '11px ui-monospace, monospace'
@@ -363,7 +415,7 @@ function renderScene(ctx: CanvasRenderingContext2D, width: number, height: numbe
  * The chart as a PNG of exactly the requested size, light whatever the theme — see
  * ResponsePolarChart.exportPng, which explains the arrangement for a canvas chart.
  */
-async function exportPng({ width, height }: ChartExportOptions): Promise<Blob> {
+async function exportPng({ width, height, captureZoom = false }: ChartExportOptions): Promise<Blob> {
   const header = CHART_EXPORT_HEADER_PX
   const plotHeight = height - header
   const plot = document.createElement('canvas')
@@ -373,7 +425,7 @@ async function exportPng({ width, height }: ChartExportOptions): Promise<Blob> {
   if (!ctx) throw new Error('Could not get a 2D context for the chart export.')
 
   try {
-    renderScene(ctx, width, plotHeight, false, true)
+    renderScene(ctx, width, plotHeight, false, true, captureZoom ? viewport.value : dataViewport.value)
   } finally {
     paintDark = isDark.value
     paintExport = false
@@ -416,7 +468,7 @@ function drawMarker() {
 
   // The rubber band a box gesture is sweeping rides this overlay too: it repaints on every move
   // already, where the scene behind it does not.
-  paintPlaneBand(ctx, boxGesture.band.value, color(AXIS_COLOR))
+  paintPlaneBand(ctx, boxGesture.band.value ?? zoomBand.value, color(AXIS_COLOR))
 
   const point = hover.value?.point
   if (!point) return
@@ -474,6 +526,13 @@ const annotationOverlay = useAnnotationOverlay({
 
 const boxGesture = usePlaneBoxGesture(annotationOverlay, () => drawMarker())
 
+/**
+ * The zoom drag, unarmed: a box swept on the plane becomes the window (charts/dragZoom.ts). Armed
+ * for an annotation the press is the annotation's, as on every chart here.
+ */
+let zoomOrigin: { x: number; y: number } | null = null
+const zoomBand = ref<{ x: number; y: number; w: number; h: number } | null>(null)
+
 function pointerIn(event: MouseEvent): { x: number; y: number } | null {
   const box = container.value
   if (!box) return null
@@ -484,10 +543,50 @@ function pointerIn(event: MouseEvent): { x: number; y: number } | null {
 function onAnnotationDown(event: MouseEvent) {
   annotationOverlay.notePress(event)
   const pos = pointerIn(event)
-  if (pos) boxGesture.onPointerDown(pos)
+  if (!pos) return
+  if (annotationArmed.value === null) {
+    if (event.button !== 0 || allPoints.value.length === 0) return
+    zoomOrigin = pos
+    zoomBand.value = { x: pos.x, y: pos.y, w: 0, h: 0 }
+    event.preventDefault()
+    return
+  }
+  boxGesture.onPointerDown(pos)
 }
 
-function onWindowMouseUp() {
+function onWindowMouseMove(event: MouseEvent) {
+  if (!zoomOrigin) return
+  const pos = pointerIn(event)
+  if (!pos) return
+  zoomBand.value = {
+    x: Math.min(zoomOrigin.x, pos.x),
+    y: Math.min(zoomOrigin.y, pos.y),
+    w: Math.abs(pos.x - zoomOrigin.x),
+    h: Math.abs(pos.y - zoomOrigin.y),
+  }
+  drawMarker()
+}
+
+function onWindowMouseUp(event: MouseEvent) {
+  if (zoomOrigin) {
+    const origin = zoomOrigin
+    const pos = pointerIn(event)
+    zoomOrigin = null
+    zoomBand.value = null
+    const box = container.value
+    if (pos && box) {
+      const width = box.clientWidth || 800
+      const height = box.clientHeight || chartHeight.value
+      // Null for a click rather than a drag — too small a box would zoom to a meaningless sliver.
+      const selected = dragZoomViewport(origin, pos, fitTransform(viewport.value, width, height, INSETS, true))
+      if (selected) {
+        setWindow(selected)
+        return
+      }
+    }
+    drawMarker()
+    return
+  }
   // Ends a swept region. The click handler below is a no-op while armed for a box, so the two
   // cannot both fire for one gesture.
   boxGesture.onWindowUp()
@@ -584,6 +683,7 @@ let observer: ResizeObserver | null = null
 
 onMounted(() => {
   window.addEventListener('mouseup', onWindowMouseUp)
+  window.addEventListener('mousemove', onWindowMouseMove)
   window.addEventListener('keydown', onWindowKeyDown)
   draw()
   observer = new ResizeObserver(() => draw())
@@ -592,17 +692,23 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('mouseup', onWindowMouseUp)
+  window.removeEventListener('mousemove', onWindowMouseMove)
   window.removeEventListener('keydown', onWindowKeyDown)
   observer?.disconnect()
   observer = null
 })
 
-// The zoom is dropped whenever the data or the frequency window changes: a viewport fitted to the
-// previous curve is meaningless over a different one, and leaving it looks like an empty chart.
-// `overlays` is in the list for the same reason `traces` is -- ticking a history item changes what
-// the plot holds, and a window fitted to what was there before can leave the new curve off it.
-watch([() => props.traces, () => props.overlays, () => props.xFromHz, () => props.xToHz], () => {
+// The zoom is dropped when the frequency window changes, which moves which stretch of the locus is
+// drawn. Not when the data does: a continuous run publishes a curve every pass, and a zoom thrown
+// away on each one could never be read (the trap CLAUDE.md records for the plane charts). A new
+// curve or a ticked history item redraws inside the zoom; Reset and Autofit go back to the fit.
+watch([() => props.xFromHz, () => props.xToHz], () => {
   zoomViewport.value = null
+  zoomStack.value = []
+  hover.value = null
+  draw()
+})
+watch([() => props.traces, () => props.overlays], () => {
   hover.value = null
   draw()
 })
@@ -618,7 +724,7 @@ watch([isDark, () => props.thickLines], () => draw())
     class="relative flex flex-col"
     :class="props.chrome ? 'panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800' : 'gap-2'"
   >
-    <slot name="chrome" v-bind="{ zoomed: false, canGoBack: false, back: () => {}, reset: () => {}, root, currentWindow: () => null }" />
+    <slot name="chrome" v-bind="{ zoomed, canGoBack, back: zoomBack, reset: resetZoom, root, currentWindow: () => null, planeWindow: currentWindow, setPlaneWindow: setWindow }" />
     <div :class="props.chrome ? 'flex min-w-0 flex-col gap-2 px-3 pb-3' : 'contents'">
     <ExpandToggle v-if="!props.chrome" class="absolute right-0 top-0" :target="root" />
     <div class="min-h-6 flex items-start justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400" :class="props.chrome ? '' : 'pr-9'">
@@ -630,7 +736,7 @@ watch([isDark, () => props.thickLines], () => draw())
         <span>|Z| <span class="text-neutral-800 dark:text-neutral-100">{{ hoverText.magnitude }}</span></span>
         <span>{{ hoverText.kind }}</span>
       </span>
-      <span v-else>Hover the curve for R, X and |Z| at a frequency</span>
+      <span v-else>Hover the curve for R, X and |Z| at a frequency · drag a box to zoom</span>
       <span v-if="!props.chrome" class="shrink-0">Above the line is inductive, below is capacitive</span>
     </div>
 
@@ -642,6 +748,7 @@ watch([isDark, () => props.thickLines], () => draw())
       @mousemove="onMove"
       @mouseleave="onLeave"
       @mousedown="onAnnotationDown"
+      @dblclick="resetZoom"
       @click="annotationOverlay.onClick"
     >
       <canvas ref="canvas" class="absolute inset-0" />

@@ -10,6 +10,7 @@ import HeaderIcon from './HeaderIcon.vue'
 import { clampNumberField } from '../numberField'
 import CollapsibleSection from './CollapsibleSection.vue'
 import Modal from './Modal.vue'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Measures how far two cards' clocks run apart, and says what that costs.
@@ -255,9 +256,9 @@ async function close() {
           <label class="sc-row">
             <span class="sc-label">Tone</span>
             <span class="flex items-center gap-2">
-              <input
+              <input v-frequency
                 v-model.number="form.toneHz"
-                type="number"
+                type="text"
                 step="100"
                 max="20000"
                 class="tb-input w-28"

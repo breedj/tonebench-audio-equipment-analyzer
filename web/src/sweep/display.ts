@@ -158,10 +158,10 @@ export function sweepChartWindow(display: SweepDisplay, kind: string): { xAxis: 
 }
 
 /**
- * The percent axis' Top and Bottom, and the frequency axis' From and To: the only values the sweep
- * display panel's four dropdowns can show. Here rather than in the panel so that Autofit and Set
- * axis snap to the same lists the dropdowns draw -- a value not in the list renders as a blank
- * select.
+ * The percent axis' Top and Bottom: the only values its two dropdowns can show, here so Autofit and
+ * Set axis snap to the lists the dropdowns draw — a value not in the list renders as a blank select.
+ * The frequency pair's two lists are no longer dropdowns (2026-12-09, any whole number is typed); they
+ * stay as the rungs Autofit rounds the measured band out to.
  */
 export const SWEEP_Y_MAX_PERCENT_OPTIONS: readonly number[] = [100, 10, 1]
 export const SWEEP_Y_MIN_PERCENT_OPTIONS: readonly number[] = [0.1, 0.01, 0.001, 0.0001, 0.00001, 0.000001]
@@ -184,11 +184,11 @@ export function largestOptionAtMost(options: readonly number[], value: number): 
 }
 
 /**
- * A zoomed window as **Set axis** writes it into the sweep panel's boxes. Two of the four pairs are
- * dropdowns -- the frequency axis' From/To and the percent axis' Top/Bottom -- and those snap
- * *outward* to the nearest offered value, so the window written still contains what was zoomed to
- * and the select shows a value it has. The typed pairs (the volt/watt axes, the dB axis) take the
- * window as it is, rounded to four figures by the caller.
+ * A zoomed window as **Set axis** writes it into the sweep panel's boxes. The percent axis' Top and
+ * Bottom are dropdowns and snap *outward* to the nearest offered value, so the window written still
+ * contains what was zoomed to and the select shows a value it has. The frequency pair is typed
+ * since 2026-12-09 (Joost: not snapped onto 5, 10, 20 …) and is rounded outward to whole hertz,
+ * which is what its boxes hold. The volt/watt and dB pairs take the window as it is.
  */
 export function snapSweepAxisWindow(
   window: { xMin: number; xMax: number; yMin: number; yMax: number },
@@ -196,8 +196,8 @@ export function snapSweepAxisWindow(
   yIsPercent: boolean,
 ): { xMin: number; xMax: number; yMin: number; yMax: number } {
   return {
-    xMin: xIsFrequency ? largestOptionAtMost(SWEEP_X_FROM_HZ_OPTIONS, window.xMin) : window.xMin,
-    xMax: xIsFrequency ? smallestOptionAtLeast(SWEEP_X_TO_HZ_OPTIONS, window.xMax) : window.xMax,
+    xMin: xIsFrequency ? Math.max(1, Math.floor(window.xMin)) : window.xMin,
+    xMax: xIsFrequency ? Math.max(2, Math.ceil(window.xMax)) : window.xMax,
     yMin: yIsPercent ? largestOptionAtMost(SWEEP_Y_MIN_PERCENT_OPTIONS, window.yMin) : window.yMin,
     yMax: yIsPercent ? smallestOptionAtLeast(SWEEP_Y_MAX_PERCENT_OPTIONS, window.yMax) : window.yMax,
   }

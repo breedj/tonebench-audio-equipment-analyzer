@@ -590,7 +590,9 @@ const { showPage } = useManual()
       <strong>Level</strong> opens <strong>Distortion range (%)</strong> — <strong>dB range</strong> when the units are dB,
       <strong>SINAD range</strong> under SINAD, each remembering its own window — is the
       vertical window, and <strong>Freq.</strong> opens <strong>Frequency range (Hz)</strong>, the
-      horizontal one. One <strong>Autofit</strong>, in the chart's header, fits both to every checked trace: the
+      horizontal one. Its <strong>From (Hz)</strong> and <strong>To (Hz)</strong> take any whole
+      number of hertz — 37, or <code>2k5</code> for 2500 — and refuse a From at or above To with a
+      line saying so; Autofit still rounds the measured span out to 5, 10, 20, 50 … One <strong>Autofit</strong>, in the chart's header, fits both to every checked trace: the
       sweep axis to the measured span, the distortion axis to the values inside it. <strong>Autofit when measurement done</strong> is off unless you tick it, so a window you set
       stays where you put it.
     </p>

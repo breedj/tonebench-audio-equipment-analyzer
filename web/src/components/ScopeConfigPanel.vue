@@ -63,6 +63,7 @@ import {
   timePerDivisionFor,
 } from '../scope/timeAxis'
 import { roundVoltsForWindow } from '../scope/voltAxis'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Everything an oscilloscope run needs, staged locally and only sent on Run or Single.
@@ -1285,9 +1286,9 @@ function onAutoTimeoutChange(event: Event) {
           />
           <span class="flex items-center gap-1.5"><ScopeToggleIcon name="rejectLf" :size="14" />LF reject</span>
         </label>
-        <input
+        <input v-frequency
           :value="form.lfRejectHz"
-          type="number"
+          type="text"
           step="10"
           class="tb-input w-[74px]"
           :disabled="rolling || !form.lfReject"
@@ -1307,9 +1308,9 @@ function onAutoTimeoutChange(event: Event) {
           />
           <span class="flex items-center gap-1.5"><ScopeToggleIcon name="rejectHf" :size="14" />HF reject</span>
         </label>
-        <input
+        <input v-frequency
           :value="form.hfRejectHz"
-          type="number"
+          type="text"
           step="1000"
           class="tb-input w-[74px]"
           :disabled="rolling || !form.hfReject"

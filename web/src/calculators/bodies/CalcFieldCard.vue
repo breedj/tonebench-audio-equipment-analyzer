@@ -32,6 +32,7 @@ import type { SegmentedOption } from '../../panels/segmented'
 import { windowShapePath } from '../figures/windowShape'
 import { WINDOW_ENBW } from '../workshop'
 import { clampFieldValue, type CalcField } from '../spec'
+import { parseFrequency } from '../../charts/setAxis'
 
 const props = defineProps<{
   field: CalcField
@@ -117,6 +118,9 @@ const segmentedValue = computed(() => {
   return Number.isFinite(picked) && props.value !== '' ? picked : (segmented.value?.[0].value ?? 0)
 })
 
+/** A box in hertz is a text box, a number box being unable to hold the k of "2k5". */
+const isFrequency = computed(() => props.field.unit === 'Hz')
+
 function commit(event: Event) {
   // Before anything else, per the composable's own contract: the lines below write a clamped figure
   // straight back into the element, and the next render has to agree with that rather than with a
@@ -125,7 +129,8 @@ function commit(event: Event) {
 
   const element = event.target as HTMLInputElement
   const raw = element.value.trim()
-  const parsed = raw === '' ? Number.NaN : Number(raw)
+  // A frequency reads "2.5k" and "2k5" as every frequency box in the app does (charts/setAxis.ts).
+  const parsed = raw === '' ? Number.NaN : isFrequency.value ? (parseFrequency(raw) ?? Number.NaN) : Number(raw)
   const next = Number.isFinite(parsed) ? clampFieldValue(props.field, parsed) : Number.NaN
 
   emit('set', next)
@@ -295,7 +300,7 @@ function commit(event: Event) {
         v-else
         class="calc-input"
         :style="props.solved ? { color: ink } : undefined"
-        type="number"
+        :type="isFrequency ? 'text' : 'number'"
         inputmode="decimal"
         :step="props.field.step ?? 'any'"
         :max="props.field.max"

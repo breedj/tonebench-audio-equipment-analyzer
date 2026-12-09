@@ -38,6 +38,7 @@ import { harmonicsUnavailableNote } from '../measurements/harmonicsAvailability'
 import { harmonicOrderColor, harmonicOrdersWith, HARMONIC_ORDERS } from '../measurements/harmonicOrders'
 import { useAppTheme } from '../composables/useAppTheme'
 import CollapsibleSection from './CollapsibleSection.vue'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Whether the 3D surface is drawing the decay charts rather than the Canvas 2D one.
@@ -682,9 +683,9 @@ const referenceLabel = computed(() => {
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           From (Hz)
-          <input
+          <input v-frequency
             v-model.number="freqFromHz"
-            type="number"
+            type="text"
             :max="freqCeilingHz"
             step="10"
             class="tb-input"
@@ -694,9 +695,9 @@ const referenceLabel = computed(() => {
         </label>
         <label class="tb-field">
           To (Hz)
-          <input
+          <input v-frequency
             v-model.number="freqToHz"
-            type="number"
+            type="text"
             :max="freqCeilingHz"
             step="1000"
             class="tb-input"
@@ -924,9 +925,9 @@ const referenceLabel = computed(() => {
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           From (Hz)
-          <input
+          <input v-frequency
             v-model.number="freqFromHz"
-            type="number"
+            type="text"
             :max="freqCeilingHz"
             step="10"
             class="tb-input"
@@ -936,9 +937,9 @@ const referenceLabel = computed(() => {
         </label>
         <label class="tb-field">
           To (Hz)
-          <input
+          <input v-frequency
             v-model.number="decayFreqToHz"
-            type="number"
+            type="text"
             :max="freqCeilingHz"
             step="1000"
             class="tb-input"

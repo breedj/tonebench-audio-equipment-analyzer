@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { BANDWIDTH_PRESETS, bandwidthPreset, bandwidthPresetValues, type BandwidthPreset } from '../weighting'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * The measurement band as one control: the two presets, plus **Custom**, which reveals the two
@@ -94,8 +95,8 @@ function onEdge(which: 'lo' | 'hi', event: Event) {
     <template v-if="choice === 'custom'">
       <label class="tb-field w-24" title="Lower edge of the measurement band, in Hz.">
         From (Hz)
-        <input
-          type="number"
+        <input v-frequency
+          type="text"
           min="0"
           :value="props.loHz"
           :disabled="props.disabled"
@@ -105,8 +106,8 @@ function onEdge(which: 'lo' | 'hi', event: Event) {
       </label>
       <label class="tb-field w-28" title="Upper edge of the measurement band, in Hz.">
         To (Hz)
-        <input
-          type="number"
+        <input v-frequency
+          type="text"
           min="1"
           :value="props.hiHz"
           :disabled="props.disabled"

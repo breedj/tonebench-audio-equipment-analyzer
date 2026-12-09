@@ -51,6 +51,7 @@ import BenchClockDriftPanel from './BenchClockDriftPanel.vue'
 import Modal from './Modal.vue'
 import PanelIcon from './PanelIcon.vue'
 import HeaderIcon from './HeaderIcon.vue'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Picks the card and calibrates it.
@@ -1950,9 +1951,9 @@ function mvRms(value: number | null | undefined) {
         >
           <span class="sc-label">Lowest usable frequency</span>
           <span class="flex items-center gap-2">
-            <input
+            <input v-frequency
               v-model.number="form.minStimulusFrequencyHz"
-              type="number"
+              type="text"
               min="0"
               max="1000"
               step="1"

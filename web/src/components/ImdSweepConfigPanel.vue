@@ -50,6 +50,7 @@ import {
   levelLadder,
   maxGeneratorVolt,
 } from '../sweep/points'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Everything an IMD-vs-amplitude sweep needs, staged locally and only sent on Run — the THD
@@ -460,9 +461,9 @@ function run() {
     <div class="grid grid-cols-2 gap-2.5">
       <label class="tb-field" title="The lower tone — SMPTE's modulating tone, CCIF's f1.">
         Tone 1 (Hz)
-        <input
+        <input v-frequency
           v-model.number="form.toneLowHz"
-          type="number"
+          type="text"
           min="1"
           step="any"
           :disabled="running || presetActive"
@@ -471,9 +472,9 @@ function run() {
       </label>
       <label class="tb-field" title="The upper tone — SMPTE's carrier, CCIF's f2.">
         Tone 2 (Hz)
-        <input
+        <input v-frequency
           v-model.number="form.toneHighHz"
-          type="number"
+          type="text"
           min="1"
           step="any"
           :disabled="running || presetActive"
@@ -661,9 +662,9 @@ function run() {
       title="Highest product frequency counted — the tutorial's 'in-band products only'. At 20 kHz the CCIF 19 + 20 kHz test counts 18 kHz and omits 21 kHz; widen it to count the products above the band too."
     >
       Product band limit (Hz)
-      <input
+      <input v-frequency
         v-model.number="form.maxProductFreqHz"
-        type="number"
+        type="text"
         min="1"
         step="any"
         :disabled="running"

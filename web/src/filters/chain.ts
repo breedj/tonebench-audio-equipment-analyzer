@@ -8,6 +8,7 @@
  * wrong rather than visibly broken: a linear frequency slider still drags, it just cannot be
  * aimed.</p>
  */
+import { parseFrequency as parseTypedFrequency } from '../charts/setAxis'
 import {
   maxFrequencyHz,
   type BiquadSection,
@@ -738,12 +739,9 @@ export function formatGain(gainDb: number): string {
  * through states that are not numbers, and none of them may move the setting.</p>
  */
 export function parseFrequency(text: string): number | null {
-  const trimmed = text.trim()
-  if (trimmed === '') return null
-  const kilo = /k/i.test(trimmed)
-  const value = Number.parseFloat(trimmed.replace(/[^0-9.+-]/g, ''))
-  if (!Number.isFinite(value)) return null
-  return kilo ? value * 1000 : value
+  // The app's one reading of a typed frequency (charts/setAxis.ts), which takes "1.44 kHz", "1440",
+  // "1.44k" and "1k44" alike.
+  return parseTypedFrequency(text)
 }
 
 export function parseNumber(text: string): number | null {

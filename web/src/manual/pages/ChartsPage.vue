@@ -173,6 +173,14 @@ import SettingsTable from '../components/SettingsTable.vue'
       drawing off the chart for minutes.
     </p>
     <p>
+      <strong>Typing a frequency.</strong> Every box that takes a frequency, on every screen, reads a
+      <strong>k</strong> as a thousand, either after the number or in place of its decimal point:
+      <code>2.5k</code>, <code>2k5</code> and <code>2500</code> are all 2500 Hz, and
+      <code>11k.3</code> is 11 300 Hz. Spaces and a trailing <code>Hz</code> are ignored. The box
+      shows the plain number once you press Enter or leave it, and puts back what was there if it
+      cannot read what you typed. The up and down arrow keys still step the value.
+    </p>
+    <p>
       Small amber <strong>▲</strong> and <strong>▼</strong> triangles in the corners of a plot mean a
       visible trace has values above or below the window on screen. They are the cue that a number
       you are looking for is off the chart rather than missing.

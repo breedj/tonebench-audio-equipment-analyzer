@@ -26,6 +26,7 @@ import {
 import { useManual } from '../manual/useManual'
 import BusyNote from './BusyNote.vue'
 import InlineCodeText from './InlineCodeText.vue'
+import { vFrequency } from '../directives/frequency'
 
 const props = defineProps<{ open: boolean; resultId: number | null }>()
 const emit = defineEmits<{ close: []; reanalyzed: [resultId: number] }>()
@@ -213,9 +214,9 @@ async function submit() {
           <label class="flex flex-col gap-1 text-sm">
             Analysed band (Hz)
             <div class="flex items-center gap-2">
-              <input v-model.number="form.analysisLowHz" type="number" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
+              <input v-frequency v-model.number="form.analysisLowHz" type="text" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
               <span class="text-neutral-400">–</span>
-              <input v-model.number="form.analysisHighHz" type="number" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
+              <input v-frequency v-model.number="form.analysisHighHz" type="text" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
             </div>
             <span class="text-[11px] text-neutral-500 dark:text-neutral-400">
               Where the corners are searched for. A window, not a crop — the whole sweep stays
@@ -246,16 +247,16 @@ async function submit() {
           <label class="flex flex-col gap-1 text-sm">
             Reference band (Hz)
             <div class="flex items-center gap-2">
-              <input
+              <input v-frequency
                 v-model.number="form.bandwidthReferenceLowHz"
-                type="number"
+                type="text"
                 :disabled="form.bandwidthReference !== 'BandMedian'"
                 class="w-full rounded border border-neutral-300 px-2 py-1 disabled:opacity-40 dark:border-neutral-700"
               />
               <span class="text-neutral-400">–</span>
-              <input
+              <input v-frequency
                 v-model.number="form.bandwidthReferenceHighHz"
-                type="number"
+                type="text"
                 :disabled="form.bandwidthReference !== 'BandMedian'"
                 class="w-full rounded border border-neutral-300 px-2 py-1 disabled:opacity-40 dark:border-neutral-700"
               />

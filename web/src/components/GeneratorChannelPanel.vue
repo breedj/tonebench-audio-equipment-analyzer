@@ -46,6 +46,7 @@ import {
 import { generatorLevelFromDbv, generatorLevelToDbv } from '../generatorLevel'
 import GeneratorLevelUnitSelect from './GeneratorLevelUnitSelect.vue'
 import { usePassthroughSettings } from '../generator/passthrough'
+import { vFrequency } from '../directives/frequency'
 
 const props = withDefaults(
   defineProps<{
@@ -708,8 +709,8 @@ defineExpose({ currentConfig, syncFromStatus })
       <div class="space-y-2">
         <div v-for="(tone, i) in tones" :key="i" class="flex items-start gap-2 text-sm">
           <div class="flex flex-col gap-0.5">
-            <input
-              type="number"
+            <input v-frequency
+              type="text"
               v-model.number="tone.freqHz"
               :disabled="presetActive"
               class="w-16 rounded border border-neutral-300 px-1.5 py-1 disabled:opacity-60 dark:border-neutral-700"
@@ -814,8 +815,8 @@ defineExpose({ currentConfig, syncFromStatus })
         <div v-if="imd.mode === 'Manual'" class="grid w-full grid-cols-2 gap-3">
           <label class="flex flex-col gap-1" title="The lower of the two frequencies the products are counted from. For DIM this is the square's fundamental, not one of its harmonics.">
             f1 (Hz)
-            <input
-              type="number"
+            <input v-frequency
+              type="text"
               v-model.number="imd.toneLowHz"
               class="w-full rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
               :class="NO_SPINNER"
@@ -824,8 +825,8 @@ defineExpose({ currentConfig, syncFromStatus })
           </label>
           <label class="flex flex-col gap-1" title="The higher of the two. Under the SMPTE convention this is the carrier the sidebands are read against.">
             f2 (Hz)
-            <input
-              type="number"
+            <input v-frequency
+              type="text"
               v-model.number="imd.toneHighHz"
               class="w-full rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
               :class="NO_SPINNER"
@@ -902,8 +903,8 @@ defineExpose({ currentConfig, syncFromStatus })
     <div v-else-if="isWaveKind(kind)" class="space-y-2 text-sm">
       <label class="flex flex-col gap-1">
         Frequency (Hz)
-        <input
-          type="number"
+        <input v-frequency
+          type="text"
           min="1"
           v-model.number="wave.freqHz"
           class="w-24 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"
@@ -975,8 +976,8 @@ defineExpose({ currentConfig, syncFromStatus })
     <div v-else-if="kind === 'ToneBurst'" class="space-y-2 text-sm">
       <label class="flex flex-col gap-1">
         Frequency (Hz)
-        <input
-          type="number"
+        <input v-frequency
+          type="text"
           min="1"
           v-model.number="burst.freqHz"
           class="w-24 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"
@@ -1204,8 +1205,8 @@ defineExpose({ currentConfig, syncFromStatus })
       </label>
       <label class="flex flex-col gap-1">
         Start frequency (Hz)
-        <input
-          type="number"
+        <input v-frequency
+          type="text"
           min="1"
           v-model.number="chirp.startFreqHz"
           class="w-24 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"
@@ -1214,8 +1215,8 @@ defineExpose({ currentConfig, syncFromStatus })
       </label>
       <label class="flex flex-col gap-1">
         End frequency (Hz)
-        <input
-          type="number"
+        <input v-frequency
+          type="text"
           v-model.number="chirp.endFreqHz"
           class="w-24 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"
           @change="emit('change')"

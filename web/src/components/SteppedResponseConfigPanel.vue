@@ -34,6 +34,7 @@ import {
   steppedGridHz,
 } from '../sweep/points'
 import { steppedPassSeconds, steppedProbeSeconds, type SteppedRunInput } from '../sweep/estimate'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Everything a stepped-sine Bode plot needs, staged locally and only sent on Run — the same
@@ -412,9 +413,9 @@ function run() {
     <div class="grid grid-cols-2 gap-2.5">
       <label class="tb-field" title="Lowest frequency measured. The sweep steps upward from here.">
         Start (Hz)
-        <input
+        <input v-frequency
           v-model.number="form.startFreqHz"
-          type="number"
+          type="text"
           min="1"
           :disabled="running"
           class="tb-input"
@@ -422,9 +423,9 @@ function run() {
       </label>
       <label class="tb-field" title="Highest frequency measured. Anything above 98% of Nyquist is dropped.">
         End (Hz)
-        <input
+        <input v-frequency
           v-model.number="form.endFreqHz"
-          type="number"
+          type="text"
           min="2"
           :disabled="running"
           class="tb-input"

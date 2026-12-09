@@ -27,6 +27,7 @@ import {
 import { useManual } from '../manual/useManual'
 import BusyNote from './BusyNote.vue'
 import InlineCodeText from './InlineCodeText.vue'
+import { vFrequency } from '../directives/frequency'
 
 const props = defineProps<{ open: boolean; resultId: number | null }>()
 const emit = defineEmits<{ close: []; reanalyzed: [resultId: number] }>()
@@ -294,9 +295,9 @@ async function submit() {
           <label class="flex flex-col gap-1 text-sm">
             Measurement band (Hz)
             <div class="flex items-center gap-2">
-              <input v-model.number="form.measurementLoFreqHz" type="number" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
+              <input v-frequency v-model.number="form.measurementLoFreqHz" type="text" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
               <span class="text-neutral-400">–</span>
-              <input v-model.number="form.measurementHiFreqHz" type="number" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
+              <input v-frequency v-model.number="form.measurementHiFreqHz" type="text" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
             </div>
             <span class="text-[11px] text-neutral-500 dark:text-neutral-400">
               What THD+N, SNR and the noise figures integrate over.

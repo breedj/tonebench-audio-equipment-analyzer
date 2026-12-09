@@ -2,6 +2,9 @@
 import { computed, nextTick } from 'vue'
 import type { ImpedanceView, ImpedanceZScale } from '../api/client'
 import type { ZoomWindow } from '../charts/zoomHistory'
+import type { Viewport } from '../charts/planeTransform'
+import type { PlaneAxisWindow } from '../impedance/planeAxis'
+import PlaneSetAxisPopover from './PlaneSetAxisPopover.vue'
 import { useMeasurements, type OverlayEntry } from '../composables/useMeasurements'
 import type { ImpedanceTrace } from '../composables/useImpedance'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
@@ -48,6 +51,9 @@ const props = withDefaults(
     expandTarget: HTMLElement | null | undefined
     /** The |Z| chart's window on screen, for Set axis to open on; null under the complex plane. */
     currentWindow: () => ZoomWindow | null
+    /** The complex plane's R/X window on screen, and the way to set one; absent under |Z| + phase. */
+    planeWindow?: () => Viewport | null
+    setPlaneWindow?: (window: Viewport) => void
     xFromHz: number
     xToHz: number
     zTopOhms: number
@@ -117,6 +123,21 @@ const setAxisSeed = computed<ZoomWindow>(() => {
 function applySetAxis(w: ZoomWindow) {
   emit('setAxis', w)
   void nextTick(() => emit('reset'))
+}
+
+// The plane's own window: the frequency pair goes to the Range panel exactly as under |Z| (no ohms,
+// so App.vue writes only that), and the R/X window is set once the frequency change has landed —
+// that change drops the plane's zoom, so setting it first would be undone.
+const planeSeed = computed<Viewport>(() => props.planeWindow?.() ?? { xMin: 0, xMax: 1, yMin: -1, yMax: 1 })
+function applyPlaneAxis(w: PlaneAxisWindow) {
+  emit('setAxis', { xMin: w.fromHz, xMax: w.toHz, yMin: Number.NaN, yMax: Number.NaN })
+  void nextTick(() => props.setPlaneWindow?.(w.plane))
+}
+
+/** Autofit fits the panel's windows; on the plane it also lets go of the zoom, the fit being the plane's. */
+function autofit() {
+  emit('autofit')
+  if (!bode.value) emit('reset')
 }
 
 const PHASE_COLOR = ['#7c3aed', '#a78bfa']
@@ -203,8 +224,8 @@ const segClass = (on: boolean) =>
         type="button"
         class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-semibold hover:brightness-95"
         :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
-        title="Fits every axis to what is drawn: the frequency window to the measured band, then the impedance and phase axes to the curves inside it (including the short standard when it is shown)."
-        @click="emit('autofit')"
+        title="Fits every axis to what is drawn: the frequency window to the measured band, then the impedance and phase axes to the curves inside it (including the short standard when it is shown). On the complex plane it also lets go of a zoom."
+        @click="autofit"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 20 20 4M14 4h6v6M10 20H4v-6" />
@@ -224,7 +245,7 @@ const segClass = (on: boolean) =>
             "
             :aria-expanded="open"
             aria-haspopup="dialog"
-            title="Type the frequency window, and under |Z| + phase the impedance window. Opens on the window on screen, so zoom first and Apply to keep a zoom."
+            title="Type the frequency window, and the impedance window under |Z| + phase or the resistance and reactance window on the complex plane. Opens on the window on screen, so zoom first and Apply to keep a zoom."
             @click="toggle"
           >
             <ToolbarIcon name="set-axis" />
@@ -233,11 +254,21 @@ const segClass = (on: boolean) =>
         </template>
         <template #default="{ close }">
           <ResponseSetAxisPopover
+            v-if="bode"
             :seed="setAxisSeed"
-            :level="bode ? { name: '|Z|', unit: 'Ω' } : null"
+            :level="{ name: '|Z|', unit: 'Ω' }"
             level-precision="sig3"
             @apply="applySetAxis"
-            @autofit="emit('autofit')"
+            @autofit="autofit"
+            @close="close"
+          />
+          <PlaneSetAxisPopover
+            v-else
+            :seed="planeSeed"
+            :from-hz="props.xFromHz"
+            :to-hz="props.xToHz"
+            @apply="applyPlaneAxis"
+            @autofit="autofit"
             @close="close"
           />
         </template>
@@ -247,7 +278,7 @@ const segClass = (on: boolean) =>
         icons
         :zoomed="props.zoomed"
         :can-go-back="props.canGoBack"
-        reset-title="Back to the frequency and impedance window set in the Range panel."
+        :reset-title="bode ? 'Back to the frequency and impedance window set in the Range panel.' : 'Back to the plane fitted to every curve on it.'"
         @back="emit('back')"
         @reset="emit('reset')"
       />
@@ -351,7 +382,7 @@ const segClass = (on: boolean) =>
     </template>
 
     <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>
-      {{ bode ? 'Drag to zoom · double-click to reset' : 'Above the line is inductive, below is capacitive' }}
+      {{ bode ? 'Drag to zoom · double-click to reset' : 'Above the line is inductive, below is capacitive · drag to zoom' }}
     </span>
   </div>
 </template>

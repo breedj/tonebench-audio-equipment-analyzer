@@ -17,7 +17,7 @@
  * every other display panel's.
  */
 
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useImdSweep } from '../composables/useImdSweep'
 import { useSweep } from '../composables/useSweep'
 import { useMeasurements } from '../composables/useMeasurements'
@@ -41,6 +41,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useAppTheme } from '../composables/useAppTheme'
 import { sweepTraceColor, type SweepTraceColorKey } from '../sweep/traceColors'
+import { vFrequency } from '../directives/frequency'
 
 const props = defineProps<{
   /** Which sweep this panel serves — decides the trace checkbox names (THD/D2.. or IMD/IM2..) and which store Autofit reads. Defaults to the THD family. */
@@ -426,6 +427,38 @@ function commitX(event: Event, current: number, lo: number, hi: number): number 
   return next
 }
 
+/**
+ * The frequency axis' two boxes. The directive has already made the text a whole number of hertz
+ * (or put back what was there); what is left is the order. A From at or above To is refused with a
+ * line saying so rather than clamped — a clamp would put a number in the box nobody typed.
+ */
+const freqAxisError = ref<string | null>(null)
+
+function commitFreq(event: Event, current: number, accept: (hz: number) => string | null): number {
+  const el = event.target as HTMLInputElement
+  const typed = Number(el.value)
+  const error = !Number.isInteger(typed) || typed < 1 ? 'A frequency must be a whole number of hertz, 1 or more.' : accept(typed)
+  freqAxisError.value = error
+  if (error) {
+    el.value = String(current)
+    return current
+  }
+  return typed
+}
+
+function onFreqFromChange(event: Event) {
+  xFrom.value = commitFreq(event, xFrom.value, (hz) => (hz < xTo.value ? null : `From must be below To (${xTo.value} Hz).`))
+}
+
+function onFreqToChange(event: Event) {
+  xTo.value = commitFreq(event, xTo.value, (hz) => (hz > xFrom.value ? null : `To must be above From (${xFrom.value} Hz).`))
+}
+
+// A window set anywhere else — Autofit, Set axis, another measurement — clears a refusal left here.
+watch([xFrom, xTo], () => {
+  freqAxisError.value = null
+})
+
 // Neither end may cross the other: a log scale needs from < to, and equal ends are a zero-width
 // axis rather than a chart. A decade of separation is the smallest window worth drawing here.
 function onXFromChange(event: Event) {
@@ -558,20 +591,19 @@ function swatch(key: SweepTraceColorKey): string {
       </select>
     </label>
     <template v-if="isFrequencyAxis">
+      <!-- Typed, in whole hertz (Joost, 2026-12-09): any figure, "2k5" included, rather than the
+           5 / 10 / 20 … dropdowns these were. Autofit still rounds out to those rungs. -->
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
-          From
-          <select v-model.number="xFrom" class="tb-input">
-            <option v-for="v in X_FROM_OPTIONS" :key="v" :value="v">{{ v }}</option>
-          </select>
+          From (Hz)
+          <input v-frequency.int :value="xFrom" type="text" class="tb-input" aria-label="Frequency axis from" @change="onFreqFromChange" />
         </label>
         <label class="tb-field">
-          To
-          <select v-model.number="xTo" class="tb-input">
-            <option v-for="v in X_TO_OPTIONS" :key="v" :value="v">{{ v }}</option>
-          </select>
+          To (Hz)
+          <input v-frequency.int :value="xTo" type="text" class="tb-input" aria-label="Frequency axis to" @change="onFreqToChange" />
         </label>
       </div>
+      <p v-if="freqAxisError" class="text-[11.5px] text-red-600 dark:text-red-400">{{ freqAxisError }}</p>
     </template>
     <template v-else>
       <div class="grid grid-cols-2 gap-2.5">

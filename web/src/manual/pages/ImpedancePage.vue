@@ -42,7 +42,13 @@ const { showPage } = useManual()
       <strong>Phase</strong>, <strong>Coherence</strong>, <strong>Short cal.</strong> and each stored
       result on the chart. <strong>Set axis</strong> opens on the window on screen, so zoom with a
       drag and press it to keep the zoom: the frequencies are rounded outward to the Range panel's
-      steps and the ohms kept to three figures. Under the chart is the results drawer:
+      steps and the ohms kept to three figures. On the <strong>Complex plane</strong> you can drag a
+      box to zoom as well (Back and Reset as on |Z|, a double-click to reset), and Set axis there
+      takes <strong>Resistance R</strong> from/to and <strong>Reactance X</strong> top/bottom beside
+      the frequency window. One ohm is drawn the same length on both axes, so a circle stays a
+      circle: the window you type is always in view, widened on one axis to fill the plot. The
+      frequency window says which stretch of the curve is drawn; changing it lets go of the zoom,
+      and so does Autofit. Under the chart is the results drawer:
       <strong>Readings</strong> first, then <strong>Annotations</strong>, <strong>Notes</strong> and
       <strong>History</strong>, one tab at a time, each as tall as what it holds.
     </p>

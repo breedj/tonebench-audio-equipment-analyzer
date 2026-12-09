@@ -15,6 +15,7 @@ import { useErrorScroll } from '../composables/useErrorScroll'
 import FileBrowserDialog from './FileBrowserDialog.vue'
 import BusyNote from './BusyNote.vue'
 import InlineCodeText from './InlineCodeText.vue'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * `sweepAxis` is set when the open measurement turns a `.step`ped run into a single sweep rather
@@ -497,9 +498,9 @@ async function submit() {
           <label class="flex flex-col gap-1 text-sm">
             Measurement band (Hz)
             <div class="flex items-center gap-2">
-              <input v-model.number="form.measurementLoFreqHz" type="number" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
+              <input v-frequency v-model.number="form.measurementLoFreqHz" type="text" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
               <span class="text-neutral-400">–</span>
-              <input v-model.number="form.measurementHiFreqHz" type="number" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
+              <input v-frequency v-model.number="form.measurementHiFreqHz" type="text" class="w-full rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700" />
             </div>
           </label>
 

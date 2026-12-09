@@ -24,6 +24,31 @@ describe('parseFrequency', () => {
     expect(parseFrequency('abc')).toBeNull()
     expect(parseFrequency('k')).toBeNull()
   })
+
+  it('takes a k in place of the decimal point, exactly (Joost, 2026-12-09)', () => {
+    expect(parseFrequency('2.5k')).toBe(2500)
+    expect(parseFrequency('2k5')).toBe(2500)
+    expect(parseFrequency('11k.3')).toBe(11300)
+    expect(parseFrequency('11k3')).toBe(11300)
+    expect(parseFrequency('1k4425')).toBe(1442.5)
+    expect(parseFrequency('0.5k')).toBe(500)
+    expect(parseFrequency('.5k')).toBe(500)
+    expect(parseFrequency('20k')).toBe(20000)
+  })
+
+  it('reads what the filter cards print, a unit included', () => {
+    expect(parseFrequency('1.44 kHz')).toBe(1440)
+    expect(parseFrequency('440 Hz')).toBe(440)
+    expect(parseFrequency('999.02')).toBe(999.02)
+  })
+
+  it('refuses a k it cannot read for sure', () => {
+    expect(parseFrequency('2.5k3')).toBeNull()
+    expect(parseFrequency('2kk')).toBeNull()
+    expect(parseFrequency('k5')).toBeNull()
+    expect(parseFrequency('2k.')).toBeNull()
+    expect(parseFrequency('2kx')).toBeNull()
+  })
 })
 
 describe('parseLevel', () => {

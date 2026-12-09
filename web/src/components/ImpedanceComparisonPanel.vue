@@ -30,6 +30,7 @@ import {
   pickAddedMassPair,
   sdFromDiameterCm,
 } from '../impedance/addedMass'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Every reading this screen has, for every curve on the chart at once — the measurement on screen
@@ -435,9 +436,9 @@ const MASS_FIGURE_TITLES = {
           <label
             class="tb-input flex h-[34px] w-[130px] shrink-0 items-center gap-1.5 focus-within:border-blue-600 focus-within:ring-[3px] focus-within:ring-blue-200 dark:focus-within:ring-blue-900"
           >
-            <input
+            <input v-frequency
               v-model.number="equivalentHz"
-              type="number"
+              type="text"
               min="1"
               step="any"
               aria-label="Frequency in hertz"

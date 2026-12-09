@@ -9,6 +9,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, type BandwidthReferenceRequest, type ResponseReferenceModeName } from '../api/client'
 import { useBandwidthReference } from '../composables/useBandwidthReference'
+import { vFrequency } from '../directives/frequency'
 
 const props = defineProps<{
   /** Which measurement's traces a change is applied to. */
@@ -122,11 +123,11 @@ defineExpose({ invalid })
       <template v-if="usesReferenceBand">
         <label class="tb-field w-[68px]" title="Bottom of the band the reference level is the median of.">
           From (Hz)
-          <input v-model.number="lowHz" type="number" min="1" max="96000" class="tb-input" :class="NO_SPINNER" />
+          <input v-frequency v-model.number="lowHz" type="text" min="1" max="96000" class="tb-input" :class="NO_SPINNER" />
         </label>
         <label class="tb-field w-[68px]" title="Top of the band the reference level is the median of.">
           To (Hz)
-          <input v-model.number="highHz" type="number" min="1" max="96000" class="tb-input" :class="NO_SPINNER" />
+          <input v-frequency v-model.number="highHz" type="text" min="1" max="96000" class="tb-input" :class="NO_SPINNER" />
         </label>
       </template>
     </div>

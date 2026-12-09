@@ -3,8 +3,6 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   snapSweepAxisWindow,
-  SWEEP_X_FROM_HZ_OPTIONS,
-  SWEEP_X_TO_HZ_OPTIONS,
   SWEEP_Y_MAX_PERCENT_OPTIONS,
   SWEEP_Y_MIN_PERCENT_OPTIONS,
 } from './display'
@@ -15,11 +13,9 @@ describe('snapSweepAxisWindow', () => {
   // dropdowns; 137.24 Hz in a select whose options are 100 and 200 renders blank.
   const zoom = { xMin: 137.24, xMax: 6250.5, yMin: 0.00042, yMax: 0.37 }
 
-  it('snaps the frequency and percent pairs outward onto values their dropdowns offer', () => {
+  it('snaps the percent pair onto its dropdowns, and rounds the typed frequency pair out to whole hertz', () => {
     const w = snapSweepAxisWindow(zoom, true, true)
-    expect(w).toEqual({ xMin: 100, xMax: 10000, yMin: 0.0001, yMax: 1 })
-    expect(SWEEP_X_FROM_HZ_OPTIONS).toContain(w.xMin)
-    expect(SWEEP_X_TO_HZ_OPTIONS).toContain(w.xMax)
+    expect(w).toEqual({ xMin: 137, xMax: 6251, yMin: 0.0001, yMax: 1 })
     expect(SWEEP_Y_MIN_PERCENT_OPTIONS).toContain(w.yMin)
     expect(SWEEP_Y_MAX_PERCENT_OPTIONS).toContain(w.yMax)
   })
@@ -29,8 +25,8 @@ describe('snapSweepAxisWindow', () => {
   })
 
   it('falls back to the list end past either end of it', () => {
-    const w = snapSweepAxisWindow({ xMin: 1, xMax: 1e7, yMin: 1e-9, yMax: 500 }, true, true)
-    expect(w).toEqual({ xMin: 5, xMax: 500000, yMin: 0.000001, yMax: 100 })
+    const w = snapSweepAxisWindow({ xMin: 0.4, xMax: 1e7, yMin: 1e-9, yMax: 500 }, true, true)
+    expect(w).toEqual({ xMin: 1, xMax: 1e7, yMin: 0.000001, yMax: 100 })
   })
 
   it('is what the panel lists, so the two cannot drift apart', () => {

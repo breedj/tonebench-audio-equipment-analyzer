@@ -43,6 +43,7 @@ import { stimulusFloorNotice } from '../stimulusFloor'
 import CollapsibleSection from './CollapsibleSection.vue'
 import RailItemPortal from './RailItemPortal.vue'
 import EstimateBadge from './EstimateBadge.vue'
+import { vFrequency } from '../directives/frequency'
 
 const props = defineProps<{
   running: boolean
@@ -914,9 +915,9 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
       title="Where the pink slope begins. Below it the stimulus is flat rather than still rising, which keeps the bottom of the band from eating the DAC's headroom."
     >
       <span>Pink noise cut-off (Hz)<span v-if="form.stimulus !== 'PinkNoise'" class="text-neutral-500 dark:text-neutral-400"> (calibration)</span></span>
-      <input
+      <input v-frequency
         v-model.number="form.noiseCutoffHz"
-        type="number"
+        type="text"
         min="1"
         max="1000"
         step="1"
@@ -953,9 +954,9 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
       title="Where the chirp starts. 10 Hz is below any driver resonance; going lower costs signal-to-noise for nothing unless you are measuring a transformer."
     >
       <span>Chirp start (Hz)<span v-if="form.stimulus !== 'Chirp'" class="text-neutral-500 dark:text-neutral-400"> (calibration)</span></span>
-      <input
+      <input v-frequency
         v-model.number="form.chirpStartHz"
-        type="number"
+        type="text"
         min="0.5"
         max="1000"
         step="any"
@@ -993,9 +994,9 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
     <div v-if="usesStepped" class="grid grid-cols-2 gap-2.5">
       <label class="tb-field">
         <span>Sweep from (Hz)<span v-if="form.stimulus !== 'SteppedSine'" class="text-neutral-500 dark:text-neutral-400"> (cal)</span></span>
-        <input
+        <input v-frequency
           v-model.number="form.startFreqHz"
-          type="number"
+          type="text"
           step="any"
           :disabled="running"
           class="tb-input"
@@ -1003,9 +1004,9 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
       </label>
       <label class="tb-field">
         To (Hz)
-        <input
+        <input v-frequency
           v-model.number="form.endFreqHz"
-          type="number"
+          type="text"
           step="any"
           :disabled="running"
           class="tb-input"

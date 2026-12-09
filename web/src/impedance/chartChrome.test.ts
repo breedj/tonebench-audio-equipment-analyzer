@@ -69,3 +69,24 @@ describe('Set axis in ohms', () => {
     expect(drafts.bottom).toBe('0.0153')
   })
 })
+
+describe('the complex plane', () => {
+  it('parses Set axis in ohms, any sign, and in hertz with a k', async () => {
+    const { parsePlaneAxisDrafts } = await import('./planeAxis')
+    const ok = parsePlaneAxisDrafts({ rFrom: '-1', rTo: '60', xTop: '25', xBottom: '-25', from: '20', to: '2k5' })
+    expect(ok).toEqual({ ok: true, window: { plane: { xMin: -1, xMax: 60, yMin: -25, yMax: 25 }, fromHz: 20, toHz: 2500 } })
+    expect(parsePlaneAxisDrafts({ rFrom: '60', rTo: '1', xTop: '25', xBottom: '-25', from: '20', to: '20k' }).ok).toBe(false)
+    expect(parsePlaneAxisDrafts({ rFrom: '0', rTo: '60', xTop: '-25', xBottom: '25', from: '20', to: '20k' }).ok).toBe(false)
+  })
+
+  it('zooms by drag, keeps the zoom through a new curve, and hands the card Back, Reset and a window', () => {
+    const plane = read('../components/ImpedancePlaneChart.vue')
+    expect(plane).toContain('dragZoomViewport(origin, pos,')
+    expect(plane).toContain('setPlaneWindow: setWindow')
+    expect(plane).toMatch(/back: zoomBack, reset: resetZoom/)
+    // Only the frequency window drops the zoom: a continuous run publishes a curve every pass.
+    expect(plane).toContain('watch([() => props.xFromHz, () => props.xToHz], () => {\n  zoomViewport.value = null')
+    const branch = impedanceBranch()
+    expect(branch).toContain(':set-plane-window="z.setPlaneWindow"')
+  })
+})

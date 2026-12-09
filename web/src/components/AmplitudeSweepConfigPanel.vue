@@ -42,6 +42,7 @@ import {
   levelLadder,
   maxGeneratorVolt,
 } from '../sweep/points'
+import { vFrequency } from '../directives/frequency'
 
 /**
  * Everything a THD-vs-amplitude sweep needs, staged locally and only sent on Run — the same
@@ -391,9 +392,9 @@ function run() {
       title="The one frequency every point is measured at. The generator level is what steps."
     >
       Frequency (Hz)
-      <input
+      <input v-frequency
         v-model.number="form.fixedFreqHz"
-        type="number"
+        type="text"
         min="1"
         step="any"
         :disabled="running"

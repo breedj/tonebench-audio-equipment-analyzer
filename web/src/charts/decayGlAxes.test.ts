@@ -141,8 +141,11 @@ describe('the wheel', () => {
     expect(decayWheelDistance(DECAY_ARM_MAX, 1000)).toBe(DECAY_ARM_MAX)
   })
 
-  it('scales the label font with it, 14 px at an arm of one', () => {
-    expect(decayAxisFontPx(1)).toBe(14)
-    expect(decayAxisFontPx(2)).toBe(7)
+  it('scales the label font with it, 22 px at an arm of one, never below 12 px or above 22', () => {
+    expect(decayAxisFontPx(1)).toBe(22)
+    expect(decayAxisFontPx(1.7)).toBeCloseTo(12.94, 2)
+    expect(decayAxisFontPx(2)).toBe(12)
+    expect(decayAxisFontPx(4)).toBe(12)
+    expect(decayAxisFontPx(0.5)).toBe(22)
   })
 })

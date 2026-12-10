@@ -100,14 +100,7 @@ async function applyStepDownDelay() {
             @change="setExperimental384kEnabled(($event.target as HTMLInputElement).checked)"
           />
           <span class="flex flex-1 flex-col gap-1">
-            <span class="flex flex-wrap items-center gap-2">
-              <span class="text-sm font-semibold">Allow 384 kHz sample rate</span>
-              <span
-                class="rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em]"
-                :style="{ backgroundColor: 'var(--kind-amber-chip-bg)', color: 'var(--kind-amber-chip-fg)' }"
-                >Experimental</span
-              >
-            </span>
+            <span class="text-sm font-semibold">Allow 384 kHz sample rate</span>
             <span class="text-[12.5px] leading-relaxed text-neutral-600 dark:text-neutral-400">
               Capture only — the generator is refused above 192 kHz. Buys real input bandwidth, to
               about 180 kHz.

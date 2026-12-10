@@ -68,8 +68,9 @@ const props = withDefaults(
      */
     autoOn?: boolean
     /**
-     * The chart toolbar's size (HANDOVER.md §3.4): 30 px tall to sit in the 44 px toolbar row beside
-     * its 30 px buttons, the caption and value a size down. The rail's tiles keep the 52 px.
+     * The chart toolbar's size (HANDOVER.md §3.4): 36 px tall, the caption above a 14 px value, which
+     * is what Joost asked for on 2026-12-10 — at 30 px with a 12.5 px value the figure a knob exists
+     * to show was the smallest thing on the row. The rail's tiles keep the 52 px.
      */
     compact?: boolean
   }>(),
@@ -255,7 +256,7 @@ const bodyStyle = computed(() => ({ backgroundColor: 'var(--surface-panel)' }))
   <div
     ref="tile"
     class="flex items-stretch border transition"
-    :class="compact ? 'h-[30px] gap-0.5 rounded-lg p-0.5' : 'h-[52px] gap-1 rounded-xl p-1'"
+    :class="compact ? 'h-[36px] gap-0.5 rounded-lg p-0.5' : 'h-[52px] gap-1 rounded-xl p-1'"
     :style="{
       ...tileStyle,
       ...(open ? { boxShadow: `0 0 0 3px var(--kind-${tone}-badge-border)` } : {}),
@@ -288,9 +289,9 @@ const bodyStyle = computed(() => ({ backgroundColor: 'var(--surface-panel)' }))
       @click="hasGrid ? (open = !open) : undefined"
     >
       <span class="flex min-w-0 flex-1 flex-col justify-center leading-tight">
-        <span class="truncate font-medium text-neutral-500 dark:text-neutral-400" :class="compact ? 'text-[9.5px] leading-[11px]' : 'text-[10.5px]'">{{ label }}</span>
+        <span class="truncate font-medium text-neutral-500 dark:text-neutral-400" :class="compact ? 'text-[10px] leading-[12px]' : 'text-[10.5px]'">{{ label }}</span>
         <slot>
-          <span class="truncate font-semibold tabular-nums" :class="compact ? 'text-[12.5px] leading-[14px]' : 'text-[15px]'" :style="inkStyle">
+          <span class="truncate font-semibold tabular-nums" :class="compact ? 'text-[14px] leading-[17px]' : 'text-[15px]'" :style="inkStyle">
             {{ display }}<span v-if="suffix" class="text-[11px] font-medium">{{ suffix }}</span>
           </span>
         </slot>

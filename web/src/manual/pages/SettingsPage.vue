@@ -160,7 +160,7 @@ const { showPage } = useManual()
       </thead>
       <tbody>
         <tr>
-          <td>Allow 384 kHz sample rate (experimental)</td>
+          <td>Allow 384 kHz sample rate</td>
           <td>
             Adds <strong>384 kHz</strong> to the FFT screen's <strong>Sample rate</strong> list, and
             with it a 200 kHz entry in that screen's frequency <strong>To</strong> list, since the

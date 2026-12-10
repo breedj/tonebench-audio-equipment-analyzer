@@ -1158,7 +1158,7 @@ function onAutoTimeoutChange(event: Event) {
         />
         <button
           type="button"
-          class="btn-chip shrink-0"
+          class="btn-chip h-8 border border-neutral-300 bg-[var(--surface-control)] px-2.5 font-medium text-neutral-700 shadow-sm hover:bg-neutral-100 dark:border-neutral-600 dark:text-neutral-200 dark:hover:bg-neutral-800"
           :disabled="rolling"
           title="Zero volts, which needs nothing to have been captured — where an AC-coupled signal crosses, and the way back after a drag has left the line somewhere odd."
           @click="setZero"
@@ -1167,7 +1167,7 @@ function onAutoTimeoutChange(event: Event) {
         </button>
         <button
           type="button"
-          class="btn-chip shrink-0"
+          class="btn-chip h-8 border border-neutral-300 bg-[var(--surface-control)] px-2.5 font-medium text-neutral-700 shadow-sm hover:bg-neutral-100 dark:border-neutral-600 dark:text-neutral-200 dark:hover:bg-neutral-800"
           :disabled="rolling || !canAutoLevel"
           title="Half way between the extremes of the record on screen — the midpoint, not the mean, so an uneven duty cycle still puts the level on the edge."
           @click="setFiftyPercent"
@@ -1343,13 +1343,15 @@ function onAutoTimeoutChange(event: Event) {
       itself is never filtered.
     </p>
 
-    <label v-if="mode === 'Auto'" class="tb-field">
+    <!-- One row, label and box, as the reject corners above it: a lone figure does not need a
+         line of its own (Joost, 2026-12-10). -->
+    <label v-if="mode === 'Auto'" class="grid grid-cols-[1fr_auto] items-center gap-2 text-[12px] text-neutral-500 dark:text-neutral-400">
       <span class="flex items-center gap-1.5"><ScopeToggleIcon name="valueTimeout" :size="14" />Auto timeout (ms)</span>
       <input
         :value="form.autoTimeoutMs"
         type="number"
         step="50"
-        class="tb-input"
+        class="tb-input w-[96px]"
         title="How long Auto waits for a crossing before drawing an untriggered record anyway. That record is marked on the chart, because a trace aligned to nothing must not look like one that was triggered."
         @change="onAutoTimeoutChange"
       />

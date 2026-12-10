@@ -24,7 +24,6 @@ import { SCOPE_PERSISTENCE_OPTIONS, type ScopeIntensityMode, type ScopePersisten
 import { formatScopeTime, timePerDivisionFor } from '../scope/timeAxis'
 import { VOLTS_PER_DIVISION_LADDER, formatVoltsPerDivision, snapVoltsPerDivision, voltWindow } from '../scope/voltAxis'
 import { SCOPE_VIEWS_OFFERED, scopeViewIsXy, type ScopeView } from '../scope/xy'
-import ChannelPair from './ChannelPair.vue'
 import ChartZoomControls from './ChartZoomControls.vue'
 import ExpandToggle from './ExpandToggle.vue'
 import ScopeToggleIcon from './ScopeToggleIcon.vue'
@@ -222,7 +221,17 @@ const historyChips = computed(() =>
     .map((o) => ({ id: o.id, name: o.detail.name, visible: o.visible })),
 )
 
-const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
+/** The scope chart's own trace inks (OscilloscopeScreenChart's CHANNEL_COLORS). */
+const LEGEND_CHANNELS = [
+  { key: 'left', letter: 'L', name: 'Left', ink: '#3b82f6' },
+  { key: 'right', letter: 'R', name: 'Right', ink: '#f97316' },
+] as const
+/** Lit only while it is both asked for and captured, as ChannelPair did. */
+function channelLit(key: 'left' | 'right'): boolean {
+  return (key === 'left' ? showLeft.value : showRight.value) && props.captured[key]
+}
+
+const CHIP = 'inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
 const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
 const MENU_HEAD = 'px-2.5 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500'
@@ -238,7 +247,7 @@ const FLAG: Record<'amber' | 'emerald' | 'red' | 'neutral', string> = {
   neutral: 'bg-neutral-500/10 text-neutral-600 dark:text-neutral-300',
 }
 const STEPPER_INPUT =
-  'w-full appearance-none border-0 bg-transparent p-0 text-[12.5px] leading-[14px] font-semibold tabular-nums shadow-none outline-none focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
+  'w-full appearance-none border-0 bg-transparent p-0 text-[14px] leading-[17px] font-semibold tabular-nums shadow-none outline-none focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
 </script>
 
 <template>
@@ -349,7 +358,7 @@ const STEPPER_INPUT =
       </StepperTile>
     </div>
 
-    <div class="flex h-[30px] shrink-0 items-center gap-1.5">
+    <div class="flex h-[36px] shrink-0 items-center gap-1.5">
       <div class="inline-flex h-[30px] rounded-lg border border-neutral-200 p-0.5 dark:border-neutral-700" role="radiogroup" aria-label="Chart view">
         <button
           v-for="option in SCOPE_VIEWS_OFFERED"
@@ -545,15 +554,30 @@ const STEPPER_INPUT =
   <!-- LEGEND ROW: the channels drawn, the two math channels, the selected readings, stored captures. -->
   <div class="flex min-h-[36px] shrink-0 flex-wrap items-center gap-1.5 px-2.5 pb-1.5" data-scope-legend>
     <span class="mr-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">Show</span>
-    <ChannelPair
-      v-model:left="showLeft"
-      v-model:right="showRight"
-      group-label="Draw"
-      :left-disabled="!props.captured.left"
-      :right-disabled="!props.captured.right"
-      left-disabled-title="Not being captured — tick L under Acquire ▸ Channels."
-      right-disabled-title="Not being captured — tick R under Acquire ▸ Channels."
-    />
+    <!-- The THD sweep legend's L and R (Joost, 2026-12-10): a button each, filled in the trace's own
+         colour when drawn, the letter in that colour when not -- the chip row's own height, where
+         ChannelPair's segment track stood a dozen pixels taller than everything beside it. A
+         channel that is not being captured is disabled and says where to turn it on. -->
+    <button
+      v-for="ch in LEGEND_CHANNELS"
+      :key="ch.key"
+      type="button"
+      class="flex h-[28px] w-[30px] shrink-0 items-center justify-center rounded-md border text-[12px] font-bold disabled:cursor-not-allowed disabled:opacity-40"
+      :style="channelLit(ch.key) ? { backgroundColor: ch.ink, borderColor: ch.ink, color: '#ffffff' } : { color: ch.ink }"
+      :class="channelLit(ch.key) ? '' : 'border-neutral-200 dark:border-neutral-700'"
+      :disabled="!props.captured[ch.key]"
+      :aria-pressed="channelLit(ch.key)"
+      :aria-label="`Draw ${ch.name.toLowerCase()}`"
+      :title="
+        props.captured[ch.key]
+          ? `Draws the ${ch.name.toLowerCase()} input's trace. Which inputs are captured is Acquire ▸ Channels.`
+          : `Not being captured — tick ${ch.letter} under Acquire ▸ Channels.`
+      "
+      data-scope-channel
+      @click="ch.key === 'left' ? (showLeft = !showLeft) : (showRight = !showRight)"
+    >
+      {{ ch.letter }}
+    </button>
     <button
       v-for="chip in mathChips"
       :key="chip.slot"
@@ -573,7 +597,7 @@ const STEPPER_INPUT =
       <span
         v-for="row in props.rows"
         :key="row.key"
-        class="group inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border border-l-[3px] border-neutral-200 pl-2 pr-1 dark:border-neutral-700"
+        class="group inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-lg border border-l-[3px] border-neutral-200 pl-2 pr-1 dark:border-neutral-700"
         :class="rowInk(row)"
         :title="`${row.sourceLabel} · ${row.title}`"
         data-scope-reading
@@ -593,7 +617,7 @@ const STEPPER_INPUT =
     </template>
     <button
       type="button"
-      class="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 text-neutral-500 hover:bg-neutral-50 dark:border-neutral-600 dark:hover:bg-neutral-800"
+      class="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 text-neutral-500 hover:bg-neutral-50 dark:border-neutral-600 dark:hover:bg-neutral-800"
       aria-label="Add or remove measurements"
       title="Add or remove measurements… The full table, with statistics, is the drawer's Selected measurements tab."
       @click="emit('pickMeasurements')"

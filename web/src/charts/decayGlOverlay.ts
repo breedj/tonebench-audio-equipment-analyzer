@@ -36,9 +36,13 @@ export function paintDecayOverlay(ctx: CanvasRenderingContext2D, paint: DecayOve
     ctx.lineTo(p.x - tick.lengthPx, p.y)
   }
   ctx.stroke()
+  // How far left the level axis's title has to stand: past the widest of its tick labels, which
+  // stand 5 px off the axis, and a gap after that.
+  let levelLabelsPx = 0
+  for (const text of plan.texts) if (text.levelLabel) levelLabelsPx = Math.max(levelLabelsPx, ctx.measureText(text.text).width)
   for (const text of plan.texts) {
     const p = project(text.at)
-    const x = p.x + text.dxPx
+    const x = p.x + (text.clearOfLevelLabels ? Math.min(text.dxPx, -(5 + levelLabelsPx + 6)) : text.dxPx)
     const y = p.y + text.dyPx
     ctx.textAlign = text.align
     ctx.textBaseline = text.baseline

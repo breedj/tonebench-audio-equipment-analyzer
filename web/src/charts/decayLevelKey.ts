@@ -85,7 +85,7 @@ export function drawDecayLevelKey(ctx: CanvasRenderingContext2D, paint: DecayLev
   ctx.lineWidth = 1
   ctx.strokeRect(layout.x + 0.5, layout.y + 0.5, layout.width, layout.height)
 
-  ctx.font = '11px system-ui, sans-serif'
+  ctx.font = '12px system-ui, sans-serif'
   ctx.fillStyle = paint.ink
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'

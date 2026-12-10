@@ -224,7 +224,9 @@ onBeforeUnmount(() => {
       <span v-if="hint" class="sr-only">{{ hint }}</span>
       <div class="flex shrink-0 items-center gap-2">
         <slot name="header-right" />
-        <!-- The icon-rail frame's pin: blue while pinned, the handover's own signal. Pinned, the
+        <!-- The icon-rail frame's pin: outlined in blue while pinned, the handover's own signal
+             softened from the solid blue-600 the handover drew, which shouted on every pinned panel
+             (Joost, 2026-12-10). Pinned, the
              panel keeps its chevron (a stack of pinned panels is a column you can fold), floating
              it takes the × instead, a fly-out having nothing to fold. -->
         <button
@@ -233,7 +235,7 @@ onBeforeUnmount(() => {
           class="flex h-8 w-8 items-center justify-center rounded-lg"
           :class="
             railPlacement === 'pinned'
-              ? 'bg-blue-600 text-white hover:bg-blue-500'
+              ? 'border border-blue-400 bg-blue-50 text-blue-600 hover:bg-blue-100 dark:border-blue-400/70 dark:bg-blue-400/10 dark:text-blue-300 dark:hover:bg-blue-400/20'
               : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
           "
           :aria-pressed="railPlacement === 'pinned'"

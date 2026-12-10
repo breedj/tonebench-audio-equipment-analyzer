@@ -37,6 +37,14 @@ export interface DecayAxisText {
   dxPx: number
   /** One of the three axis titles rather than a tick label. */
   title: boolean
+  /**
+   * The level axis's title: the painter moves it left of the widest level tick label, measured in
+   * the font it is drawn in. A fixed offset was right only for the font it was chosen at — at the
+   * larger axis font a −60 label is as wide as the old 30 px and the two ran into each other.
+   */
+  clearOfLevelLabels?: boolean
+  /** A tick label on the level axis, which the level axis's title keeps clear of. */
+  levelLabel?: boolean
 }
 
 export interface DecayAxisPlan {
@@ -146,7 +154,7 @@ export function decayAxisPlan(
   const zy = arm.y < 0 ? yr.min : yr.max
   for (const z of zs) {
     plan.levelTicks.push({ at: [zx, zy, z], lengthPx: textMarginPx })
-    plan.texts.push({ at: [zx, zy, z], text: `${labelling.z.format(z)} `, align: 'right', baseline: 'middle', rotate: false, dxPx: -5, dyPx: 0, title: false })
+    plan.texts.push({ at: [zx, zy, z], text: `${labelling.z.format(z)} `, align: 'right', baseline: 'middle', rotate: false, dxPx: -5, dyPx: 0, title: false, levelLabel: true })
   }
   plan.axes.push([[zx, zy, zr.min], [zx, zy, zr.max]])
 
@@ -168,7 +176,7 @@ export function decayAxisPlan(
     plan.texts.push(titleText(at, labelling.y.label, cos2 < 0 ? 'top' : sin2 > 0 ? 'right' : 'left'))
   }
   if (labelling.z.label) {
-    plan.texts.push({ at: [zx, zy, (zr.max + 3 * zr.min) / 4], text: labelling.z.label, align: 'right', baseline: 'middle', rotate: false, dxPx: -30, dyPx: 0, title: true })
+    plan.texts.push({ at: [zx, zy, (zr.max + 3 * zr.min) / 4], text: labelling.z.label, align: 'right', baseline: 'middle', rotate: false, dxPx: -30, dyPx: 0, title: true, clearOfLevelLabels: true })
   }
   return plan
 }
@@ -178,9 +186,17 @@ function titleText(at: Vec3, text: string, how: 'top' | 'right' | 'left'): Decay
   return { at, text, align: how, baseline: 'middle', rotate: false, dxPx: 0, dyPx: 0, title: true }
 }
 
-/** vis-graph3d's axis font: 14 px divided by the camera's arm, so the labels scale with the zoom. */
+/**
+ * The axis font: still scaled by the camera's arm, so the labels grow as the view zooms in, but
+ * from 22 px at an arm of one — 13 px on the default view — and never below 12 px or above 22.
+ * vis-graph3d's own 14 px over the arm put the default view (arm 1.7) at 8 px and a zoomed-out one at 5, which could not be read (Joost,
+ * 2026-12-10); the ceiling stops a close zoom spending the plot on its labels.
+ */
+export const DECAY_AXIS_FONT_MIN_PX = 12
+export const DECAY_AXIS_FONT_MAX_PX = 22
 export function decayAxisFontPx(distance: number): number {
-  return 14 / (distance > 0 ? distance : 1)
+  const px = 22 / (distance > 0 ? distance : 1)
+  return Math.min(DECAY_AXIS_FONT_MAX_PX, Math.max(DECAY_AXIS_FONT_MIN_PX, px))
 }
 
 /**

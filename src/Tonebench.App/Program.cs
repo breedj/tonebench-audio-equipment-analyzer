@@ -440,7 +440,8 @@ try
     app.MapUpdateCheckEndpoints();
     app.MapIssueReportEndpoints();
 
-    app.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = wwwroot, OnPrepareResponse = CacheHeaders });
+    // index.html for any other path, except an unmapped /api/... which is a 404 rather than the page.
+    app.MapSpaFallback(wwwroot, CacheHeaders);
 
     var url = $"http://127.0.0.1:{port}";
     Log.Information("Tonebench - Audio Equipment Analyzer listening on {Url} (simulate={Simulate})", url, simulate);

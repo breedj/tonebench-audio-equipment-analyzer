@@ -23,9 +23,19 @@ public static class SpaFallback
     public static void MapSpaFallback(this IEndpointRouteBuilder endpoints, IFileProvider wwwroot,
         Action<Microsoft.AspNetCore.StaticFiles.StaticFileResponseContext> onPrepareResponse)
     {
-        endpoints.MapFallback("/api/{**path}", (HttpContext context) =>
-            Results.Text($"No API endpoint answers {context.Request.Method} {context.Request.Path}.",
-                "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound));
+        // A RequestDelegate, never a lambda bound as a Delegate, and that is load-bearing: a trimmed
+        // publish turns on the Request Delegate Generator, whose interceptor for
+        // MapFallback(pattern, Delegate) maps the handler under "{*path:nonfile}" and DROPS the pattern
+        // (ASP.NET Core 10.0.12). So the installed 0.13.0 answered "/" — every page — with this 404,
+        // while dotnet run and every test, which never run the generator, were fine. The
+        // RequestDelegate overload is not intercepted. Guarded by SpaFallbackTests' source audit.
+        endpoints.MapFallback("/api/{**path}", (RequestDelegate)(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            context.Response.ContentType = "text/plain; charset=utf-8";
+            return context.Response.WriteAsync(
+                $"No API endpoint answers {context.Request.Method} {context.Request.Path}.");
+        }));
 
         endpoints.MapFallbackToFile("index.html",
             new StaticFileOptions { FileProvider = wwwroot, OnPrepareResponse = onPrepareResponse });

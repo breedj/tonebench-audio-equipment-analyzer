@@ -88,4 +88,40 @@ public sealed class SpaFallbackTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(Page, await response.Content.ReadAsStringAsync());
     }
+
+    /// <summary>
+    /// No host here can catch the fault this guards: a trimmed publish turns on the Request Delegate
+    /// Generator, whose interceptor for <c>MapFallback(pattern, Delegate)</c> maps the handler under
+    /// <c>{*path:nonfile}</c> and drops the pattern — so the installed 0.13.0 answered every page with
+    /// the API 404, while every test passed. A fallback with a pattern must be a
+    /// <see cref="RequestDelegate"/>, which the generator leaves alone; this reads the app's sources
+    /// for one that is not.
+    /// </summary>
+    [Fact]
+    public void EveryFallbackWithAPattern_IsARequestDelegate_WhichTheTrimmedBuildDoesNotRewrite()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "src", "Tonebench.App", "Endpoints")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        string appDir = Path.Combine(dir!.FullName, "src", "Tonebench.App");
+
+        var offenders = new List<string>();
+        int found = 0;
+        foreach (string file in Directory.EnumerateFiles(appDir, "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")) continue;
+            string text = File.ReadAllText(file);
+            foreach (System.Text.RegularExpressions.Match m in
+                System.Text.RegularExpressions.Regex.Matches(text, @"MapFallback\(\s*""[^""]*""\s*,\s*([^\r\n]*)"))
+            {
+                found++;
+                if (!m.Groups[1].Value.StartsWith("(RequestDelegate)", StringComparison.Ordinal))
+                    offenders.Add($"{Path.GetFileName(file)}: {m.Value.Trim()}");
+            }
+        }
+
+        Assert.True(found > 0, "Found no MapFallback with a pattern at all; the audit is no longer reading the sources.");
+        Assert.Empty(offenders);
+    }
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ScopeChannelSlice, ScopeRecordResponse, ScopeSliceMeasurements } from '../api/client'
 import {
   scopeMeasurementFormatter,
+  scopeMeasurementPlaceholderRows,
   scopeMeasurementRows,
   scopeMeasurementSources,
   scopeStatsSignature,
@@ -381,5 +382,36 @@ describe('choosing a source per measurement', () => {
     const rows = scopeMeasurementRows(record(), ['phase'], both)
 
     expect(rows.map((r) => r.key)).toEqual(['phase:pair'])
+  })
+})
+
+describe('scopeMeasurementPlaceholderRows', () => {
+  const off = { operation: 'Off', sourceA: 'ch0', sourceB: 'ch1' } as const
+  const sum = { operation: 'APlusB', sourceA: 'ch0', sourceB: 'ch1' } as const
+
+  it('gives the rows a record would, each reading a dash', () => {
+    const rows = scopeMeasurementPlaceholderRows(['rms', 'freq'], { left: true, right: true, maths: [off, off] })
+    expect(rows.map((r) => r.key)).toEqual(['rms:ch0', 'rms:ch1', 'freq:ch0', 'freq:ch1'])
+    expect(rows.every((r) => r.value === null && r.text === '—')).toBe(true)
+    expect(rows.map((r) => r.sourceLabel)).toEqual(['Left', 'Right', 'Left', 'Right'])
+  })
+
+  it('has the keys the record-based rows have, so a chip keeps its place when the first record lands', () => {
+    const record = { channels: [slice(0), slice(1)], maths: [] } as unknown as ScopeRecordResponse
+    const live = scopeMeasurementRows(record, ['rms'], { showLeft: true, showRight: true, source: 'window' })
+    const dash = scopeMeasurementPlaceholderRows(['rms'], { left: true, right: true, maths: [off, off] })
+    expect(dash.map((r) => r.key)).toEqual(live.map((r) => r.key))
+  })
+
+  it('leaves out an input that is not drawn and a source the entry does not name', () => {
+    const rows = scopeMeasurementPlaceholderRows(['rms:ch1', 'freq'], { left: true, right: false, maths: [off, off] })
+    expect(rows.map((r) => r.key)).toEqual(['freq:ch0'])
+  })
+
+  it('adds a math channel only while its operation draws, and a pair reading only with both inputs', () => {
+    const rows = scopeMeasurementPlaceholderRows(['rms', 'phase'], { left: true, right: false, maths: [sum, off] })
+    expect(rows.map((r) => r.key)).toEqual(['rms:ch0', 'rms:math1'])
+    const both = scopeMeasurementPlaceholderRows(['phase'], { left: true, right: true, maths: [off, off] })
+    expect(both.map((r) => r.key)).toEqual(['phase:pair'])
   })
 })

@@ -897,9 +897,9 @@ defineExpose({ autofitAll })
       >
         <input
           :value="drafts.show('offset', voltOffsetV)"
-          type="number"
-          :step="voltsPerDivision"
-          class="w-full appearance-none border-0 bg-transparent p-0 text-[15px] font-semibold tabular-nums shadow-none outline-none focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          type="text"
+          inputmode="decimal"
+          class="w-full min-w-0 border-0 bg-transparent p-0 text-[15px] font-semibold tabular-nums shadow-none outline-none focus:ring-0"
           :style="{ color: 'var(--kind-violet-chip-fg)' }"
           @input="drafts.type('offset', $event)"
           @change="drafts.end('offset'); onOffsetChange($event)"
@@ -1119,9 +1119,9 @@ defineExpose({ autofitAll })
         >
           <input
             :value="drafts.show(`mathCentre${row.slot}`, row.axis.centre)"
-            type="number"
-            :step="row.axis.perDivision"
-            class="w-full appearance-none border-0 bg-transparent p-0 text-[15px] font-semibold tabular-nums shadow-none outline-none focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            type="text"
+            inputmode="decimal"
+            class="w-full min-w-0 border-0 bg-transparent p-0 text-[15px] font-semibold tabular-nums shadow-none outline-none focus:ring-0"
             :style="{ color: `var(--kind-${row.slot === 1 ? 'violet' : 'pink'}-chip-fg)` }"
             @input="drafts.type(`mathCentre${row.slot}`, $event)"
             @change="drafts.end(`mathCentre${row.slot}`); onMathCentreChange($event, row.slot)"

@@ -134,6 +134,7 @@ import { scopeViewIsEye } from './scope/eye'
 import { DEFAULT_SCOPE_AVERAGE_COUNT, type ScopeAccumulation } from './scope/acquisition'
 import { scopeCaptureSignature, type ScopeCaptureFacts } from './scope/persistence'
 import {
+  scopeMeasurementPlaceholderRows,
   scopeMeasurementRows,
   scopeMeasurementSources,
   scopeStatsSignature,
@@ -3014,6 +3015,20 @@ const scopeMeasurementTableRows = computed(() =>
     showRight: scopeShowRight.value,
     source: scopeGated.value ? 'gate' : 'window',
   }),
+)
+/**
+ * The chart card's reading chips: the table's rows once there is a record, and before that the same
+ * chips each reading a dash, so the card says what it is set to measure before anything is captured.
+ */
+const scopeChromeRows = computed(() =>
+  scopeRecord.value
+    ? scopeMeasurementTableRows.value
+    : scopeMeasurementPlaceholderRows(scopeMeasurementSelection.selected.value, {
+        // The inputs the next run will capture, a record not existing to say which it did.
+        left: scopeShowLeft.value && (scopeConfigPanel.value?.stagedChannels.left ?? true),
+        right: scopeShowRight.value && (scopeConfigPanel.value?.stagedChannels.right ?? true),
+        maths: scopeMaths.value,
+      }),
 )
 
 /**
@@ -8424,7 +8439,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :captured="scopeCapturedChannels"
                       :trigger-level-blocked="scopeTriggerLevelBlocked"
                       :maths="scopeMaths"
-                      :rows="scopeMeasurementTableRows"
+                      :rows="scopeChromeRows"
                       :overlays="overlays"
                       v-model:record-seconds="scopeRecordSeconds"
                       v-model:volts-per-division="scopeVoltsPerDivision"
@@ -8530,7 +8545,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :captured="scopeCapturedChannels"
                       :trigger-level-blocked="scopeTriggerLevelBlocked"
                       :maths="scopeMaths"
-                      :rows="scopeMeasurementTableRows"
+                      :rows="scopeChromeRows"
                       :overlays="overlays"
                       v-model:record-seconds="scopeRecordSeconds"
                       v-model:volts-per-division="scopeVoltsPerDivision"

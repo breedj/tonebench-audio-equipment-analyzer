@@ -584,8 +584,20 @@ function setFiftyPercent() {
  * worth starting from. Zero is where an AC-coupled signal crosses, so on most benches it is where
  * the trigger belongs anyway.</p>
  */
+/**
+ * The drawn trace's zero, in the analyzer's volts the box is in (Joost, 2026-12-10).
+ *
+ * <p>It wrote a bare 0, which is zero volts *as delivered* — and the chart draws the record with
+ * its mean removed, which on a QA403 is the front end's own ≈ −4.5 mV. So the dashed line landed
+ * 4.5 mV above the zero line it was pressed to put it on, and on a small signal or a dead input
+ * above all of the trace, which then never crossed it. An AC-coupled signal crosses its mean, so the
+ * level that means "zero" is the drawn zero plus what was removed — the 50 % button's own rule. With
+ * nothing captured, or with LF reject on, that offset is zero and so is the level.</p>
+ */
 function setZero() {
-  triggerLevelV.value = 0
+  const offsetV = props.triggerLevelOffsetV ?? 0
+  // To the microvolt: the removed mean is a measurement and carries every digit the arithmetic gave.
+  triggerLevelV.value = roundVoltsForWindow(levelFromTrace(0, offsetV), 1e-3)
 }
 
 const sourceProblem = computed(() => triggerSourceProblem(triggerSource.value, form.processLeft, form.processRight))
@@ -854,7 +866,10 @@ watch(
   { deep: true },
 )
 
-defineExpose({ run, flushRetune, invalid, buildParamsJson })
+/** Which inputs the next run will capture, for what the chart card shows before a record exists. */
+const stagedChannels = computed(() => ({ left: form.processLeft, right: form.processRight }))
+
+defineExpose({ run, flushRetune, invalid, buildParamsJson, stagedChannels })
 
 /**
  * The two voltages are bound <code>:value</code> + <code>@change</code> and <b>not</b> with
@@ -1160,7 +1175,7 @@ function onAutoTimeoutChange(event: Event) {
           type="button"
           class="btn-chip h-8 border border-neutral-300 bg-[var(--surface-control)] px-2.5 font-medium text-neutral-700 shadow-sm hover:bg-neutral-100 dark:border-neutral-600 dark:text-neutral-200 dark:hover:bg-neutral-800"
           :disabled="rolling"
-          title="Zero volts, which needs nothing to have been captured — where an AC-coupled signal crosses, and the way back after a drag has left the line somewhere odd."
+          title="The zero line of the chart — where an AC-coupled signal crosses, and the way back after a drag has left the line somewhere odd. The box then reads the input's own standing offset (about −4.5 mV on a QA403), because the trigger compares the input as delivered while the chart draws it with that offset removed."
           @click="setZero"
         >
           0 V

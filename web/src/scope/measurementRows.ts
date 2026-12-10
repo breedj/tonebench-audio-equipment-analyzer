@@ -15,6 +15,10 @@ import {
   formatMathValue,
   formatSiValue,
   mathSliceAxisLabel,
+  mathSpecAxisLabel,
+  mathSpecDraws,
+  mathUnitOf,
+  type ScopeMathSpec,
   SCOPE_MATH_SLOTS,
   scopeMathSlice,
   type ScopeMathSlot,
@@ -328,4 +332,58 @@ export function scopeStatsSignature(
     SCOPE_MATH_SLOTS.map((slot) => scopeMathSlice(record, slot)?.operation ?? 'Off').join('+'),
     reading,
   ].join('|')
+}
+
+/**
+ * The rows the chart card's chips show before anything has been captured: the same rows
+ * {@link scopeMeasurementRows} would give, each reading a dash.
+ *
+ * <p>Asked for 2026-12-10: the chips standing for the chosen readings vanished until the first
+ * record arrived, so a scope that never triggered gave no sign of what it had been set to measure,
+ * and the row jumped when the first capture landed. The sources are the staged ones, since there is
+ * no record to read them off: each input that is drawn, and each math channel whose operation
+ * draws.</p>
+ */
+export function scopeMeasurementPlaceholderRows(
+  ids: readonly string[],
+  options: { left: boolean; right: boolean; maths: readonly ScopeMathSpec[] },
+): ScopeMeasurementRow[] {
+  const sources: ScopeMeasurementSource[] = []
+  if (options.left) sources.push({ kind: 'channel', channel: 0, label: 'Left', unit: 'Volt', key: 'ch0' })
+  if (options.right) sources.push({ kind: 'channel', channel: 1, label: 'Right', unit: 'Volt', key: 'ch1' })
+  SCOPE_MATH_SLOTS.forEach((slot, i) => {
+    const spec = options.maths[i]
+    if (!spec || !mathSpecDraws(spec)) return
+    sources.push({ kind: 'math', slot, label: mathSpecAxisLabel(spec), unit: mathUnitOf(spec.operation), key: `math${slot}` })
+  })
+
+  const rows: ScopeMeasurementRow[] = []
+  for (const entry of ids) {
+    const def = scopeMeasurement(scopeSelectionId(entry))
+    if (!def) continue
+    if (def.group === 'Delay') {
+      if (options.left && options.right) rows.push(absentRow(def, 'pair', 'L → R', 'Volt'))
+      continue
+    }
+    const wanted = scopeSelectionSources(entry)
+    for (const source of sources) {
+      if (!wanted.includes(source.key)) continue
+      if (scopeMeasurementIsChannelsOnly(def.quantity) && source.kind !== 'channel') continue
+      rows.push(absentRow(def, source.key, source.label, source.unit))
+    }
+  }
+  return rows
+}
+
+function absentRow(def: ScopeMeasurementDef, sourceKey: string, sourceLabel: string, unit: ScopeMathUnit): ScopeMeasurementRow {
+  return {
+    key: `${def.id}:${sourceKey}`,
+    id: def.id,
+    label: def.label,
+    sourceLabel,
+    title: def.title,
+    value: null,
+    text: SCOPE_MEASUREMENT_ABSENT,
+    format: scopeMeasurementFormatter(def.quantity, unit),
+  }
 }

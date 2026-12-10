@@ -89,6 +89,13 @@ const props = withDefaults(
 
 const emit = defineEmits<{ step: [direction: 1 | -1]; pick: [value: number]; auto: [] }>()
 
+/**
+ * The root is a fragment (the tile and the grid's Teleport), so a caller's `class` — the toolbar's
+ * widths — falls through to nothing unless it is bound by hand. Until 2026-12-10 it was dropped and
+ * every toolbar tile took its content's width, Centre and Trig level 240 px.
+ */
+defineOptions({ inheritAttrs: false })
+
 const open = ref(false)
 const tile = ref<HTMLElement | null>(null)
 const popover = ref<HTMLElement | null>(null)
@@ -255,6 +262,7 @@ const bodyStyle = computed(() => ({ backgroundColor: 'var(--surface-panel)' }))
 <template>
   <div
     ref="tile"
+    v-bind="$attrs"
     class="flex items-stretch border transition"
     :class="compact ? 'h-[36px] gap-0.5 rounded-lg p-0.5' : 'h-[52px] gap-1 rounded-xl p-1'"
     :style="{

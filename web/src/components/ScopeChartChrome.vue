@@ -246,8 +246,14 @@ const FLAG: Record<'amber' | 'emerald' | 'red' | 'neutral', string> = {
   red: 'bg-red-500/15 text-red-700 dark:text-red-300',
   neutral: 'bg-neutral-500/10 text-neutral-600 dark:text-neutral-300',
 }
+/**
+ * The Centre and Trig level boxes. Text boxes, not number boxes (Joost, 2026-12-10): the tile's own
+ * − and + are the stepper, and a number box's spin buttons survived every CSS rule meant to hide
+ * them in Edge, putting a second pair of arrows inside the first. The change handlers parse with
+ * `Number()` and put an unreadable figure back.
+ */
 const STEPPER_INPUT =
-  'w-full appearance-none border-0 bg-transparent p-0 text-[14px] leading-[17px] font-semibold tabular-nums shadow-none outline-none focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
+  'w-full min-w-0 border-0 bg-transparent p-0 text-[14px] leading-[17px] font-semibold tabular-nums shadow-none outline-none focus:ring-0'
 </script>
 
 <template>
@@ -321,8 +327,8 @@ const STEPPER_INPUT =
       >
         <input
           :value="drafts.show('centre', voltOffsetV)"
-          type="number"
-          :step="voltsPerDivision"
+          type="text"
+          inputmode="decimal"
           :class="STEPPER_INPUT"
           :style="{ color: 'var(--kind-violet-chip-fg)' }"
           aria-label="Centre in volts"
@@ -345,8 +351,8 @@ const STEPPER_INPUT =
       >
         <input
           :value="drafts.show('trigger', triggerLevelV)"
-          type="number"
-          step="0.01"
+          type="text"
+          inputmode="decimal"
           :disabled="!!props.triggerLevelBlocked"
           :class="STEPPER_INPUT"
           :style="{ color: 'var(--kind-red-chip-fg)' }"

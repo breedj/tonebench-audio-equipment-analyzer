@@ -1,4 +1,5 @@
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { useHostListener, usePanelHost } from './usePanelHost'
 
 /**
  * The attribute an expanded chart's root carries. The `[data-chart-expanded]` rule in style.css
@@ -49,9 +50,9 @@ export function useExpandedChart(target: Ref<HTMLElement | null | undefined>) {
     }
   }
 
-  onMounted(() => document.addEventListener('keydown', onKeydown))
+  // On the window the chart is in: Esc in a panel window of its own (usePanelHost.ts) is pressed there.
+  useHostListener<KeyboardEvent>(usePanelHost(), 'document', 'keydown', onKeydown)
   onBeforeUnmount(() => {
-    document.removeEventListener('keydown', onKeydown)
     // A chart unmounted while expanded (the measurement was switched) must not leave the page
     // thinking something is still over it.
     set(false)

@@ -12,6 +12,7 @@ import { freqAxis } from '../freqAxis'
 import { axisLabel, CHART_EXPORT_HEADER_PX, composeChartPng, nextPaint, type ChartExportOptions } from '../charts/exportChart'
 import { exportGridTheme } from '../charts/palette'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
+import { useHostListener, useHostResizeObserver, usePanelHost } from '../composables/usePanelHost'
 import ExpandToggle from './ExpandToggle.vue'
 
 import type { AnnotationStyle, ChartAnnotation } from '../measurements/chartAnnotations'
@@ -631,7 +632,23 @@ watch(channelAvailable, ([left, right]) => {
 // when the measurement sidebar is pinned or unpinned, which is not a window resize — measured, the
 // canvas stayed at 432 px inside a column that had grown to 661 px. Same mechanism as the
 // ResizeObserver in FrequencyResponseChart.
-let resizeObserver: ResizeObserver | null = null
+//
+// In the window it is drawn in, which is not the main one once the chart has been moved into a
+// window of its own (composables/usePanelHost.ts): there the main window's observer goes quiet while
+// the main window is minimised, and its mouse-up and Esc listeners never hear the pointer.
+const panelHost = usePanelHost()
+useHostResizeObserver(panelHost, containerRef, handleResize)
+useHostListener(panelHost, 'window', 'mouseup', onWindowMouseUp)
+useHostListener<KeyboardEvent>(panelHost, 'window', 'keydown', onWindowKeyDown)
+// uPlot caches the plot's rectangle and refreshes it on the main window's scroll and resize only, so
+// in a window of its own the cursor would read against a stale rectangle after either.
+const staleRect = () => plot?.syncRect(true)
+useHostListener(panelHost, 'window', 'resize', staleRect)
+useHostListener(panelHost, 'window', 'scroll', staleRect, true)
+watch(panelHost, () => {
+  staleRect()
+  handleResize()
+})
 function handleResize() {
   if (!plot || !containerRef.value) return
   // Zero while the panel is hidden (App.vue's v-show) -- a 0 px canvas is not a size to keep; the
@@ -653,19 +670,12 @@ watch(isDark, () => {
 })
 
 onMounted(() => {
-  window.addEventListener('mouseup', onWindowMouseUp)
-  window.addEventListener('keydown', onWindowKeyDown)
-  resizeObserver = new ResizeObserver(handleResize)
-  if (containerRef.value) resizeObserver.observe(containerRef.value)
   // Draws whatever the store already holds, and the empty axes when it holds nothing. Every other
   // path in is a watcher on changing data, so without this a remount with unchanged data drew
   // nothing at all — the same reason SpectrumChart's own onMounted calls update().
   update()
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('mouseup', onWindowMouseUp)
-  window.removeEventListener('keydown', onWindowKeyDown)
-  resizeObserver?.disconnect()
   plot?.destroy()
   plot = null
 })

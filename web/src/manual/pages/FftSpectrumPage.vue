@@ -1143,15 +1143,21 @@ const { showPage } = useManual()
       column scrolls.
     </p>
     <p>
-      Readouts, Harmonics, Other peaks, Annotations, Notes and History can also go into
-      <strong>a window of their own</strong>, for a second monitor: drop on that target, drag the
+      Readouts, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Annotations, Notes and
+      History can also go into <strong>a window of their own</strong>, for a second monitor: drop
+      on that target, drag the
       tab off the edge of the page, or choose it from the card's ⋯ menu. The browser has to allow
       pop-ups for the page; if it does not, the strip says so. The window is part of this page, not
       a second copy of the app: it shows the measurement that is open, and when you open a
       measurement that has no such panel it says so until you come back to one that does. Closing
       the window puts the panel back on the tabs. Reloading or closing the main window closes its
       windows too; after a reload the strip offers <strong>Reopen</strong>, one window per click,
-      which is all a browser allows. The spectrogram and the oscilloscope cannot go into a window yet.
+      which is all a browser allows. A chart in a window fills it and follows it as you resize it;
+      dragging to zoom and <strong>Esc</strong> work there as they do on the page. Switching the
+      view off in the View menu empties its window, with a line saying why, until you switch it on
+      again. On a monitor whose display scaling differs from the main window's, a chart is drawn at
+      the main window's sharpness: the right size, a little soft if the second monitor's scaling is
+      higher.
     </p>
     <p>
       Where each panel is, is remembered for every FFT measurement on this bench, like the drawer's

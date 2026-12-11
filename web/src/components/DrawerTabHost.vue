@@ -6,8 +6,15 @@
  */
 import { provide, toRef } from 'vue'
 import { DRAWER_TAB_KEY } from '../layout/drawerTabContext'
+import { PANEL_HOST_KEY } from '../composables/usePanelHost'
 
-const props = defineProps<{ tools: HTMLElement | null }>()
+const props = defineProps<{
+  tools: HTMLElement | null
+  /** The window the tab is drawn in: the app's own, or its own panel window (composables/usePanelHost.ts). */
+  host: Window
+}>()
+
+provide(PANEL_HOST_KEY, toRef(props, 'host'))
 
 let claimed = false
 provide(DRAWER_TAB_KEY, {

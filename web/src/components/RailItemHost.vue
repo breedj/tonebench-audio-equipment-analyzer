@@ -22,6 +22,7 @@
 import { computed, provide } from 'vue'
 import { PANEL_COLUMN_WIDTH_PX, type RailItemSpec, type RailPlacement } from '../layout/iconRail'
 import { RAIL_ITEM_KEY, type RailItemContext } from '../layout/railItemContext'
+import { PANEL_HOST_KEY } from '../composables/usePanelHost'
 
 const props = defineProps<{
   item: RailItemSpec
@@ -51,6 +52,12 @@ const style = computed(() => {
 })
 
 const teleported = computed(() => (props.placement === 'pinned-right' || props.placement === 'window') && !!props.target)
+
+// The window the panel is drawn in, for anything in it that listens or observes (usePanelHost.ts).
+provide(
+  PANEL_HOST_KEY,
+  computed(() => (props.placement === 'window' ? props.target?.ownerDocument.defaultView : null) ?? window),
+)
 
 const bodyClass = computed(() => {
   if (props.placement === 'flyout') return 'min-h-0 flex-1 overflow-y-auto'

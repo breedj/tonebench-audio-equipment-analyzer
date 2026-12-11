@@ -17,9 +17,13 @@ import { useAppTheme } from '../composables/useAppTheme'
  *   (`pagehide`, below), and a browser will not reopen several windows without a click each, so
  *   after a reload the panels are drawn back in the drawer and the strip offers <b>Reopen</b>.</li>
  *   <li>Code inside a panel that reaches for the global <code>document</code> or
- *   <code>window</code> acts on the main one. The panels a window is offered for are tables and
- *   forms, and the two popovers in them (History's row menu, the toolbar popover) take their
- *   button's own document; the charts are not offered yet.</li>
+ *   <code>window</code> acts on the main one. A panel that listens or observes asks which window it
+ *   is in (composables/usePanelHost.ts): the spectrogram and the oscilloscope, their height fit and
+ *   expand toggle, and the two popovers (History's row menu, the toolbar popover). uPlot's own
+ *   end-of-drag listener is the main document's and cannot move, so a mouse-up here is forwarded.
+ *   uPlot's pixel ratio is one for the whole page, the main window's: on a monitor with different
+ *   scaling a chart here is drawn at that ratio — the right size, its sharpness the main
+ *   monitor's.</li>
  * </ul>
  *
  * <p><b>It follows the open measurement</b> (Joost, 2026-12-11). Windows are keyed by panel, not by
@@ -140,11 +144,35 @@ export function openPanelWindow(key: string, title: string): boolean {
   const placeholder = doc.createElement('p')
   placeholder.className = 'text-[13px] text-neutral-500 dark:text-neutral-400'
   placeholder.style.padding = '16px'
-  placeholder.textContent = `${title} is not part of the measurement open now. It comes back here when you open a measurement that has it.`
+  placeholder.textContent = `${title} is not on screen for the measurement open now — that measurement has no ${title}, or its view is switched off. It comes back here when it is.`
   const mount = doc.createElement('div')
   mount.style.cssText = 'display:flex;flex-direction:column;flex:1 1 auto;min-height:0'
   root.append(placeholder, mount)
   doc.body.append(root)
+
+  // uPlot ends a drag-zoom on a mouse-up it waits for on the main document — a module-level
+  // binding a chart cannot move — so a release in this window is passed on to it. The coordinates
+  // are this window's, which is right: uPlot reads them against the plot's own rectangle, which is
+  // in this window too. Everything else on the main document that hears it treats a mouse-up as
+  // "the press is over", which it is.
+  doc.addEventListener('mouseup', (e) => {
+    document.dispatchEvent(
+      new MouseEvent('mouseup', {
+        bubbles: true,
+        cancelable: true,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        screenX: e.screenX,
+        screenY: e.screenY,
+        button: e.button,
+        buttons: e.buttons,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey,
+      }),
+    )
+  })
 
   win.addEventListener('pagehide', () => {
     const map = new Map(windows.value)

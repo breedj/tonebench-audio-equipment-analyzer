@@ -5,6 +5,19 @@ import { useProjects } from '../composables/useProjects'
 import { CHART_HEIGHT_KEY_STEP_PX, chartHeightKey, heightFromDrag } from './chartHeightDrag'
 import { MIN_RESULT_CHART_HEIGHT_PX, RESULT_CHART_HEIGHT_PX } from './dimensions'
 import { DRAWER_COLLAPSED_PX } from '../layout/resultsDrawer'
+import { useHostListener, usePanelHost } from '../composables/usePanelHost'
+
+/**
+ * The smallest a chart in a window of its own is drawn: well under the page's floor, a window being
+ * something the bench sizes by hand and may make small on purpose.
+ */
+export const MIN_WINDOW_CHART_HEIGHT_PX = 160
+/**
+ * What is under a chart that fills a window: the window's own padding, the card's border and its
+ * body's padding. Measured 2026-12-11 at 16 the page came out 5 px taller than the window in both
+ * charts, which is a scrollbar for nothing.
+ */
+const WINDOW_BOTTOM_PX = 24
 
 /** The class the grab bar carries; its look is the `.chart-height-grip` rule in style.css. */
 export const CHART_GRIP_CLASS = 'chart-height-grip'
@@ -252,8 +265,21 @@ export function useResultChartHeight(
   function measure() {
     const rootEl = root.value
     const plotEl = plot.value
-    const main = rootEl?.closest('main')
-    if (!rootEl || !plotEl || !main) return
+    if (!rootEl || !plotEl) return
+
+    // In a panel window of its own (layout/panelWindows.ts) the chart is alone with its card, which
+    // is the point of putting it there: it fills the window below its own top, whatever height it
+    // keeps in the page. Before the `main` test, there being no `<main>` in that document.
+    const hostWin = rootEl.ownerDocument.defaultView
+    if (rootEl.ownerDocument !== document && hostWin) {
+      furniture = rootEl.getBoundingClientRect().height - plotEl.getBoundingClientRect().height
+      const visible = hostWin.innerHeight - rootEl.getBoundingClientRect().top - WINDOW_BOTTOM_PX
+      height.value = Math.max(MIN_WINDOW_CHART_HEIGHT_PX, Math.round(visible - furniture))
+      return
+    }
+
+    const main = rootEl.closest('main')
+    if (!main) return
 
     if (expandedChart.value === rootEl) {
       const visible = window.innerHeight - (verticalPadding(rootEl) - rootPadding)
@@ -427,6 +453,11 @@ export function useResultChartHeight(
     grip?.remove()
     grip = null
   }
+
+  // Moved into a window of its own, or back, and that window resized: the fit above is the window's.
+  const panelHost = usePanelHost()
+  watch(panelHost, () => nextTick(measure))
+  useHostListener(panelHost, 'window', 'resize', () => measure())
 
   onMounted(() => {
     measure()

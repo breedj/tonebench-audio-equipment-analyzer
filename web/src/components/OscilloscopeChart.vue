@@ -11,6 +11,7 @@ import { useStagedSampleRate } from '../composables/useStagedSampleRate'
 import { isWaveKind, waveEffectiveFreqHz } from '../periodicWave'
 import { exportGridTheme } from '../charts/palette'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
+import { useHostListener, useHostResizeObserver, usePanelHost } from '../composables/usePanelHost'
 import ExpandToggle from './ExpandToggle.vue'
 import {
   CHART_EXPORT_HEADER_PX,
@@ -507,7 +508,23 @@ const residualMissing = computed(
 // when the measurement sidebar is pinned or unpinned, which is not a window resize — measured, the
 // canvas stayed at 432 px inside a column that had grown to 661 px. Same mechanism as the
 // ResizeObserver in FrequencyResponseChart.
-let resizeObserver: ResizeObserver | null = null
+//
+// In the window it is drawn in, which is not the main one once the chart has been moved into a
+// window of its own (composables/usePanelHost.ts): there the main window's observer goes quiet while
+// the main window is minimised, and its mouse-up and Esc listeners never hear the pointer.
+const panelHost = usePanelHost()
+useHostResizeObserver(panelHost, containerRef, handleResize)
+useHostListener(panelHost, 'window', 'mouseup', onWindowMouseUp)
+useHostListener<KeyboardEvent>(panelHost, 'window', 'keydown', onWindowKeyDown)
+// uPlot caches the plot's rectangle and refreshes it on the main window's scroll and resize only, so
+// in a window of its own the cursor would read against a stale rectangle after either.
+const staleRect = () => plot?.syncRect(true)
+useHostListener(panelHost, 'window', 'resize', staleRect)
+useHostListener(panelHost, 'window', 'scroll', staleRect, true)
+watch(panelHost, () => {
+  staleRect()
+  handleResize()
+})
 function handleResize() {
   if (!plot || !containerRef.value) return
   // Zero while the panel is hidden (App.vue's v-show) -- see SpectrogramChart's handleResize.
@@ -525,10 +542,6 @@ function handleThemeChange() {
 }
 
 onMounted(() => {
-  window.addEventListener('mouseup', onWindowMouseUp)
-  window.addEventListener('keydown', onWindowKeyDown)
-  resizeObserver = new ResizeObserver(handleResize)
-  if (containerRef.value) resizeObserver.observe(containerRef.value)
   darkQuery.addEventListener('change', handleThemeChange)
   // Draw what the store already holds. Every update is driven by a watcher on changing data, so a
   // remount with *unchanged* data drew nothing at all: leaving one measurement and coming back
@@ -536,10 +549,7 @@ onMounted(() => {
   update()
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('mouseup', onWindowMouseUp)
-  window.removeEventListener('keydown', onWindowKeyDown)
   clearTimeout(liveCommitTimer)
-  resizeObserver?.disconnect()
   darkQuery.removeEventListener('change', handleThemeChange)
   plot?.destroy()
   plot = null

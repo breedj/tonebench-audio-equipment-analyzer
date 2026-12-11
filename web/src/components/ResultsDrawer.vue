@@ -46,7 +46,6 @@ import {
   normaliseDock,
   tabKey,
   windowAllowedFor,
-  zoneOccupied,
   zoneOf,
   type DockState,
   type DockZone,
@@ -75,8 +74,16 @@ void load()
 // ---- the dock: which tabs are out of the drawer, and where ------------------------------------
 const dock = computed<DockState>(() => normaliseDock(dockFor(currentKind.value), props.tabs.map((tab) => tabKey(tab.id))))
 // The rail's own entries (`item:` keys) share the stored map; the frame reads those itself.
-// The frame draws the zone above the chart, and needs to know whether anything is in it.
-watch(dock, (next) => (liveDock.value = next), { immediate: true })
+// The frame draws the zone above the chart, and needs to know whether anything is in it: what is
+// drawn, so a view switched off while it was up there does not leave an empty gap above the chart.
+watch(
+  [dock, () => props.tabs.map((tab) => tab.hidden === true)],
+  ([next]) => {
+    const hidden = new Set(props.tabs.filter((tab) => tab.hidden).map((tab) => tabKey(tab.id)))
+    liveDock.value = Object.fromEntries(Object.entries(next).filter(([key]) => !hidden.has(key)))
+  },
+  { immediate: true },
+)
 onBeforeUnmount(() => {
   liveDock.value = {}
 })
@@ -84,20 +91,31 @@ onBeforeUnmount(() => {
 function zoneOfTab(id: string): DockZone {
   return zoneOf(dock.value, tabKey(id))
 }
+/** A view the View menu has switched off: kept mounted at home, and drawn nowhere. */
+function isHiddenView(id: string): boolean {
+  return props.tabs.find((tab) => tab.id === id)?.hidden === true
+}
 /** The window a tab is drawn in, when its dock says `window` and that window is open. */
 function windowOf(id: string): HTMLElement | null {
-  return zoneOfTab(id) === 'window' ? panelWindowMount(tabKey(id)) : null
+  return zoneOfTab(id) === 'window' && !isHiddenView(id) ? panelWindowMount(tabKey(id)) : null
 }
 /**
  * At home: in the drawer. A tab whose window is not open — after a reload, which closes them all —
- * is drawn at home too, with the strip offering to reopen it, rather than not at all.
+ * is drawn at home too, with the strip offering to reopen it, rather than not at all. So is a view
+ * switched off in the View menu wherever it was moved to: at home it is a hidden tab, mounted and
+ * drawn nowhere, and its card or window comes back when the view does — its window meanwhile saying
+ * why it is empty.
  */
 function isHome(id: string): boolean {
   const zone = zoneOfTab(id)
-  return zone === 'home' || (zone === 'window' && windowOf(id) === null)
+  return zone === 'home' || isHiddenView(id) || (zone === 'window' && windowOf(id) === null)
 }
 function inWindow(id: string): boolean {
   return windowOf(id) !== null
+}
+/** The browser window a tab is drawn in, handed to its panels (composables/usePanelHost.ts). */
+function hostOf(id: string): Window {
+  return windowOf(id)?.ownerDocument.defaultView ?? window
 }
 function orderOf(id: string): number {
   return Math.max(0, inZone(dock.value, zoneOfTab(id)).indexOf(tabKey(id)))
@@ -167,7 +185,7 @@ onBeforeUnmount(() => {
 })
 
 /** Tabs this screen puts in a window whose window is not open: one click reopens the first. */
-const toReopen = computed(() => props.tabs.filter((tab) => zoneOfTab(tab.id) === 'window' && !inWindow(tab.id)))
+const toReopen = computed(() => props.tabs.filter((tab) => zoneOfTab(tab.id) === 'window' && !tab.hidden && !inWindow(tab.id)))
 function reopenNext() {
   const tab = toReopen.value[0]
   if (tab) moveTab(tab.id, 'window')
@@ -175,8 +193,10 @@ function reopenNext() {
 
 // A zone takes room only while something is in it: the drop targets are the dock guide's, which
 // floats over the page, so starting a drag moves nothing (DockGuide.vue says why that matters).
-const midShown = computed(() => zoneOccupied(dock.value, 'center-mid'))
-const bottomShown = computed(() => zoneOccupied(dock.value, 'center-bottom'))
+/** Whether anything is drawn in a zone: a view switched off is not, though it keeps its place there. */
+const drawnIn = (zone: DockZone) => props.tabs.some((tab) => !tab.hidden && zoneOfTab(tab.id) === zone)
+const midShown = computed(() => drawnIn('center-mid'))
+const bottomShown = computed(() => drawnIn('center-bottom'))
 
 /** The tabs the strip shows: offered by the screen, and not moved out. Every tab's body is mounted. */
 const offered = computed(() => props.tabs.filter((tab) => !tab.hidden && isHome(tab.id)))
@@ -465,7 +485,7 @@ function movesFor(id: string): DockZone[] {
           </button>
         </div>
         <div :class="inWindow(tab.id) ? 'min-h-0 flex-1 overflow-y-auto' : 'contents'">
-          <DrawerTabHost :tools="toolsOf(tab.id)">
+          <DrawerTabHost :tools="toolsOf(tab.id)" :host="hostOf(tab.id)">
             <slot :name="`tab-${tab.id}`" />
           </DrawerTabHost>
         </div>

@@ -124,12 +124,14 @@ export function normaliseDock(stored: unknown, knownKeys: readonly string[]): Do
 }
 
 /**
- * The drawer tabs that may be put in a window of their own: tables and forms. A tab that holds a
- * chart is not offered yet — uPlot and the chart-height fit reach for the main document's
- * pointer, resize and frame events, which a chart in another window would not receive
- * (layout/panelWindows.ts). A tab not listed here keeps "Above the chart" and the rest.
+ * The drawer tabs that may be put in a window of their own. The FFT screen's two charts are in it
+ * since they listen and observe in the window they are in (composables/usePanelHost.ts, 2026-12-11).
+ * A chart elsewhere is not until it does the same: uPlot and the chart-height fit otherwise reach
+ * for the main window's events. A tab not listed here keeps "Above the chart" and the rest.
  */
 export const WINDOW_TABS: ReadonlySet<string> = new Set([
+  'spectrogram',
+  'oscilloscope',
   'readouts',
   'harmonics',
   'other-peaks',

@@ -256,8 +256,16 @@ const { showPage } = useManual()
       opens over the chart and closes with Esc or a click elsewhere, or can be pinned beside the chart
       with its pin. <strong>Run sweep</strong> and <strong>Cancel</strong> are in the bar above the
       chart, right after the measurement's name. Under the chart is the results drawer: <strong>Live sweep</strong>,
-      <strong>Annotations</strong>, <strong>Notes</strong> and <strong>History</strong>, one row per
-      stored result, whose eye draws it on the chart.
+      <strong>Readouts</strong>, <strong>Annotations</strong>, <strong>Notes</strong> and
+      <strong>History</strong>, one row per stored result, whose eye draws it on the chart.
+    </p>
+    <p>
+      <strong>Readouts</strong> is the FFT screen's tab of large tiles (see that page), here reading
+      the record being measured as the sweep goes, point by point. It opens on THD %, THD+N %, the
+      frequency and the level on the two THD sweeps, and on IMD %, the level, the peak and the gain
+      on the IMD sweep, whose tone pair has no single fundamental for THD+N or SINAD to be read
+      against. Each sweep keeps its own tiles on this bench. Like any drawer tab it can be dragged
+      above or below the chart, or into a window of its own.
     </p>
     <p>
       The chart has three rows above the plot. The top one is the run: its state, the point being

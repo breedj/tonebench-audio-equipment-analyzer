@@ -4,7 +4,9 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AVAILABLE_METRIC_LABELS, READOUT_BAR_RANGES } from '../metrics'
 import {
+  DEFAULT_IMD_SWEEP_READOUT_WIDGETS,
   DEFAULT_READOUT_WIDGETS,
+  DEFAULT_THD_SWEEP_READOUT_WIDGETS,
   READOUT_GRID_COLUMNS,
   READOUT_MAX_ROWS,
   READOUT_MAX_WIDGETS,
@@ -49,6 +51,38 @@ describe('the default tiles', () => {
     const list = defaultReadoutWidgets()
     list[0].bar!.min = -1
     expect(DEFAULT_READOUT_WIDGETS[0].bar!.min).toBe(READOUT_BAR_RANGES.ratio.min)
+  })
+})
+
+describe('the sweep screens’ default tiles', () => {
+  it('open on the sweep’s own figures, per kind, and the FFT screen keeps the mockup', () => {
+    expect(defaultReadoutWidgets('ThdVsFrequency').map((w) => w.metric)).toEqual(['THD %', 'THD+N %', 'Freq Hz', 'RMS Volts'])
+    expect(defaultReadoutWidgets('ThdVsAmplitude')).toEqual(defaultReadoutWidgets('ThdVsFrequency'))
+    expect(defaultReadoutWidgets('ImdVsAmplitude')[0]!.metric).toBe('IMD %')
+    expect(defaultReadoutWidgets('FFTSpectrum')).toEqual(DEFAULT_READOUT_WIDGETS)
+    expect(defaultReadoutWidgets(null)).toEqual(DEFAULT_READOUT_WIDGETS)
+  })
+
+  it('name only readings this build has, fit one row and survive their own normalisation', () => {
+    for (const set of [DEFAULT_THD_SWEEP_READOUT_WIDGETS, DEFAULT_IMD_SWEEP_READOUT_WIDGETS]) {
+      for (const w of set) expect(known).toContain(w.metric)
+      expect(set.reduce((sum, w) => sum + w.cols, 0)).toBe(READOUT_GRID_COLUMNS)
+      expect(normaliseWidgets(set, known)).toEqual(set)
+    }
+  })
+
+  // A two-tone record has no single fundamental, so THD+N, SINAD and SNR read n/a on it: a default
+  // tile that could only ever say n/a would be a tile of noise.
+  it('give the IMD sweep no noise-integrated figure, which a tone pair can only read n/a on', () => {
+    const noiseFigures = /^(THD\+N|SINAD|SNR|N\+D|N-D)/
+    expect(DEFAULT_IMD_SWEEP_READOUT_WIDGETS.filter((w) => noiseFigures.test(w.metric))).toEqual([])
+  })
+
+  it('are judged against the sweep’s own stimulus, not the FFT screen’s staged generator', () => {
+    const app = read('../App.vue')
+    const sweep = app.slice(app.indexOf('<ResultsDrawer :tabs="sweepDrawerTabList"'))
+    const panel = sweep.slice(sweep.indexOf('<template #tab-readouts>'), sweep.indexOf('</template>', sweep.indexOf('<template #tab-readouts>')))
+    expect(panel).toContain(':stimulus="sweepReadoutStimulus"')
   })
 })
 

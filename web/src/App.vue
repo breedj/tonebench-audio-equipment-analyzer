@@ -35,7 +35,7 @@ import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
 import { useCaptureDelay } from './composables/useCaptureDelay'
 import { useExternalGain } from './composables/useExternalGain'
 import { useAutosave } from './composables/useAutosave'
-import { formatAveraging, formatAveragingShort, stimulusSummary } from './metrics'
+import { formatAveraging, formatAveragingShort, stimulusSummary, type StimulusSummary } from './metrics'
 import { isWaveKind } from './periodicWave'
 import { stopRun } from './deviceControl'
 import DeviceStatusBar from './components/DeviceStatusBar.vue'
@@ -1000,6 +1000,12 @@ const {
 // the open type belongs to and never the other one's leftovers.
 const imdSweep = useImdSweep()
 const isImdSweep = computed(() => isImdSweepKind(currentType.value?.kind))
+// What a sweep's Readouts tiles are judged against: the sweep's own stimulus, not the FFT screen's
+// staged generator. One tone for the THD sweeps, with no expected frequency since it moves every
+// point; a tone pair for the IMD sweep, which is what puts n/a on its noise figures.
+const sweepReadoutStimulus = computed<StimulusSummary>(() =>
+  isImdSweep.value ? { kind: 'Tones', toneCount: 2 } : { kind: 'Tones', toneCount: 1 },
+)
 const sweepRunning = computed(() => (isImdSweep.value ? imdSweep.running.value : thdSweepRunning.value))
 const sweepProgressLabel = computed(() =>
   isImdSweep.value
@@ -9252,6 +9258,18 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       </div>
                     </div>
                   </div>
+                </template>
+                <!-- The large tiles, reading the record being measured right now (readouts/widgets.ts). -->
+                <template #tab-readouts>
+                  <ReadoutsPanel
+                    :meters="meters"
+                    :capture-tones="captureTones"
+                    :intermodulation="intermodulation"
+                    :imd-unresolved="imdUnresolved"
+                    :noise="noise"
+                    :multitone="multitone"
+                    :stimulus="sweepReadoutStimulus"
+                  />
                 </template>
                 <template #tab-annotations>
                   <AnnotationsDrawerPanel :views="SWEEP_ANNOTATION_TABLE" />

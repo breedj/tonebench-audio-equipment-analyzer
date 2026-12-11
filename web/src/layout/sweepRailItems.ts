@@ -45,6 +45,7 @@ const LIVE_SWEEP_ICON = ['M3 5h8v14H3z', 'M3 10h8', 'M3 14h8', 'M14 5h7v6h-7z', 
 export function sweepDrawerTabs(): DrawerTabSpec[] {
   return [
     { id: 'live', label: 'Live sweep', paths: LIVE_SWEEP_ICON, ink: '#0e7490' },
+    { id: 'readouts', label: 'Readouts', paths: DRAWER_ICON.readouts, ink: '#059669' },
     { id: 'annotations', label: 'Annotations', paths: DRAWER_ICON.annotations, ink: '#7c3aed' },
     { id: 'notes', label: 'Notes', paths: DRAWER_ICON.notes, ink: '#16a34a' },
     { id: 'history', label: 'History', paths: DRAWER_ICON.history, ink: '#d97706' },

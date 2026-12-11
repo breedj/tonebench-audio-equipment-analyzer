@@ -59,8 +59,37 @@ export const DEFAULT_READOUT_WIDGETS: readonly ReadoutWidget[] = [
   { id: 'w4', metric: 'SINAD dB', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
 ]
 
-export function defaultReadoutWidgets(): ReadoutWidget[] {
-  return DEFAULT_READOUT_WIDGETS.map(cloneWidget)
+/**
+ * What a THD sweep's Readouts tab opens on: the two figures being plotted, with bars, then where
+ * the sweep is — the frequency of the point on a frequency sweep, the level on an amplitude one.
+ */
+export const DEFAULT_THD_SWEEP_READOUT_WIDGETS: readonly ReadoutWidget[] = [
+  { id: 'w1', metric: 'THD %', secondary: 'THD dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
+  { id: 'w2', metric: 'THD+N %', secondary: 'THD+N dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
+  { id: 'w3', metric: 'Freq Hz', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+  { id: 'w4', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 2, rows: 3, bar: null },
+]
+
+/**
+ * The IMD sweep's: the IMD figure and the level, with bars. No THD+N or SINAD, a two-tone record
+ * having no single fundamental for those to be read against (metrics.ts, noiseFigureCaveat).
+ */
+export const DEFAULT_IMD_SWEEP_READOUT_WIDGETS: readonly ReadoutWidget[] = [
+  { id: 'w1', metric: 'IMD %', secondary: 'IMD dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
+  { id: 'w2', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.level } },
+  { id: 'w3', metric: 'Pk dBV', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+  { id: 'w4', metric: 'Gain dB', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+]
+
+/** The tiles a measurement kind opens on when nothing is stored for it. */
+export function defaultReadoutWidgets(kind?: string | null): ReadoutWidget[] {
+  const set =
+    kind === 'ImdVsAmplitude'
+      ? DEFAULT_IMD_SWEEP_READOUT_WIDGETS
+      : kind === 'ThdVsFrequency' || kind === 'ThdVsAmplitude'
+        ? DEFAULT_THD_SWEEP_READOUT_WIDGETS
+        : DEFAULT_READOUT_WIDGETS
+  return set.map(cloneWidget)
 }
 
 function cloneWidget(w: ReadoutWidget): ReadoutWidget {

@@ -88,6 +88,6 @@ describe('sweepRailItems / sweepDrawerTabs', () => {
   })
 
   it('offers Live sweep first, then the three standard tabs', () => {
-    expect(sweepDrawerTabs().map((tab) => tab.id)).toEqual(['live', 'annotations', 'notes', 'history'])
+    expect(sweepDrawerTabs().map((tab) => tab.id)).toEqual(['live', 'readouts', 'annotations', 'notes', 'history'])
   })
 })

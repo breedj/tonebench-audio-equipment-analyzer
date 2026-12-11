@@ -6,7 +6,9 @@
  * useChannelTiles, the computation the chart toolbar's chips read.
  *
  * <p>Arranged per measurement kind on this bench (`ui.railPins` → `readouts`), so every FFT
- * measurement shows the same tiles, and a project file sent elsewhere carries none.</p>
+ * measurement shows the same tiles, and a project file sent elsewhere carries none. The FFT screen
+ * and the three distortion sweeps carry it; on a sweep the tiles read the record being measured
+ * right now, judged against the sweep's own stimulus (`stimulus`).</p>
  *
  * <p>A tile is moved by its grip (HTML drag and drop, armed only while the grip is held, the rail's
  * own rule) and resized by its corner in whole columns and rows, previewed while dragged and
@@ -19,7 +21,7 @@ import ReadoutTileDialog from './ReadoutTileDialog.vue'
 import ToolbarIcon from './ToolbarIcon.vue'
 import type { IntermodulationFrame, MetersFrame, MultitoneFrame, NoiseFiguresFrame } from '../streaming/protocol'
 import type { GeneratorTone } from '../api/client'
-import { AVAILABLE_METRIC_LABELS, type MetricTile } from '../metrics'
+import { AVAILABLE_METRIC_LABELS, type MetricTile, type StimulusSummary } from '../metrics'
 import { useChannelTiles } from '../composables/useChannelTiles'
 import { useProjects } from '../composables/useProjects'
 import { useRailPins } from '../composables/useRailPins'
@@ -46,6 +48,11 @@ const props = defineProps<{
   imdUnresolved: PerChannel<boolean>
   noise: PerChannel<NoiseFiguresFrame>
   multitone: PerChannel<MultitoneFrame>
+  /**
+   * What the readings are judged against, on a screen that does not play the FFT screen's staged
+   * generator — a sweep. Absent on the FFT screen, which reads its own staged form.
+   */
+  stimulus?: StimulusSummary
 }>()
 
 const known = AVAILABLE_METRIC_LABELS as readonly string[]
@@ -61,8 +68,9 @@ function channelInputs(index: number) {
     multitone: props.multitone[index] ?? null,
   })
 }
-const tilesL = useChannelTiles(channelInputs(0))
-const tilesR = useChannelTiles(channelInputs(1))
+const stimulusOverride = props.stimulus === undefined ? undefined : () => props.stimulus ?? null
+const tilesL = useChannelTiles(channelInputs(0), stimulusOverride)
+const tilesR = useChannelTiles(channelInputs(1), stimulusOverride)
 const byLabel = computed(() => ({
   L: new Map(tilesL.value.map((t) => [t.label, t])),
   R: new Map(tilesR.value.map((t) => [t.label, t])),
@@ -77,7 +85,9 @@ const currentKind = computed(() => types.value.find((type) => type.id === curren
 const { load, readoutsFor, setReadouts } = useRailPins()
 void load()
 
-const widgets = computed<ReadoutWidget[]>(() => normaliseWidgets(readoutsFor(currentKind.value), known) ?? defaultReadoutWidgets())
+const widgets = computed<ReadoutWidget[]>(
+  () => normaliseWidgets(readoutsFor(currentKind.value), known) ?? defaultReadoutWidgets(currentKind.value),
+)
 
 function write(next: ReadoutWidget[]) {
   void setReadouts(currentKind.value, next)
@@ -106,7 +116,7 @@ function onRemove(widget: ReadoutWidget) {
 }
 
 function restoreDefaults() {
-  write(defaultReadoutWidgets())
+  write(defaultReadoutWidgets(currentKind.value))
 }
 
 // ---- resize by the corner --------------------------------------------------------------------

@@ -51,13 +51,14 @@ const title = computed(() => {
 })
 
 /**
- * The figure and its bar in the input's own ink — the left input blue and the right orange, as the
- * chart's traces, the readout chips and the channel badge draw them (Joost, 2026-12-11: two tiles
- * of the same reading on the two inputs read as one figure twice). A warning keeps its amber.
+ * The figure and its bar: green on the left input, orange on the right (Joost, 2026-12-11: two tiles
+ * of the same reading on the two inputs read as one figure twice). Green rather than the chart's
+ * left blue, at Joost's choice — the readouts keep the mockup's green, and the right takes the
+ * right input's orange. A warning keeps its amber.
  */
 const ink = computed(() =>
   props.widget.channel === 'L'
-    ? { text: 'text-blue-600 dark:text-blue-400', bar: 'bg-blue-500' }
+    ? { text: 'text-emerald-600 dark:text-emerald-400', bar: 'bg-emerald-500' }
     : { text: 'text-orange-600 dark:text-orange-400', bar: 'bg-orange-500' },
 )
 

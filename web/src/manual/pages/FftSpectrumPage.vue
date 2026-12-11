@@ -1170,8 +1170,7 @@ const { showPage } = useManual()
       from the same list the readout chips offer, on one input, at a size you choose, and every
       figure is the chip's own — the same <em>n/a</em> on a two-tone stimulus, the same weighting
       and band, the same amber warning when the fundamental is not the tone you are playing. A
-      tile's figure and bar are drawn in its input's colour, the left input blue and the right
-      orange, as on the chart.
+      tile's figure and bar are green on the left input and orange on the right.
     </p>
     <table>
       <tbody>

@@ -325,6 +325,7 @@ function movesFor(id: string): DockZone[] {
               : 'border-transparent font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
           "
           :style="state.open && activeTab === tab.id ? { borderBottomColor: tab.ink } : undefined"
+          :aria-label="tab.label"
           title="Drag the tab to put this panel above or below the chart"
           @click="pressTab(tab.id)"
           @pointerdown="startTabDrag(tab.id, $event)"

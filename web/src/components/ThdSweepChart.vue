@@ -16,6 +16,7 @@ import {
 } from '../charts/uplotAnnotations'
 import ChartAnnotationOverlay from './ChartAnnotationOverlay.vue'
 import uPlot from 'uplot'
+import { nearestIndexOnScreen } from '../sweep/nearestOnScreen'
 import 'uplot/dist/uPlot.min.css'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import {
@@ -228,9 +229,10 @@ function familyOf(overlay: OverlayEntry): SweepTraceFamily {
 
 /**
  * The x value under the pointer, or null once it leaves the plot area — App.vue uses this to drive
- * the small FFT/scope preview charts once a sweep is done ("nearest point to the cursor"). uPlot's
- * own cursor.idx is an index into the shared x array built in update(), so it names a value
- * something on the chart was measured at, not an interpolated pixel position — though with overlays
+ * the small FFT/scope preview charts once a sweep is done ("nearest point to the cursor"). It is a
+ * value from the shared x array built in update() — the one nearest the pointer on screen
+ * (sweep/nearestOnScreen.ts) — so it names a value something on the chart was measured at, not an
+ * interpolated pixel position — though with overlays
  * on that grid it may be one only an *overlay* measured, which is why the consumer (App.vue's
  * selectedSweepPointFor) resolves it through nearestSweepPoint.
  */
@@ -243,9 +245,11 @@ function familyOf(overlay: OverlayEntry): SweepTraceFamily {
  * the small FFT/oscilloscope previews takes the pointer off the chart, so the previews reset to the
  * last point measured just as the user goes to look at them more closely (Joost, 2026-10-10).</p>
  *
- * <p>The pin is a <b>grid value, not a pixel</b> — uPlot's `cursor.idx` is already snapped to the
- * nearest x in the data, so a click lands on the nearest measurement by construction and the line
- * below is drawn through a point rather than between two. Null unpins.</p>
+ * <p>The pin is a <b>grid value, not a pixel</b>: the x in the data nearest the click on screen, read
+ * from the click's own position (sweep/nearestOnScreen.ts — it was uPlot's `cursor.idx`, which is
+ * the nearest by value and leans low on a log axis, and is wherever the last mouse move left it). So
+ * a click lands on the nearest measurement by construction and the line below is drawn through a
+ * point rather than between two. Null unpins.</p>
  */
 /**
  * This chart's own drag-zoom, and what the Box gesture puts back when it is disarmed — one constant
@@ -877,16 +881,11 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
           // Remembers the window each drag leaves behind, for the Back button -- uPlot fires this
           // before it applies the drag's own scales, so the plot still holds the window to return to.
           setSelect: [(u: uPlot) => noteZoomGesture(u)],
-          // u.cursor.idx indexes the shared x array from update() -- not a pixel-derived value, so it
-          // always names a value something was actually plotted at. null once the pointer leaves the
-          // plot area (uPlot clears idx on mouseleave), which is the "nothing hovered" state the small
-          // preview charts fall back from.
-          setCursor: [
-            (u: uPlot) => {
-              const idx = u.cursor.idx
-              emit('cursorX', idx != null && idx >= 0 ? (xValues.value[idx] ?? null) : null)
-            },
-          ],
+          // The point nearest the pointer on screen, not uPlot's cursor.idx, which is the nearest by
+          // value and leans to the lower neighbour on a log axis (sweep/nearestOnScreen.ts). Null once
+          // the pointer leaves the plot area, which uPlot reports as a negative left — the "nothing
+          // hovered" state the small preview charts fall back from.
+          setCursor: [(u: uPlot) => emit('cursorX', xAtPointer(u, u.cursor.left ?? -1))],
         }
       : {},
   }
@@ -1331,11 +1330,18 @@ function onPlotClick(event: MouseEvent) {
     return
   }
 
-  const idx = plot.cursor.idx
-  const x = idx != null && idx >= 0 ? (xValues.value[idx] ?? null) : null
+  // Where the click is, not where the cursor last moved (sweep/nearestOnScreen.ts).
+  const x = xAtPointer(plot, event.clientX - plot.over.getBoundingClientRect().left)
   if (x == null) return
 
   emit('cursorPin', props.pinnedX === x ? null : x)
+}
+
+/** The x value of the point nearest a pointer `leftPx` into the plot, on screen; null off the plot or with nothing drawn. */
+function xAtPointer(u: uPlot, leftPx: number): number | null {
+  const xs = xValues.value
+  const i = nearestIndexOnScreen(xs, leftPx, (x) => u.valToPos(x, 'x'), u.over.clientWidth)
+  return i >= 0 ? (xs[i] ?? null) : null
 }
 
 /** Reapplies a zoom carried across a plot rebuild. Called after setData, never before — see pendingScaleRestore. */

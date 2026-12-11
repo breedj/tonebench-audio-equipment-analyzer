@@ -50,6 +50,17 @@ const title = computed(() => {
   return props.tile.caveat ? `${props.widget.metric} is not available: ${props.tile.caveat}.` : (props.tile.warning ?? undefined)
 })
 
+/**
+ * The figure and its bar in the input's own ink — the left input blue and the right orange, as the
+ * chart's traces, the readout chips and the channel badge draw them (Joost, 2026-12-11: two tiles
+ * of the same reading on the two inputs read as one figure twice). A warning keeps its amber.
+ */
+const ink = computed(() =>
+  props.widget.channel === 'L'
+    ? { text: 'text-blue-600 dark:text-blue-400', bar: 'bg-blue-500' }
+    : { text: 'text-orange-600 dark:text-orange-400', bar: 'bg-orange-500' },
+)
+
 const accent = computed(() =>
   props.widget.channel === 'L'
     ? 'text-blue-600 bg-blue-50 dark:text-blue-300 dark:bg-blue-400/10'
@@ -114,7 +125,7 @@ const accent = computed(() =>
             ? 'text-neutral-400 dark:text-neutral-500'
             : tile?.warning
               ? 'text-amber-600 dark:text-amber-400'
-              : 'text-emerald-600 dark:text-emerald-400'
+              : ink.text
         "
         :style="{ '--chars': String(chars) }"
       >
@@ -143,7 +154,7 @@ const accent = computed(() =>
       >
         <div
           class="h-full rounded-full transition-[width] duration-150"
-          :class="tile?.warning ? 'bg-amber-500' : 'bg-emerald-500'"
+          :class="tile?.warning ? 'bg-amber-500' : ink.bar"
           :style="{ width: `${fraction * 100}%` }"
         />
       </div>

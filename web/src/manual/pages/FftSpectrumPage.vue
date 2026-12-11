@@ -1133,14 +1133,23 @@ const { showPage } = useManual()
     </p>
     <h3>Moving a tab out of the drawer</h3>
     <p>
-      Drag a tab out of the strip and a small guide appears over the screen: drop on
-      <strong>Above the chart</strong>, <strong>Between the chart and the tabs</strong> or
-      <strong>Below the tabs</strong> and the panel becomes a card of its own there, its tab gone from
-      the strip. A card has a grip to drag it again, a <strong>⋯</strong> menu with the same places,
-      and <strong>×</strong> to put it back on the tabs. A panel moved keeps everything in it — a note
-      half typed, an open dialog, the spectrogram's history. A card above the chart takes its height
-      from the chart, down to the chart's smallest; one below it leaves the chart as it is and the
-      column scrolls.
+      <strong>Drag a tab along the strip</strong> to change the order of the tabs: a blue mark shows
+      where it will land. The order is remembered for every FFT measurement.
+    </p>
+    <p>
+      <strong>Drag it off the strip</strong> and a small map of the page appears, in page order:
+      <strong>Above the chart</strong>, the chart itself (a fixed block, not a target),
+      <strong>Between chart and tabs</strong>, <strong>In the tabs</strong> and
+      <strong>Below the tabs</strong>, then <strong>Own window</strong> below a line. Where the panel is
+      now is shown in green as <em>here now</em>; the row under the pointer grows and says what
+      dropping there will do. Drop on a row, or — while still dragging — press the number printed on
+      it, <strong>W</strong> for its own window, or <strong>Esc</strong> to call the drag off. Dropped
+      on a place in the chart column, the panel becomes a card of its own there, its tab gone from
+      the strip. A card has a grip to drag it again (onto the strip to bring it back at that place),
+      a <strong>⋯</strong> menu with the same places, and <strong>×</strong> to put it back on the
+      tabs. A panel moved keeps everything in it — a note half typed, an open dialog, the
+      spectrogram's history. A card above the chart takes its height from the chart, down to the
+      chart's smallest; one below it leaves the chart as it is and the column scrolls.
     </p>
     <p>
       Readouts, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Annotations, Notes and

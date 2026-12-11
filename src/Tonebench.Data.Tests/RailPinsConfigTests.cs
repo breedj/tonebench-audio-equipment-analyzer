@@ -151,6 +151,27 @@ public class RailPinsConfigTests
     }
 
     /// <summary>
+    /// The drawer's tab order rides on the drawer entry: absent reads as null (the screen's own order),
+    /// present it round-trips in its order; a blank id is refused, an unknown one kept for the client.
+    /// </summary>
+    [Fact]
+    public void ADrawersTabOrder_SurvivesARoundTrip_AndOnlyItsShapeIsChecked()
+    {
+        var old = JsonSerializer.Deserialize<RailPinsConfig>("""{"kinds":{},"drawers":{"FFTSpectrum":{"tab":"notes","open":true,"heightPx":0}}}""", Web)!;
+        Assert.Null(old.Drawers!["FFTSpectrum"].Order);
+
+        string[] order = ["history", "readouts", "a-tab-from-a-later-build"];
+        var pins = new RailPinsConfig(new Dictionary<string, string[]>(), null,
+            new Dictionary<string, ResultsDrawerState> { ["FFTSpectrum"] = new("notes", true, 0, order) });
+        var back = JsonSerializer.Deserialize<RailPinsConfig>(JsonSerializer.Serialize(pins, Web), Web)!;
+
+        Assert.True(back.IsValid);
+        Assert.Equal(order, back.Drawers!["FFTSpectrum"].Order);
+        Assert.False(new RailPinsConfig(new Dictionary<string, string[]>(), null,
+            new Dictionary<string, ResultsDrawerState> { ["FFTSpectrum"] = new("notes", true, 0, ["readouts", " "]) }).IsValid);
+    }
+
+    /// <summary>
     /// The Readouts tiles ride on the same document. Absent reads as null — the client's "open the
     /// default tiles" — and keeps the pins; present, the list round-trips in its own order, the bar
     /// and its absence included. An empty list is a bench that removed every tile, not an error.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { DRAWER_COLLAPSED_PX, DRAWER_STRIP_PX, drawerTabPressed, drawerToggled, normaliseDrawer } from './resultsDrawer'
+import { DRAWER_COLLAPSED_PX, DRAWER_STRIP_PX, drawerTabPressed, drawerToggled, normaliseDrawer, orderedTabs, tabOrderAfterDrop } from './resultsDrawer'
 
 const TABS = [{ id: 'annotations' }, { id: 'notes' }, { id: 'history' }]
 
@@ -63,5 +63,30 @@ describe('the height', () => {
     expect(drawer).not.toContain('role="separator"')
     // flex-auto, not flex-1: a zero basis in a column with no height of its own would draw the body empty.
     expect(drawer).toContain("'min-h-0 flex-auto overflow-y-auto")
+  })
+})
+
+describe('the tab order', () => {
+  const tabs = ['readouts', 'spectrogram', 'harmonics', 'notes', 'history'].map((id) => ({ id }))
+
+  it('follows the stored order, keeping a tab it does not name and dropping one the screen lacks', () => {
+    expect(orderedTabs(tabs, null).map((t) => t.id)).toEqual(['readouts', 'spectrogram', 'harmonics', 'notes', 'history'])
+    expect(orderedTabs(tabs, ['history', 'gone', 'readouts']).map((t) => t.id)).toEqual(['history', 'readouts', 'spectrogram', 'harmonics', 'notes'])
+  })
+
+  it('puts a dropped tab before the tab at the drop index, or after the last shown one', () => {
+    const all = ['readouts', 'spectrogram', 'harmonics', 'notes', 'history']
+    expect(tabOrderAfterDrop(all, all, 'history', 0)).toEqual(['history', 'readouts', 'spectrogram', 'harmonics', 'notes'])
+    expect(tabOrderAfterDrop(all, all, 'readouts', 5)).toEqual(['spectrogram', 'harmonics', 'notes', 'history', 'readouts'])
+    expect(tabOrderAfterDrop(all, all, 'readouts', 3)).toEqual(['spectrogram', 'harmonics', 'readouts', 'notes', 'history'])
+    // Dropped where it already is: nothing moves.
+    expect(tabOrderAfterDrop(all, all, 'harmonics', 2)).toEqual(all)
+    expect(tabOrderAfterDrop(all, all, 'harmonics', 3)).toEqual(all)
+  })
+
+  it('keeps a hidden view in its place among the rest', () => {
+    const all = ['readouts', 'spectrogram', 'harmonics', 'notes']
+    const shown = ['readouts', 'harmonics', 'notes'] // the spectrogram switched off
+    expect(tabOrderAfterDrop(all, shown, 'notes', 1)).toEqual(['readouts', 'spectrogram', 'notes', 'harmonics'])
   })
 })

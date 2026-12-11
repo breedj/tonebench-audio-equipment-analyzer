@@ -27,6 +27,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import DrawerTabHost from './DrawerTabHost.vue'
+import type { ResultsDrawerStored } from '../api/client'
 import ToolbarPopover from './ToolbarPopover.vue'
 import { useProjects } from '../composables/useProjects'
 import { useRailPins } from '../composables/useRailPins'
@@ -35,6 +36,8 @@ import {
   drawerTabPressed,
   drawerToggled,
   normaliseDrawer,
+  orderedTabs,
+  tabOrderAfterDrop,
   type DrawerState,
   type DrawerTabSpec,
 } from '../layout/resultsDrawer'
@@ -50,7 +53,7 @@ import {
   type DockState,
   type DockZone,
 } from '../layout/dock'
-import { beginDockDrag, consumeDockDragClick, liveDock } from '../layout/dockDrag'
+import { beginDockDrag, consumeDockDragClick, dockDragKey, dockDragMode, dockReorderIndex, liveDock } from '../layout/dockDrag'
 import {
   claimPanelWindows,
   closePanelWindow,
@@ -158,8 +161,55 @@ function moveTab(id: string, zone: DockZone) {
   if (zone === 'home') apply({ ...state.value, tab: id, open: true })
 }
 
+/**
+ * A drag from a tab, or from a card's grip. Over the strip it reorders the tabs (a card dropped
+ * there comes home at that place); anywhere else the guide offers the places a panel can go
+ * (layout/dockDrag.ts). The drag carries the tab's name and icon, and a picture of the strip, for
+ * the guide and the label following the pointer.
+ */
 function startTabDrag(id: string, event: PointerEvent) {
-  beginDockDrag(tabKey(id), event, (zone) => moveTab(id, zone), windowAllowedFor(tabKey(id)))
+  const tab = props.tabs.find((t) => t.id === id)
+  beginDockDrag(tabKey(id), event, (zone) => moveTab(id, zone), {
+    allowWindow: windowAllowedFor(tabKey(id)),
+    meta: tab
+      ? { label: tab.label, paths: tab.paths, ink: tab.ink, strip: offered.value.map((t) => ({ id: t.id, dragged: t.id === id })) }
+      : undefined,
+    strip: { el: () => stripEl.value, onReorder: (index) => dropInStrip(id, index) },
+  })
+}
+
+// ---- the tab order: dragged along the strip (Joost, 2026-12-11) --------------------------------
+const stripEl = ref<HTMLElement | null>(null)
+/** The order the tabs were dragged into, as stored for this kind; null is the screen's own. */
+const storedOrder = computed(() => drawerFor(currentKind.value)?.order ?? null)
+/** Every tab, hidden ones included, in the stored order. */
+const orderedAll = computed(() => orderedTabs(props.tabs, storedOrder.value))
+
+/** A tab dropped on the strip at `index` of the tabs it shows: moved there, and brought home first if it was out. */
+function dropInStrip(id: string, index: number) {
+  const order = tabOrderAfterDrop(
+    orderedAll.value.map((t) => t.id),
+    offered.value.map((t) => t.id),
+    id,
+    index,
+  )
+  const wasOut = !isHome(id)
+  if (wasOut) moveTab(id, 'home')
+  void setDrawer(currentKind.value, { ...currentStored(), ...(wasOut ? { tab: id, open: true } : {}), order })
+}
+
+/** The stored drawer as it stands, so a write of one field keeps the others. */
+function currentStored(): ResultsDrawerStored {
+  const stored = drawerFor(currentKind.value)
+  return { tab: state.value.tab, open: state.value.open, heightPx: 0, order: stored?.order ?? null }
+}
+
+/** The mark where a tab dragged along the strip will land: a bar before tab `index`, or after the last. */
+function stripMark(index: number): Record<string, string> {
+  if (dockDragMode.value !== 'reorder' || dockReorderIndex.value === null) return {}
+  if (dockReorderIndex.value === index) return { boxShadow: 'inset 3px 0 0 #2563eb' }
+  if (index === offered.value.length - 1 && dockReorderIndex.value === offered.value.length) return { boxShadow: 'inset -3px 0 0 #2563eb' }
+  return {}
 }
 
 // ---- windows: what this screen draws in them, and what to offer back after a reload ------------
@@ -198,8 +248,8 @@ const drawnIn = (zone: DockZone) => props.tabs.some((tab) => !tab.hidden && zone
 const midShown = computed(() => drawnIn('center-mid'))
 const bottomShown = computed(() => drawnIn('center-bottom'))
 
-/** The tabs the strip shows: offered by the screen, and not moved out. Every tab's body is mounted. */
-const offered = computed(() => props.tabs.filter((tab) => !tab.hidden && isHome(tab.id)))
+/** The tabs the strip shows, in the order dragged into: offered by the screen, and not moved out. Every tab's body is mounted. */
+const offered = computed(() => orderedAll.value.filter((tab) => !tab.hidden && isHome(tab.id)))
 const state = computed<DrawerState>(() =>
   normaliseDrawer(
     drawerFor(currentKind.value),
@@ -209,7 +259,8 @@ const state = computed<DrawerState>(() =>
 
 function apply(next: DrawerState) {
   // 0 is the stored document's "default": the height is no longer chosen, the content decides it.
-  void setDrawer(currentKind.value, { tab: next.tab, open: next.open, heightPx: 0 })
+  // The order goes with it, every write sending the whole of this kind's drawer.
+  void setDrawer(currentKind.value, { tab: next.tab, open: next.open, heightPx: 0, order: drawerFor(currentKind.value)?.order ?? null })
 }
 
 // ---- one view: the most the drawer may be ---------------------------------------------------------
@@ -308,7 +359,7 @@ function movesFor(id: string): DockZone[] {
     :style="{ maxHeight: `${viewPx}px` }"
   >
     <div class="flex h-[38px] shrink-0 items-center gap-0.5 pl-1 pr-1.5">
-      <div role="tablist" aria-label="Results" class="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+      <div ref="stripEl" role="tablist" aria-label="Results" class="flex min-w-0 items-center gap-0.5 overflow-x-auto">
         <button
           v-for="(tab, index) in offered"
           :id="`drawer-tab-${tab.id}`"
@@ -324,9 +375,14 @@ function movesFor(id: string): DockZone[] {
               ? 'font-semibold text-neutral-900 dark:text-neutral-100'
               : 'border-transparent font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
           "
-          :style="state.open && activeTab === tab.id ? { borderBottomColor: tab.ink } : undefined"
+          :style="{
+            ...(state.open && activeTab === tab.id ? { borderBottomColor: tab.ink } : {}),
+            ...(dockDragKey === tabKey(tab.id) ? { opacity: '0.45' } : {}),
+            ...stripMark(index),
+          }"
           :aria-label="tab.label"
-          title="Drag the tab to put this panel above or below the chart"
+          :data-dragging="dockDragKey === tabKey(tab.id) ? '' : undefined"
+          title="Drag along the strip to reorder the tabs, or off it to put this panel elsewhere"
           @click="pressTab(tab.id)"
           @pointerdown="startTabDrag(tab.id, $event)"
           @keydown="onTabKeydown($event, index)"
@@ -429,7 +485,7 @@ function movesFor(id: string): DockZone[] {
             class="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
             :aria-label="`Move ${tab.label}`"
             title="Drag to move this panel: above or below the chart, or back onto the tabs"
-            @pointerdown="beginDockDrag(tabKey(tab.id), $event, (zone) => moveTab(tab.id, zone), windowAllowedFor(tabKey(tab.id)))"
+            @pointerdown="startTabDrag(tab.id, $event)"
           >
             <svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true">
               <circle cx="1.6" cy="2" r="1.1" /><circle cx="6.4" cy="2" r="1.1" />

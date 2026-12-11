@@ -941,6 +941,8 @@ export interface ResultsDrawerStored {
   tab: string | null
   open: boolean
   heightPx: number
+  /** The order the tabs were dragged into, by id; null or absent is the screen's own order. */
+  order?: string[] | null
 }
 
 /**

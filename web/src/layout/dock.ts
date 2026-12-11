@@ -163,3 +163,38 @@ export function windowAllowedFor(key: string): boolean {
 export function zoneOccupied(state: DockState, zone: DockZone): boolean {
   return Object.values(state).some((entry) => entry.zone === zone)
 }
+
+/** One row of the dock guide (DockGuide.vue), in page order. */
+export interface GuideRow {
+  /** The place, or null for the chart, which is drawn as a fixed block and is not a target. */
+  zone: DockZone | null
+  /** The key that drops on this row while dragging: "1", "2"… in page order, "W" for a window; null for none. */
+  key: string | null
+  /** Where the panel is now: shown as a state ("here now"), not offered as a target. */
+  current: boolean
+}
+
+/**
+ * The guide's rows (Joost's "mini-map" design, 2026-12-11): the page top to bottom — above the
+ * chart, the chart, between the chart and the tabs, the tabs, below the tabs — then a window of its
+ * own after a divider. The place the panel is in now is a state rather than a target, and the
+ * targets are numbered in page order skipping it, so the number a reader presses is the one
+ * printed on the row. One function for the drawing and the keyboard, so they cannot disagree.
+ */
+export function guideTargets(from: DockZone, windowAllowed: boolean): GuideRow[] {
+  const page: (DockZone | null)[] = ['center-top', null, 'center-mid', 'home', 'center-bottom']
+  let n = 0
+  const rows: GuideRow[] = page.map((zone) => {
+    if (zone === null) return { zone, key: null, current: false }
+    const current = zone === from
+    return { zone, key: current ? null : String(++n), current }
+  })
+  if (windowAllowed) rows.push({ zone: 'window', key: from === 'window' ? null : 'W', current: from === 'window' })
+  return rows
+}
+
+/** The zone a key drops on, or null: what the keyboard does while a panel is being dragged. */
+export function guideZoneForKey(rows: readonly GuideRow[], key: string): DockZone | null {
+  const k = key.length === 1 ? key.toUpperCase() : key
+  return rows.find((row) => row.key === k)?.zone ?? null
+}

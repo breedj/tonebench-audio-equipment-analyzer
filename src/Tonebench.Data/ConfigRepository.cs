@@ -1053,7 +1053,10 @@ public sealed record RailPinsConfig(
         && (ShortcutModifier is null || (!string.IsNullOrWhiteSpace(ShortcutModifier) && ShortcutModifier.Length <= 16))
         && (Drawers is null || Drawers.All(drawer => !string.IsNullOrWhiteSpace(drawer.Key)
                                                      && drawer.Value is not null
-                                                     && (drawer.Value.Tab is null || drawer.Value.Tab.Length <= 64)))
+                                                     && (drawer.Value.Tab is null || drawer.Value.Tab.Length <= 64)
+                                                     && (drawer.Value.Order is null
+                                                         || (drawer.Value.Order.Length <= 64
+                                                             && drawer.Value.Order.All(id => !string.IsNullOrWhiteSpace(id) && id.Length <= 64)))))
         && (Readouts is null || Readouts.All(kind => !string.IsNullOrWhiteSpace(kind.Key)
                                                      && kind.Value is not null
                                                      && kind.Value.Length <= MaxReadoutsPerKind
@@ -1097,7 +1100,9 @@ public sealed record ReadoutBarRange(double Min, double Max);
 /// <param name="Tab">The tab last opened; kept while the drawer is closed, so the next open returns to it.</param>
 /// <param name="Open">False when only the tab strip shows.</param>
 /// <param name="HeightPx">The height last dragged to, in CSS pixels; 0 or less means the client's default.</param>
-public sealed record ResultsDrawerState(string? Tab, bool Open, int HeightPx);
+/// <param name="Order">The order the tabs were dragged into, by the client's tab ids (2026-12-11); null
+/// or absent is the screen's own order. An id this build does not render is the client's to skip.</param>
+public sealed record ResultsDrawerState(string? Tab, bool Open, int HeightPx, string[]? Order = null);
 
 /// <summary>
 /// The height each measurement screen's chart was dragged to, in CSS pixels, keyed by the client's

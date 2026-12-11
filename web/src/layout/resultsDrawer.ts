@@ -47,6 +47,8 @@ export interface DrawerState {
 export interface StoredDrawer {
   tab?: string | null
   open?: boolean | null
+  /** The order the tabs were dragged into, by id; absent or null is the screen's own order. */
+  order?: readonly string[] | null
 }
 
 /**
@@ -86,3 +88,42 @@ export const DRAWER_ICON = {
   peaks: ['M3 20h18', 'M6 20V10', 'M12 20V5', 'M18 20v-7'],
   readouts: ['M12 14l4-4', 'M3.34 19a10 10 0 1 1 17.32 0'],
 } as const
+
+/**
+ * The tabs in the order the reader dragged them into (Joost, 2026-12-11): the stored ids first, as
+ * far as this screen still has them, then every tab the stored order does not name, in the screen's
+ * own order — a tab a later build added, or one never moved, rather than being dropped.
+ */
+export function orderedTabs<T extends { id: string }>(tabs: readonly T[], order: readonly string[] | null | undefined): T[] {
+  if (!order || order.length === 0) return tabs.slice()
+  const byId = new Map(tabs.map((tab) => [tab.id, tab]))
+  const out: T[] = []
+  for (const id of order) {
+    const tab = byId.get(id)
+    if (tab && !out.includes(tab)) out.push(tab)
+  }
+  for (const tab of tabs) if (!out.includes(tab)) out.push(tab)
+  return out
+}
+
+/**
+ * The whole order after one tab is dropped at `index` of the strip as drawn (`shown`, the tabs the
+ * strip shows, in order). `all` is every tab in its current order, hidden ones included, so a view
+ * switched off keeps its place among the rest; the dropped tab goes just before the tab that was at
+ * `index`, or after the last shown one.
+ */
+export function tabOrderAfterDrop(all: readonly string[], shown: readonly string[], dragged: string, index: number): string[] {
+  const rest = all.filter((id) => id !== dragged)
+  const shownRest = shown.filter((id) => id !== dragged)
+  const clamped = Math.max(0, Math.min(index, shown.length))
+  // The tab the drop lands before, among the shown ones, the dragged one not counting.
+  const beforeShown = shown.slice(clamped).find((id) => id !== dragged) ?? null
+  if (beforeShown !== null) {
+    rest.splice(rest.indexOf(beforeShown), 0, dragged)
+    return rest
+  }
+  const lastShown = shownRest[shownRest.length - 1]
+  if (lastShown === undefined) return [...rest, dragged]
+  rest.splice(rest.indexOf(lastShown) + 1, 0, dragged)
+  return rest
+}

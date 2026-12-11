@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CENTER_ZONES, EMPTY_DOCK, docked, inZone, normaliseDock, returnedHome, tabKey, zoneOccupied, zoneOf, type DockState, type DockZone } from './dock'
-import { outsideViewport } from './dockDrag'
+import { CENTER_ZONES, EMPTY_DOCK, docked, guideTargets, guideZoneForKey, inZone, normaliseDock, returnedHome, tabKey, zoneOccupied, zoneOf, type DockState, type DockZone } from './dock'
+import { insertionIndex, outsideViewport } from './dockDrag'
 
 const ALL: DockZone[] = ['home', ...CENTER_ZONES, 'window']
 
@@ -91,5 +91,52 @@ describe('outsideViewport', () => {
     expect(outsideViewport(10, 600, 800, 600)).toBe(true)
     expect(outsideViewport(0, 0, 800, 600)).toBe(false)
     expect(outsideViewport(799, 599, 800, 600)).toBe(false)
+  })
+})
+
+describe('guideTargets', () => {
+  it('lists the page top to bottom, the chart as a block, numbering the targets and not the current place', () => {
+    const rows = guideTargets('home', true)
+    expect(rows.map((r) => [r.zone, r.key, r.current])).toEqual([
+      ['center-top', '1', false],
+      [null, null, false],
+      ['center-mid', '2', false],
+      ['home', null, true],
+      ['center-bottom', '3', false],
+      ['window', 'W', false],
+    ])
+  })
+
+  it('numbers past the current place wherever it is, and offers no window where the panel cannot be one', () => {
+    const rows = guideTargets('center-top', false)
+    expect(rows.filter((r) => r.key).map((r) => [r.zone, r.key])).toEqual([
+      ['center-mid', '1'],
+      ['home', '2'],
+      ['center-bottom', '3'],
+    ])
+    expect(rows.some((r) => r.zone === 'window')).toBe(false)
+  })
+
+  it('maps a key to the row printed with it, W in either case, and nothing else', () => {
+    const rows = guideTargets('home', true)
+    expect(guideZoneForKey(rows, '2')).toBe('center-mid')
+    expect(guideZoneForKey(rows, 'w')).toBe('window')
+    expect(guideZoneForKey(rows, '4')).toBeNull()
+    expect(guideZoneForKey(rows, 'Enter')).toBeNull()
+  })
+})
+
+describe('insertionIndex', () => {
+  const edges = [
+    { left: 0, right: 100 },
+    { left: 100, right: 180 },
+    { left: 180, right: 300 },
+  ]
+  it('lands before the first tab whose middle is right of the pointer, or after the last', () => {
+    expect(insertionIndex(edges, 10)).toBe(0)
+    expect(insertionIndex(edges, 60)).toBe(1)
+    expect(insertionIndex(edges, 150)).toBe(2)
+    expect(insertionIndex(edges, 260)).toBe(3)
+    expect(insertionIndex([], 50)).toBe(0)
   })
 })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  pinnedOn,
   DEFAULT_RAIL_SHORTCUT_MODIFIER,
   EMPTY_RAIL_STATE,
   PANEL_COLUMN_WIDTH_PX,
@@ -41,6 +42,33 @@ function assertConsistent(state: RailState) {
   expect(new Set(state.pinned).size).toBe(state.pinned.length)
   if (state.open !== null) expect(state.pinned).not.toContain(state.open)
 }
+
+describe('the right column and windows (2026-12-11)', () => {
+  const state = { open: 'fft', pinned: ['generator', 'level', 'display'], right: ['level'], windowed: ['display'] }
+
+  it('draws each panel in one place: a window wins, then the side it is pinned on, then the fly-out', () => {
+    expect(placementOf(state, 'generator')).toBe('pinned')
+    expect(placementOf(state, 'level')).toBe('pinned-right')
+    expect(placementOf(state, 'display')).toBe('window')
+    expect(placementOf(state, 'fft')).toBe('flyout')
+    expect(placementOf({ ...state, windowed: ['fft'] }, 'fft')).toBe('window')
+  })
+
+  it('stacks each column in pin order, a windowed panel in neither', () => {
+    expect(pinnedOn(state, 'left')).toEqual(['generator'])
+    expect(pinnedOn(state, 'right')).toEqual(['level'])
+  })
+
+  it('lets a press on a windowed panel close the fly-out and do nothing else', () => {
+    expect(railItemPressed(state, 'display')).toEqual({ ...state, open: null })
+  })
+
+  it('keeps the side and the windows across a pin toggle', () => {
+    const next = railPinToggled(state, 'generator')
+    expect(next.right).toEqual(['level'])
+    expect(next.windowed).toEqual(['display'])
+  })
+})
 
 describe('placementOf', () => {
   it('is hidden by default', () => {

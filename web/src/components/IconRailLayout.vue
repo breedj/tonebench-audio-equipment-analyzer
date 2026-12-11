@@ -32,6 +32,7 @@ import {
   PANEL_COLUMN_WIDTH_PX,
   flyoutLeftPx,
   normalisePins,
+  pinnedOn,
   placementOf,
   railFlyoutClosed,
   railItemForShortcut,
@@ -42,22 +43,107 @@ import {
   type RailState,
 } from '../layout/iconRail'
 import { RAIL_ITEM_REGISTRY_KEY, createRailItemContext, type RailItemContext } from '../layout/railItemContext'
-import { zoneOccupied } from '../layout/dock'
+import { docked, itemKey, normaliseDock, windowAllowedFor, zoneOccupied, zoneOf, type DockState } from '../layout/dock'
 import { liveDock } from '../layout/dockDrag'
+import {
+  claimPanelWindows,
+  closePanelWindow,
+  onPanelWindowClosed,
+  openPanelWindow,
+  panelWindowMount,
+} from '../layout/panelWindows'
 
 const props = defineProps<{ items: readonly RailItemSpec[] }>()
 
 const { types, currentTypeId } = useProjects()
 const currentKind = computed(() => types.value.find((type) => type.id === currentTypeId.value)?.kind ?? null)
 
-const { load, pinsFor, setPins, shortcutModifier } = useRailPins()
+const { load, pinsFor, setPins, shortcutModifier, dockFor, setDock } = useRailPins()
 void load()
 
 const ordered = computed(() => railItemsInOrder(props.items))
 /** The fly-out. Session state only: a panel left floating is not something to come back to. */
 const open = ref<string | null>(null)
 const pinned = computed(() => normalisePins(pinsFor(currentKind.value), props.items))
-const state = computed<RailState>(() => ({ open: open.value, pinned: pinned.value }))
+
+/**
+ * Where the rail's panels are other than the left column (Joost, 2026-12-11; layout/dock.ts):
+ * `right` for a pinned panel on the right of the chart, `window` for one in a window of its own.
+ * Stored beside the drawer's tabs, under `item:` keys this component alone writes.
+ */
+const itemDock = computed<DockState>(() => normaliseDock(dockFor(currentKind.value), props.items.map((item) => itemKey(item.id))))
+const zoneOfItem = (id: string) => zoneOf(itemDock.value, itemKey(id))
+const right = computed(() => props.items.filter((item) => zoneOfItem(item.id) === 'right').map((item) => item.id))
+/** In a window that is open; one whose window is not open is drawn where it would be otherwise. */
+const windowed = computed(() =>
+  props.items.filter((item) => zoneOfItem(item.id) === 'window' && panelWindowMount(itemKey(item.id)) !== null).map((item) => item.id),
+)
+const state = computed<RailState>(() => ({ open: open.value, pinned: pinned.value, right: right.value, windowed: windowed.value }))
+const leftPinned = computed(() => pinnedOn(state.value, 'left'))
+const rightPinned = computed(() => pinnedOn(state.value, 'right'))
+
+const rightColumn = ref<HTMLElement | null>(null)
+
+/** Where a panel's body is teleported: the right-hand column, its window, or nowhere (drawn in place). */
+function targetOf(id: string): HTMLElement | null {
+  const placement = placementOf(state.value, id)
+  if (placement === 'pinned-right') return rightColumn.value
+  if (placement === 'window') return panelWindowMount(itemKey(id))
+  return null
+}
+
+function writeItemDock(next: DockState) {
+  void setDock(currentKind.value, next, 'item:')
+}
+
+function toggleSide(id: string) {
+  writeItemDock(docked(itemDock.value, itemKey(id), zoneOfItem(id) === 'right' ? 'home' : 'right'))
+}
+
+/** Shown above the chart for a moment when the browser refused a window. */
+const windowRefused = ref<string | null>(null)
+
+/** Into a window of its own, from the click that asked — or back out of one, into the left column. */
+function toggleWindow(id: string) {
+  const key = itemKey(id)
+  const item = props.items.find((it) => it.id === id)
+  if (!item || !windowAllowedFor(key)) return
+  if (windowed.value.includes(id)) {
+    writeItemDock(docked(itemDock.value, key, 'home'))
+    closePanelWindow(key)
+    return
+  }
+  if (!openPanelWindow(key, item.title)) {
+    windowRefused.value = `The browser blocked the ${item.title} window. Allow pop-ups for this page and try again.`
+    window.setTimeout(() => (windowRefused.value = null), 6000)
+    return
+  }
+  if (zoneOfItem(id) !== 'window') writeItemDock(docked(itemDock.value, key, 'window'))
+  if (open.value === id) open.value = null
+}
+
+// What this screen draws in windows, and the bench closing one itself: that panel comes back.
+let claimedKeys: string[] = []
+watch(
+  () => windowed.value.map(itemKey),
+  (keys) => {
+    claimPanelWindows(keys, claimedKeys)
+    claimedKeys = keys
+  },
+  { immediate: true },
+)
+const stopClosedWatch = onPanelWindowClosed((key) => {
+  const id = key.startsWith('item:') ? key.slice(5) : null
+  if (id && zoneOfItem(id) === 'window') writeItemDock(docked(itemDock.value, key, 'home'))
+})
+onBeforeUnmount(() => {
+  stopClosedWatch()
+  claimPanelWindows([], claimedKeys)
+  claimedKeys = []
+})
+
+/** Panels this screen puts in a window whose window is not open (after a reload): one click each. */
+const toReopen = computed(() => props.items.filter((item) => zoneOfItem(item.id) === 'window' && !windowed.value.includes(item.id)))
 
 /** Applies a transition: the fly-out locally, the pins through the stored document. */
 function apply(next: RailState) {
@@ -71,8 +157,10 @@ function apply(next: RailState) {
 const column = ref<HTMLElement | null>(null)
 const railHost = ref<InstanceType<typeof IconRail> | null>(null)
 
+/** A panel's body, in whichever column it is drawn (or its window, which reveal then focuses). */
 function hostOf(id: string): HTMLElement | null {
-  return column.value?.querySelector<HTMLElement>(`[data-rail-item="${CSS.escape(id)}"]`) ?? null
+  const selector = `[data-rail-item-body="${CSS.escape(id)}"]`
+  return column.value?.querySelector<HTMLElement>(selector) ?? rightColumn.value?.querySelector<HTMLElement>(selector) ?? null
 }
 
 /**
@@ -80,6 +168,10 @@ function hostOf(id: string): HTMLElement | null {
  * already on screen, so "show me that panel" is the one thing the press can usefully mean.
  */
 function reveal(id: string) {
+  if (windowed.value.includes(id)) {
+    panelWindowMount(itemKey(id))?.ownerDocument.defaultView?.focus()
+    return
+  }
   const el = hostOf(id)
   if (!el) return
   el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -93,7 +185,7 @@ function reveal(id: string) {
 }
 
 function press(id: string) {
-  const wasPinned = pinned.value.includes(id)
+  const wasPinned = pinned.value.includes(id) || windowed.value.includes(id)
   apply(railItemPressed(state.value, id))
   if (wasPinned) reveal(id)
 }
@@ -105,7 +197,7 @@ function press(id: string) {
  */
 function openItem(id: string) {
   if (!props.items.some((item) => item.id === id)) return
-  if (pinned.value.includes(id)) reveal(id)
+  if (pinned.value.includes(id) || windowed.value.includes(id)) reveal(id)
   else if (open.value !== id) press(id)
 }
 defineExpose({ openItem })
@@ -131,6 +223,10 @@ function contextFor(id: string): RailItemContext {
       computed(() => placementOf(state.value, id)),
       () => togglePin(id),
       close,
+      {
+        toggleSide: () => toggleSide(id),
+        ...(windowAllowedFor(itemKey(id)) ? { toggleWindow: () => toggleWindow(id) } : {}),
+      },
     )
     contexts.set(id, context)
   }
@@ -194,26 +290,34 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onPointerDown, true)
 })
 
-// ---- dragging pinned panels into a new order -----------------------------------------------
+// ---- dragging pinned panels into a new order, or across to the other column ------------------
 // CollapsibleSection's grip arms the drag (it shows wherever the panel sits under a
-// `data-panel-rail` marker, which the column carries); the column catches the events as they bubble
-// and reorders the pin list, which is also the stored order. A host that is not pinned is never a
-// source or a target.
-let dragging: string | null = null
+// `data-panel-rail` marker, which both columns carry); the columns catch the events as they bubble
+// and rewrite the pin list, which is also the stored order, and the side. A body that is not pinned
+// is never a source or a target. The right column, empty, opens a drop strip for the length of a
+// drag, so a first panel can be put there.
+const dragging = ref<string | null>(null)
 let marked: HTMLElement | null = null
 
-function pinnedHostUnder(event: DragEvent): HTMLElement | null {
-  const target = event.target
-  if (!(target instanceof Element)) return null
-  const host = target.closest<HTMLElement>('[data-rail-item]')
-  const id = host?.dataset.railItem
-  return host && id && pinned.value.includes(id) && column.value?.contains(host) ? host : null
+function columnOf(el: Element | null): 'left' | 'right' | null {
+  if (!el) return null
+  if (rightColumn.value?.contains(el)) return 'right'
+  if (column.value?.contains(el)) return 'left'
+  return null
 }
 
-function markOf(host: HTMLElement): HTMLElement {
-  // The section, not the host: the host's inset shadow would be painted under the section's own
+function pinnedBodyUnder(event: DragEvent): HTMLElement | null {
+  const target = event.target
+  if (!(target instanceof Element)) return null
+  const body = target.closest<HTMLElement>('[data-rail-item-body]')
+  const id = body?.dataset.railItemBody
+  return body && id && pinned.value.includes(id) && columnOf(body) ? body : null
+}
+
+function markOf(body: HTMLElement): HTMLElement {
+  // The section, not the body: the body's inset shadow would be painted under the section's own
   // background and never seen.
-  return host.querySelector<HTMLElement>('[data-panel-id]') ?? host
+  return body.querySelector<HTMLElement>('[data-panel-id]') ?? body
 }
 
 function unmark() {
@@ -222,26 +326,28 @@ function unmark() {
 }
 
 function onDragStart(event: DragEvent) {
-  const host = pinnedHostUnder(event)
-  dragging = host?.dataset.railItem ?? null
-  if (!dragging || !host) return
-  event.dataTransfer?.setData('text/plain', dragging)
+  const body = pinnedBodyUnder(event)
+  dragging.value = body?.dataset.railItemBody ?? null
+  if (!dragging.value || !body) return
+  event.dataTransfer?.setData('text/plain', dragging.value)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
-  host.classList.add('panel-dragging')
+  body.classList.add('panel-dragging')
 }
 
 function onDragOver(event: DragEvent) {
-  if (!dragging) return
-  const host = pinnedHostUnder(event)
-  if (!host || host.dataset.railItem === dragging) {
+  if (!dragging.value) return
+  const body = pinnedBodyUnder(event)
+  if (!body || body.dataset.railItemBody === dragging.value) {
     unmark()
+    // Over a column but not over a panel: still a drop, at the end of that column.
+    if (columnOf(event.target as Element | null)) event.preventDefault()
     return
   }
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  const box = host.getBoundingClientRect()
+  const box = body.getBoundingClientRect()
   const after = event.clientY > box.top + box.height / 2
-  const mark = markOf(host)
+  const mark = markOf(body)
   if (marked !== mark) unmark()
   marked = mark
   mark.classList.toggle('panel-drop-before', !after)
@@ -249,24 +355,34 @@ function onDragOver(event: DragEvent) {
 }
 
 function onDrop(event: DragEvent) {
-  if (!dragging) return
-  const host = pinnedHostUnder(event)
-  const over = host?.dataset.railItem
+  const id = dragging.value
+  if (!id) return
+  const body = pinnedBodyUnder(event)
+  const side = columnOf(body ?? (event.target as Element | null))
   unmark()
-  if (!host || !over || over === dragging) return
+  if (!side) return
   event.preventDefault()
-  const box = host.getBoundingClientRect()
-  const after = event.clientY > box.top + box.height / 2
-  void setPins(currentKind.value, panelOrderAfterDrop(pinned.value, dragging, over, after))
+  const over = body?.dataset.railItemBody
+  const fromSide = zoneOfItem(id) === 'right' ? 'right' : 'left'
+  if (side !== fromSide) writeItemDock(docked(itemDock.value, itemKey(id), side === 'right' ? 'right' : 'home'))
+  if (over && over !== id) {
+    const box = body!.getBoundingClientRect()
+    const after = event.clientY > box.top + box.height / 2
+    void setPins(currentKind.value, panelOrderAfterDrop(pinned.value, id, over, after))
+  } else if (!over && side !== fromSide) {
+    // Dropped on the column itself: the end of it, which in the one pin list is the end.
+    void setPins(currentKind.value, [...pinned.value.filter((p) => p !== id), id])
+  }
 }
 
 function onDragEnd() {
-  column.value?.querySelector('.panel-dragging')?.classList.remove('panel-dragging')
+  for (const el of [column.value, rightColumn.value]) el?.querySelector('.panel-dragging')?.classList.remove('panel-dragging')
   unmark()
-  dragging = null
+  dragging.value = null
 }
 
-const flyoutLeft = computed(() => flyoutLeftPx(pinned.value.length))
+const flyoutLeft = computed(() => flyoutLeftPx(leftPinned.value.length))
+const rightShown = computed(() => rightPinned.value.length > 0 || dragging.value !== null)
 
 /** The zone above the chart (layout/dock.ts) takes room only while a panel is in it. */
 const topZoneShown = computed(() => zoneOccupied(liveDock.value, 'center-top'))
@@ -285,8 +401,8 @@ const topZoneShown = computed(() => zoneOccupied(liveDock.value, 'center-top'))
       ref="column"
       data-panel-rail="pinned"
       class="flex shrink-0 flex-col gap-3 overflow-y-auto overflow-x-hidden"
-      :class="pinned.length > 0 ? '' : '-ml-3'"
-      :style="{ width: pinned.length > 0 ? `${PANEL_COLUMN_WIDTH_PX}px` : '0px' }"
+      :class="leftPinned.length > 0 ? '' : '-ml-3'"
+      :style="{ width: leftPinned.length > 0 ? `${PANEL_COLUMN_WIDTH_PX}px` : '0px' }"
       @dragstart="onDragStart"
       @dragover="onDragOver"
       @drop="onDrop"
@@ -300,11 +416,12 @@ const topZoneShown = computed(() => zoneOccupied(liveDock.value, 'center-top'))
         :order="pinned.indexOf(item.id)"
         :flyout-left-px="flyoutLeft"
         :context="contextFor(item.id)"
+        :target="targetOf(item.id)"
       >
         <slot :name="`item-${item.id}`" />
       </RailItemHost>
       <p
-        v-if="pinned.length > 0"
+        v-if="leftPinned.length > 0"
         class="shrink-0 px-1 pb-1 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400"
         style="order: 9999"
       >
@@ -317,10 +434,46 @@ const topZoneShown = computed(() => zoneOccupied(liveDock.value, 'center-top'))
          stays the same size" (Joost, 2026-12-09). -->
     <div data-rail-chart-column class="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-gutter:stable] [&>*]:shrink-0">
       <SimulatorHint />
+      <!-- A refused window, and panels whose windows a reload closed: one click reopens each. -->
+      <div v-if="windowRefused || toReopen.length > 0" class="flex flex-wrap items-center gap-2 text-[12px]">
+        <span v-if="windowRefused" class="text-amber-700 dark:text-amber-400">{{ windowRefused }}</span>
+        <button
+          v-for="item in toReopen"
+          :key="item.id"
+          type="button"
+          class="inline-flex h-7 items-center rounded-lg border border-blue-300 px-2 font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-400/60 dark:text-blue-300 dark:hover:bg-blue-400/10"
+          title="This panel was in a window of its own before the page was reloaded. A browser opens one window per click."
+          @click="toggleWindow(item.id)"
+        >
+          Reopen {{ item.title }} window
+        </button>
+      </div>
       <!-- Above the chart: where a results-drawer tab lands when it is moved up (layout/dock.ts).
            The chart's fit reserves it like anything else above the chart, and watches it. -->
       <div v-show="topZoneShown" data-dock-zone="center-top" class="flex flex-col gap-3" />
       <slot />
+    </div>
+
+    <!-- The right-hand pinned column (Joost, 2026-12-11): the same 300 px and the same static
+         positioning as the left one; the panels in it are teleported bodies, their hosts staying
+         in the left column. Open for the length of a drag so a first panel can be dropped on it. -->
+    <div
+      v-show="rightShown"
+      ref="rightColumn"
+      data-panel-rail="pinned-right"
+      class="flex shrink-0 flex-col gap-3 overflow-y-auto overflow-x-hidden"
+      :style="{ width: `${PANEL_COLUMN_WIDTH_PX}px` }"
+      @dragstart="onDragStart"
+      @dragover="onDragOver"
+      @drop="onDrop"
+      @dragend="onDragEnd"
+    >
+      <p
+        v-if="dragging !== null && rightPinned.length === 0"
+        class="flex h-24 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-neutral-300 px-3 text-center text-[12.5px] text-neutral-500 dark:border-neutral-600 dark:text-neutral-400"
+      >
+        Drop here to pin it on the right
+      </p>
     </div>
     <!-- Where a dragged results-drawer tab can be dropped (layout/dock.ts), over everything. -->
     <DockGuide />

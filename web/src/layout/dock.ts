@@ -17,8 +17,12 @@
  * before this existed and what "Back to the tabs" writes.</p>
  */
 
-/** Where a panel is drawn. `home` is its own place: a tab of the drawer. */
-export type DockZone = 'home' | 'center-top' | 'center-mid' | 'center-bottom' | 'window'
+/**
+ * Where a panel is drawn. `home` is its own place: a tab of the drawer, or for a rail panel
+ * (`item:` keys) the left-hand pinned column. `right` is a rail panel pinned on the right of the
+ * chart instead.
+ */
+export type DockZone = 'home' | 'center-top' | 'center-mid' | 'center-bottom' | 'right' | 'window'
 
 /** The zones a panel can be moved to inside the chart column, top to bottom. */
 export const CENTER_ZONES = ['center-top', 'center-mid', 'center-bottom'] as const
@@ -29,10 +33,11 @@ export const ZONE_LABELS: Record<DockZone, string> = {
   'center-top': 'Above the chart',
   'center-mid': 'Between the chart and the tabs',
   'center-bottom': 'Below the tabs',
+  right: 'Pinned on the right',
   window: 'In its own window',
 }
 
-const ZONES: readonly DockZone[] = ['home', ...CENTER_ZONES, 'window']
+const ZONES: readonly DockZone[] = ['home', ...CENTER_ZONES, 'right', 'window']
 
 export interface DockEntry {
   zone: DockZone
@@ -45,9 +50,14 @@ export type DockState = Readonly<Record<string, DockEntry>>
 
 export const EMPTY_DOCK: DockState = {}
 
-/** The key a drawer tab is stored under: `tab:<id>`, leaving room for rail panels (`item:<id>`). */
+/** The key a drawer tab is stored under: `tab:<id>`. */
 export function tabKey(id: string): string {
   return `tab:${id}`
+}
+
+/** The key an icon-rail panel is stored under: `item:<id>`. */
+export function itemKey(id: string): string {
+  return `item:${id}`
 }
 
 export function zoneOf(state: DockState, key: string): DockZone {
@@ -131,9 +141,20 @@ export const WINDOW_TABS: ReadonlySet<string> = new Set([
   'measurement',
 ])
 
-/** Whether a panel key may go into a window: a drawer tab whose body has no chart in it. */
+/**
+ * The icon-rail panels that may be put in a window of their own: the FFT screen's settings forms.
+ * Not the filter patch, whose canvas is a library listening on the main document. Not any panel
+ * on the other screens yet: several of them are one form drawn across several rail items through
+ * RailItemPortal, whose target is found by a selector in the main document — a panel moved into a
+ * window would leave its portalled sections with nowhere to go.
+ */
+export const WINDOW_ITEMS: ReadonlySet<string> = new Set(['generator', 'fft', 'weighting', 'level', 'freq', 'display'])
+
+/** Whether a panel key may go into a window: a drawer tab with no chart, or a listed rail panel. */
 export function windowAllowedFor(key: string): boolean {
-  return key.startsWith('tab:') && WINDOW_TABS.has(key.slice(4))
+  if (key.startsWith('tab:')) return WINDOW_TABS.has(key.slice(4))
+  if (key.startsWith('item:')) return WINDOW_ITEMS.has(key.slice(5))
+  return false
 }
 
 /** Whether any panel is drawn in this zone — what decides whether the zone takes room at all. */

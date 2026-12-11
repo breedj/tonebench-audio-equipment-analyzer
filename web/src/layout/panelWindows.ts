@@ -85,6 +85,12 @@ export function onPanelWindowClosed(handler: (key: string) => void): () => void 
   return () => closedHandlers.delete(handler)
 }
 
+/** The colour classes on the app's shell (its root's first child): its text colour and its ground. */
+export function shellColourClasses(shell: Element | null | undefined = document.getElementById('app')?.firstElementChild): string {
+  const classes = (shell?.getAttribute('class') ?? '').split(/\s+/)
+  return classes.filter((c) => /^(dark:)?(text|bg)-/.test(c)).join(' ')
+}
+
 function copyStyles(from: Document, to: Document) {
   for (const node of Array.from(from.head.querySelectorAll('link[rel="stylesheet"], style'))) {
     to.head.appendChild(to.importNode(node, true))
@@ -127,6 +133,10 @@ export function openPanelWindow(key: string, title: string): boolean {
   const root = doc.createElement('div')
   root.id = 'app'
   root.style.cssText = 'min-height:100vh;box-sizing:border-box;padding:8px;display:flex;flex-direction:column;gap:8px'
+  // The app's shell sets the text colour and the ground every panel inherits; a box that names no
+  // colour of its own (a tone's level, "+ Tone") came out black on the dark ground without it.
+  // Taken from the shell rather than spelled here, so the two cannot drift apart.
+  root.className = shellColourClasses()
   const placeholder = doc.createElement('p')
   placeholder.className = 'text-[13px] text-neutral-500 dark:text-neutral-400'
   placeholder.style.padding = '16px'

@@ -74,6 +74,7 @@ void load()
 
 // ---- the dock: which tabs are out of the drawer, and where ------------------------------------
 const dock = computed<DockState>(() => normaliseDock(dockFor(currentKind.value), props.tabs.map((tab) => tabKey(tab.id))))
+// The rail's own entries (`item:` keys) share the stored map; the frame reads those itself.
 // The frame draws the zone above the chart, and needs to know whether anything is in it.
 watch(dock, (next) => (liveDock.value = next), { immediate: true })
 onBeforeUnmount(() => {
@@ -129,12 +130,12 @@ function moveTab(id: string, zone: DockZone) {
       setTimeout(() => (windowRefused.value = null), 6000)
       return
     }
-    if (zoneOfTab(id) !== 'window') void setDock(currentKind.value, docked(dock.value, key, 'window'))
+    if (zoneOfTab(id) !== 'window') void setDock(currentKind.value, docked(dock.value, key, 'window'), 'tab:')
     return
   }
   if (zone === zoneOfTab(id) && !(zone === 'home' && zoneOfTab(id) === 'window')) return
   const wasWindow = zoneOfTab(id) === 'window'
-  void setDock(currentKind.value, docked(dock.value, key, zone))
+  void setDock(currentKind.value, docked(dock.value, key, zone), 'tab:')
   if (wasWindow) closePanelWindow(key)
   if (zone === 'home') apply({ ...state.value, tab: id, open: true })
 }
@@ -157,7 +158,7 @@ watch(
 /** The bench closed a window itself: the panel comes back to the drawer, where it can be found. */
 const stopClosedWatch = onPanelWindowClosed((key) => {
   const id = key.startsWith('tab:') ? key.slice(4) : null
-  if (id && zoneOfTab(id) === 'window') void setDock(currentKind.value, docked(dock.value, key, 'home'))
+  if (id && zoneOfTab(id) === 'window') void setDock(currentKind.value, docked(dock.value, key, 'home'), 'tab:')
 })
 onBeforeUnmount(() => {
   stopClosedWatch()

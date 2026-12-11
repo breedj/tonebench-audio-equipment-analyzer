@@ -88,6 +88,19 @@ const { showPage } = useManual()
           </td>
         </tr>
         <tr>
+          <td>Right side and windows</td>
+          <td>
+            A pinned panel's <strong>⇄</strong> button moves it to a second column on the right of
+            the chart and back; dragging it by its grip onto a panel in the other column does the
+            same. Generator, FFT, Weighting, Level, Freq. and Display also have a
+            <strong>window</strong> button, which puts the panel in a browser window of its own — for a
+            second monitor — and in that window brings it back. It is the same panel either way:
+            what you change there is changed here. Closing the window puts the panel back in the
+            left column; a reload closes it, and the chart column then offers <strong>Reopen</strong>.
+            The side and the window are remembered with the pins.
+          </td>
+        </tr>
+        <tr>
           <td>Alt+1 … Alt+9</td>
           <td>
             Open the rail's items in order, top to bottom, the same as pressing them. The key held

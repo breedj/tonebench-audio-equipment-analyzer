@@ -90,6 +90,8 @@ const railClaim = railItem?.claim() ?? null
 const railPlacement = computed(() => (railClaim?.owns.value && railItem ? railItem.placement.value : null))
 /** A fly-out is always open — it was opened to be read — and draws no frame of its own: the host is the card. */
 const floating = computed(() => railPlacement.value === 'flyout')
+/** Pinned on either side of the chart (Joost, 2026-12-11: a pinned panel can sit on the right). */
+const isPinned = computed(() => railPlacement.value === 'pinned' || railPlacement.value === 'pinned-right')
 
 /**
  * The first section in a results-drawer tab (layout/drawerTabContext.ts) is drawn bare: the tab
@@ -229,19 +231,46 @@ onBeforeUnmount(() => {
              (Joost, 2026-12-10). Pinned, the
              panel keeps its chevron (a stack of pinned panels is a column you can fold), floating
              it takes the × instead, a fly-out having nothing to fold. -->
+        <!-- Pinned on either side, or in a window of its own (layout/dock.ts): to the other side,
+             and into or out of a window, where the frame offers them. -->
         <button
-          v-if="railPlacement !== null"
+          v-if="isPinned && railItem?.toggleSide"
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+          :aria-label="railPlacement === 'pinned-right' ? `Move ${title} to the left of the chart` : `Move ${title} to the right of the chart`"
+          :title="railPlacement === 'pinned-right' ? 'Move to the left of the chart' : 'Move to the right of the chart'"
+          @click="railItem?.toggleSide?.()"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4" />
+          </svg>
+        </button>
+        <button
+          v-if="(isPinned || railPlacement === 'window') && railItem?.toggleWindow"
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+          :aria-label="railPlacement === 'window' ? `Put ${title} back beside the chart` : `Open ${title} in a window of its own`"
+          :title="railPlacement === 'window' ? 'Back into the page, where it was' : 'In a window of its own, for a second monitor'"
+          @click="railItem?.toggleWindow?.()"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path v-if="railPlacement === 'window'" d="M4 4h16v16H4zM9 15l6-6M9 9h6v6" />
+            <path v-else d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+          </svg>
+        </button>
+        <button
+          v-if="railPlacement !== null && railPlacement !== 'window'"
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-lg"
           :class="
-            railPlacement === 'pinned'
+            isPinned
               ? 'border border-blue-400 bg-blue-50 text-blue-600 hover:bg-blue-100 dark:border-blue-400/70 dark:bg-blue-400/10 dark:text-blue-300 dark:hover:bg-blue-400/20'
               : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
           "
-          :aria-pressed="railPlacement === 'pinned'"
-          :aria-label="railPlacement === 'pinned' ? `Unpin ${title}` : `Pin ${title} beside the chart`"
+          :aria-pressed="isPinned"
+          :aria-label="isPinned ? `Unpin ${title}` : `Pin ${title} beside the chart`"
           :title="
-            railPlacement === 'pinned'
+            isPinned
               ? 'Unpin: the panel floats over the chart again and the chart takes the width back.'
               : 'Pin beside the chart: it stays open while you work and the chart makes room for it.'
           "

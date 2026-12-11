@@ -32,6 +32,13 @@ export interface RailItemContext {
   claim(): RailChromeClaim
   togglePin(): void
   close(): void
+  /** A pinned panel to the other column (Joost, 2026-12-11). Absent where the frame offers none. */
+  toggleSide?: () => void
+  /**
+   * Into a window of its own, or back out of one. Absent for a panel that cannot be one
+   * (layout/dock.ts, WINDOW_ITEMS); must be called from a click, a pop-up blocker's one condition.
+   */
+  toggleWindow?: () => void
 }
 
 export interface RailChromeClaim {
@@ -50,9 +57,11 @@ export function createRailItemContext(
   placement: ComputedRef<RailPlacement>,
   togglePin: () => void,
   close: () => void,
+  extra: Pick<RailItemContext, 'toggleSide' | 'toggleWindow'> = {},
 ): RailItemContext {
   const claimants = shallowRef<readonly symbol[]>([])
   return {
+    ...extra,
     placement,
     claim() {
       const token = Symbol('railSection')

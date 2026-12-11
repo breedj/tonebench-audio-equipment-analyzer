@@ -107,8 +107,10 @@
    nowhere else, and nothing about what they bind changes. The knob is a radial gradient rather than
    a pseudo-element, which an `<input>` is not guaranteed to render. History is left out on purpose:
    its box means "draw this result on the chart", one of many in a list, which reads as a selection
-   rather than as a setting. Unlayered, so it outranks `.tb-check`'s size in the components layer. */
-[data-rail-item]:not([data-rail-item='history']) input[type='checkbox'] {
+   rather than as a setting. Unlayered, so it outranks `.tb-check`'s size in the components layer.
+   Keyed on the body as well as the host: a panel pinned on the right or put in a window is its body,
+   teleported out of the host (RailItemHost.vue), and would otherwise lose its switches there. */
+:is([data-rail-item]:not([data-rail-item='history']), [data-rail-item-body]:not([data-rail-item-body='history'])) input[type='checkbox'] {
   appearance: none;
   flex: none;
   width: 28px;
@@ -118,17 +120,17 @@
   background: radial-gradient(circle at 8px 50%, #ffffff 5.5px, transparent 6px), #cbd5e1;
   cursor: pointer;
 }
-[data-rail-item]:not([data-rail-item='history']) input[type='checkbox']:checked {
+:is([data-rail-item]:not([data-rail-item='history']), [data-rail-item-body]:not([data-rail-item-body='history'])) input[type='checkbox']:checked {
   background: radial-gradient(circle at 20px 50%, #ffffff 5.5px, transparent 6px), #2563eb;
 }
-.dark [data-rail-item]:not([data-rail-item='history']) input[type='checkbox']:not(:checked) {
+.dark :is([data-rail-item]:not([data-rail-item='history']), [data-rail-item-body]:not([data-rail-item-body='history'])) input[type='checkbox']:not(:checked) {
   background: radial-gradient(circle at 8px 50%, #e5e5e5 5.5px, transparent 6px), #525252;
 }
-[data-rail-item]:not([data-rail-item='history']) input[type='checkbox']:disabled {
+:is([data-rail-item]:not([data-rail-item='history']), [data-rail-item-body]:not([data-rail-item-body='history'])) input[type='checkbox']:disabled {
   cursor: default;
   opacity: 0.4;
 }
-[data-rail-item]:not([data-rail-item='history']) input[type='checkbox']:focus-visible {
+:is([data-rail-item]:not([data-rail-item='history']), [data-rail-item-body]:not([data-rail-item-body='history'])) input[type='checkbox']:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }

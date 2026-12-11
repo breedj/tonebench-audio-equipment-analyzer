@@ -13,6 +13,11 @@
  * containing block is outside it. The column is deliberately left <i>static</i>, so an absolutely
  * positioned fly-out's containing block is the frame, and the column's overflow neither clips it nor
  * scrolls it. Make the column `relative` and every fly-out vanishes behind its 0 px width.</p>
+ *
+ * <p><b>Pinned on the right, or in a window, the panel's body is teleported</b> (Joost, 2026-12-11;
+ * layout/dock.ts): the host stays where it is, hidden, and its body moves to the right-hand column
+ * or into the window — moved, never remounted, so the refs App.vue holds into these panels stay
+ * good. `data-rail-item-body` marks the body wherever it is drawn.</p>
  */
 import { computed, provide } from 'vue'
 import { PANEL_COLUMN_WIDTH_PX, type RailItemSpec, type RailPlacement } from '../layout/iconRail'
@@ -30,6 +35,8 @@ const props = defineProps<{
    * the same one to a section rendered in another item's panel. Provided here to the slot.
    */
   context: RailItemContext
+  /** Where the body is teleported: the right-hand column or a window's mount. Null draws it here. */
+  target?: HTMLElement | null
 }>()
 
 // Not reactive: the frame builds one context per item id and keeps it for the life of the screen.
@@ -42,6 +49,14 @@ const style = computed(() => {
   if (props.placement === 'pinned') return { order: String(props.order) }
   return {}
 })
+
+const teleported = computed(() => (props.placement === 'pinned-right' || props.placement === 'window') && !!props.target)
+
+const bodyClass = computed(() => {
+  if (props.placement === 'flyout') return 'min-h-0 flex-1 overflow-y-auto'
+  if (teleported.value) return props.placement === 'window' ? 'flex min-h-0 flex-1 flex-col' : 'shrink-0'
+  return 'contents'
+})
 </script>
 
 <template>
@@ -52,7 +67,7 @@ const style = computed(() => {
     :data-rail-item="item.id"
     :data-rail-placement="placement"
     :class="
-      placement === 'hidden'
+      placement === 'hidden' || teleported
         ? 'hidden'
         : placement === 'flyout'
           ? 'rail-flyout panel-surface absolute bottom-0 top-0 z-30 flex flex-col overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800'
@@ -62,12 +77,20 @@ const style = computed(() => {
     role="region"
     :aria-label="item.title"
   >
-    <div :class="placement === 'flyout' ? 'min-h-0 flex-1 overflow-y-auto' : 'contents'">
-      <slot />
-      <!-- Where RailItemPortal puts a section that belongs to this item but lives in another item's
-           panel (layout/railItemContext.ts, RAIL_ITEM_REGISTRY_KEY). `contents`, so it adds no box. -->
-      <div :data-rail-portal="item.id" class="contents" />
-    </div>
+    <Teleport :to="target ?? 'body'" :disabled="!teleported">
+      <div
+        :data-rail-item-body="item.id"
+        :class="bodyClass"
+        :style="placement === 'pinned-right' ? { order: String(order) } : undefined"
+        :role="teleported ? 'region' : undefined"
+        :aria-label="teleported ? item.title : undefined"
+      >
+        <slot />
+        <!-- Where RailItemPortal puts a section that belongs to this item but lives in another item's
+             panel (layout/railItemContext.ts, RAIL_ITEM_REGISTRY_KEY). `contents`, so it adds no box. -->
+        <div :data-rail-portal="item.id" class="contents" />
+      </div>
+    </Teleport>
     <!-- The handover's footer line. On the fly-out only: the docked column carries one of its own
          at the foot of the stack, rather than one under every pinned panel saying the same thing. -->
     <p

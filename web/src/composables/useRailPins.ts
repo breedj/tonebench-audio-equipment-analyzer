@@ -139,10 +139,16 @@ export function useRailPins() {
     return docks.value[kind] ?? null
   }
 
-  /** Remembers a kind's dock. Applied locally first, like a pin. */
-  async function setDock(kind: string | null | undefined, dock: Readonly<Record<string, DockEntryStored>>) {
+  /**
+   * Remembers a kind's dock. Applied locally first, like a pin. Two components write this map — the
+   * drawer its `tab:` keys and the rail its `item:` keys — and each normalises only its own, so a
+   * write replaces the entries under `prefix` and keeps the rest: a whole-map write from either
+   * would erase the other's.
+   */
+  async function setDock(kind: string | null | undefined, dock: Readonly<Record<string, DockEntryStored>>, prefix: string) {
     if (!kind) return
-    docks.value = { ...docks.value, [kind]: { ...dock } }
+    const kept = Object.fromEntries(Object.entries(docks.value[kind] ?? {}).filter(([key]) => !key.startsWith(prefix)))
+    docks.value = { ...docks.value, [kind]: { ...kept, ...dock } }
     try {
       await api.setRailPins(storedDocument())
     } catch {

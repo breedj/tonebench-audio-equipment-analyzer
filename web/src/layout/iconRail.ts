@@ -36,16 +36,24 @@ export interface RailItemSpec {
   group: RailGroup
 }
 
-/** Where one panel is drawn. */
-export type RailPlacement = 'hidden' | 'flyout' | 'pinned'
+/**
+ * Where one panel is drawn. `pinned-right` is a pinned panel in the column on the right of the chart
+ * rather than the left (Joost, 2026-12-11); `window` is a panel in a browser window of its own
+ * (layout/panelWindows.ts).
+ */
+export type RailPlacement = 'hidden' | 'flyout' | 'pinned' | 'pinned-right' | 'window'
 
 /**
- * The whole of the rail's state. `open` is the fly-out, if any; `pinned` is the docked column, top
- * first. The invariant is that `open` is never also in `pinned` — see {@link placementOf}.
+ * The whole of the rail's state. `open` is the fly-out, if any; `pinned` is the docked panels, top
+ * first, whichever side; `right` says which of the pinned ones are on the right; `windowed` the
+ * panels drawn in a window that is open. The invariant is that a panel is drawn in one place only —
+ * see {@link placementOf}.
  */
 export interface RailState {
   open: string | null
   pinned: readonly string[]
+  right?: readonly string[]
+  windowed?: readonly string[]
 }
 
 export const EMPTY_RAIL_STATE: RailState = { open: null, pinned: [] }
@@ -69,8 +77,14 @@ export const RAIL_EDGE_GAP_PX = 8
  * state assembled by hand: a panel pinned while it was the fly-out is drawn once, in the column.
  */
 export function placementOf(state: RailState, id: string): RailPlacement {
-  if (state.pinned.includes(id)) return 'pinned'
+  if (state.windowed?.includes(id)) return 'window'
+  if (state.pinned.includes(id)) return state.right?.includes(id) ? 'pinned-right' : 'pinned'
   return state.open === id ? 'flyout' : 'hidden'
+}
+
+/** The pinned panels on one side, in pin order — what each column stacks. A windowed panel is on neither. */
+export function pinnedOn(state: RailState, side: 'left' | 'right'): string[] {
+  return state.pinned.filter((id) => !state.windowed?.includes(id) && (state.right?.includes(id) ?? false) === (side === 'right'))
 }
 
 /**
@@ -81,7 +95,7 @@ export function placementOf(state: RailState, id: string): RailPlacement {
  * to the column.
  */
 export function railItemPressed(state: RailState, id: string): RailState {
-  if (state.pinned.includes(id)) return state.open === null ? state : { ...state, open: null }
+  if (state.pinned.includes(id) || state.windowed?.includes(id)) return state.open === null ? state : { ...state, open: null }
   return { ...state, open: state.open === id ? null : id }
 }
 
@@ -101,9 +115,9 @@ export function railFlyoutClosed(state: RailState): RailState {
  */
 export function railPinToggled(state: RailState, id: string): RailState {
   if (state.pinned.includes(id)) {
-    return { open: id, pinned: state.pinned.filter((pinned) => pinned !== id) }
+    return { ...state, open: id, pinned: state.pinned.filter((pinned) => pinned !== id) }
   }
-  return { open: state.open === id ? null : state.open, pinned: [...state.pinned, id] }
+  return { ...state, open: state.open === id ? null : state.open, pinned: [...state.pinned, id] }
 }
 
 /**

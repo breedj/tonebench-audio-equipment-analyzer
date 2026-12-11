@@ -71,14 +71,15 @@ export const DEFAULT_THD_SWEEP_READOUT_WIDGETS: readonly ReadoutWidget[] = [
 ]
 
 /**
- * The IMD sweep's: the IMD figure and the level, with bars. No THD+N or SINAD, a two-tone record
- * having no single fundamental for those to be read against (metrics.ts, noiseFigureCaveat).
+ * The IMD sweep's: the IMD figure and the level, with bars, and the gain. No THD+N or SINAD, a
+ * two-tone record having no single fundamental for those to be read against (metrics.ts,
+ * noiseFigureCaveat), and no peak, which a stored point does not hold (sweep/pointTiles.ts) — every
+ * default tile on a sweep has a figure both while it runs and at the cursor afterwards.
  */
 export const DEFAULT_IMD_SWEEP_READOUT_WIDGETS: readonly ReadoutWidget[] = [
-  { id: 'w1', metric: 'IMD %', secondary: 'IMD dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
-  { id: 'w2', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.level } },
-  { id: 'w3', metric: 'Pk dBV', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
-  { id: 'w4', metric: 'Gain dB', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+  { id: 'w1', metric: 'IMD %', secondary: 'IMD dB', channel: 'L', cols: 5, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
+  { id: 'w2', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 5, rows: 3, bar: { ...READOUT_BAR_RANGES.level } },
+  { id: 'w3', metric: 'Gain dB', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
 ]
 
 /** The tiles a measurement kind opens on when nothing is stored for it. */

@@ -53,6 +53,14 @@ const props = defineProps<{
    * generator — a sweep. Absent on the FFT screen, which reads its own staged form.
    */
   stimulus?: StimulusSummary
+  /**
+   * Tiles to show instead of the live record's, per channel — a sweep's selected point once the
+   * sweep has stopped (sweep/pointTiles.ts), the point the chart's cursor is on or a click pinned.
+   * Null or absent: the live record.
+   */
+  pointTiles?: { L: MetricTile[] | null; R: MetricTile[] | null } | null
+  /** What `pointTiles` are of, printed above the tiles: "At the cursor · 1.00 kHz". */
+  pointLabel?: string | null
 }>()
 
 const known = AVAILABLE_METRIC_LABELS as readonly string[]
@@ -71,10 +79,13 @@ function channelInputs(index: number) {
 const stimulusOverride = props.stimulus === undefined ? undefined : () => props.stimulus ?? null
 const tilesL = useChannelTiles(channelInputs(0), stimulusOverride)
 const tilesR = useChannelTiles(channelInputs(1), stimulusOverride)
-const byLabel = computed(() => ({
-  L: new Map(tilesL.value.map((t) => [t.label, t])),
-  R: new Map(tilesR.value.map((t) => [t.label, t])),
-}))
+const byLabel = computed(() => {
+  const point = props.pointTiles
+  return {
+    L: new Map((point ? (point.L ?? []) : tilesL.value).map((t) => [t.label, t])),
+    R: new Map((point ? (point.R ?? []) : tilesR.value).map((t) => [t.label, t])),
+  }
+})
 function tileOf(widget: ReadoutWidget, label: string | null): MetricTile | undefined {
   return label ? byLabel.value[widget.channel].get(label) : undefined
 }
@@ -233,6 +244,7 @@ function dropShadow(widget: ReadoutWidget): string | undefined {
       </button>
     </template>
 
+    <p v-if="pointTiles && pointLabel" class="-mt-1 text-[12px] text-neutral-500 dark:text-neutral-400">{{ pointLabel }}</p>
     <div
       v-if="widgets.length > 0"
       ref="grid"

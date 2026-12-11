@@ -276,7 +276,8 @@ import { useImdSweep } from './composables/useImdSweep'
 import { nearestSweepPoint } from './sweep/points'
 import { isSuspect } from './sweep/suspect'
 import { fitPreviewAxis, fitScopePreviewAxis, useSweepPreviewFit } from './sweep/previewAxis'
-import { sweepXValue, type SweepXAxis } from './sweep/xAxis'
+import { formatSweepX, sweepXValue, type SweepXAxis } from './sweep/xAxis'
+import { sweepPointTiles } from './sweep/pointTiles'
 import {
   FFT_SPECTRUM_KIND,
   isAmplitudeSweepKind,
@@ -1472,6 +1473,22 @@ function selectedSweepPointFor(channel: number) {
 
 const sweepSelectedLeft = computed(() => selectedSweepPointFor(0))
 const sweepSelectedRight = computed(() => selectedSweepPointFor(1))
+
+// The Readouts tab on a sweep screen follows the point the toolbar's chips follow once the sweep
+// has stopped -- the one under the cursor, or the one a click pinned, or else the last -- and reads
+// the live record while it runs, which is then the point being measured (sweep/pointTiles.ts).
+const sweepReadoutPointTiles = computed(() => {
+  if (sweepRunning.value || sweepPoints.value.length === 0) return null
+  const family = isImdSweep.value ? 'imd' : 'thd'
+  return { L: sweepPointTiles(sweepSelectedLeft.value, family), R: sweepPointTiles(sweepSelectedRight.value, family) }
+})
+const sweepReadoutPointLabel = computed(() => {
+  const point = sweepSelectedLeft.value ?? sweepSelectedRight.value
+  if (!point || !sweepReadoutPointTiles.value) return null
+  const where = pinnedSweepX.value !== null ? 'At the pinned point' : hoveredSweepX.value !== null ? 'At the cursor' : 'At the last point'
+  const axis = sweepChartXAxis.value
+  return `${where} · ${formatSweepX(sweepXValue(point, axis), axis)} — move over the chart to read another point, click to pin one`
+})
 
 /**
  * The Spectrum/Oscilloscope preview pair drawn underneath the live one for each checked history
@@ -9269,6 +9286,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :noise="noise"
                     :multitone="multitone"
                     :stimulus="sweepReadoutStimulus"
+                    :point-tiles="sweepReadoutPointTiles"
+                    :point-label="sweepReadoutPointLabel"
                   />
                 </template>
                 <template #tab-annotations>

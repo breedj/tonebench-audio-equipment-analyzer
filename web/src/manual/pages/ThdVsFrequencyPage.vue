@@ -260,11 +260,16 @@ const { showPage } = useManual()
       <strong>History</strong>, one row per stored result, whose eye draws it on the chart.
     </p>
     <p>
-      <strong>Readouts</strong> is the FFT screen's tab of large tiles (see that page), here reading
-      the record being measured as the sweep goes, point by point. It opens on THD %, THD+N %, the
-      frequency and the level on the two THD sweeps, and on IMD %, the level, the peak and the gain
-      on the IMD sweep, whose tone pair has no single fundamental for THD+N or SINAD to be read
-      against. Each sweep keeps its own tiles on this bench. Like any drawer tab it can be dragged
+      <strong>Readouts</strong> is the FFT screen's tab of large tiles (see that page). While the
+      sweep runs they read the record being measured, point by point; once it has stopped they
+      follow the chart's cursor like the readings on the chart's toolbar — the point under the
+      pointer, or the one a click pinned — with a line above the tiles saying which point that is.
+      A stored point holds fewer readings than a live record: the level is its tone's (marked
+      <em>the fundamental</em>, or <em>the tone pair</em> on the IMD sweep), and a reading it does
+      not store at all, such as the peak or the noise density, reads <em>n/a</em> with the reason on
+      its tooltip. The tab opens on THD %, THD+N %, the frequency and the level on the two THD
+      sweeps, and on IMD %, the level and the gain on the IMD sweep, whose tone pair has no single
+      fundamental for THD+N or SINAD to be read against. Each sweep keeps its own tiles on this bench. Like any drawer tab it can be dragged
       above or below the chart, or into a window of its own.
     </p>
     <p>

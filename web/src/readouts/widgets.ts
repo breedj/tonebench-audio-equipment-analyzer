@@ -54,6 +54,8 @@ export interface ReadoutWidget {
   rows: number
   /** The bar's range in the reading's own bar unit; null draws no bar. */
   bar: ReadoutBarRange | null
+  /** Draw a sparkline of the reading (readouts/spark.ts): across the sweep's points, else the last readings. */
+  spark?: boolean
 }
 
 export const READOUT_GRID_COLUMNS = 12
@@ -81,10 +83,10 @@ export const DEFAULT_READOUT_WIDGETS: readonly ReadoutWidget[] = [
  * the sweep is — the frequency of the point on a frequency sweep, the level on an amplitude one.
  */
 export const DEFAULT_THD_SWEEP_READOUT_WIDGETS: readonly ReadoutWidget[] = [
-  { id: 'w1', metric: 'THD %', secondary: 'THD dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
-  { id: 'w2', metric: 'THD+N %', secondary: 'THD+N dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
-  { id: 'w3', metric: 'Freq Hz', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
-  { id: 'w4', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 2, rows: 3, bar: null },
+  { id: 'w1', metric: 'THD %', secondary: 'THD dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio }, spark: true },
+  { id: 'w2', metric: 'THD+N %', secondary: 'THD+N dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio }, spark: true },
+  { id: 'w3', metric: 'Freq Hz', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null, spark: true },
+  { id: 'w4', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 2, rows: 3, bar: null, spark: true },
 ]
 
 /**
@@ -94,9 +96,9 @@ export const DEFAULT_THD_SWEEP_READOUT_WIDGETS: readonly ReadoutWidget[] = [
  * default tile on a sweep has a figure both while it runs and at the cursor afterwards.
  */
 export const DEFAULT_IMD_SWEEP_READOUT_WIDGETS: readonly ReadoutWidget[] = [
-  { id: 'w1', metric: 'IMD %', secondary: 'IMD dB', channel: 'L', cols: 5, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
-  { id: 'w2', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 5, rows: 3, bar: { ...READOUT_BAR_RANGES.level } },
-  { id: 'w3', metric: 'Gain dB', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+  { id: 'w1', metric: 'IMD %', secondary: 'IMD dB', channel: 'L', cols: 5, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio }, spark: true },
+  { id: 'w2', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 5, rows: 3, bar: { ...READOUT_BAR_RANGES.level }, spark: true },
+  { id: 'w3', metric: 'Gain dB', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null, spark: true },
 ]
 
 /**
@@ -167,6 +169,7 @@ export function normaliseWidgets(stored: unknown, known: readonly string[]): Rea
       cols: clampInt(w.cols, READOUT_MIN_COLS, READOUT_GRID_COLUMNS, 3),
       rows: clampInt(w.rows, READOUT_MIN_ROWS, READOUT_MAX_ROWS, 2),
       bar: isRange(w.bar) ? { min: w.bar.min, max: w.bar.max } : null,
+      ...(w.spark === true ? { spark: true } : {}),
     })
   }
   return out

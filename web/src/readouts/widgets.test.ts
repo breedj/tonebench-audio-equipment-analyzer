@@ -117,6 +117,26 @@ describe('normaliseWidgets', () => {
     expect(w).toEqual({ id: 'a', metric: 'THD %', secondary: null, channel: 'L', cols: READOUT_GRID_COLUMNS, rows: 1, bar: null })
   })
 
+  it('keeps a sparkline asked for, and reads anything else — an older tile included — as none', () => {
+    const [on, off, old] = normaliseWidgets(
+      [
+        { id: 'a', metric: 'THD %', channel: 'L', cols: 3, rows: 2, bar: null, spark: true },
+        { id: 'b', metric: 'THD %', channel: 'L', cols: 3, rows: 2, bar: null, spark: 'yes' },
+        { id: 'c', metric: 'THD %', channel: 'L', cols: 3, rows: 2, bar: null },
+      ],
+      known,
+    )!
+    expect(on!.spark).toBe(true)
+    expect(off!.spark).toBeUndefined()
+    expect(old!.spark).toBeUndefined()
+  })
+
+  it('opens the sweep screens with sparklines and the FFT screen without', () => {
+    expect(DEFAULT_THD_SWEEP_READOUT_WIDGETS.every((w) => w.spark)).toBe(true)
+    expect(DEFAULT_IMD_SWEEP_READOUT_WIDGETS.every((w) => w.spark)).toBe(true)
+    expect(DEFAULT_READOUT_WIDGETS.some((w) => w.spark)).toBe(false)
+  })
+
   it('caps the list at the most tiles a bench could read', () => {
     const many = Array.from({ length: READOUT_MAX_WIDGETS + 5 }, (_, i) => ({ id: `w${i}`, metric: 'THD %', channel: 'L', cols: 2, rows: 1, bar: null }))
     expect(normaliseWidgets(many, known)).toHaveLength(READOUT_MAX_WIDGETS)

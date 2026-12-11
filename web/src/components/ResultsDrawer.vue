@@ -460,7 +460,12 @@ function movesFor(id: string): DockZone[] {
 
     <!-- Every tab's body, at home or teleported out to its card (layout/dock.ts). One element in
          both places, only its classes changing, so moving a tab never remounts what is in it. -->
-    <Teleport v-for="tab in tabs" :key="tab.id" defer :to="targetOf(tab.id)" :disabled="isHome(tab.id)">
+    <!-- `defer` only for a tab that is out: its target may be a zone rendered after it. A tab at home
+         mounts in place at once — deferred, its body (and every teleport target inside it, the sweep
+         chart's #sweep-readings-host among them) would not exist yet when a sibling's own teleport
+         looked for it, and Vue mounts such a teleport's content nowhere and then fails on every
+         update of it (found 2026-12-11 as two or three errors on every measurement switch). -->
+    <Teleport v-for="tab in tabs" :key="tab.id" :defer="!isHome(tab.id)" :to="targetOf(tab.id)" :disabled="isHome(tab.id)">
       <div
         v-show="isHome(tab.id) ? state.open && activeTab === tab.id : true"
         :id="`drawer-panel-${tab.id}`"

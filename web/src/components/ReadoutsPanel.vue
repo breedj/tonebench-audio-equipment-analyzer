@@ -14,7 +14,8 @@
  * own rule) and resized by its corner in whole columns and rows, previewed while dragged and
  * written once on release.</p>
  */
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, triggerRef, watch } from 'vue'
+import { LIVE_SPARK_LENGTH, sparkValue, type SparkValue } from '../readouts/spark'
 import CollapsibleSection from './CollapsibleSection.vue'
 import ReadoutTile from './ReadoutTile.vue'
 import ReadoutTileDialog from './ReadoutTileDialog.vue'
@@ -68,6 +69,18 @@ const props = defineProps<{
    * (response/readoutTiles.ts), always with `pointTiles`, there being no live record to read.
    */
   catalogue?: ReadoutCatalogue
+  /**
+   * The sweep's points, for the sparklines: each channel's tiles per point in x order, the index of
+   * the point the readings are of, and what that point is ("ringed = pinned"). Absent off a sweep,
+   * where a sparkline draws the last readings instead — or, where the screen passes `pointTiles`
+   * without a series (the frequency response, whose figures change once a run), none at all.
+   */
+  sparkSeries?: {
+    L: MetricTile[][] | null
+    R: MetricTile[][] | null
+    marked: { L: number | null; R: number | null }
+    caption: string
+  } | null
 }>()
 
 const catalogue = computed(() => props.catalogue ?? FFT_READOUT_CATALOGUE)
@@ -98,6 +111,50 @@ function tileOf(widget: ReadoutWidget, label: string | null): MetricTile | undef
   // A list with no input choice reads one set, whatever a stored tile's channel says.
   const channel = catalogue.value.channels ? widget.channel : 'L'
   return label ? byLabel.value[channel].get(label) : undefined
+}
+
+// ---- sparklines (readouts/spark.ts) ------------------------------------------------------------
+/** Where a sparkline's values come from: the sweep's points, the last live readings, or nowhere. */
+const sparkSource = computed<'points' | 'live' | 'none'>(() => (props.sparkSeries ? 'points' : props.pointTiles !== undefined ? 'none' : 'live'))
+
+/**
+ * The last live readings, per input and reading, one taken every {@link LIVE_SPARK_EVERY_MS} at most
+ * whatever rate the frames arrive at — so the line covers a time rather than a number of frames.
+ */
+const LIVE_SPARK_EVERY_MS = 500
+const history = shallowRef(new Map<string, (SparkValue | null)[]>())
+let lastSampleMs = 0
+watch(byLabel, () => {
+  if (sparkSource.value !== 'live') return
+  const now = performance.now()
+  if (now - lastSampleMs < LIVE_SPARK_EVERY_MS) return
+  lastSampleMs = now
+  for (const widget of widgets.value) {
+    if (!widget.spark) continue
+    const key = `${widget.channel}:${widget.metric}`
+    const list = history.value.get(key) ?? []
+    list.push(sparkValue(tileOf(widget, widget.metric)))
+    if (list.length > LIVE_SPARK_LENGTH) list.splice(0, list.length - LIVE_SPARK_LENGTH)
+    history.value.set(key, list)
+  }
+  triggerRef(history)
+})
+
+function sparkOf(widget: ReadoutWidget) {
+  if (!widget.spark) return null
+  if (sparkSource.value === 'points' && props.sparkSeries) {
+    const channel = catalogue.value.channels ? widget.channel : 'L'
+    const series = props.sparkSeries[channel]
+    if (!series || series.length === 0) return null
+    const values = series.map((tiles) => sparkValue(tiles.find((t) => t.label === widget.metric)))
+    return { values, marked: props.sparkSeries.marked[channel], dots: true, caption: props.sparkSeries.caption }
+  }
+  if (sparkSource.value === 'live') {
+    const values = history.value.get(`${widget.channel}:${widget.metric}`) ?? []
+    if (values.length === 0) return null
+    return { values, marked: values.length - 1, dots: false, caption: `the last ${Math.round((values.length * LIVE_SPARK_EVERY_MS) / 1000)} s` }
+  }
+  return null
 }
 
 // ---- the stored list -------------------------------------------------------------------------
@@ -276,6 +333,7 @@ function dropShadow(widget: ReadoutWidget): string | undefined {
         :cols="spanOf(widget).cols"
         :rows="spanOf(widget).rows"
         :show-channel="catalogue.channels"
+        :spark="sparkOf(widget)"
         :draggable="armed === widget.id ? 'true' : undefined"
         :class="dragging === widget.id ? 'opacity-40' : ''"
         :style="{ boxShadow: dropShadow(widget) }"
@@ -293,6 +351,13 @@ function dropShadow(widget: ReadoutWidget): string | undefined {
         put the default tiles back</button>.
     </p>
 
-    <ReadoutTileDialog :open="dialogOpen" :widget="editing" :catalogue="catalogue" @close="dialogOpen = false" @save="onSave" />
+    <ReadoutTileDialog
+      :open="dialogOpen"
+      :widget="editing"
+      :catalogue="catalogue"
+      :spark-hint="sparkSource === 'points' ? 'across the sweep’s points' : sparkSource === 'live' ? 'over the last half minute of readings' : null"
+      @close="dialogOpen = false"
+      @save="onSave"
+    />
   </CollapsibleSection>
 </template>

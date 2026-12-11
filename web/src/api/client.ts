@@ -934,6 +934,8 @@ export interface ReadoutWidgetStored {
   cols: number
   rows: number
   bar: { min: number; max: number } | null
+  /** Draw a sparkline; absent on a tile stored before sparklines existed. */
+  spark?: boolean
 }
 
 /** One kind's results drawer as stored: the tab, whether it is open, the dragged height (0 = default). */

@@ -1084,6 +1084,7 @@ public sealed record DockPlacement(string? Zone, int Order);
 /// <param name="Cols">Width in grid columns.</param>
 /// <param name="Rows">Height in grid rows.</param>
 /// <param name="Bar">The bar's range in the reading's bar unit, or null for no bar.</param>
+/// <param name="Spark">Whether the tile draws a sparkline (2026-12-11); false on a tile stored before.</param>
 public sealed record ReadoutWidgetState(
     string? Id,
     string? Metric,
@@ -1091,7 +1092,8 @@ public sealed record ReadoutWidgetState(
     string? Channel,
     int Cols,
     int Rows,
-    ReadoutBarRange? Bar);
+    ReadoutBarRange? Bar,
+    bool Spark = false);
 
 /// <summary>A Readouts tile's bar range, in the reading's own bar unit (dB, dBV…).</summary>
 public sealed record ReadoutBarRange(double Min, double Max);

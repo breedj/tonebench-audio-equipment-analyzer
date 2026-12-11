@@ -30,6 +30,8 @@ const props = defineProps<{
   widget: ReadoutWidget | null
   /** The readings offered; the readout chips' list when absent. */
   catalogue?: ReadoutCatalogue
+  /** What a sparkline is drawn across on this screen, or null where it has none to draw. */
+  sparkHint?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -50,6 +52,7 @@ const draft = reactive({
   barMax: '',
   cols: 3,
   rows: 3,
+  spark: false,
 })
 
 function seed() {
@@ -65,6 +68,7 @@ function seed() {
   draft.barMax = range ? String(range.max) : ''
   draft.cols = w?.cols ?? 3
   draft.rows = w?.rows ?? 3
+  draft.spark = w?.spark === true
 }
 
 watch(
@@ -137,6 +141,8 @@ function save() {
     cols: draft.cols,
     rows: draft.rows,
     bar,
+    // Always written: an edit merges into the tile it edits, so a switch turned off must say so.
+    spark: draft.spark && !!props.sparkHint,
   })
 }
 </script>
@@ -205,6 +211,12 @@ function save() {
         </div>
         <p v-if="rangeError" class="text-[12px] text-red-600 dark:text-red-400">{{ rangeError }}</p>
       </div>
+
+      <label v-if="sparkHint" class="flex items-center gap-2">
+        <input v-model="draft.spark" type="checkbox" />
+        Show a sparkline
+        <span class="text-[12px] text-neutral-500 dark:text-neutral-400">— the reading {{ sparkHint }}</span>
+      </label>
 
       <div class="grid grid-cols-2 gap-3">
         <label class="tb-field">

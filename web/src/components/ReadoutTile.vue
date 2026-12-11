@@ -14,6 +14,9 @@
 import { computed } from 'vue'
 import type { MetricTile } from '../metrics'
 import { barFraction, barTicks, formatBarTick, readoutParts, type ReadoutWidget } from '../readouts/widgets'
+import { readoutAccent } from '../readouts/accent'
+import { sparkGeometry, type SparkValue } from '../readouts/spark'
+import { useAppTheme } from '../composables/useAppTheme'
 
 const props = defineProps<{
   widget: ReadoutWidget
@@ -25,6 +28,12 @@ const props = defineProps<{
   rows: number
   /** Whether the tile's reading is an input's, so its L/R badge means something. Default true. */
   showChannel?: boolean
+  /**
+   * The sparkline, when the tile asks for one and the screen has a series to draw (readouts/spark.ts):
+   * the values in order, which one to ring, whether each is a measured point to dot, and the caption
+   * that says what the line is of.
+   */
+  spark?: { values: (SparkValue | null)[]; marked: number | null; dots: boolean; caption: string } | null
 }>()
 
 const emit = defineEmits<{
@@ -64,6 +73,14 @@ const ink = computed(() =>
     : { text: 'text-orange-600 dark:text-orange-400', bar: 'bg-orange-500' },
 )
 
+/** The reading's own colour, down the tile's left side (readouts/accent.ts). */
+const { isDark } = useAppTheme()
+const side = computed(() => readoutAccent(props.widget.metric, isDark.value))
+
+/** The sparkline in a 1000-unit-wide box, stretched to the tile; dots are placed in percent so they stay round. */
+const SPARK_HEIGHT_PX = 26
+const sparkLine = computed(() => (props.spark ? sparkGeometry(props.spark.values, 1000, SPARK_HEIGHT_PX, 3) : null))
+
 const accent = computed(() =>
   props.widget.channel === 'L'
     ? 'text-blue-600 bg-blue-50 dark:text-blue-300 dark:bg-blue-400/10'
@@ -73,9 +90,9 @@ const accent = computed(() =>
 
 <template>
   <div
-    class="group/tile panel-surface relative flex min-h-0 min-w-0 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800"
+    class="group/tile panel-surface relative flex min-h-0 min-w-0 flex-col rounded-xl border border-l-[3px] border-neutral-200 dark:border-neutral-800"
     :data-readout-id="widget.id"
-    :style="{ gridColumn: `span ${cols} / span ${cols}`, gridRow: `span ${rows} / span ${rows}` }"
+    :style="{ gridColumn: `span ${cols} / span ${cols}`, gridRow: `span ${rows} / span ${rows}`, borderLeftColor: side }"
   >
     <div class="flex h-8 shrink-0 items-center gap-1.5 pl-1 pr-1">
       <button
@@ -144,6 +161,29 @@ const accent = computed(() =>
     >
       <span v-if="secondaryTile">{{ secondaryTile.caveat ? 'n/a' : secondaryTile.value }}</span>
       <span v-if="caption" class="truncate text-[11px] leading-[19px]" :title="caption">{{ caption }}</span>
+    </div>
+
+    <!-- The sparkline (readouts/spark.ts): the reading across the sweep's points or the last
+         readings, on its own scale, a gap where a point has no figure, the point read ringed. -->
+    <div v-if="spark && sparkLine && rows >= 2" class="shrink-0 px-3 pt-1" data-readout-spark>
+      <div class="truncate text-[10px] leading-3 text-neutral-400 dark:text-neutral-500">{{ spark.caption }}</div>
+      <div class="relative" :style="{ height: `${SPARK_HEIGHT_PX}px` }">
+        <svg class="absolute inset-0 h-full w-full overflow-visible" :viewBox="`0 0 1000 ${SPARK_HEIGHT_PX}`" preserveAspectRatio="none" aria-hidden="true">
+          <path :d="sparkLine.path" fill="none" :stroke="side" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+        </svg>
+        <template v-for="(p, i) in sparkLine.points" :key="i">
+          <span
+            v-if="p && (spark.dots || i === spark.marked)"
+            class="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+            :class="i === spark.marked ? 'h-2.5 w-2.5 border-2' : 'h-1.5 w-1.5'"
+            :style="
+              i === spark.marked
+                ? { left: `${p.x / 10}%`, top: `${p.y}px`, borderColor: side, backgroundColor: 'var(--surface-panel)' }
+                : { left: `${p.x / 10}%`, top: `${p.y}px`, backgroundColor: side }
+            "
+          />
+        </template>
+      </div>
     </div>
 
     <div v-if="showBar && widget.bar" class="shrink-0 px-3 pb-2 pt-1.5">

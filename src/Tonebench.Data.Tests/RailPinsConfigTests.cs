@@ -185,7 +185,7 @@ public class RailPinsConfigTests
         ReadoutWidgetState[] tiles =
         [
             new("w2", "RMS Volts", "RMS dBV", "R", 4, 2, new ReadoutBarRange(-80, 20)),
-            new("w1", "Freq Hz", null, "L", 2, 1, null),
+            new("w1", "Freq Hz", null, "L", 2, 1, null, Spark: true),
         ];
         var pins = new RailPinsConfig(
             new Dictionary<string, string[]> { ["FftSpectrum"] = ["fft"] },

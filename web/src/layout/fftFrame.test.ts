@@ -137,7 +137,7 @@ describe('the FFT screen results drawer', () => {
   // copy: an open dialog, a half-typed note and the spectrogram's history live in the instance.
   it('moves a tab out of the drawer by teleporting its body, never by remounting it', () => {
     const drawer = read('../components/ResultsDrawer.vue')
-    expect(drawer).toContain('<Teleport v-for="tab in tabs" :key="tab.id" defer :to="targetOf(tab.id)" :disabled="isHome(tab.id)">')
+    expect(drawer).toContain('<Teleport v-for="tab in tabs" :key="tab.id" :defer="!isHome(tab.id)" :to="targetOf(tab.id)" :disabled="isHome(tab.id)">')
     expect((drawer.match(/<slot :name="`tab-\$\{tab\.id\}`" \/>/g) ?? []).length).toBe(1)
   })
 })

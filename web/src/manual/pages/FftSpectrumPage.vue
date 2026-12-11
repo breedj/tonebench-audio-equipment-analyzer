@@ -1179,7 +1179,9 @@ const { showPage } = useManual()
       from the same list the readout chips offer, on one input, at a size you choose, and every
       figure is the chip's own — the same <em>n/a</em> on a two-tone stimulus, the same weighting
       and band, the same amber warning when the fundamental is not the tone you are playing. A
-      tile's figure and bar are green on the left input and orange on the right.
+      tile's figure and bar are green on the left input and orange on the right; its coloured left
+      edge is the reading's own colour, the one its curve and chip have on the sweep chart — THD
+      dark, THD+N violet, a frequency cyan, a level orange — so a tile can be matched to its line.
     </p>
     <table>
       <tbody>
@@ -1199,6 +1201,17 @@ const { showPage } = useManual()
             A level, so a percentage is drawn at its dB figure: THD+N 0.001 % fills a −140 … 0 dB bar
             to −100. Readings that are not levels — a frequency, a note, a power — have no bar. A
             figure off either end pins the bar to that end.
+          </td>
+        </tr>
+        <tr>
+          <td>Sparkline</td>
+          <td>
+            <strong>Show a sparkline</strong> in a tile's settings draws a small line of the reading
+            between its second line and its bar, on its own scale — a level or percentage at its dB
+            figure, a frequency on a log scale, and never stretched so far that a reading steady to a
+            hundredth of a dB reads as a swing. Here it is the last half minute of readings, the ring
+            on the newest; on a sweep it is one dot per sweep point, the ring on the point the tile is
+            reading. A reading that was n/a leaves a gap.
           </td>
         </tr>
         <tr>

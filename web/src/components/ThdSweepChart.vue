@@ -456,6 +456,36 @@ function styleOf(runIdx: number, channel: number, trace: (typeof TRACES)[number]
   })
 }
 
+/**
+ * The readings table's host, found once it exists. Not a selector handed to Teleport: the host is in
+ * the results drawer's Live sweep tab, which may itself be teleported out — mounted after this
+ * component, since a tab that is out is deferred — and a Teleport whose selector finds nothing at
+ * mount mounts its content nowhere and then throws on every later update of it (found 2026-12-11 as
+ * "Cannot read properties of null" on every measurement switch with Live sweep moved above the
+ * chart). So the table waits, a frame at a time, until the element is there.
+ */
+const readingsHost = ref<HTMLElement | null>(null)
+let readingsFrame = 0
+function findReadingsHost(triesLeft: number) {
+  if (!props.readingsTo) return
+  const found = document.querySelector<HTMLElement>(props.readingsTo)
+  if (found) {
+    readingsHost.value = found
+    return
+  }
+  if (triesLeft > 0) readingsFrame = requestAnimationFrame(() => findReadingsHost(triesLeft - 1))
+}
+onMounted(() => findReadingsHost(120))
+watch(
+  () => props.readingsTo,
+  () => {
+    readingsHost.value = null
+    cancelAnimationFrame(readingsFrame)
+    void nextTick(() => findReadingsHost(120))
+  },
+)
+onBeforeUnmount(() => cancelAnimationFrame(readingsFrame))
+
 const activeChannels = computed(() => {
   const channels: number[] = []
   if (props.showLeft) channels.push(0)
@@ -1879,7 +1909,7 @@ onBeforeUnmount(() => {
       no spaces, so none of them can be broken; `overflow-x-auto` stays as the backstop for a very
       narrow window, where this is taller rather than wider.
     -->
-    <Teleport defer :to="props.readingsTo ?? 'body'" :disabled="!props.readingsTo">
+    <Teleport v-if="!props.readingsTo || readingsHost" :to="readingsHost ?? 'body'" :disabled="!props.readingsTo">
     <div
       v-if="metricGroups.length"
       class="overflow-x-auto"

@@ -1507,6 +1507,36 @@ const sweepReadoutPointTiles = computed(() => {
   const family = isImdSweep.value ? 'imd' : 'thd'
   return { L: sweepPointTiles(sweepSelectedLeft.value, family), R: sweepPointTiles(sweepSelectedRight.value, family) }
 })
+// The sparklines' series on a sweep screen (readouts/spark.ts): each channel's points in the order
+// the chart draws them, turned into tiles once per change of the points -- not per hover, which only
+// moves the ring -- and the index of the point the readings are of.
+const sweepSparkPoints = computed(() => {
+  const byX = (ch: number) => sweepPoints.value.filter((p) => p.channel === ch).sort((a, b) => sweepXOf(a) - sweepXOf(b))
+  return { L: byX(0), R: byX(1) }
+})
+const sweepSparkTiles = computed(() => {
+  const family = isImdSweep.value ? 'imd' : 'thd'
+  const tilesOf = (list: ThdSweepPoint[]) => (list.length > 0 ? list.map((p) => sweepPointTiles(p, family)!) : null)
+  return { L: tilesOf(sweepSparkPoints.value.L), R: tilesOf(sweepSparkPoints.value.R) }
+})
+const sweepReadoutSparkSeries = computed(() => {
+  if (sweepPoints.value.length === 0) return null
+  const ringed = (list: ThdSweepPoint[], selected: ThdSweepPoint | null) => {
+    const i = selected ? list.indexOf(selected) : -1
+    return i >= 0 ? i : null
+  }
+  return {
+    ...sweepSparkTiles.value,
+    marked: { L: ringed(sweepSparkPoints.value.L, sweepSelectedLeft.value), R: ringed(sweepSparkPoints.value.R, sweepSelectedRight.value) },
+    caption: sweepRunning.value
+      ? 'per sweep point · ringed = being measured'
+      : pinnedSweepX.value !== null
+        ? 'per sweep point · ringed = pinned'
+        : hoveredSweepX.value !== null
+          ? 'per sweep point · ringed = at the cursor'
+          : 'per sweep point · ringed = the last',
+  }
+})
 const sweepReadoutPointLabel = computed(() => {
   const point = sweepSelectedLeft.value ?? sweepSelectedRight.value
   if (!point || !sweepReadoutPointTiles.value) return null
@@ -9328,6 +9358,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :stimulus="sweepReadoutStimulus"
                     :point-tiles="sweepReadoutPointTiles"
                     :point-label="sweepReadoutPointLabel"
+                    :spark-series="sweepReadoutSparkSeries"
                   />
                 </template>
                 <template #tab-annotations>

@@ -563,8 +563,9 @@ function onSimulatedDutChange(e: Event) {
 }
 
 /**
- * The analyzer's identity and its own housekeeping sensors, in the vendor software's order. Which
- * rows exist in which state, the glyphs and the warm-board threshold are all in
+ * The analyzer's own housekeeping sensors, in the vendor software's order. Its serial number and
+ * firmware were here too until 2026-12-11 and are in its settings dialog now (`DeviceIdentityCard`).
+ * Which rows exist in which state, the glyphs and the warm-board threshold are all in
  * `device/statusReadout.ts` — nothing in a `.vue` is testable here, and the gating is a rule rather
  * than a formatting choice.
  */
@@ -1063,7 +1064,7 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
     <span v-if="telemetry.length > 0" class="mx-0.5 h-5 border-l border-neutral-200 dark:border-neutral-800" />
 
     <!--
-      The analyzer's identity and its own housekeeping sensors, in the vendor software's order. Not
+      The analyzer's own housekeeping sensors, in the vendor software's order. Not
       a measurement of anything on the bench: they say whether the USB port is feeding the unit
       properly and how warm it has become.
 

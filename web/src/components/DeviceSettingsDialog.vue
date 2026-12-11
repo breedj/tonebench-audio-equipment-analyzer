@@ -51,6 +51,7 @@ import BenchClockDriftPanel from './BenchClockDriftPanel.vue'
 import Modal from './Modal.vue'
 import PanelIcon from './PanelIcon.vue'
 import HeaderIcon from './HeaderIcon.vue'
+import DeviceIdentityCard from './DeviceIdentityCard.vue'
 import { vFrequency } from '../directives/frequency'
 
 /**
@@ -1615,6 +1616,11 @@ function mvRms(value: number | null | undefined) {
       >
         The audio library would not start: {{ inventory.problem }}
       </p>
+
+      <!-- What is open now, before the steps that choose and calibrate it: the serial number and
+           firmware sat on the status bar until 2026-12-11. A sound card has no serial, and its
+           "firmware" is the PortAudio version, which the card labels as such. -->
+      <DeviceIdentityCard :status="props.status" :tone="isSplitBench ? 'violet' : 'blue'" />
 
       <!-- 1. Which card ------------------------------------------------------------------ -->
       <section class="sc-section">

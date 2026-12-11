@@ -151,6 +151,13 @@ const { showPage } = useManual()
       because it mirrors the QA403's rate limits; its own ranging is done by the app rather than by
       a register, and it takes the same step-down delay this field sets.
     </p>
+    <p>
+      The <strong>Connected analyzer</strong> card at the top names the open device, its serial
+      number and its firmware version, which are read once when it is connected. The sound card's
+      own settings dialog carries the same card: a card has no serial number, so that row is left
+      out, and what it shows as <strong>Audio library</strong> is the version of PortAudio, the
+      library the app reaches the card through.
+    </p>
     <table>
       <thead>
         <tr>
@@ -314,7 +321,7 @@ const { showPage } = useManual()
       <tbody>
         <tr>
           <td>Green dot + name</td>
-          <td>A QA403 is open and ready. Serial number and firmware version are shown beside it.</td>
+          <td>A QA403 is open and ready. Its serial number and firmware version are in the <strong>QA40x settings</strong> dialog, behind the gear beside the analyzer picker.</td>
         </tr>
         <tr>
           <td>Rail voltage, current, temperature</td>
@@ -334,8 +341,7 @@ const { showPage } = useManual()
               the length of an acquisition</strong> — during a measurement the row dims and holds
               the last reading. A QA403 that is offline keeps the row and shows a dash in each
               place, so nothing on the bar moves while a cable is out; an analyzer that has no
-              sensors at all — the simulator, a sound card — shows no sensors, only its name and
-              firmware.
+              sensors at all — the simulator, a sound card — shows none, only its name.
             </p>
           </td>
         </tr>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeviceStatus } from '../api/client'
-import { databaseProblemAdvice, devicePill, generatorRateReadout, TELEMETRY_DASH, TELEMETRY_WARM_C, telemetryRows, type TelemetryKey } from './statusReadout'
+import { databaseProblemAdvice, deviceIdentityRows, devicePill, generatorRateReadout, TELEMETRY_DASH, TELEMETRY_WARM_C, telemetryRows, type TelemetryKey } from './statusReadout'
 
 function status(over: Partial<DeviceStatus> = {}): DeviceStatus {
   return {
@@ -25,7 +25,7 @@ function value(s: DeviceStatus, key: TelemetryKey): string {
 
 describe('telemetryRows', () => {
   it('reads a connected QA403 the way the vendor software does', () => {
-    expect(keys(status())).toEqual(['serial', 'firmware', 'voltage', 'current', 'temperature'])
+    expect(keys(status())).toEqual(['voltage', 'current', 'temperature'])
     expect(value(status(), 'voltage')).toBe('4.930 V')
     expect(value(status(), 'current')).toBe('850 mA')
     expect(value(status(), 'temperature')).toBe('25.0 °C')
@@ -35,18 +35,27 @@ describe('telemetryRows', () => {
   // out would move every control beside it, so an offline QA403 keeps its row and dashes it.
   it('keeps every row on an offline QA403, with dashes', () => {
     const offline = status({ connected: false, telemetry: null })
-    expect(keys(offline)).toEqual(['serial', 'firmware', 'voltage', 'current', 'temperature'])
-    expect(telemetryRows(offline).map((row) => row.value)).toEqual(Array(5).fill(TELEMETRY_DASH))
+    expect(keys(offline)).toEqual(['voltage', 'current', 'temperature'])
+    expect(telemetryRows(offline).map((row) => row.value)).toEqual(Array(3).fill(TELEMETRY_DASH))
   })
 
   // The opposite case, and the reason the two halves are gated separately: an analyzer with no
   // sensors must not dash three readings it was never going to take.
-  it('gives an analyzer with no sensors no sensor rows at all', () => {
+  it('gives an analyzer with no sensors no rows at all', () => {
     const simulator = status({ deviceKind: 'Simulated', productName: 'Simulated QA403', telemetry: null })
-    expect(keys(simulator)).toEqual(['serial', 'firmware'])
+    expect(keys(simulator)).toEqual([])
 
     const card = status({ deviceKind: 'SoundCard', productName: 'MOTU M4', telemetry: null })
-    expect(keys(card)).toEqual(['serial', 'firmware'])
+    expect(keys(card)).toEqual([])
+  })
+
+  // Moved into the settings dialogs 2026-12-11 (Joost): read once at connect, never changing, and
+  // spending the bar's width on it. The bar must not grow them back.
+  it('carries no serial number or firmware any more', () => {
+    for (const row of telemetryRows(status())) {
+      expect(row.value).not.toContain('1077527945')
+      expect(row.label).not.toMatch(/S\/N|FW/)
+    }
   })
 
   it('shows nothing at all before the first status read, or for a disconnected sound card', () => {
@@ -69,6 +78,48 @@ describe('telemetryRows', () => {
     const below = status({ telemetry: { usbVoltageV: 5, usbCurrentMa: 0, temperatureC: TELEMETRY_WARM_C - 0.1 } })
     expect(telemetryRows(at).find((row) => row.key === 'temperature')!.valueClass).toContain('amber')
     expect(telemetryRows(below).find((row) => row.key === 'temperature')!.valueClass).not.toContain('amber')
+  })
+})
+
+describe('deviceIdentityRows', () => {
+  const rows = (s: DeviceStatus | null) => deviceIdentityRows(s).map((r) => [r.label, r.value])
+
+  it('names a connected QA403, its serial number and its firmware', () => {
+    expect(rows(status())).toEqual([
+      ['Device', 'QA403'],
+      ['Serial number', '1077527945'],
+      ['Firmware', '60'],
+    ])
+  })
+
+  it('says nothing while no analyzer is open', () => {
+    expect(deviceIdentityRows(null)).toEqual([])
+    expect(deviceIdentityRows(status({ connected: false }))).toEqual([])
+  })
+
+  // A sound card reports a dash for its serial and the PortAudio version as its firmware: the dash
+  // is not a reading and the version is not the card's, so neither may be printed as if it were.
+  it('leaves a sound card’s missing serial out and calls its version the audio library', () => {
+    const card = status({
+      deviceKind: 'SoundCard',
+      productName: 'MOTU M4 (ASIO)',
+      serialNumber: TELEMETRY_DASH,
+      firmwareVersion: 'PortAudio V19.7.0-devel',
+    })
+    expect(rows(card)).toEqual([
+      ['Device', 'MOTU M4 (ASIO)'],
+      ['Audio library', 'PortAudio V19.7.0-devel'],
+    ])
+  })
+
+  it('keeps both halves of a split in each field', () => {
+    const split = status({
+      deviceKind: 'Split',
+      productName: 'MOTU M4 → QA403',
+      serialNumber: 'out — / in 1077527945',
+      firmwareVersion: 'out PortAudio V19.7 / in 60',
+    })
+    expect(rows(split).map(([label]) => label)).toEqual(['Device', 'Serial number', 'Firmware'])
   })
 })
 

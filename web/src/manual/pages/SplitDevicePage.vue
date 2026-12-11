@@ -377,7 +377,8 @@ const { showPage } = useManual()
     <h2>What the status bar shows</h2>
     <p>
       The analyzer pill names both devices in signal order — <em>what plays → what measures</em> —
-      and the serial and firmware rows name both. A QA40x in either half keeps its three sensor
+      and the <strong>Split devices</strong> dialog's <em>Connected analyzer</em> card names both
+      halves' serial numbers and firmware. A QA40x in either half keeps its three sensor
       rows, because they are its own. The sound-card settings and the QA40x settings are both
       reachable while a split is selected, whichever half each belongs to.
     </p>

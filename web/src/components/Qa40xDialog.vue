@@ -6,6 +6,7 @@ import { useExperimental384k } from '../composables/useExperimental384k'
 import { useManual } from '../manual/useManual'
 import Modal from './Modal.vue'
 import HeaderIcon from './HeaderIcon.vue'
+import DeviceIdentityCard from './DeviceIdentityCard.vue'
 
 /**
  * The QA40x's own settings, reached from the gear beside the status bar's Analyzer picker — the same
@@ -87,6 +88,9 @@ async function applyStepDownDelay() {
         <button type="button" class="font-semibold text-blue-700 underline underline-offset-2 dark:text-blue-300" @click="emit('configuration')">
           Configuration</button>.
       </p>
+
+      <!-- The serial number and firmware, which sat on the status bar until 2026-12-11. -->
+      <DeviceIdentityCard :status="props.status" tone="green" />
 
       <section class="dialog-card">
         <label

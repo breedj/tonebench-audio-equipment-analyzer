@@ -22,7 +22,7 @@ export const TELEMETRY_WARM_C = 45
 /** The dash a reading that cannot be taken shows. An em dash, as the mockup draws it. */
 export const TELEMETRY_DASH = '—'
 
-export type TelemetryKey = 'serial' | 'firmware' | 'voltage' | 'current' | 'temperature'
+export type TelemetryKey = 'voltage' | 'current' | 'temperature'
 
 export interface TelemetryRow {
   key: TelemetryKey
@@ -44,8 +44,6 @@ export interface TelemetryRow {
  * 13 px against the bar's 12 px text.
  */
 const ICON = {
-  serial: 'M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M12 8v8M16 8v8',
-  firmware: 'M4 4h16v16H4zM9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3',
   voltage: 'M13 2 4 14h7l-1 8 9-12h-7z',
   current: 'M3 12h4l3-8 4 16 3-8h4',
   temperature: 'M14 14.8V4a2 2 0 1 0-4 0v10.8a4 4 0 1 0 4 0z',
@@ -56,16 +54,18 @@ const VALUE = 'text-neutral-900 dark:text-neutral-100'
 const VALUE_WARM = 'font-semibold text-amber-700 dark:text-amber-400'
 
 /**
- * The bar's identity and sensor readings, in the vendor software's order, or an empty array when
- * this analyzer has nothing of the sort to report.
+ * The bar's sensor readings, in the vendor software's order, or an empty array when this analyzer
+ * has none to report.
  *
- * Two separate gates, because the two halves answer differently. **Identity** (serial, firmware) is
- * whatever the connected device called itself, so it is shown for any connected analyzer. **The
- * three sensors** are the QA403's own housekeeping — its USB supply rail, what it draws, and how
- * warm it has become — and an analyzer that does not measure them must not show dashes for
- * something it was never going to answer. A QA403 selected but *offline* keeps both halves and
- * dashes them: the row is what the bar's width is laid out around, and a group that vanishes the
- * moment a cable is pulled moves every control beside it.
+ * **The three sensors are the QA403's own housekeeping** — its USB supply rail, what it draws, and
+ * how warm it has become — and an analyzer that does not measure them must not show dashes for
+ * something it was never going to answer. A QA403 selected but *offline* keeps the group and dashes
+ * it: the group is what the bar's width is laid out around, and one that vanishes the moment a cable
+ * is pulled moves every control beside it.
+ *
+ * The serial number and firmware version were the first two rows here until 2026-12-11, when they
+ * moved into the analyzer's own settings dialog (`deviceIdentityRows`): they are read once, at
+ * connect, and never change, so they were spending the bar's width on a figure nobody reads twice.
  *
  * Three sensors where the vendor's status bar has four: its ISO Current reads `---` on a QA403, and
  * the register behind it answers a constant (4626, i.e. 0x1212) on this model rather than a
@@ -85,27 +85,6 @@ export function telemetryRows(status: DeviceStatus | null): TelemetryRow[] {
   const telemetry = status.telemetry
 
   const rows: TelemetryRow[] = []
-
-  if (status.connected || isQa40x) {
-    rows.push({
-      key: 'serial',
-      label: 'S/N',
-      value: status.connected ? status.serialNumber : TELEMETRY_DASH,
-      title: 'Serial number',
-      icon: ICON.serial,
-      iconClass: 'text-neutral-400 dark:text-neutral-500',
-      valueClass: VALUE,
-    })
-    rows.push({
-      key: 'firmware',
-      label: 'FW',
-      value: status.connected ? status.firmwareVersion : TELEMETRY_DASH,
-      title: 'Firmware version',
-      icon: ICON.firmware,
-      iconClass: 'text-sky-600 dark:text-sky-400',
-      valueClass: VALUE,
-    })
-  }
 
   if (telemetry || isQa40x) {
     rows.push({
@@ -140,6 +119,49 @@ export function telemetryRows(status: DeviceStatus | null): TelemetryRow[] {
     })
   }
 
+  return rows
+}
+
+/** One row of the "Open device" card at the top of the QA40x and sound-card settings dialogs. */
+export interface IdentityRow {
+  key: 'device' | 'serial' | 'firmware'
+  label: string
+  value: string
+  title: string
+}
+
+/**
+ * What the open analyzer called itself when it was connected: its name, serial number and firmware.
+ * Shown in the analyzer's own settings dialog rather than on the status bar, where it spent the
+ * width of two readings on figures that are read once at connect and never change.
+ *
+ * Empty while nothing is open — the dialog then says so in a sentence rather than dashing three
+ * rows. **A sound card has no serial number** (the device reports `—`), so that row is left out
+ * rather than printed as a dash beside a real one; and what a sound card reports as its
+ * "firmware" is the PortAudio library's version, so it is labelled as that. A split reports both
+ * halves in each field, in signal order, and keeps the plain labels.
+ */
+export function deviceIdentityRows(status: DeviceStatus | null): IdentityRow[] {
+  if (!status?.connected) return []
+  const rows: IdentityRow[] = [
+    { key: 'device', label: 'Device', value: status.productName, title: 'What the open analyzer calls itself' },
+  ]
+  const serial = status.serialNumber?.trim() ?? ''
+  if (serial !== '' && serial !== TELEMETRY_DASH) {
+    rows.push({ key: 'serial', label: 'Serial number', value: serial, title: 'Serial number, read from the device when it was opened' })
+  }
+  const firmware = status.firmwareVersion?.trim() ?? ''
+  if (firmware !== '') {
+    const library = status.deviceKind === 'SoundCard'
+    rows.push({
+      key: 'firmware',
+      label: library ? 'Audio library' : 'Firmware',
+      value: firmware,
+      title: library
+        ? 'A sound card reports no firmware of its own: this is the version of PortAudio, the library the app reaches it through.'
+        : 'Firmware version, read from the device when it was opened',
+    })
+  }
   return rows
 }
 

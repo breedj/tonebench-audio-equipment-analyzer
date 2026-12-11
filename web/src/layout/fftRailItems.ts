@@ -46,10 +46,15 @@ export interface FftDrawerViews {
  * being what a reader of a spectrum looks at while it runs; Annotations, Notes and History, the
  * handover's three standard tabs, follow in its order.</p>
  *
+ * <p><b>Readouts is first and always offered</b> (2026-12-11, forum post #90): the large tiles a
+ * reader at the bench watches while turning a trimmer, which is the reason to open the drawer at
+ * all on a running spectrum.</p>
+ *
  * <p><b>The ids are stored</b> (the open tab, per kind, on `ui.railPins`), like the rail's.</p>
  */
 export function fftDrawerTabs(views: FftDrawerViews): DrawerTabSpec[] {
   return [
+    { id: 'readouts', label: 'Readouts', paths: DRAWER_ICON.readouts, ink: '#059669' },
     { id: 'spectrogram', label: 'Spectrogram', paths: DRAWER_ICON.spectrogram, ink: '#0e7490', hidden: !views.spectrogram },
     { id: 'oscilloscope', label: 'Oscilloscope', paths: DRAWER_ICON.oscilloscope, ink: '#2563eb', hidden: !views.oscilloscope },
     { id: 'harmonics', label: 'Harmonics', paths: DRAWER_ICON.harmonics, ink: '#db2777', hidden: !views.harmonics },

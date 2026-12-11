@@ -907,6 +907,33 @@ export interface RailPinsConfig {
   shortcutModifier?: string | null
   /** The results drawer under the chart, per kind — see layout/resultsDrawer.ts. Absent on an older document. */
   drawers?: Record<string, ResultsDrawerStored> | null
+  /**
+   * The Readouts tab's tiles, per kind, in drawing order — see readouts/widgets.ts. Absent or null
+   * on an older document, which opens the default tiles; read through normaliseWidgets.
+   */
+  readouts?: Record<string, ReadoutWidgetStored[]> | null
+  /**
+   * Per kind, the drawer tabs moved out of the drawer and where to (`tab:<id>` → zone and order) —
+   * see layout/dock.ts. Absent or null on an older document: every tab at home.
+   */
+  docks?: Record<string, Record<string, DockEntryStored>> | null
+}
+
+/** One panel's place outside its home, as stored; normalised by layout/dock.ts on the way in. */
+export interface DockEntryStored {
+  zone: string
+  order: number
+}
+
+/** One Readouts tile as stored; normalised by readouts/widgets.ts on the way in. */
+export interface ReadoutWidgetStored {
+  id: string
+  metric: string
+  secondary: string | null
+  channel: string
+  cols: number
+  rows: number
+  bar: { min: number; max: number } | null
 }
 
 /** One kind's results drawer as stored: the tab, whether it is open, the dragged height (0 = default). */

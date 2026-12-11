@@ -1,0 +1,244 @@
+/**
+ * The Readouts tab: large measurement tiles, each one reading from the FFT screen's own readouts,
+ * at a size the bench chooses and optionally with a level bar (forum post #90, 2026-12-10, and
+ * Joost's follow-up of 2026-12-11).
+ *
+ * <p>Everything here is the arithmetic of that, kept out of the components for this project's
+ * usual reason: nothing in a <code>.vue</code> is testable under the node environment vitest runs
+ * in. The figures themselves are not computed here at all — a tile shows a `MetricTile` from
+ * `channelTiles` (metrics.ts) by its label, which is what keeps its n/a, its weighting qualifier
+ * and its warning identical to the chip on the chart's toolbar.</p>
+ *
+ * <p><b>Stored per measurement kind, on this bench</b> (Joost, 2026-12-11): on the `ui.railPins`
+ * document beside the pinned panels, not in a project file. A repair bench sets its tiles up once
+ * and every FFT measurement shows them.</p>
+ */
+import { READOUT_BAR_RANGES, type ReadoutBarScale } from '../metrics'
+import { panelOrderAfterDrop } from '../panels/panelOrder'
+
+export type ReadoutChannel = 'L' | 'R'
+
+export interface ReadoutBarRange {
+  min: number
+  max: number
+}
+
+export interface ReadoutWidget {
+  /** Stable within one kind's list: the drag and the ⚙ popover address a tile by it. */
+  id: string
+  /** A label from `AVAILABLE_METRIC_LABELS`: which reading the big figure is. */
+  metric: string
+  /** A second reading printed small under the first ("−101.41 dB" under "0.00085 %"), or null. */
+  secondary: string | null
+  channel: ReadoutChannel
+  /** Width in grid columns, of {@link READOUT_GRID_COLUMNS}. */
+  cols: number
+  /** Height in grid rows of {@link READOUT_ROW_PX}. */
+  rows: number
+  /** The bar's range in the reading's own bar unit; null draws no bar. */
+  bar: ReadoutBarRange | null
+}
+
+export const READOUT_GRID_COLUMNS = 12
+/** One grid row; a tile is a whole number of them, so a row of tiles lines up. */
+export const READOUT_ROW_PX = 64
+export const READOUT_MIN_COLS = 2
+export const READOUT_MIN_ROWS = 1
+export const READOUT_MAX_ROWS = 6
+/** More than a bench could read; it keeps a hand-edited document from drawing a thousand tiles. */
+export const READOUT_MAX_WIDGETS = 32
+
+/**
+ * What a kind with nothing stored opens on: the forum mockup's four tiles, on the left input, in one
+ * row of a wide drawer. THD+N and the RMS level carry a bar and their decibel twin underneath.
+ */
+export const DEFAULT_READOUT_WIDGETS: readonly ReadoutWidget[] = [
+  { id: 'w1', metric: 'THD+N %', secondary: 'THD+N dB', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.ratio } },
+  { id: 'w2', metric: 'RMS Volts', secondary: 'RMS dBV', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.level } },
+  { id: 'w3', metric: 'Freq Hz', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+  { id: 'w4', metric: 'SINAD dB', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+]
+
+export function defaultReadoutWidgets(): ReadoutWidget[] {
+  return DEFAULT_READOUT_WIDGETS.map(cloneWidget)
+}
+
+function cloneWidget(w: ReadoutWidget): ReadoutWidget {
+  return { ...w, bar: w.bar ? { ...w.bar } : null }
+}
+
+function clampInt(value: unknown, lo: number, hi: number, fallback: number): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback
+  return Math.min(hi, Math.max(lo, n))
+}
+
+function isRange(value: unknown): value is ReadoutBarRange {
+  if (typeof value !== 'object' || value === null) return false
+  const { min, max } = value as Record<string, unknown>
+  return typeof min === 'number' && typeof max === 'number' && Number.isFinite(min) && Number.isFinite(max) && min < max
+}
+
+/**
+ * A stored list read against the readings this build knows. **Null means nothing was stored** and
+ * the caller opens the defaults; an empty array is a bench that removed every tile, and stays
+ * empty. A tile naming a reading this build does not have is dropped rather than drawn blank, a
+ * secondary it does not have is dropped on its own, and every size is clamped into the grid.
+ * Never throws.
+ */
+export function normaliseWidgets(stored: unknown, known: readonly string[]): ReadoutWidget[] | null {
+  if (!Array.isArray(stored)) return null
+  const knownSet = new Set(known)
+  const seen = new Set<string>()
+  const out: ReadoutWidget[] = []
+  for (const raw of stored) {
+    if (out.length >= READOUT_MAX_WIDGETS) break
+    if (typeof raw !== 'object' || raw === null) continue
+    const w = raw as Record<string, unknown>
+    const id = typeof w.id === 'string' ? w.id.trim() : ''
+    const metric = typeof w.metric === 'string' ? w.metric : ''
+    if (id === '' || seen.has(id) || !knownSet.has(metric)) continue
+    seen.add(id)
+    const secondary = typeof w.secondary === 'string' && knownSet.has(w.secondary) && w.secondary !== metric ? w.secondary : null
+    out.push({
+      id,
+      metric,
+      secondary,
+      channel: w.channel === 'R' ? 'R' : 'L',
+      cols: clampInt(w.cols, READOUT_MIN_COLS, READOUT_GRID_COLUMNS, 3),
+      rows: clampInt(w.rows, READOUT_MIN_ROWS, READOUT_MAX_ROWS, 2),
+      bar: isRange(w.bar) ? { min: w.bar.min, max: w.bar.max } : null,
+    })
+  }
+  return out
+}
+
+/** An id not yet used in the list: `w` and the next free number. */
+export function nextWidgetId(list: readonly ReadoutWidget[]): string {
+  const used = new Set(list.map((w) => w.id))
+  let n = list.length + 1
+  while (used.has(`w${n}`)) n++
+  return `w${n}`
+}
+
+/**
+ * The reading a tile shows small under its figure when one is added: a percentage's decibel twin,
+ * a voltage's dBV. Null where there is no obvious twin — the tile can still be given one by hand.
+ */
+export function suggestedSecondary(metric: string, known: readonly string[]): string | null {
+  const twins: Record<string, string> = {
+    'RMS Volts': 'RMS dBV',
+    'Pk Vrms': 'Pk dBV',
+    'Freq Hz': 'Note',
+  }
+  const candidate = twins[metric] ?? (metric.endsWith(' %') ? `${metric.slice(0, -2)} dB` : null)
+  return candidate !== null && known.includes(candidate) ? candidate : null
+}
+
+/**
+ * A tile added from "+ Add measurement": appended at the end, three columns by two rows, with its
+ * decibel twin underneath where it has one and a bar where its reading can carry one (`barScale`,
+ * the scale of the reading's bar as the live tile reports it, or null).
+ */
+export function addWidget(
+  list: readonly ReadoutWidget[],
+  metric: string,
+  channel: ReadoutChannel,
+  known: readonly string[],
+  barScale: ReadoutBarScale | null,
+): ReadoutWidget[] {
+  if (list.length >= READOUT_MAX_WIDGETS || !known.includes(metric)) return list.slice()
+  return [
+    ...list,
+    {
+      id: nextWidgetId(list),
+      metric,
+      secondary: suggestedSecondary(metric, known),
+      channel,
+      cols: 3,
+      rows: 2,
+      bar: barScale ? { ...READOUT_BAR_RANGES[barScale] } : null,
+    },
+  ]
+}
+
+export function removeWidget(list: readonly ReadoutWidget[], id: string): ReadoutWidget[] {
+  return list.filter((w) => w.id !== id)
+}
+
+/**
+ * One tile changed from its ⚙ popover or its resize grip. The size is clamped into the grid and a
+ * bar range that is not a range (min at or above max, or not a number) is refused — the tile keeps
+ * the bar it had — rather than drawing a bar that can never fill.
+ */
+export function updateWidget(list: readonly ReadoutWidget[], id: string, patch: Partial<Omit<ReadoutWidget, 'id'>>): ReadoutWidget[] {
+  return list.map((w) => {
+    if (w.id !== id) return w
+    const next: ReadoutWidget = { ...w, ...patch }
+    next.cols = clampInt(next.cols, READOUT_MIN_COLS, READOUT_GRID_COLUMNS, w.cols)
+    next.rows = clampInt(next.rows, READOUT_MIN_ROWS, READOUT_MAX_ROWS, w.rows)
+    if (next.bar !== null && !isRange(next.bar)) next.bar = w.bar
+    if (next.secondary === next.metric) next.secondary = null
+    return next
+  })
+}
+
+/** A tile dropped before or after another: the stored order is the drawing order. */
+export function moveWidget(list: readonly ReadoutWidget[], dragged: string, over: string, after: boolean): ReadoutWidget[] {
+  const order = panelOrderAfterDrop(
+    list.map((w) => w.id),
+    dragged,
+    over,
+    after,
+  )
+  const byId = new Map(list.map((w) => [w.id, w]))
+  return order.map((id) => byId.get(id)!).filter(Boolean)
+}
+
+/**
+ * The span a resize grip lands on: the start span plus however many whole columns and rows the
+ * pointer has moved, rounded to the nearest, then clamped. `colPx` is one column's width
+ * including its share of the gap, `rowPx` likewise.
+ */
+export function spanAfterResize(
+  start: { cols: number; rows: number },
+  dxPx: number,
+  dyPx: number,
+  colPx: number,
+  rowPx: number,
+): { cols: number; rows: number } {
+  const dCols = colPx > 0 ? Math.round(dxPx / colPx) : 0
+  const dRows = rowPx > 0 ? Math.round(dyPx / rowPx) : 0
+  return {
+    cols: clampInt(start.cols + dCols, READOUT_MIN_COLS, READOUT_GRID_COLUMNS, start.cols),
+    rows: clampInt(start.rows + dRows, READOUT_MIN_ROWS, READOUT_MAX_ROWS, start.rows),
+  }
+}
+
+/**
+ * A formatted reading split into its figure and its unit, for the big type: "0.00085 %" is
+ * "0.00085" and "%", "12.34 mW (8Ω)" is "12.34" and "mW (8Ω)". Text with no leading number — a
+ * dash, "n/a", a note name — is the whole figure with no unit.
+ */
+export function readoutParts(text: string): { figure: string; unit: string } {
+  const match = /^([−+-]?\d[\d.,]*)\s+(.+)$/.exec(text.trim())
+  return match ? { figure: match[1], unit: match[2] } : { figure: text, unit: '' }
+}
+
+/** How full a bar is, 0 to 1, clamped: a reading off either end of its range pins to that end. */
+export function barFraction(value: number, range: ReadoutBarRange): number {
+  if (!Number.isFinite(value) || !(range.max > range.min)) return 0
+  return Math.min(1, Math.max(0, (value - range.min) / (range.max - range.min)))
+}
+
+/** Five evenly spaced tick values across a range, both ends included. */
+export function barTicks(range: ReadoutBarRange, count = 5): number[] {
+  const n = Math.max(2, count)
+  return Array.from({ length: n }, (_, i) => range.min + ((range.max - range.min) * i) / (n - 1))
+}
+
+/** A tick's label: whole numbers as they are, with a sign on the positive ones of a range that crosses zero. */
+export function formatBarTick(value: number, range: ReadoutBarRange): string {
+  const rounded = Math.abs(value) >= 10 ? Math.round(value) : Math.round(value * 10) / 10
+  const text = rounded === 0 ? '0' : String(rounded).replace('-', '−')
+  return range.min < 0 && range.max > 0 && rounded > 0 ? `+${text}` : text
+}

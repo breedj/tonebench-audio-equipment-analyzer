@@ -1058,6 +1058,13 @@ const { showPage } = useManual()
       </thead>
       <tbody>
         <tr>
+          <td>Readouts</td>
+          <td>
+            Large tiles of the readings, for reading from across the bench — see <em>The Readouts tab</em>
+            below. Always offered, and the first tab.
+          </td>
+        </tr>
+        <tr>
           <td>Spectrogram, Oscilloscope, Harmonics, Other peaks</td>
           <td>
             The four extra views, each a tab only while the View menu (or the Display panel) has it on.
@@ -1102,16 +1109,7 @@ const { showPage } = useManual()
           <td>Open or close</td>
           <td>
             Press a tab to open the drawer on it; press the open tab, or the chevron at the right, to
-            close it to its strip. Closed, it remembers the tab and the height for next time.
-          </td>
-        </tr>
-        <tr>
-          <td>Resize</td>
-          <td>
-            Drag the grip on its bottom edge: down makes it taller, up shorter, and dragging it most of
-            the way up closes it. It is never taller than the window shows at once. A double-click on
-            the grip goes back to the starting height; with the grip focused, ↑ and ↓ resize it by a
-            step.
+            close it to its strip. Closed, it remembers the tab for next time.
           </td>
         </tr>
       </tbody>
@@ -1119,6 +1117,79 @@ const { showPage } = useManual()
     <p>
       The tab and whether the drawer is open are remembered for every FFT measurement,
       the way pinned panels are, and kept in the app's own settings rather than in the project file.
+    </p>
+    <h3>Moving a tab out of the drawer</h3>
+    <p>
+      Drag a tab out of the strip and a small guide appears over the screen: drop on
+      <strong>Above the chart</strong>, <strong>Between the chart and the tabs</strong> or
+      <strong>Below the tabs</strong> and the panel becomes a card of its own there, its tab gone from
+      the strip. A card has a grip to drag it again, a <strong>⋯</strong> menu with the same places,
+      and <strong>×</strong> to put it back on the tabs. A panel moved keeps everything in it — a note
+      half typed, an open dialog, the spectrogram's history. A card above the chart takes its height
+      from the chart, down to the chart's smallest; one below it leaves the chart as it is and the
+      column scrolls.
+    </p>
+    <p>
+      Readouts, Harmonics, Other peaks, Annotations, Notes and History can also go into
+      <strong>a window of their own</strong>, for a second monitor: drop on that target, drag the
+      tab off the edge of the page, or choose it from the card's ⋯ menu. The browser has to allow
+      pop-ups for the page; if it does not, the strip says so. The window is part of this page, not
+      a second copy of the app: it shows the measurement that is open, and when you open a
+      measurement that has no such panel it says so until you come back to one that does. Closing
+      the window puts the panel back on the tabs. Reloading or closing the main window closes its
+      windows too; after a reload the strip offers <strong>Reopen</strong>, one window per click,
+      which is all a browser allows. The spectrogram and the oscilloscope cannot go into a window yet.
+    </p>
+    <p>
+      Where each panel is, is remembered for every FFT measurement on this bench, like the drawer's
+      tab.
+    </p>
+    <h3>The Readouts tab</h3>
+    <p>
+      The readings set large, for a bench where the screen is a step away: a THD+N figure to watch
+      while a bias trimmer is turned, a level to watch while a gain is set. Each tile is one reading
+      from the same list the readout chips offer, on one input, at a size you choose, and every
+      figure is the chip's own — the same <em>n/a</em> on a two-tone stimulus, the same weighting
+      and band, the same amber warning when the fundamental is not the tone you are playing.
+    </p>
+    <table>
+      <tbody>
+        <tr>
+          <td>Add measurement</td>
+          <td>
+            At the right of the tab strip. Pick the <strong>Reading</strong>, the <strong>Input</strong>,
+            an optional <strong>Second line</strong> printed small under the figure (a percentage
+            suggests its dB figure, a voltage its dBV), whether it shows a <strong>bar</strong> and its
+            <strong>Bottom</strong> and <strong>Top</strong>, and its <strong>Width</strong> in twelfths
+            of the row and <strong>Height</strong> in rows.
+          </td>
+        </tr>
+        <tr>
+          <td>The bar</td>
+          <td>
+            A level, so a percentage is drawn at its dB figure: THD+N 0.001 % fills a −140 … 0 dB bar
+            to −100. Readings that are not levels — a frequency, a note, a power — have no bar. A
+            figure off either end pins the bar to that end.
+          </td>
+        </tr>
+        <tr>
+          <td>⚙ and ×</td>
+          <td>On a tile, shown when the pointer is over it: edit the tile, or remove it.</td>
+        </tr>
+        <tr>
+          <td>Move and resize</td>
+          <td>
+            Drag a tile by the dots at its top left to put it before or after another; drag its bottom
+            right corner to make it wider or taller, in whole columns and rows. The figure grows with
+            the tile.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      A new FFT measurement opens on four tiles: THD+N % and the RMS level with bars, the frequency and
+      SINAD. The tiles are kept for every FFT measurement on this bench, with the pinned panels, and
+      not in the project file; remove them all and the tab offers to put the default tiles back.
     </p>
     <h3>Readout chips</h3>
     <p>

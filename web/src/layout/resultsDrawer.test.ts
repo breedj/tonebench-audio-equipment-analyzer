@@ -62,6 +62,6 @@ describe('the height', () => {
     expect(drawer).not.toMatch(/:style="\{ height:/)
     expect(drawer).not.toContain('role="separator"')
     // flex-auto, not flex-1: a zero basis in a column with no height of its own would draw the body empty.
-    expect(drawer).toContain('class="min-h-0 flex-auto overflow-y-auto')
+    expect(drawer).toContain("'min-h-0 flex-auto overflow-y-auto")
   })
 })

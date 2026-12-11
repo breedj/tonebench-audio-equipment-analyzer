@@ -104,7 +104,7 @@ describe('the FFT screen results drawer', () => {
   it('puts Notes, History and the extra views in the drawer, not under the chart', () => {
     const branch = fftBranch()
     const drawer = branch.indexOf('<ResultsDrawer')
-    for (const tag of ['<SpectrogramChart', '<OscilloscopeChart', '<HarmonicsTable', '<OtherPeaksTable', '<MeasurementNotesPanel', '<HistoryTable', 'section="annotations"']) {
+    for (const tag of ['<ReadoutsPanel', '<SpectrogramChart', '<OscilloscopeChart', '<HarmonicsTable', '<OtherPeaksTable', '<MeasurementNotesPanel', '<HistoryTable', 'section="annotations"']) {
       expect(branch.indexOf(tag), tag).toBeGreaterThan(drawer)
     }
   })
@@ -119,16 +119,25 @@ describe('the FFT screen results drawer', () => {
   it('offers every tab when every view is on, and hides only the views that are off', () => {
     expect(fftDrawerTabs(ALL_VIEWS_ON).filter((tab) => tab.hidden)).toEqual([])
     const none = fftDrawerTabs({ spectrogram: false, oscilloscope: false, harmonics: false, otherPeaks: false })
-    expect(none.filter((tab) => !tab.hidden).map((tab) => tab.id)).toEqual(['annotations', 'notes', 'history'])
+    expect(none.filter((tab) => !tab.hidden).map((tab) => tab.id)).toEqual(['readouts', 'annotations', 'notes', 'history'])
     // Hidden, not absent: the spectrogram's body stays mounted and keeps its history.
     expect(none.map((tab) => tab.id)).toContain('spectrogram')
   })
 
   it('keeps every tab body mounted: shown and hidden by v-show, never by v-if', () => {
     const drawer = read('../components/ResultsDrawer.vue')
-    const panel = drawer.slice(drawer.indexOf('role="tabpanel"') - 200, drawer.indexOf('role="tabpanel"'))
+    const at = drawer.indexOf("? 'tabpanel'")
+    const panel = drawer.slice(drawer.indexOf('<Teleport v-for="tab in tabs"'), at)
     expect(panel).toContain('v-for="tab in tabs"')
     expect(panel).toContain('v-show=')
     expect(panel).not.toContain('v-if=')
+  })
+
+  // A tab taken out of the drawer (layout/dock.ts) is the same element teleported, never a second
+  // copy: an open dialog, a half-typed note and the spectrogram's history live in the instance.
+  it('moves a tab out of the drawer by teleporting its body, never by remounting it', () => {
+    const drawer = read('../components/ResultsDrawer.vue')
+    expect(drawer).toContain('<Teleport v-for="tab in tabs" :key="tab.id" defer :to="targetOf(tab.id)" :disabled="isHome(tab.id)">')
+    expect((drawer.match(/<slot :name="`tab-\$\{tab\.id\}`" \/>/g) ?? []).length).toBe(1)
   })
 })

@@ -77,6 +77,7 @@ import AcImpedanceImportDialog from './components/AcImpedanceImportDialog.vue'
 import ChartDisplayPanel from './components/ChartDisplayPanel.vue'
 import IconRailLayout from './components/IconRailLayout.vue'
 import ResultsDrawer from './components/ResultsDrawer.vue'
+import ReadoutsPanel from './components/ReadoutsPanel.vue'
 import AnnotationsDrawerPanel, { type AnnotationTableView } from './components/AnnotationsDrawerPanel.vue'
 import { sweepDrawerTabs, sweepRailItems } from './layout/sweepRailItems'
 import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
@@ -9369,6 +9370,18 @@ onBeforeUnmount(() => stopLoadPolling?.())
             </div>
 
             <ResultsDrawer :tabs="fftDrawerTabList" :badges="drawerBadges">
+              <!-- The large tiles of forum post #90: any reading the chips have, at a size read from
+                   across the bench, optionally with a bar (readouts/widgets.ts). -->
+              <template #tab-readouts>
+                <ReadoutsPanel
+                  :meters="meters"
+                  :capture-tones="captureTones"
+                  :intermodulation="intermodulation"
+                  :imd-unresolved="imdUnresolved"
+                  :noise="noise"
+                  :multitone="multitone"
+                />
+              </template>
               <!-- The four extra views are tabs the View menu shows or hides; a hidden one's body
                    stays mounted, so the spectrogram keeps its history (layout/fftRailItems.ts). -->
               <template #tab-spectrogram>

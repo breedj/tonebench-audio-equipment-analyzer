@@ -149,4 +149,82 @@ public class RailPinsConfigTests
         Assert.False(With("FftSpectrum", null).IsValid);
         Assert.False(With("FftSpectrum", new(new string('x', 65), true, 280)).IsValid);
     }
+
+    /// <summary>
+    /// The Readouts tiles ride on the same document. Absent reads as null — the client's "open the
+    /// default tiles" — and keeps the pins; present, the list round-trips in its own order, the bar
+    /// and its absence included. An empty list is a bench that removed every tile, not an error.
+    /// </summary>
+    [Fact]
+    public void TheReadouts_SurviveARoundTrip_InOrder_AndTheirAbsenceReadsAsNull()
+    {
+        var old = JsonSerializer.Deserialize<RailPinsConfig>("""{"kinds":{"FftSpectrum":["fft"]}}""", Web);
+        Assert.Null(old!.Readouts);
+
+        ReadoutWidgetState[] tiles =
+        [
+            new("w2", "RMS Volts", "RMS dBV", "R", 4, 2, new ReadoutBarRange(-80, 20)),
+            new("w1", "Freq Hz", null, "L", 2, 1, null),
+        ];
+        var pins = new RailPinsConfig(
+            new Dictionary<string, string[]> { ["FftSpectrum"] = ["fft"] },
+            null,
+            null,
+            new Dictionary<string, ReadoutWidgetState[]> { ["FftSpectrum"] = tiles, ["ImdVsAmplitude"] = [] });
+
+        var back = JsonSerializer.Deserialize<RailPinsConfig>(JsonSerializer.Serialize(pins, Web), Web)!;
+
+        Assert.True(back.IsValid);
+        Assert.Equal(tiles, back.Readouts!["FftSpectrum"]);
+        Assert.Empty(back.Readouts["ImdVsAmplitude"]);
+        Assert.Equal(["fft"], back.Kinds["FftSpectrum"]);
+    }
+
+    /// <summary>
+    /// A tile is checked for shape only: a reading this build does not know, a channel it does not
+    /// know and a size out of range are the client's to drop and clamp. Refused: a missing entry, a
+    /// blank kind, and a list longer than anything a bench could read.
+    /// </summary>
+    [Fact]
+    public void AReadoutsEntry_IsCheckedOnlyForShape()
+    {
+        RailPinsConfig With(string kind, ReadoutWidgetState[]? tiles) => new(
+            new Dictionary<string, string[]>(), null, null, new Dictionary<string, ReadoutWidgetState[]> { [kind] = tiles! });
+
+        Assert.True(With("FftSpectrum", [new("w1", "A reading from a later build", null, "Q", -3, 99, null)]).IsValid);
+        Assert.False(With(" ", []).IsValid);
+        Assert.False(With("FftSpectrum", null).IsValid);
+        Assert.False(With("FftSpectrum", [null!]).IsValid);
+        Assert.False(With("FftSpectrum", Enumerable.Range(0, RailPinsConfig.MaxReadoutsPerKind + 1)
+            .Select(i => new ReadoutWidgetState($"w{i}", "THD %", null, "L", 2, 1, null)).ToArray()).IsValid);
+    }
+
+    /// <summary>
+    /// The dock rides on the same document: which drawer tabs are out of the drawer and where.
+    /// Absent reads as null — every tab in the drawer — and keeps the pins; present, it round-trips.
+    /// A zone this build does not know is kept, the client sending that panel home.
+    /// </summary>
+    [Fact]
+    public void TheDock_SurvivesARoundTrip_AndOnlyItsShapeIsChecked()
+    {
+        var old = JsonSerializer.Deserialize<RailPinsConfig>("""{"kinds":{"FftSpectrum":["fft"]}}""", Web);
+        Assert.Null(old!.Docks);
+
+        var dock = new Dictionary<string, Dictionary<string, DockPlacement>>
+        {
+            ["FFTSpectrum"] = new() { ["tab:harmonics"] = new("center-top", 0), ["tab:readouts"] = new("a zone from a later build", 1) },
+        };
+        var pins = new RailPinsConfig(new Dictionary<string, string[]>(), null, null, null, dock);
+        var back = JsonSerializer.Deserialize<RailPinsConfig>(JsonSerializer.Serialize(pins, Web), Web)!;
+
+        Assert.True(back.IsValid);
+        Assert.Equal(new DockPlacement("center-top", 0), back.Docks!["FFTSpectrum"]["tab:harmonics"]);
+
+        RailPinsConfig With(string panel, DockPlacement? place) => new(
+            new Dictionary<string, string[]>(), null, null, null,
+            new Dictionary<string, Dictionary<string, DockPlacement>> { ["FFTSpectrum"] = new() { [panel] = place! } });
+        Assert.False(With(" ", new("center-top", 0)).IsValid);
+        Assert.False(With("tab:notes", null).IsValid);
+        Assert.False(With(new string('x', 65), new("center-top", 0)).IsValid);
+    }
 }

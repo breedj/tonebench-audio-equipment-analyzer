@@ -37,37 +37,47 @@ function close() {
   open.value = false
 }
 
+/**
+ * The document the popover is in: the app's own, or a panel window's (layout/panelWindows.ts),
+ * whose root also carries `id="app"`. Taken when it opens, so its listeners go on the window the
+ * press and the key will happen in.
+ */
+let host: Document = document
+
 function onPointerDown(event: PointerEvent) {
   const target = event.target
-  if (!(target instanceof Element)) return
-  if (root.value?.contains(target)) return
-  if (target.closest('dialog')) return
-  if (!document.getElementById('app')?.contains(target)) return
+  // `Element` is per window: a press in a panel window is an element of that window's realm.
+  if (!target || typeof (target as Element).closest !== 'function') return
+  const el = target as Element
+  if (root.value?.contains(el)) return
+  if (el.closest('dialog')) return
+  if (!host.getElementById('app')?.contains(el)) return
   close()
 }
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
-  if (document.querySelector('dialog[open]')) return
+  if (host.querySelector('dialog[open]')) return
   event.preventDefault()
   close()
 }
 
 watch(open, (isOpen) => {
   if (isOpen) {
-    document.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('keydown', onKeydown, true)
+    host = root.value?.ownerDocument ?? document
+    host.addEventListener('pointerdown', onPointerDown, true)
+    ;(host.defaultView ?? window).addEventListener('keydown', onKeydown, true)
     emit('opened')
   } else {
-    document.removeEventListener('pointerdown', onPointerDown, true)
-    window.removeEventListener('keydown', onKeydown, true)
+    host.removeEventListener('pointerdown', onPointerDown, true)
+    ;(host.defaultView ?? window).removeEventListener('keydown', onKeydown, true)
     emit('closed')
   }
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onPointerDown, true)
-  window.removeEventListener('keydown', onKeydown, true)
+  host.removeEventListener('pointerdown', onPointerDown, true)
+  ;(host.defaultView ?? window).removeEventListener('keydown', onKeydown, true)
 })
 
 defineExpose({ close })

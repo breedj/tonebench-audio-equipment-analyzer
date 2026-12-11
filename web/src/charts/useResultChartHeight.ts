@@ -444,6 +444,10 @@ export function useResultChartHeight(
       mainObserver.observe(main)
       const chartColumn = root.value?.closest(`[${CHART_COLUMN_ATTRIBUTE}]`)
       if (chartColumn) mainObserver.observe(chartColumn)
+      // A results-drawer tab moved above the chart (layout/dock.ts) changes what is above it
+      // without resizing the column, which is a fixed-height scroll box.
+      const topZone = chartColumn?.querySelector('[data-dock-zone="center-top"]')
+      if (topZone) mainObserver.observe(topZone)
       // A toolbar that wraps onto a second row (the zoom buttons appearing after a SINGLE, a readout
       // added) changes the furniture without moving either of those, and in the icon-rail frame
       // left the drawer's strip below the fold, measured 2026-12-09. So there the chart's own rows

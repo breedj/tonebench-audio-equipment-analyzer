@@ -13,7 +13,7 @@
  * <i>Move to trash</i> / <i>Cancel</i>, the second does it. It is a trash and can be restored, so a
  * confirm rather than a dialog.</p>
  */
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 
 const props = defineProps<{
   /** What the menu is for, for its button's accessible name. */
@@ -32,6 +32,13 @@ const confirming = ref(false)
 const button = ref<HTMLButtonElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
 const position = ref<Record<string, string>>({})
+/**
+ * The document the button is in: the app's own, or a panel window's when the History tab has been
+ * moved into one (layout/panelWindows.ts). The list is teleported into that document's body and
+ * listens to that window, or it would open on the other screen.
+ */
+const host = shallowRef<Document>(document)
+const hostWindow = () => host.value.defaultView ?? window
 
 /** Roughly the menu's height, for deciding whether it fits below; only the side is chosen by it. */
 const ESTIMATED_MENU_PX = 230
@@ -39,11 +46,12 @@ const ESTIMATED_MENU_PX = 230
 function place() {
   const rect = button.value?.getBoundingClientRect()
   if (!rect) return
-  const right = `${Math.max(8, window.innerWidth - rect.right)}px`
+  const view = hostWindow()
+  const right = `${Math.max(8, view.innerWidth - rect.right)}px`
   position.value =
-    rect.bottom + 4 + ESTIMATED_MENU_PX <= window.innerHeight
+    rect.bottom + 4 + ESTIMATED_MENU_PX <= view.innerHeight
       ? { top: `${rect.bottom + 4}px`, right }
-      : { bottom: `${window.innerHeight - rect.top + 4}px`, right }
+      : { bottom: `${view.innerHeight - rect.top + 4}px`, right }
 }
 
 function items(): HTMLElement[] {
@@ -51,13 +59,14 @@ function items(): HTMLElement[] {
 }
 
 async function show() {
+  host.value = button.value?.ownerDocument ?? document
   place()
   confirming.value = false
   open.value = true
-  document.addEventListener('pointerdown', onOutside, true)
-  window.addEventListener('keydown', onKey, true)
-  window.addEventListener('scroll', close, true)
-  window.addEventListener('resize', close)
+  host.value.addEventListener('pointerdown', onOutside, true)
+  hostWindow().addEventListener('keydown', onKey, true)
+  hostWindow().addEventListener('scroll', close, true)
+  hostWindow().addEventListener('resize', close)
   await nextTick()
   items()[0]?.focus()
 }
@@ -66,10 +75,10 @@ function close() {
   if (!open.value) return
   open.value = false
   confirming.value = false
-  document.removeEventListener('pointerdown', onOutside, true)
-  window.removeEventListener('keydown', onKey, true)
-  window.removeEventListener('scroll', close, true)
-  window.removeEventListener('resize', close)
+  host.value.removeEventListener('pointerdown', onOutside, true)
+  hostWindow().removeEventListener('keydown', onKey, true)
+  hostWindow().removeEventListener('scroll', close, true)
+  hostWindow().removeEventListener('resize', close)
 }
 
 function toggle() {
@@ -96,7 +105,7 @@ function onKey(event: KeyboardEvent) {
     const list = items()
     if (list.length === 0) return
     event.preventDefault()
-    const at = list.indexOf(document.activeElement as HTMLElement)
+    const at = list.indexOf(host.value.activeElement as HTMLElement)
     const step = event.key === 'ArrowDown' ? 1 : -1
     list[(at + step + list.length) % list.length]?.focus()
   }
@@ -140,7 +149,7 @@ onBeforeUnmount(close)
       <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
     </svg>
   </button>
-  <Teleport to="body">
+  <Teleport :to="host.body">
     <div
       v-if="open"
       ref="menu"

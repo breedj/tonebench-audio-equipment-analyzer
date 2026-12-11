@@ -1018,12 +1018,31 @@ public sealed record ReportSettingsConfig(Dictionary<string, ReportKindSettings>
 /// for the same reason: the client clamps the height and drops a tab it does not render, so nothing
 /// a newer or older build wrote here may cost the pins beside it.
 /// </param>
+/// <param name="Readouts">
+/// The Readouts tab's tiles, per kind, in drawing order (2026-12-11, forum post #90): which reading
+/// each tile shows, on which input, how big, and the range of its bar. On this document for the
+/// drawer's reason — how somebody arranges their bench's readouts is this bench's, and a project
+/// file sent elsewhere must not carry it. Null on a document written before the tab existed, which
+/// the client reads as "open the default tiles"; an empty list is a bench that removed them all.
+/// Checked for shape only: a reading this build does not know is the client's to drop.
+/// </param>
+/// <param name="Docks">
+/// Per kind, the results-drawer tabs taken out of the drawer and where to (2026-12-11): above the
+/// chart, between it and the drawer, below the drawer, or a window of their own, keyed
+/// <c>tab:&lt;id&gt;</c>. A panel with no entry is in the drawer. This bench's layout for the
+/// drawer's reason. Checked for shape only; the client drops a key or a zone it does not draw.
+/// </param>
 public sealed record RailPinsConfig(
     Dictionary<string, string[]> Kinds,
     string? ShortcutModifier = null,
-    Dictionary<string, ResultsDrawerState>? Drawers = null)
+    Dictionary<string, ResultsDrawerState>? Drawers = null,
+    Dictionary<string, ReadoutWidgetState[]>? Readouts = null,
+    Dictionary<string, Dictionary<string, DockPlacement>>? Docks = null)
 {
     public static RailPinsConfig Default { get; } = new(new Dictionary<string, string[]>());
+
+    /// <summary>More tiles than any bench could read; the client caps its own list lower.</summary>
+    public const int MaxReadoutsPerKind = 64;
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsValid =>
@@ -1034,8 +1053,45 @@ public sealed record RailPinsConfig(
         && (ShortcutModifier is null || (!string.IsNullOrWhiteSpace(ShortcutModifier) && ShortcutModifier.Length <= 16))
         && (Drawers is null || Drawers.All(drawer => !string.IsNullOrWhiteSpace(drawer.Key)
                                                      && drawer.Value is not null
-                                                     && (drawer.Value.Tab is null || drawer.Value.Tab.Length <= 64)));
+                                                     && (drawer.Value.Tab is null || drawer.Value.Tab.Length <= 64)))
+        && (Readouts is null || Readouts.All(kind => !string.IsNullOrWhiteSpace(kind.Key)
+                                                     && kind.Value is not null
+                                                     && kind.Value.Length <= MaxReadoutsPerKind
+                                                     && kind.Value.All(widget => widget is not null)))
+        && (Docks is null || Docks.All(kind => !string.IsNullOrWhiteSpace(kind.Key)
+                                               && kind.Value is not null
+                                               && kind.Value.All(panel => !string.IsNullOrWhiteSpace(panel.Key)
+                                                                          && panel.Key.Length <= 64
+                                                                          && panel.Value is not null)));
 }
+
+/// <summary>Where one panel is drawn outside its home — see <see cref="RailPinsConfig.Docks"/>.</summary>
+/// <param name="Zone">The client's zone name (<c>center-top</c>, <c>center-mid</c>, <c>center-bottom</c>,
+/// <c>window</c>); one this build does not know sends the panel home on the client.</param>
+/// <param name="Order">Place within the zone, top first.</param>
+public sealed record DockPlacement(string? Zone, int Order);
+
+/// <summary>One Readouts tile — see <see cref="RailPinsConfig.Readouts"/>. Every field is the client's
+/// vocabulary and is normalised there (web/src/readouts/widgets.ts); nothing here is refused but a
+/// missing entry.</summary>
+/// <param name="Id">The tile's id within its kind's list.</param>
+/// <param name="Metric">The reading's label, as the client's metrics list spells it ("THD+N %").</param>
+/// <param name="Secondary">A second reading printed small under the first, or null.</param>
+/// <param name="Channel">"L" or "R".</param>
+/// <param name="Cols">Width in grid columns.</param>
+/// <param name="Rows">Height in grid rows.</param>
+/// <param name="Bar">The bar's range in the reading's bar unit, or null for no bar.</param>
+public sealed record ReadoutWidgetState(
+    string? Id,
+    string? Metric,
+    string? Secondary,
+    string? Channel,
+    int Cols,
+    int Rows,
+    ReadoutBarRange? Bar);
+
+/// <summary>A Readouts tile's bar range, in the reading's own bar unit (dB, dBV…).</summary>
+public sealed record ReadoutBarRange(double Min, double Max);
 
 /// <summary>One kind's results drawer — see <see cref="RailPinsConfig.Drawers"/>.</summary>
 /// <param name="Tab">The tab last opened; kept while the drawer is closed, so the next open returns to it.</param>

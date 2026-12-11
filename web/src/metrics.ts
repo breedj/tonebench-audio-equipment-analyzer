@@ -58,6 +58,36 @@ export interface MetricTile {
    * channel in a report. Absent on every tile that is simply right.</p>
    */
   warning?: string
+  /**
+   * The figure as a number on a level axis, for the Readouts panel's bar graph — present on the
+   * readings a bar means something for, absent on the rest (a frequency, a note name, a power, a
+   * dash, an n/a). A percentage carries its decibel equivalent, so THD+N % and THD+N dB draw the
+   * same bar: the bar is a level, and a linear percentage bar would be empty for any figure worth
+   * reading. `scale` says which default range the bar is drawn on (`READOUT_BAR_RANGES`).
+   */
+  bar?: ReadoutBar
+}
+
+/** Which family of axis a bar is drawn on: each has its own default range and unit. */
+export type ReadoutBarScale = 'ratio' | 'level' | 'snr' | 'gain' | 'density'
+
+export interface ReadoutBar {
+  value: number
+  scale: ReadoutBarScale
+  /** The axis unit printed under the bar: "dB", "dBV", "dBu", "dBV/√Hz". */
+  unit: string
+}
+
+/**
+ * The range a bar opens on, per scale; a widget may set its own. Ratio and level follow the
+ * forum mockup of 2026-12-10 (THD+N on −140…0 dB, RMS on −80…+20 dBV).
+ */
+export const READOUT_BAR_RANGES: Record<ReadoutBarScale, { min: number; max: number }> = {
+  ratio: { min: -140, max: 0 },
+  level: { min: -80, max: 20 },
+  snr: { min: 0, max: 140 },
+  gain: { min: -40, max: 40 },
+  density: { min: -180, max: -100 },
 }
 
 /** What a noise figure reads when the stimulus has no single fundamental to reference. */
@@ -147,6 +177,56 @@ export const AVAILABLE_METRIC_LABELS = [
   'Noise dBV/√Hz',
   'Noise in nV/√Hz',
 ] as const
+
+export type MetricLabel = (typeof AVAILABLE_METRIC_LABELS)[number]
+
+/**
+ * Which bar each reading draws in the Readouts tab, or null for none — what a tile asks before it
+ * has a live figure (a new tile added while stopped). Typed over every label, so a reading added to
+ * `AVAILABLE_METRIC_LABELS` does not compile until it says whether it has a bar; and
+ * `metrics.test.ts` checks that `channelTiles` sets exactly this scale on exactly these readings.
+ */
+export const METRIC_BAR_SCALES: Record<MetricLabel, ReadoutBarScale | null> = {
+  'Freq Hz': null,
+  Note: null,
+  'Gain dB': 'gain',
+  'THD %': 'ratio',
+  'THD dB': 'ratio',
+  'THD dBr': 'level',
+  'THD dBV': 'level',
+  'IMD %': 'ratio',
+  'IMD dB': 'ratio',
+  'TD+N %': 'ratio',
+  'TD+N dB': 'ratio',
+  'THD+N %': 'ratio',
+  'THD+N dB': 'ratio',
+  'THD+N dBr': 'level',
+  'THD+N dBV': 'level',
+  'SINAD dB': 'snr',
+  'N+D dBr': 'level',
+  'N+D dBV': 'level',
+  'N-D dBr': 'level',
+  'N-D dBV': 'level',
+  'SNR dB': 'snr',
+  'SNR dBr': 'level',
+  'Pk dBr': 'level',
+  'Pk dBV': 'level',
+  'Pk Vrms': 'level',
+  'Pk Pwr': null,
+  'RMS dBr': 'level',
+  'RMS dBV': 'level',
+  'RMS dBu': 'level',
+  'RMS Volts': 'level',
+  'RMS Pwr': null,
+  'RMS dBV(bw)': 'level',
+  'Noise dBV/√Hz': 'density',
+  'Noise in nV/√Hz': null,
+}
+
+/** The bar scale of a reading by its label; null for a label with no bar or one this build does not know. */
+export function metricBarScale(label: string): ReadoutBarScale | null {
+  return (METRIC_BAR_SCALES as Record<string, ReadoutBarScale | null>)[label] ?? null
+}
 
 /**
  * The stimulus the tiles are being read against, as the *staged* generator form reports it (see
@@ -488,10 +568,16 @@ export function channelTiles(
     caveat
       ? { label: tile.label, value: NOT_APPLICABLE, caveat, ...(band ? { band } : {}) }
       : { ...tile, ...(qualifier ? { qualifier } : {}), ...(band ? { band } : {}) }
+  const bar = (value: number, scale: ReadoutBarScale, unit: string): { bar?: ReadoutBar } =>
+    Number.isFinite(value) ? { bar: { value, scale, unit } } : {}
   const noiseTiles: MetricTile[] = noise
     ? [
-        noiseFigure({ label: 'RMS dBV(bw)', value: `${noise.bandRmsDbv.toFixed(2)} dBV` }),
-        noiseFigure({ label: 'Noise dBV/√Hz', value: `${noise.noiseDensityDbvPerRootHz.toFixed(2)} dBV/√Hz` }),
+        noiseFigure({ label: 'RMS dBV(bw)', value: `${noise.bandRmsDbv.toFixed(2)} dBV`, ...bar(noise.bandRmsDbv, 'level', 'dBV') }),
+        noiseFigure({
+          label: 'Noise dBV/√Hz',
+          value: `${noise.noiseDensityDbvPerRootHz.toFixed(2)} dBV/√Hz`,
+          ...bar(noise.noiseDensityDbvPerRootHz, 'density', 'dBV/√Hz'),
+        }),
         noiseFigure({ label: 'Noise in nV/√Hz', value: formatNvPerRootHz(noiseInputReferredNvPerRootHz(noise.noiseDensityDbvPerRootHz, dutGainDb)) }),
       ]
     : []
@@ -519,20 +605,24 @@ export function channelTiles(
   const fundamentalWarning =
     fundamentalDisplacementTitle(m.fundamentalFreqHz, stimulus?.fundamentalHz, m.binSizeHz) ?? undefined
 
+  const imdDb = imd ? ratioPercentToDb(imd.imdPercent) : NaN
+  const tdnDb = multitone ? ratioPercentToDb(multitone.tdn * 100) : NaN
+  const sinad = sinadDb(m.thdNPercent)
+
   const tiles: MetricTile[] = [
     { label: 'Freq Hz', value: `${m.fundamentalFreqHz.toFixed(3)} Hz`, ...(fundamentalWarning ? { warning: fundamentalWarning } : {}) },
     { label: 'Note', value: noteName(m.fundamentalFreqHz) },
-    { label: 'Gain dB', value: gainDb === null ? '—' : `${gainDb.toFixed(2)} dB` },
+    { label: 'Gain dB', value: gainDb === null ? '—' : `${gainDb.toFixed(2)} dB`, ...(gainDb === null ? {} : bar(gainDb, 'gain', 'dB')) },
 
-    { label: 'THD %', value: `${m.thdPercent.toFixed(5)} %` },
-    { label: 'THD dB', value: `${thdDb.toFixed(2)} dB` },
-    { label: 'THD dBr', value: `${thdDbv.toFixed(2)} dBr` },
-    { label: 'THD dBV', value: `${thdDbv.toFixed(2)} dBV` },
+    { label: 'THD %', value: `${m.thdPercent.toFixed(5)} %`, ...bar(thdDb, 'ratio', 'dB') },
+    { label: 'THD dB', value: `${thdDb.toFixed(2)} dB`, ...bar(thdDb, 'ratio', 'dB') },
+    { label: 'THD dBr', value: `${thdDbv.toFixed(2)} dBr`, ...bar(thdDbv, 'level', 'dBV') },
+    { label: 'THD dBV', value: `${thdDbv.toFixed(2)} dBV`, ...bar(thdDbv, 'level', 'dBV') },
 
     ...(imd
       ? [
-          { label: 'IMD %', value: `${imd.imdPercent.toFixed(5)} %` },
-          { label: 'IMD dB', value: `${ratioPercentToDb(imd.imdPercent).toFixed(2)} dB` },
+          { label: 'IMD %', value: `${imd.imdPercent.toFixed(5)} %`, ...bar(imdDb, 'ratio', 'dB') },
+          { label: 'IMD dB', value: `${imdDb.toFixed(2)} dB`, ...bar(imdDb, 'ratio', 'dB') },
         ]
       : imdUnresolved
         ? [
@@ -543,35 +633,35 @@ export function channelTiles(
 
     ...(multitone
       ? [
-          { label: 'TD+N %', value: `${(multitone.tdn * 100).toFixed(5)} %` },
-          { label: 'TD+N dB', value: `${ratioPercentToDb(multitone.tdn * 100).toFixed(2)} dB` },
+          { label: 'TD+N %', value: `${(multitone.tdn * 100).toFixed(5)} %`, ...bar(tdnDb, 'ratio', 'dB') },
+          { label: 'TD+N dB', value: `${tdnDb.toFixed(2)} dB`, ...bar(tdnDb, 'ratio', 'dB') },
         ]
       : []),
 
-    noiseFigure({ label: 'THD+N %', value: `${m.thdNPercent.toFixed(5)} %` }),
-    noiseFigure({ label: 'THD+N dB', value: `${thdNDb.toFixed(2)} dB` }),
-    noiseFigure({ label: 'THD+N dBr', value: `${thdNDbv.toFixed(2)} dBr` }),
-    noiseFigure({ label: 'THD+N dBV', value: `${thdNDbv.toFixed(2)} dBV` }),
+    noiseFigure({ label: 'THD+N %', value: `${m.thdNPercent.toFixed(5)} %`, ...bar(thdNDb, 'ratio', 'dB') }),
+    noiseFigure({ label: 'THD+N dB', value: `${thdNDb.toFixed(2)} dB`, ...bar(thdNDb, 'ratio', 'dB') }),
+    noiseFigure({ label: 'THD+N dBr', value: `${thdNDbv.toFixed(2)} dBr`, ...bar(thdNDbv, 'level', 'dBV') }),
+    noiseFigure({ label: 'THD+N dBV', value: `${thdNDbv.toFixed(2)} dBV`, ...bar(thdNDbv, 'level', 'dBV') }),
     // SINAD is THD+N turned over, the same arithmetic the THD sweeps' SINAD axis uses -- one
     // integral, so it is a noise figure like THD+N and reads n/a wherever THD+N does.
-    noiseFigure({ label: 'SINAD dB', value: formatSinadDb(m.thdNPercent) }),
-    noiseFigure({ label: 'N+D dBr', value: `${thdNDbv.toFixed(2)} dBr` }),
-    noiseFigure({ label: 'N+D dBV', value: `${thdNDbv.toFixed(2)} dBV` }),
+    noiseFigure({ label: 'SINAD dB', value: formatSinadDb(m.thdNPercent), ...bar(sinad, 'snr', 'dB') }),
+    noiseFigure({ label: 'N+D dBr', value: `${thdNDbv.toFixed(2)} dBr`, ...bar(thdNDbv, 'level', 'dBV') }),
+    noiseFigure({ label: 'N+D dBV', value: `${thdNDbv.toFixed(2)} dBV`, ...bar(thdNDbv, 'level', 'dBV') }),
 
-    noiseFigure({ label: 'N-D dBr', value: `${noiseOnlyDbv.toFixed(2)} dBr` }),
-    noiseFigure({ label: 'N-D dBV', value: `${noiseOnlyDbv.toFixed(2)} dBV` }),
-    noiseFigure({ label: 'SNR dB', value: `${m.snrDb.toFixed(2)} dB` }),
-    noiseFigure({ label: 'SNR dBr', value: `${noiseOnlyDbv.toFixed(2)} dBr` }),
+    noiseFigure({ label: 'N-D dBr', value: `${noiseOnlyDbv.toFixed(2)} dBr`, ...bar(noiseOnlyDbv, 'level', 'dBV') }),
+    noiseFigure({ label: 'N-D dBV', value: `${noiseOnlyDbv.toFixed(2)} dBV`, ...bar(noiseOnlyDbv, 'level', 'dBV') }),
+    noiseFigure({ label: 'SNR dB', value: `${m.snrDb.toFixed(2)} dB`, ...bar(m.snrDb, 'snr', 'dB') }),
+    noiseFigure({ label: 'SNR dBr', value: `${noiseOnlyDbv.toFixed(2)} dBr`, ...bar(noiseOnlyDbv, 'level', 'dBV') }),
 
-    { label: 'Pk dBr', value: `${m.peakDbv.toFixed(2)} dBr` },
-    { label: 'Pk dBV', value: `${m.peakDbv.toFixed(2)} dBV` },
-    { label: 'Pk Vrms', value: formatVrms(peakVrms) },
+    { label: 'Pk dBr', value: `${m.peakDbv.toFixed(2)} dBr`, ...bar(m.peakDbv, 'level', 'dBV') },
+    { label: 'Pk dBV', value: `${m.peakDbv.toFixed(2)} dBV`, ...bar(m.peakDbv, 'level', 'dBV') },
+    { label: 'Pk Vrms', value: formatVrms(peakVrms), ...bar(m.peakDbv, 'level', 'dBV') },
     { label: 'Pk Pwr', value: formatWatts(powerWatts(peakVrms, loadOhms), loadOhms) },
 
-    { label: 'RMS dBr', value: `${m.totalRmsDbv.toFixed(2)} dBr` },
-    { label: 'RMS dBV', value: `${m.totalRmsDbv.toFixed(2)} dBV` },
-    { label: 'RMS dBu', value: `${dbvToDbu(m.totalRmsDbv).toFixed(2)} dBu` },
-    { label: 'RMS Volts', value: formatVrms(rmsVrms) },
+    { label: 'RMS dBr', value: `${m.totalRmsDbv.toFixed(2)} dBr`, ...bar(m.totalRmsDbv, 'level', 'dBV') },
+    { label: 'RMS dBV', value: `${m.totalRmsDbv.toFixed(2)} dBV`, ...bar(m.totalRmsDbv, 'level', 'dBV') },
+    { label: 'RMS dBu', value: `${dbvToDbu(m.totalRmsDbv).toFixed(2)} dBu`, ...bar(dbvToDbu(m.totalRmsDbv), 'level', 'dBu') },
+    { label: 'RMS Volts', value: formatVrms(rmsVrms), ...bar(m.totalRmsDbv, 'level', 'dBV') },
     { label: 'RMS Pwr', value: formatWatts(powerWatts(rmsVrms, loadOhms), loadOhms) },
 
     ...noiseTiles,

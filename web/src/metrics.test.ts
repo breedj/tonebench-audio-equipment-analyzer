@@ -12,6 +12,7 @@ import {
   formatNvPerRootHz,
   formatWatts,
   generatorTile,
+  METRIC_BAR_SCALES,
   multitoneToneCount,
   emptyNoiseBandCaveat,
   noiseFigureCaveat,
@@ -26,7 +27,7 @@ import {
   systemTiles,
   vrmsToDbv,
 } from './metrics'
-import type { IntermodulationFrame, MetersFrame, NoiseFiguresFrame } from './streaming/protocol'
+import type { IntermodulationFrame, MetersFrame, MultitoneFrame, NoiseFiguresFrame } from './streaming/protocol'
 import type { GeneratorTone, MultitoneSettings, WhiteNoiseSettings } from './api/client'
 
 // Golden values below are cross-checked against the reference QA40x screenshot's own numbers
@@ -272,6 +273,30 @@ describe('channelTiles', () => {
     expect(tiles.find((t) => t.label === 'Noise in nV/√Hz')?.value).toBe('31.6 nV/√Hz')
     expect(channelTiles(meters, [], 8, null, false, noise, 20).find((t) => t.label === 'Noise in nV/√Hz')?.value).toBe('3.16 nV/√Hz')
     for (const label of ['RMS dBV(bw)', 'Noise dBV/√Hz', 'Noise in nV/√Hz']) expect(AVAILABLE_METRIC_LABELS).toContain(label)
+  })
+
+  // The Readouts tab draws a bar off MetricTile.bar, and asks METRIC_BAR_SCALES before it has a
+  // figure; the two must name the same readings on the same scale, or a tile added while stopped
+  // would draw a bar on the wrong range, or none, once the run starts.
+  it('sets a bar on exactly the readings METRIC_BAR_SCALES gives one, and on that scale', () => {
+    const tones: GeneratorTone[] = [{ freqHz: 1000, ampDbv: -17.58 }]
+    const multitone = { tdn: 0.001 } as unknown as MultitoneFrame
+    const tiles = channelTiles(meters, tones, 8, imd, false, noise, 0, multitone)
+    for (const label of AVAILABLE_METRIC_LABELS) {
+      const tile = tiles.find((t) => t.label === label)
+      expect(tile, label).toBeDefined()
+      expect(tile!.bar?.scale ?? null, label).toBe(METRIC_BAR_SCALES[label])
+    }
+  })
+
+  it('draws a percentage’s bar at its dB figure, and drops the bar with the number on an n/a', () => {
+    const tiles = channelTiles(meters, [], 8, null, false, noise, 0)
+    expect(tiles.find((t) => t.label === 'THD+N %')?.bar).toEqual({ value: ratioPercentToDb(0.0988), scale: 'ratio', unit: 'dB' })
+    expect(tiles.find((t) => t.label === 'RMS Volts')?.bar).toEqual({ value: -17.6, scale: 'level', unit: 'dBV' })
+    expect(tiles.find((t) => t.label === 'Gain dB')?.bar).toBeUndefined()
+    const twoTone = channelTiles(meters, [], 8, null, false, noise, 0, null, { kind: 'Tones', toneCount: 2 })
+    expect(twoTone.find((t) => t.label === 'THD+N %')?.bar).toBeUndefined()
+    expect(twoTone.find((t) => t.label === 'THD %')?.bar).toBeDefined()
   })
 
   it('shows the noise tiles alone when there is no fundamental, and none without a noise frame', () => {

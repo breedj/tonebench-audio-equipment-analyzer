@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { api, type RailPinsConfig, type ResultsDrawerStored } from '../api/client'
+import { api, type DockEntryStored, type RailPinsConfig, type ReadoutWidgetStored, type ResultsDrawerStored } from '../api/client'
 import {
   DEFAULT_RAIL_SHORTCUT_MODIFIER,
   toRailShortcutModifier,
@@ -26,14 +26,23 @@ import {
  * <p>It also carries each kind's <b>results drawer</b> — its tab, open state and height
  * (layout/resultsDrawer.ts) — for the same reason and with the same rule: every write sends the
  * whole document.</p>
+ *
+ * <p>And each kind's <b>Readouts tiles</b> (readouts/widgets.ts), stored raw: the caller reads them
+ * through normaliseWidgets against the readings it knows. A kind with no entry has never been
+ * arranged and opens the default tiles.</p>
+ *
+ * <p>And each kind's <b>dock</b> (layout/dock.ts): which drawer tabs have been taken out to a place
+ * of their own in the chart column, or into a window. Stored raw and normalised by the reader.</p>
  */
 const kinds = ref<RailPinsConfig['kinds']>({})
 const shortcutModifier = ref<RailShortcutModifier>(DEFAULT_RAIL_SHORTCUT_MODIFIER)
 const drawers = ref<Record<string, ResultsDrawerStored>>({})
+const readouts = ref<Record<string, ReadoutWidgetStored[]>>({})
+const docks = ref<Record<string, Record<string, DockEntryStored>>>({})
 let loadPromise: Promise<void> | null = null
 
 function storedDocument(): RailPinsConfig {
-  return { kinds: kinds.value, shortcutModifier: shortcutModifier.value, drawers: drawers.value }
+  return { kinds: kinds.value, shortcutModifier: shortcutModifier.value, drawers: drawers.value, readouts: readouts.value, docks: docks.value }
 }
 
 export function useRailPins() {
@@ -45,6 +54,8 @@ export function useRailPins() {
         kinds.value = stored.kinds ?? {}
         shortcutModifier.value = toRailShortcutModifier(stored.shortcutModifier)
         drawers.value = stored.drawers ?? {}
+        readouts.value = stored.readouts ?? {}
+        docks.value = stored.docks ?? {}
       } catch {
         // Pins that could not be read are not worth an error on screen: nothing pinned is the
         // default, and the next pin writes a fresh document.
@@ -102,5 +113,58 @@ export function useRailPins() {
     }
   }
 
-  return { kinds, shortcutModifier, drawers, load, pinsFor, setPins, setShortcutModifier, drawerFor, setDrawer }
+  /** One kind's tiles as stored, unchecked; null when the kind has never been arranged. */
+  function readoutsFor(kind: string | null | undefined): ReadoutWidgetStored[] | null {
+    if (!kind) return null
+    return readouts.value[kind] ?? null
+  }
+
+  /** Remembers a kind's tiles. Applied locally first, like a pin. */
+  async function setReadouts(kind: string | null | undefined, tiles: readonly ReadoutWidgetStored[]) {
+    if (!kind) return
+    readouts.value = { ...readouts.value, [kind]: tiles.map((tile) => ({ ...tile, bar: tile.bar ? { ...tile.bar } : null })) }
+    try {
+      await api.setRailPins(storedDocument())
+    } catch {
+      // See setPins.
+    }
+  }
+
+  /**
+   * One kind's dock as stored — which drawer tabs have been moved out of the drawer and where
+   * (layout/dock.ts) — unchecked; the caller reads it through normaliseDock.
+   */
+  function dockFor(kind: string | null | undefined): Record<string, DockEntryStored> | null {
+    if (!kind) return null
+    return docks.value[kind] ?? null
+  }
+
+  /** Remembers a kind's dock. Applied locally first, like a pin. */
+  async function setDock(kind: string | null | undefined, dock: Readonly<Record<string, DockEntryStored>>) {
+    if (!kind) return
+    docks.value = { ...docks.value, [kind]: { ...dock } }
+    try {
+      await api.setRailPins(storedDocument())
+    } catch {
+      // See setPins.
+    }
+  }
+
+  return {
+    kinds,
+    shortcutModifier,
+    drawers,
+    readouts,
+    load,
+    pinsFor,
+    setPins,
+    setShortcutModifier,
+    drawerFor,
+    setDrawer,
+    readoutsFor,
+    setReadouts,
+    docks,
+    dockFor,
+    setDock,
+  }
 }

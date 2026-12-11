@@ -17,9 +17,17 @@
  *
  * <p>The drawer's tab and open state are remembered per measurement kind on the frame's
  * configuration document (useRailPins).</p>
+ *
+ * <p><b>A tab can be taken out of the drawer</b> (Joost, 2026-12-11; layout/dock.ts): dragged by its
+ * tab, or moved from its own ⋯ menu, to a card of its own above the chart, between the chart and the
+ * drawer, or below the drawer. The body is <b>teleported</b>, never remounted, so it keeps what it
+ * holds; while it is out it has no tab in the strip. The two zones beside the drawer are this
+ * component's own extra root nodes, so the drawer stays a direct child of the chart column, which
+ * is how the chart's height fit finds it; the zone above the chart is the frame's.</p>
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import DrawerTabHost from './DrawerTabHost.vue'
+import ToolbarPopover from './ToolbarPopover.vue'
 import { useProjects } from '../composables/useProjects'
 import { useRailPins } from '../composables/useRailPins'
 import { useDrawerRequest } from '../composables/useDrawerRequest'
@@ -30,6 +38,27 @@ import {
   type DrawerState,
   type DrawerTabSpec,
 } from '../layout/resultsDrawer'
+import {
+  CENTER_ZONES,
+  ZONE_LABELS,
+  docked,
+  inZone,
+  normaliseDock,
+  tabKey,
+  windowAllowedFor,
+  zoneOccupied,
+  zoneOf,
+  type DockState,
+  type DockZone,
+} from '../layout/dock'
+import { beginDockDrag, consumeDockDragClick, liveDock } from '../layout/dockDrag'
+import {
+  claimPanelWindows,
+  closePanelWindow,
+  onPanelWindowClosed,
+  openPanelWindow,
+  panelWindowMount,
+} from '../layout/panelWindows'
 
 const props = defineProps<{
   tabs: readonly DrawerTabSpec[]
@@ -40,12 +69,122 @@ const props = defineProps<{
 const { types, currentTypeId } = useProjects()
 const currentKind = computed(() => types.value.find((type) => type.id === currentTypeId.value)?.kind ?? null)
 
-const { load, drawerFor, setDrawer } = useRailPins()
+const { load, drawerFor, setDrawer, dockFor, setDock } = useRailPins()
 void load()
 
-/** The tabs the strip shows. Every tab's body is mounted, a hidden one's included. */
-const offered = computed(() => props.tabs.filter((tab) => !tab.hidden))
-const state = computed<DrawerState>(() => normaliseDrawer(drawerFor(currentKind.value), props.tabs))
+// ---- the dock: which tabs are out of the drawer, and where ------------------------------------
+const dock = computed<DockState>(() => normaliseDock(dockFor(currentKind.value), props.tabs.map((tab) => tabKey(tab.id))))
+// The frame draws the zone above the chart, and needs to know whether anything is in it.
+watch(dock, (next) => (liveDock.value = next), { immediate: true })
+onBeforeUnmount(() => {
+  liveDock.value = {}
+})
+
+function zoneOfTab(id: string): DockZone {
+  return zoneOf(dock.value, tabKey(id))
+}
+/** The window a tab is drawn in, when its dock says `window` and that window is open. */
+function windowOf(id: string): HTMLElement | null {
+  return zoneOfTab(id) === 'window' ? panelWindowMount(tabKey(id)) : null
+}
+/**
+ * At home: in the drawer. A tab whose window is not open — after a reload, which closes them all —
+ * is drawn at home too, with the strip offering to reopen it, rather than not at all.
+ */
+function isHome(id: string): boolean {
+  const zone = zoneOfTab(id)
+  return zone === 'home' || (zone === 'window' && windowOf(id) === null)
+}
+function inWindow(id: string): boolean {
+  return windowOf(id) !== null
+}
+function orderOf(id: string): number {
+  return Math.max(0, inZone(dock.value, zoneOfTab(id)).indexOf(tabKey(id)))
+}
+
+/** Where a tab's body is teleported: its zone's element or its window, or (disabled) its own place in the drawer. */
+function targetOf(id: string): string | HTMLElement {
+  const win = windowOf(id)
+  if (win) return win
+  const zone = zoneOfTab(id)
+  return `[data-dock-zone="${zone === 'home' || zone === 'window' ? 'center-mid' : zone}"]`
+}
+
+/** Shown in the strip for a moment when the browser refused to open a window. */
+const windowRefused = ref<string | null>(null)
+
+/**
+ * One tab moved. Into a window, the window is opened first — from the gesture that asked for it,
+ * the only thing a pop-up blocker lets through — and the dock is written only if it opened. Out of
+ * one, the window is closed. Brought back home, the drawer opens on it: that is where the reader
+ * just put it.
+ */
+function moveTab(id: string, zone: DockZone) {
+  const tab = props.tabs.find((t) => t.id === id)
+  const key = tabKey(id)
+  if (zone === 'window') {
+    if (!tab || !windowAllowedFor(key)) return
+    if (!openPanelWindow(key, tab.label)) {
+      windowRefused.value = `The browser blocked the ${tab.label} window. Allow pop-ups for this page and try again.`
+      setTimeout(() => (windowRefused.value = null), 6000)
+      return
+    }
+    if (zoneOfTab(id) !== 'window') void setDock(currentKind.value, docked(dock.value, key, 'window'))
+    return
+  }
+  if (zone === zoneOfTab(id) && !(zone === 'home' && zoneOfTab(id) === 'window')) return
+  const wasWindow = zoneOfTab(id) === 'window'
+  void setDock(currentKind.value, docked(dock.value, key, zone))
+  if (wasWindow) closePanelWindow(key)
+  if (zone === 'home') apply({ ...state.value, tab: id, open: true })
+}
+
+function startTabDrag(id: string, event: PointerEvent) {
+  beginDockDrag(tabKey(id), event, (zone) => moveTab(id, zone), windowAllowedFor(tabKey(id)))
+}
+
+// ---- windows: what this screen draws in them, and what to offer back after a reload ------------
+let claimedKeys: string[] = []
+watch(
+  () => props.tabs.filter((tab) => inWindow(tab.id)).map((tab) => tabKey(tab.id)),
+  (keys) => {
+    claimPanelWindows(keys, claimedKeys)
+    claimedKeys = keys
+  },
+  { immediate: true },
+)
+
+/** The bench closed a window itself: the panel comes back to the drawer, where it can be found. */
+const stopClosedWatch = onPanelWindowClosed((key) => {
+  const id = key.startsWith('tab:') ? key.slice(4) : null
+  if (id && zoneOfTab(id) === 'window') void setDock(currentKind.value, docked(dock.value, key, 'home'))
+})
+onBeforeUnmount(() => {
+  stopClosedWatch()
+  claimPanelWindows([], claimedKeys)
+  claimedKeys = []
+})
+
+/** Tabs this screen puts in a window whose window is not open: one click reopens the first. */
+const toReopen = computed(() => props.tabs.filter((tab) => zoneOfTab(tab.id) === 'window' && !inWindow(tab.id)))
+function reopenNext() {
+  const tab = toReopen.value[0]
+  if (tab) moveTab(tab.id, 'window')
+}
+
+// A zone takes room only while something is in it: the drop targets are the dock guide's, which
+// floats over the page, so starting a drag moves nothing (DockGuide.vue says why that matters).
+const midShown = computed(() => zoneOccupied(dock.value, 'center-mid'))
+const bottomShown = computed(() => zoneOccupied(dock.value, 'center-bottom'))
+
+/** The tabs the strip shows: offered by the screen, and not moved out. Every tab's body is mounted. */
+const offered = computed(() => props.tabs.filter((tab) => !tab.hidden && isHome(tab.id)))
+const state = computed<DrawerState>(() =>
+  normaliseDrawer(
+    drawerFor(currentKind.value),
+    props.tabs.map((tab) => (isHome(tab.id) ? tab : { ...tab, hidden: true })),
+  ),
+)
 
 function apply(next: DrawerState) {
   // 0 is the stored document's "default": the height is no longer chosen, the content decides it.
@@ -80,6 +219,7 @@ onBeforeUnmount(() => {
 const activeTab = computed(() => state.value.tab)
 
 function pressTab(id: string) {
+  if (consumeDockDragClick()) return
   apply(drawerTabPressed(state.value, id))
 }
 
@@ -118,10 +258,27 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
 
 /** Each tab's tool area in the strip, handed to that tab's panels so they can put their header tools there. */
 const toolEls = reactive<Record<string, HTMLElement | null>>({})
+/** The same, in the header of the card a tab is drawn in while it is out of the drawer. */
+const cardToolEls = reactive<Record<string, HTMLElement | null>>({})
+
+function toolsOf(id: string): HTMLElement | null {
+  return (isHome(id) ? toolEls[id] : cardToolEls[id]) ?? null
+}
+
+/** The places a card's ⋯ menu offers: every zone it is not in, a window where the tab can be one. */
+function movesFor(id: string): DockZone[] {
+  const here = zoneOfTab(id)
+  const zones: DockZone[] = ['home', ...CENTER_ZONES]
+  if (windowAllowedFor(tabKey(id))) zones.push('window')
+  return zones.filter((zone) => zone !== here)
+}
 
 </script>
 
 <template>
+  <!-- Between the chart and the drawer: a tab moved out lands here (layout/dock.ts). An extra root
+       rather than a wrapper, so the drawer below stays a direct child of the chart column. -->
+  <div v-show="midShown" data-dock-zone="center-mid" class="flex shrink-0 flex-col gap-3" />
   <section
     ref="root"
     data-results-drawer
@@ -147,7 +304,9 @@ const toolEls = reactive<Record<string, HTMLElement | null>>({})
               : 'border-transparent font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
           "
           :style="state.open && activeTab === tab.id ? { borderBottomColor: tab.ink } : undefined"
+          title="Drag the tab to put this panel above or below the chart"
           @click="pressTab(tab.id)"
+          @pointerdown="startTabDrag(tab.id, $event)"
           @keydown="onTabKeydown($event, index)"
         >
           <svg
@@ -178,6 +337,16 @@ const toolEls = reactive<Record<string, HTMLElement | null>>({})
         </button>
       </div>
       <span class="flex-1" />
+      <span v-if="windowRefused" class="mr-2 truncate text-[12px] text-amber-700 dark:text-amber-400" :title="windowRefused">{{ windowRefused }}</span>
+      <button
+        v-if="toReopen.length > 0"
+        type="button"
+        class="mr-1.5 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-blue-300 px-2 text-[12px] font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-400/60 dark:text-blue-300 dark:hover:bg-blue-400/10"
+        :title="`These panels were in windows of their own before the page was reloaded: ${toReopen.map((t) => t.label).join(', ')}. A browser opens one window per click.`"
+        @click="reopenNext"
+      >
+        Reopen {{ toReopen[0]!.label }} window<template v-if="toReopen.length > 1"> (+{{ toReopen.length - 1 }})</template>
+      </button>
       <!-- Each tab's own tools, filled by its first panel (layout/drawerTabContext.ts). All are in
            the DOM so a panel can teleport into its tab's before that tab has ever been shown. -->
       <span
@@ -211,19 +380,98 @@ const toolEls = reactive<Record<string, HTMLElement | null>>({})
       </button>
     </div>
 
-    <div
-      v-for="tab in tabs"
-      v-show="state.open && activeTab === tab.id"
-      :id="`drawer-panel-${tab.id}`"
-      :key="tab.id"
-      role="tabpanel"
-      :aria-labelledby="`drawer-tab-${tab.id}`"
-      class="min-h-0 flex-auto overflow-y-auto border-t border-neutral-200 dark:border-neutral-800"
-    >
-      <DrawerTabHost :tools="toolEls[tab.id] ?? null">
-        <slot :name="`tab-${tab.id}`" />
-      </DrawerTabHost>
-    </div>
+    <!-- Every tab's body, at home or teleported out to its card (layout/dock.ts). One element in
+         both places, only its classes changing, so moving a tab never remounts what is in it. -->
+    <Teleport v-for="tab in tabs" :key="tab.id" defer :to="targetOf(tab.id)" :disabled="isHome(tab.id)">
+      <div
+        v-show="isHome(tab.id) ? state.open && activeTab === tab.id : true"
+        :id="`drawer-panel-${tab.id}`"
+        :role="isHome(tab.id) ? 'tabpanel' : 'region'"
+        :aria-labelledby="isHome(tab.id) ? `drawer-tab-${tab.id}` : undefined"
+        :aria-label="isHome(tab.id) ? undefined : tab.label"
+        :data-docked-tab="isHome(tab.id) ? undefined : tab.id"
+        :class="
+          isHome(tab.id)
+            ? 'min-h-0 flex-auto overflow-y-auto border-t border-neutral-200 dark:border-neutral-800'
+            : inWindow(tab.id)
+              ? 'panel-surface flex min-h-0 flex-1 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800'
+              : 'panel-surface flex shrink-0 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800'
+        "
+        :style="isHome(tab.id) ? undefined : { order: String(orderOf(tab.id)) }"
+      >
+        <!-- The card's header while the tab is out: drag it back by the grip, or move it from ⋯. -->
+        <div v-show="!isHome(tab.id)" class="flex h-[38px] shrink-0 items-center gap-1.5 border-b border-neutral-200 pl-1 pr-1.5 dark:border-neutral-800">
+          <button
+            v-if="!inWindow(tab.id)"
+            type="button"
+            class="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
+            :aria-label="`Move ${tab.label}`"
+            title="Drag to move this panel: above or below the chart, or back onto the tabs"
+            @pointerdown="beginDockDrag(tabKey(tab.id), $event, (zone) => moveTab(tab.id, zone), windowAllowedFor(tabKey(tab.id)))"
+          >
+            <svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true">
+              <circle cx="1.6" cy="2" r="1.1" /><circle cx="6.4" cy="2" r="1.1" />
+              <circle cx="1.6" cy="7" r="1.1" /><circle cx="6.4" cy="7" r="1.1" />
+              <circle cx="1.6" cy="12" r="1.1" /><circle cx="6.4" cy="12" r="1.1" />
+            </svg>
+          </button>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" :stroke="tab.ink" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path v-for="(d, i) in tab.paths" :key="i" :d="d" />
+          </svg>
+          <span class="text-[12.5px] font-semibold text-neutral-900 dark:text-neutral-100">{{ tab.label }}</span>
+          <span class="flex-1" />
+          <span :ref="(el) => (cardToolEls[tab.id] = el as HTMLElement | null)" class="mr-1 flex min-w-0 items-center gap-2" />
+          <ToolbarPopover :label="`Move ${tab.label}`" role="menu" :width="230">
+            <template #button="{ toggle, open }">
+              <button
+                type="button"
+                class="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+                :aria-expanded="open"
+                :aria-label="`Move ${tab.label} to…`"
+                title="Move this panel"
+                @click="toggle"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+                </svg>
+              </button>
+            </template>
+            <template #default="{ close }">
+              <div class="flex flex-col p-1">
+                <button
+                  v-for="zone in movesFor(tab.id)"
+                  :key="zone"
+                  type="button"
+                  role="menuitem"
+                  class="rounded-lg px-2.5 py-1.5 text-left text-[13px] text-neutral-800 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-neutral-800"
+                  @click="close(); moveTab(tab.id, zone)"
+                >
+                  {{ ZONE_LABELS[zone] }}
+                </button>
+              </div>
+            </template>
+          </ToolbarPopover>
+          <button
+            type="button"
+            class="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+            :aria-label="`Put ${tab.label} back on the tabs`"
+            title="Back to the tabs"
+            @click="moveTab(tab.id, 'home')"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <div :class="inWindow(tab.id) ? 'min-h-0 flex-1 overflow-y-auto' : 'contents'">
+          <DrawerTabHost :tools="toolsOf(tab.id)">
+            <slot :name="`tab-${tab.id}`" />
+          </DrawerTabHost>
+        </div>
+      </div>
+    </Teleport>
 
   </section>
+  <!-- Below the drawer: the last place a tab can be moved to in the column. -->
+  <div v-show="bottomShown" data-dock-zone="center-bottom" class="flex shrink-0 flex-col gap-3" />
 </template>

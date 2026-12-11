@@ -12,10 +12,8 @@
 import { computed } from 'vue'
 import type { IntermodulationFrame, MetersFrame, MultitoneFrame, NoiseFiguresFrame } from '../streaming/protocol'
 import type { GeneratorTone } from '../api/client'
-import { channelTiles, stimulusSummary, type MetricTile } from '../metrics'
-import { useChartDisplay } from '../composables/useChartDisplay'
-import { useGeneratorStimulus } from '../composables/useGeneratorStimulus'
-import { useLoadOhms } from '../composables/useLoadOhms'
+import type { MetricTile } from '../metrics'
+import { useChannelTiles } from '../composables/useChannelTiles'
 import { useMetricSelection } from '../composables/useMetricSelection'
 import MetricChip from './MetricChip.vue'
 
@@ -33,29 +31,11 @@ const props = defineProps<{
   multitone?: MultitoneFrame | null
 }>()
 
-// Shared with the other channel — see useLoadOhms.ts. Edited in the Generator pane, not here; the
-// DUT gain likewise (useChartDisplay, under the unit dropdown in ChartDisplayPanel).
-const { loadOhms } = useLoadOhms()
-const { dutGainDb } = useChartDisplay()
 const { selectedMetrics, removeMetric } = useMetricSelection()
 
-// The *staged* stimulus, not DeviceStatus's generatorTones above: those are silenced by Stop (see
-// useGeneratorStimulus.ts), and a SINGLE capture of a two-tone pair would then go back to printing
-// its meaningless noise figures the moment the generator went quiet. Every number still comes from
-// the frames; this decides two things about how they are read — whether the noise figures have a
-// single fundamental to reference, and (through StimulusSummary.fundamentalHz) what frequency the
-// Freq Hz reading is checked against. Stop silences the generator for that second one too, which is
-// why it has to be the staged form: a warning that vanished when you stopped to read the capture
-// would be worse than no warning.
-const { kind, tones, multitone: multitoneSettings } = useGeneratorStimulus()
-const stimulus = computed(() => stimulusSummary(kind.value, tones, multitoneSettings))
-
-const allTiles = computed(() =>
-  channelTiles(
-    props.meters, props.generatorTones, loadOhms.value, props.imd ?? null, props.imdUnresolved ?? false, props.noise ?? null, dutGainDb.value,
-    props.multitone ?? null, stimulus.value,
-  ),
-)
+// Every reading this channel has; the Readouts tab reads the same computation (useChannelTiles.ts,
+// which also says why the stimulus is the staged one).
+const allTiles = useChannelTiles(() => props)
 
 // Selected fixed metrics, in the order they were picked — see metrics.ts's AVAILABLE_METRIC_LABELS.
 // The generator summary is a separate, channel-independent chip (see GeneratorMetricsPanel.vue).

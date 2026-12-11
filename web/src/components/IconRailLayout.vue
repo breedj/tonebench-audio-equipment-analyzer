@@ -24,6 +24,7 @@ import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import IconRail from './IconRail.vue'
 import RailItemHost from './RailItemHost.vue'
 import SimulatorHint from './SimulatorHint.vue'
+import DockGuide from './DockGuide.vue'
 import { useProjects } from '../composables/useProjects'
 import { useRailPins } from '../composables/useRailPins'
 import { panelOrderAfterDrop } from '../panels/panelOrder'
@@ -41,6 +42,8 @@ import {
   type RailState,
 } from '../layout/iconRail'
 import { RAIL_ITEM_REGISTRY_KEY, createRailItemContext, type RailItemContext } from '../layout/railItemContext'
+import { zoneOccupied } from '../layout/dock'
+import { liveDock } from '../layout/dockDrag'
 
 const props = defineProps<{ items: readonly RailItemSpec[] }>()
 
@@ -264,6 +267,9 @@ function onDragEnd() {
 }
 
 const flyoutLeft = computed(() => flyoutLeftPx(pinned.value.length))
+
+/** The zone above the chart (layout/dock.ts) takes room only while a panel is in it. */
+const topZoneShown = computed(() => zoneOccupied(liveDock.value, 'center-top'))
 </script>
 
 <template>
@@ -311,7 +317,12 @@ const flyoutLeft = computed(() => flyoutLeftPx(pinned.value.length))
          stays the same size" (Joost, 2026-12-09). -->
     <div data-rail-chart-column class="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-gutter:stable] [&>*]:shrink-0">
       <SimulatorHint />
+      <!-- Above the chart: where a results-drawer tab lands when it is moved up (layout/dock.ts).
+           The chart's fit reserves it like anything else above the chart, and watches it. -->
+      <div v-show="topZoneShown" data-dock-zone="center-top" class="flex flex-col gap-3" />
       <slot />
     </div>
+    <!-- Where a dragged results-drawer tab can be dropped (layout/dock.ts), over everything. -->
+    <DockGuide />
   </div>
 </template>

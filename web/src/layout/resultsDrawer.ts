@@ -84,4 +84,5 @@ export const DRAWER_ICON = {
   oscilloscope: ['M3 12h3l2-6 4 12 3-9 2 3h4'],
   harmonics: ['M5 20V8', 'M10 20V12', 'M15 20v-5', 'M20 20v-3'],
   peaks: ['M3 20h18', 'M6 20V10', 'M12 20V5', 'M18 20v-7'],
+  readouts: ['M12 14l4-4', 'M3.34 19a10 10 0 1 1 17.32 0'],
 } as const

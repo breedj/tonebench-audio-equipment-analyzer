@@ -70,7 +70,8 @@ describe('the FFT chart card', () => {
 
 describe('the toolbar popover', () => {
   it('takes Esc in the capture phase and marks it handled, so a rail fly-out under it stays open', () => {
-    expect(popover).toContain("window.addEventListener('keydown', onKeydown, true)")
+    // On the window the popover is in: the app's, or a panel window's (layout/panelWindows.ts).
+    expect(popover).toContain("(host.defaultView ?? window).addEventListener('keydown', onKeydown, true)")
     expect(popover).toContain('event.preventDefault()')
   })
 })

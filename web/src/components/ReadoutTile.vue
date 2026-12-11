@@ -1,0 +1,189 @@
+<script setup lang="ts">
+/**
+ * One tile of the Readouts tab (ReadoutsPanel.vue, readouts/widgets.ts): a reading set large enough
+ * to read from across the bench, its decibel twin under it, and optionally a level bar.
+ *
+ * <p>The figure scales with the tile: the figure box is a size container and the type is sized off
+ * its height and off its width divided by the number of characters it has to hold, so a 0.00085 %
+ * fills a wide tile and still fits a narrow one.</p>
+ *
+ * <p>Everything a chip on the chart's toolbar says about a reading, this says too — the n/a and its
+ * reason, the warning on a fundamental that is not the tone, the weighting and the band — because
+ * it is the same `MetricTile`.</p>
+ */
+import { computed } from 'vue'
+import type { MetricTile } from '../metrics'
+import { barFraction, barTicks, formatBarTick, readoutParts, type ReadoutWidget } from '../readouts/widgets'
+
+const props = defineProps<{
+  widget: ReadoutWidget
+  /** The reading, or undefined before there is one (nothing captured, or a reading this stimulus does not produce). */
+  tile?: MetricTile
+  secondaryTile?: MetricTile
+  /** The span to draw at, which is the widget's own except while its corner is being dragged. */
+  cols: number
+  rows: number
+}>()
+
+const emit = defineEmits<{
+  edit: []
+  remove: []
+  arm: []
+  resizeStart: [event: PointerEvent]
+}>()
+
+const parts = computed(() => readoutParts(props.tile?.value ?? '—'))
+const noFigure = computed(() => !props.tile || props.tile.caveat !== undefined || parts.value.figure === '—')
+/** How many characters the big line holds, the unit counted at its smaller size. */
+const chars = computed(() => Math.max(3, parts.value.figure.length + (parts.value.unit ? 0.5 + parts.value.unit.length * 0.5 : 0)))
+
+const showBar = computed(() => props.widget.bar !== null && props.rows >= 2)
+const barValue = computed(() => props.tile?.bar?.value ?? NaN)
+const fraction = computed(() => (props.widget.bar ? barFraction(barValue.value, props.widget.bar) : 0))
+const ticks = computed(() => (props.widget.bar ? barTicks(props.widget.bar) : []))
+const barUnit = computed(() => props.tile?.bar?.unit ?? '')
+
+const caption = computed(() => [props.tile?.qualifier, props.tile?.band].filter(Boolean).join(' · '))
+
+const title = computed(() => {
+  if (!props.tile) return `${props.widget.metric}: no reading yet. Press Run, or check that this input is being captured.`
+  return props.tile.caveat ? `${props.widget.metric} is not available: ${props.tile.caveat}.` : (props.tile.warning ?? undefined)
+})
+
+const accent = computed(() =>
+  props.widget.channel === 'L'
+    ? 'text-blue-600 bg-blue-50 dark:text-blue-300 dark:bg-blue-400/10'
+    : 'text-orange-600 bg-orange-50 dark:text-orange-300 dark:bg-orange-400/10',
+)
+</script>
+
+<template>
+  <div
+    class="group/tile panel-surface relative flex min-h-0 min-w-0 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800"
+    :data-readout-id="widget.id"
+    :style="{ gridColumn: `span ${cols} / span ${cols}`, gridRow: `span ${rows} / span ${rows}` }"
+  >
+    <div class="flex h-8 shrink-0 items-center gap-1.5 pl-1 pr-1">
+      <button
+        type="button"
+        class="flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-neutral-300 hover:text-neutral-500 dark:text-neutral-600 dark:hover:text-neutral-300"
+        title="Drag to move this tile"
+        aria-label="Move this tile"
+        @mousedown="emit('arm')"
+      >
+        <svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true">
+          <circle cx="1.6" cy="2" r="1.1" /><circle cx="6.4" cy="2" r="1.1" />
+          <circle cx="1.6" cy="7" r="1.1" /><circle cx="6.4" cy="7" r="1.1" />
+          <circle cx="1.6" cy="12" r="1.1" /><circle cx="6.4" cy="12" r="1.1" />
+        </svg>
+      </button>
+      <span class="min-w-0 truncate text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{{ widget.metric }}</span>
+      <span class="shrink-0 rounded px-1 font-mono text-[10.5px] font-semibold" :class="accent">{{ widget.channel }}</span>
+      <span class="flex-1" />
+      <button
+        type="button"
+        class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-400 opacity-0 transition-opacity hover:bg-neutral-100 hover:text-neutral-900 focus-visible:opacity-100 group-hover/tile:opacity-100 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+        :aria-label="`Edit the ${widget.metric} tile`"
+        title="Edit this tile: reading, input, second line, bar and size"
+        @click="emit('edit')"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-400 opacity-0 transition-opacity hover:bg-neutral-100 hover:text-neutral-900 focus-visible:opacity-100 group-hover/tile:opacity-100 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+        :aria-label="`Remove the ${widget.metric} tile`"
+        title="Remove this tile"
+        @click="emit('remove')"
+      >
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- The figure. A size container, so the type below can be sized off the box it sits in. -->
+    <div class="readout-figure-box min-h-0 flex-1 overflow-hidden px-3" :title="title">
+      <div
+        class="readout-figure flex h-full items-center justify-center whitespace-nowrap font-semibold tabular-nums"
+        :class="
+          noFigure
+            ? 'text-neutral-400 dark:text-neutral-500'
+            : tile?.warning
+              ? 'text-amber-600 dark:text-amber-400'
+              : 'text-emerald-600 dark:text-emerald-400'
+        "
+        :style="{ '--chars': String(chars) }"
+      >
+        <span>{{ parts.figure }}</span>
+        <span v-if="tile?.warning" class="ml-[0.05em]">*</span>
+        <span v-if="parts.unit" class="ml-[0.25em] text-[0.42em] font-medium text-neutral-500 dark:text-neutral-400">{{ parts.unit }}</span>
+      </div>
+    </div>
+
+    <div
+      v-if="rows >= 2 && (secondaryTile || caption)"
+      class="flex shrink-0 justify-center gap-2 truncate px-3 text-[13px] tabular-nums text-neutral-500 dark:text-neutral-400"
+    >
+      <span v-if="secondaryTile">{{ secondaryTile.caveat ? 'n/a' : secondaryTile.value }}</span>
+      <span v-if="caption" class="truncate text-[11px] leading-[19px]" :title="caption">{{ caption }}</span>
+    </div>
+
+    <div v-if="showBar && widget.bar" class="shrink-0 px-3 pb-2 pt-1.5">
+      <div
+        class="h-2.5 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-900"
+        role="meter"
+        :aria-label="`${widget.metric} bar`"
+        :aria-valuemin="widget.bar.min"
+        :aria-valuemax="widget.bar.max"
+        :aria-valuenow="Number.isFinite(barValue) ? barValue : undefined"
+      >
+        <div
+          class="h-full rounded-full transition-[width] duration-150"
+          :class="tile?.warning ? 'bg-amber-500' : 'bg-emerald-500'"
+          :style="{ width: `${fraction * 100}%` }"
+        />
+      </div>
+      <div class="relative mt-1 h-3.5 text-[10.5px] tabular-nums text-neutral-500 dark:text-neutral-400">
+        <span
+          v-for="(tick, i) in ticks"
+          :key="i"
+          class="absolute top-0"
+          :style="{
+            left: `${(i / (ticks.length - 1)) * 100}%`,
+            transform: i === 0 ? 'none' : i === ticks.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+          }"
+        >{{ formatBarTick(tick, widget.bar) }}</span>
+      </div>
+      <div v-if="barUnit" class="text-center text-[10px] leading-3 text-neutral-400 dark:text-neutral-500">{{ barUnit }}</div>
+    </div>
+
+    <!-- The resize grip: whole columns and rows, previewed while dragged. -->
+    <button
+      type="button"
+      class="absolute bottom-0.5 right-0.5 flex h-4 w-4 cursor-nwse-resize touch-none items-end justify-end text-neutral-300 hover:text-neutral-600 dark:text-neutral-600 dark:hover:text-neutral-300"
+      :aria-label="`Resize the ${widget.metric} tile`"
+      title="Drag to resize this tile"
+      @pointerdown="emit('resizeStart', $event)"
+    >
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+        <path d="M9 3L3 9M9 6L6 9" />
+      </svg>
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.readout-figure-box {
+  container-type: size;
+}
+/* Sized off the box: at most 70 % of its height, and no wider than the box allows for the number of
+   characters the line holds (a digit of this face is about 0.6 em). */
+.readout-figure {
+  font-size: clamp(14px, min(70cqh, calc(160cqw / var(--chars))), 160px);
+  line-height: 1;
+}
+</style>

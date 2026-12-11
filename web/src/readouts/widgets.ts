@@ -13,10 +13,27 @@
  * document beside the pinned panels, not in a project file. A repair bench sets its tiles up once
  * and every FFT measurement shows them.</p>
  */
-import { READOUT_BAR_RANGES, type ReadoutBarScale } from '../metrics'
+import { AVAILABLE_METRIC_LABELS, READOUT_BAR_RANGES, metricBarScale, type ReadoutBarScale } from '../metrics'
 import { panelOrderAfterDrop } from '../panels/panelOrder'
 
 export type ReadoutChannel = 'L' | 'R'
+
+/**
+ * The readings a screen's Readouts tab offers: the FFT screen's and the sweeps' are the readout
+ * chips' list, the frequency response has its own (response/readoutTiles.ts). `channels` is false
+ * where a reading is the measurement's rather than an input's, which hides the L/R choice and badge.
+ */
+export interface ReadoutCatalogue {
+  labels: readonly string[]
+  barScale: (label: string) => ReadoutBarScale | null
+  channels: boolean
+}
+
+export const FFT_READOUT_CATALOGUE: ReadoutCatalogue = {
+  labels: AVAILABLE_METRIC_LABELS,
+  barScale: metricBarScale,
+  channels: true,
+}
 
 export interface ReadoutBarRange {
   min: number
@@ -82,10 +99,23 @@ export const DEFAULT_IMD_SWEEP_READOUT_WIDGETS: readonly ReadoutWidget[] = [
   { id: 'w3', metric: 'Gain dB', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
 ]
 
+/**
+ * The frequency response's: the level at the chart's cursor, with the frequency under it, and the
+ * peak, both with bars, then the two −3 dB corners — what a reader looks for on a Bode plot.
+ */
+export const DEFAULT_RESPONSE_READOUT_WIDGETS: readonly ReadoutWidget[] = [
+  { id: 'w1', metric: 'Level @ cursor dB', secondary: 'Cursor Hz', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.gain } },
+  { id: 'w2', metric: 'Peak dB', secondary: 'Peak at Hz', channel: 'L', cols: 4, rows: 3, bar: { ...READOUT_BAR_RANGES.gain } },
+  { id: 'w3', metric: '−3 dB low Hz', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+  { id: 'w4', metric: '−3 dB high Hz', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
+]
+
 /** The tiles a measurement kind opens on when nothing is stored for it. */
 export function defaultReadoutWidgets(kind?: string | null): ReadoutWidget[] {
   const set =
-    kind === 'ImdVsAmplitude'
+    kind === 'FrequencyResponse' || kind === 'SteppedResponse'
+      ? DEFAULT_RESPONSE_READOUT_WIDGETS
+      : kind === 'ImdVsAmplitude'
       ? DEFAULT_IMD_SWEEP_READOUT_WIDGETS
       : kind === 'ThdVsFrequency' || kind === 'ThdVsAmplitude'
         ? DEFAULT_THD_SWEEP_READOUT_WIDGETS
@@ -159,6 +189,8 @@ export function suggestedSecondary(metric: string, known: readonly string[]): st
     'RMS Volts': 'RMS dBV',
     'Pk Vrms': 'Pk dBV',
     'Freq Hz': 'Note',
+    'Level @ cursor dB': 'Cursor Hz',
+    'Peak dB': 'Peak at Hz',
   }
   const candidate = twins[metric] ?? (metric.endsWith(' %') ? `${metric.slice(0, -2)} dB` : null)
   return candidate !== null && known.includes(candidate) ? candidate : null
@@ -250,7 +282,8 @@ export function spanAfterResize(
  * dash, "n/a", a note name — is the whole figure with no unit.
  */
 export function readoutParts(text: string): { figure: string; unit: string } {
-  const match = /^([−+-]?\d[\d.,]*)\s+(.+)$/.exec(text.trim())
+  // A leading < or > (a bandwidth corner the curve never reached) stays with the number it qualifies.
+  const match = /^((?:[<>]\s)?[−+-]?\d[\d.,]*)\s+(.+)$/.exec(text.trim())
   return match ? { figure: match[1], unit: match[2] } : { figure: text, unit: '' }
 }
 

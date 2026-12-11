@@ -23,6 +23,8 @@ const props = defineProps<{
   /** The span to draw at, which is the widget's own except while its corner is being dragged. */
   cols: number
   rows: number
+  /** Whether the tile's reading is an input's, so its L/R badge means something. Default true. */
+  showChannel?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -90,7 +92,7 @@ const accent = computed(() =>
         </svg>
       </button>
       <span class="min-w-0 truncate text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{{ widget.metric }}</span>
-      <span class="shrink-0 rounded px-1 font-mono text-[10.5px] font-semibold" :class="accent">{{ widget.channel }}</span>
+      <span v-if="showChannel !== false" class="shrink-0 rounded px-1 font-mono text-[10.5px] font-semibold" :class="accent">{{ widget.channel }}</span>
       <span class="flex-1" />
       <button
         type="button"

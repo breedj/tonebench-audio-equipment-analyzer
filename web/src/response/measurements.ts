@@ -127,7 +127,8 @@ export function delayReadings(trace: ResponseTrace, band: { lowHz: number; highH
   }
 }
 
-function nearestColumn(freqHz: number[], targetHz: number): number {
+/** The column nearest a frequency, in log f — what the delay readings and the Readouts' cursor tiles read. */
+export function nearestColumn(freqHz: number[], targetHz: number): number {
   let best = 0
   let bestDistance = Number.POSITIVE_INFINITY
   const target = Math.log(Math.max(targetHz, Number.MIN_VALUE))

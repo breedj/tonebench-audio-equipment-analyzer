@@ -187,6 +187,7 @@ describe('readoutParts', () => {
     expect(readoutParts('12.34 mW (8Ω)')).toEqual({ figure: '12.34', unit: 'mW (8Ω)' })
     expect(readoutParts('31.6 nV/√Hz')).toEqual({ figure: '31.6', unit: 'nV/√Hz' })
     for (const text of ['—', 'n/a', 'A4+']) expect(readoutParts(text)).toEqual({ figure: text, unit: '' })
+    expect(readoutParts('> 52.2 kHz')).toEqual({ figure: '> 52.2', unit: 'kHz' })
   })
 })
 

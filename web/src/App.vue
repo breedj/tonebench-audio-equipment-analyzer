@@ -278,6 +278,10 @@ import { isSuspect } from './sweep/suspect'
 import { fitPreviewAxis, fitScopePreviewAxis, useSweepPreviewFit } from './sweep/previewAxis'
 import { formatSweepX, sweepXValue, type SweepXAxis } from './sweep/xAxis'
 import { sweepPointTiles } from './sweep/pointTiles'
+import { RESPONSE_READOUT_CATALOGUE, responseReadoutTiles } from './response/readoutTiles'
+import { delayReadings, delayResponseTrace, primaryResponseTrace } from './response/measurements'
+import { formatHz } from './response/format'
+import { useBandwidthReference } from './composables/useBandwidthReference'
 import {
   FFT_SPECTRUM_KIND,
   isAmplitudeSweepKind,
@@ -1263,6 +1267,27 @@ watch(currentTypeId, () => {
   pinnedResponseHz.value = null
   hoveredResponseHz.value = null
 })
+
+// The frequency response's Readouts tab (response/readoutTiles.ts): the Measurements tab's figures,
+// read off the same curve at the same reference band, and the curve at the chart's cursor -- the
+// pinned frequency, else the hovered one. One set for both "inputs", a response reading being the
+// measurement's.
+const { bandwidthReferenceLowHz: responseRefLowHz, bandwidthReferenceHighHz: responseRefHighHz } = useBandwidthReference()
+const responseReadoutTileSet = computed(() => {
+  const trace = primaryResponseTrace(responseTraces.value, responseView.value, responseShowLeft.value)
+  const delayTrace = delayResponseTrace(responseTraces.value, responseView.value, responseShowLeft.value, effectiveResponsePhaseKind.value)
+  const delays = delayTrace ? delayReadings(delayTrace, { lowHz: responseRefLowHz.value, highHz: responseRefHighHz.value }) : null
+  const freqHz = pinnedResponseHz.value ?? hoveredResponseHz.value
+  const tiles = responseReadoutTiles(trace, delays, delayTrace, freqHz !== null ? { freqHz } : null)
+  return { L: tiles, R: tiles }
+})
+const responseReadoutLabel = computed(() =>
+  pinnedResponseHz.value !== null
+    ? `Cursor tiles: at the pinned frequency, ${formatHz(pinnedResponseHz.value)} — click it again on the chart to release it`
+    : hoveredResponseHz.value !== null
+      ? `Cursor tiles: at the cursor, ${formatHz(hoveredResponseHz.value)} — click the chart to pin a frequency`
+      : 'Cursor tiles: move the pointer over the chart, or click it to pin a frequency',
+)
 
 /**
  * The point each input's preview charts draw: the one being measured while a stepped run is going,
@@ -8309,6 +8334,21 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :zero-order="responseFitZeroOrder"
                   :auto-order="responseFitAutoOrder"
                 />
+                </template>
+                <!-- Large tiles of the Measurements tab's figures and the curve at the cursor
+                     (response/readoutTiles.ts). -->
+                <template #tab-readouts>
+                  <ReadoutsPanel
+                    :meters="{}"
+                    :capture-tones="{}"
+                    :intermodulation="{}"
+                    :imd-unresolved="{}"
+                    :noise="{}"
+                    :multitone="{}"
+                    :catalogue="RESPONSE_READOUT_CATALOGUE"
+                    :point-tiles="responseReadoutTileSet"
+                    :point-label="responseReadoutLabel"
+                  />
                 </template>
                 <template #tab-measurements>
                 <ResponseMeasurementsPanel

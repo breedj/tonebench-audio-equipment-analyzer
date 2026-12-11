@@ -21,13 +21,14 @@ import ReadoutTileDialog from './ReadoutTileDialog.vue'
 import ToolbarIcon from './ToolbarIcon.vue'
 import type { IntermodulationFrame, MetersFrame, MultitoneFrame, NoiseFiguresFrame } from '../streaming/protocol'
 import type { GeneratorTone } from '../api/client'
-import { AVAILABLE_METRIC_LABELS, type MetricTile, type StimulusSummary } from '../metrics'
+import { type MetricTile, type StimulusSummary } from '../metrics'
 import { useChannelTiles } from '../composables/useChannelTiles'
 import { useProjects } from '../composables/useProjects'
 import { useRailPins } from '../composables/useRailPins'
 import {
   READOUT_ROW_PX,
   READOUT_GRID_COLUMNS,
+  FFT_READOUT_CATALOGUE,
   defaultReadoutWidgets,
   moveWidget,
   nextWidgetId,
@@ -35,6 +36,7 @@ import {
   removeWidget,
   spanAfterResize,
   updateWidget,
+  type ReadoutCatalogue,
   type ReadoutWidget,
 } from '../readouts/widgets'
 
@@ -61,9 +63,15 @@ const props = defineProps<{
   pointTiles?: { L: MetricTile[] | null; R: MetricTile[] | null } | null
   /** What `pointTiles` are of, printed above the tiles: "At the cursor · 1.00 kHz". */
   pointLabel?: string | null
+  /**
+   * The readings offered: the readout chips' list by default; the frequency response passes its own
+   * (response/readoutTiles.ts), always with `pointTiles`, there being no live record to read.
+   */
+  catalogue?: ReadoutCatalogue
 }>()
 
-const known = AVAILABLE_METRIC_LABELS as readonly string[]
+const catalogue = computed(() => props.catalogue ?? FFT_READOUT_CATALOGUE)
+const known = computed(() => catalogue.value.labels)
 const GAP_PX = 8
 
 function channelInputs(index: number) {
@@ -87,7 +95,9 @@ const byLabel = computed(() => {
   }
 })
 function tileOf(widget: ReadoutWidget, label: string | null): MetricTile | undefined {
-  return label ? byLabel.value[widget.channel].get(label) : undefined
+  // A list with no input choice reads one set, whatever a stored tile's channel says.
+  const channel = catalogue.value.channels ? widget.channel : 'L'
+  return label ? byLabel.value[channel].get(label) : undefined
 }
 
 // ---- the stored list -------------------------------------------------------------------------
@@ -97,7 +107,7 @@ const { load, readoutsFor, setReadouts } = useRailPins()
 void load()
 
 const widgets = computed<ReadoutWidget[]>(
-  () => normaliseWidgets(readoutsFor(currentKind.value), known) ?? defaultReadoutWidgets(currentKind.value),
+  () => normaliseWidgets(readoutsFor(currentKind.value), known.value) ?? defaultReadoutWidgets(currentKind.value),
 )
 
 function write(next: ReadoutWidget[]) {
@@ -265,6 +275,7 @@ function dropShadow(widget: ReadoutWidget): string | undefined {
         :secondary-tile="tileOf(widget, widget.secondary)"
         :cols="spanOf(widget).cols"
         :rows="spanOf(widget).rows"
+        :show-channel="catalogue.channels"
         :draggable="armed === widget.id ? 'true' : undefined"
         :class="dragging === widget.id ? 'opacity-40' : ''"
         :style="{ boxShadow: dropShadow(widget) }"
@@ -282,6 +293,6 @@ function dropShadow(widget: ReadoutWidget): string | undefined {
         put the default tiles back</button>.
     </p>
 
-    <ReadoutTileDialog :open="dialogOpen" :widget="editing" @close="dialogOpen = false" @save="onSave" />
+    <ReadoutTileDialog :open="dialogOpen" :widget="editing" :catalogue="catalogue" @close="dialogOpen = false" @save="onSave" />
   </CollapsibleSection>
 </template>

@@ -11,13 +11,15 @@
  */
 import { computed, reactive, watch } from 'vue'
 import Modal from './Modal.vue'
-import { AVAILABLE_METRIC_LABELS, READOUT_BAR_RANGES, metricBarScale } from '../metrics'
+import { READOUT_BAR_RANGES } from '../metrics'
 import {
   READOUT_GRID_COLUMNS,
   READOUT_MAX_ROWS,
   READOUT_MIN_COLS,
   READOUT_MIN_ROWS,
+  FFT_READOUT_CATALOGUE,
   suggestedSecondary,
+  type ReadoutCatalogue,
   type ReadoutChannel,
   type ReadoutWidget,
 } from '../readouts/widgets'
@@ -26,6 +28,8 @@ const props = defineProps<{
   open: boolean
   /** The tile being edited, or null to add a new one. */
   widget: ReadoutWidget | null
+  /** The readings offered; the readout chips' list when absent. */
+  catalogue?: ReadoutCatalogue
 }>()
 
 const emit = defineEmits<{
@@ -33,7 +37,9 @@ const emit = defineEmits<{
   save: [widget: Omit<ReadoutWidget, 'id'>]
 }>()
 
-const labels = AVAILABLE_METRIC_LABELS as readonly string[]
+const cat = computed(() => props.catalogue ?? FFT_READOUT_CATALOGUE)
+const labels = computed(() => cat.value.labels)
+const metricBarScale = (label: string) => cat.value.barScale(label)
 
 const draft = reactive({
   metric: 'THD+N %',
@@ -48,11 +54,11 @@ const draft = reactive({
 
 function seed() {
   const w = props.widget
-  const metric = w?.metric ?? 'THD+N %'
+  const metric = w?.metric ?? (labels.value.includes('THD+N %') ? 'THD+N %' : labels.value[0]!)
   const scale = metricBarScale(metric)
   const range = w?.bar ?? (scale ? READOUT_BAR_RANGES[scale] : null)
   draft.metric = metric
-  draft.secondary = w ? (w.secondary ?? '') : (suggestedSecondary(metric, labels) ?? '')
+  draft.secondary = w ? (w.secondary ?? '') : (suggestedSecondary(metric, labels.value) ?? '')
   draft.channel = w?.channel ?? 'L'
   draft.showBar = w ? w.bar !== null : scale !== null
   draft.barMin = range ? String(range.min) : ''
@@ -76,7 +82,7 @@ function onMetricChange(event: Event) {
   const before = barScale.value
   draft.metric = (event.target as HTMLSelectElement).value
   if (draft.secondary === draft.metric) draft.secondary = ''
-  if (!props.widget || draft.secondary === '') draft.secondary = suggestedSecondary(draft.metric, labels) ?? ''
+  if (!props.widget || draft.secondary === '') draft.secondary = suggestedSecondary(draft.metric, labels.value) ?? ''
   const after = barScale.value
   if (after === null) draft.showBar = false
   else if (after !== before) {
@@ -144,14 +150,14 @@ function save() {
     @close="emit('close')"
   >
     <div class="flex flex-col gap-3 text-sm">
-      <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
+      <div class="grid gap-3" :class="cat.channels ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-1'">
         <label class="tb-field">
           Reading
           <select class="tb-input" :value="draft.metric" @change="onMetricChange">
             <option v-for="label in labels" :key="label" :value="label">{{ label }}</option>
           </select>
         </label>
-        <label class="tb-field">
+        <label v-if="cat.channels" class="tb-field">
           Input
           <select v-model="draft.channel" class="tb-input">
             <option value="L">Left</option>

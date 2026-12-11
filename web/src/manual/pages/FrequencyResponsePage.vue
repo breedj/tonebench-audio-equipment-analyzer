@@ -110,9 +110,19 @@ const { showPage } = useManual()
       <strong>Stop</strong> (<strong>Run sweep</strong> and <strong>Stop</strong> on a stepped sine)
       are in the bar above the chart, right after the measurement's name. Under the chart is the results drawer:
       <strong>Poles &amp; zeros</strong> and <strong>Transfer function</strong> under the four views
-      that fit a model, then <strong>Measurements</strong>, <strong>Annotations</strong>,
-      <strong>Notes</strong> and <strong>History</strong>, one row per stored result, whose eye draws
-      it on the chart.
+      that fit a model, then <strong>Readouts</strong>, <strong>Measurements</strong>,
+      <strong>Annotations</strong>, <strong>Notes</strong> and <strong>History</strong>, one row per
+      stored result, whose eye draws it on the chart.
+    </p>
+    <p>
+      <strong>Readouts</strong> is the FFT screen's tab of large tiles (see that page) with this
+      screen's own readings: the Measurements tab's figures — the peak and where it is, the
+      reference, both bandwidths' corners and widths, the delays — and the curve at the chart's
+      cursor: its frequency, level, phase, group delay and coherence, at the frequency under the
+      pointer or the one a click pinned. A line above the tiles says which. The figures are the
+      Measurements tab's own, from the same curve; there is no input to choose, a response being the
+      measurement's. It opens on the level at the cursor, the peak and the two −3 dB corners, and the
+      tiles are kept for every frequency-response measurement on this bench.
     </p>
     <table>
       <tbody>

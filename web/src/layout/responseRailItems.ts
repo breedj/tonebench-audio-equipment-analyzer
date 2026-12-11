@@ -61,6 +61,7 @@ export function responseDrawerTabs(views: ResponseDrawerViews): DrawerTabSpec[] 
     { id: 'live', label: 'Live sweep', paths: LIVE_SWEEP_ICON, ink: '#0e7490', hidden: !views.stepped },
     { id: 'poles', label: 'Poles & zeros', paths: POLES_ICON, ink: '#7c3aed', hidden: !views.fitted },
     { id: 'formula', label: 'Transfer function', paths: FORMULA_ICON, ink: '#2563eb', hidden: !views.fitted },
+    { id: 'readouts', label: 'Readouts', paths: DRAWER_ICON.readouts, ink: '#059669' },
     { id: 'measurements', label: 'Measurements', paths: MEASUREMENTS_ICON, ink: '#0d9488' },
     { id: 'annotations', label: 'Annotations', paths: DRAWER_ICON.annotations, ink: '#7c3aed' },
     { id: 'notes', label: 'Notes', paths: DRAWER_ICON.notes, ink: '#16a34a' },

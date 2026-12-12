@@ -17,6 +17,8 @@ import {
   defaultReadoutWidgets,
   formatBarTick,
   cellForDrag,
+  columnsFor,
+  fitToColumns,
   gridBottom,
   moveWidgetTo,
   placeWidgets,
@@ -239,6 +241,34 @@ describe('placement', () => {
     expect(at(wider)).toEqual({ w1: [0, 0], w2: [4, 0], w3: [8, 0], w4: [10, 3] })
     expect(at(resizeWidgetTo(list, 'w4', 6, 3)).w4).toEqual([6, 0])
     noOverlap(resizeWidgetTo(list, 'w1', 12, 6))
+  })
+
+  // Joost, 2026-12-12: a narrow panel keeps every tile's size and moves tiles to the rows below.
+  it('counts the fixed-width columns a width holds, two at least and twelve at most', () => {
+    expect(columnsFor(1400, 8)).toBe(12)
+    expect(columnsFor(600, 8)).toBe(5)
+    expect(columnsFor(100, 8)).toBe(2)
+  })
+
+  it('draws the stored layout where it fits and otherwise flows the tiles on, each its own size', () => {
+    const list = placeWidgets(defaultReadoutWidgets()) // 4 + 4 + 2 + 2 columns, three rows tall
+    expect(fitToColumns(list, 12)).toEqual(list)
+    const narrow = fitToColumns(list, 5)
+    expect(at(narrow)).toEqual({ w1: [0, 0], w2: [0, 3], w3: [0, 6], w4: [2, 6] })
+    expect(narrow.map((w) => w.cols)).toEqual([4, 4, 2, 2])
+    noOverlap(narrow)
+    // A tile wider than the whole grid is drawn as wide as the grid.
+    expect(fitToColumns(resizeWidgetTo(list, 'w1', 12, 3), 3).find((w) => w.id === 'w1')!.cols).toBe(3)
+    // A layout already in one column fits any width and is left alone.
+    const column = moveWidgetTo(moveWidgetTo(moveWidgetTo(list, 'w2', 0, 3), 'w3', 0, 6), 'w4', 0, 9)
+    expect(fitToColumns(column, 4)).toEqual(column)
+  })
+
+  it('keeps a move or a resize made in a narrow grid inside that grid', () => {
+    const narrow = fitToColumns(placeWidgets(defaultReadoutWidgets()), 5)
+    expect(at(moveWidgetTo(narrow, 'w3', 9, 0, 5)).w3).toEqual([3, 0])
+    const wide = resizeWidgetTo(narrow, 'w1', 12, 3, 5).find((w) => w.id === 'w1')!
+    expect([wide.x, wide.cols]).toEqual([0, 5])
   })
 
   it('snaps a dragged tile’s corner to the nearest cell', () => {

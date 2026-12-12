@@ -69,6 +69,13 @@ export interface ReadoutWidget {
 export type PlacedWidget = ReadoutWidget & { x: number; y: number }
 
 export const READOUT_GRID_COLUMNS = 12
+/**
+ * One grid column's width in pixels (Joost, 2026-12-12): a tile keeps its size however narrow the
+ * panel or its window gets, and the grid holds as many columns as fit, never more than
+ * {@link READOUT_GRID_COLUMNS} — see {@link columnsFor} and {@link fitToColumns}. A column was a
+ * twelfth of the panel's width until then, so a narrow window squeezed every tile.
+ */
+export const READOUT_COL_PX = 100
 /** One grid row; a tile is a whole number of them, so a row of tiles lines up. */
 export const READOUT_ROW_PX = 64
 export const READOUT_MIN_COLS = 2
@@ -352,11 +359,17 @@ function settle(list: readonly PlacedWidget[], fixed: string | null): PlacedWidg
  * than the row under the last other tile, so it can start a row of its own below them all but not
  * land somewhere off the end with empty rows above it. Whatever it now overlaps is pushed down.
  */
-export function moveWidgetTo(list: readonly PlacedWidget[], id: string, x: number, y: number): PlacedWidget[] {
+export function moveWidgetTo(
+  list: readonly PlacedWidget[],
+  id: string,
+  x: number,
+  y: number,
+  columns = READOUT_GRID_COLUMNS,
+): PlacedWidget[] {
   const self = list.find((w) => w.id === id)
   if (!self) return list.slice()
   const others = list.filter((w) => w.id !== id)
-  const nx = Math.max(0, Math.min(Math.round(x), READOUT_GRID_COLUMNS - self.cols))
+  const nx = Math.max(0, Math.min(Math.round(x), columns - self.cols))
   const ny = Math.max(0, Math.min(Math.round(y), gridBottom(others)))
   return settle([...others, { ...self, x: nx, y: ny }], id)
 }
@@ -365,14 +378,53 @@ export function moveWidgetTo(list: readonly PlacedWidget[], id: string, x: numbe
  * A tile given a new span (its corner dragged): it stays where it starts, is kept inside the grid's
  * width, and pushes down whatever it now covers.
  */
-export function resizeWidgetTo(list: readonly PlacedWidget[], id: string, cols: number, rows: number): PlacedWidget[] {
-  const updated = updateWidget(list, id, { cols, rows }) as PlacedWidget[]
+export function resizeWidgetTo(
+  list: readonly PlacedWidget[],
+  id: string,
+  cols: number,
+  rows: number,
+  columns = READOUT_GRID_COLUMNS,
+): PlacedWidget[] {
+  const updated = updateWidget(list, id, { cols: Math.min(cols, columns), rows }) as PlacedWidget[]
   const self = updated.find((w) => w.id === id)
   if (!self) return updated
   return settle(
-    updated.map((w) => (w.id === id ? { ...w, x: Math.min(w.x, READOUT_GRID_COLUMNS - w.cols) } : w)),
+    updated.map((w) => (w.id === id ? { ...w, x: Math.max(0, Math.min(w.x, columns - w.cols)) } : w)),
     id,
   )
+}
+
+/** How many {@link READOUT_COL_PX} columns a width holds: at least two, at most the full grid. */
+export function columnsFor(widthPx: number, gapPx: number): number {
+  const fit = Math.floor((widthPx + gapPx) / (READOUT_COL_PX + gapPx))
+  return Math.max(READOUT_MIN_COLS, Math.min(READOUT_GRID_COLUMNS, fit))
+}
+
+/**
+ * The layout drawn in a grid of `columns`: the stored one, untouched, wherever it fits; otherwise
+ * every tile flowed in reading order along the rows, each keeping its own size (no wider than the
+ * grid), on to the next row when it does not fit and never back into a gap behind — so a narrowed
+ * window drops tiles to the rows below rather than shrinking them. Nothing is written by this: the
+ * stored layout comes back when the panel is wide again, unless a tile is moved while it is narrow,
+ * which stores what is on screen.
+ */
+export function fitToColumns(list: readonly PlacedWidget[], columns: number): PlacedWidget[] {
+  if (list.every((w) => w.x + w.cols <= columns)) return list.slice()
+  const out: PlacedWidget[] = []
+  let x = 0
+  let y = 0
+  for (const w of readingOrder(list.map((t) => ({ ...t })))) {
+    let next: PlacedWidget = { ...w, cols: Math.min(w.cols, columns), x, y }
+    for (;;) {
+      if (next.x + next.cols > columns) next = { ...next, x: 0, y: next.y + 1 }
+      else if (out.some((p) => overlaps(p, next))) next = { ...next, x: next.x + 1 }
+      else break
+    }
+    out.push(next)
+    x = next.x + next.cols
+    y = next.y
+  }
+  return out
 }
 
 /**

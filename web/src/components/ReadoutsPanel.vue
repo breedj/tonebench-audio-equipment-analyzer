@@ -31,11 +31,15 @@ import { type MetricTile, type StimulusSummary } from '../metrics'
 import { useChannelTiles } from '../composables/useChannelTiles'
 import { useProjects } from '../composables/useProjects'
 import { useRailPins } from '../composables/useRailPins'
+import { useHostResizeObserver, usePanelHost } from '../composables/usePanelHost'
 import {
   READOUT_ROW_PX,
   READOUT_GRID_COLUMNS,
   FFT_READOUT_CATALOGUE,
+  READOUT_COL_PX,
   cellForDrag,
+  columnsFor,
+  fitToColumns,
   defaultReadoutWidgets,
   gridBottom,
   moveWidgetTo,
@@ -194,7 +198,9 @@ function openEdit(widget: ReadoutWidget) {
   dialogOpen.value = true
 }
 function onSave(fields: Omit<ReadoutWidget, 'id'>) {
-  const list = placed.value
+  // Against the stored layout, not the one a narrow panel is drawing: an edit or an addition must
+  // not write a reflow over the arrangement the wide panel shows.
+  const list = stored.value
   const id = editing.value?.id
   // An edit keeps the tile's place and pushes down whatever a new size now covers; a new tile takes
   // the first free place, top row first. Either way every tile is written with its place.
@@ -208,7 +214,7 @@ function onSave(fields: Omit<ReadoutWidget, 'id'>) {
 
 function onRemove(widget: ReadoutWidget) {
   // The gap it leaves is kept: nothing else moves.
-  write(removeWidget(placed.value, widget.id))
+  write(removeWidget(stored.value, widget.id))
 }
 
 function restoreDefaults() {
@@ -217,7 +223,27 @@ function restoreDefaults() {
 
 // ---- the place of every tile, and the preview a drag draws ------------------------------------
 const grid = ref<HTMLElement | null>(null)
-const placed = computed(() => placeWidgets(widgets.value))
+/** The layout as stored, every tile with its place. */
+const stored = computed(() => placeWidgets(widgets.value))
+
+/**
+ * How many fixed-width columns the panel holds right now (readouts/widgets.ts, columnsFor), measured
+ * in whatever window the panel is in; the full grid until it has been measured once.
+ */
+const frame = ref<HTMLElement | null>(null)
+const frameWidth = ref<number | null>(null)
+useHostResizeObserver(usePanelHost(), frame, () => {
+  // 0 is a panel not on screen (a drawer tab not open), not a narrow one: keep what was measured.
+  const width = frame.value?.clientWidth ?? 0
+  if (width > 0) frameWidth.value = width
+})
+const columns = computed(() => (frameWidth.value === null ? READOUT_GRID_COLUMNS : columnsFor(frameWidth.value, GAP_PX)))
+/**
+ * What is drawn, and what a drag starts from: the stored layout where it fits, else flowed on to the
+ * next rows with every tile at its own size (fitToColumns). A move or resize made while narrow writes
+ * what is on screen.
+ */
+const placed = computed(() => fitToColumns(stored.value, columns.value))
 /** While a tile is dragged or resized: the layout as it would be on release, drawn instead. */
 const preview = shallowRef<PlacedWidget[] | null>(null)
 const drawn = computed(() => preview.value ?? placed.value)
@@ -227,7 +253,7 @@ const dragging = ref<string | null>(null)
 function cellPx(): { colPx: number; rowPx: number; box: DOMRect } | null {
   const box = grid.value?.getBoundingClientRect()
   if (!box) return null
-  return { colPx: (box.width + GAP_PX) / READOUT_GRID_COLUMNS, rowPx: READOUT_ROW_PX + GAP_PX, box }
+  return { colPx: READOUT_COL_PX + GAP_PX, rowPx: READOUT_ROW_PX + GAP_PX, box }
 }
 
 /**
@@ -291,12 +317,12 @@ function onMoveStart(widget: PlacedWidget, event: PointerEvent) {
   track(handle, event, widget.id, (_dx, _dy, e) => {
     const now = cellPx() ?? cells
     const cell = cellForDrag(e.clientX - now.box.left, e.clientY - now.box.top, grabX, grabY, now.colPx, now.rowPx)
-    return moveWidgetTo(placed.value, widget.id, cell.x, cell.y)
+    return moveWidgetTo(placed.value, widget.id, cell.x, cell.y, columns.value)
   })
 }
 
 function onNudge(widget: PlacedWidget, dx: number, dy: number) {
-  const next = moveWidgetTo(placed.value, widget.id, widget.x + dx, widget.y + dy)
+  const next = moveWidgetTo(placed.value, widget.id, widget.x + dx, widget.y + dy, columns.value)
   if (changed(placed.value, next)) write(next)
 }
 
@@ -307,7 +333,7 @@ function onResizeStart(widget: PlacedWidget, event: PointerEvent) {
   if (!handle || !cells) return
   track(handle, event, widget.id, (dx, dy) => {
     const span = spanAfterResize(widget, dx, dy, cells.colPx, cells.rowPx)
-    return resizeWidgetTo(placed.value, widget.id, span.cols, span.rows)
+    return resizeWidgetTo(placed.value, widget.id, span.cols, span.rows, columns.value)
   })
 }
 </script>
@@ -327,12 +353,14 @@ function onResizeStart(widget: PlacedWidget, event: PointerEvent) {
     </template>
 
     <p v-if="pointTiles && pointLabel" class="-mt-1 text-[12px] text-neutral-500 dark:text-neutral-400">{{ pointLabel }}</p>
+    <!-- Measured for how many fixed-width columns fit (`columns`); always there, the grid inside it not. -->
+    <div ref="frame" class="min-w-0">
     <div
       v-if="widgets.length > 0"
       ref="grid"
       class="grid"
       :style="{
-        gridTemplateColumns: `repeat(${READOUT_GRID_COLUMNS}, minmax(0, 1fr))`,
+        gridTemplateColumns: `repeat(${columns}, ${READOUT_COL_PX}px)`,
         gridAutoRows: `${READOUT_ROW_PX}px`,
         gridTemplateRows: `repeat(${gridBottom(drawn)}, ${READOUT_ROW_PX}px)`,
         gap: `${GAP_PX}px`,
@@ -363,6 +391,7 @@ function onResizeStart(widget: PlacedWidget, event: PointerEvent) {
       <button type="button" class="underline hover:text-neutral-900 dark:hover:text-neutral-100" @click="restoreDefaults">
         put the default tiles back</button>.
     </p>
+    </div>
 
     <ReadoutTileDialog
       :open="dialogOpen"

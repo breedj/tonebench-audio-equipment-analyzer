@@ -1229,6 +1229,17 @@ const { showPage } = useManual()
             figure grows with the tile.
           </td>
         </tr>
+        <tr>
+          <td>A narrow panel</td>
+          <td>
+            A column is 100 px wide, so a tile keeps its size whatever the width of the panel or its
+            window. When the arrangement no longer fits, the tiles are drawn one after another along
+            the rows, each at its own size, moving down to the next row where one does not fit; widen
+            the panel and the arrangement comes back. Moving or resizing a tile while it is narrow
+            keeps the arrangement you see. A tile wider than the whole panel is drawn as wide as the
+            panel.
+          </td>
+        </tr>
       </tbody>
     </table>
     <p>

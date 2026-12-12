@@ -49,8 +49,20 @@ const { showPage } = useManual()
       circle: the window you type is always in view, widened on one axis to fill the plot. The
       frequency window says which stretch of the curve is drawn; changing it lets go of the zoom,
       and so does Autofit. Under the chart is the results drawer:
-      <strong>Readings</strong> first, then <strong>Annotations</strong>, <strong>Notes</strong> and
-      <strong>History</strong>, one tab at a time, each as tall as what it holds.
+      <strong>Readings</strong> first, then <strong>Readouts</strong>, <strong>Annotations</strong>,
+      <strong>Notes</strong> and <strong>History</strong>, one tab at a time, each as tall as what it
+      holds.
+    </p>
+    <p>
+      <strong>Readouts</strong> is the FFT screen's tab of large tiles (see that page) with this
+      screen's own figures: the minimum, median and peak |Z| the chart card shows, the curve at a
+      frequency — |Z|, phase, series R and X, the equivalent L or C and the coherence — and the
+      component fit the Readings tab makes (fs, Re, Zmax and the three Qs of a loudspeaker; C, ESR,
+      L, DCR, SRF and Q of a capacitor or an inductor). The "@ cursor" tiles read the frequency under
+      the pointer while it is over the chart, and the Readings tab's <strong>At frequency</strong>
+      otherwise; a component tile reads n/a, naming the part it needs, until <strong>Device under
+      test</strong> on the Readings tab is set to it. The tab opens on Min |Z|, Peak |Z|, |Z| at the
+      cursor and the phase there.
     </p>
 
     <h2>The fixture</h2>

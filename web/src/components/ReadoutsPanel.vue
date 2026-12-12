@@ -375,7 +375,7 @@ function onResizeStart(widget: PlacedWidget, event: PointerEvent) {
     <template #header-right>
       <button
         type="button"
-        class="inline-flex h-7 items-center gap-1 rounded-lg border border-neutral-200 px-2 text-[12.5px] font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        class="inline-flex h-7 items-center gap-1 rounded-lg bg-[var(--kind-green-chip-bg)] px-2 text-[12.5px] font-medium text-[var(--kind-green-chip-fg)] hover:brightness-95 dark:hover:brightness-125"
         title="Add a tile showing one reading, large"
         @click="openAdd"
       >

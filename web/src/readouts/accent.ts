@@ -17,6 +17,7 @@ const CYAN: ReadoutAccentPair = ['#0e7490', '#22d3ee']
 const ORANGE: ReadoutAccentPair = ['#ea580c', '#fb923c']
 const VIOLET: ReadoutAccentPair = ['#7c3aed', '#a78bfa']
 const GREEN: ReadoutAccentPair = ['#16a34a', '#4ade80']
+const AMBER: ReadoutAccentPair = ['#b45309', '#fbbf24']
 const NEUTRAL: ReadoutAccentPair = ['#a3a3a3', '#525252']
 
 /** The pair for a reading by its label; neutral grey for one no rule names. */
@@ -26,7 +27,12 @@ export function readoutAccentPair(label: string): ReadoutAccentPair {
   if (/^(THD|IMD) /.test(label)) return t.thd
   if (/^(SNR|N-D)/.test(label)) return t.snr
   if (/^(Noise|RMS dBV\(bw\))/.test(label)) return t.noise
-  if (/^(Freq|Note|Cursor Hz|Peak at|[−±]\d dB)/.test(label)) return CYAN
+  // The impedance screen's (impedance/readoutTiles.ts): |Z| is the curve, rose like the response
+  // magnitude; a frequency cyan; R, X and the fitted components orange; a Q amber.
+  if (/\|Z\|/.test(label)) return t.magnitude
+  if (/^(Freq|Note|Cursor Hz|Peak at|Min at|fs |SRF|[−±]\d dB)/.test(label)) return CYAN
+  if (/^(R @|X @|L or C|Re |Zmax|Capacitance|ESR|Inductance|DCR)/.test(label)) return ORANGE
+  if (/^(Qms|Qes|Qts|Inductor Q)$/.test(label)) return AMBER
   if (/^(RMS|Pk|Gain)/.test(label)) return ORANGE
   if (/^(Peak dB|Reference dB|Level @)/.test(label)) return t.magnitude
   if (/delay|^Phase @/.test(label)) return VIOLET

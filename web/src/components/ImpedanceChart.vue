@@ -632,7 +632,14 @@ const zoomHistory = useZoomHistory()
  */
 const DRAG_RESTING: BoxDragResting = { y: true, uni: 12 }
 
-const emit = defineEmits<{ axisWindow: [window: ZoomWindow] }>()
+const emit = defineEmits<{
+  axisWindow: [window: ZoomWindow]
+  /**
+   * The frequency under the pointer, null once it leaves the plot — what the Readouts tab's "@ cursor"
+   * tiles follow (impedance/readoutTiles.ts), as the frequency response's `cursorX` does there.
+   */
+  cursorX: [freqHz: number | null]
+}>()
 
 /**
  * Back to the window the display panel asks for — the Reset zoom button, and a double-click.
@@ -875,8 +882,10 @@ function buildOptions(width: number, height: number, p: ChartPalette, interactiv
               const xs = u.data[0]
               if (idx == null || idx < 0 || xs == null || xs[idx] == null) {
                 cursorReadout.value = null
+                emit('cursorX', null)
                 return
               }
+              emit('cursorX', xs[idx] as number)
 
               cursorReadout.value = {
                 freqHz: xs[idx] as number,

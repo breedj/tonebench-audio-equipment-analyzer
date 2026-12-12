@@ -279,6 +279,7 @@ import { fitPreviewAxis, fitScopePreviewAxis, useSweepPreviewFit } from './sweep
 import { formatSweepX, sweepXValue, type SweepXAxis } from './sweep/xAxis'
 import { sweepPointTiles } from './sweep/pointTiles'
 import { RESPONSE_READOUT_CATALOGUE, responseReadoutTiles } from './response/readoutTiles'
+import { IMPEDANCE_READOUT_CATALOGUE, impedanceReadoutTiles } from './impedance/readoutTiles'
 import { delayReadings, delayResponseTrace, primaryResponseTrace } from './response/measurements'
 import { formatHz } from './response/format'
 import { useBandwidthReference } from './composables/useBandwidthReference'
@@ -2407,6 +2408,25 @@ const impedanceDutType = ref<DutType>('None')
  * report's Equivalent circuit block prints it. Persisted with the rest of the screen's display state.
  */
 const impedanceEquivalentHz = ref(1000)
+
+// The impedance screen's Readouts tab (impedance/readoutTiles.ts): the chart card's chips, the curve
+// at the cursor -- the frequency under the pointer, else the Readings tab's At frequency, which is this
+// screen's pin already -- and the Readings tab's component fit, on the live curve.
+const hoveredImpedanceHz = ref<number | null>(null)
+watch(currentTypeId, () => {
+  hoveredImpedanceHz.value = null
+})
+const impedanceReadoutTileSet = computed(() => {
+  const trace = impedanceTraces.value.find((t) => t.kind === 'Impedance') ?? null
+  const ampDbv = impedanceTraces.value.length > 0 && Number.isFinite(impedanceGeneratorAmpDbv.value) ? impedanceGeneratorAmpDbv.value : null
+  const tiles = impedanceReadoutTiles(trace, impedanceReferenceOhms.value, ampDbv, hoveredImpedanceHz.value ?? impedanceEquivalentHz.value, impedanceDutType.value)
+  return { L: tiles, R: tiles }
+})
+const impedanceReadoutLabel = computed(() =>
+  hoveredImpedanceHz.value !== null
+    ? `Cursor tiles: at the cursor, ${formatHz(hoveredImpedanceHz.value)}`
+    : `Cursor tiles: at ${formatHz(impedanceEquivalentHz.value)}, the Readings tab’s At frequency — move the pointer over the chart to read elsewhere`,
+)
 
 /**
  * The Readings panel's Added mass inputs: the mass put on the cone for the second run, in grams, and
@@ -9056,6 +9076,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :z-scale="impedanceZScale"
                   :x-from-hz="impedanceXFromHz"
                   @axis-window="onImpedanceAxisWindow"
+                  @cursor-x="hoveredImpedanceHz = $event"
                   :x-to-hz="impedanceXToHz"
                   :phase-top-deg="impedancePhaseTopDeg"
                   :phase-bottom-deg="impedancePhaseBottomDeg"
@@ -9162,6 +9183,21 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :overlays="visibleImpedanceOverlays"
                     :reference-ohms="impedanceReferenceOhms"
                     :generator-amp-dbv="impedanceTraces.length > 0 && Number.isFinite(impedanceGeneratorAmpDbv) ? impedanceGeneratorAmpDbv : null"
+                  />
+                </template>
+                <!-- Large tiles of the chart's chips, the curve at the cursor and the component fit
+                     (impedance/readoutTiles.ts). -->
+                <template #tab-readouts>
+                  <ReadoutsPanel
+                    :meters="{}"
+                    :capture-tones="{}"
+                    :intermodulation="{}"
+                    :imd-unresolved="{}"
+                    :noise="{}"
+                    :multitone="{}"
+                    :catalogue="IMPEDANCE_READOUT_CATALOGUE"
+                    :point-tiles="impedanceReadoutTileSet"
+                    :point-label="impedanceReadoutLabel"
                   />
                 </template>
                 <template #tab-annotations>

@@ -131,10 +131,23 @@ export const DEFAULT_RESPONSE_READOUT_WIDGETS: readonly ReadoutWidget[] = [
   { id: 'w4', metric: '−3 dB high Hz', secondary: null, channel: 'L', cols: 2, rows: 3, bar: null },
 ]
 
+/**
+ * The impedance screen's: the worst-case load and the peak, each with where it falls, then the curve
+ * at the cursor and its phase — the chart card's chips and the Readings tab's first figures.
+ */
+export const DEFAULT_IMPEDANCE_READOUT_WIDGETS: readonly ReadoutWidget[] = [
+  { id: 'w1', metric: 'Min |Z| Ω', secondary: 'Min at Hz', channel: 'L', cols: 3, rows: 3, bar: null },
+  { id: 'w2', metric: 'Peak |Z| Ω', secondary: 'Peak at Hz', channel: 'L', cols: 3, rows: 3, bar: null },
+  { id: 'w3', metric: '|Z| @ cursor Ω', secondary: 'Cursor Hz', channel: 'L', cols: 3, rows: 3, bar: null },
+  { id: 'w4', metric: 'Phase @ cursor °', secondary: null, channel: 'L', cols: 3, rows: 3, bar: null },
+]
+
 /** The tiles a measurement kind opens on when nothing is stored for it. */
 export function defaultReadoutWidgets(kind?: string | null): ReadoutWidget[] {
   const set =
-    kind === 'FrequencyResponse' || kind === 'SteppedResponse'
+    kind === 'Impedance'
+      ? DEFAULT_IMPEDANCE_READOUT_WIDGETS
+      : kind === 'FrequencyResponse' || kind === 'SteppedResponse'
       ? DEFAULT_RESPONSE_READOUT_WIDGETS
       : kind === 'ImdVsAmplitude'
       ? DEFAULT_IMD_SWEEP_READOUT_WIDGETS
@@ -216,6 +229,9 @@ export function suggestedSecondary(metric: string, known: readonly string[]): st
     'Freq Hz': 'Note',
     'Level @ cursor dB': 'Cursor Hz',
     'Peak dB': 'Peak at Hz',
+    'Min |Z| Ω': 'Min at Hz',
+    'Peak |Z| Ω': 'Peak at Hz',
+    '|Z| @ cursor Ω': 'Cursor Hz',
   }
   const candidate = twins[metric] ?? (metric.endsWith(' %') ? `${metric.slice(0, -2)} dB` : null)
   return candidate !== null && known.includes(candidate) ? candidate : null

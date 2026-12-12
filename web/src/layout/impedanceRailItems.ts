@@ -31,11 +31,13 @@ const READINGS_ICON = ['M3 5h18v14H3z', 'M3 10h18', 'M3 14.5h18', 'M9 5v14']
 
 /**
  * The impedance screen's results drawer tabs, left to right: <b>Readings</b> first (the handover's
- * "first tab"), then the three standard tabs. The ids are stored (the open tab, per kind).
+ * "first tab"), <b>Readouts</b> (its figures as large tiles, impedance/readoutTiles.ts), then the
+ * three standard tabs. The ids are stored (the open tab, per kind).
  */
 export function impedanceDrawerTabs(): DrawerTabSpec[] {
   return [
     { id: 'readings', label: 'Readings', paths: READINGS_ICON, ink: '#0d9488' },
+    { id: 'readouts', label: 'Readouts', paths: DRAWER_ICON.readouts, ink: '#059669' },
     { id: 'annotations', label: 'Annotations', paths: DRAWER_ICON.annotations, ink: '#7c3aed' },
     { id: 'notes', label: 'Notes', paths: DRAWER_ICON.notes, ink: '#16a34a' },
     { id: 'history', label: 'History', paths: DRAWER_ICON.history, ink: '#d97706' },

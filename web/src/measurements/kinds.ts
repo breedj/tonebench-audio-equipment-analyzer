@@ -108,6 +108,13 @@ export const CROSSTALK_KIND = 'Crosstalk'
 /** Mirrors MeasurementSaveService.OutputImpedanceKind — an amplifier's output impedance and damping factor by the load-step method. */
 export const OUTPUT_IMPEDANCE_KIND = 'OutputImpedance'
 
+/**
+ * Mirrors MeasurementSaveService.PotTrackingKind — a stereo volume control's tracking error, read
+ * while it is turned by hand. Not yet in MEASUREMENT_KINDS: the server side landed first, and the
+ * kind is offered in the picker once its screen exists.
+ */
+export const POT_TRACKING_KIND = 'PotTracking'
+
 /** Mirrors MeasurementSaveService.OscilloscopeKind — a triggered time-domain capture. */
 export const OSCILLOSCOPE_KIND = 'Oscilloscope'
 

@@ -84,6 +84,14 @@ public class RunnerPhaseCoverageTests
             FrequencyResponsePhase.Sweeping,
             FrequencyResponsePhase.Calibrating,
         ],
+        [typeof(PotTrackingRunner)] =
+        [
+            // Range, floor and reference, before the first point.
+            FrequencyResponsePhase.DeterminingRange,
+
+            // Tracking, until it is stopped.
+            FrequencyResponsePhase.Sweeping,
+        ],
     };
 
     [Fact]

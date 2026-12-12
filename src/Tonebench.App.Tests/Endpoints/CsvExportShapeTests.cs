@@ -43,6 +43,10 @@ public class CsvExportShapeTests
         // The samples out of capture.pcm. Its own shape because a scope result stores no spectrum
         // and no trace rows at all, so the fallback renderer would find nothing and answer 404.
         [MeasurementSaveService.OscilloscopeKind] = CsvExportShape.Waveform,
+
+        // The records out of capture_preview, one row each in time order: not a curve against
+        // frequency, so neither response renderer has anything to read.
+        [MeasurementSaveService.PotTrackingKind] = CsvExportShape.PotTracking,
     };
 
     /// <summary>Every <c>public const string *Kind</c> on the save service — the kinds a result can actually be saved under.</summary>

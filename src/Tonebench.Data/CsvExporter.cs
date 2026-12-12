@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Tonebench.Dsp;
 
 namespace Tonebench.Data;
 
@@ -797,6 +798,56 @@ public static class CsvExporter
     /// writes its own extras between these lines and it, and the sweep's <c>point_count</c> sits in
     /// exactly that gap.
     /// </summary>
+    /// <summary>
+    /// A potentiometer-tracking result as CSV: one row per record as it was taken, in time order,
+    /// every one of them including those under the floor margin -- the curve on screen is binned
+    /// from the valid rows, and a reader who wants another bin width or another margin has the
+    /// whole of what was measured. The attenuations are read against the reference the run used,
+    /// which the header states.
+    /// </summary>
+    public static string ExportPotTracking(
+        MeasurementDetail detail, IReadOnlyList<PotTrackingSampleRow> samples, PotTrackingReference reference, double floorMarginDb, double binWidthDb)
+    {
+        if (samples.Count == 0)
+            throw new ArgumentException("A potentiometer-tracking result with at least one record is required.", nameof(samples));
+
+        var sb = new StringBuilder();
+        WriteResultComments(sb, detail);
+        WriteRunWarning(sb, detail);
+        WriteComment(sb, "params_json", detail.ParamsJson);
+        WriteComment(sb, "reference_left_dbv", reference.LeftDbv.ToString("F4", CultureInfo.InvariantCulture));
+        WriteComment(sb, "reference_right_dbv", reference.RightDbv.ToString("F4", CultureInfo.InvariantCulture));
+        WriteComment(sb, "floor_margin_db", floorMarginDb.ToString("F2", CultureInfo.InvariantCulture));
+        WriteComment(sb, "bin_width_db", binWidthDb.ToString("F2", CultureInfo.InvariantCulture));
+        WriteComment(sb, "error", "left minus right attenuation, dB; positive where the left channel is the louder");
+
+        sb.Append("time_s,left_dbv,right_dbv,left_floor_dbv,right_floor_dbv,left_attenuation_db,right_attenuation_db,attenuation_db,error_db,valid\n");
+
+        foreach (var sample in samples)
+        {
+            var reading = PotTracking.Read(
+                new PotTrackingPoint(sample.LeftDbv, sample.RightDbv, sample.LeftFloorDbv, sample.RightFloorDbv), reference, floorMarginDb);
+
+            sb.Append(sample.ElapsedSeconds.ToString("F3", CultureInfo.InvariantCulture));
+            foreach (double value in new[]
+            {
+                sample.LeftDbv, sample.RightDbv, sample.LeftFloorDbv, sample.RightFloorDbv,
+                reading.LeftAttenuationDb, reading.RightAttenuationDb, reading.AttenuationDb, reading.ErrorDb,
+            })
+            {
+                // A level of digital silence is minus infinity, which a spreadsheet reads as text
+                // and a plain parser as an error -- an empty cell says "no reading" to both.
+                sb.Append(',');
+                if (double.IsFinite(value))
+                    sb.Append(value.ToString("F4", CultureInfo.InvariantCulture));
+            }
+
+            sb.Append(',').Append(reading.Valid ? '1' : '0').Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
     private static void WriteResultComments(StringBuilder sb, MeasurementDetail detail)
     {
         WriteComment(sb, "project", detail.ProjectName);

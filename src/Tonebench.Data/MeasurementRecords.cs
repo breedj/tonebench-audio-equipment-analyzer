@@ -3310,3 +3310,93 @@ public sealed record SimulationSaveRequest(
     IReadOnlyList<double[]> Samples,
     IReadOnlyList<StoredSpectrumInput> Spectra,
     IReadOnlyList<MeasurementMetric> Metrics);
+
+/// <summary>
+/// Configured or as-run parameters for the 'PotTracking' kind: one tone on both outputs, both
+/// inputs read at its bin while a stereo pot is turned by hand. The as-run block (the init-only
+/// properties) is what a stored result needs to be read again: the reference its attenuations are
+/// measured from and the floor margin that decided which records count.
+/// </summary>
+/// <param name="ReferenceMode">"AtStart", "Stored" or "None" -- see the App's PotTrackingReferenceMode.</param>
+/// <param name="StoredReferenceLeftGainDb">The stored reference's left gain re the generator, dB; null when none has been captured.</param>
+/// <param name="ToleranceDb">The ±dB a run is judged against. A judgement, not a measurement setting: kept so a report can say what it was judged against.</param>
+/// <param name="ToleranceDownToDb">How far down the tolerance applies, dB (negative).</param>
+public sealed record PotTrackingParameters(
+    double FrequencyHz,
+    double LevelValue,
+    string LevelUnit,
+    int FftSize,
+    double SampleRateHz,
+    string ReferenceMode,
+    double? StoredReferenceLeftGainDb,
+    double? StoredReferenceRightGainDb,
+    double FloorMarginDb,
+    double BinWidthDb,
+    double ToleranceDb,
+    double ToleranceDownToDb,
+    double? CaptureDelayMs = null,
+    double? ExternalGainLeftDb = null,
+    double? ExternalGainRightDb = null,
+    string? ProgrammableLoadKind = null,
+    int? ProgrammableLoadOhms = null,
+    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+{
+    /// <summary>The tone as played, snapped onto a bin.</summary>
+    public double? EffectiveFrequencyHz { get; init; }
+
+    public double? EffectiveSampleRateHz { get; init; }
+
+    /// <summary>The generator level in dBV the run played.</summary>
+    public double? GeneratorAmpDbv { get; init; }
+
+    /// <summary>What each channel read at 0 dB, dBV: the levels every attenuation in the result is measured from.</summary>
+    public double? ReferenceLeftDbv { get; init; }
+
+    public double? ReferenceRightDbv { get; init; }
+
+    /// <summary>The same reference as each channel's gain re the generator, dB.</summary>
+    public double? ReferenceLeftGainDb { get; init; }
+
+    public double? ReferenceRightGainDb { get; init; }
+
+    /// <summary>The input range the run was held at, dBV.</summary>
+    public double? InputRangeDbv { get; init; }
+
+    /// <summary>Records thrown away for a stream break or a range step.</summary>
+    public int? DiscardedRecords { get; init; }
+
+    public string? Warning { get; init; }
+}
+
+/// <summary>One record of a potentiometer-tracking run as stored: when, and both inputs' level and floor at the tone's bin, dBV.</summary>
+public sealed record PotTrackingSampleRow(double ElapsedSeconds, double LeftDbv, double RightDbv, double LeftFloorDbv, double RightFloorDbv);
+
+/// <summary>
+/// A potentiometer-tracking run to store. The records go in as <c>capture_preview</c> rows on the
+/// result's one capture -- one per channel for the levels and one for the floors, x the elapsed
+/// seconds -- so the kind needs no table of its own and nothing new in <c>CaptureCascade</c>.
+/// </summary>
+public sealed record PotTrackingSaveRequest(
+    long MeasurementTypeId,
+    string Name,
+    string? Notes,
+    string ParamsJson,
+    string? DeviceName,
+    string? Serial,
+    string? FwVer,
+    bool IsSimulated,
+    double SampleRateHz,
+    int FftSize,
+    double? InRangeDbv,
+    double? OutRangeDbv,
+    IReadOnlyList<PotTrackingSampleRow> Samples);
+
+/// <summary>The <c>capture_preview.kind</c> values a potentiometer-tracking result writes.</summary>
+public static class PotTrackingPreviewKind
+{
+    /// <summary>The level at the tone's bin, dBV, against elapsed seconds.</summary>
+    public const string Level = "pot_level";
+
+    /// <summary>The floor that level had to clear, dBV, against the same seconds.</summary>
+    public const string Floor = "pot_floor";
+}

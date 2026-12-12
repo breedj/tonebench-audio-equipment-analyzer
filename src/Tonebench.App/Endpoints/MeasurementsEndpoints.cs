@@ -243,7 +243,8 @@ public static class MeasurementsEndpoints
         });
 
         group.MapGet("/{id:long}/export.csv", async (
-            long id, string? part, MeasurementRepository repo, CancellationToken ct) =>
+            long id, string? part, MeasurementRepository repo,
+            Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> jsonOptions, CancellationToken ct) =>
         {
             var detail = await repo.GetResultAsync(id, ct);
             if (detail is null)
@@ -322,6 +323,17 @@ public static class MeasurementsEndpoints
 
                 csv = CsvExporter.ExportResponse(detail, traces);
             }
+            else if (ExportShapeFor(detail.Kind) == CsvExportShape.PotTracking)
+            {
+                var stored = await PotTrackingEndpoints.ReadStoredAsync(detail.ResultId, repo, jsonOptions.Value.SerializerOptions, ct);
+                if (stored is not { } run)
+                    return Results.NotFound();
+
+                csv = CsvExporter.ExportPotTracking(
+                    detail, run.Rows,
+                    new PotTrackingReference(run.Result.Reference.LeftDbv, run.Result.Reference.RightDbv),
+                    run.Result.FloorMarginDb, run.Result.BinWidthDb);
+            }
             else if (ExportShapeFor(detail.Kind) == CsvExportShape.Sweep)
             {
                 var points = await repo.GetSweepPointsAsync(detail.ResultId, ct);
@@ -387,6 +399,13 @@ public static class MeasurementsEndpoints
         /// panel renders on every row.
         /// </summary>
         Waveform,
+
+        /// <summary>
+        /// A potentiometer-tracking run's records, one row per record in time order, out of
+        /// <c>capture_preview</c>. Not a curve against frequency, so neither response renderer
+        /// has anything to read.
+        /// </summary>
+        PotTracking,
     }
 
     /// <summary>Which of an impulse result's three grids the caller asked for.</summary>
@@ -558,6 +577,9 @@ public static class MeasurementsEndpoints
 
         if (MeasurementSaveService.IsOscilloscopeKind(kind))
             return CsvExportShape.Waveform;
+
+        if (MeasurementSaveService.IsPotTrackingKind(kind))
+            return CsvExportShape.PotTracking;
 
         return CsvExportShape.Spectrum;
     }

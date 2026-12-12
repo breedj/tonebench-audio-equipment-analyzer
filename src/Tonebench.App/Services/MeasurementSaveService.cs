@@ -36,7 +36,10 @@ public sealed class MeasurementSaveService(
     LoadSessionService? load = null,
     // The bench's grid frequency, for restoring a measurement that excludes mains hum. Optional for
     // the same reason, and null reads as the 50 Hz default rather than refusing the restore.
-    MainsFrequencySetting? mainsFrequency = null)
+    MainsFrequencySetting? mainsFrequency = null,
+    // Optional and last for the same reason as the two above: the tests that build this service
+    // by hand do not save a potentiometer-tracking run, and DI fills it in the app.
+    PotTrackingRunner? potTrackingRunner = null)
 {
     // Reuses the app's own HTTP JSON options (JsonStringEnumConverter etc, configured once in
     // Program.cs) rather than a second, independently-drifting JsonSerializerOptions instance —
@@ -156,10 +159,21 @@ public sealed class MeasurementSaveService(
     /// </summary>
     public static bool IsImpedanceKind(string kind) => kind is ImpedanceKind;
 
+    /// <summary>A stereo volume control's tracking error, read while it is turned by hand — <see cref="PotTrackingRunner"/>. Mirrors web/src/measurements/kinds.ts.</summary>
+    public const string PotTrackingKind = "PotTracking";
+
+    /// <summary>
+    /// Whether a kind's result is a potentiometer-tracking run. Its own predicate and no family's:
+    /// its result is neither a curve against frequency nor a run of sweep points but a list of
+    /// records against time, stored as <c>capture_preview</c> rows on one capture, so every reader
+    /// of either family would find nothing in it.
+    /// </summary>
+    public static bool IsPotTrackingKind(string kind) => kind is PotTrackingKind;
+
     /// <summary>Whether a kind's configuration lives only in its panel, with nothing live to snapshot — see <see cref="ResolveTypeParamsJson"/>.</summary>
     public static bool HasNoLiveConfiguration(string kind) =>
         IsSweepKind(kind) || IsFrequencyResponseKind(kind) || IsImpulseResponseKind(kind) || IsImpedanceKind(kind) || IsCrosstalkKind(kind)
-        || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind);
+        || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind) || IsPotTrackingKind(kind);
 
     /// <summary>
     /// Every kind this build has a screen for, i.e. every <c>*Kind</c> constant above -- the same set
@@ -170,6 +184,7 @@ public sealed class MeasurementSaveService(
     [
         FftSpectrumKind, ThdVsFrequencyKind, ThdVsAmplitudeKind, ImdVsAmplitudeKind, FrequencyResponseKind,
         SteppedResponseKind, CrosstalkKind, OutputImpedanceKind, OscilloscopeKind, ImpulseResponseKind, ImpedanceKind,
+        PotTrackingKind,
     ];
 
     /// <summary>
@@ -429,6 +444,27 @@ public sealed class MeasurementSaveService(
             AdaptiveResolution: true), SerializerOptions);
 
     /// <summary>
+    /// A brand-new potentiometer-tracking type's <c>params_json</c>: 1 kHz at −20 dBV on both
+    /// outputs, 8192 points at 48 kHz (about five points a second), referenced to the levels at
+    /// Run, and judged ±1 dB down to −60 dB — the example the forum reply gave, until the user who
+    /// asked for the measurement says what a pot is usually held to.
+    /// </summary>
+    public string DefaultPotTrackingParametersJson() =>
+        AppJson.Serialize(new PotTrackingParameters(
+            FrequencyHz: PotTrackingRequest.DefaultFrequencyHz,
+            LevelValue: PotTrackingRequest.DefaultLevelDbv,
+            LevelUnit: nameof(ThdSweepLevelUnit.Dbv),
+            FftSize: PotTrackingRequest.DefaultFftSize,
+            SampleRateHz: PotTrackingRequest.DefaultSampleRateHz,
+            ReferenceMode: nameof(PotTrackingReferenceMode.AtStart),
+            StoredReferenceLeftGainDb: null,
+            StoredReferenceRightGainDb: null,
+            FloorMarginDb: PotTracking.DefaultFloorMarginDb,
+            BinWidthDb: PotTracking.DefaultBinWidthDb,
+            ToleranceDb: PotTrackingRequest.DefaultToleranceDb,
+            ToleranceDownToDb: PotTrackingRequest.DefaultToleranceDownToDb), SerializerOptions);
+
+    /// <summary>
     /// A brand-new crosstalk type's <c>params_json</c>, kept in step with
     /// <c>CrosstalkConfigPanel.vue</c>'s own defaults: the tutorial's grid (log steps, 20 Hz–20 kHz),
     /// both directions, and a generator level rather than an output-referred one — the safe
@@ -615,6 +651,9 @@ public sealed class MeasurementSaveService(
 
         if (IsOscilloscopeKind(kind))
             return existingParamsJson ?? DefaultOscilloscopeParametersJson();
+
+        if (IsPotTrackingKind(kind))
+            return existingParamsJson ?? DefaultPotTrackingParametersJson();
 
         if (IsImpedanceKind(kind))
             return existingParamsJson ?? DefaultImpedanceParametersJson(globalCalibrationAvailable, globalShortAvailable);
@@ -1349,6 +1388,59 @@ public sealed class MeasurementSaveService(
             [.. status.Traces.Select(ToTraceInput)]);
 
         return await measurementRepository.SaveResponseResultAsync(saveRequest, ct);
+    }
+
+    /// <summary>
+    /// Saves the potentiometer-tracking run on hand: every record as taken, the reference its
+    /// attenuations are measured from and the margin that decided which records count. The curve is
+    /// not stored — it is binned from the records on the way out, so a stored result can be read
+    /// at another bin width without being measured again.
+    /// </summary>
+    public async Task<long> SavePotTrackingAsync(long measurementTypeId, string name, string? notes, IReadOnlyList<JsonElement>? annotations, CancellationToken ct)
+    {
+        var runner = potTrackingRunner
+            ?? throw new InvalidOperationException("Potentiometer tracking is not available.");
+        if (runner.Running)
+            throw new InvalidOperationException("Stop the measurement before saving it.");
+
+        var run = runner.RunRecord
+            ?? throw new InvalidOperationException("No potentiometer tracking has been measured yet.");
+        var request = run.Request;
+
+        string paramsJson = AppJson.Serialize(
+            new PotTrackingParameters(
+                request.FrequencyHz, request.LevelValue, request.LevelUnit.ToString(), request.FftSize, request.SampleRateHz,
+                request.ReferenceMode.ToString(),
+                request.StoredReference?.LeftGainDb, request.StoredReference?.RightGainDb,
+                request.FloorMarginDb, request.BinWidthDb, request.ToleranceDb, request.ToleranceDownToDb,
+                CaptureDelayMs: session.LastAppliedCaptureDelayMs,
+                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ChartAnnotations: annotations)
+            {
+                EffectiveFrequencyHz = request.Tone.FrequencyHz,
+                EffectiveSampleRateHz = request.EffectiveSampleRateHz,
+                GeneratorAmpDbv = run.GeneratorAmpDbv,
+                ReferenceLeftDbv = run.Reference.LeftDbv,
+                ReferenceRightDbv = run.Reference.RightDbv,
+                ReferenceLeftGainDb = run.Reference.LeftGainDb,
+                ReferenceRightGainDb = run.Reference.RightGainDb,
+                InputRangeDbv = run.InputRangeDbv,
+                DiscardedRecords = run.DiscardedRecords,
+                Warning = run.Warning,
+            },
+            SerializerOptions);
+
+        var info = session.Info;
+        var saveRequest = new PotTrackingSaveRequest(
+            measurementTypeId, name, notes, paramsJson,
+            info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false,
+            request.EffectiveSampleRateHz, request.FftSize,
+            run.InputRangeDbv ?? session.InputRangeDbv, session.OutputRangeDbv,
+            [.. run.Samples.Select(s => new PotTrackingSampleRow(
+                s.ElapsedSeconds, s.Point.LeftDbv, s.Point.RightDbv, s.Point.LeftFloorDbv, s.Point.RightFloorDbv))]);
+
+        return await measurementRepository.SavePotTrackingResultAsync(saveRequest, ct);
     }
 
     /// <summary>

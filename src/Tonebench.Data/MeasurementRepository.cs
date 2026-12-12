@@ -635,6 +635,125 @@ public sealed class MeasurementRepository(SqliteConnectionFactory connectionFact
     }
 
     /// <summary>
+    /// Stores a potentiometer-tracking run: one result, one capture, and its records as four
+    /// <c>capture_preview</c> rows -- the levels and the floors, one row each per channel, against
+    /// elapsed seconds. No table of its own: <c>capture_preview</c> is already swept by
+    /// <c>CaptureCascade</c> and copied by an export, which is the reason to reuse it.
+    /// </summary>
+    public async Task<long> SavePotTrackingResultAsync(PotTrackingSaveRequest request, CancellationToken ct)
+    {
+        if (request.Samples.Count == 0)
+            throw new ArgumentException("A potentiometer-tracking result needs at least one record.", nameof(request));
+
+        await using var connection = await connectionFactory.OpenAsync(ct);
+        await using var transaction = connection.BeginTransaction();
+
+        long resultId = await connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO measurement_result
+                (measurement_type_id, name, notes, ts, params_json, device_name, serial, fw_ver, is_simulated)
+            VALUES (@MeasurementTypeId, @Name, @Notes, @Ts, @ParamsJson, @DeviceName, @Serial, @FwVer, @IsSimulated)
+            RETURNING id;
+            """,
+            new
+            {
+                request.MeasurementTypeId,
+                request.Name,
+                request.Notes,
+                Ts = TonebenchTimestamp.Now(),
+                request.ParamsJson,
+                request.DeviceName,
+                request.Serial,
+                request.FwVer,
+                request.IsSimulated,
+            },
+            transaction);
+
+        long captureId = await connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO capture
+                (measurement_result_id, seq_index, ts, fs, n, in_range_dbv, out_range_dbv, gen_json, channels)
+            VALUES (@ResultId, 0, @Ts, @Fs, @N, @InRangeDbv, @OutRangeDbv, NULL, 2)
+            RETURNING id;
+            """,
+            new
+            {
+                ResultId = resultId,
+                Ts = TonebenchTimestamp.Now(),
+                Fs = RoundedFs(request.SampleRateHz),
+                N = request.FftSize,
+                request.InRangeDbv,
+                request.OutRangeDbv,
+            },
+            transaction);
+
+        var seconds = request.Samples.Select(s => (float)s.ElapsedSeconds).ToArray();
+        var rows = new (int Channel, string Kind, float[] Values)[]
+        {
+            (0, PotTrackingPreviewKind.Level, [.. request.Samples.Select(s => (float)s.LeftDbv)]),
+            (1, PotTrackingPreviewKind.Level, [.. request.Samples.Select(s => (float)s.RightDbv)]),
+            (0, PotTrackingPreviewKind.Floor, [.. request.Samples.Select(s => (float)s.LeftFloorDbv)]),
+            (1, PotTrackingPreviewKind.Floor, [.. request.Samples.Select(s => (float)s.RightFloorDbv)]),
+        };
+
+        byte[] x = PreviewCodec.Encode(seconds);
+        foreach (var (channel, kind, values) in rows)
+        {
+            byte[] encoded = PreviewCodec.Encode(values);
+            await connection.ExecuteAsync(
+                """
+                INSERT INTO capture_preview (capture_id, channel, kind, x, min, max)
+                VALUES (@CaptureId, @Channel, @Kind, @X, @Min, @Max);
+                """,
+                new { CaptureId = captureId, Channel = channel, Kind = kind, X = x, Min = encoded, Max = encoded },
+                transaction);
+        }
+
+        await transaction.CommitAsync(ct);
+        return resultId;
+    }
+
+    /// <summary>
+    /// A stored potentiometer-tracking run's records, in the order they were taken. Empty for a
+    /// result of any other kind, or one whose rows are incomplete.
+    /// </summary>
+    public async Task<IReadOnlyList<PotTrackingSampleRow>> GetPotTrackingSamplesAsync(long resultId, CancellationToken ct)
+    {
+        await using var connection = await connectionFactory.OpenAsync(ct);
+
+        var rows = (await connection.QueryAsync<PotTrackingPreviewRowRaw>(
+            """
+            SELECT cp.channel AS Channel, cp.kind AS Kind, cp.x AS X, cp.min AS Min
+            FROM capture c
+            JOIN capture_preview cp ON cp.capture_id = c.id
+            WHERE c.measurement_result_id = @resultId AND c.seq_index = 0
+              AND cp.kind IN (@Level, @Floor);
+            """,
+            new { resultId, Level = PotTrackingPreviewKind.Level, Floor = PotTrackingPreviewKind.Floor })).ToList();
+
+        float[]? Column(long channel, string kind) =>
+            rows.FirstOrDefault(r => r.Channel == channel && r.Kind == kind) is { } row ? PreviewCodec.Decode(row.Min) : null;
+
+        var seconds = rows.FirstOrDefault(r => r.Kind == PotTrackingPreviewKind.Level) is { } first ? PreviewCodec.Decode(first.X) : null;
+        var leftLevel = Column(0, PotTrackingPreviewKind.Level);
+        var rightLevel = Column(1, PotTrackingPreviewKind.Level);
+        var leftFloor = Column(0, PotTrackingPreviewKind.Floor);
+        var rightFloor = Column(1, PotTrackingPreviewKind.Floor);
+
+        if (seconds is null || leftLevel is null || rightLevel is null || leftFloor is null || rightFloor is null)
+            return [];
+
+        int count = new[] { seconds.Length, leftLevel.Length, rightLevel.Length, leftFloor.Length, rightFloor.Length }.Min();
+        var samples = new PotTrackingSampleRow[count];
+        for (int i = 0; i < count; i++)
+            samples[i] = new PotTrackingSampleRow(seconds[i], leftLevel[i], rightLevel[i], leftFloor[i], rightFloor[i]);
+
+        return samples;
+    }
+
+    private sealed record PotTrackingPreviewRowRaw(long Channel, string Kind, byte[] X, byte[] Min);
+
+    /// <summary>
     /// A saved stepped-sine response's per-point captures, for the preview charts beside the chart.
     ///
     /// <para>Empty for every other kind of response result, which stores none -- a chirp has no

@@ -6,6 +6,7 @@ import {
   isImpulseResponseKind,
   isOscilloscopeKind,
   isOutputImpedanceKind,
+  isPotTrackingKind,
   isSweepKind,
 } from '../measurements/kinds'
 
@@ -72,6 +73,12 @@ const OUTPUT_IMPEDANCE_MEASUREMENTS: ReportElement = {
   id: 'measurements',
   label: 'Measurements',
   hint: 'Zout and damping factor at 20 Hz, 1 kHz and 20 kHz, the worst point and the median — the Measurements panel.',
+}
+
+const POT_TRACKING_MEASUREMENTS: ReportElement = {
+  id: 'measurements',
+  label: 'Measurements',
+  hint: 'The verdict against the tolerance, the largest error and where, the error at 0 to −60 dB and how deep the curve reaches — the Measurements tab.',
 }
 
 const SWEEP_MEASUREMENTS: ReportElement = {
@@ -171,6 +178,9 @@ export function reportElementsForKind(kind: string | null | undefined): readonly
   if (isFrequencyResponseKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, MEASUREMENTS]
   if (isCrosstalkKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, CROSSTALK_MEASUREMENTS]
   if (isOutputImpedanceKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, OUTPUT_IMPEDANCE_MEASUREMENTS]
+  // No annotations: the tracking chart carries none, and an element that can only ever print
+  // nothing is a checkbox that does nothing.
+  if (isPotTrackingKind(kind)) return [CHART, DESCRIPTION, SETTINGS, POT_TRACKING_MEASUREMENTS]
   if (isSweepKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SWEEP_MEASUREMENTS]
   if (isImpedanceKind(kind))
     return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, IMPEDANCE_MEASUREMENTS, IMPEDANCE_COMPONENT, IMPEDANCE_EQUIVALENT]

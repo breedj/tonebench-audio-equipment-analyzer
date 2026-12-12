@@ -5335,6 +5335,31 @@ function buildLiveSubject(): ReportSubject | null {
       rightChannelIsReference: outputImpedanceReferenced.value,
       resolution: { resolutionOhms: outputImpedanceResolutionOhms.value, unresolvedHz: outputImpedanceUnresolvedHz.value },
     }
+  } else if (isPotTracking.value) {
+    const s = potTrackingStatus.value
+    subject.sampleRateHz = s?.sampleRateHz ?? 0
+    if (s && s.pointCount > 0) {
+      facts.push({ label: 'Sample rate', value: `${s.sampleRateHz} Hz` })
+      facts.push({ label: 'Generator level', value: `${s.generatorAmpDbv.toFixed(2)} dBV` })
+      // The as-run figures a stored result's Settings carry from its params_json, which the live
+      // subject's params -- the type's -- do not hold.
+      if (s.inputRangeDbv !== null) facts.push({ label: 'Input range (held)', value: `${s.inputRangeDbv} dBV` })
+      if (s.reference) {
+        facts.push({ label: 'Reference levels', value: `L ${s.reference.leftDbv.toFixed(2)} dBV · R ${s.reference.rightDbv.toFixed(2)} dBV` })
+      }
+    }
+    subject.runWarning = s?.warning ?? null
+    subject.data = {
+      kind: 'potTracking',
+      bins: s?.bins ?? [],
+      binWidthDb: s?.binWidthDb ?? 0.5,
+      deepestValidDb: s?.deepestValidDb ?? null,
+      reference: s?.reference ?? null,
+      pointCount: s?.pointCount ?? 0,
+      validCount: s?.validCount ?? 0,
+      invalidCount: s?.invalidCount ?? 0,
+      display: { ...potTrackingDisplay.value },
+    }
   } else if (isSweepKind.value) {
     if (sweepPoints.value.length > 0) facts.push({ label: 'Points', value: String(sweepPoints.value.length) })
     subject.data = {

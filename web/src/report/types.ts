@@ -5,6 +5,9 @@ import type {
   HarmonicCurveJson,
   ImpulseTraceJson,
   MeasurementDetail,
+  PotTrackingBinJson,
+  PotTrackingReferenceReading,
+  PotTrackingStoredResult,
   ReportRow,
   ResponsePhaseKindName,
   ScopeRecordResponse,
@@ -20,6 +23,7 @@ import type { DutType } from '../impedance/component'
 import type { ImpedanceDisplay } from '../impedance/display'
 import type { CrosstalkDisplay } from '../crosstalk/display'
 import type { OutputImpedanceDisplay } from '../outputImpedance/display'
+import type { PotTrackingDisplay } from '../potTracking/display'
 import type { ZoutResolution } from '../outputImpedance/readings'
 import type { ImpulseDisplay } from '../measurements/impulseDisplay'
 import type { ImpulseRunFacts } from '../measurements/impulseReadings'
@@ -214,6 +218,23 @@ export type ReportSubjectData =
       display: CrosstalkDisplay
       /** The points each direction read at its victim's floor -- the run's, or the stored result's. Absent is none. */
       floored?: CrosstalkFloorPointsJson[]
+    }
+  | {
+      kind: 'potTracking'
+      /** The binned curve -- the run's, or the stored result's records binned again by the server. */
+      bins: PotTrackingBinJson[]
+      binWidthDb: number
+      /** The deepest valid reading, where the trace stops; null with none. */
+      deepestValidDb: number | null
+      /** What the attenuation was measured down from; null before a run has one. */
+      reference: PotTrackingReferenceReading | null
+      pointCount: number
+      validCount: number
+      invalidCount: number
+      /** The tolerance and the chart windows -- the type's, like every other kind's display. */
+      display: PotTrackingDisplay
+      /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      stored?: PotTrackingStoredResult
     }
   | { kind: 'none' }
 

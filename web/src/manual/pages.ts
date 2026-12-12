@@ -24,6 +24,7 @@ import {
   IMPEDANCE_KIND,
   IMPULSE_RESPONSE_KIND,
   OSCILLOSCOPE_KIND,
+  POT_TRACKING_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -341,6 +342,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/wiring/WiringOscilloscopePage.vue')),
   },
   {
+    id: 'wiring-pot-tracking',
+    title: 'Wiring: potentiometer tracking',
+    summary: 'Both channels through the pot, straight through: the pot on its own, or in the amplifier around it.',
+    group: 'Wiring',
+    component: manualPage(() => import('./pages/wiring/WiringPotTrackingPage.vue')),
+  },
+  {
     id: 'fft-spectrum',
     title: 'FFT analysis',
     summary: 'Spectrum, THD, harmonics and noise floor from a single FFT capture.',
@@ -419,6 +427,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     kind: OUTPUT_IMPEDANCE_KIND,
     group: 'Measurements',
     component: manualPage(() => import('./pages/OutputImpedancePage.vue')),
+  },
+  {
+    id: 'pot-tracking',
+    title: 'Potentiometer tracking',
+    summary: 'How well the two gangs of a stereo volume control follow each other, turned by hand, against a tolerance.',
+    kind: POT_TRACKING_KIND,
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/PotTrackingPage.vue')),
   },
   {
     id: 'impulse-response',
@@ -646,6 +662,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     summary: 'The two calibration standards, the drive level they need, and the calibration flow end to end.',
     group: 'Simulator',
     component: manualPage(() => import('./pages/sim/FixtureStandardsPage.vue')),
+  },
+  {
+    id: 'sim-stereo-pot',
+    title: 'Stereo pot (turns itself)',
+    summary: 'A dual-gang volume control on a schedule, with a known tracking error: what the tracking measurement should read.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/StereoPotPage.vue')),
   },
   {
     id: 'view-nyquist',

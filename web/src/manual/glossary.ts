@@ -659,6 +659,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['impedance'],
   },
   {
+    term: 'Tracking error',
+    aliases: ['gang tracking', 'potentiometer tracking', 'pot tracking', 'channel balance'],
+    definition:
+      'How far the two gangs of a stereo volume control disagree at one setting, in dB — here, left minus right, so a positive figure is the left channel louder. Plotted against the attenuation rather than the shaft angle, since the attenuation is what the measurement can read; each point is the mean of the records at that depth, judged against a tolerance down to a depth, ±1 dB to −60 dB by default.',
+    see: ['pot-tracking', 'sim-stereo-pot'],
+  },
+  {
     term: 'Transfer function',
     aliases: ['H(f)', 'H'],
     definition:

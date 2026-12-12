@@ -7,6 +7,7 @@ import {
   isImpulseResponseKind,
   isOscilloscopeKind,
   isOutputImpedanceKind,
+  isPotTrackingKind,
   isSweepKind,
 } from '../../measurements/kinds'
 import type { ReportElementId } from '../elements'
@@ -14,6 +15,7 @@ import type { ReportSubject } from '../types'
 import { annotationsSections } from './annotations'
 import { crosstalkSections } from './crosstalk'
 import { outputImpedanceSections } from './outputImpedance'
+import { potTrackingSections } from './potTracking'
 import { frequencyResponseSections } from './frequencyResponse'
 import { descriptionSections, genericSettingsSection } from './generic'
 import { impedanceSections } from './impedance'
@@ -51,6 +53,7 @@ function kindSections(subject: ReportSubject, elements: readonly ReportElementId
   if (isFrequencyResponseKind(subject.kind)) return frequencyResponseSections(subject, elements)
   if (isCrosstalkKind(subject.kind)) return crosstalkSections(subject, elements)
   if (isOutputImpedanceKind(subject.kind)) return outputImpedanceSections(subject, elements)
+  if (isPotTrackingKind(subject.kind)) return potTrackingSections(subject, elements)
   if (isSweepKind(subject.kind)) return sweepSections(subject, elements)
   if (isImpedanceKind(subject.kind)) return impedanceSections(subject, elements)
   if (isImpulseResponseKind(subject.kind)) return impulseResponseSections(subject, elements)

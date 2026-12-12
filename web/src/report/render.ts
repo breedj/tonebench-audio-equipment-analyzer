@@ -13,6 +13,7 @@ import ImpulseHarmonicsChart from '../components/ImpulseHarmonicsChart.vue'
 import ImpulseResponseChart from '../components/ImpulseResponseChart.vue'
 import OscilloscopeChart from '../components/OscilloscopeChart.vue'
 import OscilloscopeScreenChart from '../components/OscilloscopeScreenChart.vue'
+import PotTrackingChart from '../components/PotTrackingChart.vue'
 import ScopeXyChart from '../components/ScopeXyChart.vue'
 import ScopeEyeChart from '../components/ScopeEyeChart.vue'
 import ResponsePolarChart from '../components/ResponsePolarChart.vue'
@@ -66,6 +67,7 @@ export function toOverlayEntry(subject: ReportSubject): OverlayEntry | null {
     responseTraces: data.kind === 'response' || data.kind === 'impulse' || data.kind === 'crosstalk' ? data.traces : undefined,
     impulseTrace: data.kind === 'impulse' ? data.impulse : undefined,
     impedanceTraces: data.kind === 'impedance' ? data.traces : data.kind === 'outputImpedance' && data.trace ? [data.trace] : undefined,
+    potTracking: data.kind === 'potTracking' ? data.stored : undefined,
   }
 }
 
@@ -92,6 +94,8 @@ export function subjectHasChartData(subject: ReportSubject): boolean {
       return data.record !== null && data.record.channels.length > 0
     case 'outputImpedance':
       return data.trace !== null
+    case 'potTracking':
+      return data.bins.length > 0
     default:
       return false
   }
@@ -647,6 +651,23 @@ export async function renderView(
         options,
       )
       return { png, caption: 'Crosstalk against frequency' }
+    }
+
+    case 'potTracking': {
+      if (data.bins.length === 0 || view !== 'PotTracking') return null
+      const png = await renderChartPng(
+        PotTrackingChart,
+        {
+          bins: data.bins,
+          // No live marker on paper: it marks where the pot is now, which a page cannot be.
+          live: null,
+          deepestValidDb: data.deepestValidDb,
+          overlays: overlayEntries,
+          display: data.display,
+        },
+        options,
+      )
+      return { png, caption: 'Tracking error (left − right) against attenuation' }
     }
 
     default:

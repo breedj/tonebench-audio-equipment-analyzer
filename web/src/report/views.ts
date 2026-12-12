@@ -6,6 +6,7 @@ import {
   isImpulseResponseKind,
   isOscilloscopeKind,
   isOutputImpedanceKind,
+  isPotTrackingKind,
   isSweepKind,
 } from '../measurements/kinds'
 
@@ -48,6 +49,7 @@ const IMPEDANCE_VIEWS: ReportView[] = [
 ]
 const CROSSTALK_VIEWS: ReportView[] = [{ id: 'Crosstalk', label: 'Crosstalk', combinable: true }]
 const OUTPUT_IMPEDANCE_VIEWS: ReportView[] = [{ id: 'Bode', label: 'Output impedance', combinable: true }]
+const POT_TRACKING_VIEWS: ReportView[] = [{ id: 'PotTracking', label: 'Tracking error', combinable: true }]
 // Not combinable, and the id is the annotation view's: a waveform chart draws one record and takes
 // no overlays, so two measurements cannot share it any more than two can share a decay surface.
 const OSCILLOSCOPE_VIEWS: ReportView[] = [{ id: 'Oscilloscope', label: 'Waveform', combinable: false }]
@@ -60,6 +62,7 @@ export function reportViewsForKind(kind: string | null | undefined): readonly Re
   if (isImpedanceKind(kind)) return IMPEDANCE_VIEWS
   if (isCrosstalkKind(kind)) return CROSSTALK_VIEWS
   if (isOutputImpedanceKind(kind)) return OUTPUT_IMPEDANCE_VIEWS
+  if (isPotTrackingKind(kind)) return POT_TRACKING_VIEWS
   if (isOscilloscopeKind(kind)) return OSCILLOSCOPE_VIEWS
   return []
 }

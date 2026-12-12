@@ -26,12 +26,14 @@ import { impedanceDisplayFromParams } from '../impedance/display'
 import { crosstalkDisplayFromParams } from '../crosstalk/display'
 import { crosstalkFlooredFromParams } from '../crosstalk/readings'
 import { outputImpedanceDisplayFromParams } from '../outputImpedance/display'
+import { potTrackingDisplayFromParams } from '../potTracking/display'
 import { zoutResolutionFromParams } from '../outputImpedance/readings'
 import { defaultImpulseDisplay, impulseDisplayFromParams } from '../measurements/impulseDisplay'
 import {
   FFT_SPECTRUM_KIND,
   isCrosstalkKind,
   isOutputImpedanceKind,
+  isPotTrackingKind,
   isFrequencyResponseKind,
   isImpedanceKind,
   isImpulseResponseKind,
@@ -329,6 +331,25 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       rightChannelIsReference: run.rightChannelIsReference,
       // The run's own marks, from the result -- never the type's, which has none.
       resolution: zoutResolutionFromParams(detail.paramsJson),
+    }
+  }
+
+  if (isPotTrackingKind(detail.kind)) {
+    // The records come back binned by the server with the result's own reference and bin width;
+    // the tolerance and the windows are the type's, so a report judges a stored run against the
+    // tolerance on screen -- as the chart and the Measurements tab do.
+    const stored = await api.getStoredPotTracking(detail.resultId)
+    return {
+      kind: 'potTracking',
+      bins: stored.bins,
+      binWidthDb: stored.binWidthDb,
+      deepestValidDb: stored.deepestValidDb,
+      reference: stored.reference,
+      pointCount: stored.pointCount,
+      validCount: stored.validCount,
+      invalidCount: stored.invalidCount,
+      display: potTrackingDisplayFromParams(displayParams),
+      stored,
     }
   }
 

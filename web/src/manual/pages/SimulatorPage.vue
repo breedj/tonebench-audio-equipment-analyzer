@@ -503,6 +503,30 @@ const { showPage } = useManual()
       </tbody>
     </table>
 
+    <h3>Stereo — both channels at once</h3>
+    <p>
+      Every model above sits on one input, so that a ratio of the two inputs can divide it back out.
+      This one is on both, because there the ratio of the two <em>is</em> the measurement.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Model</th>
+          <th>What it is</th>
+          <th>Should read</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <button type="button" class="manual-link" @click="showPage('sim-stereo-pot')">Stereo pot (turns itself)</button>
+          </td>
+          <td>A dual-gang volume control that turns itself from full volume to −96 dB and back, every 56 s.</td>
+          <td>A tracking error growing as the cube of the depth: 1 dB at −50 dB, so the default tolerance reads Fail.</td>
+        </tr>
+      </tbody>
+    </table>
+
     <div class="manual-note">
       <p>
         <strong>What the simulator cannot show.</strong> Its noise floor does not move with either

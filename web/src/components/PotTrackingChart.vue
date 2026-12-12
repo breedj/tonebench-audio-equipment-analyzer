@@ -277,7 +277,7 @@ function dataOf(): uPlot.AlignedData {
 }
 
 /** The chart as a PNG in the light theme, whatever the screen's -- see FrequencyResponseChart.exportPng. */
-async function exportPng({ width, height, captureZoom = false }: ChartExportOptions): Promise<Blob> {
+async function exportPng({ width, height, captureZoom = false, primaryLabel }: ChartExportOptions): Promise<Blob> {
   const header = CHART_EXPORT_HEADER_PX
   const plotHeight = height - header
 
@@ -302,8 +302,17 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
       height,
       plotCanvas: u.ctx.canvas,
       headerHeight: header,
-      title: `Potentiometer tracking — tolerance ±${props.display.toleranceDb} dB down to ${props.display.toleranceDownToDb} dB`,
-      legend: [{ label: 'Tracking error (L − R)', color: THEME.light.trace }],
+      title: `Potentiometer tracking — tolerance ±${props.display.toleranceDb} dB down to ${String(props.display.toleranceDownToDb).replace('-', '−')} dB`,
+      // The stored runs by name and dash, as on the plot: a report that overlays several results
+      // has to say which line is which, and the live curve is first.
+      legend: [
+        ...(props.bins.length > 0 ? [{ label: primaryLabel ?? 'Tracking error (L − R)', color: THEME.light.trace }] : []),
+        ...storedRuns.value.map((run) => ({
+          label: run.name,
+          color: THEME.light.trace,
+          dash: responseOverlayDash(props.overlays, run.id, props.bins.length > 0) ?? undefined,
+        })),
+      ],
     })
   } finally {
     u?.destroy()

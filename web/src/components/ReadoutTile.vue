@@ -49,6 +49,15 @@ const emit = defineEmits<{
   resizeStart: [event: PointerEvent]
 }>()
 
+function onBarDown(event: PointerEvent) {
+  if (event.button !== 0) return
+  const target = event.target as HTMLElement | null
+  // Not `instanceof Element`: in a panel window the node is that window's Element.
+  const button = target?.closest?.('button')
+  if (button && !button.hasAttribute('data-readout-grip')) return
+  emit('moveStart', event)
+}
+
 const parts = computed(() => readoutParts(props.tile?.value ?? '—'))
 const noFigure = computed(() => !props.tile || props.tile.caveat !== undefined || parts.value.figure === '—')
 /** How many characters the big line holds, the unit counted at its smaller size. */
@@ -101,13 +110,15 @@ const accent = computed(() =>
     :class="lifted ? 'z-10 shadow-lg ring-2 ring-[var(--kind-blue-chip-fg)]' : ''"
     :style="{ gridColumn: `${x + 1} / span ${cols}`, gridRow: `${y + 1} / span ${rows}`, borderLeftColor: side }"
   >
-    <div class="flex h-8 shrink-0 items-center gap-1.5 pl-1 pr-1">
+    <!-- The whole title bar moves the tile, not only the 16 px grip (Joost, 2026-12-12: a drag that
+         just missed the grip selected text instead); its ⚙ and × stay buttons. -->
+    <div class="flex h-8 shrink-0 cursor-grab touch-none select-none items-center gap-1.5 pl-1 pr-1" @pointerdown="onBarDown">
       <button
         type="button"
         class="flex h-6 w-4 shrink-0 cursor-grab touch-none items-center justify-center text-neutral-300 hover:text-neutral-500 dark:text-neutral-600 dark:hover:text-neutral-300"
         title="Drag to move this tile anywhere on the grid; the arrow keys move it one cell"
         aria-label="Move this tile"
-        @pointerdown="emit('moveStart', $event)"
+        data-readout-grip
         @keydown.left.prevent="emit('nudge', -1, 0)"
         @keydown.right.prevent="emit('nudge', 1, 0)"
         @keydown.up.prevent="emit('nudge', 0, -1)"

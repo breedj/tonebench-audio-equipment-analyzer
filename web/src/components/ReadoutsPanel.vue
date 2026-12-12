@@ -247,6 +247,15 @@ const placed = computed(() => fitToColumns(stored.value, columns.value))
 /** While a tile is dragged or resized: the layout as it would be on release, drawn instead. */
 const preview = shallowRef<PlacedWidget[] | null>(null)
 const drawn = computed(() => preview.value ?? placed.value)
+/**
+ * The drawn tiles in the stored list's order, which a drag never changes — never reading order: the
+ * grid places each tile itself, so the order of the elements is free, and keeping it fixed is what
+ * keeps a dragged tile's element (and its pointer capture) where it is while the others move.
+ */
+const ordered = computed(() => {
+  const byId = new Map(drawn.value.map((w) => [w.id, w]))
+  return widgets.value.map((w) => byId.get(w.id)).filter((w): w is PlacedWidget => w !== undefined)
+})
 const dragging = ref<string | null>(null)
 
 /** One grid column and one grid row in pixels, gap included: the step a drag snaps to. */
@@ -264,37 +273,60 @@ function cellPx(): { colPx: number; rowPx: number; box: DOMRect } | null {
  */
 function track(handle: HTMLElement, event: PointerEvent, id: string, onMove: (dx: number, dy: number, e: PointerEvent) => PlacedWidget[]) {
   event.preventDefault()
+  const pointerId = event.pointerId
   const startX = event.clientX
   const startY = event.clientY
   const before = placed.value
   dragging.value = id
   preview.value = before
-  handle.setPointerCapture(event.pointerId)
+  // Captured so the pointer is still followed outside the tile and the window; listened for on the
+  // handle's own document, so a release is heard even where the capture was lost. The capture is
+  // lost if the captured element is moved in the DOM — which is why the tiles are drawn in a fixed
+  // order (`ordered`): drawn in reading order, a drag that changed the order moved the dragged
+  // tile's element, the release never reached it and the drag stayed open, its preview frozen
+  // (Joost, 2026-12-12: a tile left ringed, and a narrowed window still drawing the wide layout).
+  try {
+    handle.setPointerCapture(pointerId)
+  } catch {
+    // A pointer the browser no longer knows: the document listeners still end the drag.
+  }
   const doc = handle.ownerDocument
+  let done = false
   const move = (e: PointerEvent) => {
-    preview.value = onMove(e.clientX - startX, e.clientY - startY, e)
+    if (e.pointerId === pointerId) preview.value = onMove(e.clientX - startX, e.clientY - startY, e)
   }
   const finish = (commit: boolean) => {
-    handle.removeEventListener('pointermove', move)
-    handle.removeEventListener('pointerup', up)
-    handle.removeEventListener('pointercancel', cancel)
+    if (done) return
+    done = true
+    doc.removeEventListener('pointermove', move, true)
+    doc.removeEventListener('pointerup', up, true)
+    doc.removeEventListener('pointercancel', cancel, true)
+    handle.removeEventListener('lostpointercapture', lost)
     doc.removeEventListener('keydown', key, true)
     const result = preview.value
     preview.value = null
     dragging.value = null
     if (commit && result && changed(before, result)) write(result)
   }
-  const up = () => finish(true)
-  const cancel = () => finish(false)
+  const up = (e: PointerEvent) => {
+    if (e.pointerId === pointerId) finish(true)
+  }
+  const cancel = (e: PointerEvent) => {
+    if (e.pointerId === pointerId) finish(false)
+  }
+  // The capture ends with the release, and with nothing else now the element never moves: a release
+  // the document did not hear (outside the window, say) still ends the drag where it is.
+  const lost = () => finish(true)
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return
     e.preventDefault()
     e.stopPropagation()
     finish(false)
   }
-  handle.addEventListener('pointermove', move)
-  handle.addEventListener('pointerup', up)
-  handle.addEventListener('pointercancel', cancel)
+  doc.addEventListener('pointermove', move, true)
+  doc.addEventListener('pointerup', up, true)
+  doc.addEventListener('pointercancel', cancel, true)
+  handle.addEventListener('lostpointercapture', lost)
   doc.addEventListener('keydown', key, true)
 }
 
@@ -367,7 +399,7 @@ function onResizeStart(widget: PlacedWidget, event: PointerEvent) {
       }"
     >
       <ReadoutTile
-        v-for="widget in drawn"
+        v-for="widget in ordered"
         :key="widget.id"
         :widget="widget"
         :tile="tileOf(widget, widget.metric)"

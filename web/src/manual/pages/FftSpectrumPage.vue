@@ -1221,7 +1221,7 @@ const { showPage } = useManual()
         <tr>
           <td>Move and resize</td>
           <td>
-            Drag a tile by the dots at its top left to put it anywhere on the grid: it snaps to whole
+            Drag a tile by its title bar (or the dots at its top left) to put it anywhere on the grid: it snaps to whole
             columns and rows, and a gap beside it is kept, so the tiles can stand in one column
             however wide the window is. A tile it lands on is pushed down, never sideways; Esc during
             the drag puts everything back. With the dots focused, the arrow keys move it one cell.

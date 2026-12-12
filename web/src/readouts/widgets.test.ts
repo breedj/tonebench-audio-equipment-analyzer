@@ -16,7 +16,12 @@ import {
   barTicks,
   defaultReadoutWidgets,
   formatBarTick,
-  moveWidget,
+  cellForDrag,
+  gridBottom,
+  moveWidgetTo,
+  placeWidgets,
+  resizeWidgetTo,
+  type PlacedWidget,
   nextWidgetId,
   normaliseWidgets,
   readoutParts,
@@ -173,10 +178,84 @@ describe('editing the list', () => {
     expect(updateWidget(list, 'w1', { bar: null })[0].bar).toBeNull()
   })
 
-  it('moves a tile before or after another, which is the drawing order', () => {
-    expect(moveWidget(list, 'w4', 'w1', false).map((w) => w.id)).toEqual(['w4', 'w1', 'w2', 'w3'])
-    expect(moveWidget(list, 'w1', 'w3', true).map((w) => w.id)).toEqual(['w2', 'w3', 'w1', 'w4'])
-    expect(moveWidget(list, 'w1', 'gone', true).map((w) => w.id)).toEqual(['w1', 'w2', 'w3', 'w4'])
+})
+
+describe('placement', () => {
+  const at = (list: readonly PlacedWidget[]) => Object.fromEntries(list.map((w) => [w.id, [w.x, w.y]]))
+  const noOverlap = (list: readonly PlacedWidget[]) => {
+    for (const a of list)
+      for (const b of list)
+        if (a !== b) expect(a.x < b.x + b.cols && b.x < a.x + a.cols && a.y < b.y + b.rows && b.y < a.y + a.rows, `${a.id}/${b.id}`).toBe(false)
+  }
+
+  // A tile stored before tiles had places must open where the grid's own flow drew it.
+  it('flows tiles with no place along a row and on to the next, as the grid did', () => {
+    expect(at(placeWidgets(defaultReadoutWidgets()))).toEqual({ w1: [0, 0], w2: [4, 0], w3: [8, 0], w4: [10, 0] })
+    const wide = defaultReadoutWidgets().map((w) => ({ ...w, cols: 5 }))
+    expect(at(placeWidgets(wide))).toEqual({ w1: [0, 0], w2: [5, 0], w3: [0, 3], w4: [5, 3] })
+  })
+
+  it('keeps a stored place, gaps and all, and puts a new tile in the first free place', () => {
+    const stored: ReadoutWidget[] = [
+      { ...defaultReadoutWidgets()[0]!, x: 0, y: 0 },
+      { ...defaultReadoutWidgets()[1]!, x: 0, y: 5 },
+      { ...defaultReadoutWidgets()[2]!, x: 0, y: 9 },
+    ]
+    expect(at(placeWidgets(stored))).toEqual({ w1: [0, 0], w2: [0, 5], w3: [0, 9] })
+    const added = placeWidgets([...stored, { id: 'w9', metric: 'SNR dB', secondary: null, channel: 'L', cols: 3, rows: 2, bar: null }])
+    expect(at(added).w9).toEqual([4, 0])
+  })
+
+  // The ask (Joost, 2026-12-11): every tile in one column, however wide the window.
+  it('lets every tile stand in one column, a gap to its right', () => {
+    let list = placeWidgets(defaultReadoutWidgets())
+    list = moveWidgetTo(list, 'w2', 0, 3)
+    list = moveWidgetTo(list, 'w3', 0, 6)
+    list = moveWidgetTo(list, 'w4', 0, 9)
+    expect(at(list)).toEqual({ w1: [0, 0], w2: [0, 3], w3: [0, 6], w4: [0, 9] })
+    expect(gridBottom(list)).toBe(12)
+    noOverlap(list)
+  })
+
+  it('pushes a tile it lands on down, and the push cascades, but nothing moves up or sideways', () => {
+    let list = placeWidgets(defaultReadoutWidgets())
+    list = moveWidgetTo(list, 'w3', 0, 3) // Freq Hz under THD+N %
+    // SINAD dropped on row 2 stays there: THD+N % (rows 0–2) goes below it, and Freq Hz below that.
+    list = moveWidgetTo(list, 'w4', 0, 2)
+    expect(at(list)).toEqual({ w1: [0, 5], w2: [4, 0], w3: [0, 8], w4: [0, 2] })
+    noOverlap(list)
+  })
+
+  it('keeps a moved tile inside the width and no lower than a row under the rest', () => {
+    const list = placeWidgets(defaultReadoutWidgets())
+    expect(at(moveWidgetTo(list, 'w1', 11, 0)).w1).toEqual([8, 0])
+    expect(at(moveWidgetTo(list, 'w4', 0, 50)).w4).toEqual([0, 3])
+    expect(at(moveWidgetTo(list, 'w4', -3, -2)).w4).toEqual([0, 0])
+  })
+
+  it('resizes in place, inside the width, pushing down what it now covers', () => {
+    const list = placeWidgets(defaultReadoutWidgets())
+    const wider = resizeWidgetTo(list, 'w3', 4, 3)
+    expect(at(wider)).toEqual({ w1: [0, 0], w2: [4, 0], w3: [8, 0], w4: [10, 3] })
+    expect(at(resizeWidgetTo(list, 'w4', 6, 3)).w4).toEqual([6, 0])
+    noOverlap(resizeWidgetTo(list, 'w1', 12, 6))
+  })
+
+  it('snaps a dragged tile’s corner to the nearest cell', () => {
+    expect(cellForDrag(250, 140, 10, 12, 100, 72)).toEqual({ x: 2, y: 2 })
+    expect(cellForDrag(15, 20, 10, 12, 100, 72)).toEqual({ x: 0, y: 0 })
+  })
+
+  it('keeps a stored place through normalising, and drops one that is not a place', () => {
+    const [kept, dropped] = normaliseWidgets(
+      [
+        { id: 'a', metric: 'THD %', channel: 'L', cols: 3, rows: 2, bar: null, x: 6, y: 4 },
+        { id: 'b', metric: 'THD %', channel: 'L', cols: 3, rows: 2, bar: null, x: -1, y: 'top' },
+      ],
+      known,
+    )!
+    expect([kept!.x, kept!.y]).toEqual([6, 4])
+    expect(dropped!.x).toBeUndefined()
   })
 })
 

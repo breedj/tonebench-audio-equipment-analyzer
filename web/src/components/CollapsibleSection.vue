@@ -24,6 +24,7 @@ import { panelIconFor, type PanelIconName } from '../panels/panelIcons'
 import { panelSlug } from '../panels/panelOrder'
 import { RAIL_ITEM_KEY } from '../layout/railItemContext'
 import { DRAWER_TAB_KEY } from '../layout/drawerTabContext'
+import { usePanelHost } from '../composables/usePanelHost'
 import type { MeasurementKindTone } from '../measurements/kinds'
 
 const props = withDefaults(
@@ -129,6 +130,14 @@ const root = ref<HTMLElement | null>(null)
  * another panel's body out of it.</p>
  */
 const inRail = ref(false)
+/**
+ * In a panel window of its own (layout/panelWindows.ts) there is no rail to reorder in, and an HTML
+ * drag started there drops into that window's own document, where nothing accepts it and Firefox
+ * follows the dragged text as an address — the fault the Readouts tiles had (2026-12-11). So the
+ * grip is not drawn there.
+ */
+const panelHost = usePanelHost()
+const inPanelWindow = computed(() => panelHost.value !== window)
 
 /**
  * True only while the grip is held, which is what makes the <em>grip</em> the handle rather
@@ -174,7 +183,7 @@ onBeforeUnmount(() => {
          to the look of every screen bought for a control that is not even visible most of the
          time. Absolutely positioned, nothing moves. -->
     <button
-      v-if="inRail && !floating"
+      v-if="inRail && !floating && !inPanelWindow"
       type="button"
       class="absolute left-0 top-0 z-10 flex w-3 cursor-grab items-center justify-center text-neutral-300 opacity-0 transition-opacity hover:text-neutral-500 focus-visible:opacity-100 group-hover/panel:opacity-100 dark:text-neutral-600 dark:hover:text-neutral-300"
       :class="size === 'xs' ? 'h-10' : 'h-11'"

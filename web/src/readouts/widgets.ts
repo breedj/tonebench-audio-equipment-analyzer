@@ -14,7 +14,6 @@
  * and every FFT measurement shows them.</p>
  */
 import { AVAILABLE_METRIC_LABELS, READOUT_BAR_RANGES, metricBarScale, type ReadoutBarScale } from '../metrics'
-import { panelOrderAfterDrop } from '../panels/panelOrder'
 
 export type ReadoutChannel = 'L' | 'R'
 
@@ -56,7 +55,18 @@ export interface ReadoutWidget {
   bar: ReadoutBarRange | null
   /** Draw a sparkline of the reading (readouts/spark.ts): across the sweep's points, else the last readings. */
   spark?: boolean
+  /**
+   * Where the tile sits: its first grid column (0-based, of {@link READOUT_GRID_COLUMNS}) and its
+   * first row (Joost, 2026-12-11: a tile can be put anywhere, a gap left beside it, so the tiles can
+   * stand in one column however wide the window is). Absent on a tile stored before that, and on a
+   * default set, which {@link placeWidgets} lays out in order as the grid used to flow them.
+   */
+  x?: number
+  y?: number
 }
+
+/** A tile with its place decided: what the grid draws and what is written back. */
+export type PlacedWidget = ReadoutWidget & { x: number; y: number }
 
 export const READOUT_GRID_COLUMNS = 12
 /** One grid row; a tile is a whole number of them, so a row of tiles lines up. */
@@ -66,6 +76,8 @@ export const READOUT_MIN_ROWS = 1
 export const READOUT_MAX_ROWS = 6
 /** More than a bench could read; it keeps a hand-edited document from drawing a thousand tiles. */
 export const READOUT_MAX_WIDGETS = 32
+/** The lowest row a tile may start on; a stored figure past it is a hand-edited document. */
+export const READOUT_MAX_Y = 200
 
 /**
  * What a kind with nothing stored opens on: the forum mockup's four tiles, on the left input, in one
@@ -170,6 +182,9 @@ export function normaliseWidgets(stored: unknown, known: readonly string[]): Rea
       rows: clampInt(w.rows, READOUT_MIN_ROWS, READOUT_MAX_ROWS, 2),
       bar: isRange(w.bar) ? { min: w.bar.min, max: w.bar.max } : null,
       ...(w.spark === true ? { spark: true } : {}),
+      ...(Number.isInteger(w.x) && Number.isInteger(w.y) && (w.x as number) >= 0 && (w.y as number) >= 0
+        ? { x: Math.min(w.x as number, READOUT_GRID_COLUMNS - 1), y: Math.min(w.y as number, READOUT_MAX_Y) }
+        : {}),
     })
   }
   return out
@@ -247,16 +262,135 @@ export function updateWidget(list: readonly ReadoutWidget[], id: string, patch: 
   })
 }
 
-/** A tile dropped before or after another: the stored order is the drawing order. */
-export function moveWidget(list: readonly ReadoutWidget[], dragged: string, over: string, after: boolean): ReadoutWidget[] {
-  const order = panelOrderAfterDrop(
-    list.map((w) => w.id),
-    dragged,
-    over,
-    after,
+// ---- placement --------------------------------------------------------------------------------
+//
+// A tile has a place of its own, and a gap beside or above it is kept: the grid does not pack. Two
+// rules hold it together. A tile that would overlap another pushes that one DOWN — never up, never
+// sideways, so nothing a reader placed moves anywhere they would not look for it — and the push
+// cascades. And a tile stored before places existed is laid out the way CSS grid's own flow laid it
+// out, so the tab opens looking exactly as it did.
+
+function overlaps(a: PlacedWidget, b: PlacedWidget): boolean {
+  return a.x < b.x + b.cols && b.x < a.x + a.cols && a.y < b.y + b.rows && b.y < a.y + a.rows
+}
+
+/** The row below the last tile: how tall the grid is. */
+export function gridBottom(list: readonly PlacedWidget[]): number {
+  return list.reduce((bottom, w) => Math.max(bottom, w.y + w.rows), 0)
+}
+
+/** In reading order, top row first and left to right — the order the grid's children are drawn in. */
+function readingOrder(list: PlacedWidget[]): PlacedWidget[] {
+  return list.sort((a, b) => a.y - b.y || a.x - b.x)
+}
+
+/**
+ * Every tile given a place. Where none has one — a stored list from before places, or a default set —
+ * they are flowed in order the way the grid used to: left to right along a row, on to the next row
+ * when one does not fit, never back into a gap behind. Where some have one, a tile without (just
+ * added) takes the first free place, top row first. Overlaps are then settled by pushing down.
+ */
+export function placeWidgets(list: readonly ReadoutWidget[]): PlacedWidget[] {
+  const fit = (w: ReadoutWidget) => Math.min(w.cols, READOUT_GRID_COLUMNS)
+  const placed: PlacedWidget[] = []
+  const unplaced: ReadoutWidget[] = []
+  for (const w of list) {
+    if (w.x !== undefined && w.y !== undefined) placed.push({ ...w, x: Math.min(w.x, READOUT_GRID_COLUMNS - fit(w)), y: w.y })
+    else unplaced.push(w)
+  }
+  if (placed.length === 0) {
+    let x = 0
+    let y = 0
+    for (const w of unplaced) {
+      let next: PlacedWidget = { ...w, x, y }
+      for (;;) {
+        if (next.x + next.cols > READOUT_GRID_COLUMNS) next = { ...next, x: 0, y: next.y + 1 }
+        else if (placed.some((p) => overlaps(p, next))) next = { ...next, x: next.x + 1 }
+        else break
+      }
+      placed.push(next)
+      x = next.x + next.cols
+      y = next.y
+    }
+    return readingOrder(placed)
+  }
+  const settled = settle(placed, null)
+  for (const w of unplaced) settled.push(firstFree(settled, w))
+  return readingOrder(settled)
+}
+
+/** The first place a tile fits without touching another, top row first, then left to right. */
+function firstFree(list: readonly PlacedWidget[], w: ReadoutWidget): PlacedWidget {
+  for (let y = 0; ; y++) {
+    for (let x = 0; x + w.cols <= READOUT_GRID_COLUMNS; x++) {
+      const at: PlacedWidget = { ...w, x, y }
+      if (!list.some((p) => overlaps(p, at))) return at
+    }
+  }
+}
+
+/**
+ * Overlaps resolved by pushing down. The tile named `fixed` stays exactly where it is; every other is
+ * taken in reading order and moved below whatever it overlaps among those already settled, which is
+ * what makes a push cascade without anything ever moving up.
+ */
+function settle(list: readonly PlacedWidget[], fixed: string | null): PlacedWidget[] {
+  const anchor = fixed === null ? undefined : list.find((w) => w.id === fixed)
+  const settled: PlacedWidget[] = anchor ? [{ ...anchor }] : []
+  const rest = list.filter((w) => w !== anchor).map((w) => ({ ...w }))
+  for (const w of readingOrder(rest)) {
+    for (let blocker = settled.find((s) => overlaps(s, w)); blocker; blocker = settled.find((s) => overlaps(s, w))) {
+      w.y = blocker.y + blocker.rows
+    }
+    settled.push(w)
+  }
+  return readingOrder(settled)
+}
+
+/**
+ * A tile put at a cell, as a drag or an arrow key does: clamped into the grid's width, and no lower
+ * than the row under the last other tile, so it can start a row of its own below them all but not
+ * land somewhere off the end with empty rows above it. Whatever it now overlaps is pushed down.
+ */
+export function moveWidgetTo(list: readonly PlacedWidget[], id: string, x: number, y: number): PlacedWidget[] {
+  const self = list.find((w) => w.id === id)
+  if (!self) return list.slice()
+  const others = list.filter((w) => w.id !== id)
+  const nx = Math.max(0, Math.min(Math.round(x), READOUT_GRID_COLUMNS - self.cols))
+  const ny = Math.max(0, Math.min(Math.round(y), gridBottom(others)))
+  return settle([...others, { ...self, x: nx, y: ny }], id)
+}
+
+/**
+ * A tile given a new span (its corner dragged): it stays where it starts, is kept inside the grid's
+ * width, and pushes down whatever it now covers.
+ */
+export function resizeWidgetTo(list: readonly PlacedWidget[], id: string, cols: number, rows: number): PlacedWidget[] {
+  const updated = updateWidget(list, id, { cols, rows }) as PlacedWidget[]
+  const self = updated.find((w) => w.id === id)
+  if (!self) return updated
+  return settle(
+    updated.map((w) => (w.id === id ? { ...w, x: Math.min(w.x, READOUT_GRID_COLUMNS - w.cols) } : w)),
+    id,
   )
-  const byId = new Map(list.map((w) => [w.id, w]))
-  return order.map((id) => byId.get(id)!).filter(Boolean)
+}
+
+/**
+ * The cell a dragged tile lands on: where its top-left corner is, the grip's offset inside the tile
+ * taken off the pointer, rounded to the nearest cell. Pixels in, cells out.
+ */
+export function cellForDrag(
+  pointerX: number,
+  pointerY: number,
+  grabX: number,
+  grabY: number,
+  colPx: number,
+  rowPx: number,
+): { x: number; y: number } {
+  return {
+    x: colPx > 0 ? Math.round((pointerX - grabX) / colPx) : 0,
+    y: rowPx > 0 ? Math.round((pointerY - grabY) / rowPx) : 0,
+  }
 }
 
 /**

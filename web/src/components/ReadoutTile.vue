@@ -23,9 +23,13 @@ const props = defineProps<{
   /** The reading, or undefined before there is one (nothing captured, or a reading this stimulus does not produce). */
   tile?: MetricTile
   secondaryTile?: MetricTile
-  /** The span to draw at, which is the widget's own except while its corner is being dragged. */
+  /** The place and span to draw at: the widget's own, except while it or another is being dragged. */
+  x: number
+  y: number
   cols: number
   rows: number
+  /** Being dragged: lifted above its neighbours while it follows the pointer. */
+  lifted?: boolean
   /** Whether the tile's reading is an input's, so its L/R badge means something. Default true. */
   showChannel?: boolean
   /**
@@ -39,7 +43,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: []
   remove: []
-  arm: []
+  moveStart: [event: PointerEvent]
+  /** An arrow key on the grip: one cell that way. */
+  nudge: [dx: number, dy: number]
   resizeStart: [event: PointerEvent]
 }>()
 
@@ -92,15 +98,20 @@ const accent = computed(() =>
   <div
     class="group/tile panel-surface relative flex min-h-0 min-w-0 flex-col rounded-xl border border-l-[3px] border-neutral-200 dark:border-neutral-800"
     :data-readout-id="widget.id"
-    :style="{ gridColumn: `span ${cols} / span ${cols}`, gridRow: `span ${rows} / span ${rows}`, borderLeftColor: side }"
+    :class="lifted ? 'z-10 shadow-lg ring-2 ring-[var(--kind-blue-chip-fg)]' : ''"
+    :style="{ gridColumn: `${x + 1} / span ${cols}`, gridRow: `${y + 1} / span ${rows}`, borderLeftColor: side }"
   >
     <div class="flex h-8 shrink-0 items-center gap-1.5 pl-1 pr-1">
       <button
         type="button"
-        class="flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-neutral-300 hover:text-neutral-500 dark:text-neutral-600 dark:hover:text-neutral-300"
-        title="Drag to move this tile"
+        class="flex h-6 w-4 shrink-0 cursor-grab touch-none items-center justify-center text-neutral-300 hover:text-neutral-500 dark:text-neutral-600 dark:hover:text-neutral-300"
+        title="Drag to move this tile anywhere on the grid; the arrow keys move it one cell"
         aria-label="Move this tile"
-        @mousedown="emit('arm')"
+        @pointerdown="emit('moveStart', $event)"
+        @keydown.left.prevent="emit('nudge', -1, 0)"
+        @keydown.right.prevent="emit('nudge', 1, 0)"
+        @keydown.up.prevent="emit('nudge', 0, -1)"
+        @keydown.down.prevent="emit('nudge', 0, 1)"
       >
         <svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true">
           <circle cx="1.6" cy="2" r="1.1" /><circle cx="6.4" cy="2" r="1.1" />

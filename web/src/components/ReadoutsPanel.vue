@@ -10,11 +10,16 @@
  * and the three distortion sweeps carry it; on a sweep the tiles read the record being measured
  * right now, judged against the sweep's own stimulus (`stimulus`).</p>
  *
- * <p>A tile is moved by its grip (HTML drag and drop, armed only while the grip is held, the rail's
- * own rule) and resized by its corner in whole columns and rows, previewed while dragged and
- * written once on release.</p>
+ * <p>A tile has a place of its own on the grid and is moved there by its grip, anywhere, a gap
+ * left beside it (Joost, 2026-12-11: every tile in one column however wide the window); a tile it
+ * lands on is pushed down (readouts/widgets.ts, placement). Both gestures are pointer drags with
+ * pointer capture, previewed while dragged and written once on release. <b>Not HTML drag and
+ * drop</b>, which is what the move used until 2026-12-11: in a panel window its
+ * <code>instanceof Element</code> test was against the main window's <code>Element</code>, so no
+ * drop target was ever accepted and Firefox followed the dragged text — a tile id — as an address,
+ * replacing the window with an error page for <code>http://w3</code>.</p>
  */
-import { computed, onBeforeUnmount, reactive, ref, shallowRef, triggerRef, watch } from 'vue'
+import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import { LIVE_SPARK_LENGTH, sparkValue, type SparkValue } from '../readouts/spark'
 import CollapsibleSection from './CollapsibleSection.vue'
 import ReadoutTile from './ReadoutTile.vue'
@@ -30,13 +35,18 @@ import {
   READOUT_ROW_PX,
   READOUT_GRID_COLUMNS,
   FFT_READOUT_CATALOGUE,
+  cellForDrag,
   defaultReadoutWidgets,
-  moveWidget,
+  gridBottom,
+  moveWidgetTo,
   nextWidgetId,
   normaliseWidgets,
+  placeWidgets,
   removeWidget,
+  resizeWidgetTo,
   spanAfterResize,
   updateWidget,
+  type PlacedWidget,
   type ReadoutCatalogue,
   type ReadoutWidget,
 } from '../readouts/widgets'
@@ -184,116 +194,121 @@ function openEdit(widget: ReadoutWidget) {
   dialogOpen.value = true
 }
 function onSave(fields: Omit<ReadoutWidget, 'id'>) {
-  const list = widgets.value
-  write(editing.value ? updateWidget(list, editing.value.id, fields) : [...list, { id: nextWidgetId(list), ...fields }])
+  const list = placed.value
+  const id = editing.value?.id
+  // An edit keeps the tile's place and pushes down whatever a new size now covers; a new tile takes
+  // the first free place, top row first. Either way every tile is written with its place.
+  write(
+    id
+      ? resizeWidgetTo(updateWidget(list, id, fields) as PlacedWidget[], id, fields.cols, fields.rows)
+      : placeWidgets([...list, { id: nextWidgetId(list), ...fields }]),
+  )
   dialogOpen.value = false
 }
 
 function onRemove(widget: ReadoutWidget) {
-  write(removeWidget(widgets.value, widget.id))
+  // The gap it leaves is kept: nothing else moves.
+  write(removeWidget(placed.value, widget.id))
 }
 
 function restoreDefaults() {
   write(defaultReadoutWidgets(currentKind.value))
 }
 
-// ---- resize by the corner --------------------------------------------------------------------
+// ---- the place of every tile, and the preview a drag draws ------------------------------------
 const grid = ref<HTMLElement | null>(null)
-const preview = reactive<{ id: string | null; cols: number; rows: number }>({ id: null, cols: 0, rows: 0 })
+const placed = computed(() => placeWidgets(widgets.value))
+/** While a tile is dragged or resized: the layout as it would be on release, drawn instead. */
+const preview = shallowRef<PlacedWidget[] | null>(null)
+const drawn = computed(() => preview.value ?? placed.value)
+const dragging = ref<string | null>(null)
 
-function spanOf(widget: ReadoutWidget) {
-  return preview.id === widget.id ? { cols: preview.cols, rows: preview.rows } : { cols: widget.cols, rows: widget.rows }
+/** One grid column and one grid row in pixels, gap included: the step a drag snaps to. */
+function cellPx(): { colPx: number; rowPx: number; box: DOMRect } | null {
+  const box = grid.value?.getBoundingClientRect()
+  if (!box) return null
+  return { colPx: (box.width + GAP_PX) / READOUT_GRID_COLUMNS, rowPx: READOUT_ROW_PX + GAP_PX, box }
 }
 
-function onResizeStart(widget: ReadoutWidget, event: PointerEvent) {
-  const handle = event.currentTarget as HTMLElement | null
-  const box = grid.value?.getBoundingClientRect()
-  if (!handle || !box) return
+/**
+ * Follows a pointer captured on `handle` until it is released: `onMove` gets the pointer's offset from
+ * where it went down, and the preview it returns is what is drawn; on release that preview is written
+ * if it differs. Escape puts everything back. Listeners on the handle itself and on its own document,
+ * so it works the same in a panel window.
+ */
+function track(handle: HTMLElement, event: PointerEvent, id: string, onMove: (dx: number, dy: number, e: PointerEvent) => PlacedWidget[]) {
   event.preventDefault()
-  const colPx = (box.width + GAP_PX) / READOUT_GRID_COLUMNS
-  const rowPx = READOUT_ROW_PX + GAP_PX
   const startX = event.clientX
   const startY = event.clientY
-  preview.id = widget.id
-  preview.cols = widget.cols
-  preview.rows = widget.rows
+  const before = placed.value
+  dragging.value = id
+  preview.value = before
   handle.setPointerCapture(event.pointerId)
+  const doc = handle.ownerDocument
   const move = (e: PointerEvent) => {
-    const span = spanAfterResize(widget, e.clientX - startX, e.clientY - startY, colPx, rowPx)
-    preview.cols = span.cols
-    preview.rows = span.rows
+    preview.value = onMove(e.clientX - startX, e.clientY - startY, e)
   }
-  const end = () => {
+  const finish = (commit: boolean) => {
     handle.removeEventListener('pointermove', move)
-    handle.removeEventListener('pointerup', end)
-    handle.removeEventListener('pointercancel', end)
-    if (preview.cols !== widget.cols || preview.rows !== widget.rows) {
-      write(updateWidget(widgets.value, widget.id, { cols: preview.cols, rows: preview.rows }))
-    }
-    preview.id = null
+    handle.removeEventListener('pointerup', up)
+    handle.removeEventListener('pointercancel', cancel)
+    doc.removeEventListener('keydown', key, true)
+    const result = preview.value
+    preview.value = null
+    dragging.value = null
+    if (commit && result && changed(before, result)) write(result)
+  }
+  const up = () => finish(true)
+  const cancel = () => finish(false)
+  const key = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    finish(false)
   }
   handle.addEventListener('pointermove', move)
-  handle.addEventListener('pointerup', end)
-  handle.addEventListener('pointercancel', end)
+  handle.addEventListener('pointerup', up)
+  handle.addEventListener('pointercancel', cancel)
+  doc.addEventListener('keydown', key, true)
+}
+
+function changed(a: readonly PlacedWidget[], b: readonly PlacedWidget[]): boolean {
+  const byId = new Map(a.map((w) => [w.id, w]))
+  return b.some((w) => {
+    const o = byId.get(w.id)
+    return !o || o.x !== w.x || o.y !== w.y || o.cols !== w.cols || o.rows !== w.rows
+  })
 }
 
 // ---- move by the grip ------------------------------------------------------------------------
-const armed = ref<string | null>(null)
-const dragging = ref<string | null>(null)
-const mark = reactive<{ id: string | null; after: boolean }>({ id: null, after: false })
-
-function disarm() {
-  armed.value = null
-}
-// On the window: a press released outside the tile would otherwise leave it armed for the next drag.
-window.addEventListener('mouseup', disarm)
-onBeforeUnmount(() => window.removeEventListener('mouseup', disarm))
-
-function tileUnder(event: DragEvent): HTMLElement | null {
-  const target = event.target
-  return target instanceof Element ? target.closest<HTMLElement>('[data-readout-id]') : null
+function onMoveStart(widget: PlacedWidget, event: PointerEvent) {
+  const handle = event.currentTarget as HTMLElement | null
+  const cells = cellPx()
+  if (!handle || !cells || event.button !== 0) return
+  // Where in the tile the grip was taken: the tile's corner follows the pointer at that offset.
+  const grabX = event.clientX - cells.box.left - widget.x * cells.colPx
+  const grabY = event.clientY - cells.box.top - widget.y * cells.rowPx
+  track(handle, event, widget.id, (_dx, _dy, e) => {
+    const now = cellPx() ?? cells
+    const cell = cellForDrag(e.clientX - now.box.left, e.clientY - now.box.top, grabX, grabY, now.colPx, now.rowPx)
+    return moveWidgetTo(placed.value, widget.id, cell.x, cell.y)
+  })
 }
 
-function onDragStart(event: DragEvent, widget: ReadoutWidget) {
-  if (armed.value !== widget.id) {
-    event.preventDefault()
-    return
-  }
-  dragging.value = widget.id
-  event.dataTransfer?.setData('text/plain', widget.id)
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+function onNudge(widget: PlacedWidget, dx: number, dy: number) {
+  const next = moveWidgetTo(placed.value, widget.id, widget.x + dx, widget.y + dy)
+  if (changed(placed.value, next)) write(next)
 }
 
-function onDragOver(event: DragEvent) {
-  if (!dragging.value) return
-  const tile = tileUnder(event)
-  const id = tile?.dataset.readoutId ?? null
-  if (!tile || id === dragging.value) {
-    mark.id = null
-    return
-  }
-  event.preventDefault()
-  const box = tile.getBoundingClientRect()
-  mark.id = id
-  mark.after = event.clientX > box.left + box.width / 2
-}
-
-function onDrop(event: DragEvent) {
-  if (!dragging.value || !mark.id) return
-  event.preventDefault()
-  write(moveWidget(widgets.value, dragging.value, mark.id, mark.after))
-  mark.id = null
-}
-
-function onDragEnd() {
-  dragging.value = null
-  armed.value = null
-  mark.id = null
-}
-
-function dropShadow(widget: ReadoutWidget): string | undefined {
-  if (mark.id !== widget.id) return undefined
-  return mark.after ? 'inset -3px 0 0 var(--kind-blue-chip-fg)' : 'inset 3px 0 0 var(--kind-blue-chip-fg)'
+// ---- resize by the corner --------------------------------------------------------------------
+function onResizeStart(widget: PlacedWidget, event: PointerEvent) {
+  const handle = event.currentTarget as HTMLElement | null
+  const cells = cellPx()
+  if (!handle || !cells) return
+  track(handle, event, widget.id, (dx, dy) => {
+    const span = spanAfterResize(widget, dx, dy, cells.colPx, cells.rowPx)
+    return resizeWidgetTo(placed.value, widget.id, span.cols, span.rows)
+  })
 }
 </script>
 
@@ -319,27 +334,25 @@ function dropShadow(widget: ReadoutWidget): string | undefined {
       :style="{
         gridTemplateColumns: `repeat(${READOUT_GRID_COLUMNS}, minmax(0, 1fr))`,
         gridAutoRows: `${READOUT_ROW_PX}px`,
+        gridTemplateRows: `repeat(${gridBottom(drawn)}, ${READOUT_ROW_PX}px)`,
         gap: `${GAP_PX}px`,
       }"
-      @dragover="onDragOver"
-      @drop="onDrop"
     >
       <ReadoutTile
-        v-for="widget in widgets"
+        v-for="widget in drawn"
         :key="widget.id"
         :widget="widget"
         :tile="tileOf(widget, widget.metric)"
         :secondary-tile="tileOf(widget, widget.secondary)"
-        :cols="spanOf(widget).cols"
-        :rows="spanOf(widget).rows"
+        :x="widget.x"
+        :y="widget.y"
+        :cols="widget.cols"
+        :rows="widget.rows"
+        :lifted="dragging === widget.id"
         :show-channel="catalogue.channels"
         :spark="sparkOf(widget)"
-        :draggable="armed === widget.id ? 'true' : undefined"
-        :class="dragging === widget.id ? 'opacity-40' : ''"
-        :style="{ boxShadow: dropShadow(widget) }"
-        @arm="armed = widget.id"
-        @dragstart="onDragStart($event, widget)"
-        @dragend="onDragEnd"
+        @move-start="onMoveStart(widget, $event)"
+        @nudge="(dx: number, dy: number) => onNudge(widget, dx, dy)"
         @edit="openEdit(widget)"
         @remove="onRemove(widget)"
         @resize-start="onResizeStart(widget, $event)"

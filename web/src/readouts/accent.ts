@@ -33,6 +33,14 @@ export function readoutAccentPair(label: string): ReadoutAccentPair {
   if (/^(Freq|Note|Cursor Hz|Peak at|Min at|fs |SRF|[−±]\d dB)/.test(label)) return CYAN
   if (/^(R @|X @|L or C|Re |Zmax|Capacitance|ESR|Inductance|DCR)/.test(label)) return ORANGE
   if (/^(Qms|Qes|Qts|Inductor Q)$/.test(label)) return AMBER
+  // The potentiometer-tracking screen's (potTracking/readoutTiles.ts): the error is the curve, which
+  // the chart draws orange; an attenuation is the x axis, cyan like a frequency; the verdict green like
+  // the tolerance lines; the two channels' levels violet; the record counts amber.
+  if (/^(Error|Max error)/.test(label) && !/ at dB$/.test(label)) return ORANGE
+  if (/attenuation dB$|^Attenuation dB$|^Max error (anywhere )?at dB$|^Followed down to/.test(label)) return CYAN
+  if (label === 'Verdict') return GREEN
+  if (/^(Left|Right) dBV$/.test(label)) return VIOLET
+  if (/^(Valid readings|Under the floor)$/.test(label)) return AMBER
   if (/^(RMS|Pk|Gain)/.test(label)) return ORANGE
   if (/^(Peak dB|Reference dB|Level @)/.test(label)) return t.magnitude
   if (/delay|^Phase @/.test(label)) return VIOLET

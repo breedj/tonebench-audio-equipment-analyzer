@@ -24,6 +24,7 @@ import type { ImpedanceDisplay } from '../impedance/display'
 import type { CrosstalkDisplay } from '../crosstalk/display'
 import type { OutputImpedanceDisplay } from '../outputImpedance/display'
 import type { PotTrackingDisplay } from '../potTracking/display'
+import type { ChartAnnotation } from '../measurements/chartAnnotations'
 import type { ZoutResolution } from '../outputImpedance/readings'
 import type { ImpulseDisplay } from '../measurements/impulseDisplay'
 import type { ImpulseRunFacts } from '../measurements/impulseReadings'
@@ -233,6 +234,12 @@ export type ReportSubjectData =
       invalidCount: number
       /** The tolerance and the chart windows -- the type's, like every other kind's display. */
       display: PotTrackingDisplay
+      /**
+       * The notes on the tracking chart: the measurement's own for the run on screen, a stored
+       * result's frozen copy for a stored one. Beside `display` rather than in it, which the screen's
+       * ref is -- see potTrackingAnnotationsFromParams.
+       */
+      annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
       stored?: PotTrackingStoredResult
     }

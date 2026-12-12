@@ -1,3 +1,7 @@
+import { storedAnnotationFrame } from '../charts/annotationViews'
+import { parseAnnotations, type ChartAnnotation } from '../measurements/chartAnnotations'
+import { POT_TRACKING_KIND } from '../measurements/kinds'
+
 /**
  * The potentiometer-tracking chart's display state, and the tolerance it is judged against. App.vue
  * holds these as refs; a stored type's `params_json` restores them through
@@ -79,6 +83,24 @@ export function potTrackingDisplayFromParams(
   if (typeof stored.chartThickLines === 'boolean') display.thickLines = stored.chartThickLines
 
   return display
+}
+
+/**
+ * The notes on the tracking chart a `params_json` carries -- a type's, which the screen restores, or
+ * a result's frozen copy, which a report prints. Kept apart from {@link PotTrackingDisplay}: the
+ * screen holds its notes in the one shared annotation store, so a copy in the display ref would be a
+ * second list that goes stale the moment a note is moved.
+ */
+export function potTrackingAnnotationsFromParams(paramsJson: string | null | undefined): ChartAnnotation[] {
+  if (!paramsJson) return []
+  let stored: unknown
+  try {
+    stored = JSON.parse(paramsJson)
+  } catch {
+    return []
+  }
+  if (!stored || typeof stored !== 'object') return []
+  return parseAnnotations((stored as { chartAnnotations?: unknown }).chartAnnotations, storedAnnotationFrame(POT_TRACKING_KIND))
 }
 
 /** The fields a type's `params_json` carries for `display`, to merge over the panel's run settings. */

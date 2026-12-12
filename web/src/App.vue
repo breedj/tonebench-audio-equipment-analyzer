@@ -28,7 +28,7 @@ import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
 import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
-import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
+import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -260,6 +260,7 @@ import { useOutputImpedance } from './composables/useOutputImpedance'
 import { usePotTracking } from './composables/usePotTracking'
 import {
   DEFAULT_POT_TRACKING_DISPLAY,
+  potTrackingAnnotationsFromParams,
   potTrackingDisplayFromParams,
   potTrackingDisplayToParams,
   type PotTrackingDisplay,
@@ -293,6 +294,7 @@ import { formatSweepX, sweepXValue, type SweepXAxis } from './sweep/xAxis'
 import { sweepPointTiles } from './sweep/pointTiles'
 import { RESPONSE_READOUT_CATALOGUE, responseReadoutTiles } from './response/readoutTiles'
 import { IMPEDANCE_READOUT_CATALOGUE, impedanceReadoutTiles } from './impedance/readoutTiles'
+import { POT_TRACKING_READOUT_CATALOGUE, potTrackingReadoutTiles } from './potTracking/readoutTiles'
 import { delayReadings, delayResponseTrace, primaryResponseTrace } from './response/measurements'
 import { formatHz } from './response/format'
 import { useBandwidthReference } from './composables/useBandwidthReference'
@@ -4035,6 +4037,9 @@ let potTrackingDisplayRestoring = false
 function applyStoredPotTrackingDisplay(paramsJson: string) {
   potTrackingDisplayRestoring = true
   potTrackingDisplay.value = potTrackingDisplayFromParams(paramsJson)
+  // Applied even when the list is empty: a measurement that has never carried a note must not be
+  // left showing the previous measurement's.
+  applyLoadedAnnotations(potTrackingAnnotationsFromParams(paramsJson))
   void nextTick(() => {
     potTrackingDisplayRestoring = false
   })
@@ -4224,6 +4229,23 @@ const potTrackingFitBins = computed(
 const potTrackingFitBinWidthDb = computed(
   () => potTrackingShownStored.value?.potTracking?.binWidthDb ?? potTrackingStatus.value?.binWidthDb ?? 0.5,
 )
+// The Readouts tab (potTracking/readoutTiles.ts): the pot's position now while tracking, and the
+// figures of the curve the chart and the Measurements tab are judged on.
+const potTrackingReadoutTileSet = computed(() => {
+  const tiles = potTrackingReadoutTiles(
+    potTrackingStatus.value,
+    potTrackingRunning.value,
+    potTrackingFitBins.value,
+    potTrackingFitBinWidthDb.value,
+    potTrackingTolerance.value,
+  )
+  return { L: tiles, R: tiles }
+})
+const potTrackingReadoutLabel = computed(() => {
+  const stored = potTrackingShownStored.value
+  if (stored) return `Curve tiles: ${stored.detail.name}, the stored result on the chart`
+  return potTrackingRunning.value ? 'Live tiles: the newest record · curve tiles: this run' : 'Curve tiles: the last run · live tiles only while tracking'
+})
 const potTrackingDisplayPanels = new Map<string, { autofitAll: () => void }>()
 function onPotTrackingDisplayPanel(section: string, el: unknown) {
   if (el) potTrackingDisplayPanels.set(section, el as { autofitAll: () => void })
@@ -5359,6 +5381,7 @@ function buildLiveSubject(): ReportSubject | null {
       validCount: s?.validCount ?? 0,
       invalidCount: s?.invalidCount ?? 0,
       display: { ...potTrackingDisplay.value },
+      annotations: liveAnnotations.value,
     }
   } else if (isSweepKind.value) {
     if (sweepPoints.value.length > 0) facts.push({ label: 'Points', value: String(sweepPoints.value.length) })
@@ -6736,6 +6759,9 @@ function onCrosstalkDisplayPanel(section: string, el: unknown) {
 function autofitCrosstalkChart() {
   ;(crosstalkDisplayPanels.get('display') ?? crosstalkDisplayPanels.get('range'))?.autofitAll()
 }
+const POT_TRACKING_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: POT_TRACKING_ANNOTATION_VIEW, label: 'Tracking error', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
 const CROSSTALK_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: CROSSTALK_ANNOTATION_VIEW, label: 'Crosstalk', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
 ]
@@ -9284,6 +9310,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
 
                 <PotTrackingChart
                   ref="potTrackingChart"
+                  v-model:annotations="shownAnnotations"
+                  v-model:annotation-armed="annotationArmed"
                   :bins="potTrackingStatus?.bins ?? []"
                   :live="potTrackingRunning ? (potTrackingStatus?.live ?? null) : null"
                   :deepest-valid-db="potTrackingStatus?.deepestValidDb ?? null"
@@ -9325,6 +9353,23 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :stored-name="potTrackingShownStored?.detail.name ?? null"
                     :tolerance="potTrackingTolerance"
                   />
+                </template>
+                <!-- Large tiles: the pot's position now, and the curve's figures (potTracking/readoutTiles.ts). -->
+                <template #tab-readouts>
+                  <ReadoutsPanel
+                    :meters="{}"
+                    :capture-tones="{}"
+                    :intermodulation="{}"
+                    :imd-unresolved="{}"
+                    :noise="{}"
+                    :multitone="{}"
+                    :catalogue="POT_TRACKING_READOUT_CATALOGUE"
+                    :point-tiles="potTrackingReadoutTileSet"
+                    :point-label="potTrackingReadoutLabel"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="POT_TRACKING_ANNOTATION_TABLE" />
                 </template>
                 <template #tab-notes>
                   <MeasurementNotesPanel />

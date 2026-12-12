@@ -664,6 +664,8 @@ export async function renderView(
           deepestValidDb: data.deepestValidDb,
           overlays: overlayEntries,
           display: data.display,
+          annotations: data.annotations,
+          annotationNumbers,
         },
         options,
       )

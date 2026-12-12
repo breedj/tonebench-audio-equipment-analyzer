@@ -19,6 +19,7 @@ const KINDS = [
   'Impedance',
   'OutputImpedance',
   'Crosstalk',
+  'PotTracking',
 ]
 
 describe('annotationViewsForKind', () => {

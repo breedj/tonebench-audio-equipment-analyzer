@@ -192,6 +192,10 @@ const QUANTITIES: Readonly<Record<string, AnnotationQuantity>> = Object.freeze({
   im: fixed('Imaginary part', '', 3, LINEAR_SPACE),
   sigmaHz: decades('σ', 'Hz', LINEAR_SPACE),
   jwHz: decades('jω', 'Hz', LINEAR_SPACE),
+  // --- potentiometer tracking. Both linear dB: the attenuation runs from 0 down, and the error is
+  //     signed (left louder or right louder), so a ratio offset would mean nothing on either.
+  attenuationDb: fixed('Attenuation', 'dB', 1, LINEAR_SPACE),
+  trackingErrorDb: fixed('Tracking error', 'dB', 2, LINEAR_SPACE),
 })
 
 /**

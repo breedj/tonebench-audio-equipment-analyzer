@@ -40,6 +40,8 @@ export function annotationsOf(data: ReportSubjectData): ChartAnnotation[] {
     case 'crosstalk':
     case 'scope':
       return data.display.annotations
+    case 'potTracking':
+      return data.annotations
     default:
       return []
   }

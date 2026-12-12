@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PotTrackingBinJson } from '../../api/client'
-import { DEFAULT_POT_TRACKING_DISPLAY } from '../../potTracking/display'
+import { DEFAULT_POT_TRACKING_DISPLAY, potTrackingAnnotationsFromParams } from '../../potTracking/display'
 import { reportElementsForKind } from '../elements'
 import type { ReportSubject } from '../types'
 import { reportViewsForKind } from '../views'
@@ -65,6 +65,7 @@ function subject(over: Partial<ReportSubject> = {}, data: Partial<Extract<Report
       validCount: 360,
       invalidCount: 40,
       display: { ...DEFAULT_POT_TRACKING_DISPLAY },
+      annotations: [],
       ...data,
     },
     ...over,
@@ -142,8 +143,21 @@ describe('the potentiometer-tracking chapter', () => {
     expect(sections[2]).toMatchObject({ kind: 'keyValues', title: 'Measurements' })
   })
 
-  it('offers one combinable view and no annotations element, its chart carrying none', () => {
+  it('prints the tracking chart’s notes as a table in its own quantities', () => {
+    const annotations = potTrackingAnnotationsFromParams(
+      JSON.stringify({ chartAnnotations: [{ id: 1, style: 'Point', text: 'wiper noise', view: 'PotTracking', x: -42, y: 0.8, xQuantity: 'attenuationDb', yQuantity: 'trackingErrorDb' }] }),
+    )
+    expect(annotations).toHaveLength(1)
+    const sections = chapterSections(subject({}, { annotations }), ['annotations'])
+    expect(sections[0]).toMatchObject({ kind: 'table', title: 'Annotations' })
+    const text = JSON.stringify(sections[0])
+    expect(text).toContain('wiper noise')
+    expect(text).toContain('Attenuation')
+    expect(text).toContain('Tracking error')
+  })
+
+  it('offers one combinable view, and annotations like every other kind', () => {
     expect(reportViewsForKind('PotTracking')).toEqual([{ id: 'PotTracking', label: 'Tracking error', combinable: true }])
-    expect(reportElementsForKind('PotTracking').map((e) => e.id)).toEqual(['chart', 'description', 'settings', 'measurements'])
+    expect(reportElementsForKind('PotTracking').map((e) => e.id)).toEqual(['chart', 'description', 'settings', 'annotations', 'measurements'])
   })
 })

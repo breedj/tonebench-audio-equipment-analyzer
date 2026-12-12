@@ -204,6 +204,21 @@ const { showPage } = useManual()
       counts — on the curve, under the floor margin, thrown away — and the reference. With a stored
       run on the chart it quotes that run beside this one.
     </p>
+    <p>
+      The <strong>Readouts</strong> tab puts the same figures on large tiles, for reading from the bench
+      with a hand on the knob. It opens on the <strong>error the pot is on now</strong>, drawn as a bar
+      over ±3 dB with the attenuation under it, then the verdict and the largest error. The tiles of
+      the pot's position now — the error, the attenuation and the two levels — read only while the run
+      is going, a record left over from before Stop not being where the pot is; one under the floor
+      margin is marked rather than hidden. The rest are the curve's, and agree with the Measurements
+      tab. <strong>Add measurement</strong> offers the whole list, the error at every attenuation the tab
+      quotes included.
+    </p>
+    <p>
+      <strong>Annotations</strong> are notes on the chart — a point or a box — placed from that
+      tab and kept with the measurement, as on every other chart; a saved result keeps the ones that
+      were on the chart when it was saved, and a report prints them as a numbered table.
+    </p>
 
     <h2>The amber line</h2>
     <p>
@@ -221,8 +236,8 @@ const { showPage } = useManual()
       levels, both floors, both attenuations, the attenuation and the error, and whether it was valid —
       under <code>#</code> lines carrying the settings, the two reference levels, the floor margin,
       the bin width and any warning. The
-      report prints the chart, the settings and the Measurements tab, with the verdict written out in
-      full. See
+      report prints the chart with its annotations, the settings and the Measurements tab, with the
+      verdict written out in full. See
       <button type="button" class="manual-link" @click="showPage('saving')">Saving results</button>.
     </p>
 

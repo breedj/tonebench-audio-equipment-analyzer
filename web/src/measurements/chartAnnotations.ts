@@ -212,10 +212,21 @@ export function nextAnnotationId(list: readonly ChartAnnotation[]): number {
  * <p>The id breaks a tie, so two annotations at the same x keep a stable order rather than swapping
  * between frames of a live stream.</p>
  */
+/**
+ * The views whose x axis is drawn reversed -- the largest value at the left -- so that numbering
+ * still runs left to right <b>on screen</b>, where a reader's eye goes: the potentiometer-tracking
+ * chart, whose attenuation runs from 0 dB at the left down to the deepest at the right. A box there
+ * counts from its on-screen left edge, which is its larger x. A string rather than the view constant,
+ * annotationViews.ts importing this module.
+ */
+const REVERSED_X_VIEWS: ReadonlySet<string> = new Set(['PotTracking'])
+
 export function numberedAnnotations(list: readonly ChartAnnotation[], view: string): NumberedAnnotation[] {
+  const reversed = REVERSED_X_VIEWS.has(view)
+  const key = (a: ChartAnnotation) => (reversed ? -Math.max(a.x, a.x2 ?? a.x) : a.x)
   return list
     .filter((annotation) => annotation.view === view)
-    .sort((a, b) => a.x - b.x || a.id - b.id)
+    .sort((a, b) => key(a) - key(b) || a.id - b.id)
     .map((annotation, index) => ({ ...annotation, number: index + 1 }))
 }
 

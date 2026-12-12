@@ -26,7 +26,7 @@ import { impedanceDisplayFromParams } from '../impedance/display'
 import { crosstalkDisplayFromParams } from '../crosstalk/display'
 import { crosstalkFlooredFromParams } from '../crosstalk/readings'
 import { outputImpedanceDisplayFromParams } from '../outputImpedance/display'
-import { potTrackingDisplayFromParams } from '../potTracking/display'
+import { potTrackingAnnotationsFromParams, potTrackingDisplayFromParams } from '../potTracking/display'
 import { zoutResolutionFromParams } from '../outputImpedance/readings'
 import { defaultImpulseDisplay, impulseDisplayFromParams } from '../measurements/impulseDisplay'
 import {
@@ -349,6 +349,8 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       validCount: stored.validCount,
       invalidCount: stored.invalidCount,
       display: potTrackingDisplayFromParams(displayParams),
+      // The result's own frozen copy, never the type's: see withResultAnnotations.
+      annotations: potTrackingAnnotationsFromParams(detail.paramsJson),
       stored,
     }
   }

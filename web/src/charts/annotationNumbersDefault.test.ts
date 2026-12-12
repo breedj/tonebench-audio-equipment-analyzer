@@ -36,6 +36,7 @@ describe('the annotationNumbers prop', () => {
       'ImpulseResponseChart.vue',
       'OscilloscopeChart.vue',
       'OscilloscopeScreenChart.vue',
+      'PotTrackingChart.vue',
       'ResponsePolarChart.vue',
       'ResponseSPlaneChart.vue',
       'SpectrogramChart.vue',

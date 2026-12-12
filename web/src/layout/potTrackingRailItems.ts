@@ -24,9 +24,15 @@ export const POT_TRACKING_DISPLAY_SECTIONS = ['tolerance', 'range', 'display'] a
 /** A ruler, as the other screens' Measurements tabs draw it. */
 const MEASUREMENTS_ICON = ['M3 8h18v8H3z', 'M7 8v3', 'M11 8v4', 'M15 8v3', 'M19 8v4']
 
-/** The results drawer's tabs, left to right. The ids are stored (the open tab, per kind). */
+/**
+ * The results drawer's tabs, left to right: Measurements, <b>Readouts</b> (the pot's position now and
+ * the curve's figures as large tiles, potTracking/readoutTiles.ts), Annotations, then Notes and
+ * History. The ids are stored (the open tab, per kind).
+ */
 export const POT_TRACKING_DRAWER_TABS: readonly DrawerTabSpec[] = [
   { id: 'measurements', label: 'Measurements', paths: MEASUREMENTS_ICON, ink: '#0d9488' },
+  { id: 'readouts', label: 'Readouts', paths: DRAWER_ICON.readouts, ink: '#059669' },
+  { id: 'annotations', label: 'Annotations', paths: DRAWER_ICON.annotations, ink: '#7c3aed' },
   { id: 'notes', label: 'Notes', paths: DRAWER_ICON.notes, ink: '#16a34a' },
   { id: 'history', label: 'History', paths: DRAWER_ICON.history, ink: '#d97706' },
 ]

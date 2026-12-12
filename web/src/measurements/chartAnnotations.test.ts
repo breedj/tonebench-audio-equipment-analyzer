@@ -21,6 +21,7 @@ import {
   type AnnotationFrame,
   type ChartAnnotation,
 } from './chartAnnotations'
+import { POT_TRACKING_ANNOTATION_VIEW } from '../charts/annotationViews'
 
 const FRAME = LEGACY_SPECTRUM_FRAME
 const SPECTRUM = FRAME.view
@@ -230,6 +231,19 @@ describe('numberedAnnotations', () => {
       [1, 50],
       [2, 1000],
       [3, 19000],
+    ])
+  })
+
+  it('numbers left to right on screen where the x axis is drawn reversed, a box by its on-screen left edge', () => {
+    // The potentiometer-tracking chart puts 0 dB at the left and the deepest attenuation at the right.
+    const view = POT_TRACKING_ANNOTATION_VIEW
+    const at = (id: number, x: number) => ({ ...point(id, x), view, xQuantity: 'attenuationDb', yQuantity: 'trackingErrorDb' })
+    const box = { ...at(3, -67), style: 'box' as const, x2: -52.7, y2: 0.4 }
+    const numbered = numberedAnnotations([at(1, -45), box, at(2, -10)], view)
+    expect(numbered.map((a) => [a.number, a.id])).toEqual([
+      [1, 2],
+      [2, 1],
+      [3, 3],
     ])
   })
 

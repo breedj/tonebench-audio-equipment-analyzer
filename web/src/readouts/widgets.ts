@@ -142,10 +142,23 @@ export const DEFAULT_IMPEDANCE_READOUT_WIDGETS: readonly ReadoutWidget[] = [
   { id: 'w4', metric: 'Phase @ cursor °', secondary: null, channel: 'L', cols: 3, rows: 3, bar: null },
 ]
 
+/**
+ * The potentiometer-tracking screen's: the error the pot is on now over ±3 dB, which is a gauge a
+ * hand on the knob can watch, with the attenuation under it; then the verdict and the largest error
+ * inside the tolerance, with where it falls.
+ */
+export const DEFAULT_POT_TRACKING_READOUT_WIDGETS: readonly ReadoutWidget[] = [
+  { id: 'w1', metric: 'Error dB', secondary: 'Attenuation dB', channel: 'L', cols: 6, rows: 4, bar: { min: -3, max: 3 } },
+  { id: 'w2', metric: 'Verdict', secondary: 'Followed down to dB', channel: 'L', cols: 3, rows: 4, bar: null },
+  { id: 'w3', metric: 'Max error dB', secondary: 'Max error at dB', channel: 'L', cols: 3, rows: 4, bar: null },
+]
+
 /** The tiles a measurement kind opens on when nothing is stored for it. */
 export function defaultReadoutWidgets(kind?: string | null): ReadoutWidget[] {
   const set =
-    kind === 'Impedance'
+    kind === 'PotTracking'
+      ? DEFAULT_POT_TRACKING_READOUT_WIDGETS
+      : kind === 'Impedance'
       ? DEFAULT_IMPEDANCE_READOUT_WIDGETS
       : kind === 'FrequencyResponse' || kind === 'SteppedResponse'
       ? DEFAULT_RESPONSE_READOUT_WIDGETS
@@ -232,6 +245,9 @@ export function suggestedSecondary(metric: string, known: readonly string[]): st
     'Min |Z| Ω': 'Min at Hz',
     'Peak |Z| Ω': 'Peak at Hz',
     '|Z| @ cursor Ω': 'Cursor Hz',
+    'Error dB': 'Attenuation dB',
+    'Max error dB': 'Max error at dB',
+    'Max error anywhere dB': 'Max error anywhere at dB',
   }
   const candidate = twins[metric] ?? (metric.endsWith(' %') ? `${metric.slice(0, -2)} dB` : null)
   return candidate !== null && known.includes(candidate) ? candidate : null

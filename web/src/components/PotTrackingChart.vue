@@ -12,6 +12,21 @@ import { useZoomBounds } from '../composables/useZoomBounds'
 import { responseOverlayDash } from '../measurements/sweepOverlayStyles'
 import type { PotTrackingDisplay } from '../potTracking/display'
 import { potTrackingSeries } from '../potTracking/series'
+import type { AnnotationStyle, ChartAnnotation } from '../measurements/chartAnnotations'
+import { POT_TRACKING_ANNOTATION_VIEW } from '../charts/annotationViews'
+import { useAnnotationOverlay } from '../charts/useAnnotationOverlay'
+import { annotationTheme } from '../charts/annotationPainter'
+import {
+  annotationOverlayRect,
+  annotationsPlugin,
+  attachAnnotationListeners,
+  cssAnnotationPlot,
+  finishBoxGesture,
+  syncBoxDragMode,
+  type BoxDragResting,
+  type UplotAnnotationAxes,
+} from '../charts/uplotAnnotations'
+import ChartAnnotationOverlay from './ChartAnnotationOverlay.vue'
 
 /**
  * The tracking error against attenuation: each bin's mean as the line, the band of what the
@@ -25,19 +40,24 @@ import { potTrackingSeries } from '../potTracking/series'
  * <p>Stored results are drawn as a line each in their own dash, as on the response charts, with no
  * band: three overlapping bands are mud, and the band belongs to the run being read.</p>
  */
-const props = withDefaults(
-  defineProps<{
-    /** Drawn inside the screen's chart card (PotTrackingChartChrome, through the `chrome` slot). */
-    chrome?: boolean
-    bins: readonly PotTrackingBinJson[]
-    live: PotTrackingLiveReading | null
-    /** Where the live trace stops: the deepest valid reading. */
-    deepestValidDb: number | null
-    overlays: OverlayEntry[]
-    display: Readonly<PotTrackingDisplay>
-  }>(),
-  { chrome: false },
-)
+const annotationArmed = defineModel<AnnotationStyle | null>('annotationArmed', { default: null })
+/** The measurement's notes; this chart draws the ones whose view is the tracking chart's. */
+const annotationList = defineModel<ChartAnnotation[]>('annotations', { default: () => [] })
+
+// `annotationNumbers` is defaulted rather than left absent: Vue casts an absent Boolean prop with no
+// default to `false` -- see AnnotationOverlayOptions.numbers.
+const props = withDefaults(defineProps<{
+  /** Drawn inside the screen's chart card (PotTrackingChartChrome, through the `chrome` slot). */
+  chrome?: boolean
+  /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
+  annotationNumbers?: boolean
+  bins: readonly PotTrackingBinJson[]
+  live: PotTrackingLiveReading | null
+  /** Where the live trace stops: the deepest valid reading. */
+  deepestValidDb: number | null
+  overlays: OverlayEntry[]
+  display: Readonly<PotTrackingDisplay>
+}>(), { chrome: false, annotationNumbers: true })
 
 const { isDark } = useAppTheme()
 
@@ -212,7 +232,18 @@ function markerPlugin(t: Theme, interactive: boolean): uPlot.Plugin {
   }
 }
 
-const DRAG = { x: true, y: true, uni: 12 }
+/**
+ * This chart's own drag-zoom, and what the Box gesture puts back when it is disarmed -- one constant
+ * so `cursor.drag` and `syncBoxDragMode` cannot disagree. See BoxDragResting.
+ */
+const DRAG_RESTING: BoxDragResting = { y: true, uni: 12 }
+
+/**
+ * Attenuation against tracking error, both linear dB. The attenuation axis is reversed on screen,
+ * which the annotation layer needs no telling about: it reads positions through uPlot's own
+ * valToPos and lays a box out from its edges' minimum and maximum.
+ */
+const ANNOTATION_AXES: UplotAnnotationAxes = { x: { quantity: 'attenuationDb' }, y: { quantity: 'trackingErrorDb' } }
 
 function buildOptions(width: number, height: number, t: Theme, interactive: boolean): uPlot.Options {
   const width_ = props.display.thickLines ? 2 : 1
@@ -259,8 +290,14 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         alpha: props.bins.length > 0 ? 0.7 : 1,
       })),
     ],
-    plugins: [tolerancePlugin(t), bandPlugin(t), markerPlugin(t, interactive)],
-    cursor: interactive ? { drag: DRAG } : { show: false },
+    // The annotations last: whatever draws after them paints over their labels.
+    plugins: [
+      tolerancePlugin(t),
+      bandPlugin(t),
+      markerPlugin(t, interactive),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(t === THEME.dark), interactive),
+    ],
+    cursor: interactive ? { drag: { x: true, ...DRAG_RESTING } } : { show: false },
     legend: { show: false },
     hooks: interactive
       ? {
@@ -330,6 +367,10 @@ function rebuild() {
   const width = el.getBoundingClientRect().width || 600
   const blank = [[], [], ...storedRuns.value.map(() => [])] as unknown as uPlot.AlignedData
   plot.value = new uPlot(buildOptions(width, chartHeight.value, theme(), true), blank, el)
+  // Click-to-annotate, and the drag mode an armed Box needs. Re-applied on every rebuild: a fresh
+  // instance carries uPlot's own defaults, so an armed chart would silently go back to zooming.
+  attachAnnotationListeners(plot.value, annotationOverlay)
+  syncBoxDragMode(plot.value, annotationOverlay.armedForBox.value, DRAG_RESTING)
   plot.value.over.addEventListener('dblclick', resetZoom)
   refresh()
 }
@@ -355,13 +396,44 @@ function fit() {
 }
 watch(chartHeight, fit)
 
+const annotationOverlay = useAnnotationOverlay({
+  view: () => POT_TRACKING_ANNOTATION_VIEW,
+  list: annotationList,
+  armed: annotationArmed,
+  numbers: () => props.annotationNumbers !== false,
+  cssPlot: () => (plot.value ? cssAnnotationPlot(plot.value, ANNOTATION_AXES) : null),
+  surface: () => plot.value?.over ?? null,
+  overlayRect: () => (plot.value ? annotationOverlayRect(plot.value) : null),
+  redraw: () => plot.value?.redraw(),
+  onArmedChange: () => syncBoxDragMode(plot.value, annotationOverlay.armedForBox.value, DRAG_RESTING),
+})
+
+function onWindowMouseUp() {
+  finishBoxGesture(plot.value, annotationOverlay, DRAG_RESTING)
+}
+
+function onWindowKeyDown(event: KeyboardEvent) {
+  annotationOverlay.onWindowKeyDown(event)
+}
+
+// A redraw, never a rebuild: annotations are draw-hook state, and a rebuild throws the zoom away.
+watch(
+  () => [annotationList.value, props.annotationNumbers] as const,
+  () => plot.value?.redraw(),
+  { deep: true },
+)
+
 onMounted(() => {
+  window.addEventListener('mouseup', onWindowMouseUp)
+  window.addEventListener('keydown', onWindowKeyDown)
   rebuild()
   observer = new ResizeObserver(fit)
   if (container.value) observer.observe(container.value)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('mouseup', onWindowMouseUp)
+  window.removeEventListener('keydown', onWindowKeyDown)
   observer?.disconnect()
   observer = null
   plot.value?.destroy()
@@ -387,7 +459,10 @@ watch(() => [props.display.showBand, props.display.showTolerance, props.display.
     <slot name="chrome" v-bind="{ zoomed, canGoBack, back: zoomBack, reset: resetZoom, root, currentWindow }" />
     <div :class="props.chrome ? 'flex min-w-0 flex-col gap-1 px-3 pb-3' : 'contents'">
       <div v-if="!props.chrome" class="min-h-6 text-xs text-neutral-500 dark:text-neutral-400">Potentiometer tracking</div>
-      <div ref="container" class="w-full" data-pot-tracking-plot></div>
+      <div class="relative" :class="annotationArmed ? 'cursor-crosshair' : ''">
+        <div ref="container" class="w-full" data-pot-tracking-plot></div>
+        <ChartAnnotationOverlay :controller="annotationOverlay" />
+      </div>
     </div>
   </section>
 </template>

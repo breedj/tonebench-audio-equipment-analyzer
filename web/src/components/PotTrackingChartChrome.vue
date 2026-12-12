@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 import type { PotTrackingBinJson, PotTrackingStatus } from '../api/client'
+import type { ZoomWindow } from '../charts/zoomHistory'
+import type { PotAxisWindow } from '../potTracking/setAxis'
 import { useMeasurements, type OverlayEntry } from '../composables/useMeasurements'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { curveOverlayScreen } from '../measurements/overlayScope'
@@ -15,7 +17,9 @@ import {
 } from '../potTracking/readings'
 import ChartZoomControls from './ChartZoomControls.vue'
 import ExpandToggle from './ExpandToggle.vue'
+import PotSetAxisPopover from './PotSetAxisPopover.vue'
 import ToggleSwitch from './ToggleSwitch.vue'
+import ToolbarIcon from './ToolbarIcon.vue'
 import ToolbarPopover from './ToolbarPopover.vue'
 
 /**
@@ -44,12 +48,19 @@ const props = withDefaults(
     zoomed: boolean
     canGoBack: boolean
     expandTarget: HTMLElement | null | undefined
+    /** The chart's window on screen, for Set axis to open on. */
+    currentWindow: () => ZoomWindow | null
+    /** The Range item's window, which Set axis opens on when nothing is zoomed. */
+    xFromDb: number
+    xToDb: number
+    yTopDb: number
+    yBottomDb: number
     overlays: OverlayEntry[]
   }>(),
   { runTone: 'idle', runLabel: 'Idle', runDetail: null, runSettings: null },
 )
 
-const emit = defineEmits<{ autofit: []; back: []; reset: [] }>()
+const emit = defineEmits<{ autofit: []; back: []; reset: []; setAxis: [window: PotAxisWindow] }>()
 
 const showBand = defineModel<boolean>('showBand', { required: true })
 const showTolerance = defineModel<boolean>('showTolerance', { required: true })
@@ -84,6 +95,26 @@ const historyChips = computed(() => {
       dash: ((o.visible ? responseOverlayDash(drawn, o.id, (props.status?.bins.length ?? 0) > 0) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
     }))
 })
+
+// Set axis opens on the window on screen: the zoom when there is one, else the Range item's. A
+// ZoomWindow is in uPlot's terms, the deeper end being xMin on this reversed axis.
+// Read when the popover opens, never cached: currentWindow() reads uPlot's scales, which Vue does
+// not track, so a computed kept the first window it saw and a later zoom never reached the boxes.
+function setAxisSeed(): ZoomWindow {
+  return (
+    props.currentWindow() ?? {
+      xMin: Math.min(props.xFromDb, props.xToDb),
+      xMax: Math.max(props.xFromDb, props.xToDb),
+      yMin: props.yBottomDb,
+      yMax: props.yTopDb,
+    }
+  )
+}
+function applySetAxis(w: PotAxisWindow) {
+  emit('setAxis', w)
+  // The new window arrives as props on the next render; the zoom it replaces goes with it.
+  void nextTick(() => emit('reset'))
+}
 
 const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
@@ -162,6 +193,30 @@ const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg b
         </svg>
         Autofit
       </button>
+
+      <ToolbarPopover label="Set axis" role="dialog" :width="300">
+        <template #button="{ open, toggle }">
+          <button
+            type="button"
+            class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-semibold"
+            :class="
+              open
+                ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300'
+                : 'border-blue-200 text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950/40'
+            "
+            :aria-expanded="open"
+            aria-haspopup="dialog"
+            title="Type the tracking-error window and the attenuation window. Opens on the window on screen, so zoom first and Apply to keep a zoom."
+            @click="toggle"
+          >
+            <ToolbarIcon name="set-axis" />
+            Set axis
+          </button>
+        </template>
+        <template #default="{ close }">
+          <PotSetAxisPopover :seed="setAxisSeed()" @apply="applySetAxis" @autofit="emit('autofit')" @close="close" />
+        </template>
+      </ToolbarPopover>
 
       <ChartZoomControls
         icons

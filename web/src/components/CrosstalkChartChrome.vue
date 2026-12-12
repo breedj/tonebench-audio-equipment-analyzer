@@ -122,9 +122,11 @@ const historyChips = computed(() => {
 })
 
 // Set axis opens on the window on screen: the zoom when there is one, else the Range item's.
-const setAxisSeed = computed<ZoomWindow>(
-  () => props.currentWindow() ?? { xMin: props.xFromHz, xMax: props.xToHz, yMin: props.yBottomDb, yMax: props.yTopDb },
-)
+// Read when the popover opens, never cached: currentWindow() reads uPlot's scales, which Vue does
+// not track, so a computed kept the first window it saw and a later zoom never reached the boxes.
+function setAxisSeed(): ZoomWindow {
+  return props.currentWindow() ?? { xMin: props.xFromHz, xMax: props.xToHz, yMin: props.yBottomDb, yMax: props.yTopDb }
+}
 function applySetAxis(w: ZoomWindow) {
   emit('setAxis', w)
   // The new window arrives as props on the next render; the zoom it replaces goes with it.
@@ -217,7 +219,7 @@ const MENU_HEAD = 'px-2.5 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase trac
         </template>
         <template #default="{ close }">
           <ResponseSetAxisPopover
-            :seed="setAxisSeed"
+            :seed="setAxisSeed()"
             :level="{ name: 'Crosstalk', unit: 'dB' }"
             @apply="applySetAxis"
             @autofit="emit('autofit')"

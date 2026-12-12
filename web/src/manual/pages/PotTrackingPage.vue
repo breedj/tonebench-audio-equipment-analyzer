@@ -177,8 +177,10 @@ const { showPage } = useManual()
       The card's chips quote both channels' attenuation and the error <strong>now</strong>, the
       largest error inside the tolerance range (<strong>Max</strong>) and the verdict.
       <strong>Autofit</strong> fits the error axis to the curve — never tighter than twice the
-      tolerance — and the attenuation axis to where the curve stops. The rail's
-      <strong>Range</strong> item sets both windows, <strong>Display</strong> the band, the tolerance
+      tolerance — and the attenuation axis to where the curve stops. <strong>Set axis</strong> types
+      both windows at once, opening on the window on screen, so a drag-zoom followed by
+      <strong>Apply</strong> keeps it; From is the left edge and To the deeper right one. The rail's
+      <strong>Range</strong> item sets the same windows, <strong>Display</strong> the band, the tolerance
       lines and the line weight, and the card's <strong>View</strong> menu has the same three.
     </p>
 

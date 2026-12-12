@@ -155,10 +155,12 @@ const legendMeta = computed(() => {
 })
 
 // Set axis opens on the window on screen: Bode's zoom when there is one, else the Range panel's.
-const setAxisSeed = computed<ZoomWindow>(() => {
+// Read when the popover opens, never cached: currentWindow() reads uPlot's scales, which Vue does
+// not track, so a computed kept the first window it saw and a later zoom never reached the boxes.
+function setAxisSeed(): ZoomWindow {
   const w = bode.value ? props.currentWindow() : null
   return w ?? { xMin: props.xFromHz, xMax: props.xToHz, yMin: props.level.bottom, yMax: props.level.top }
-})
+}
 function applySetAxis(w: ZoomWindow) {
   emit('setAxis', w)
   // The new window arrives as props on the next render; the zoom it replaces goes with it.
@@ -280,7 +282,7 @@ const segClass = (on: boolean) =>
         </template>
         <template #default="{ close }">
           <ResponseSetAxisPopover
-            :seed="setAxisSeed"
+            :seed="setAxisSeed()"
             :level="bode ? { name: props.level.name, unit: props.level.unit } : null"
             @apply="applySetAxis"
             @autofit="emit('autofit')"

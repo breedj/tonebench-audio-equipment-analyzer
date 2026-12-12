@@ -126,10 +126,12 @@ const VIEWS: { value: ImpedanceView; label: string; title: string }[] = [
 ]
 
 // Set axis opens on the window on screen: the |Z| zoom when there is one, else the Range panel's.
-const setAxisSeed = computed<ZoomWindow>(() => {
+// Read when the popover opens, never cached: currentWindow() reads uPlot's scales, which Vue does
+// not track, so a computed kept the first window it saw and a later zoom never reached the boxes.
+function setAxisSeed(): ZoomWindow {
   const w = bode.value ? props.currentWindow() : null
   return w ?? { xMin: props.xFromHz, xMax: props.xToHz, yMin: props.zBottomOhms, yMax: props.zTopOhms }
-})
+}
 function applySetAxis(w: ZoomWindow) {
   emit('setAxis', w)
   void nextTick(() => emit('reset'))
@@ -138,7 +140,10 @@ function applySetAxis(w: ZoomWindow) {
 // The plane's own window: the frequency pair goes to the Range panel exactly as under |Z| (no ohms,
 // so App.vue writes only that), and the R/X window is set once the frequency change has landed —
 // that change drops the plane's zoom, so setting it first would be undone.
-const planeSeed = computed<Viewport>(() => props.planeWindow?.() ?? { xMin: 0, xMax: 1, yMin: -1, yMax: 1 })
+// Read when the popover opens, like setAxisSeed: the plot's size is in it, which Vue does not track.
+function planeSeed(): Viewport {
+  return props.planeWindow?.() ?? { xMin: 0, xMax: 1, yMin: -1, yMax: 1 }
+}
 function applyPlaneAxis(w: PlaneAxisWindow) {
   emit('setAxis', { xMin: w.fromHz, xMax: w.toHz, yMin: Number.NaN, yMax: Number.NaN })
   void nextTick(() => props.setPlaneWindow?.(w.plane))
@@ -266,7 +271,7 @@ const segClass = (on: boolean) =>
         <template #default="{ close }">
           <ResponseSetAxisPopover
             v-if="bode"
-            :seed="setAxisSeed"
+            :seed="setAxisSeed()"
             :level="{ name: '|Z|', unit: 'Ω' }"
             level-precision="sig3"
             @apply="applySetAxis"
@@ -275,7 +280,7 @@ const segClass = (on: boolean) =>
           />
           <PlaneSetAxisPopover
             v-else
-            :seed="planeSeed"
+            :seed="planeSeed()"
             :from-hz="props.xFromHz"
             :to-hz="props.xToHz"
             @apply="applyPlaneAxis"

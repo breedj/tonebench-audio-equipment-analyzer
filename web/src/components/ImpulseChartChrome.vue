@@ -226,13 +226,15 @@ const axisLevel = computed(() => {
   if (view.value === 'Harmonics') return { name: 'Level', unit: 'dBc' }
   return { name: 'Level', unit: 'dB' }
 })
-const setAxisSeed = computed<ZoomWindow>(() => {
+// Read when the popover opens, never cached: currentWindow() reads uPlot's scales, which Vue does
+// not track, so a computed kept the first window it saw and a later zoom never reached the boxes.
+function setAxisSeed(): ZoomWindow {
   const w = props.currentWindow()
   if (w) return w
   return view.value === 'Impulse'
     ? { xMin: props.timeFromMs, xMax: props.timeToMs, yMin: props.yBottomDb, yMax: props.yTopDb }
     : { xMin: props.freqFromHz, xMax: props.freqToHz, yMin: props.yBottomDb, yMax: props.yTopDb }
-})
+}
 function applySetAxis(w: ZoomWindow) {
   emit('setAxis', axisLevel.value ? w : { ...w, yMin: Number.NaN, yMax: Number.NaN })
   void nextTick(() => emit('reset'))
@@ -462,7 +464,7 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
           </template>
           <template #default="{ close }">
             <ImpulseSetAxisPopover
-              :seed="setAxisSeed"
+              :seed="setAxisSeed()"
               :x="axisX"
               :level="axisLevel"
               @apply="applySetAxis"

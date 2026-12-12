@@ -4251,6 +4251,14 @@ function onPotTrackingDisplayPanel(section: string, el: unknown) {
   if (el) potTrackingDisplayPanels.set(section, el as { autofitAll: () => void })
   else potTrackingDisplayPanels.delete(section)
 }
+/** Set axis on the pot-tracking card: the four boxes the Range item shows, written together. */
+function onPotTrackingAxisWindow(w: import('./potTracking/setAxis').PotAxisWindow) {
+  potTrackingDisplay.value.xFromDb = w.xFromDb
+  potTrackingDisplay.value.xToDb = w.xToDb
+  potTrackingDisplay.value.yTopDb = w.yTopDb
+  potTrackingDisplay.value.yBottomDb = w.yBottomDb
+}
+
 function autofitPotTrackingChart() {
   ;(potTrackingDisplayPanels.get('range') ?? potTrackingDisplayPanels.get('display'))?.autofitAll()
 }
@@ -9332,11 +9340,17 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :zoomed="z.zoomed"
                       :can-go-back="z.canGoBack"
                       :expand-target="z.root"
+                      :current-window="z.currentWindow"
+                      :x-from-db="potTrackingDisplay.xFromDb"
+                      :x-to-db="potTrackingDisplay.xToDb"
+                      :y-top-db="potTrackingDisplay.yTopDb"
+                      :y-bottom-db="potTrackingDisplay.yBottomDb"
                       :overlays="overlays"
                       v-model:show-band="potTrackingDisplay.showBand"
                       v-model:show-tolerance="potTrackingDisplay.showTolerance"
                       v-model:thick-lines="potTrackingDisplay.thickLines"
                       @autofit="autofitPotTrackingChart"
+                      @set-axis="onPotTrackingAxisWindow"
                       @back="z.back()"
                       @reset="z.reset()"
                     />

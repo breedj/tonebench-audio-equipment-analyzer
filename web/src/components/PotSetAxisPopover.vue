@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import type { ZoomWindow } from '../charts/zoomHistory'
+import { parsePotAxisDrafts, potAxisDraftsOf, type PotAxisWindow } from '../potTracking/setAxis'
+
+/**
+ * The potentiometer-tracking chart card's **Set axis** body: the attenuation window and the
+ * tracking-error window (potTracking/setAxis.ts). Seeded with the window on screen -- the zoom when
+ * there is one -- so zoom, open, Apply keeps it.
+ */
+const props = defineProps<{ seed: ZoomWindow }>()
+const emit = defineEmits<{ apply: [window: PotAxisWindow]; autofit: []; close: [] }>()
+
+const drafts = ref(potAxisDraftsOf(props.seed))
+const firstInput = ref<HTMLInputElement | null>(null)
+void nextTick(() => firstInput.value?.select())
+
+const parsed = computed(() => parsePotAxisDrafts(drafts.value))
+
+function apply() {
+  if (!parsed.value.ok) return
+  emit('apply', parsed.value.window)
+  emit('close')
+}
+
+function fullDepth() {
+  drafts.value = { ...drafts.value, from: '0', to: '-90' }
+}
+
+function fit() {
+  emit('autofit')
+  emit('close')
+}
+
+const FIELD = 'flex h-8 items-center gap-1 rounded-[7px] border border-slate-300 px-2 dark:border-neutral-700'
+const INPUT = 'w-full min-w-0 border-0 bg-transparent p-0 font-mono text-[13px] outline-none focus:ring-0'
+const LABEL = 'flex flex-col gap-[3px] text-[11.5px] text-slate-500 dark:text-neutral-400'
+const CHIP =
+  'h-6 flex-1 rounded-full bg-[var(--kind-violet-chip-bg)] text-[11.5px] font-medium text-[var(--kind-violet-chip-fg)] hover:brightness-95'
+const HEADING = 'flex items-center gap-1.5 text-[12.5px] font-semibold text-neutral-900 dark:text-neutral-100'
+const UNIT = 'text-[11px] text-slate-400'
+</script>
+
+<template>
+  <form class="flex flex-col gap-3 p-3" data-pot-set-axis @submit.prevent="apply">
+    <div class="flex flex-col gap-2">
+      <span :class="HEADING">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--kind-violet-chip-fg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" />
+        </svg>
+        Tracking error
+      </span>
+      <div class="grid grid-cols-2 gap-1.5">
+        <label :class="LABEL">
+          Top
+          <span :class="FIELD">
+            <input ref="firstInput" v-model="drafts.top" type="text" inputmode="decimal" :class="INPUT" aria-label="Tracking error top" />
+            <span :class="UNIT">dB</span>
+          </span>
+        </label>
+        <label :class="LABEL">
+          Bottom
+          <span :class="FIELD">
+            <input v-model="drafts.bottom" type="text" inputmode="decimal" :class="INPUT" aria-label="Tracking error bottom" />
+            <span :class="UNIT">dB</span>
+          </span>
+        </label>
+      </div>
+    </div>
+
+    <div class="flex flex-col gap-2">
+      <span :class="HEADING">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" />
+        </svg>
+        Attenuation
+      </span>
+      <div class="grid grid-cols-2 gap-1.5">
+        <label :class="LABEL">
+          From
+          <span :class="FIELD">
+            <input v-model="drafts.from" type="text" inputmode="decimal" :class="INPUT" aria-label="Attenuation from" />
+            <span :class="UNIT">dB</span>
+          </span>
+        </label>
+        <label :class="LABEL">
+          To
+          <span :class="FIELD">
+            <input v-model="drafts.to" type="text" inputmode="decimal" :class="INPUT" aria-label="Attenuation to" />
+            <span :class="UNIT">dB</span>
+          </span>
+        </label>
+      </div>
+      <span class="text-[11px] text-slate-400 dark:text-neutral-500">
+        From is the left edge, To the deeper right edge.
+      </span>
+      <div class="flex gap-1.5">
+        <button type="button" :class="CHIP" @click="fullDepth">0 to −90 dB</button>
+        <button type="button" :class="CHIP" @click="fit">Fit all</button>
+      </div>
+    </div>
+
+    <p v-if="!parsed.ok" class="text-[11.5px] text-red-600 dark:text-red-400">{{ parsed.error }}</p>
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[11px] text-slate-400 dark:text-neutral-500">Or drag a box on the chart, then open this to keep it.</span>
+      <button
+        type="submit"
+        class="h-7 shrink-0 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+        :disabled="!parsed.ok"
+      >
+        Apply
+      </button>
+    </div>
+  </form>
+</template>

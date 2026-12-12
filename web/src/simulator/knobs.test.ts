@@ -48,6 +48,10 @@ const EXPECTED: Record<string, SimulatorKnob[]> = {
   // that is not one, which is what a scope is pointed at; and it draws both channels from one
   // capture, so coupling is visible on it the way it is on the FFT screen.
   Oscilloscope: ['noise', 'hum', 'harmonics', 'crosstalk'],
+
+  // Both inputs at one tone's bin: the coupling moves their difference; the harmonic stack does
+  // not land on the bin read.
+  PotTracking: ['noise', 'hum', 'crosstalk'],
 }
 
 describe('visibleSimulatorKnobs', () => {

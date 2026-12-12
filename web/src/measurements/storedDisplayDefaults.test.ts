@@ -24,7 +24,7 @@ import { resolve } from 'node:path'
 
 const appSource = readFileSync(resolve(import.meta.dirname, '..', 'App.vue'), 'utf8')
 
-/** The seven restores, named as App.vue spells them. */
+/** The eight restores, named as App.vue spells them. */
 const RESTORES = [
   'sweepDisplayFromParams',
   'responseDisplayFromParams',
@@ -33,6 +33,7 @@ const RESTORES = [
   'outputImpedanceDisplayFromParams',
   'impulseDisplayFromParams',
   'scopeDisplayFromParams',
+  'potTrackingDisplayFromParams',
 ] as const
 
 /** Every argument list App.vue passes to `fn`, as written. */
@@ -41,7 +42,7 @@ function callsIn(fn: string): string[] {
 }
 
 describe('App.vue restoring a measurement type s display', () => {
-  it('calls every one of the seven restores, so the assertions below are not vacuous', () => {
+  it('calls every one of the eight restores, so the assertions below are not vacuous', () => {
     // A guard on the guard: a rename that made the search find nothing would otherwise leave
     // every expectation here passing over an empty list.
     for (const fn of RESTORES) expect(callsIn(fn), fn).toHaveLength(1)
@@ -72,7 +73,7 @@ describe('App.vue restoring a measurement type s display', () => {
 })
 
 /**
- * The same seven restores, now as a question about where this file <em>declares</em> what they read.
+ * The same eight restores, now as a question about where this file <em>declares</em> what they read.
  *
  * <p>Each of them is called from an <code>immediate</code> watcher, so each runs <em>during
  * setup</em> -- and a <code>const</code> is in its temporal dead zone until its own line has run.
@@ -108,7 +109,7 @@ function bodyOf(fn: string): string {
 
 describe('App.vue declaring what its display restores read', () => {
   it('finds every restore, so the assertions below are not vacuous', () => {
-    expect(RESTORE_FUNCTIONS).toHaveLength(7)
+    expect(RESTORE_FUNCTIONS).toHaveLength(8)
   })
 
   it('declares everything a restore touches before the restore itself', () => {

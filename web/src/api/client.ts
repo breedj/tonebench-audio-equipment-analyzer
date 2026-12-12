@@ -4489,6 +4489,132 @@ export interface MeasurementDetail {
   pcmSampleRateHz?: number | null
 }
 
+/** What a potentiometer-tracking run measures its attenuation down from — see PotTrackingReferenceMode server-side. */
+export type PotTrackingReferenceMode = 'AtStart' | 'Stored' | 'None'
+
+/** A reference kept with the measurement: each channel's level re the generator, dB. */
+export interface PotTrackingStoredReference {
+  leftGainDb: number
+  rightGainDb: number
+}
+
+/** POST /api/pot-tracking/start and /capture-reference. Enums as strings. */
+export interface PotTrackingStartRequest {
+  frequencyHz: number
+  levelValue: number
+  levelUnit: 'Dbv' | 'Volt' | 'MilliVolt'
+  fftSize: number
+  sampleRateHz: number
+  referenceMode: PotTrackingReferenceMode
+  storedReferenceLeftGainDb: number | null
+  storedReferenceRightGainDb: number | null
+  floorMarginDb: number
+  binWidthDb: number
+  toleranceDb: number
+  toleranceDownToDb: number
+}
+
+export interface PotTrackingStarted {
+  frequencyHz: number
+  sampleRateHz: number
+  fftSize: number
+  recordSeconds: number
+}
+
+/** The valid readings within half a bin of `attenuationDb`: their mean error is the curve, their extremes the band. */
+export interface PotTrackingBinJson {
+  attenuationDb: number
+  meanErrorDb: number
+  minErrorDb: number
+  maxErrorDb: number
+  count: number
+}
+
+export interface PotTrackingReferenceReading {
+  mode: PotTrackingReferenceMode
+  leftDbv: number
+  rightDbv: number
+  leftGainDb: number
+  rightGainDb: number
+}
+
+/** The newest record. The attenuations are null where a channel read nothing; a level of digital silence is −400 dBV. */
+export interface PotTrackingLiveReading {
+  elapsedSeconds: number
+  leftDbv: number
+  rightDbv: number
+  leftAttenuationDb: number | null
+  rightAttenuationDb: number | null
+  attenuationDb: number | null
+  errorDb: number | null
+  valid: boolean
+}
+
+export interface PotTrackingStatus {
+  running: boolean
+  phase: ResponsePhaseName
+  error: string | null
+  warning: string | null
+  frequencyHz: number
+  sampleRateHz: number
+  fftSize: number
+  generatorAmpDbv: number
+  inputRangeDbv: number | null
+  referenceMode: PotTrackingReferenceMode
+  reference: PotTrackingReferenceReading | null
+  live: PotTrackingLiveReading | null
+  bins: PotTrackingBinJson[]
+  deepestValidDb: number | null
+  pointCount: number
+  validCount: number
+  invalidCount: number
+  discardedRecords: number
+  binWidthDb: number
+}
+
+/** GET /api/pot-tracking/poll: the stamp to send next time, and the status as of it. */
+export interface PotTrackingPollResponse {
+  stamp: number
+  status: PotTrackingStatus
+}
+
+/** GET /api/measurements/{id}/pot-tracking: a stored result's records binned again. */
+export interface PotTrackingStoredResult {
+  reference: PotTrackingReferenceReading
+  floorMarginDb: number
+  binWidthDb: number
+  toleranceDb: number
+  toleranceDownToDb: number
+  bins: PotTrackingBinJson[]
+  deepestValidDb: number | null
+  pointCount: number
+  validCount: number
+  invalidCount: number
+}
+
+/** A potentiometer-tracking type's params_json — PotTrackingParameters server-side, plus the display fields the screen adds. */
+export interface PotTrackingParameters {
+  frequencyHz: number
+  levelValue: number
+  levelUnit: string
+  fftSize: number
+  sampleRateHz: number
+  referenceMode: string
+  storedReferenceLeftGainDb: number | null
+  storedReferenceRightGainDb: number | null
+  floorMarginDb: number
+  binWidthDb: number
+  toleranceDb: number
+  toleranceDownToDb: number
+  effectiveFrequencyHz?: number | null
+  generatorAmpDbv?: number | null
+  referenceLeftDbv?: number | null
+  referenceRightDbv?: number | null
+  inputRangeDbv?: number | null
+  discardedRecords?: number | null
+  warning?: string | null
+}
+
 /**
  * What every runner-backed save takes -- the sweeps, the two frequency responses, crosstalk, output
  * impedance, impedance and the impulse response.
@@ -6100,6 +6226,41 @@ export const api = {
 
   saveCrosstalk: (req: SaveRunRequest) =>
     request<{ id: number }>('/crosstalk/save', { method: 'POST', body: JSON.stringify(req) }),
+
+  // Potentiometer tracking: runs until stopped, so its status is read by a long poll rather than
+  // a progress frame -- see usePotTracking.
+  startPotTracking: (req: PotTrackingStartRequest) =>
+    request<PotTrackingStarted>('/pot-tracking/start', { method: 'POST', body: JSON.stringify(req) }),
+
+  /** The setup steps of a run and no tracking: each channel's gain re the generator, for the Stored reference mode. */
+  capturePotTrackingReference: (req: PotTrackingStartRequest) =>
+    request<PotTrackingStoredReference>('/pot-tracking/capture-reference', { method: 'POST', body: JSON.stringify(req) }),
+
+  cancelPotTracking: () => request<PotTrackingStatus>('/pot-tracking/cancel', { method: 'POST' }),
+
+  clearPotTracking: () => request<PotTrackingStatus>('/pot-tracking/clear', { method: 'POST' }),
+
+  getPotTrackingStatus: () => request<PotTrackingStatus>('/pot-tracking/status'),
+
+  /**
+   * The status, held by the analyzer until it changes past `after` or `waitMs` passes. Resolves
+   * undefined for the empty answer a request let go of gets.
+   */
+  pollPotTracking: (after: number | null, waitMs: number, signal?: AbortSignal) =>
+    request<PotTrackingPollResponse | undefined>(
+      `/pot-tracking/poll${after === null ? '' : `?after=${after}&waitMs=${waitMs}`}`,
+      { signal },
+    ),
+
+  /** Parks this runner's run under the measurement being left and hands back the arriving one's — see `setFrequencyResponseOwner`. */
+  setPotTrackingOwner: (owner: string | null) =>
+    request<PotTrackingStatus>('/pot-tracking/owner', { method: 'POST', body: JSON.stringify({ owner }) }),
+
+  savePotTracking: (req: SaveRunRequest) =>
+    request<{ id: number }>('/pot-tracking/save', { method: 'POST', body: JSON.stringify(req) }),
+
+  getStoredPotTracking: (measurementId: number) =>
+    request<PotTrackingStoredResult>(`/measurements/${measurementId}/pot-tracking`),
 
   // The oscilloscope. The usual six verbs plus `getOscilloscopeRecord`, which is this one's own:
   // the samples do not travel on the socket at all. One second of 192 kS/s stereo is 1.5 MB and

@@ -54,6 +54,14 @@ withDefaults(defineProps<{ kind: string; size?: number }>(), { size: 20 })
     <rect x="16" y="15" width="4" height="5" />
     <path d="M18 20v2" />
   </svg>
+  <!-- Potentiometer tracking: a knob with its pointer, over two lines that run together and then
+       part -- two gangs that track until they do not. -->
+  <svg v-else-if="kind === 'PotTracking'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="8" cy="8" r="5" />
+    <path d="M8 8 5.5 4.5" />
+    <path d="M3 17h8c3 0 5 1 10-1" />
+    <path d="M3 20h8c3 0 5 1 10 3" opacity="0.55" />
+  </svg>
   <!-- Crosstalk: a loud trace above, a faint one below rising towards the top at the right, and an
        arrow between them — one channel leaking into the other. -->
   <svg v-else-if="kind === 'Crosstalk'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

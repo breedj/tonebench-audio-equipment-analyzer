@@ -837,9 +837,10 @@ public static class CsvExporter
             {
                 // A level of digital silence is minus infinity, which a spreadsheet reads as text
                 // and a plain parser as an error -- an empty cell says "no reading" to both.
+                // And a figure that rounds to nothing is written as 0.0000 rather than -0.0000.
                 sb.Append(',');
                 if (double.IsFinite(value))
-                    sb.Append(value.ToString("F4", CultureInfo.InvariantCulture));
+                    sb.Append((Math.Abs(value) < 5e-5 ? 0.0 : value).ToString("F4", CultureInfo.InvariantCulture));
             }
 
             sb.Append(',').Append(reading.Valid ? '1' : '0').Append('\n');

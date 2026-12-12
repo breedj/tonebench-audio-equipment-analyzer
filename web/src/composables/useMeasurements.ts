@@ -6,6 +6,7 @@ import {
   type MeasurementDetail,
   type MeasurementFilter,
   type MeasurementSummary,
+  type PotTrackingStoredResult,
   type SaveMeasurementRequest,
   type SaveRunRequest,
   type ScopeRecordResponse,
@@ -24,6 +25,7 @@ import {
   isImpedanceKind,
   isOscilloscopeKind,
   isImpulseResponseKind,
+  isPotTrackingKind,
   isSteppedResponseKind,
   isSweepKind,
 } from '../measurements/kinds'
@@ -85,6 +87,12 @@ export interface OverlayEntry {
    * <code>setScopeOverlayWindow</code>.</p>
    */
   scopeRecord?: ScopeRecordResponse | null
+
+  /**
+   * A stored potentiometer-tracking run, binned again by the analyzer from its records with the
+   * reference and margin it was measured with. Undefined for every other kind.
+   */
+  potTracking?: PotTrackingStoredResult
 
   /**
    * A stepped-sine response result's per-point captures, in the shape the live run holds them — so
@@ -444,6 +452,19 @@ export function useMeasurements() {
    * own, so it goes through its own endpoint even though the curves are identical.
    */
   /** Saves the output-impedance run on screen — its Zout row and the two gain rows, through its own endpoint. */
+  /** Saves the potentiometer-tracking run on hand -- its records, through its own endpoint. */
+  async function savePotTracking(req: SaveRunRequest) {
+    try {
+      const result = await api.savePotTracking(req)
+      await load()
+      error.value = null
+      return result
+    } catch (e) {
+      error.value = (e as Error).message
+      throw e
+    }
+  }
+
   async function saveOutputImpedance(req: SaveRunRequest) {
     try {
       const result = await api.saveOutputImpedance(req)
@@ -601,9 +622,11 @@ export function useMeasurements() {
       const scopeRecord = isOscilloscopeKind(detail.kind)
         ? await api.getStoredScopeRecord(resultId, scopeOverlayWindow ?? undefined, scopeOverlayColumns)
         : undefined
+      // A potentiometer-tracking run: its records, binned again by the analyzer.
+      const potTracking = isPotTrackingKind(detail.kind) ? await api.getStoredPotTracking(resultId) : undefined
       overlays.value = [
         ...overlays.value,
-        { id: resultId, detail, visible: true, sweepPoints, sweepMethod, sweepFamily, sweepEndFreqHz, responseTraces, responsePreviews, impulseTrace, harmonicCurves, impedanceTraces, scopeRecord },
+        { id: resultId, detail, visible: true, sweepPoints, sweepMethod, sweepFamily, sweepEndFreqHz, responseTraces, responsePreviews, impulseTrace, harmonicCurves, impedanceTraces, scopeRecord, potTracking },
       ]
       error.value = null
     } catch (e) {
@@ -876,7 +899,7 @@ export function useMeasurements() {
   // with nothing to show it on. HistoryTable loads on mount and on every type change,
   // which covers every screen the list is shown on.
 
-  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance,
+  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking,
     update, remove,
     addOverlay, reloadOverlay, removeOverlay, pruneOverlaysToTypes, clearOverlays, switchOverlays, forgetParkedSelections, setOverlayVisible, setOverlayWindow,
     setScopeOverlayWindow,

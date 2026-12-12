@@ -150,6 +150,14 @@ const BY_TITLE: Record<string, PanelIconSpec> = {
   sweep: { icon: 'steps', tone: 'orange' },
   'stepped sweep': { icon: 'steps', tone: 'orange' },
   'crosstalk sweep': { icon: 'steps', tone: 'orange' },
+  // Potentiometer tracking's run. Its Reference section takes the entry already below, the
+  // impulse screen's, the two being the same idea. The call sites pass these explicitly as well.
+  tracking: { icon: 'sine', tone: 'orange' },
+  // What its curve is judged against: a window on the error axis.
+  tolerance: { icon: 'rangeY', tone: 'green' },
+  // Its horizontal axis is an attenuation, which the "every range but frequency is vertical"
+  // pattern would get wrong.
+  'attenuation range (db)': { icon: 'rangeX', tone: 'cyan' },
   'fft settings': { icon: 'sliders', tone: 'orange' },
   // The oscilloscope's two run sections. Acquisition is the orange run family like every other
   // settings block; the trigger earns its own glyph and the red the critical readings use,

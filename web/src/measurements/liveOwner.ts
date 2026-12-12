@@ -52,6 +52,7 @@ export type LiveStore =
   | 'impulse'
   | 'outputImpedance'
   | 'scope'
+  | 'potTracking'
 
 /**
  * A project as the first half of an owner key: <b>which project file</b>, not which row.
@@ -126,6 +127,8 @@ export function liveStoreForKind(kind: string | null | undefined): LiveStore | n
       return 'outputImpedance'
     case 'Oscilloscope':
       return 'scope'
+    case 'PotTracking':
+      return 'potTracking'
     default:
       return null
   }

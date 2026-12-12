@@ -9,6 +9,7 @@ import {
   MEASUREMENT_KINDS,
   OSCILLOSCOPE_KIND,
   OUTPUT_IMPEDANCE_KIND,
+  POT_TRACKING_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -85,6 +86,10 @@ const CROSSTALK_IS_READ: readonly string[] = [
   // The scope draws both channels from one capture, so a coupling line is visible on it the same
   // way it is on the FFT screen's two spectra.
   OSCILLOSCOPE_KIND,
+
+  // Left minus right of one tone on both inputs: a coupling copies each channel's tone into the
+  // other and moves the difference, most where the two gangs differ most.
+  POT_TRACKING_KIND,
 ]
 
 /** Every knob shown: no measurement open, an unrecognised kind, or the bar's own reveal button. */

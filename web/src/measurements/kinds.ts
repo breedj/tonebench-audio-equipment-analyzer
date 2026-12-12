@@ -108,11 +108,7 @@ export const CROSSTALK_KIND = 'Crosstalk'
 /** Mirrors MeasurementSaveService.OutputImpedanceKind — an amplifier's output impedance and damping factor by the load-step method. */
 export const OUTPUT_IMPEDANCE_KIND = 'OutputImpedance'
 
-/**
- * Mirrors MeasurementSaveService.PotTrackingKind — a stereo volume control's tracking error, read
- * while it is turned by hand. Not yet in MEASUREMENT_KINDS: the server side landed first, and the
- * kind is offered in the picker once its screen exists.
- */
+/** Mirrors MeasurementSaveService.PotTrackingKind — a stereo volume control's tracking error, read while it is turned by hand. */
 export const POT_TRACKING_KIND = 'PotTracking'
 
 /** Mirrors MeasurementSaveService.OscilloscopeKind — a triggered time-domain capture. */
@@ -175,6 +171,15 @@ export function isSteppedResponseKind(kind: string | null | undefined): boolean 
  */
 export function isCrosstalkKind(kind: string | null | undefined): boolean {
   return kind === CROSSTALK_KIND
+}
+
+/**
+ * Whether a kind's result is a potentiometer-tracking run. Its own predicate and no family's: its
+ * result is a list of records against time rather than a curve against frequency or a run of sweep
+ * points, so every reader of either family would find nothing in it.
+ */
+export function isPotTrackingKind(kind: string | null | undefined): boolean {
+  return kind === POT_TRACKING_KIND
 }
 
 /**
@@ -292,6 +297,14 @@ export const MEASUREMENT_KINDS: MeasurementKindMeta[] = [
       'Drives one channel with a stepped sine and reads how much of it reaches the other input, in dB against frequency — left to right, right to left, or both in one run.',
     group: 'channels',
     tone: 'green',
+  },
+  {
+    kind: POT_TRACKING_KIND,
+    label: 'Potentiometer tracking',
+    description:
+      'Plays a tone on both channels and follows both while you turn a stereo volume control by hand, plotting how far the two gangs disagree (left minus right, dB) against how far down the pot is.',
+    group: 'channels',
+    tone: 'orange',
   },
   {
     kind: OUTPUT_IMPEDANCE_KIND,

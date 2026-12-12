@@ -1,0 +1,384 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import uPlot from 'uplot'
+import 'uplot/dist/uPlot.min.css'
+import type { PotTrackingBinJson, PotTrackingLiveReading } from '../api/client'
+import { useResultChartHeight } from '../charts/useResultChartHeight'
+import { CHART_EXPORT_HEADER_PX, composeChartPng, nextPaint, type ChartExportOptions } from '../charts/exportChart'
+import { exportGridTheme } from '../charts/palette'
+import { useAppTheme } from '../composables/useAppTheme'
+import type { OverlayEntry } from '../composables/useMeasurements'
+import { useZoomBounds } from '../composables/useZoomBounds'
+import { responseOverlayDash } from '../measurements/sweepOverlayStyles'
+import type { PotTrackingDisplay } from '../potTracking/display'
+import { potTrackingSeries } from '../potTracking/series'
+
+/**
+ * The tracking error against attenuation: each bin's mean as the line, the band of what the
+ * strokes disagreed by round it, the tolerance as two dashed lines down to the depth it applies
+ * to, a marker on the newest record, and the depth where the trace stops.
+ *
+ * <p><b>Both axes are linear dB</b>, which is what sets it apart from every other chart here, and
+ * the attenuation axis runs <b>right to left in value</b> -- 0 dB at the left and the deepest at the
+ * right -- so turning the pot down moves the marker the way a hand turns it, left to right.</p>
+ *
+ * <p>Stored results are drawn as a line each in their own dash, as on the response charts, with no
+ * band: three overlapping bands are mud, and the band belongs to the run being read.</p>
+ */
+const props = withDefaults(
+  defineProps<{
+    /** Drawn inside the screen's chart card (PotTrackingChartChrome, through the `chrome` slot). */
+    chrome?: boolean
+    bins: readonly PotTrackingBinJson[]
+    live: PotTrackingLiveReading | null
+    /** Where the live trace stops: the deepest valid reading. */
+    deepestValidDb: number | null
+    overlays: OverlayEntry[]
+    display: Readonly<PotTrackingDisplay>
+  }>(),
+  { chrome: false },
+)
+
+const { isDark } = useAppTheme()
+
+const root = ref<HTMLElement | null>(null)
+const container = ref<HTMLDivElement | null>(null)
+const chartHeight = useResultChartHeight(root, container)
+const plot = shallowRef<uPlot | null>(null)
+
+const THEME = {
+  dark: {
+    axis: '#a3a3a3', grid: '#404040', gridWidth: 1, trace: '#fb923c', band: 'rgba(251,146,60,0.22)',
+    tolerance: '#4ade80', toleranceFill: 'rgba(74,222,128,0.07)', floor: '#a3a3a3', marker: '#fbbf24', invalid: '#737373',
+  },
+  light: {
+    axis: '#525252', grid: '#e5e5e5', gridWidth: 1, trace: '#ea580c', band: 'rgba(234,88,12,0.18)',
+    tolerance: '#16a34a', toleranceFill: 'rgba(22,163,74,0.06)', floor: '#737373', marker: '#b45309', invalid: '#a3a3a3',
+  },
+} as const
+
+type Theme = (typeof THEME)[keyof typeof THEME]
+
+function theme(): Theme {
+  return isDark.value ? THEME.dark : THEME.light
+}
+
+/** The stored results this chart draws -- visible ones carrying a curve; the caller has filtered them to this screen. */
+const storedRuns = computed(() =>
+  props.overlays
+    .filter((o) => o.potTracking != null)
+    .map((o) => ({ id: o.id, name: o.detail.name, bins: o.potTracking!.bins })),
+)
+
+const series = computed(() => potTrackingSeries(props.bins, storedRuns.value.map((r) => r.bins)))
+
+/** The window when nothing is zoomed: the Range item's. uPlot's x scale min is the deepest, the axis being reversed. */
+const window_ = computed(() => ({
+  xMin: Math.min(props.display.xFromDb, props.display.xToDb),
+  xMax: Math.max(props.display.xFromDb, props.display.xToDb),
+  yMin: props.display.yBottomDb,
+  yMax: props.display.yTopDb,
+}))
+
+const { zoomed, noteScale, resetZoom, noteZoomGesture, zoomBack, currentWindow, canGoBack } = useZoomBounds(
+  () => plot.value,
+  () => window_.value,
+)
+
+/** The ±tolerance lines from 0 dB down to the depth they apply to, over a faint fill of the allowed band. */
+function tolerancePlugin(t: Theme): uPlot.Plugin {
+  return {
+    hooks: {
+      drawAxes: [
+        (u) => {
+          if (!props.display.showTolerance) return
+          const tol = props.display.toleranceDb
+          const x0 = u.valToPos(0, 'x', true)
+          const x1 = u.valToPos(props.display.toleranceDownToDb, 'x', true)
+          const yTop = u.valToPos(tol, 'y', true)
+          const yBottom = u.valToPos(-tol, 'y', true)
+
+          const ctx = u.ctx
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height)
+          ctx.clip()
+
+          ctx.fillStyle = t.toleranceFill
+          ctx.fillRect(Math.min(x0, x1), Math.min(yTop, yBottom), Math.abs(x1 - x0), Math.abs(yBottom - yTop))
+
+          ctx.strokeStyle = t.tolerance
+          ctx.lineWidth = 1.5 * devicePixelRatio
+          ctx.setLineDash([6 * devicePixelRatio, 4 * devicePixelRatio])
+          ctx.beginPath()
+          ctx.moveTo(x0, yTop)
+          ctx.lineTo(x1, yTop)
+          ctx.moveTo(x0, yBottom)
+          ctx.lineTo(x1, yBottom)
+          ctx.moveTo(x1, yTop)
+          ctx.lineTo(x1, yBottom)
+          ctx.stroke()
+          ctx.restore()
+        },
+      ],
+    },
+  }
+}
+
+/**
+ * The band round the live curve, one joined region per run of neighbouring bins -- a stroke per
+ * bin draws nothing where min equals max, which on a single reading it always does.
+ */
+function bandPlugin(t: Theme): uPlot.Plugin {
+  return {
+    hooks: {
+      drawSeries: [
+        (u, seriesIdx) => {
+          if (seriesIdx !== 1 || !props.display.showBand) return
+          const { runs } = series.value
+          const ctx = u.ctx
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height)
+          ctx.clip()
+          ctx.fillStyle = t.band
+          const halfPx = 1.5 * devicePixelRatio
+          for (const run of runs) {
+            ctx.beginPath()
+            run.forEach((b, i) => {
+              const x = u.valToPos(b.attenuationDb, 'x', true)
+              const y = u.valToPos(b.maxErrorDb, 'y', true) - halfPx
+              if (i === 0) ctx.moveTo(x, y)
+              else ctx.lineTo(x, y)
+            })
+            for (let i = run.length - 1; i >= 0; i--) {
+              const b = run[i]
+              ctx.lineTo(u.valToPos(b.attenuationDb, 'x', true), u.valToPos(b.minErrorDb, 'y', true) + halfPx)
+            }
+            ctx.closePath()
+            ctx.fill()
+          }
+          ctx.restore()
+        },
+      ],
+    },
+  }
+}
+
+/** The depth the trace stops at, and the newest record -- filled where it counts, hollow where it is under the floor margin. */
+function markerPlugin(t: Theme, interactive: boolean): uPlot.Plugin {
+  return {
+    hooks: {
+      draw: [
+        (u) => {
+          const ctx = u.ctx
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height)
+          ctx.clip()
+
+          if (props.deepestValidDb !== null && props.bins.length > 0) {
+            const x = u.valToPos(props.deepestValidDb, 'x', true)
+            ctx.strokeStyle = t.floor
+            ctx.lineWidth = 1 * devicePixelRatio
+            ctx.setLineDash([2 * devicePixelRatio, 3 * devicePixelRatio])
+            ctx.beginPath()
+            ctx.moveTo(x, u.bbox.top)
+            ctx.lineTo(x, u.bbox.top + u.bbox.height)
+            ctx.stroke()
+            ctx.setLineDash([])
+          }
+
+          const live = props.live
+          if (interactive && live && live.attenuationDb !== null && live.errorDb !== null) {
+            const x = u.valToPos(live.attenuationDb, 'x', true)
+            const y = u.valToPos(Math.max(window_.value.yMin, Math.min(window_.value.yMax, live.errorDb)), 'y', true)
+            const r = 5 * devicePixelRatio
+            ctx.beginPath()
+            ctx.arc(x, y, r, 0, 2 * Math.PI)
+            ctx.lineWidth = 2 * devicePixelRatio
+            if (live.valid) {
+              ctx.fillStyle = t.marker
+              ctx.fill()
+            } else {
+              ctx.strokeStyle = t.invalid
+              ctx.stroke()
+            }
+          }
+          ctx.restore()
+        },
+      ],
+    },
+  }
+}
+
+const DRAG = { x: true, y: true, uni: 12 }
+
+function buildOptions(width: number, height: number, t: Theme, interactive: boolean): uPlot.Options {
+  const width_ = props.display.thickLines ? 2 : 1
+  return {
+    width,
+    height,
+    scales: {
+      // Reversed: 0 dB at the left. The panel's window is put on by refresh()'s setScale; the
+      // fallback here only matters before there is data -- see ImpulseResponseChart.
+      x: { time: false, auto: false, dir: -1, range: (_u, min, max) => [min ?? window_.value.xMin, max ?? window_.value.xMax] },
+      y: { auto: false, range: (_u, min, max) => [min ?? window_.value.yMin, max ?? window_.value.yMax] },
+    },
+    axes: [
+      {
+        label: 'Attenuation (dB)',
+        stroke: t.axis,
+        grid: { stroke: t.grid, width: t.gridWidth },
+        ticks: { stroke: t.grid, width: t.gridWidth },
+      },
+      {
+        label: 'Tracking error, L − R (dB)',
+        size: 64,
+        stroke: t.axis,
+        grid: { stroke: t.grid, width: t.gridWidth },
+        ticks: { stroke: t.grid, width: t.gridWidth },
+      },
+    ],
+    series: [
+      { label: 'Attenuation (dB)' },
+      {
+        label: 'Tracking error',
+        stroke: t.trace,
+        width: width_,
+        spanGaps: true,
+        points: { show: true, size: 4, fill: t.trace, stroke: t.trace },
+      },
+      ...storedRuns.value.map((run) => ({
+        label: run.name,
+        stroke: t.trace,
+        width: width_,
+        spanGaps: true,
+        dash: responseOverlayDash(props.overlays, run.id, props.bins.length > 0) ?? undefined,
+        points: { show: false },
+        alpha: props.bins.length > 0 ? 0.7 : 1,
+      })),
+    ],
+    plugins: [tolerancePlugin(t), bandPlugin(t), markerPlugin(t, interactive)],
+    cursor: interactive ? { drag: DRAG } : { show: false },
+    legend: { show: false },
+    hooks: interactive
+      ? {
+          setScale: [(u: uPlot) => noteScale(u)],
+          setSelect: [(u: uPlot) => noteZoomGesture(u)],
+        }
+      : {},
+  }
+}
+
+function dataOf(): uPlot.AlignedData {
+  const { x, live, stored } = series.value
+  return [x, live, ...stored] as unknown as uPlot.AlignedData
+}
+
+/** The chart as a PNG in the light theme, whatever the screen's -- see FrequencyResponseChart.exportPng. */
+async function exportPng({ width, height, captureZoom = false }: ChartExportOptions): Promise<Blob> {
+  const header = CHART_EXPORT_HEADER_PX
+  const plotHeight = height - header
+
+  const host = document.createElement('div')
+  host.style.cssText = `position:fixed;left:-100000px;top:0;width:${width}px;height:${plotHeight}px;pointer-events:none`
+  document.body.appendChild(host)
+
+  const live = plot.value
+  const w = captureZoom && live ? (currentWindow() ?? window_.value) : window_.value
+
+  let u: uPlot | null = null
+  try {
+    const blank = [[], [], ...storedRuns.value.map(() => [])] as unknown as uPlot.AlignedData
+    u = new uPlot(buildOptions(width, plotHeight, exportGridTheme(THEME.light), false), blank, host)
+    u.setData(dataOf())
+    u.setScale('x', { min: w.xMin, max: w.xMax })
+    u.setScale('y', { min: w.yMin, max: w.yMax })
+    await nextPaint()
+
+    return await composeChartPng({
+      width,
+      height,
+      plotCanvas: u.ctx.canvas,
+      headerHeight: header,
+      title: `Potentiometer tracking — tolerance ±${props.display.toleranceDb} dB down to ${props.display.toleranceDownToDb} dB`,
+      legend: [{ label: 'Tracking error (L − R)', color: THEME.light.trace }],
+    })
+  } finally {
+    u?.destroy()
+    host.remove()
+  }
+}
+
+defineExpose({ exportPng, currentWindow, resetZoom })
+
+function rebuild() {
+  const el = container.value
+  if (!el) return
+
+  plot.value?.destroy()
+  const width = el.getBoundingClientRect().width || 600
+  const blank = [[], [], ...storedRuns.value.map(() => [])] as unknown as uPlot.AlignedData
+  plot.value = new uPlot(buildOptions(width, chartHeight.value, theme(), true), blank, el)
+  plot.value.over.addEventListener('dblclick', resetZoom)
+  refresh()
+}
+
+function refresh() {
+  const p = plot.value
+  if (!p) return
+
+  // setData on the existing instance; the window put back explicitly, which is what keeps a zoom
+  // from being undone by the next point only when it is not zoomed.
+  const zoom = zoomed.value ? currentWindow() : null
+  p.setData(dataOf())
+  const w = zoom ?? window_.value
+  p.setScale('x', { min: w.xMin, max: w.xMax })
+  p.setScale('y', { min: w.yMin, max: w.yMax })
+}
+
+let observer: ResizeObserver | null = null
+
+function fit() {
+  const el = container.value
+  if (el && plot.value) plot.value.setSize({ width: el.getBoundingClientRect().width, height: chartHeight.value })
+}
+watch(chartHeight, fit)
+
+onMounted(() => {
+  rebuild()
+  observer = new ResizeObserver(fit)
+  if (container.value) observer.observe(container.value)
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  observer = null
+  plot.value?.destroy()
+  plot.value = null
+})
+
+// Series count and line width are baked in at construction; new data is a setData.
+watch(
+  [isDark, () => props.display.thickLines, () => storedRuns.value.map((r) => r.id).join(','), () => props.bins.length > 0],
+  rebuild,
+)
+watch([() => props.bins, () => props.live, () => props.overlays, () => props.deepestValidDb], refresh)
+// A new window from the Range item replaces any zoom, as on every other chart.
+watch(
+  () => [window_.value.xMin, window_.value.xMax, window_.value.yMin, window_.value.yMax],
+  () => resetZoom(),
+)
+watch(() => [props.display.showBand, props.display.showTolerance, props.display.toleranceDb, props.display.toleranceDownToDb], () => plot.value?.redraw())
+</script>
+
+<template>
+  <section ref="root" class="relative flex flex-col panel-surface rounded-xl border border-neutral-200 dark:border-neutral-800" :class="props.chrome ? '' : 'gap-1 p-3'">
+    <slot name="chrome" v-bind="{ zoomed, canGoBack, back: zoomBack, reset: resetZoom, root, currentWindow }" />
+    <div :class="props.chrome ? 'flex min-w-0 flex-col gap-1 px-3 pb-3' : 'contents'">
+      <div v-if="!props.chrome" class="min-h-6 text-xs text-neutral-500 dark:text-neutral-400">Potentiometer tracking</div>
+      <div ref="container" class="w-full" data-pot-tracking-plot></div>
+    </div>
+  </section>
+</template>

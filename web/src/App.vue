@@ -84,6 +84,7 @@ import { FFT_RAIL_ITEMS, fftDrawerTabs } from './layout/fftRailItems'
 import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './layout/responseRailItems'
 import { CROSSTALK_DRAWER_TABS, CROSSTALK_RAIL_ITEMS } from './layout/crosstalkRailItems'
 import { OUTPUT_IMPEDANCE_DRAWER_TABS, OUTPUT_IMPEDANCE_RAIL_ITEMS } from './layout/outputImpedanceRailItems'
+import { POT_TRACKING_DISPLAY_SECTIONS, POT_TRACKING_DRAWER_TABS, POT_TRACKING_RAIL_ITEMS } from './layout/potTrackingRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
 import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
@@ -197,6 +198,11 @@ import CrosstalkMeasurementsPanel from './components/CrosstalkMeasurementsPanel.
 import OutputImpedanceConfigPanel from './components/OutputImpedanceConfigPanel.vue'
 import OutputImpedanceDisplayPanel from './components/OutputImpedanceDisplayPanel.vue'
 import OutputImpedanceReadoutPanel from './components/OutputImpedanceReadoutPanel.vue'
+import PotTrackingConfigPanel from './components/PotTrackingConfigPanel.vue'
+import PotTrackingDisplayPanel from './components/PotTrackingDisplayPanel.vue'
+import PotTrackingChart from './components/PotTrackingChart.vue'
+import PotTrackingChartChrome from './components/PotTrackingChartChrome.vue'
+import PotTrackingMeasurementsPanel from './components/PotTrackingMeasurementsPanel.vue'
 import FrequencyResponseDisplayPanel from './components/FrequencyResponseDisplayPanel.vue'
 import FrequencyResponseChart from './components/FrequencyResponseChart.vue'
 import ImpulseResponseConfigPanel from './components/ImpulseResponseConfigPanel.vue'
@@ -251,6 +257,13 @@ import {
   type OutputImpedanceDisplay,
 } from './outputImpedance/display'
 import { useOutputImpedance } from './composables/useOutputImpedance'
+import { usePotTracking } from './composables/usePotTracking'
+import {
+  DEFAULT_POT_TRACKING_DISPLAY,
+  potTrackingDisplayFromParams,
+  potTrackingDisplayToParams,
+  type PotTrackingDisplay,
+} from './potTracking/display'
 import { formatOhms } from './impedance/equivalent'
 import { DEFAULT_IMPULSE_DISPLAY, impulseDisplayFromParams, type ImpulseDisplay } from './measurements/impulseDisplay'
 import { allHarmonicOrders } from './measurements/harmonicOrders'
@@ -295,6 +308,7 @@ import {
   isCrosstalkKind,
   isOscilloscopeKind,
   isOutputImpedanceKind,
+  isPotTrackingKind,
   OSCILLOSCOPE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -1379,6 +1393,10 @@ const isCrosstalk = computed(() => isCrosstalkKind(currentType.value?.kind))
 const isOutputImpedance = computed(() => isOutputImpedanceKind(currentType.value?.kind))
 const isOscilloscope = computed(() => isOscilloscopeKind(currentType.value?.kind))
 
+// An eighth: a stereo pot followed while it is turned by hand. Its own runner, store, chart and
+// panels; nothing shared with the curve families but the drawer.
+const isPotTracking = computed(() => isPotTrackingKind(currentType.value?.kind))
+
 // The FFT screen: the `v-else` at the end of the template's chain of screens, so it is that chain's
 // negation, arm for arm, rather than a kind test that could disagree with which screen is drawn.
 // It decides whether Run/Single/Stop sit in the measurement bar (the icon-rail frame, 2026-12-08)
@@ -1390,6 +1408,7 @@ const isFftScreen = computed(
     !isOscilloscope.value &&
     !isCrosstalk.value &&
     !isOutputImpedance.value &&
+    !isPotTracking.value &&
     !isImpedance.value &&
     !isSweepKind.value,
 )
@@ -1433,6 +1452,33 @@ const {
   refresh: refreshOutputImpedance,
   switchOwner: switchOutputImpedanceOwner,
 } = useOutputImpedance()
+
+// Potentiometer tracking: one status, kept current by a long poll while its screen is open -- see
+// usePotTracking. Its run never ends on its own, so the status strip has no fraction to fill.
+const {
+  status: potTrackingStatus,
+  running: potTrackingRunning,
+  tone: potTrackingTone,
+  progressLabel: potTrackingProgressLabel,
+  startPolling: startPotTrackingPoll,
+  stopPolling: stopPotTrackingPoll,
+  refresh: refreshPotTracking,
+  start: startPotTracking,
+  captureReference: capturePotTrackingReferenceRun,
+  cancel: cancelPotTrackingRun,
+  clear: clearPotTrackingRun,
+  switchOwner: switchPotTrackingOwner,
+} = usePotTracking()
+const potTrackingStatusHeadline = computed(() => statusHeadline(potTrackingTone.value, potTrackingProgressLabel.value))
+const potTrackingStatusDetail = computed(() => statusDetail(potTrackingTone.value, potTrackingProgressLabel.value))
+/** The figures at the right of the status strip: the tone, its level and the range the run is held at. */
+const potTrackingRunSettings = computed(() => {
+  const s = potTrackingStatus.value
+  if (!s || s.sampleRateHz <= 0 || (s.pointCount === 0 && !s.running)) return null
+  const parts = [`${s.frequencyHz.toFixed(0)} Hz`, `${s.generatorAmpDbv.toFixed(1)} dBV`, `${s.fftSize} pts`]
+  if (s.inputRangeDbv !== null) parts.push(`range ${s.inputRangeDbv} dBV`)
+  return parts.join(' · ')
+})
 
 /**
  * A stepped-sine impedance run is single-shot, so the continuous RUN button goes away and the
@@ -1659,6 +1705,7 @@ const visibleImpedanceOverlays = computed(() => curveOverlaysFor('Impedance'))
 
 /** The same for the damping-factor screen: its own kind's runs, and never a one-port impedance. */
 const visibleOutputImpedanceOverlays = computed(() => curveOverlaysFor('OutputImpedance'))
+const visiblePotTrackingOverlays = computed(() => curveOverlaysFor('PotTracking'))
 
 /**
  * The same filter for the impulse waveform. Gated on the trace actually being there, so a result of
@@ -3980,6 +4027,52 @@ watch(
   },
 )
 
+// The potentiometer-tracking screen's display state and the tolerance it judges against, as one
+// object: every field is a stored preference of the type, read and written together.
+const potTrackingDisplay = ref<PotTrackingDisplay>({ ...DEFAULT_POT_TRACKING_DISPLAY })
+let potTrackingDisplayRestoring = false
+
+function applyStoredPotTrackingDisplay(paramsJson: string) {
+  potTrackingDisplayRestoring = true
+  potTrackingDisplay.value = potTrackingDisplayFromParams(paramsJson)
+  void nextTick(() => {
+    potTrackingDisplayRestoring = false
+  })
+}
+
+watch(
+  () => (isPotTracking.value ? currentType.value?.paramsJson : undefined),
+  (paramsJson) => {
+    if (paramsJson) applyStoredPotTrackingDisplay(paramsJson)
+  },
+  { immediate: true },
+)
+
+watch(
+  potTrackingDisplay,
+  () => {
+    if (!potTrackingDisplayRestoring && isPotTracking.value) markDirty()
+  },
+  { deep: true },
+)
+
+/** The tolerance as the readings take it. */
+const potTrackingTolerance = computed(() => ({
+  toleranceDb: potTrackingDisplay.value.toleranceDb,
+  downToDb: potTrackingDisplay.value.toleranceDownToDb,
+}))
+
+// The poll runs while the screen is open and is let go of when it is left; a run going on in the
+// meantime is picked up by the first answer on the way back.
+watch(
+  isPotTracking,
+  (selected) => {
+    if (selected) startPotTrackingPoll()
+    else stopPotTrackingPoll()
+  },
+  { immediate: true },
+)
+
 // A run — or its pause — survives a reload, so arriving on the screen re-attaches.
 watch(isOutputImpedance, (selected) => {
   if (selected) void refreshOutputImpedance().catch(() => undefined)
@@ -4087,6 +4180,57 @@ function cancelOutputImpedance() {
 
 function clearOutputImpedance() {
   return withErrorReporting(() => clearOutputImpedanceRun())
+}
+
+const potTrackingConfigPanel = ref<InstanceType<typeof PotTrackingConfigPanel> | null>(null)
+const potTrackingChart = ref<InstanceType<typeof PotTrackingChart> | null>(null)
+
+function runPotTracking(request: import('./api/client').PotTrackingStartRequest) {
+  return withErrorReporting(async () => {
+    await startPotTracking(request)
+  })
+}
+
+/** Capture reference: the panel asks, this runs it, and the answer goes back to the panel to keep. */
+async function capturePotTrackingReference(request: import('./api/client').PotTrackingStartRequest) {
+  let reference: import('./api/client').PotTrackingStoredReference | null = null
+  try {
+    await withErrorReporting(async () => {
+      reference = await capturePotTrackingReferenceRun(request)
+    })
+  } finally {
+    potTrackingConfigPanel.value?.setStoredReference(reference)
+  }
+}
+
+function cancelPotTracking() {
+  return withErrorReporting(() => cancelPotTrackingRun())
+}
+
+function clearPotTracking() {
+  return withErrorReporting(() => clearPotTrackingRun())
+}
+
+/**
+ * The curve the screen's figures are read off -- Autofit, the chips, the Measurements tab: the live
+ * one, else the first stored run drawn, so a saved run opened on its own is judged as well.
+ */
+const potTrackingShownStored = computed(() =>
+  (potTrackingStatus.value?.bins.length ?? 0) > 0 ? null : (visiblePotTrackingOverlays.value[0] ?? null),
+)
+const potTrackingFitBins = computed(
+  () => potTrackingShownStored.value?.potTracking?.bins ?? potTrackingStatus.value?.bins ?? [],
+)
+const potTrackingFitBinWidthDb = computed(
+  () => potTrackingShownStored.value?.potTracking?.binWidthDb ?? potTrackingStatus.value?.binWidthDb ?? 0.5,
+)
+const potTrackingDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onPotTrackingDisplayPanel(section: string, el: unknown) {
+  if (el) potTrackingDisplayPanels.set(section, el as { autofitAll: () => void })
+  else potTrackingDisplayPanels.delete(section)
+}
+function autofitPotTrackingChart() {
+  ;(potTrackingDisplayPanels.get('range') ?? potTrackingDisplayPanels.get('display'))?.autofitAll()
 }
 
 /**
@@ -4824,6 +4968,7 @@ const runnerActive = computed(
     impedanceRunning.value ||
     impulseRunning.value ||
     outputImpedanceRunning.value ||
+    potTrackingRunning.value ||
     soundCard.active.value,
 )
 
@@ -4903,6 +5048,7 @@ function chartOnScreen() {
     return scopeEyeShowing.value ? scopeEyeChart.value : scopeChart.value
   }
   if (isOutputImpedance.value) return outputImpedanceChart.value
+  if (isPotTracking.value) return potTrackingChart.value
   if (isSweepKind.value) return sweepChart.value
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -4941,6 +5087,8 @@ const screenshotAvailable = computed(() => {
   if (isOscilloscope.value) return scopeRecord.value !== null || visibleScopeOverlays.value.length > 0
   if (isOutputImpedance.value)
     return outputImpedanceTrace.value !== null || visibleOutputImpedanceOverlays.value.length > 0
+  if (isPotTracking.value)
+    return (potTrackingStatus.value?.bins.length ?? 0) > 0 || visiblePotTrackingOverlays.value.length > 0
   if (isSweepKind.value) return sweepPoints.value.length > 0 || visibleSweepOverlays.value.length > 0
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5088,6 +5236,7 @@ function issueReportClientState(): unknown {
       impedance: impedanceRunning.value,
       impulse: impulseRunning.value,
       outputImpedance: outputImpedanceRunning.value,
+      potTracking: potTrackingRunning.value,
     },
     // The third capture rate, which the server cannot see: how many records reached this browser.
     // Its own log line carries the other two and deliberately does not invent this one, so a report
@@ -5333,6 +5482,7 @@ const anythingLive = computed(
     impedanceRunning.value ||
     impulseRunning.value ||
     outputImpedanceRunning.value ||
+    potTrackingRunning.value ||
     scopeRunning.value,
 )
 
@@ -5484,6 +5634,7 @@ const PARKED_LIVE_STORES: Partial<
   impedance: { switch: switchImpedanceOwner, reread: refreshImpedance },
   impulse: { switch: switchImpulseOwner, reread: refreshImpulse },
   outputImpedance: { switch: switchOutputImpedanceOwner, reread: refreshOutputImpedance },
+  potTracking: { switch: switchPotTrackingOwner, reread: refreshPotTracking },
   scope: { switch: switchOscilloscopeOwner, reread: refreshOscilloscope },
 }
 
@@ -5570,6 +5721,8 @@ function discardLiveStore(store: LiveStore): Promise<unknown> {
       return clearImpulse()
     case 'outputImpedance':
       return clearOutputImpedanceRun()
+    case 'potTracking':
+      return clearPotTrackingRun()
     case 'scope':
       return api.clearOscilloscope()
   }
@@ -6265,6 +6418,12 @@ function buildTypeParamsJsonCore(): string | undefined {
     const base = outputImpedanceConfigPanel.value?.buildParamsJson()
     if (!base) return undefined
     return JSON.stringify({ ...JSON.parse(base), ...outputImpedanceDisplayToParams(currentOutputImpedanceDisplay()) })
+  }
+
+  if (isPotTracking.value) {
+    const base = potTrackingConfigPanel.value?.buildParamsJson()
+    if (!base) return undefined
+    return JSON.stringify({ ...JSON.parse(base), ...potTrackingDisplayToParams(potTrackingDisplay.value) })
   }
 
   if (isOscilloscope.value) {
@@ -7088,6 +7247,33 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <!-- Potentiometer tracking's RUN / STOP. The run never ends on its own: STOP is how it is
+                 finished, and what it measured stays on screen to be saved. -->
+            <div v-else-if="isPotTracking" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="potTrackingRunning || !!potTrackingConfigPanel?.invalid"
+                :title="
+                  potTrackingConfigPanel?.invalid ??
+                  'Sets up, takes the reference, then follows both channels until you stop it. Turn the pot slowly down to its end stop and back.'
+                "
+                @click="potTrackingConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!potTrackingRunning"
+                title="Stops tracking and silences the generator. The curve stays on screen to be saved."
+                @click="cancelPotTracking"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <div v-else-if="isImpulseResponse" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
               <button
                 type="button"
@@ -7197,7 +7383,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save as…
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -7208,7 +7394,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save measurement result
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -7309,6 +7495,28 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Clear
             </button>
             <button
+              v-if="isPotTracking"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="potTrackingRunning || !potTrackingStatus || potTrackingStatus.pointCount === 0"
+              title="Saves the run on screen as a new measurement result: every record, with the reference it was measured from."
+              @click="openSaveDialog"
+            >
+              <ToolbarIcon name="save-result" tone="green" />
+              Save tracking result
+            </button>
+            <button
+              v-if="isPotTracking"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="potTrackingRunning || !potTrackingStatus || potTrackingStatus.pointCount === 0"
+              title="Clears the curve on screen — stop the run first. Does not delete anything saved to History, and leaves the settings alone."
+              @click="clearPotTracking"
+            >
+              <ToolbarIcon name="clear" tone="red" />
+              Clear
+            </button>
+            <button
               v-if="isImpulseResponse"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
@@ -7374,7 +7582,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
             <button
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
-              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning"
+              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning"
               title="A PDF report of what is on screen: chart, notes, settings and readings, as chosen. Stored results have their own Report button in History details."
               @click="openReport(null)"
             >
@@ -9000,6 +9208,98 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 </template>
                 <template #tab-annotations>
                   <AnnotationsDrawerPanel :views="OUTPUT_IMPEDANCE_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
+          </template>
+
+          <!-- Potentiometer tracking: Tracking under Setup; Tolerance, Range and Display under View, one
+               PotTrackingDisplayPanel each; the readings, notes and history in the drawer. -->
+          <template v-else-if="isPotTracking">
+            <IconRailLayout :items="POT_TRACKING_RAIL_ITEMS">
+              <template #item-tracking>
+                <PotTrackingConfigPanel
+                  ref="potTrackingConfigPanel"
+                  :running="potTrackingRunning"
+                  :tolerance-db="potTrackingDisplay.toleranceDb"
+                  :tolerance-down-to-db="potTrackingDisplay.toleranceDownToDb"
+                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  @run="runPotTracking"
+                  @capture-reference="capturePotTrackingReference"
+                />
+              </template>
+              <template v-for="section in POT_TRACKING_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <PotTrackingDisplayPanel
+                  :ref="(el) => onPotTrackingDisplayPanel(section, el)"
+                  :section="section"
+                  :bins="potTrackingFitBins"
+                  v-model:tolerance-db="potTrackingDisplay.toleranceDb"
+                  v-model:tolerance-down-to-db="potTrackingDisplay.toleranceDownToDb"
+                  v-model:x-from-db="potTrackingDisplay.xFromDb"
+                  v-model:x-to-db="potTrackingDisplay.xToDb"
+                  v-model:y-top-db="potTrackingDisplay.yTopDb"
+                  v-model:y-bottom-db="potTrackingDisplay.yBottomDb"
+                  v-model:show-band="potTrackingDisplay.showBand"
+                  v-model:show-tolerance="potTrackingDisplay.showTolerance"
+                  v-model:thick-lines="potTrackingDisplay.thickLines"
+                />
+              </template>
+
+              <div class="flex min-w-0 flex-col gap-2">
+                <p v-if="potTrackingStatus?.error" class="text-xs text-red-600 dark:text-red-400">{{ potTrackingStatus.error }}</p>
+                <p v-else-if="potTrackingStatus?.warning" class="text-xs text-amber-700 dark:text-amber-400" data-pot-tracking-warning>
+                  {{ potTrackingStatus.warning }}
+                </p>
+
+                <PotTrackingChart
+                  ref="potTrackingChart"
+                  :bins="potTrackingStatus?.bins ?? []"
+                  :live="potTrackingRunning ? (potTrackingStatus?.live ?? null) : null"
+                  :deepest-valid-db="potTrackingStatus?.deepestValidDb ?? null"
+                  :overlays="visiblePotTrackingOverlays"
+                  :display="potTrackingDisplay"
+                  chrome
+                >
+                  <template #chrome="z">
+                    <PotTrackingChartChrome
+                      :run-tone="potTrackingTone"
+                      :run-label="potTrackingStatusHeadline"
+                      :run-detail="potTrackingStatusDetail || null"
+                      :run-settings="potTrackingRunSettings"
+                      :status="potTrackingStatus"
+                      :bins="potTrackingFitBins"
+                      :bin-width-db="potTrackingFitBinWidthDb"
+                      :tolerance="potTrackingTolerance"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :overlays="overlays"
+                      v-model:show-band="potTrackingDisplay.showBand"
+                      v-model:show-tolerance="potTrackingDisplay.showTolerance"
+                      v-model:thick-lines="potTrackingDisplay.thickLines"
+                      @autofit="autofitPotTrackingChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                    />
+                  </template>
+                </PotTrackingChart>
+              </div>
+
+              <ResultsDrawer :tabs="POT_TRACKING_DRAWER_TABS" :badges="drawerBadges">
+                <template #tab-measurements>
+                  <PotTrackingMeasurementsPanel
+                    :status="potTrackingStatus"
+                    :bins="potTrackingFitBins"
+                    :bin-width-db="potTrackingFitBinWidthDb"
+                    :stored-name="potTrackingShownStored?.detail.name ?? null"
+                    :tolerance="potTrackingTolerance"
+                  />
                 </template>
                 <template #tab-notes>
                   <MeasurementNotesPanel />

@@ -41,6 +41,12 @@ describe('panelIconFor', () => {
     const titles = [
       'How it works',
       'Display',
+      // Potentiometer tracking's sections.
+      'Tracking',
+      'Reference',
+      'Tolerance',
+      'Attenuation range (dB)',
+      'Error range (dB)',
       'Filter chain',
       'Measurements',
       // The oscilloscope's readout under the chart, against the rail's own panel above.

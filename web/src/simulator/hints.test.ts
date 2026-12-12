@@ -114,9 +114,14 @@ describe('simulatorHint', () => {
     expect(simulatorHint('OutputImpedance', status({ simulatedOutputStage: 'TubeAmp', simulatedLoad: 'EightOhms' }))).toBeNull()
   })
 
+  it('sends potentiometer tracking to the stereo pot, the one model with a volume control in it', () => {
+    expect(simulatorHint('PotTracking', status({ simulatedDut: 'StraightWire' }))).toMatch(/Stereo pot/)
+    expect(simulatorHint('PotTracking', status({ simulatedDut: 'StereoPotentiometer' }))).toBeNull()
+  })
+
   it('has an answer for every model on every kind, never an exception', () => {
     const kinds = ['ThdVsFrequency', 'ThdVsAmplitude', 'ImdVsAmplitude', 'FrequencyResponse', 'SteppedResponse',
-      'ImpulseResponse', 'Impedance', 'Crosstalk', 'OutputImpedance', 'FFTSpectrum']
+      'ImpulseResponse', 'Impedance', 'Crosstalk', 'OutputImpedance', 'PotTracking', 'FFTSpectrum']
     for (const kind of kinds) {
       for (const model of ALL_MODELS) {
         const hint = simulatorHint(kind, status({ simulatedDut: model }))

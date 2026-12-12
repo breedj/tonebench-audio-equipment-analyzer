@@ -7,6 +7,7 @@ import {
   IMPEDANCE_KIND,
   IMPULSE_RESPONSE_KIND,
   OUTPUT_IMPEDANCE_KIND,
+  POT_TRACKING_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -155,6 +156,10 @@ export function simulatorHint(kind: string | null | undefined, status: DeviceSta
         return 'The simulator’s channels are perfectly isolated until Crosstalk is on in the status bar — every point reads the −200 dB floor. Turn it on for the modelled coupling (−70 dB floor, rising above 6 kHz).'
       }
       return null
+
+    case POT_TRACKING_KIND:
+      if (dut === 'StereoPotentiometer') return null
+      return `The simulated "${label(dut)}" has no volume control in it, so both channels stay where they are and the curve is one point at 0 dB. Pick "Stereo pot (turns itself)" in the status bar: it turns itself down to -96 dB and back from the start of every run, with a known tracking error that passes 1 dB at -50 dB.`
 
     case OUTPUT_IMPEDANCE_KIND:
       if (status.simulatedOutputStage === 'None') {

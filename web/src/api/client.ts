@@ -252,6 +252,9 @@ export type SimulatedDutModel =
   | 'ImpedanceCapacitive'
   | 'ImpedanceShort'
   | 'ImpedanceOpen'
+  // Not a DUT on one input but a stereo volume control on both, turning itself down and back up on
+  // a fixed schedule with a known tracking error between its gangs -- see SimulatedPotentiometer.
+  | 'StereoPotentiometer'
 
 /**
  * Real QA403 over USB, the synthetic device, or a sound card with an analog front-end. Switchable

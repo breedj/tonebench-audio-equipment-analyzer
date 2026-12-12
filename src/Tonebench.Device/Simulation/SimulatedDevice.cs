@@ -337,6 +337,10 @@ public sealed class SimulatedDevice : IAnalyzerDevice
 
             Span<double> generatedByChannel = stackalloc double[Math.Max(2, config.ChannelCount)];
 
+            // The stereo pot is read off the profile once per block like everything else, and is a
+            // function of the stream's own clock, so it needs no state carried between blocks.
+            SimulatedPotentiometer? pot = profile.Dut.IsStereoPotentiometer() ? profile.Potentiometer : null;
+
             for (int frame = 0; frame < config.BlockFrameCount; frame++)
             {
                 long absoluteFrame = frameIndex + frame;
@@ -345,6 +349,10 @@ public sealed class SimulatedDevice : IAnalyzerDevice
                 // Hum/noise are drawn once per frame and shared across channels (same as before);
                 // only the generator tones differ per channel (see ComputeChannelSample).
                 double sharedAdditive = synthesizer.ComputeSharedAdditive(profile, t, config.SampleRateHz);
+
+                // Both gangs' gains at this frame, or unity with no pot -- computed once per frame,
+                // the two channels of one frame being the same instant of one shaft position.
+                var (potLeft, potRight) = pot is null ? (1.0, 1.0) : pot.GainsAt(t);
 
                 // Every channel's own output first, then the mix: the crosstalk model needs the
                 // *other* channel's post-DUT output, which does not exist yet inside a single pass.
@@ -388,6 +396,11 @@ public sealed class SimulatedDevice : IAnalyzerDevice
                     // back out.
                     if (dut is not null && ch == dut.Model.MeasuredChannel())
                         generated = dut.Process(generated);
+
+                    // The stereo pot, where a DUT would be: on both channels, which no DUT is --
+                    // see SimulatedDutModel.StereoPotentiometer for why.
+                    if (pot is not null && ch < 2)
+                        generated *= ch == 0 ? potLeft : potRight;
 
                     // The amplifier's output terminals are the left channel: what the DUT model
                     // produced is the open-circuit output, and the load hangs on it here — after

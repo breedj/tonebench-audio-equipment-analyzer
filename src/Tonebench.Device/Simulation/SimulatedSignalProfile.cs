@@ -42,6 +42,13 @@ public sealed record SimulatedSignalProfile
     public SimulatedDutModel Dut { get; init; } = SimulatedDutModel.StraightWire;
 
     /// <summary>
+    /// The schedule <see cref="SimulatedDutModel.StereoPotentiometer"/> turns itself on — read only
+    /// while that model is selected. Here rather than fixed so a test can run a stroke in a second
+    /// instead of the default's 24.
+    /// </summary>
+    public SimulatedPotentiometer Potentiometer { get; init; } = SimulatedPotentiometer.Default;
+
+    /// <summary>
     /// dBc for H2..H9, index 0 = H2. Defaults to a single-ended triode profile: H2 dominant at
     /// -46 dBc, H3 at -60 dBc, each subsequent harmonic ~12 dB down.
     /// </summary>

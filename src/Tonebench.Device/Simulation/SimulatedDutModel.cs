@@ -466,6 +466,23 @@ public enum SimulatedDutModel
     /// than it went in</b>; latched on its zero crossings, silence.</para>
     /// </summary>
     SampleAndHold = 27,
+
+    /// <summary>
+    /// A <b>stereo volume control</b> on both channels, turning itself down and back up on the
+    /// schedule <see cref="SimulatedSignalProfile.Potentiometer"/> describes — see
+    /// <see cref="SimulatedPotentiometer"/>, where the law lives.
+    ///
+    /// <para><b>The one model applied to both inputs</b>, and a second exception to unity gain beside
+    /// the impedance fixtures: every other model sits on one input so that a ratio of the two can
+    /// divide it back out, and here the ratio of the two is the measurement. It is not a
+    /// <see cref="SimulatedDut"/> at all — <see cref="SimulatedDut.For"/> returns null for it — but a
+    /// gain per channel that <see cref="SimulatedDevice"/> applies where a DUT would be.</para>
+    ///
+    /// <para>Here for the potentiometer-tracking measurement, which otherwise could only be checked
+    /// with a pot and a hand: the schedule gives every point of the curve a known answer, a 0.3 dB
+    /// mismatch for the reference to remove, and a tracking error that passes 1 dB at −50 dB.</para>
+    /// </summary>
+    StereoPotentiometer = 28,
 }
 
 public static class SimulatedDutModelExtensions
@@ -487,6 +504,12 @@ public static class SimulatedDutModelExtensions
     /// right. One channel each, never both: filtering both cancels the model out of any ratio.
     /// </summary>
     public static int MeasuredChannel(this SimulatedDutModel model) => model.IsImpedanceFixture() ? 1 : 0;
+
+    /// <summary>
+    /// The one model that is applied to <b>both</b> inputs — a gain per channel rather than a
+    /// <see cref="SimulatedDut"/> on one of them. See <see cref="SimulatedDutModel.StereoPotentiometer"/>.
+    /// </summary>
+    public static bool IsStereoPotentiometer(this SimulatedDutModel model) => model == SimulatedDutModel.StereoPotentiometer;
 
     /// <summary>The four textbook low-pass alignments, all at <see cref="SimulatedDut.FilterCornerHz"/> — see <see cref="FilterPrototype"/>.</summary>
     public static bool IsClassicFilter(this SimulatedDutModel model) => model

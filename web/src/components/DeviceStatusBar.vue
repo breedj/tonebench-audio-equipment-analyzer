@@ -39,6 +39,7 @@ type DutGroup =
   | 'Filters — low-pass at 2 kHz, from first order to the four classic 5th-order alignments'
   | 'Distorting — for THD and IMD'
   | 'Impedance fixtures — for the impedance screen'
+  | 'Stereo — both channels at once'
 
 /**
  * What the simulator can pretend is patched in. A straight wire has no response and no memory,
@@ -241,6 +242,13 @@ const DUT_MODELS: { value: SimulatedDutModel; label: string; title: string; grou
       'The fixture with nothing across it but 100 pF of stray capacitance. Select it for the open calibration step — a straight wire works too, but its ratio is exactly one, and inverting exactly one is a division by zero on a noise-free measurement.',
     group: 'Impedance fixtures — for the impedance screen',
   },
+  {
+    value: 'StereoPotentiometer',
+    label: 'Stereo pot (turns itself)',
+    title:
+      'A dual-gang volume control on BOTH inputs — the one model that is not on one channel only. It turns itself: 6 s at full volume, down at 4 dB/s to a −96 dB end stop, 2 s there, back up, and round again from the start of every acquisition. The right gang reads 0.3 dB hot everywhere (the mismatch a reference removes) and falls behind the left as the cube of the depth: 0.1 dB at −23 dB, 1 dB at −50 dB, 7 dB at the end stop. The model the potentiometer-tracking measurement is checked against.',
+    group: 'Stereo — both channels at once',
+  },
 ]
 
 const DUT_GROUPS: DutGroup[] = [
@@ -248,6 +256,7 @@ const DUT_GROUPS: DutGroup[] = [
   'Filters — low-pass at 2 kHz, from first order to the four classic 5th-order alignments',
   'Distorting — for THD and IMD',
   'Impedance fixtures — for the impedance screen',
+  'Stereo — both channels at once',
 ]
 
 const props = defineProps<{

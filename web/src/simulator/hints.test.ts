@@ -31,6 +31,7 @@ const ALL_MODELS: SimulatedDutModel[] = [
   'ImpedanceCapacitive', 'ImpedanceShort', 'ImpedanceOpen',
   'FirstOrderLowPass', 'SecondOrderLowPass',
   'ButterworthLowPass', 'ChebyshevLowPass', 'BesselLowPass', 'EllipticLowPass',
+  'StereoPotentiometer',
 ]
 
 describe('simulatorHint', () => {

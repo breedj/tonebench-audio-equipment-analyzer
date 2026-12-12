@@ -97,6 +97,7 @@ const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
   ImpedanceLoudspeaker: 'Fixture: loudspeaker',
   ImpedanceShort: 'Fixture: short (leads)',
   ImpedanceOpen: 'Fixture: open',
+  StereoPotentiometer: 'Stereo pot (turns itself)',
 }
 
 function label(model: SimulatedDutModel): string {

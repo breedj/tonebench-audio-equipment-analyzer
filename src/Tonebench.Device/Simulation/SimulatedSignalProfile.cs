@@ -49,6 +49,12 @@ public sealed record SimulatedSignalProfile
     public SimulatedPotentiometer Potentiometer { get; init; } = SimulatedPotentiometer.Default;
 
     /// <summary>
+    /// The law <see cref="SimulatedDutModel.WarmingAmplifier"/> warms up by — read only while that
+    /// model is selected. A property so a test can shorten the time constant.
+    /// </summary>
+    public SimulatedWarmUp WarmUp { get; init; } = SimulatedWarmUp.Default;
+
+    /// <summary>
     /// dBc for H2..H9, index 0 = H2. Defaults to a single-ended triode profile: H2 dominant at
     /// -46 dBc, H3 at -60 dBc, each subsequent harmonic ~12 dB down.
     /// </summary>

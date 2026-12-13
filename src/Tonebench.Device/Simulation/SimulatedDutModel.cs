@@ -483,6 +483,18 @@ public enum SimulatedDutModel
     /// mismatch for the reference to remove, and a tracking error that passes 1 dB at −50 dB.</para>
     /// </summary>
     StereoPotentiometer = 28,
+
+    /// <summary>
+    /// An amplifier <b>warming up</b>: its gain starts a decibel low and its second harmonic ten times
+    /// its settled figure, and both close on their final values with a one-minute time constant from
+    /// the moment the stream starts — see <see cref="SimulatedWarmUp"/>, where the law lives.
+    ///
+    /// <para>Here for the Monitor measurement, whose readings — drift, and the time to settle within
+    /// a tolerance — then have answers in closed form. Like the stereo pot it is not a
+    /// <see cref="SimulatedDut"/> (<see cref="SimulatedDut.For"/> returns null) but a function of the
+    /// stream's clock that <see cref="SimulatedDevice"/> applies where a DUT would be, on the left.</para>
+    /// </summary>
+    WarmingAmplifier = 29,
 }
 
 public static class SimulatedDutModelExtensions
@@ -510,6 +522,9 @@ public static class SimulatedDutModelExtensions
     /// <see cref="SimulatedDut"/> on one of them. See <see cref="SimulatedDutModel.StereoPotentiometer"/>.
     /// </summary>
     public static bool IsStereoPotentiometer(this SimulatedDutModel model) => model == SimulatedDutModel.StereoPotentiometer;
+
+    /// <summary>The amplifier that warms up — a law of the stream's clock rather than a filter. See <see cref="SimulatedDutModel.WarmingAmplifier"/>.</summary>
+    public static bool IsWarmingAmplifier(this SimulatedDutModel model) => model == SimulatedDutModel.WarmingAmplifier;
 
     /// <summary>The four textbook low-pass alignments, all at <see cref="SimulatedDut.FilterCornerHz"/> — see <see cref="FilterPrototype"/>.</summary>
     public static bool IsClassicFilter(this SimulatedDutModel model) => model

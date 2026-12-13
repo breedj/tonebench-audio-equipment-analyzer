@@ -360,6 +360,8 @@ public sealed class SimulatedDevice : IAnalyzerDevice
             // The stereo pot is read off the profile once per block like everything else, and is a
             // function of the stream's own clock, so it needs no state carried between blocks.
             SimulatedPotentiometer? pot = profile.Dut.IsStereoPotentiometer() ? profile.Potentiometer : null;
+            // The warming amplifier the same way: a law of the stream's clock, read once per block.
+            SimulatedWarmUp? warmUp = profile.Dut.IsWarmingAmplifier() ? profile.WarmUp : null;
 
             for (int frame = 0; frame < config.BlockFrameCount; frame++)
             {
@@ -421,6 +423,10 @@ public sealed class SimulatedDevice : IAnalyzerDevice
                     // see SimulatedDutModel.StereoPotentiometer for why.
                     if (pot is not null && ch < 2)
                         generated *= ch == 0 ? potLeft : potRight;
+
+                    // The warming amplifier, where a DUT would be: on the left only, like a DUT.
+                    if (warmUp is not null && ch == 0)
+                        generated = warmUp.Process(generated, t);
 
                     // The amplifier's output terminals are the left channel: what the DUT model
                     // produced is the open-circuit output, and the load hangs on it here — after

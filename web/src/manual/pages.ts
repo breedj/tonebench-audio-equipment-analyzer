@@ -26,6 +26,7 @@ import {
   OSCILLOSCOPE_KIND,
   POT_TRACKING_KIND,
   MONITOR_KIND,
+  INPUT_NOISE_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -444,6 +445,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     kind: MONITOR_KIND,
     group: 'Measurements',
     component: manualPage(() => import('./pages/MonitorPage.vue')),
+  },
+  {
+    id: 'input-noise',
+    title: 'Input-referred noise',
+    summary: 'A stage\u2019s output noise divided by its own measured gain, frequency by frequency: EIN, noise density and S/N, the way a phono stage is quoted.',
+    kind: INPUT_NOISE_KIND,
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/InputNoisePage.vue')),
   },
   {
     id: 'impulse-response',

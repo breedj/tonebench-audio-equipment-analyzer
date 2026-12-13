@@ -32,6 +32,7 @@ const ALL_MODELS: SimulatedDutModel[] = [
   'FirstOrderLowPass', 'SecondOrderLowPass',
   'ButterworthLowPass', 'ChebyshevLowPass', 'BesselLowPass', 'EllipticLowPass',
   'StereoPotentiometer',
+  'WarmingAmplifier',
 ]
 
 describe('simulatorHint', () => {
@@ -119,9 +120,14 @@ describe('simulatorHint', () => {
     expect(simulatorHint('PotTracking', status({ simulatedDut: 'StereoPotentiometer' }))).toBeNull()
   })
 
+  it('sends the monitor to the warming amplifier, the one model that changes with time', () => {
+    expect(simulatorHint('Monitor', status({ simulatedDut: 'StraightWire' }))).toMatch(/Warming amplifier/)
+    expect(simulatorHint('Monitor', status({ simulatedDut: 'WarmingAmplifier' }))).toBeNull()
+  })
+
   it('has an answer for every model on every kind, never an exception', () => {
     const kinds = ['ThdVsFrequency', 'ThdVsAmplitude', 'ImdVsAmplitude', 'FrequencyResponse', 'SteppedResponse',
-      'ImpulseResponse', 'Impedance', 'Crosstalk', 'OutputImpedance', 'PotTracking', 'FFTSpectrum']
+      'ImpulseResponse', 'Impedance', 'Crosstalk', 'OutputImpedance', 'PotTracking', 'Monitor', 'FFTSpectrum']
     for (const kind of kinds) {
       for (const model of ALL_MODELS) {
         const hint = simulatorHint(kind, status({ simulatedDut: model }))

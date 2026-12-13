@@ -49,7 +49,7 @@ export function visibleCurveOverlays(overlays: OverlayEntry[], screen: CurveOver
   return overlays.filter(
     (o) =>
       o.visible &&
-      ((o.responseTraces?.length ?? 0) > 0 || (o.impedanceTraces?.length ?? 0) > 0 || o.potTracking != null) &&
+      ((o.responseTraces?.length ?? 0) > 0 || (o.impedanceTraces?.length ?? 0) > 0 || o.potTracking != null || o.monitor != null) &&
       curveOverlayScreen(o.detail.kind) === screen,
   )
 }

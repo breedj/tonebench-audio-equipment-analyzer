@@ -54,6 +54,13 @@ withDefaults(defineProps<{ kind: string; size?: number }>(), { size: 20 })
     <rect x="16" y="15" width="4" height="5" />
     <path d="M18 20v2" />
   </svg>
+  <!-- Monitor: a clock face beside a trace that settles onto a level -- a reading watched over time. -->
+  <svg v-else-if="kind === 'Monitor'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="7" cy="7" r="4.5" />
+    <path d="M7 4.5V7l1.8 1.2" />
+    <path d="M3 20c3-7 6-8.5 9-8.5h9" />
+    <path d="M12 15.5h9" opacity="0.55" stroke-dasharray="2 2.5" />
+  </svg>
   <!-- Potentiometer tracking: a knob with its pointer, over two lines that run together and then
        part -- two gangs that track until they do not. -->
   <svg v-else-if="kind === 'PotTracking'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

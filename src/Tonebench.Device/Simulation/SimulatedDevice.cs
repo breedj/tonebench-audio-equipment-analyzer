@@ -303,8 +303,9 @@ public sealed class SimulatedDevice : IAnalyzerDevice
             // A DUT that distorts on its own is measured on its own: the fixed harmonic stack the
             // synthesizer otherwise adds to the generator is level-independent, and under it every
             // level-dependent curve the nonlinear models exist to draw is a flat line at -46 dBc.
-            // Dropping it also makes the right channel the clean generator tap a real bench has.
-            if (dut is { SuppliesOwnDistortion: true } && profile.HarmonicsEnabled)
+            // Dropping it also makes the right channel the clean generator tap a real bench has. The
+            // warming amplifier is one of these: its own H2 settles at -54 dBc, under the stack's.
+            if ((dut is { SuppliesOwnDistortion: true } || profile.Dut.IsWarmingAmplifier()) && profile.HarmonicsEnabled)
             {
                 if (!ReferenceEquals(profile, distortingSource))
                 {

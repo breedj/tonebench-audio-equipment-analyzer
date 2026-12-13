@@ -41,6 +41,7 @@ export function annotationsOf(data: ReportSubjectData): ChartAnnotation[] {
     case 'scope':
       return data.display.annotations
     case 'potTracking':
+    case 'monitor':
       return data.annotations
     default:
       return []

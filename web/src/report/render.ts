@@ -17,6 +17,7 @@ import ImpulseResponseChart from '../components/ImpulseResponseChart.vue'
 import OscilloscopeChart from '../components/OscilloscopeChart.vue'
 import OscilloscopeScreenChart from '../components/OscilloscopeScreenChart.vue'
 import PotTrackingChart from '../components/PotTrackingChart.vue'
+import MonitorChart from '../components/MonitorChart.vue'
 import ScopeXyChart from '../components/ScopeXyChart.vue'
 import ScopeEyeChart from '../components/ScopeEyeChart.vue'
 import ResponsePolarChart from '../components/ResponsePolarChart.vue'
@@ -71,6 +72,7 @@ export function toOverlayEntry(subject: ReportSubject): OverlayEntry | null {
     impulseTrace: data.kind === 'impulse' ? data.impulse : undefined,
     impedanceTraces: data.kind === 'impedance' ? data.traces : data.kind === 'outputImpedance' && data.trace ? [data.trace] : undefined,
     potTracking: data.kind === 'potTracking' ? data.stored : undefined,
+    monitor: data.kind === 'monitor' ? data.stored : undefined,
   }
 }
 
@@ -99,6 +101,8 @@ export function subjectHasChartData(subject: ReportSubject): boolean {
       return data.trace !== null
     case 'potTracking':
       return data.bins.length > 0
+    case 'monitor':
+      return data.points.length > 0
     default:
       return false
   }
@@ -721,6 +725,22 @@ export async function renderView(
         options,
       )
       return { png, caption: 'Tracking error (left − right) against attenuation' }
+    }
+
+    case 'monitor': {
+      if (data.points.length === 0 || view !== 'Monitor') return null
+      const png = await renderChartPng(
+        MonitorChart,
+        {
+          points: data.points,
+          overlays: overlayEntries,
+          display: data.display,
+          annotations: data.annotations,
+          annotationNumbers,
+        },
+        options,
+      )
+      return { png, caption: 'Monitor readings against time' }
     }
 
     default:

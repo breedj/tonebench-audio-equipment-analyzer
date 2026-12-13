@@ -41,11 +41,13 @@ public static class RunOwnersEndpoints
             OutputImpedanceRunner outputImpedance,
             OscilloscopeRunner oscilloscope,
             PotTrackingRunner potTracking,
+            MonitorRunner monitor,
             SpectrumPipeline pipeline) =>
         {
             foreach (string owner in request.Normalized)
             {
                 potTracking.ForgetOwner(owner);
+                monitor.ForgetOwner(owner);
                 thd.ForgetOwner(owner);
                 imd.ForgetOwner(owner);
                 response.ForgetOwner(owner);

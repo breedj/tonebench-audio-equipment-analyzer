@@ -334,6 +334,14 @@ public static class MeasurementsEndpoints
                     new PotTrackingReference(run.Result.Reference.LeftDbv, run.Result.Reference.RightDbv),
                     run.Result.FloorMarginDb, run.Result.BinWidthDb);
             }
+            else if (ExportShapeFor(detail.Kind) == CsvExportShape.Monitor)
+            {
+                var points = await repo.GetMonitorPointsAsync(detail.ResultId, ct);
+                if (points.Count == 0)
+                    return Results.NotFound();
+
+                csv = CsvExporter.ExportMonitor(detail, points);
+            }
             else if (ExportShapeFor(detail.Kind) == CsvExportShape.Sweep)
             {
                 var points = await repo.GetSweepPointsAsync(detail.ResultId, ct);
@@ -406,6 +414,9 @@ public static class MeasurementsEndpoints
         /// has anything to read.
         /// </summary>
         PotTracking,
+
+        /// <summary>A monitor run's readings, one row per reading in time order, out of <c>capture_preview</c>.</summary>
+        Monitor,
     }
 
     /// <summary>Which of an impulse result's three grids the caller asked for.</summary>
@@ -580,6 +591,9 @@ public static class MeasurementsEndpoints
 
         if (MeasurementSaveService.IsPotTrackingKind(kind))
             return CsvExportShape.PotTracking;
+
+        if (MeasurementSaveService.IsMonitorKind(kind))
+            return CsvExportShape.Monitor;
 
         return CsvExportShape.Spectrum;
     }

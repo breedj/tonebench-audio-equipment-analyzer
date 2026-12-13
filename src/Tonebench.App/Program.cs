@@ -249,6 +249,7 @@ try
     builder.Services.AddSingleton<SteppedResponseRunner>();
     builder.Services.AddSingleton<CrosstalkRunner>();
     builder.Services.AddSingleton<PotTrackingRunner>();
+    builder.Services.AddSingleton<MonitorRunner>();
     builder.Services.AddSingleton<OscilloscopeRunner>();
     builder.Services.AddSingleton<ClockDriftRunner>();
     builder.Services.AddSingleton<OutputImpedanceRunner>();
@@ -307,6 +308,7 @@ try
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<SteppedResponseRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<CrosstalkRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<PotTrackingRunner>());
+    builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<MonitorRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<OscilloscopeRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<ClockDriftRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<OutputImpedanceRunner>());
@@ -425,6 +427,7 @@ try
     app.MapSteppedResponseEndpoints();
     app.MapCrosstalkEndpoints();
     app.MapPotTrackingEndpoints();
+    app.MapMonitorEndpoints();
     app.MapOscilloscopeEndpoints();
     app.MapClockDriftEndpoints();
     app.MapOutputImpedanceEndpoints();

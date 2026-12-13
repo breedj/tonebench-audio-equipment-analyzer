@@ -11,6 +11,7 @@ import {
   OSCILLOSCOPE_KIND,
   OUTPUT_IMPEDANCE_KIND,
   POT_TRACKING_KIND,
+  MONITOR_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -83,6 +84,8 @@ describe('curveOverlayScreen', () => {
       Oscilloscope: [OSCILLOSCOPE_KIND],
       // Stored runs binned along an attenuation axis: no response_trace either, and one screen.
       PotTracking: [POT_TRACKING_KIND],
+      // Stored readings against time: no response_trace either, and one screen.
+      Monitor: [MONITOR_KIND],
     })
   })
 })

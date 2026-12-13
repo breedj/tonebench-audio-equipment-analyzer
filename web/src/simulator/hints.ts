@@ -6,6 +6,7 @@ import {
   IMD_VS_AMPLITUDE_KIND,
   IMPEDANCE_KIND,
   IMPULSE_RESPONSE_KIND,
+  MONITOR_KIND,
   OUTPUT_IMPEDANCE_KIND,
   POT_TRACKING_KIND,
   STEPPED_RESPONSE_KIND,
@@ -36,6 +37,9 @@ export const DISTORTING_DUTS: readonly SimulatedDutModel[] = [
   'QuantisedOutput',
   'Compressor',
   'SampleAndHold',
+  // Not a nonlinearity of SimulatedDut's, but SimulatedDevice switches the stack off for it too:
+  // its own H2 settles at -54 dBc, under the stack's.
+  'WarmingAmplifier',
 ]
 
 /**
@@ -99,6 +103,7 @@ const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
   ImpedanceShort: 'Fixture: short (leads)',
   ImpedanceOpen: 'Fixture: open',
   StereoPotentiometer: 'Stereo pot (turns itself)',
+  WarmingAmplifier: 'Warming amplifier (τ 60 s)',
 }
 
 function label(model: SimulatedDutModel): string {
@@ -160,6 +165,10 @@ export function simulatorHint(kind: string | null | undefined, status: DeviceSta
     case POT_TRACKING_KIND:
       if (dut === 'StereoPotentiometer') return null
       return `The simulated "${label(dut)}" has no volume control in it, so both channels stay where they are and the curve is one point at 0 dB. Pick "Stereo pot (turns itself)" in the status bar: it turns itself down to -96 dB and back from the start of every run, with a known tracking error that passes 1 dB at -50 dB.`
+
+    case MONITOR_KIND:
+      if (dut === 'WarmingAmplifier') return null
+      return `The simulated "${label(dut)}" does not change with time, so every reading of a monitor run is the same and the curves are flat lines. Pick "Warming amplifier (τ 60 s)" in the status bar: its gain starts 1 dB low and its H2 at 2 %, and both settle with a one-minute time constant from the start of every run.`
 
     case OUTPUT_IMPEDANCE_KIND:
       if (status.simulatedOutputStage === 'None') {

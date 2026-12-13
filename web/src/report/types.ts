@@ -8,6 +8,8 @@ import type {
   PotTrackingBinJson,
   PotTrackingReferenceReading,
   PotTrackingStoredResult,
+  MonitorPoint,
+  MonitorStoredResult,
   ReportRow,
   ResponsePhaseKindName,
   ScopeRecordResponse,
@@ -24,6 +26,7 @@ import type { ImpedanceDisplay } from '../impedance/display'
 import type { CrosstalkDisplay } from '../crosstalk/display'
 import type { OutputImpedanceDisplay } from '../outputImpedance/display'
 import type { PotTrackingDisplay } from '../potTracking/display'
+import type { MonitorDisplay } from '../monitor/display'
 import type { ChartAnnotation } from '../measurements/chartAnnotations'
 import type { ZoutResolution } from '../outputImpedance/readings'
 import type { ImpulseDisplay } from '../measurements/impulseDisplay'
@@ -249,6 +252,21 @@ export type ReportSubjectData =
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
       stored?: PotTrackingStoredResult
+    }
+  | {
+      kind: 'monitor'
+      /** Every reading of the run -- the live one's, or the stored result's as taken. */
+      points: MonitorPoint[]
+      /** Whether the run played a tone, which decides which figures it has. */
+      toneOn: boolean
+      rangeSteps: number
+      discardedReadings: number
+      /** The figures, windows and settle tolerances -- the type's, like every other kind's display. */
+      display: MonitorDisplay
+      /** The notes on the monitor chart, as on potTracking. */
+      annotations: ChartAnnotation[]
+      /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      stored?: MonitorStoredResult
     }
   | { kind: 'none' }
 

@@ -39,7 +39,8 @@ public sealed class MeasurementSaveService(
     MainsFrequencySetting? mainsFrequency = null,
     // Optional and last for the same reason as the two above: the tests that build this service
     // by hand do not save a potentiometer-tracking run, and DI fills it in the app.
-    PotTrackingRunner? potTrackingRunner = null)
+    PotTrackingRunner? potTrackingRunner = null,
+    MonitorRunner? monitorRunner = null)
 {
     // Reuses the app's own HTTP JSON options (JsonStringEnumConverter etc, configured once in
     // Program.cs) rather than a second, independently-drifting JsonSerializerOptions instance —
@@ -170,10 +171,19 @@ public sealed class MeasurementSaveService(
     /// </summary>
     public static bool IsPotTrackingKind(string kind) => kind is PotTrackingKind;
 
+    /// <summary>A DUT's figures logged against time while it warms up or drifts — <see cref="MonitorRunner"/>. Mirrors web/src/measurements/kinds.ts.</summary>
+    public const string MonitorKind = "Monitor";
+
+    /// <summary>
+    /// Whether a kind's result is a monitor run. Its own predicate for pot tracking's reason: a list
+    /// of readings against time, as <c>capture_preview</c> rows, that no other family's reader can use.
+    /// </summary>
+    public static bool IsMonitorKind(string kind) => kind is MonitorKind;
+
     /// <summary>Whether a kind's configuration lives only in its panel, with nothing live to snapshot — see <see cref="ResolveTypeParamsJson"/>.</summary>
     public static bool HasNoLiveConfiguration(string kind) =>
         IsSweepKind(kind) || IsFrequencyResponseKind(kind) || IsImpulseResponseKind(kind) || IsImpedanceKind(kind) || IsCrosstalkKind(kind)
-        || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind) || IsPotTrackingKind(kind);
+        || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind) || IsPotTrackingKind(kind) || IsMonitorKind(kind);
 
     /// <summary>
     /// Every kind this build has a screen for, i.e. every <c>*Kind</c> constant above -- the same set
@@ -184,7 +194,7 @@ public sealed class MeasurementSaveService(
     [
         FftSpectrumKind, ThdVsFrequencyKind, ThdVsAmplitudeKind, ImdVsAmplitudeKind, FrequencyResponseKind,
         SteppedResponseKind, CrosstalkKind, OutputImpedanceKind, OscilloscopeKind, ImpulseResponseKind, ImpedanceKind,
-        PotTrackingKind,
+        PotTrackingKind, MonitorKind,
     ];
 
     /// <summary>
@@ -449,6 +459,20 @@ public sealed class MeasurementSaveService(
     /// Run, and judged ±1 dB down to −60 dB — the example the forum reply gave, until the user who
     /// asked for the measurement says what a pot is usually held to.
     /// </summary>
+    public string DefaultMonitorParametersJson() =>
+        AppJson.Serialize(new MonitorParameters(
+            Stimulus: nameof(MonitorStimulus.Tone),
+            FrequencyHz: MonitorRequest.DefaultFrequencyHz,
+            LevelValue: MonitorRequest.DefaultLevelDbv,
+            LevelUnit: nameof(ThdSweepLevelUnit.Dbv),
+            GenerateLeft: true,
+            GenerateRight: true,
+            IntervalS: MonitorRequest.DefaultIntervalS,
+            DurationS: MonitorRequest.DefaultDurationS,
+            FftSize: MonitorRequest.DefaultFftSize,
+            SampleRateHz: MonitorRequest.DefaultSampleRateHz,
+            AverageCount: MonitorRequest.DefaultAverageCount), SerializerOptions);
+
     public string DefaultPotTrackingParametersJson() =>
         AppJson.Serialize(new PotTrackingParameters(
             FrequencyHz: PotTrackingRequest.DefaultFrequencyHz,
@@ -654,6 +678,9 @@ public sealed class MeasurementSaveService(
 
         if (IsPotTrackingKind(kind))
             return existingParamsJson ?? DefaultPotTrackingParametersJson();
+
+        if (IsMonitorKind(kind))
+            return existingParamsJson ?? DefaultMonitorParametersJson();
 
         if (IsImpedanceKind(kind))
             return existingParamsJson ?? DefaultImpedanceParametersJson(globalCalibrationAvailable, globalShortAvailable);
@@ -1399,6 +1426,53 @@ public sealed class MeasurementSaveService(
     /// not stored — it is binned from the records on the way out, so a stored result can be read
     /// at another bin width without being measured again.
     /// </summary>
+    /// <summary>
+    /// Saves the monitor run on hand: every reading as taken, both inputs, the range each was taken
+    /// on. A run that was stopped is a finished run here -- an open-ended log ends that way.
+    /// </summary>
+    public async Task<long> SaveMonitorAsync(long measurementTypeId, string name, string? notes, IReadOnlyList<JsonElement>? annotations, CancellationToken ct)
+    {
+        var runner = monitorRunner
+            ?? throw new InvalidOperationException("The monitor is not available.");
+        if (runner.Running)
+            throw new InvalidOperationException("Stop the monitor before saving it.");
+
+        var run = runner.RunRecord
+            ?? throw new InvalidOperationException("Nothing has been monitored yet.");
+        var request = run.Request;
+
+        string paramsJson = AppJson.Serialize(
+            new MonitorParameters(
+                request.Stimulus.ToString(), request.FrequencyHz, request.LevelValue, request.LevelUnit.ToString(),
+                request.GenerateLeft, request.GenerateRight, request.IntervalS, request.DurationS,
+                request.FftSize, request.SampleRateHz, request.AverageCount,
+                CaptureDelayMs: session.LastAppliedCaptureDelayMs,
+                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
+                ChartAnnotations: annotations)
+            {
+                EffectiveFrequencyHz = request.PlaysTone ? request.Tone.FrequencyHz : null,
+                EffectiveSampleRateHz = request.EffectiveSampleRateHz,
+                GeneratorAmpDbv = request.PlaysTone ? run.GeneratorAmpDbv : null,
+                InputRangeDbv = run.Points[0].InputRangeDbv,
+                ElapsedS = run.Points[^1].ElapsedS,
+                RangeSteps = run.RangeSteps,
+                DiscardedReadings = run.DiscardedReadings,
+                Warning = run.Warning,
+            },
+            SerializerOptions);
+
+        var info = session.Info;
+        var saveRequest = new MonitorSaveRequest(
+            measurementTypeId, name, notes, paramsJson,
+            info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false,
+            request.EffectiveSampleRateHz, request.FftSize,
+            run.InputRangeDbv ?? session.InputRangeDbv, session.OutputRangeDbv,
+            run.Points);
+
+        return await measurementRepository.SaveMonitorResultAsync(saveRequest, ct);
+    }
+
     public async Task<long> SavePotTrackingAsync(long measurementTypeId, string name, string? notes, IReadOnlyList<JsonElement>? annotations, CancellationToken ct)
     {
         var runner = potTrackingRunner

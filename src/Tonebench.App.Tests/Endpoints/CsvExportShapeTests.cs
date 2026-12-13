@@ -47,6 +47,7 @@ public class CsvExportShapeTests
         // The records out of capture_preview, one row each in time order: not a curve against
         // frequency, so neither response renderer has anything to read.
         [MeasurementSaveService.PotTrackingKind] = CsvExportShape.PotTracking,
+        [MeasurementSaveService.MonitorKind] = CsvExportShape.Monitor,
     };
 
     /// <summary>Every <c>public const string *Kind</c> on the save service — the kinds a result can actually be saved under.</summary>

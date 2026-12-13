@@ -60,6 +60,7 @@ describe('the annotations element', () => {
       'OutputImpedance',
       'Crosstalk',
       'PotTracking',
+      'Monitor',
       'SomethingNewer',
     ]
     for (const kind of kinds) {

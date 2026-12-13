@@ -4,7 +4,7 @@ import Modal from './Modal.vue'
 import { useProjects } from '../composables/useProjects'
 import { useMeasurements } from '../composables/useMeasurements'
 import { useAnnotations } from '../composables/useAnnotations'
-import { isCrosstalkKind, isFrequencyResponseKind, isImpedanceKind, isOutputImpedanceKind, isPotTrackingKind,
+import { isCrosstalkKind, isFrequencyResponseKind, isImpedanceKind, isOutputImpedanceKind, isPotTrackingKind, isMonitorKind,
   isImpulseResponseKind, isImdSweepKind, isOscilloscopeKind, isSweepKind } from '../measurements/kinds'
 
 const props = defineProps<{ open: boolean }>()
@@ -16,7 +16,7 @@ const emit = defineEmits<{ close: []; saved: [] }>()
 // itself does; the project is the one the server has open.
 const { currentProject, types, currentTypeId, typeNotes } = useProjects()
 const { save, saveSweep, saveImdSweep, saveResponse, saveImpulse,
-    saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, error } = useMeasurements()
+    saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, error } = useMeasurements()
 
 const currentType = computed(() => types.value.find((t) => t.id === currentTypeId.value) ?? null)
 
@@ -73,6 +73,7 @@ async function onSave() {
   else if (isCrosstalkKind(currentType.value.kind)) await saveCrosstalk(req)
   else if (isOutputImpedanceKind(currentType.value.kind)) await saveOutputImpedance(req)
   else if (isPotTrackingKind(currentType.value.kind)) await savePotTracking(req)
+  else if (isMonitorKind(currentType.value.kind)) await saveMonitor(req)
   else if (isImpulseResponseKind(currentType.value.kind)) await saveImpulse(req)
   else if (isFrequencyResponseKind(currentType.value.kind)) await saveResponse(req, currentType.value.kind)
   // The IMD sweep before the generic sweep arm: it is a sweep kind, but its own runner holds the points.

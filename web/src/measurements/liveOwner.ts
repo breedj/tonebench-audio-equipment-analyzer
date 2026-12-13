@@ -53,6 +53,7 @@ export type LiveStore =
   | 'outputImpedance'
   | 'scope'
   | 'potTracking'
+  | 'monitor'
 
 /**
  * A project as the first half of an owner key: <b>which project file</b>, not which row.
@@ -129,6 +130,8 @@ export function liveStoreForKind(kind: string | null | undefined): LiveStore | n
       return 'scope'
     case 'PotTracking':
       return 'potTracking'
+    case 'Monitor':
+      return 'monitor'
     default:
       return null
   }

@@ -27,6 +27,7 @@ import { crosstalkDisplayFromParams } from '../crosstalk/display'
 import { crosstalkFlooredFromParams } from '../crosstalk/readings'
 import { outputImpedanceDisplayFromParams } from '../outputImpedance/display'
 import { potTrackingAnnotationsFromParams, potTrackingDisplayFromParams } from '../potTracking/display'
+import { monitorAnnotationsFromParams, monitorDisplayFromParams } from '../monitor/display'
 import { zoutResolutionFromParams } from '../outputImpedance/readings'
 import { defaultImpulseDisplay, impulseDisplayFromParams } from '../measurements/impulseDisplay'
 import {
@@ -34,6 +35,7 @@ import {
   isCrosstalkKind,
   isOutputImpedanceKind,
   isPotTrackingKind,
+  isMonitorKind,
   isFrequencyResponseKind,
   isImpedanceKind,
   isImpulseResponseKind,
@@ -363,7 +365,33 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
     }
   }
 
+  if (isMonitorKind(detail.kind)) {
+    // The readings as taken; the figures and tolerances are the type's, so a report reads a stored
+    // run against the tolerances on screen -- as the chart and the Measurements tab do.
+    const stored = await api.getStoredMonitor(detail.resultId)
+    return {
+      kind: 'monitor',
+      points: stored.points,
+      toneOn: stored.stimulus === 'Tone',
+      rangeSteps: monitorRunCount(detail.paramsJson, 'rangeSteps'),
+      discardedReadings: monitorRunCount(detail.paramsJson, 'discardedReadings'),
+      display: monitorDisplayFromParams(displayParams),
+      annotations: monitorAnnotationsFromParams(detail.paramsJson),
+      stored,
+    }
+  }
+
   return { kind: 'none' }
+}
+
+/** A count a stored monitor result's params_json carries, 0 where it does not. */
+function monitorRunCount(paramsJson: string, key: 'rangeSteps' | 'discardedReadings'): number {
+  try {
+    const value = (JSON.parse(paramsJson) as Record<string, unknown>)[key]
+    return typeof value === 'number' ? value : 0
+  } catch {
+    return 0
+  }
 }
 
 /** The run facts an impulse chapter needs that its curves do not carry, read off a result's `params_json`. */

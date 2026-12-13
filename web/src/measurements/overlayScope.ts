@@ -9,6 +9,7 @@ import {
   isOscilloscopeKind,
   isOutputImpedanceKind,
   isPotTrackingKind,
+  isMonitorKind,
   isSteppedResponseKind,
 } from './kinds'
 
@@ -82,6 +83,8 @@ export type CurveOverlayScreen =
    * nothing out of <code>response_trace</code> at all, but one screen and one kind like every other here.
    */
   | 'PotTracking'
+  /** The monitor, whose overlays are stored readings against time. */
+  | 'Monitor'
 
 /**
  * Which screen a stored result may be overlaid on, for the five kinds whose curves all come out of
@@ -122,6 +125,7 @@ export function curveOverlayScreen(kind: string | null | undefined): CurveOverla
   if (isOutputImpedanceKind(kind)) return 'OutputImpedance'
   if (isOscilloscopeKind(kind)) return 'Oscilloscope'
   if (isPotTrackingKind(kind)) return 'PotTracking'
+  if (isMonitorKind(kind)) return 'Monitor'
   return null
 }
 

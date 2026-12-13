@@ -7,6 +7,7 @@ import {
   isOscilloscopeKind,
   isOutputImpedanceKind,
   isPotTrackingKind,
+  isMonitorKind,
   isSweepKind,
 } from '../measurements/kinds'
 
@@ -79,6 +80,12 @@ const POT_TRACKING_MEASUREMENTS: ReportElement = {
   id: 'measurements',
   label: 'Measurements',
   hint: 'The verdict against the tolerance, the largest error and where, the error at 0 to −60 dB and how deep the curve reaches — the Measurements tab.',
+}
+
+const MONITOR_MEASUREMENTS: ReportElement = {
+  id: 'measurements',
+  label: 'Measurements',
+  hint: 'Every figure on each input: start, end, drift, drift rate, extremes and the time it took to settle — the Measurements tab.',
 }
 
 const SWEEP_MEASUREMENTS: ReportElement = {
@@ -179,6 +186,7 @@ export function reportElementsForKind(kind: string | null | undefined): readonly
   if (isCrosstalkKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, CROSSTALK_MEASUREMENTS]
   if (isOutputImpedanceKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, OUTPUT_IMPEDANCE_MEASUREMENTS]
   if (isPotTrackingKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, POT_TRACKING_MEASUREMENTS]
+  if (isMonitorKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, MONITOR_MEASUREMENTS]
   if (isSweepKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SWEEP_MEASUREMENTS]
   if (isImpedanceKind(kind))
     return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, IMPEDANCE_MEASUREMENTS, IMPEDANCE_COMPONENT, IMPEDANCE_EQUIVALENT]

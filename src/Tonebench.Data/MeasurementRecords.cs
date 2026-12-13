@@ -3496,3 +3496,140 @@ public static class PotTrackingPreviewKind
     /// <summary>The floor that level had to clear, dBV, against the same seconds.</summary>
     public const string Floor = "pot_floor";
 }
+
+/// <summary>
+/// Configured or as-run parameters for the 'Monitor' kind: one tone (or none) held for minutes or
+/// hours and a reading every interval. The as-run block (the init-only properties) is what a stored
+/// result says about how it was taken.
+/// </summary>
+/// <param name="Stimulus">"Tone" or "Off" -- see the App's MonitorStimulus.</param>
+/// <param name="DurationS">How long the run was set to last, s; 0 is until stopped.</param>
+public sealed record MonitorParameters(
+    string Stimulus,
+    double FrequencyHz,
+    double LevelValue,
+    string LevelUnit,
+    bool GenerateLeft,
+    bool GenerateRight,
+    double IntervalS,
+    double DurationS,
+    int FftSize,
+    double SampleRateHz,
+    int AverageCount,
+    double? CaptureDelayMs = null,
+    double? ExternalGainLeftDb = null,
+    double? ExternalGainRightDb = null,
+    string? ProgrammableLoadKind = null,
+    int? ProgrammableLoadOhms = null,
+    /// <summary>Provenance only, as on <see cref="PotTrackingParameters.OutputBalanced"/>.</summary>
+    bool? OutputBalanced = null,
+    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+{
+    /// <summary>The tone as played, snapped onto a bin; null when the generator was off.</summary>
+    public double? EffectiveFrequencyHz { get; init; }
+
+    public double? EffectiveSampleRateHz { get; init; }
+
+    /// <summary>The generator level in dBV the run played.</summary>
+    public double? GeneratorAmpDbv { get; init; }
+
+    /// <summary>The input range the run was held at, dBV -- the first; a step is on the reading it was taken on.</summary>
+    public double? InputRangeDbv { get; init; }
+
+    /// <summary>How long the run went on for, s: the last reading's time.</summary>
+    public double? ElapsedS { get; init; }
+
+    /// <summary>Times the input range stepped up mid-run.</summary>
+    public int? RangeSteps { get; init; }
+
+    /// <summary>Readings retaken for a stream break or a range step.</summary>
+    public int? DiscardedReadings { get; init; }
+
+    public string? Warning { get; init; }
+}
+
+/// <summary>
+/// One input's figures at one monitor reading -- the FFT screen's own meters. With a tone: its
+/// level, frequency and the distortion and noise figures against it; with the generator off, the
+/// band RMS as the level and the noise density, the rest null. <b>Absent is null, never NaN</b>.
+/// </summary>
+public sealed record MonitorChannelReading(
+    double? LevelDbv,
+    double? FrequencyHz,
+    double? ThdPercent,
+    double? ThdNPercent,
+    double? SnrDb,
+    double? H2Dbc,
+    double? H3Dbc,
+    double? NoiseDbvPerRootHz);
+
+/// <summary>
+/// One reading of a monitor run: when, both inputs (null where the input was not read), the input
+/// range it was taken on, and whether a stream break or a range step survived its one retake.
+/// </summary>
+public sealed record MonitorPoint(
+    double ElapsedS,
+    MonitorChannelReading? Left,
+    MonitorChannelReading? Right,
+    double InputRangeDbv,
+    bool Suspect);
+
+/// <summary>A monitor run to store: its readings go in as <c>capture_preview</c> rows on the result's one capture.</summary>
+public sealed record MonitorSaveRequest(
+    long MeasurementTypeId,
+    string Name,
+    string? Notes,
+    string ParamsJson,
+    string? DeviceName,
+    string? Serial,
+    string? FwVer,
+    bool IsSimulated,
+    double SampleRateHz,
+    int FftSize,
+    double? InRangeDbv,
+    double? OutRangeDbv,
+    IReadOnlyList<MonitorPoint> Points);
+
+/// <summary>
+/// The <c>capture_preview.kind</c> values a monitor result writes: one row per figure per input,
+/// x the elapsed seconds, NaN where a reading has no such figure -- plus the input range and the
+/// suspect flag on channel 0. An input not read writes no rows at all.
+/// </summary>
+public static class MonitorPreviewKind
+{
+    public const string Level = "mon_level";
+    public const string Frequency = "mon_freq";
+    public const string Thd = "mon_thd";
+    public const string ThdN = "mon_thdn";
+    public const string Snr = "mon_snr";
+    public const string H2 = "mon_h2";
+    public const string H3 = "mon_h3";
+    public const string Noise = "mon_noise";
+
+    /// <summary>The input range each reading was taken on, dBV. Channel 0.</summary>
+    public const string Range = "mon_range";
+
+    /// <summary>1 where the reading is suspect, 0 otherwise. Channel 0.</summary>
+    public const string Suspect = "mon_suspect";
+
+    /// <summary>The per-input figures, in the order a reading lists them.</summary>
+    public static readonly IReadOnlyList<string> Figures = [Level, Frequency, Thd, ThdN, Snr, H2, H3, Noise];
+
+    /// <summary>The figure a kind names, out of one input's reading.</summary>
+    public static double? Of(MonitorChannelReading reading, string kind) => kind switch
+    {
+        Level => reading.LevelDbv,
+        Frequency => reading.FrequencyHz,
+        Thd => reading.ThdPercent,
+        ThdN => reading.ThdNPercent,
+        Snr => reading.SnrDb,
+        H2 => reading.H2Dbc,
+        H3 => reading.H3Dbc,
+        Noise => reading.NoiseDbvPerRootHz,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a monitor figure."),
+    };
+
+    /// <summary>One input's reading out of its figures, in <see cref="Figures"/>' order.</summary>
+    public static MonitorChannelReading From(IReadOnlyList<double?> figures) =>
+        new(figures[0], figures[1], figures[2], figures[3], figures[4], figures[5], figures[6], figures[7]);
+}

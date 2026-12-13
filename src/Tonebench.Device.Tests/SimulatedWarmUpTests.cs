@@ -79,7 +79,27 @@ public class SimulatedWarmUpTests
         Assert.True(worstRight < 1e-9, $"the right input moved by {worstRight:E2} V");
     }
 
-    private static async Task<(double[] Left, double[] Right)> CaptureBothAsync(SimulatedDutModel model, SimulatedWarmUp warmUp, double seconds)
+    /// <summary>
+    /// The generator's additive harmonic stack is switched off under this model, as under the
+    /// nonlinear ones: its H2 settles at -54 dBc, and a -46 dBc stack on top would be the reading.
+    /// </summary>
+    [Fact]
+    public async Task TheGeneratorsHarmonicStack_IsOffUnderTheModel_AsUnderEveryModelThatDistortsOnItsOwn()
+    {
+        var fast = SimulatedWarmUp.Default with { TimeConstantS = 0.1 };
+        var withStack = await CaptureBothAsync(SimulatedDutModel.WarmingAmplifier, fast, 0.2, harmonics: true);
+        var without = await CaptureBothAsync(SimulatedDutModel.WarmingAmplifier, fast, 0.2, harmonics: false);
+
+        int frames = Math.Min(withStack.Left.Length, without.Left.Length);
+        double worst = 0.0;
+        for (int i = 0; i < frames; i++)
+            worst = Math.Max(worst, Math.Abs(withStack.Left[i] - without.Left[i]) + Math.Abs(withStack.Right[i] - without.Right[i]));
+
+        Assert.True(worst < 1e-12, $"the stack reached the output: {worst:E2} V");
+    }
+
+    private static async Task<(double[] Left, double[] Right)> CaptureBothAsync(
+        SimulatedDutModel model, SimulatedWarmUp warmUp, double seconds, bool harmonics = false)
     {
         var device = new SimulatedDevice(randomSeed: 7);
         await device.ConnectAsync(CancellationToken.None);
@@ -93,7 +113,7 @@ public class SimulatedWarmUpTests
             WarmUp = warmUp,
             NoiseEnabled = false,
             HumEnabled = false,
-            HarmonicsEnabled = false,
+            HarmonicsEnabled = harmonics,
         };
 
         var config = new AcquisitionConfig(SampleRateHz, ChannelCount: 2, BlockFrameCount: 512);

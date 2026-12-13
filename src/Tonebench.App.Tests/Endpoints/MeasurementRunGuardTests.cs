@@ -79,6 +79,7 @@ public class MeasurementRunGuardTests
             new ImpulseResponseRunner(session, pipeline, new InMemoryLoopbackReferenceStore(), NullLogger<ImpulseResponseRunner>.Instance),
             new ImpedanceRunner(session, pipeline, hub, NullLogger<ImpedanceRunner>.Instance),
             new PotTrackingRunner(session, pipeline, NullLogger<PotTrackingRunner>.Instance),
+            new MonitorRunner(session, pipeline, NullLogger<MonitorRunner>.Instance),
         ];
 
         foreach (var runner in runners)

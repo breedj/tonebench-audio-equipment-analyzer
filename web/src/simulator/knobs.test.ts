@@ -52,6 +52,10 @@ const EXPECTED: Record<string, SimulatorKnob[]> = {
   // Both inputs at one tone's bin: the coupling moves their difference; the harmonic stack does
   // not land on the bin read.
   PotTracking: ['noise', 'hum', 'crosstalk'],
+
+  // Each input's own figures at its own tone: the harmonic stack is in THD, H2 and H3; nothing is
+  // a ratio of the two inputs.
+  Monitor: ['noise', 'hum', 'harmonics'],
 }
 
 describe('visibleSimulatorKnobs', () => {

@@ -754,6 +754,148 @@ public sealed class MeasurementRepository(SqliteConnectionFactory connectionFact
     private sealed record PotTrackingPreviewRowRaw(long Channel, string Kind, byte[] X, byte[] Min);
 
     /// <summary>
+    /// Stores a monitor run as one result with one capture, its readings as <c>capture_preview</c>
+    /// rows against elapsed seconds -- see <see cref="MonitorPreviewKind"/>. Like pot tracking it
+    /// needs no table of its own.
+    /// </summary>
+    public async Task<long> SaveMonitorResultAsync(MonitorSaveRequest request, CancellationToken ct)
+    {
+        if (request.Points.Count == 0)
+            throw new ArgumentException("A monitor result needs at least one reading.", nameof(request));
+
+        await using var connection = await connectionFactory.OpenAsync(ct);
+        await using var transaction = connection.BeginTransaction();
+
+        long resultId = await connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO measurement_result
+                (measurement_type_id, name, notes, ts, params_json, device_name, serial, fw_ver, is_simulated)
+            VALUES (@MeasurementTypeId, @Name, @Notes, @Ts, @ParamsJson, @DeviceName, @Serial, @FwVer, @IsSimulated)
+            RETURNING id;
+            """,
+            new
+            {
+                request.MeasurementTypeId,
+                request.Name,
+                request.Notes,
+                Ts = TonebenchTimestamp.Now(),
+                request.ParamsJson,
+                request.DeviceName,
+                request.Serial,
+                request.FwVer,
+                request.IsSimulated,
+            },
+            transaction);
+
+        long captureId = await connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO capture
+                (measurement_result_id, seq_index, ts, fs, n, in_range_dbv, out_range_dbv, gen_json, channels)
+            VALUES (@ResultId, 0, @Ts, @Fs, @N, @InRangeDbv, @OutRangeDbv, NULL, 2)
+            RETURNING id;
+            """,
+            new
+            {
+                ResultId = resultId,
+                Ts = TonebenchTimestamp.Now(),
+                Fs = RoundedFs(request.SampleRateHz),
+                N = request.FftSize,
+                request.InRangeDbv,
+                request.OutRangeDbv,
+            },
+            transaction);
+
+        var points = request.Points;
+        var rows = new List<(int Channel, string Kind, float[] Values)>
+        {
+            (0, MonitorPreviewKind.Range, [.. points.Select(p => (float)p.InputRangeDbv)]),
+            (0, MonitorPreviewKind.Suspect, [.. points.Select(p => p.Suspect ? 1f : 0f)]),
+        };
+
+        foreach (int channel in new[] { 0, 1 })
+        {
+            MonitorChannelReading? Reading(MonitorPoint p) => channel == 0 ? p.Left : p.Right;
+            if (points.All(p => Reading(p) is null))
+                continue;
+
+            foreach (string kind in MonitorPreviewKind.Figures)
+            {
+                rows.Add((channel, kind, [.. points.Select(p =>
+                    Reading(p) is { } reading && MonitorPreviewKind.Of(reading, kind) is { } value && double.IsFinite(value)
+                        ? (float)value
+                        : float.NaN)]));
+            }
+        }
+
+        byte[] x = PreviewCodec.Encode([.. points.Select(p => (float)p.ElapsedS)]);
+        foreach (var (channel, kind, values) in rows)
+        {
+            byte[] encoded = PreviewCodec.Encode(values);
+            await connection.ExecuteAsync(
+                """
+                INSERT INTO capture_preview (capture_id, channel, kind, x, min, max)
+                VALUES (@CaptureId, @Channel, @Kind, @X, @Min, @Max);
+                """,
+                new { CaptureId = captureId, Channel = channel, Kind = kind, X = x, Min = encoded, Max = encoded },
+                transaction);
+        }
+
+        await transaction.CommitAsync(ct);
+        return resultId;
+    }
+
+    /// <summary>
+    /// A stored monitor run's readings in the order they were taken. Empty for a result of any
+    /// other kind, or one with no range row.
+    /// </summary>
+    public async Task<IReadOnlyList<MonitorPoint>> GetMonitorPointsAsync(long resultId, CancellationToken ct)
+    {
+        await using var connection = await connectionFactory.OpenAsync(ct);
+
+        var rows = (await connection.QueryAsync<PotTrackingPreviewRowRaw>(
+            """
+            SELECT cp.channel AS Channel, cp.kind AS Kind, cp.x AS X, cp.min AS Min
+            FROM capture c
+            JOIN capture_preview cp ON cp.capture_id = c.id
+            WHERE c.measurement_result_id = @resultId AND c.seq_index = 0
+              AND cp.kind LIKE 'mon\_%' ESCAPE '\';
+            """,
+            new { resultId })).ToList();
+
+        var range = rows.FirstOrDefault(r => r.Channel == 0 && r.Kind == MonitorPreviewKind.Range);
+        if (range is null)
+            return [];
+
+        float[] seconds = PreviewCodec.Decode(range.X);
+        float[] ranges = PreviewCodec.Decode(range.Min);
+        float[]? suspect = rows.FirstOrDefault(r => r.Channel == 0 && r.Kind == MonitorPreviewKind.Suspect) is { } s ? PreviewCodec.Decode(s.Min) : null;
+
+        float[]?[] Channel(long channel) =>
+            [.. MonitorPreviewKind.Figures.Select(kind =>
+                rows.FirstOrDefault(r => r.Channel == channel && r.Kind == kind) is { } row ? PreviewCodec.Decode(row.Min) : null)];
+
+        var left = Channel(0);
+        var right = Channel(1);
+        int count = Math.Min(seconds.Length, ranges.Length);
+
+        static MonitorChannelReading? ReadingAt(float[]?[] columns, int i)
+        {
+            if (columns.All(c => c is null))
+                return null;
+            return MonitorPreviewKind.From([.. columns.Select(c => c is not null && i < c.Length && float.IsFinite(c[i]) ? (double?)c[i] : null)]);
+        }
+
+        var points = new MonitorPoint[count];
+        for (int i = 0; i < count; i++)
+        {
+            points[i] = new MonitorPoint(
+                seconds[i], ReadingAt(left, i), ReadingAt(right, i), ranges[i], suspect is not null && i < suspect.Length && suspect[i] > 0.5f);
+        }
+
+        return points;
+    }
+
+    /// <summary>
     /// A saved stepped-sine response's per-point captures, for the preview charts beside the chart.
     ///
     /// <para>Empty for every other kind of response result, which stores none -- a chirp has no

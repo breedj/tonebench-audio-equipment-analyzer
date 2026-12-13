@@ -92,6 +92,15 @@ public class RunnerPhaseCoverageTests
             // Tracking, until it is stopped.
             FrequencyResponsePhase.Sweeping,
         ],
+        [typeof(MonitorRunner)] =
+        [
+            // The range probe, before the first reading.
+            FrequencyResponsePhase.DeterminingRange,
+
+            // Reading on the clock, between readings included: the run holds the session, the
+            // stimulus and the range across the whole log.
+            FrequencyResponsePhase.Sweeping,
+        ],
     };
 
     [Fact]

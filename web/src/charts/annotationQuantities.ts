@@ -203,6 +203,11 @@ const QUANTITIES: Readonly<Record<string, AnnotationQuantity>> = Object.freeze({
   //     crosses zero in and an inverting DUT is negative on; and dB re the decay's own start.
   stepRatio: fixed('Step', 'V/V', 3, LINEAR_SPACE),
   decayDb: fixed('Energy', 'dB', 1, LINEAR_SPACE),
+  // --- the monitor (monitor/readings.ts): time since the run started, and the two of its figures
+  //     no other chart plots -- an SNR is not a gain, and a density is not a level.
+  elapsedS: fixed('Elapsed', 's', 1, LINEAR_SPACE),
+  snrDb: fixed('SNR', 'dB', 1, LINEAR_SPACE),
+  noiseDensity: fixed('Noise density', 'dBV/√Hz', 1, LINEAR_SPACE),
 })
 
 /**

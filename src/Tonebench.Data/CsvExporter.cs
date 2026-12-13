@@ -849,6 +849,59 @@ public static class CsvExporter
         return sb.ToString();
     }
 
+    /// <summary>
+    /// A monitor result as CSV: one row per reading in time order, every figure of each input that
+    /// was read, the input range and the suspect flag. An empty cell is a figure that reading does
+    /// not have.
+    /// </summary>
+    public static string ExportMonitor(MeasurementDetail detail, IReadOnlyList<MonitorPoint> points)
+    {
+        if (points.Count == 0)
+            throw new ArgumentException("A monitor result with at least one reading is required.", nameof(points));
+
+        bool left = points.Any(p => p.Left is not null);
+        bool right = points.Any(p => p.Right is not null);
+        string[] names = ["level_dbv", "freq_hz", "thd_percent", "thdn_percent", "snr_db", "h2_dbc", "h3_dbc", "noise_dbv_per_root_hz"];
+
+        var sb = new StringBuilder();
+        WriteResultComments(sb, detail);
+        WriteRunWarning(sb, detail);
+        WriteComment(sb, "params_json", detail.ParamsJson);
+
+        sb.Append("time_s");
+        foreach (var (on, prefix) in new[] { (left, "left_"), (right, "right_") })
+        {
+            if (on)
+            {
+                foreach (string name in names)
+                    sb.Append(',').Append(prefix).Append(name);
+            }
+        }
+
+        sb.Append(",input_range_dbv,suspect\n");
+
+        foreach (var point in points)
+        {
+            sb.Append(point.ElapsedS.ToString("F3", CultureInfo.InvariantCulture));
+            foreach (var (on, reading) in new[] { (left, point.Left), (right, point.Right) })
+            {
+                if (!on)
+                    continue;
+                foreach (string kind in MonitorPreviewKind.Figures)
+                {
+                    sb.Append(',');
+                    if (reading is not null && MonitorPreviewKind.Of(reading, kind) is { } value && double.IsFinite(value))
+                        sb.Append(value.ToString("G7", CultureInfo.InvariantCulture));
+                }
+            }
+
+            sb.Append(',').Append(point.InputRangeDbv.ToString("F1", CultureInfo.InvariantCulture));
+            sb.Append(',').Append(point.Suspect ? '1' : '0').Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
     private static void WriteResultComments(StringBuilder sb, MeasurementDetail detail)
     {
         WriteComment(sb, "project", detail.ProjectName);

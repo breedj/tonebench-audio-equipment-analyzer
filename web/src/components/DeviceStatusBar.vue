@@ -42,6 +42,7 @@ type DutGroup =
   | 'Distorting — for THD and IMD'
   | 'Impedance fixtures — for the impedance screen'
   | 'Stereo — both channels at once'
+  | 'Over time — for the monitor'
 
 /**
  * What the simulator can pretend is patched in. A straight wire has no response and no memory,
@@ -251,6 +252,13 @@ const DUT_MODELS: { value: SimulatedDutModel; label: string; title: string; grou
       'A dual-gang volume control on BOTH inputs — the one model that is not on one channel only. It turns itself: 6 s at full volume, down at 4 dB/s to a −96 dB end stop, 2 s there, back up, and round again from the start of every acquisition. The right gang reads 0.3 dB hot everywhere (the mismatch a reference removes) and falls behind the left as the cube of the depth: 0.1 dB at −23 dB, 1 dB at −50 dB, 7 dB at the end stop. The model the potentiometer-tracking measurement is checked against.',
     group: 'Stereo — both channels at once',
   },
+  {
+    value: 'WarmingAmplifier',
+    label: 'Warming amplifier (τ 60 s)',
+    title:
+      'An amplifier warming up, on the left input: its gain starts 1 dB low and its second harmonic at 2 % (0.2 % settled), and both close on their final values with a one-minute time constant from the start of every acquisition — so the time a monitor run says it took to settle within a tolerance is τ·ln(initial error / tolerance) in closed form. The model the monitor measurement is checked against.',
+    group: 'Over time — for the monitor',
+  },
 ]
 
 const DUT_GROUPS: DutGroup[] = [
@@ -259,6 +267,7 @@ const DUT_GROUPS: DutGroup[] = [
   'Distorting — for THD and IMD',
   'Impedance fixtures — for the impedance screen',
   'Stereo — both channels at once',
+  'Over time — for the monitor',
 ]
 
 const props = defineProps<{

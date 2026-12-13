@@ -267,6 +267,7 @@ export type SimulatedDutModel =
   // Not a DUT on one input but a stereo volume control on both, turning itself down and back up on
   // a fixed schedule with a known tracking error between its gangs -- see SimulatedPotentiometer.
   | 'StereoPotentiometer'
+  | 'WarmingAmplifier'
 
 /**
  * Real QA403 over USB, the synthetic device, or a sound card with an analog front-end. Switchable
@@ -4693,6 +4694,113 @@ export interface PotTrackingParameters {
   warning?: string | null
 }
 
+/** What a monitor run plays while it watches — see MonitorStimulus server-side. */
+export type MonitorStimulus = 'Tone' | 'Off'
+
+/** POST /api/monitor/start. Enums as strings. */
+export interface MonitorStartRequest {
+  stimulus: MonitorStimulus
+  frequencyHz: number
+  levelValue: number
+  levelUnit: string
+  generateLeft: boolean
+  generateRight: boolean
+  intervalS: number
+  /** How long the run lasts, s; 0 is until stopped. */
+  durationS: number
+  fftSize: number
+  sampleRateHz: number
+  averageCount: number
+}
+
+export interface MonitorStarted {
+  sampleRateHz: number
+  fftSize: number
+  intervalS: number
+  durationS: number
+  readingSeconds: number
+}
+
+/** One input's figures at one reading. Absent is null. */
+export interface MonitorChannelReading {
+  levelDbv: number | null
+  frequencyHz: number | null
+  thdPercent: number | null
+  thdNPercent: number | null
+  snrDb: number | null
+  h2Dbc: number | null
+  h3Dbc: number | null
+  noiseDbvPerRootHz: number | null
+}
+
+/** One reading of a monitor run. */
+export interface MonitorPoint {
+  elapsedS: number
+  left: MonitorChannelReading | null
+  right: MonitorChannelReading | null
+  inputRangeDbv: number
+  suspect: boolean
+}
+
+/** GET /api/monitor/status, and the status a poll carries — with only the readings from `firstPointIndex` on. */
+export interface MonitorStatus {
+  running: boolean
+  phase: ResponsePhaseName
+  error: string | null
+  warning: string | null
+  stimulus: MonitorStimulus
+  frequencyHz: number
+  sampleRateHz: number
+  fftSize: number
+  intervalS: number
+  durationS: number
+  generatorAmpDbv: number
+  inputRangeDbv: number | null
+  elapsedS: number
+  pointCount: number
+  firstPointIndex: number
+  /** Changes when the readings are replaced rather than added to: readings of another generation are thrown away. */
+  generation: number
+  points: MonitorPoint[]
+  rangeSteps: number
+  discardedReadings: number
+}
+
+/** GET /api/monitor/poll: the stamp to send next time, and the status as of it. */
+export interface MonitorPollResponse {
+  stamp: number
+  status: MonitorStatus
+}
+
+/** GET /api/measurements/{id}/monitor: a stored result's readings. */
+export interface MonitorStoredResult {
+  stimulus: MonitorStimulus
+  intervalS: number
+  points: MonitorPoint[]
+}
+
+/** A monitor type's params_json — MonitorParameters server-side, plus the display fields the screen adds. */
+export interface MonitorParameters {
+  stimulus: string
+  frequencyHz: number
+  levelValue: number
+  levelUnit: string
+  generateLeft: boolean
+  generateRight: boolean
+  intervalS: number
+  durationS: number
+  fftSize: number
+  sampleRateHz: number
+  averageCount: number
+  effectiveFrequencyHz?: number | null
+  generatorAmpDbv?: number | null
+  inputRangeDbv?: number | null
+  elapsedS?: number | null
+  rangeSteps?: number | null
+  discardedReadings?: number | null
+  warning?: string | null
+}
+
 /**
  * What every runner-backed save takes -- the sweeps, the two frequency responses, crosstalk, output
  * impedance, impedance and the impulse response.
@@ -6343,6 +6451,32 @@ export const api = {
 
   getStoredPotTracking: (measurementId: number) =>
     request<PotTrackingStoredResult>(`/measurements/${measurementId}/pot-tracking`),
+
+  // The monitor: a long poll like pot tracking's, which also carries only the readings the client
+  // has not seen (`since`) -- an hour at a reading a second is 3600 of them.
+  startMonitor: (req: MonitorStartRequest) =>
+    request<MonitorStarted>('/monitor/start', { method: 'POST', body: JSON.stringify(req) }),
+
+  cancelMonitor: () => request<MonitorStatus>('/monitor/cancel', { method: 'POST' }),
+
+  clearMonitor: () => request<MonitorStatus>('/monitor/clear', { method: 'POST' }),
+
+  getMonitorStatus: () => request<MonitorStatus>('/monitor/status'),
+
+  pollMonitor: (after: number | null, waitMs: number, since: number, signal?: AbortSignal) =>
+    request<MonitorPollResponse | undefined>(
+      `/monitor/poll?since=${since}${after === null ? '' : `&after=${after}&waitMs=${waitMs}`}`,
+      { signal },
+    ),
+
+  setMonitorOwner: (owner: string | null) =>
+    request<MonitorStatus>('/monitor/owner', { method: 'POST', body: JSON.stringify({ owner }) }),
+
+  saveMonitor: (req: SaveRunRequest) =>
+    request<{ id: number }>('/monitor/save', { method: 'POST', body: JSON.stringify(req) }),
+
+  getStoredMonitor: (measurementId: number) =>
+    request<MonitorStoredResult>(`/measurements/${measurementId}/monitor`),
 
   // The oscilloscope. The usual six verbs plus `getOscilloscopeRecord`, which is this one's own:
   // the samples do not travel on the socket at all. One second of 192 kS/s stereo is 1.5 MB and

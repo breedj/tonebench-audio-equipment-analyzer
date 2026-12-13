@@ -28,7 +28,7 @@ import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
 import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
-import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
+import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -86,6 +86,7 @@ import { RESPONSE_RAIL_ITEMS, responseDrawerTabs } from './layout/responseRailIt
 import { CROSSTALK_DRAWER_TABS, CROSSTALK_RAIL_ITEMS } from './layout/crosstalkRailItems'
 import { OUTPUT_IMPEDANCE_DRAWER_TABS, OUTPUT_IMPEDANCE_RAIL_ITEMS } from './layout/outputImpedanceRailItems'
 import { POT_TRACKING_DISPLAY_SECTIONS, POT_TRACKING_DRAWER_TABS, POT_TRACKING_RAIL_ITEMS } from './layout/potTrackingRailItems'
+import { MONITOR_DISPLAY_SECTIONS, MONITOR_DRAWER_TABS, MONITOR_RAIL_ITEMS } from './layout/monitorRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
 import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
@@ -204,6 +205,11 @@ import PotTrackingDisplayPanel from './components/PotTrackingDisplayPanel.vue'
 import PotTrackingChart from './components/PotTrackingChart.vue'
 import PotTrackingChartChrome from './components/PotTrackingChartChrome.vue'
 import PotTrackingMeasurementsPanel from './components/PotTrackingMeasurementsPanel.vue'
+import MonitorConfigPanel from './components/MonitorConfigPanel.vue'
+import MonitorDisplayPanel from './components/MonitorDisplayPanel.vue'
+import MonitorChart from './components/MonitorChart.vue'
+import MonitorChartChrome from './components/MonitorChartChrome.vue'
+import MonitorMeasurementsPanel from './components/MonitorMeasurementsPanel.vue'
 import FrequencyResponseDisplayPanel from './components/FrequencyResponseDisplayPanel.vue'
 import FrequencyResponseChart from './components/FrequencyResponseChart.vue'
 import ImpulseResponseConfigPanel from './components/ImpulseResponseConfigPanel.vue'
@@ -263,6 +269,15 @@ import {
 } from './outputImpedance/display'
 import { useOutputImpedance } from './composables/useOutputImpedance'
 import { usePotTracking } from './composables/usePotTracking'
+import { formatElapsed, useMonitor } from './composables/useMonitor'
+import {
+  DEFAULT_MONITOR_DISPLAY,
+  monitorAnnotationsFromParams,
+  monitorDisplayFromParams,
+  monitorDisplayToParams,
+  toleranceFor as monitorToleranceFor,
+  type MonitorDisplay,
+} from './monitor/display'
 import {
   DEFAULT_POT_TRACKING_DISPLAY,
   potTrackingAnnotationsFromParams,
@@ -317,6 +332,7 @@ import {
   isOscilloscopeKind,
   isOutputImpedanceKind,
   isPotTrackingKind,
+  isMonitorKind,
   OSCILLOSCOPE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -1419,6 +1435,9 @@ const isOscilloscope = computed(() => isOscilloscopeKind(currentType.value?.kind
 // panels; nothing shared with the curve families but the drawer.
 const isPotTracking = computed(() => isPotTrackingKind(currentType.value?.kind))
 
+// A ninth: a DUT watched over time. Its own runner, store, chart and panels, pot tracking's shape.
+const isMonitor = computed(() => isMonitorKind(currentType.value?.kind))
+
 // The FFT screen: the `v-else` at the end of the template's chain of screens, so it is that chain's
 // negation, arm for arm, rather than a kind test that could disagree with which screen is drawn.
 // It decides whether Run/Single/Stop sit in the measurement bar (the icon-rail frame, 2026-12-08)
@@ -1431,6 +1450,7 @@ const isFftScreen = computed(
     !isCrosstalk.value &&
     !isOutputImpedance.value &&
     !isPotTracking.value &&
+    !isMonitor.value &&
     !isImpedance.value &&
     !isSweepKind.value,
 )
@@ -1498,6 +1518,37 @@ const potTrackingRunSettings = computed(() => {
   const s = potTrackingStatus.value
   if (!s || s.sampleRateHz <= 0 || (s.pointCount === 0 && !s.running)) return null
   const parts = [`${s.frequencyHz.toFixed(0)} Hz`, `${s.generatorAmpDbv.toFixed(1)} dBV`, `${s.fftSize} pts`]
+  if (s.inputRangeDbv !== null) parts.push(`range ${s.inputRangeDbv} dBV`)
+  return parts.join(' · ')
+})
+
+// The monitor: one status with every reading, kept current by a long poll while its screen is open
+// -- see useMonitor.
+const {
+  status: monitorStatus,
+  running: monitorRunning,
+  tone: monitorTone,
+  progressLabel: monitorProgressLabel,
+  fraction: monitorFraction,
+  startPolling: startMonitorPoll,
+  stopPolling: stopMonitorPoll,
+  refresh: refreshMonitor,
+  start: startMonitor,
+  cancel: cancelMonitorRun,
+  clear: clearMonitorRun,
+  switchOwner: switchMonitorOwner,
+} = useMonitor()
+const monitorStatusHeadline = computed(() => statusHeadline(monitorTone.value, monitorProgressLabel.value))
+const monitorStatusDetail = computed(() => statusDetail(monitorTone.value, monitorProgressLabel.value))
+/** The figures at the right of the status strip: what is played, how often, and the range it is held at. */
+const monitorRunSettings = computed(() => {
+  const s = monitorStatus.value
+  if (!s || s.sampleRateHz <= 0 || (s.pointCount === 0 && !s.running)) return null
+  const parts =
+    s.stimulus === 'Tone'
+      ? [`${s.frequencyHz.toFixed(0)} Hz`, `${s.generatorAmpDbv.toFixed(1)} dBV`]
+      : ['generator off']
+  parts.push(`every ${s.intervalS} s`, s.durationS > 0 ? `for ${formatElapsed(s.durationS)}` : 'until stopped')
   if (s.inputRangeDbv !== null) parts.push(`range ${s.inputRangeDbv} dBV`)
   return parts.join(' · ')
 })
@@ -1728,6 +1779,7 @@ const visibleImpedanceOverlays = computed(() => curveOverlaysFor('Impedance'))
 /** The same for the damping-factor screen: its own kind's runs, and never a one-port impedance. */
 const visibleOutputImpedanceOverlays = computed(() => curveOverlaysFor('OutputImpedance'))
 const visiblePotTrackingOverlays = computed(() => curveOverlaysFor('PotTracking'))
+const visibleMonitorOverlays = computed(() => curveOverlaysFor('Monitor'))
 
 /**
  * The same filter for the impulse waveform. Gated on the trace actually being there, so a result of
@@ -4117,6 +4169,45 @@ watch(
   { immediate: true },
 )
 
+// The monitor screen's display state and its settle tolerances, as one object: every field is a
+// stored preference of the type, read and written together -- pot tracking's arrangement.
+const monitorDisplay = ref<MonitorDisplay>({ ...DEFAULT_MONITOR_DISPLAY, tolerances: {} })
+let monitorDisplayRestoring = false
+
+function applyStoredMonitorDisplay(paramsJson: string) {
+  monitorDisplayRestoring = true
+  monitorDisplay.value = monitorDisplayFromParams(paramsJson)
+  applyLoadedAnnotations(monitorAnnotationsFromParams(paramsJson))
+  void nextTick(() => {
+    monitorDisplayRestoring = false
+  })
+}
+
+watch(
+  () => (isMonitor.value ? currentType.value?.paramsJson : undefined),
+  (paramsJson) => {
+    if (paramsJson) applyStoredMonitorDisplay(paramsJson)
+  },
+  { immediate: true },
+)
+
+watch(
+  monitorDisplay,
+  () => {
+    if (!monitorDisplayRestoring && isMonitor.value) markDirty()
+  },
+  { deep: true },
+)
+
+watch(
+  isMonitor,
+  (selected) => {
+    if (selected) startMonitorPoll()
+    else stopMonitorPoll()
+  },
+  { immediate: true },
+)
+
 // A run — or its pause — survives a reload, so arriving on the screen re-attaches.
 watch(isOutputImpedance, (selected) => {
   if (selected) void refreshOutputImpedance().catch(() => undefined)
@@ -4336,6 +4427,51 @@ function onPotTrackingAxisWindow(w: import('./potTracking/setAxis').PotAxisWindo
 
 function autofitPotTrackingChart() {
   ;(potTrackingDisplayPanels.get('range') ?? potTrackingDisplayPanels.get('display'))?.autofitAll()
+}
+
+const monitorConfigPanel = ref<InstanceType<typeof MonitorConfigPanel> | null>(null)
+const monitorChart = ref<InstanceType<typeof MonitorChart> | null>(null)
+
+function runMonitor(request: import('./api/client').MonitorStartRequest) {
+  return withErrorReporting(async () => {
+    await startMonitor(request)
+  })
+}
+
+function cancelMonitor() {
+  return withErrorReporting(() => cancelMonitorRun())
+}
+
+function clearMonitor() {
+  return withErrorReporting(() => clearMonitorRun())
+}
+
+/**
+ * The readings the screen's figures are read off -- the chips, the Measurements tab: the live run's,
+ * else the first stored run drawn, so a saved run opened on its own is read as well.
+ */
+const monitorShownStored = computed(() =>
+  (monitorStatus.value?.pointCount ?? 0) > 0 ? null : (visibleMonitorOverlays.value[0] ?? null),
+)
+const monitorShownPoints = computed(
+  () => monitorShownStored.value?.monitor?.points ?? monitorStatus.value?.points ?? [],
+)
+/** Whether the readings on screen were taken with a tone -- the figures offered follow it. */
+const monitorToneOn = computed(() => {
+  const stored = monitorShownStored.value?.monitor
+  if (stored) return stored.stimulus === 'Tone'
+  if ((monitorStatus.value?.pointCount ?? 0) > 0) return monitorStatus.value?.stimulus === 'Tone'
+  return monitorConfigPanel.value?.toneOn ?? true
+})
+const monitorDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onMonitorDisplayPanel(section: string, el: unknown) {
+  if (el) monitorDisplayPanels.set(section, el as { autofitAll: () => void })
+  else monitorDisplayPanels.delete(section)
+}
+
+function autofitMonitorChart() {
+  ;(monitorDisplayPanels.get('range') ?? monitorDisplayPanels.get('figures'))?.autofitAll()
+  monitorChart.value?.resetZoom()
 }
 
 /**
@@ -5086,6 +5222,7 @@ const runnerActive = computed(
     impulseRunning.value ||
     outputImpedanceRunning.value ||
     potTrackingRunning.value ||
+    monitorRunning.value ||
     soundCard.active.value,
 )
 
@@ -5167,6 +5304,7 @@ function chartOnScreen() {
   }
   if (isOutputImpedance.value) return outputImpedanceChart.value
   if (isPotTracking.value) return potTrackingChart.value
+  if (isMonitor.value) return monitorChart.value
   if (isSweepKind.value) return sweepChart.value
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5210,6 +5348,7 @@ const screenshotAvailable = computed(() => {
     return outputImpedanceTrace.value !== null || visibleOutputImpedanceOverlays.value.length > 0
   if (isPotTracking.value)
     return (potTrackingStatus.value?.bins.length ?? 0) > 0 || visiblePotTrackingOverlays.value.length > 0
+  if (isMonitor.value) return (monitorStatus.value?.pointCount ?? 0) > 0 || visibleMonitorOverlays.value.length > 0
   if (isSweepKind.value) return sweepPoints.value.length > 0 || visibleSweepOverlays.value.length > 0
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5361,6 +5500,7 @@ function issueReportClientState(): unknown {
       impulse: impulseRunning.value,
       outputImpedance: outputImpedanceRunning.value,
       potTracking: potTrackingRunning.value,
+      monitor: monitorRunning.value,
     },
     // The third capture rate, which the server cannot see: how many records reached this browser.
     // Its own log line carries the other two and deliberately does not invent this one, so a report
@@ -5483,6 +5623,25 @@ function buildLiveSubject(): ReportSubject | null {
       validCount: s?.validCount ?? 0,
       invalidCount: s?.invalidCount ?? 0,
       display: { ...potTrackingDisplay.value },
+      annotations: liveAnnotations.value,
+    }
+  } else if (isMonitor.value) {
+    const s = monitorStatus.value
+    subject.sampleRateHz = s?.sampleRateHz ?? 0
+    if (s && s.pointCount > 0) {
+      facts.push({ label: 'Sample rate', value: `${s.sampleRateHz} Hz` })
+      if (s.stimulus === 'Tone') facts.push({ label: 'Generator level', value: `${s.generatorAmpDbv.toFixed(2)} dBV` })
+      else facts.push({ label: 'Generator', value: 'Off' })
+      if (s.inputRangeDbv !== null) facts.push({ label: 'Input range (held)', value: `${s.inputRangeDbv} dBV` })
+    }
+    subject.runWarning = s?.warning ?? null
+    subject.data = {
+      kind: 'monitor',
+      points: s?.points ?? [],
+      toneOn: s ? s.stimulus === 'Tone' : true,
+      rangeSteps: s?.rangeSteps ?? 0,
+      discardedReadings: s?.discardedReadings ?? 0,
+      display: { ...monitorDisplay.value, tolerances: { ...monitorDisplay.value.tolerances } },
       annotations: liveAnnotations.value,
     }
   } else if (isSweepKind.value) {
@@ -5636,6 +5795,7 @@ const anythingLive = computed(
     impulseRunning.value ||
     outputImpedanceRunning.value ||
     potTrackingRunning.value ||
+    monitorRunning.value ||
     scopeRunning.value,
 )
 
@@ -5788,6 +5948,7 @@ const PARKED_LIVE_STORES: Partial<
   impulse: { switch: switchImpulseOwner, reread: refreshImpulse },
   outputImpedance: { switch: switchOutputImpedanceOwner, reread: refreshOutputImpedance },
   potTracking: { switch: switchPotTrackingOwner, reread: refreshPotTracking },
+  monitor: { switch: switchMonitorOwner, reread: refreshMonitor },
   scope: { switch: switchOscilloscopeOwner, reread: refreshOscilloscope },
 }
 
@@ -5876,6 +6037,8 @@ function discardLiveStore(store: LiveStore): Promise<unknown> {
       return clearOutputImpedanceRun()
     case 'potTracking':
       return clearPotTrackingRun()
+    case 'monitor':
+      return clearMonitorRun()
     case 'scope':
       return api.clearOscilloscope()
   }
@@ -6677,6 +6840,12 @@ function buildTypeParamsJsonCore(): string | undefined {
     return JSON.stringify({ ...JSON.parse(base), ...potTrackingDisplayToParams(potTrackingDisplay.value) })
   }
 
+  if (isMonitor.value) {
+    const base = monitorConfigPanel.value?.buildParamsJson()
+    if (!base) return undefined
+    return JSON.stringify({ ...JSON.parse(base), ...monitorDisplayToParams(monitorDisplay.value) })
+  }
+
   if (isOscilloscope.value) {
     const base = scopeConfigPanel.value?.buildParamsJson()
     if (!base) return undefined
@@ -6971,6 +7140,9 @@ function autofitCrosstalkChart() {
 }
 const POT_TRACKING_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: POT_TRACKING_ANNOTATION_VIEW, label: 'Tracking error', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
+const MONITOR_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: MONITOR_ANNOTATION_VIEW, label: 'Monitor', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
 ]
 const CROSSTALK_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: CROSSTALK_ANNOTATION_VIEW, label: 'Crosstalk', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
@@ -7537,6 +7709,30 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <!-- The monitor's RUN / STOP. A run with a duration ends on its own; Stop ends it sooner, or
+                 ends one set to go on until stopped, and what it read stays on screen to be saved. -->
+            <div v-else-if="isMonitor" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="monitorRunning || !!monitorConfigPanel?.invalid"
+                :title="monitorConfigPanel?.invalid ?? 'Holds the stimulus on and takes a reading every interval for as long as the run is set to last.'"
+                @click="monitorConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!monitorRunning"
+                title="Stops the run and silences the generator. Every reading taken stays on screen to be saved."
+                @click="cancelMonitor"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <div v-else-if="isImpulseResponse" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
               <button
                 type="button"
@@ -7646,7 +7842,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save as…
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -7657,7 +7853,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save measurement result
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -7780,6 +7976,28 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Clear
             </button>
             <button
+              v-if="isMonitor"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="monitorRunning || !monitorStatus || monitorStatus.pointCount === 0"
+              title="Saves the run on screen as a new measurement result: every reading, both inputs, the range each was taken on."
+              @click="openSaveDialog"
+            >
+              <ToolbarIcon name="save-result" tone="green" />
+              Save monitor result
+            </button>
+            <button
+              v-if="isMonitor"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="monitorRunning || !monitorStatus || monitorStatus.pointCount === 0"
+              title="Clears the readings on screen — stop the run first. Does not delete anything saved to History, and leaves the settings alone."
+              @click="clearMonitor"
+            >
+              <ToolbarIcon name="clear" tone="red" />
+              Clear
+            </button>
+            <button
               v-if="isImpulseResponse"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
@@ -7845,7 +8063,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
             <button
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
-              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning"
+              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning || monitorRunning"
               title="A PDF report of what is on screen: chart, notes, settings and readings, as chosen. Stored results have their own Report button in History details."
               @click="openReport(null)"
             >
@@ -9567,6 +9785,103 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 </template>
                 <template #tab-annotations>
                   <AnnotationsDrawerPanel :views="OUTPUT_IMPEDANCE_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
+          </template>
+
+          <!-- The monitor: Monitor under Setup; Figures, Range and Display under View, one
+               MonitorDisplayPanel each; the readings, notes and history in the drawer. -->
+          <template v-else-if="isMonitor">
+            <IconRailLayout :items="MONITOR_RAIL_ITEMS">
+              <template #item-monitor>
+                <MonitorConfigPanel
+                  ref="monitorConfigPanel"
+                  :running="monitorRunning"
+                  :output-ranges-dbv="generatorLevelRanges"
+                  @run="runMonitor"
+                />
+              </template>
+              <template v-for="section in MONITOR_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <MonitorDisplayPanel
+                  :ref="(el) => onMonitorDisplayPanel(section, el)"
+                  :section="section"
+                  :points="monitorShownPoints"
+                  :tone-on="monitorToneOn"
+                  v-model:metric="monitorDisplay.metric"
+                  v-model:metric2="monitorDisplay.metric2"
+                  v-model:show-left="monitorDisplay.showLeft"
+                  v-model:show-right="monitorDisplay.showRight"
+                  v-model:y-auto="monitorDisplay.yAuto"
+                  v-model:y-top="monitorDisplay.yTop"
+                  v-model:y-bottom="monitorDisplay.yBottom"
+                  v-model:tolerances="monitorDisplay.tolerances"
+                  v-model:thick-lines="monitorDisplay.thickLines"
+                  v-model:show-points="monitorDisplay.showPoints"
+                />
+              </template>
+
+              <div class="flex min-w-0 flex-col gap-2">
+                <p v-if="monitorStatus?.error" class="text-xs text-red-600 dark:text-red-400">{{ monitorStatus.error }}</p>
+                <p v-else-if="monitorStatus?.warning" class="text-xs text-amber-700 dark:text-amber-400" data-monitor-warning>
+                  {{ monitorStatus.warning }}
+                </p>
+
+                <MonitorChart
+                  ref="monitorChart"
+                  v-model:annotations="shownAnnotations"
+                  v-model:annotation-armed="annotationArmed"
+                  :points="monitorStatus?.points ?? []"
+                  :overlays="visibleMonitorOverlays"
+                  :display="monitorDisplay"
+                  :interval-s="monitorStatus?.intervalS || 60"
+                  chrome
+                >
+                  <template #chrome="z">
+                    <MonitorChartChrome
+                      :run-tone="monitorTone"
+                      :run-label="monitorStatusHeadline"
+                      :run-detail="monitorStatusDetail || null"
+                      :run-settings="monitorRunSettings"
+                      :run-fraction="monitorFraction"
+                      :status="monitorStatus"
+                      :points="monitorShownPoints"
+                      :tone-on="monitorToneOn"
+                      :tolerance="monitorToleranceFor(monitorDisplay, monitorDisplay.metric)"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :overlays="overlays"
+                      v-model:metric="monitorDisplay.metric"
+                      v-model:show-left="monitorDisplay.showLeft"
+                      v-model:show-right="monitorDisplay.showRight"
+                      v-model:thick-lines="monitorDisplay.thickLines"
+                      v-model:show-points="monitorDisplay.showPoints"
+                      @autofit="autofitMonitorChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                    />
+                  </template>
+                </MonitorChart>
+              </div>
+
+              <ResultsDrawer :tabs="MONITOR_DRAWER_TABS" :badges="drawerBadges">
+                <template #tab-measurements>
+                  <MonitorMeasurementsPanel
+                    :status="monitorStatus"
+                    :points="monitorShownPoints"
+                    :stored-name="monitorShownStored?.detail.name ?? null"
+                    :tolerances="monitorDisplay.tolerances"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="MONITOR_ANNOTATION_TABLE" />
                 </template>
                 <template #tab-notes>
                   <MeasurementNotesPanel />

@@ -25,6 +25,7 @@ import {
   IMPULSE_RESPONSE_KIND,
   OSCILLOSCOPE_KIND,
   POT_TRACKING_KIND,
+  MONITOR_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -437,6 +438,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/PotTrackingPage.vue')),
   },
   {
+    id: 'monitor',
+    title: 'Monitor (warm-up and drift)',
+    summary: 'One tone held on for minutes or hours and read every few seconds: how a DUT warms up, drifts and settles.',
+    kind: MONITOR_KIND,
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/MonitorPage.vue')),
+  },
+  {
     id: 'impulse-response',
     title: 'Impulse response',
     summary: 'Gating out the room, and the distortion the same sweep leaves behind.',
@@ -669,6 +678,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     summary: 'A dual-gang volume control on a schedule, with a known tracking error: what the tracking measurement should read.',
     group: 'Simulator',
     component: manualPage(() => import('./pages/sim/StereoPotPage.vue')),
+  },
+  {
+    id: 'sim-warming-amplifier',
+    title: 'Warming amplifier',
+    summary: 'A DUT whose gain and H2 settle with a one-minute time constant from Run: what the Monitor should read.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/WarmingAmplifierPage.vue')),
   },
   {
     id: 'view-nyquist',

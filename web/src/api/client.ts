@@ -6156,6 +6156,8 @@ export const api = {
    * *adopt* its run. The keys are liveOwner.ts's own, which the server never parses. One call for
    * all nine stores: a destroyed measurement may be held in any of them. See RunParking.Forget.
    */
+  /** The owner key of the run that is going, null for none -- what a page loaded mid-run opens. */
+  getActiveRunOwner: () => request<{ owner: string | null }>('/runs/active'),
   forgetRunOwners: (owners: string[]) =>
     request<void>('/runs/forget', { method: 'POST', body: JSON.stringify({ owners }) }),
 

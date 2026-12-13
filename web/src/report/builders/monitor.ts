@@ -92,7 +92,7 @@ export function monitorMeasurementSections(subject: ReportSubject): ReportSectio
         formatFigure(row.readings.driftPerMin, row.metric, true),
         formatFigure(row.readings.min, row.metric),
         formatFigure(row.readings.max, row.metric),
-        `${formatSettle(row.readings.settleS)} (±${formatNumber(row.tolerance)} ${monitorMetric(row.metric).unit})`,
+        `${formatSettle(row.readings.settleS)} (±${formatNumber(row.tolerance)} ${monitorMetric(row.metric).deltaUnit})`,
       ]),
     },
     {
@@ -100,8 +100,9 @@ export function monitorMeasurementSections(subject: ReportSubject): ReportSectio
       text:
         `${data.points.length} readings over ${formatElapsed(last.elapsedS)}`
         + (suspect > 0 ? `, ${suspect} of them suspect (a stream break or range step that a retake did not cure)` : '')
-        + '. Settled is the time from the first reading to the first one after which every reading stays within the stated tolerance of the last; '
-        + '"not yet" means only the last reading itself is within it.',
+        + '. Settled is the time from the first reading to the first one after which every reading stays within the stated tolerance of the last, '
+        + 'counted only once the figure has stayed in that band at least as long as it took to get there and for five readings; '
+        + '"not yet" means it has not.',
     },
   ]
 }

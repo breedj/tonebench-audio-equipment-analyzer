@@ -62,8 +62,42 @@ public static class RunOwnersEndpoints
 
             return Results.NoContent();
         });
+
+        // Which measurement owns the run that is going, so a page loaded mid-run can open it. A reload
+        // starts with nothing selected and the run lock greys every row while anything measures, so
+        // without this a run outliving its page -- an hour-long monitor above all -- could not be
+        // reached again until it ended.
+        app.MapGet("/api/runs/active", (
+            ThdSweepRunner thd,
+            ImdSweepRunner imd,
+            FrequencyResponseRunner response,
+            SteppedResponseRunner stepped,
+            CrosstalkRunner crosstalk,
+            ImpedanceRunner impedance,
+            ImpulseResponseRunner impulse,
+            OutputImpedanceRunner outputImpedance,
+            OscilloscopeRunner oscilloscope,
+            PotTrackingRunner potTracking,
+            MonitorRunner monitor) =>
+            Results.Ok(new ActiveRunResponse(ActiveOwner(
+            [
+                (thd, thd.Owner), (imd, imd.Owner), (response, response.Owner), (stepped, stepped.Owner),
+                (crosstalk, crosstalk.Owner), (impedance, impedance.Owner), (impulse, impulse.Owner),
+                (outputImpedance, outputImpedance.Owner), (oscilloscope, oscilloscope.Owner),
+                (potTracking, potTracking.Owner), (monitor, monitor.Owner),
+            ]))));
     }
+
+    /// <summary>
+    /// The owner of the first run that is going, or null when none is -- or when the one going has no
+    /// owner, which a run started before any screen said whose it was can be.
+    /// </summary>
+    public static string? ActiveOwner(IEnumerable<(IMeasurementRun Run, string? Owner)> runs) =>
+        runs.FirstOrDefault(r => r.Run.Running).Owner;
 }
+
+/// <summary>The answer of <c>GET /api/runs/active</c>: the owner key of the run going, null for none.</summary>
+public sealed record ActiveRunResponse(string? Owner);
 
 /// <summary>
 /// The measurements that have stopped existing, by the same opaque owner key

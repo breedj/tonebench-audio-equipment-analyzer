@@ -5,6 +5,7 @@ import {
   liveOwnerKey,
   liveScreenStore,
   projectOwnerKey,
+  typeIdOfOwner,
   liveStoreForKind,
   releaseLive,
   releaseOwners,
@@ -175,5 +176,21 @@ describe('releaseLive', () => {
   it('is the same map when nothing was discarded', () => {
     const owners = claimLive({}, 'sweep', A)
     expect(releaseLive(owners, [])).toBe(owners)
+  })
+})
+
+describe('typeIdOfOwner', () => {
+  const project = projectOwnerKey({ id: 1, createdUtc: '2026-12-13T20:15:00.0000000+00:00' })
+
+  it('reads the type off a key of the open project, past the colons in its timestamp', () => {
+    expect(typeIdOfOwner(liveOwnerKey(project, 7), project)).toBe(7)
+  })
+
+  it('is null for another project, no project, or something that is not a key', () => {
+    const other = projectOwnerKey({ id: 1, createdUtc: '2026-12-12T09:00:00.0000000+00:00' })
+    expect(typeIdOfOwner(liveOwnerKey(other, 7), project)).toBeNull()
+    expect(typeIdOfOwner(liveOwnerKey(project, 7), null)).toBeNull()
+    expect(typeIdOfOwner(null, project)).toBeNull()
+    expect(typeIdOfOwner(`${project}:seven`, project)).toBeNull()
   })
 })

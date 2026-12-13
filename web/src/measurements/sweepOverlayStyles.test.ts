@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { blendToward, overlayRunIndex, runDash, sweepLineStyle, SWEEP_OVERLAY_DASH } from './sweepOverlayStyles'
+import { blendToward, drawnOverlayDash, overlayRunIndex, responseOverlayDash, runDash, sweepLineStyle, SWEEP_OVERLAY_DASH } from './sweepOverlayStyles'
+import type { OverlayEntry } from '../composables/useMeasurements'
 
 /** The eight TRACES entries from ThdSweepChart.vue, in the same order. */
 const TRACES = [
@@ -190,5 +191,24 @@ describe('sweepLineStyle', () => {
     // drawn thinner and paler than the thing it replaced.
     expect(promoted.width).toBeGreaterThan(behind.width)
     expect(promoted.stroke).not.toBe(behind.stroke)
+  })
+})
+
+describe('drawnOverlayDash', () => {
+  // A monitor or pot-tracking run carries no response traces, so the response rule cannot place it:
+  // measured in the browser on 2026-12-13, a stored monitor run drew solid beside the live one.
+  const entry = (id: number, visible = true) => ({ id, visible, monitor: { stimulus: 'Tone', intervalS: 3, points: [] } }) as unknown as OverlayEntry
+
+  it('gives a stored run that is not response-shaped a dash of its own behind the live run', () => {
+    const drawn = [entry(4), entry(9)]
+    expect(responseOverlayDash(drawn, 4, true)).toBeNull()
+    expect(drawnOverlayDash(drawn, 4, true)).toEqual(SWEEP_OVERLAY_DASH[0])
+    expect(drawnOverlayDash(drawn, 9, true)).toEqual(SWEEP_OVERLAY_DASH[1])
+  })
+
+  it('counts only the drawn runs, and the first is solid with no live run', () => {
+    expect(drawnOverlayDash([entry(4, false), entry(9)], 9, true)).toEqual(SWEEP_OVERLAY_DASH[0])
+    expect(drawnOverlayDash([entry(4)], 4, false)).toBeNull()
+    expect(drawnOverlayDash([entry(4)], 5, true)).toBeNull()
   })
 })

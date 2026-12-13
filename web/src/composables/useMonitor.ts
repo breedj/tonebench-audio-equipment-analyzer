@@ -42,9 +42,9 @@ const progressLabel = computed(() => {
     case 'DeterminingRange':
       return 'Setting up · input range'
     case 'Sweeping':
-      return `Monitoring · ${s.pointCount} readings, ${formatElapsed(s.elapsedS)}${of}`
+      return `Monitoring · ${s.pointCount} reading${s.pointCount === 1 ? '' : 's'}, ${formatElapsed(s.elapsedS)}${of}`
     case 'Finished':
-      return `Finished · ${s.pointCount} readings over ${formatElapsed(s.elapsedS)}`
+      return `Finished · ${s.pointCount} reading${s.pointCount === 1 ? '' : 's'} over ${formatElapsed(s.elapsedS)}`
     case 'Cancelled':
       return 'Cancelled'
     case 'Failed':

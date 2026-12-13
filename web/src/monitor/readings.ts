@@ -16,6 +16,11 @@ export interface MonitorMetricMeta {
   unit: string
   /** Whether the figure is one only a tone has — absent, and not offered, with the generator off. */
   needsTone: boolean
+  /**
+   * The unit of a *difference* of two readings -- a drift, a tolerance. A level is in dBV and a drift
+   * of it is in dB: two dBV figures subtracted are a ratio, not a voltage.
+   */
+  deltaUnit: string
   /** Decimals a figure is written to. */
   decimals: number
   /** How far from its final value a reading may be and still count as settled, by default. */
@@ -25,21 +30,21 @@ export interface MonitorMetricMeta {
 }
 
 export const MONITOR_METRICS: readonly MonitorMetricMeta[] = [
-  { id: 'level', label: 'Level', unit: 'dBV', needsTone: false, decimals: 3, defaultTolerance: 0.05,
+  { id: 'level', label: 'Level', unit: 'dBV', deltaUnit: 'dB', needsTone: false, decimals: 3, defaultTolerance: 0.05,
     title: "The tone's level (or, with the generator off, the band's RMS) — a gain drifting as the DUT warms up." },
-  { id: 'frequency', label: 'Frequency', unit: 'Hz', needsTone: true, decimals: 3, defaultTolerance: 0.05,
+  { id: 'frequency', label: 'Frequency', unit: 'Hz', deltaUnit: 'Hz', needsTone: true, decimals: 3, defaultTolerance: 0.05,
     title: "The tone's measured frequency — the analyzer's clock against the generator's, or a DUT that resamples." },
-  { id: 'thd', label: 'THD', unit: '%', needsTone: true, decimals: 4, defaultTolerance: 0.01,
+  { id: 'thd', label: 'THD', unit: '%', deltaUnit: '%', needsTone: true, decimals: 4, defaultTolerance: 0.01,
     title: 'Total harmonic distortion of the tone.' },
-  { id: 'thdn', label: 'THD+N', unit: '%', needsTone: true, decimals: 4, defaultTolerance: 0.01,
+  { id: 'thdn', label: 'THD+N', unit: '%', deltaUnit: '%', needsTone: true, decimals: 4, defaultTolerance: 0.01,
     title: 'Total harmonic distortion plus noise over the measurement band.' },
-  { id: 'snr', label: 'SNR', unit: 'dB', needsTone: true, decimals: 2, defaultTolerance: 1,
+  { id: 'snr', label: 'SNR', unit: 'dB', deltaUnit: 'dB', needsTone: true, decimals: 2, defaultTolerance: 1,
     title: 'The tone against everything else in the band but its harmonics.' },
-  { id: 'h2', label: 'H2', unit: 'dBc', needsTone: true, decimals: 2, defaultTolerance: 1,
+  { id: 'h2', label: 'H2', unit: 'dBc', deltaUnit: 'dB', needsTone: true, decimals: 2, defaultTolerance: 1,
     title: 'The second harmonic against the tone — a valve stage\'s bias settling shows here first.' },
-  { id: 'h3', label: 'H3', unit: 'dBc', needsTone: true, decimals: 2, defaultTolerance: 1,
+  { id: 'h3', label: 'H3', unit: 'dBc', deltaUnit: 'dB', needsTone: true, decimals: 2, defaultTolerance: 1,
     title: 'The third harmonic against the tone.' },
-  { id: 'noise', label: 'Noise density', unit: 'dBV/√Hz', needsTone: false, decimals: 2, defaultTolerance: 1,
+  { id: 'noise', label: 'Noise density', unit: 'dBV/√Hz', deltaUnit: 'dB', needsTone: false, decimals: 2, defaultTolerance: 1,
     title: 'The noise density over the measurement band — hum and noise settling as the heaters and supplies do.' },
 ]
 
@@ -136,8 +141,9 @@ export interface MonitorSeriesReadings {
   driftPerMin: number | null
   /**
    * Seconds from the first reading to the first one after which every reading stays within
-   * ±tolerance of the last. Null where only the last reading itself is within it — a series that
-   * has not yet been seen to settle — and with fewer than three readings.
+   * ±tolerance of the last — once that has been *seen*: the readings inside the band must span at
+   * least as long as it took to get there, and number at least `SETTLE_MIN_READINGS`. Null until
+   * then, which is what "not yet" means. See settleTime for why the hold is required.
    */
   settleS: number | null
 }
@@ -196,15 +202,30 @@ function driftRate(series: MonitorSeries, windowS: number): number | null {
   return den > 0 ? (num / den) * 60 : null
 }
 
+/** The fewest readings a settled stretch may hold, its first included. */
+export const SETTLE_MIN_READINGS = 5
+
+/**
+ * When the series came within `tolerance` of its newest reading for good, measured from its first.
+ *
+ * <p><b>The hold is the rule, not a refinement.</b> "Within the tolerance of the newest" alone calls
+ * any drift slower than the tolerance per interval settled: a 60 s warm-up read every 3 s moves
+ * 0.04 dB a reading at the start, under a 0.05 dB tolerance, and read "settled 9 s" twelve seconds
+ * in, with the level plainly still climbing. So the stretch inside the band must have lasted at least
+ * as long as it took to reach it and hold `SETTLE_MIN_READINGS` readings. On an exponential approach
+ * nothing earlier than the true settle time survives that, and the true one is confirmed once the
+ * run is twice as long -- six minutes for the simulator's three-minute warm-up.</p>
+ */
 function settleTime(series: MonitorSeries, tolerance: number): number | null {
   const n = series.v.length
-  if (n < 3 || !(tolerance > 0)) return null
+  if (n < SETTLE_MIN_READINGS || !(tolerance > 0)) return null
   const final = series.v[n - 1]
   let first = n - 1
   while (first > 0 && Math.abs(series.v[first - 1] - final) <= tolerance) first--
-  // Only the last reading itself is within the band: nothing says it will stay there.
-  if (first === n - 1) return null
-  return series.t[first] - series.t[0]
+  const held = series.t[n - 1] - series.t[first]
+  const took = series.t[first] - series.t[0]
+  if (n - first < SETTLE_MIN_READINGS || held < took) return null
+  return took
 }
 
 /** A figure in its own unit, or a dash. */
@@ -212,7 +233,8 @@ export function formatFigure(value: number | null, metric: MonitorMetric, signed
   if (value === null || !Number.isFinite(value)) return '—'
   const meta = monitorMetric(metric)
   const text = value.toFixed(meta.decimals)
-  return `${signed && value > 0 ? '+' : ''}${text} ${meta.unit}`
+  // Signed is a difference of two readings, so it takes the difference's unit.
+  return `${signed && value > 0 ? '+' : ''}${text} ${signed ? meta.deltaUnit : meta.unit}`
 }
 
 /** A settle time as a reader takes it: seconds, then minutes and seconds. */

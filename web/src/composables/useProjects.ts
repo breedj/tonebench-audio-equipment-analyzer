@@ -171,15 +171,22 @@ export function useProjects() {
    * on), then loads this one's parameters — silent ones (spectrum, ranges) applied immediately,
    * generator/acquisition staged into loadedParams for the Run button. See SpectrumConfigPanel.vue and App.vue's runFromCurrentSettings.
    */
-  async function selectType(id: number) {
+  async function selectType(id: number, options: { reattach?: boolean } = {}) {
     const changing = id !== currentTypeId.value
+    // `reattach` is the one way past the run lock: a page loaded mid-run opening the measurement the
+    // server says the run belongs to (App.vue's reattachToActiveRun). It neither stops that run --
+    // it is the run being returned to -- nor asks about unsaved edits, nothing being open.
     // Silently, and that is deliberate: the sidebar has already greyed every row that would get
     // here, so the refusal is visible before the click rather than afterwards, and the standing
     // sentence it used to print took a line of the sidebar for the length of every run (Joost,
     // 2026-10-17). This still guards the paths that do not go through those rows.
-    if (changing && runActive.value) return
-    if (changing && !(await confirmDiscardCurrentIfDirty())) return
-    await stopRun()
+    if (options.reattach) {
+      if (currentTypeId.value !== null) return
+    } else {
+      if (changing && runActive.value) return
+      if (changing && !(await confirmDiscardCurrentIfDirty())) return
+      await stopRun()
+    }
     // After the stop and before the selection moves — see `liveStateReset`. A failure here is not
     // worth refusing the selection over: the worst case is the previous measurement's spectrum
     // staying on screen, which is what this whole path is a fix for and not a reason to strand the

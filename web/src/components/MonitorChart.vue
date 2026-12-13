@@ -9,7 +9,7 @@ import { exportGridTheme } from '../charts/palette'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useZoomBounds } from '../composables/useZoomBounds'
-import { responseOverlayDash } from '../measurements/sweepOverlayStyles'
+import { drawnOverlayDash } from '../measurements/sweepOverlayStyles'
 import type { MonitorDisplay } from '../monitor/display'
 import { annotationQuantityOf, monitorMetric } from '../monitor/readings'
 import { columnExtent, MIN_SPAN, monitorChartSeries, paddedWindow, timeUnitFor, type MonitorColumn } from '../monitor/series'
@@ -250,7 +250,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
           width: c.axis === 'y2' ? Math.max(1, lineWidth - 0.5) : lineWidth,
           spanGaps: true,
           dash: stored
-            ? (responseOverlayDash(props.overlays, c.run as number, liveDrawn) ?? undefined)
+            ? (drawnOverlayDash(props.overlays, c.run as number, liveDrawn) ?? undefined)
             : c.axis === 'y2'
               ? [5, 4]
               : undefined,
@@ -313,7 +313,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
       legend: series.value.columns.map((c) => ({
         label: c.run === 'live' && primaryLabel ? `${primaryLabel} · ${c.channel === 'left' ? 'L' : 'R'}` : columnLabel(c),
         color: c.channel === 'left' ? THEME.light.left : THEME.light.right,
-        dash: c.run === 'live' ? (c.axis === 'y2' ? [5, 4] : undefined) : (responseOverlayDash(props.overlays, c.run, liveDrawn) ?? undefined),
+        dash: c.run === 'live' ? (c.axis === 'y2' ? [5, 4] : undefined) : (drawnOverlayDash(props.overlays, c.run, liveDrawn) ?? undefined),
       })),
     })
   } finally {

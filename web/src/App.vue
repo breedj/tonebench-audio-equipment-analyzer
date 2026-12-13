@@ -342,6 +342,7 @@ import {
   foreignLiveStores,
   liveOwnerKey,
   projectOwnerKey,
+  typeIdOfOwner,
   liveScreenStore,
   liveStoreForKind,
   releaseLive,
@@ -750,6 +751,7 @@ const {
   saveMeasurementTypeAs,
   saveProject,
   typeNotes,
+  selectType,
 } = useProjects()
 const projectSession = useProjectSession()
 
@@ -5811,6 +5813,23 @@ watch(anythingLive, (live) => {
 // because a reload lands mid-run often enough to matter: the status poll answers before the user
 // can click, but the first paint should not offer a row it is about to refuse.
 watch(anythingLive, setRunActive, { immediate: true })
+
+/**
+ * A page loaded mid-run opens the measurement the run belongs to. A reload selects nothing, and the
+ * run lock above greys every row while anything measures, so without this a run that outlived its
+ * page -- an hour-long monitor above all -- could not be reached again until it ended. The server
+ * names the owner (`GET /api/runs/active`), so this cannot open the wrong measurement: a run whose
+ * owner is another project's, or none, leaves the page as it is.
+ */
+let reattachAsked = false
+async function reattachToActiveRun() {
+  if (reattachAsked || !anythingLive.value || currentTypeId.value !== null || types.value.length === 0) return
+  reattachAsked = true
+  const { owner } = await api.getActiveRunOwner().catch(() => ({ owner: null }))
+  const id = typeIdOfOwner(owner, currentProjectKey.value)
+  if (id !== null && types.value.some((t) => t.id === id)) await selectType(id, { reattach: true })
+}
+watch([anythingLive, types, currentTypeId], () => void reattachToActiveRun(), { immediate: true })
 
 /**
  * Discards the live state that belongs to a measurement other than the one about to be selected.

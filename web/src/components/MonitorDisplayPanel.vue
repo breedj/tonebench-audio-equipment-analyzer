@@ -119,10 +119,10 @@ defineExpose({ autofitAll })
       <label class="tb-check-row"><input v-model="showLeft" type="checkbox" class="tb-check" /> Left input</label>
       <label class="tb-check-row"><input v-model="showRight" type="checkbox" class="tb-check" /> Right input</label>
     </div>
-    <div class="grid grid-cols-[1fr_auto] items-center gap-x-2.5 gap-y-1.5 text-xs" title="Settled is from the first reading after which every reading stays within ± this of the last.">
+    <div class="grid grid-cols-[1fr_auto] items-center gap-x-2.5 gap-y-1.5 text-xs" title="Settled is from the first reading after which every reading stays within ± this of the newest, once it has stayed there as long as it took to get there.">
       <template v-for="m in offered()" :key="m.id">
         <span :class="hasReadings(m.id) ? 'text-neutral-700 dark:text-neutral-300' : 'text-neutral-400 dark:text-neutral-500'">
-          Settled within ± ({{ m.unit }}) · {{ m.label }}
+          Settled within ± ({{ m.deltaUnit }}) · {{ m.label }}
         </span>
         <input
           :value="toleranceOf(m.id)"

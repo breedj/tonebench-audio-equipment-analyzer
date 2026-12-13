@@ -83,6 +83,7 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(RunOwnerRequest))]
 // And the body of POST /api/runs/forget, which names the measurements that have stopped existing.
 [JsonSerializable(typeof(RunOwnersRequest))]
+[JsonSerializable(typeof(ActiveRunResponse))]
 [JsonSerializable(typeof(SweepOwnerResponse))]
 [JsonSerializable(typeof(StoredSweepResponse))]
 [JsonSerializable(typeof(ThdVsFrequencyParameters))]

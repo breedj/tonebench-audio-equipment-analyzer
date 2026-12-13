@@ -252,6 +252,19 @@ export function impedanceOverlayDash(overlays: OverlayEntry[], id: number, liveD
   return runDash(overlayRunIndex(idx, liveDrawn))
 }
 
+/**
+ * The dash a stored run draws in, by its place among `drawn` -- the list a curve screen has
+ * already narrowed to its own kind. For the screens whose stored runs are not response-shaped
+ * (potentiometer tracking, the monitor): `responseOverlayDash` below counts only overlays carrying
+ * response traces, so for those it answered null, and every stored run was drawn solid -- the live
+ * run's own line, the two then telling apart only by where they stop.
+ */
+export function drawnOverlayDash(drawn: OverlayEntry[], id: number, liveDrawn: boolean): number[] | null {
+  const idx = drawn.filter((o) => o.visible).findIndex((o) => o.id === id)
+  if (idx < 0) return null
+  return runDash(overlayRunIndex(idx, liveDrawn))
+}
+
 export function responseOverlayDash(overlays: OverlayEntry[], id: number, liveDrawn: boolean): number[] | null {
   const idx = responseOverlays(overlays).findIndex((o) => o.id === id)
   if (idx < 0) return null

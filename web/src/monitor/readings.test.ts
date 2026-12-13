@@ -52,11 +52,30 @@ describe('seriesReadings', () => {
   })
 
   it('has not settled while only the last reading is in the band', () => {
-    expect(seriesReadings({ t: [0, 1, 2, 3], v: [0, 1, 2, 3] }, 0.5).settleS).toBeNull()
+    expect(seriesReadings({ t: [0, 1, 2, 3, 4, 5], v: [0, 1, 2, 3, 4, 5] }, 0.5).settleS).toBeNull()
   })
 
-  it('a flat series settled at the first reading', () => {
-    expect(seriesReadings({ t: [0, 5, 10], v: [1, 1, 1] }, 0.01).settleS).toBe(0)
+  it('a flat series settled at the first reading, once it has five', () => {
+    expect(seriesReadings({ t: [0, 5, 10, 15], v: [1, 1, 1, 1] }, 0.01).settleS).toBeNull()
+    expect(seriesReadings({ t: [0, 5, 10, 15, 20], v: [1, 1, 1, 1, 1] }, 0.01).settleS).toBe(0)
+  })
+
+  it('never calls a warm-up settled before it is: a drift under the tolerance per reading is still drift', () => {
+    // The case the browser showed: a 60 s warm-up read every 3 s moves 0.04 dB a reading at first,
+    // under 0.05 dB, and read "settled 9 s" twelve seconds in.
+    const expected = 60 * Math.log(1 / 0.05)
+    for (let end = 6; end <= 600; end += 3) {
+      const settle = seriesReadings(warmUp(-20, -1, 60, 3, end), 0.05).settleS
+      if (settle !== null) expect(settle, `at ${end} s`).toBeGreaterThan(expected - 6)
+    }
+  })
+
+  it('confirms the true settle time once the run is twice as long', () => {
+    const expected = 60 * Math.log(1 / 0.05)
+    expect(seriesReadings(warmUp(-20, -1, 60, 3, 300), 0.05).settleS).toBeNull()
+    const settle = seriesReadings(warmUp(-20, -1, 60, 3, 2 * Math.ceil(expected / 3) * 3), 0.05).settleS
+    expect(settle).not.toBeNull()
+    expect(Math.abs(settle! - expected)).toBeLessThanOrEqual(3)
   })
 
   it('reads the drift rate per minute over the last window only', () => {
@@ -104,7 +123,7 @@ describe('monitorReadingRows', () => {
 describe('formatting', () => {
   it('writes a figure in its own unit, with a dash for nothing', () => {
     expect(formatFigure(-20.0123, 'level')).toBe('-20.012 dBV')
-    expect(formatFigure(0.05, 'level', true)).toBe('+0.050 dBV')
+    expect(formatFigure(0.05, 'level', true)).toBe('+0.050 dB')
     expect(formatFigure(null, 'thd')).toBe('—')
   })
 
@@ -113,5 +132,14 @@ describe('formatting', () => {
     expect(formatSettle(42)).toBe('42 s')
     expect(formatSettle(180)).toBe('3 min')
     expect(formatSettle(185)).toBe('3 min 5 s')
+  })
+})
+
+describe('a difference of two readings', () => {
+  it('is written in the difference’s unit: a drift of a dBV level is dB, of a percentage still %', () => {
+    expect(formatFigure(0.822, 'level', true)).toBe('+0.822 dB')
+    expect(formatFigure(-14.128, 'level')).toBe('-14.128 dBV')
+    expect(formatFigure(-3, 'h2', true)).toBe('-3.00 dB')
+    expect(formatFigure(0.01, 'thd', true)).toBe('+0.0100 %')
   })
 })

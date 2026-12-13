@@ -96,6 +96,17 @@ export function liveOwnerKey(projectKey: string | null, typeId: number | null): 
   return projectKey === null || typeId === null ? null : `${projectKey}:${typeId}`
 }
 
+/**
+ * The measurement type an owner key names, when the key is of `projectKey`'s project; null for any
+ * other project's key or one that is not a key. The project half holds colons of its own (a
+ * timestamp), so the type is what follows the project key, never what follows the last colon alone.
+ */
+export function typeIdOfOwner(owner: string | null | undefined, projectKey: string | null): number | null {
+  if (!owner || projectKey === null || !owner.startsWith(`${projectKey}:`)) return null
+  const rest = owner.slice(projectKey.length + 1)
+  return /^\d+$/.test(rest) ? Number(rest) : null
+}
+
 /** Owner key per store, or absent for a store nothing has filled since the app started. */
 export type LiveOwners = Partial<Record<LiveStore, string>>
 

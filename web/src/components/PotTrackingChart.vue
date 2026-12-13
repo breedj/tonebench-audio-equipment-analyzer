@@ -9,7 +9,7 @@ import { exportGridTheme } from '../charts/palette'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useZoomBounds } from '../composables/useZoomBounds'
-import { responseOverlayDash } from '../measurements/sweepOverlayStyles'
+import { drawnOverlayDash } from '../measurements/sweepOverlayStyles'
 import type { PotTrackingDisplay } from '../potTracking/display'
 import { potTrackingSeries } from '../potTracking/series'
 import type { AnnotationStyle, ChartAnnotation } from '../measurements/chartAnnotations'
@@ -321,7 +321,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         stroke: t.trace,
         width: width_,
         spanGaps: true,
-        dash: responseOverlayDash(props.overlays, run.id, props.bins.length > 0) ?? undefined,
+        dash: drawnOverlayDash(props.overlays, run.id, props.bins.length > 0) ?? undefined,
         points: { show: false },
         alpha: props.bins.length > 0 ? 0.7 : 1,
       })),
@@ -384,7 +384,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
         ...storedRuns.value.map((run) => ({
           label: run.name,
           color: THEME.light.trace,
-          dash: responseOverlayDash(props.overlays, run.id, props.bins.length > 0) ?? undefined,
+          dash: drawnOverlayDash(props.overlays, run.id, props.bins.length > 0) ?? undefined,
         })),
       ],
     })

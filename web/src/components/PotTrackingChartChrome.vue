@@ -7,7 +7,7 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { curveOverlayScreen } from '../measurements/overlayScope'
 import { visibleCurveOverlays } from '../measurements/responseOverlayColors'
-import { SWEEP_OVERLAY_DASH, responseOverlayDash } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, drawnOverlayDash } from '../measurements/sweepOverlayStyles'
 import {
   formatPotAttenuationDb,
   formatPotErrorDb,
@@ -92,7 +92,7 @@ const historyChips = computed(() => {
       id: o.id,
       name: o.detail.name,
       visible: o.visible,
-      dash: ((o.visible ? responseOverlayDash(drawn, o.id, (props.status?.bins.length ?? 0) > 0) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
+      dash: ((o.visible ? drawnOverlayDash(drawn, o.id, (props.status?.bins.length ?? 0) > 0) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
     }))
 })
 

@@ -5,7 +5,7 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { curveOverlayScreen } from '../measurements/overlayScope'
 import { visibleCurveOverlays } from '../measurements/responseOverlayColors'
-import { SWEEP_OVERLAY_DASH, responseOverlayDash } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, drawnOverlayDash } from '../measurements/sweepOverlayStyles'
 import {
   formatFigure,
   formatSettle,
@@ -87,7 +87,7 @@ const historyChips = computed(() => {
       id: o.id,
       name: o.detail.name,
       visible: o.visible,
-      dash: ((o.visible ? responseOverlayDash(drawn, o.id, (props.status?.pointCount ?? 0) > 0) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
+      dash: ((o.visible ? drawnOverlayDash(drawn, o.id, (props.status?.pointCount ?? 0) > 0) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
     }))
 })
 
@@ -144,7 +144,7 @@ const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg b
       </span>
       <span
         :class="READOUT"
-        :title="`From the first reading to the first one after which every reading stays within ±${props.tolerance} ${meta.unit} of the newest. 'Not yet' while only the newest itself is in that band. The tolerance is in Figures.`"
+        :title="`From the first reading to the first one after which every reading stays within ±${props.tolerance} ${meta.deltaUnit} of the newest — counted only once the figure has stayed in that band at least as long as it took to get there, and for five readings. 'Not yet' until then. The tolerance is in Figures.`"
         data-monitor-settled
       >
         <span class="text-[11px] font-semibold text-neutral-600 dark:text-neutral-300">Settled ±{{ props.tolerance }}</span>

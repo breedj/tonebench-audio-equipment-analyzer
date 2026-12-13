@@ -93,8 +93,8 @@ describe('monitorMeasurementSections', () => {
     if (table.kind !== 'table') return
     const level = table.cells!.find((c) => c[0] === 'Level')!
     // τ·ln(1/0.05) = 180 s: the first reading on the 5 s grid past it.
-    expect(level[8]).toBe('3 min (±0.05 dBV)')
-    expect(level[4]).toBe('+1.000 dBV')
+    expect(level[8]).toBe('3 min (±0.05 dB)')
+    expect(level[4]).toBe('+1.000 dB')
     expect(note.kind === 'paragraph' && note.text).toContain('1 of them suspect')
   })
 

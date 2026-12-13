@@ -13,7 +13,7 @@
  */
 import { computed } from 'vue'
 import type { MetricTile } from '../metrics'
-import { barFraction, barTicks, formatBarTick, readoutParts, type ReadoutWidget } from '../readouts/widgets'
+import { barFraction, barTicks, formatBarTick, readoutParts, secondaryFontPx, type ReadoutWidget } from '../readouts/widgets'
 import { readoutAccent } from '../readouts/accent'
 import { sparkGeometry, type SparkValue } from '../readouts/spark'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -69,6 +69,12 @@ const fraction = computed(() => (props.widget.bar ? barFraction(barValue.value, 
 const ticks = computed(() => (props.widget.bar ? barTicks(props.widget.bar) : []))
 const barUnit = computed(() => props.tile?.bar?.unit ?? '')
 
+/**
+ * The second line's size, by the tile's height (Joost, 2026-12-13: at 13 px it was small under a
+ * figure that fills the tile). Two rows keep the old 14; a tall tile reads it from the bench too.
+ */
+const secondaryPx = computed(() => secondaryFontPx(props.rows))
+
 const caption = computed(() => [props.tile?.qualifier, props.tile?.band].filter(Boolean).join(' · '))
 
 const title = computed(() => {
@@ -105,7 +111,7 @@ const accent = computed(() =>
 
 <template>
   <div
-    class="group/tile panel-surface relative flex min-h-0 min-w-0 flex-col rounded-xl border border-l-[3px] border-neutral-200 dark:border-neutral-800"
+    class="group/tile relative flex min-h-0 min-w-0 flex-col rounded-xl border border-l-[3px] border-[color:var(--border-readout)] bg-[var(--surface-readout)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
     :data-readout-id="widget.id"
     :class="lifted ? 'z-10 shadow-lg ring-2 ring-[var(--kind-blue-chip-fg)]' : ''"
     :style="{ gridColumn: `${x + 1} / span ${cols}`, gridRow: `${y + 1} / span ${rows}`, borderLeftColor: side }"
@@ -179,10 +185,12 @@ const accent = computed(() =>
 
     <div
       v-if="rows >= 2 && (secondaryTile || caption)"
-      class="flex shrink-0 justify-center gap-2 truncate px-3 text-[13px] tabular-nums text-neutral-500 dark:text-neutral-400"
+      class="flex shrink-0 items-baseline justify-center gap-2 truncate px-3 tabular-nums text-neutral-500 dark:text-neutral-400"
+      :style="{ fontSize: `${secondaryPx}px` }"
+      data-readout-secondary
     >
       <span v-if="secondaryTile">{{ secondaryTile.caveat ? 'n/a' : secondaryTile.value }}</span>
-      <span v-if="caption" class="truncate text-[11px] leading-[19px]" :title="caption">{{ caption }}</span>
+      <span v-if="caption" class="truncate text-[11px]" :title="caption">{{ caption }}</span>
     </div>
 
     <!-- The sparkline (readouts/spark.ts): the reading across the sweep's points or the last
@@ -200,7 +208,7 @@ const accent = computed(() =>
             :class="i === spark.marked ? 'h-2.5 w-2.5 border-2' : 'h-1.5 w-1.5'"
             :style="
               i === spark.marked
-                ? { left: `${p.x / 10}%`, top: `${p.y}px`, borderColor: side, backgroundColor: 'var(--surface-panel)' }
+                ? { left: `${p.x / 10}%`, top: `${p.y}px`, borderColor: side, backgroundColor: 'var(--surface-readout)' }
                 : { left: `${p.x / 10}%`, top: `${p.y}px`, backgroundColor: side }
             "
           />
@@ -210,7 +218,7 @@ const accent = computed(() =>
 
     <div v-if="showBar && widget.bar" class="shrink-0 px-3 pb-2 pt-1.5">
       <div
-        class="h-2.5 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-900"
+        class="h-2.5 overflow-hidden rounded-full bg-[var(--surface-readout-track)]"
         role="meter"
         :aria-label="`${widget.metric} bar`"
         :aria-valuemin="widget.bar.min"
@@ -237,16 +245,17 @@ const accent = computed(() =>
       <div v-if="barUnit" class="text-center text-[10px] leading-3 text-neutral-400 dark:text-neutral-500">{{ barUnit }}</div>
     </div>
 
-    <!-- The resize grip: whole columns and rows, previewed while dragged. -->
+    <!-- The resize grip: whole columns and rows, previewed while dragged. 24 px with three strokes
+         (Joost, 2026-12-13, rafko87's mockup): the 16 px corner of two strokes was hard to find and hit. -->
     <button
       type="button"
-      class="absolute bottom-0.5 right-0.5 flex h-4 w-4 cursor-nwse-resize touch-none items-end justify-end text-neutral-300 hover:text-neutral-600 dark:text-neutral-600 dark:hover:text-neutral-300"
+      class="absolute bottom-0.5 right-0.5 flex h-6 w-6 cursor-nwse-resize touch-none items-end justify-end p-0.5 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
       :aria-label="`Resize the ${widget.metric} tile`"
       title="Drag to resize this tile"
       @pointerdown="emit('resizeStart', $event)"
     >
-      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-        <path d="M9 3L3 9M9 6L6 9" />
+      <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <path d="M14 2L2 14M14 6.5L6.5 14M14 11L11 14" />
       </svg>
     </button>
   </div>

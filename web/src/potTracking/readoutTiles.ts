@@ -4,6 +4,7 @@ import type { ReadoutCatalogue } from '../readouts/widgets'
 import {
   formatPotAttenuationDb,
   formatPotErrorDb,
+  potBinAtCursor,
   potTrackingReadings,
   potVerdictLabel,
   POT_QUOTED_ATTENUATIONS_DB,
@@ -20,6 +21,12 @@ import {
  * The curve tiles are `potTrackingReadings` on the curve the chart and the Measurements tab are
  * judged on — the live run's, or the stored result on screen — so a tile cannot quote a figure the
  * tab beside it disagrees with.</p>
+ *
+ * <p><b>The chart's cursor takes the live tiles over</b> (Joost, 2026-12-13): Error and Attenuation
+ * then read the curve's bin under the cursor. A pinned cursor does so always; a hovered one only
+ * while stopped, since during a run the hand is on the knob and a pointer left resting on the chart
+ * must not freeze the figure being watched. A bin holds the error only, so the two levels and the
+ * two channels' attenuations read n/a at the cursor rather than the newest record's beside it.</p>
  */
 export const POT_TRACKING_READOUT_LABELS = [
   'Error dB',
@@ -47,6 +54,14 @@ export function errorAtLabel(atDb: number): string {
 export const POT_NOT_RUNNING_CAVEAT = 'only while tracking: this is the pot’s position now'
 export const POT_NOTHING_MEASURED_CAVEAT = 'nothing measured yet'
 export const POT_UNDER_FLOOR_WARNING = 'under the floor margin — not on the curve'
+export const POT_CURSOR_ERROR_ONLY_CAVEAT = 'at the cursor the curve holds the error only'
+export const POT_NO_BIN_AT_CURSOR_CAVEAT = 'this curve has no bin at the cursor'
+
+/** Where the chart's cursor is, and whether it was pinned by a click or only hovered. */
+export interface PotCursor {
+  attenuationDb: number
+  pinned: boolean
+}
 
 const LIVE_LABELS: ReadonlySet<string> = new Set([
   'Error dB',
@@ -76,11 +91,24 @@ export function potTrackingReadoutTiles(
   bins: readonly PotTrackingBinJson[],
   binWidthDb: number,
   tolerance: Readonly<PotTolerance>,
+  cursor: PotCursor | null = null,
 ): MetricTile[] {
   const tiles = new Map<string, MetricTile>()
   const put = (tile: MetricTile) => tiles.set(tile.label, tile)
 
-  const live = running ? (status?.live ?? null) : null
+  const atCursor = cursor !== null && (cursor.pinned || !running)
+  const live = running && !atCursor ? (status?.live ?? null) : null
+  if (atCursor) {
+    const bin = potBinAtCursor(bins, cursor.attenuationDb, binWidthDb)
+    if (bin) {
+      put({ label: 'Error dB', value: formatPotErrorDb(bin.meanErrorDb), bar: { value: bin.meanErrorDb, scale: 'gain', unit: 'dB' } })
+      put({ label: 'Attenuation dB', value: formatPotAttenuationDb(bin.attenuationDb), bar: { value: bin.attenuationDb, scale: 'gain', unit: 'dB' } })
+    } else {
+      put({ label: 'Error dB', value: NOT_APPLICABLE, caveat: POT_NO_BIN_AT_CURSOR_CAVEAT })
+      put({ label: 'Attenuation dB', value: formatPotAttenuationDb(cursor.attenuationDb), bar: { value: cursor.attenuationDb, scale: 'gain', unit: 'dB' } })
+    }
+    for (const label of LIVE_LABELS) if (!tiles.has(label)) put({ label, value: NOT_APPLICABLE, caveat: POT_CURSOR_ERROR_ONLY_CAVEAT })
+  }
   if (live) {
     const under = live.valid ? {} : { warning: POT_UNDER_FLOOR_WARNING }
     if (live.errorDb !== null) {

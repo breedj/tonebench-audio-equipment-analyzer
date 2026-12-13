@@ -217,6 +217,15 @@ const { showPage } = useManual()
       quotes included.
     </p>
     <p>
+      <strong>The chart's cursor reads the curve onto the tiles.</strong> Stopped, moving the pointer
+      over the chart puts the error of the bin under it, and that bin's attenuation, on the Error and
+      Attenuation tiles. A click pins the cursor there as a blue line, which then holds while the
+      pointer goes to the tiles; a click on the same place releases it. While the run is going only a
+      pinned cursor takes the tiles over, so a pointer left resting on the chart cannot freeze the
+      figure a hand on the knob is watching. A bin holds the error alone, so at the cursor the two
+      levels read n/a rather than a figure from another moment.
+    </p>
+    <p>
       <strong>Annotations</strong> are notes on the chart — a point or a box — placed from that
       tab and kept with the measurement, as on every other chart; a saved result keeps the ones that
       were on the chart when it was saved, and a report prints them as a numbered table.

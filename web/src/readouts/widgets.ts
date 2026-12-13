@@ -76,6 +76,11 @@ export const READOUT_GRID_COLUMNS = 12
  * twelfth of the panel's width until then, so a narrow window squeezed every tile.
  */
 export const READOUT_COL_PX = 100
+
+/** The second line under the figure, px: 14 on a two-row tile, 17 on three, 20 from four rows up. */
+export function secondaryFontPx(rows: number): number {
+  return rows >= 4 ? 20 : rows === 3 ? 17 : 14
+}
 /** One grid row; a tile is a whole number of them, so a row of tiles lines up. */
 export const READOUT_ROW_PX = 64
 export const READOUT_MIN_COLS = 2

@@ -39,6 +39,10 @@ import ChartAnnotationOverlay from './ChartAnnotationOverlay.vue'
  *
  * <p>Stored results are drawn as a line each in their own dash, as on the response charts, with no
  * band: three overlapping bands are mud, and the band belongs to the run being read.</p>
+ *
+ * <p><b>The cursor</b> is the response chart's pair: `cursorAt` is the hover, `cursorPin` a click,
+ * both naming a column of the shared x array, and the pin is owned by the parent so it outlives the
+ * pointer leaving the plot. The Readouts tab reads them (potTracking/readoutTiles.ts).</p>
  */
 const annotationArmed = defineModel<AnnotationStyle | null>('annotationArmed', { default: null })
 /** The measurement's notes; this chart draws the ones whose view is the tracking chart's. */
@@ -57,7 +61,16 @@ const props = withDefaults(defineProps<{
   deepestValidDb: number | null
   overlays: OverlayEntry[]
   display: Readonly<PotTrackingDisplay>
-}>(), { chrome: false, annotationNumbers: true })
+  /** The pinned cursor's attenuation, dB, owned by the parent; undefined on a chart that offers no pin. */
+  pinnedDb?: number | null
+}>(), { chrome: false, annotationNumbers: true, pinnedDb: undefined })
+
+const emit = defineEmits<{
+  /** The column under the pointer, dB of attenuation; null once it leaves the plot. */
+  cursorAt: [attenuationDb: number | null]
+  /** A click: pin this column, or null to release the pin. */
+  cursorPin: [attenuationDb: number | null]
+}>()
 
 const { isDark } = useAppTheme()
 
@@ -70,10 +83,12 @@ const THEME = {
   dark: {
     axis: '#a3a3a3', grid: '#404040', gridWidth: 1, trace: '#fb923c', band: 'rgba(251,146,60,0.22)',
     tolerance: '#4ade80', toleranceFill: 'rgba(74,222,128,0.07)', floor: '#a3a3a3', marker: '#fbbf24', invalid: '#737373',
+    pin: '#60a5fa',
   },
   light: {
     axis: '#525252', grid: '#e5e5e5', gridWidth: 1, trace: '#ea580c', band: 'rgba(234,88,12,0.18)',
     tolerance: '#16a34a', toleranceFill: 'rgba(22,163,74,0.06)', floor: '#737373', marker: '#b45309', invalid: '#a3a3a3',
+    pin: '#2563eb',
   },
 } as const
 
@@ -209,6 +224,27 @@ function markerPlugin(t: Theme, interactive: boolean): uPlot.Plugin {
             ctx.setLineDash([])
           }
 
+          const pinned = props.pinnedDb
+          if (interactive && pinned != null) {
+            const x = u.valToPos(pinned, 'x', true)
+            ctx.strokeStyle = t.pin
+            ctx.lineWidth = 1.5 * devicePixelRatio
+            ctx.beginPath()
+            ctx.moveTo(x, u.bbox.top)
+            ctx.lineTo(x, u.bbox.top + u.bbox.height)
+            ctx.stroke()
+            const idx = series.value.x.findIndex((v) => Math.abs(v - pinned) < 1e-6)
+            // The curve the readouts read: the live one, else the first stored result drawn.
+            const errorDb = idx >= 0 ? (series.value.live[idx] ?? series.value.stored[0]?.[idx] ?? null) : null
+            if (errorDb != null) {
+              const y = u.valToPos(Math.max(window_.value.yMin, Math.min(window_.value.yMax, errorDb)), 'y', true)
+              ctx.beginPath()
+              ctx.arc(x, y, 4.5 * devicePixelRatio, 0, 2 * Math.PI)
+              ctx.lineWidth = 2 * devicePixelRatio
+              ctx.stroke()
+            }
+          }
+
           const live = props.live
           if (interactive && live && live.attenuationDb !== null && live.errorDb !== null) {
             const x = u.valToPos(live.attenuationDb, 'x', true)
@@ -303,6 +339,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
       ? {
           setScale: [(u: uPlot) => noteScale(u)],
           setSelect: [(u: uPlot) => noteZoomGesture(u)],
+          setCursor: [(u: uPlot) => emitCursorAt(columnAt(u))],
         }
       : {},
   }
@@ -359,6 +396,41 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
 
 defineExpose({ exportPng, currentWindow, resetZoom })
 
+/** The x column uPlot's cursor names, or null off the plot. */
+function columnAt(u: uPlot): number | null {
+  const idx = u.cursor.idx
+  return idx != null && idx >= 0 ? ((u.data[0]?.[idx] as number | undefined) ?? null) : null
+}
+
+let lastCursorAt: number | null = null
+/** Emitted only on a change of column: setCursor fires on every pointer move. */
+function emitCursorAt(db: number | null) {
+  if (db === lastCursorAt) return
+  lastCursorAt = db
+  emit('cursorAt', db)
+}
+
+/** A press that travels further than this is a drag-zoom, not a click. */
+const CLICK_SLOP_PX = 4
+let pressOrigin: { x: number; y: number } | null = null
+function notePressOrigin(event: MouseEvent) {
+  pressOrigin = { x: event.clientX, y: event.clientY }
+}
+
+/** A click pins the column under the pointer, moves the pin there, or releases it when it is already on it. */
+function onPlotClick(event: MouseEvent) {
+  const origin = pressOrigin
+  pressOrigin = null
+  const u = plot.value
+  if (!u || props.pinnedDb === undefined) return
+  if (origin && (Math.abs(event.clientX - origin.x) > CLICK_SLOP_PX || Math.abs(event.clientY - origin.y) > CLICK_SLOP_PX)) return
+  // Armed, the click places a note instead: one click cannot sensibly do both.
+  if (annotationArmed.value !== null) return
+  const db = columnAt(u)
+  if (db == null) return
+  emit('cursorPin', props.pinnedDb !== null && Math.abs(props.pinnedDb - db) < 1e-6 ? null : db)
+}
+
 function rebuild() {
   const el = container.value
   if (!el) return
@@ -372,6 +444,8 @@ function rebuild() {
   attachAnnotationListeners(plot.value, annotationOverlay)
   syncBoxDragMode(plot.value, annotationOverlay.armedForBox.value, DRAG_RESTING)
   plot.value.over.addEventListener('dblclick', resetZoom)
+  plot.value.over.addEventListener('mousedown', notePressOrigin)
+  plot.value.over.addEventListener('click', onPlotClick)
   refresh()
 }
 
@@ -451,7 +525,10 @@ watch(
   () => [window_.value.xMin, window_.value.xMax, window_.value.yMin, window_.value.yMax],
   () => resetZoom(),
 )
-watch(() => [props.display.showBand, props.display.showTolerance, props.display.toleranceDb, props.display.toleranceDownToDb], () => plot.value?.redraw())
+watch(
+  () => [props.display.showBand, props.display.showTolerance, props.display.toleranceDb, props.display.toleranceDownToDb, props.pinnedDb],
+  () => plot.value?.redraw(),
+)
 </script>
 
 <template>

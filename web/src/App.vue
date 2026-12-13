@@ -295,6 +295,7 @@ import { sweepPointTiles } from './sweep/pointTiles'
 import { RESPONSE_READOUT_CATALOGUE, responseReadoutTiles } from './response/readoutTiles'
 import { IMPEDANCE_READOUT_CATALOGUE, impedanceReadoutTiles } from './impedance/readoutTiles'
 import { POT_TRACKING_READOUT_CATALOGUE, potTrackingReadoutTiles } from './potTracking/readoutTiles'
+import { formatPotAttenuationDb } from './potTracking/readings'
 import { delayReadings, delayResponseTrace, primaryResponseTrace } from './response/measurements'
 import { formatHz } from './response/format'
 import { useBandwidthReference } from './composables/useBandwidthReference'
@@ -4213,8 +4214,32 @@ function cancelPotTracking() {
 }
 
 function clearPotTracking() {
-  return withErrorReporting(() => clearPotTrackingRun())
+  return withErrorReporting(async () => {
+    await clearPotTrackingRun()
+    // The pin names a column of a curve that has just gone, as on the response screen.
+    pinnedPotDb.value = null
+    hoveredPotDb.value = null
+  })
 }
+
+/**
+ * The pot chart's cursor (Joost, 2026-12-13): the pinned column beats the hovered one, and either
+ * takes the Readouts tab's Error and Attenuation tiles over -- the hover only while stopped (see
+ * potTracking/readoutTiles.ts). Dropped on a measurement change, the response screen's rule.
+ */
+const pinnedPotDb = ref<number | null>(null)
+const hoveredPotDb = ref<number | null>(null)
+watch(currentTypeId, () => {
+  pinnedPotDb.value = null
+  hoveredPotDb.value = null
+})
+const potTrackingCursor = computed<import('./potTracking/readoutTiles').PotCursor | null>(() =>
+  pinnedPotDb.value !== null
+    ? { attenuationDb: pinnedPotDb.value, pinned: true }
+    : hoveredPotDb.value !== null
+      ? { attenuationDb: hoveredPotDb.value, pinned: false }
+      : null,
+)
 
 /**
  * The curve the screen's figures are read off -- Autofit, the chips, the Measurements tab: the live
@@ -4238,13 +4263,25 @@ const potTrackingReadoutTileSet = computed(() => {
     potTrackingFitBins.value,
     potTrackingFitBinWidthDb.value,
     potTrackingTolerance.value,
+    potTrackingCursor.value,
   )
   return { L: tiles, R: tiles }
 })
 const potTrackingReadoutLabel = computed(() => {
   const stored = potTrackingShownStored.value
-  if (stored) return `Curve tiles: ${stored.detail.name}, the stored result on the chart`
-  return potTrackingRunning.value ? 'Live tiles: the newest record · curve tiles: this run' : 'Curve tiles: the last run · live tiles only while tracking'
+  const cursor = potTrackingCursor.value
+  const curve = stored ? `curve tiles: ${stored.detail.name}, the stored result on the chart` : null
+  let live: string
+  if (cursor && (cursor.pinned || !potTrackingRunning.value)) {
+    live = cursor.pinned
+      ? `Error and Attenuation: the pinned cursor, ${formatPotAttenuationDb(cursor.attenuationDb)} — click it again on the chart to release it`
+      : `Error and Attenuation: the cursor, ${formatPotAttenuationDb(cursor.attenuationDb)} — click the chart to pin it`
+  } else if (potTrackingRunning.value) {
+    live = 'Live tiles: the newest record — click the chart to pin a cursor'
+  } else {
+    live = 'Error and Attenuation: move the pointer over the chart, or click it to pin a cursor'
+  }
+  return [live, curve ?? (potTrackingRunning.value ? 'curve tiles: this run' : 'curve tiles: the last run')].join(' · ')
 })
 const potTrackingDisplayPanels = new Map<string, { autofitAll: () => void }>()
 function onPotTrackingDisplayPanel(section: string, el: unknown) {
@@ -9325,7 +9362,10 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :deepest-valid-db="potTrackingStatus?.deepestValidDb ?? null"
                   :overlays="visiblePotTrackingOverlays"
                   :display="potTrackingDisplay"
+                  :pinned-db="pinnedPotDb"
                   chrome
+                  @cursor-at="hoveredPotDb = $event"
+                  @cursor-pin="pinnedPotDb = $event"
                 >
                   <template #chrome="z">
                     <PotTrackingChartChrome

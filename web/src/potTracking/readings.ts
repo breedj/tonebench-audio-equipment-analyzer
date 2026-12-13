@@ -111,6 +111,25 @@ export function potTrackingReadings(
   }
 }
 
+/**
+ * The bin the chart's cursor sits on: the nearest within half a bin width, or null where this curve
+ * has none there -- a cursor column can belong to another curve on the chart (a stored result), and
+ * a figure from the neighbouring bin would be quoted at an attenuation it was not measured at.
+ */
+export function potBinAtCursor(
+  bins: readonly PotTrackingBinJson[],
+  atDb: number,
+  binWidthDb = 0.5,
+): PotTrackingBinJson | null {
+  let best: PotTrackingBinJson | null = null
+  for (const bin of bins) {
+    const distance = Math.abs(bin.attenuationDb - atDb)
+    if (distance > binWidthDb / 2 + 1e-6) continue
+    if (!best || distance < Math.abs(best.attenuationDb - atDb)) best = bin
+  }
+  return best
+}
+
 /** An error in dB, signed, two decimals, with a real minus sign: "+0.42 dB", "−1.08 dB". */
 export function formatPotErrorDb(db: number | null | undefined): string {
   if (db === null || db === undefined || !Number.isFinite(db)) return '—'

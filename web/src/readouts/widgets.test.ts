@@ -8,6 +8,7 @@ import {
   DEFAULT_READOUT_WIDGETS,
   DEFAULT_THD_SWEEP_READOUT_WIDGETS,
   READOUT_GRID_COLUMNS,
+  secondaryFontPx,
   READOUT_MAX_ROWS,
   READOUT_MAX_WIDGETS,
   READOUT_MIN_COLS,
@@ -350,5 +351,42 @@ describe('the Readouts tab in the app', () => {
 
   it('puts no min on a number box, whose spinner step grid would be anchored on it', () => {
     expect(read('../components/ReadoutTileDialog.vue')).not.toMatch(/type="number"[^>]*\smin=/)
+  })
+})
+
+describe('the second line under the figure (Joost, 2026-12-13)', () => {
+  it('grows with the tile and never drops below the old size', () => {
+    expect([1, 2, 3, 4, 6].map(secondaryFontPx)).toEqual([14, 14, 17, 20, 20])
+  })
+})
+
+describe('a tile stands off the drawer in the dark theme (Joost, 2026-12-13)', () => {
+  const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../style.css'), 'utf8')
+  const tile = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../components/ReadoutTile.vue'), 'utf8')
+  const darkVar = (name: string) => {
+    const block = css.match(/\.dark \{[^}]*\}/g)?.find((b) => b.includes(`--${name}:`)) ?? ''
+    return block.match(new RegExp(`--${name}:\\s*(#[0-9a-f]+)`))?.[1]
+  }
+
+  it('is drawn on its own tone, which in the dark theme is not the panel tone the drawer has', () => {
+    expect(tile).toContain('bg-[var(--surface-readout)]')
+    expect(tile).not.toMatch(/panel-surface/)
+    expect(darkVar('surface-readout')).toBeDefined()
+    expect(darkVar('surface-readout')).not.toBe(darkVar('surface-panel'))
+    expect(darkVar('surface-readout')).not.toBe(darkVar('surface-control'))
+  })
+})
+
+describe('a tile stands off the drawer in the light theme too (Joost, 2026-12-13)', () => {
+  const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../style.css'), 'utf8')
+  const rootVar = (name: string) => {
+    const block = css.match(/:root \{[^}]*\}/g)?.find((b) => b.includes(`--${name}:`)) ?? ''
+    return block.match(new RegExp(`--${name}:\\s*(#[0-9a-f]+)`))?.[1]
+  }
+
+  it('is not the white the drawer is, and its bar track is not the tile', () => {
+    expect(rootVar('surface-readout')).toBeDefined()
+    expect(rootVar('surface-readout')).not.toBe(rootVar('surface-panel'))
+    expect(rootVar('surface-readout-track')).not.toBe(rootVar('surface-readout'))
   })
 })

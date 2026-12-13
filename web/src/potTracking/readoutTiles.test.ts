@@ -3,8 +3,10 @@ import type { PotTrackingBinJson, PotTrackingStatus } from '../api/client'
 import { NOT_APPLICABLE } from '../metrics'
 import { READOUT_ACCENT_NEUTRAL, readoutAccentPair } from '../readouts/accent'
 import { defaultReadoutWidgets } from '../readouts/widgets'
-import { potTrackingReadings } from './readings'
+import { potBinAtCursor, potTrackingReadings } from './readings'
 import {
+  POT_CURSOR_ERROR_ONLY_CAVEAT,
+  POT_NO_BIN_AT_CURSOR_CAVEAT,
   POT_NOT_RUNNING_CAVEAT,
   POT_TRACKING_READOUT_CATALOGUE,
   POT_TRACKING_READOUT_LABELS,
@@ -131,5 +133,62 @@ describe('the potentiometer-tracking Readouts catalogue', () => {
     for (const label of POT_TRACKING_READOUT_LABELS) expect(readoutAccentPair(label), label).not.toBe(READOUT_ACCENT_NEUTRAL)
     expect(readoutAccentPair('Error dB')).toBe(readoutAccentPair('Error @ −40 dB'))
     expect(readoutAccentPair('Attenuation dB')).toBe(readoutAccentPair('Max error at dB'))
+  })
+})
+
+describe('the chart cursor takes the live tiles over (Joost, 2026-12-13)', () => {
+  const at = (attenuationDb: number, pinned: boolean) => ({ attenuationDb, pinned })
+
+  it('stopped, a hovered cursor reads the bin under it', () => {
+    const t = byLabel(potTrackingReadoutTiles(status({ running: false }), false, bins, 0.5, tolerance, at(-50, false)))
+    expect(t['Error dB'].value).toBe('+1.00 dB')
+    expect(t['Error dB'].bar?.value).toBeCloseTo(1, 9)
+    expect(t['Attenuation dB'].value).toBe('−50.0 dB')
+    expect(t['Left dBV'].value).toBe(NOT_APPLICABLE)
+    expect(t['Left dBV'].caveat).toBe(POT_CURSOR_ERROR_ONLY_CAVEAT)
+  })
+
+  it('running, a hover leaves the newest record on the tiles and a pin takes them', () => {
+    const hovered = byLabel(potTrackingReadoutTiles(status(), true, bins, 0.5, tolerance, at(-50, false)))
+    expect(hovered['Error dB'].value).toBe('+0.70 dB')
+    expect(hovered['Left dBV'].value).toBe('−50.20 dBV')
+    const pinned = byLabel(potTrackingReadoutTiles(status(), true, bins, 0.5, tolerance, at(-50, true)))
+    expect(pinned['Error dB'].value).toBe('+1.00 dB')
+    expect(pinned['Left dBV'].caveat).toBe(POT_CURSOR_ERROR_ONLY_CAVEAT)
+  })
+
+  it('a cursor where this curve has no bin says so rather than quoting a neighbour', () => {
+    const t = byLabel(potTrackingReadoutTiles(status({ running: false }), false, bins, 0.5, tolerance, at(-80, true)))
+    expect(t['Error dB'].value).toBe(NOT_APPLICABLE)
+    expect(t['Error dB'].caveat).toBe(POT_NO_BIN_AT_CURSOR_CAVEAT)
+    expect(t['Attenuation dB'].value).toBe('−80.0 dB')
+  })
+
+  it('leaves the curve tiles alone', () => {
+    const without = byLabel(potTrackingReadoutTiles(status({ running: false }), false, bins, 0.5, tolerance))
+    const withCursor = byLabel(potTrackingReadoutTiles(status({ running: false }), false, bins, 0.5, tolerance, at(-20, true)))
+    for (const label of ['Verdict', 'Max error dB', 'Followed down to dB']) expect(withCursor[label]).toEqual(without[label])
+  })
+})
+
+describe('potBinAtCursor', () => {
+  it('takes the nearest bin within half a bin width, and nothing further', () => {
+    expect(potBinAtCursor(bins, -30.2, 0.5)?.attenuationDb).toBe(-30)
+    expect(potBinAtCursor(bins, -30.25, 0.5)).not.toBeNull()
+    expect(potBinAtCursor(bins, -70.4, 0.5)).toBeNull()
+    expect(potBinAtCursor([], -10, 0.5)).toBeNull()
+  })
+})
+
+describe('the pot chart and App.vue wire the cursor', () => {
+  it('the chart emits the hover and the pin, and App.vue passes the cursor to the tiles', async () => {
+    const { readFileSync } = await import('node:fs')
+    const chart = readFileSync(new URL('../components/PotTrackingChart.vue', import.meta.url), 'utf8')
+    const app = readFileSync(new URL('../App.vue', import.meta.url), 'utf8')
+    expect(chart).toMatch(/emit\('cursorAt', db\)/)
+    expect(chart).toMatch(/emit\('cursorPin'/)
+    expect(app).toMatch(/:pinned-db="pinnedPotDb"/)
+    expect(app).toMatch(/@cursor-pin="pinnedPotDb = \$event"/)
+    expect(app).toMatch(/potTrackingTolerance\.value,\s*potTrackingCursor\.value,/)
   })
 })

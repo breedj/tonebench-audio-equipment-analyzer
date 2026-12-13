@@ -35,6 +35,23 @@
   --surface-plot: #15181d;
 }
 
+/* A READOUT TILE (ReadoutTile.vue) sits on a drawer that is already the panel tone, so in the dark
+   theme a tile on --surface-panel was the same colour as what it sits on and read as no tile at all
+   (Joost, 2026-12-13, against rafko87's mockup). The tile is raised a step past the control tone,
+   with a border to match, and its bar track sunk to the ground: the mockup's three levels. The light
+   theme had the same fault the other way, white on a white drawer, so there the tile is a faint grey
+   set off the drawer and its track a step darker than the tile. */
+:root {
+  --surface-readout: #f5f6f8;
+  --border-readout: #dfe2e7;
+  --surface-readout-track: #e4e7ec;
+}
+.dark {
+  --surface-readout: #282d35;
+  --border-readout: #3a414c;
+  --surface-readout-track: #121417;
+}
+
 /* THE ONE ICON INK THAT DIFFERS BY THEME, and the only reason it is here rather than in
    `scope/displayIcons.ts` with the other five: everything that is theme-dependent lives in this
    file, and everything that is not stays a literal where it is drawn.

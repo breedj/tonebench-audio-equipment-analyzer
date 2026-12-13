@@ -633,9 +633,12 @@ internal static class SteppedCaptureSupport
         return (probed.GenDbv, probed.PeakDbv, probed.PeakAtGenDbv);
     }
 
-    /// <summary>The generator's ceiling as the probe sees it -- the bench's top output range.</summary>
-    private static double MaxGeneratorDbvOf(DeviceSessionService session) =>
-        session.Capabilities.OutputRangesDbv.Count > 0 ? session.Capabilities.OutputRangesDbv.Max() : 18.0;
+    /// <summary>
+    /// The generator's ceiling as the probe sees it -- the session's, which is the bench's top output
+    /// range moved up 6.02 dB on a balanced output. Never the ladder read directly, which is the
+    /// single-ended figure.
+    /// </summary>
+    private static double MaxGeneratorDbvOf(DeviceSessionService session) => session.MaxGeneratorDbv ?? 18.0;
 
     /// <summary>
     /// The sentence for a level probe that ended without the DUT at the level asked for: it ran out
@@ -722,9 +725,7 @@ internal static class SteppedCaptureSupport
     {
         report(FrequencyResponsePhase.DeterminingLevel, 0, MaxProbeIterations, ProbeStartDbv);
 
-        double maxGenDbv = session.Capabilities.OutputRangesDbv.Count > 0
-            ? session.Capabilities.OutputRangesDbv.Max()
-            : 18.0;
+        double maxGenDbv = MaxGeneratorDbvOf(session);
 
         // The target is the DUT's level on the measured channel; the ladder is the analyzer's.
         if (session.AutoRangeEnabled != false)

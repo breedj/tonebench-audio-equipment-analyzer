@@ -141,8 +141,19 @@ internal sealed class Qa40xCalibration
     /// <para>The same order of operations as before, for the reason given on
     /// <see cref="AdcScaleFor"/>: the counts sent to the DAC are bit-identical.</para>
     /// </summary>
-    public DacScale DacScaleFor(double outputRangeDbv, int channel) =>
-        new(GetDacLinear(outputRangeDbv, channel), PeakVolts(outputRangeDbv));
+    /// <param name="balanced">
+    /// Whether the DUT is driven from both output legs (see <see cref="OutputConnection"/>). The full
+    /// scale is then the differential one, <see cref="OutputConnection.BalancedGain"/> times the
+    /// single-ended figure, so <see cref="DacScale.ToRaw"/> puts half the counts on each leg for a
+    /// level that means the voltage between them, and <see cref="DacScale.ToVolts"/> hands that same
+    /// differential voltage back — which is what keeps the stream recorder's stimulus file in the
+    /// volts the app shows, the DAC's clipping included. Defaulted, so a single-ended conversion is
+    /// the bit-identical one it always was.
+    /// </param>
+    public DacScale DacScaleFor(double outputRangeDbv, int channel, bool balanced = false) =>
+        new(
+            GetDacLinear(outputRangeDbv, channel),
+            balanced ? PeakVolts(outputRangeDbv) * OutputConnection.BalancedGain : PeakVolts(outputRangeDbv));
 
     /// <summary>See <see cref="DacScaleFor"/>.</summary>
     internal readonly record struct DacScale(double CalLinear, double FullScalePeakVolts)

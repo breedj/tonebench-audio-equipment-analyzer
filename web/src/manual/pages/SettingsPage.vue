@@ -661,6 +661,22 @@ const { showPage } = useManual()
             on screen says so — the generator panel still reads the level you asked for.
           </td>
         </tr>
+        <tr>
+          <td>unbal / bal</td>
+          <td>
+            The chip at the end of the Output range box: how the DUT is cabled to the generator.
+            <strong>Unbalanced</strong>, the default, means the DUT is driven from OUT+ and every
+            generator level is the voltage on OUT+. <strong>Balanced</strong> means the DUT is driven
+            from both OUT+ and OUT−: the − connector carries the same signal inverted, so the DUT sees
+            twice the voltage, 6.02 dB more. With Balanced set, every level you type is the voltage
+            between the two legs and the analyzer plays half of it on each, so the level box, the Gain
+            tile and every sweep's level axis stay true to what the DUT receives, and the ceiling rises
+            from +18 to +24 dBV. One switch for both channels, remembered across restarts and saved
+            with each result. Click the chip to change it; it is refused while the generator is
+            playing (the change would step the DUT's drive by 6 dB) and while a measurement runs. A
+            sound card has no − outputs and shows no chip.
+          </td>
+        </tr>
       </tbody>
     </table>
 

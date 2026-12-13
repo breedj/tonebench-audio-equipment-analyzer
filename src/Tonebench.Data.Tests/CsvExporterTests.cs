@@ -588,6 +588,16 @@ public class CsvExporterTests
         Assert.Equal("w", CsvExporter.RunWarningOf("""{"Warning":"w"}"""));
 
     [Theory]
+    [InlineData("""{"outputBalanced":true}""", true)]
+    [InlineData("""{"outputBalanced":false}""", false)]
+    [InlineData("""{"outputBalanced":null}""", null)]
+    [InlineData("""{}""", null)]
+    [InlineData("not json", null)]
+    [InlineData(null, null)]
+    public void OutputBalancedOf_ReadsTheStoredConnection_AndNothingElse(string? paramsJson, bool? expected) =>
+        Assert.Equal(expected, CsvExporter.OutputBalancedOf(paramsJson));
+
+    [Theory]
     [InlineData(null, "16384")]
     [InlineData("not json", "16384")]
     [InlineData("""{"fftSizeMin":16384,"fftSizeMax":16384}""", "16384")]

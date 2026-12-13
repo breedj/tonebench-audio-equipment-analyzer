@@ -859,6 +859,37 @@ public static class CsvExporter
         WriteComment(sb, "timestamp_utc", TonebenchTimestamp.FormatUtc(detail.TimestampUtc));
         WriteComment(sb, "sample_rate_hz", detail.SampleRateHz.ToString(CultureInfo.InvariantCulture));
         WriteComment(sb, "fft_size", FftSizeText(detail.FftSize, detail.ParamsJson));
+        if (OutputBalancedOf(detail.ParamsJson) is { } balanced)
+            WriteComment(sb, "output_connection", balanced ? "balanced" : "unbalanced");
+    }
+
+    /// <summary>
+    /// The output connection the result was taken through, read from its <c>params_json</c>, or null
+    /// where it was not recorded -- a result saved before it was, or an analyzer with no − outputs.
+    /// Omitted from the file then, the <see cref="RunWarningOf"/> policy: on a balanced output every
+    /// generator level in the file is the voltage between OUT+ and OUT−, and the line is what says so.
+    /// </summary>
+    internal static bool? OutputBalancedOf(string? paramsJson)
+    {
+        if (string.IsNullOrWhiteSpace(paramsJson))
+            return null;
+        try
+        {
+            using var document = JsonDocument.Parse(paramsJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "outputBalanced", StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    return property.Value.GetBoolean();
+            }
+        }
+        catch (JsonException)
+        {
+            // A params document that does not parse still exports; it simply has no connection line.
+        }
+        return null;
     }
 
     /// <summary>

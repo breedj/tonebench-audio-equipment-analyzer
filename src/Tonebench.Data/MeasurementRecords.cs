@@ -96,6 +96,14 @@ public sealed record FftSpectrumParameters(
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
     /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
+    /// <summary>
     /// The two-tone intermodulation analysis in force, if any -- see
     /// <c>SpectrumPipelineOptions.Intermodulation</c>. All null (the default, and every row saved
     /// before this existed) means no IMD figure. <paramref name="ImdPreset"/> is the generator
@@ -641,6 +649,14 @@ public sealed record ThdVsFrequencyParameters(
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
     /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
+    /// <summary>
     /// The two <strong>Fit all</strong> toggles on the rail's point previews -- the spectrum's
     /// level axis and the oscilloscope's volts axis held to one window covering every point of
     /// every sweep on the chart, instead of scaling to the selected point. Display preferences
@@ -854,6 +870,14 @@ public sealed record ThdVsAmplitudeParameters(
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
     /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
+    /// <summary>
     /// End the sweep once a channel's THD exceeds this many percent; null means sweep to the end.
     /// A type setting like the rest of the grid, saved with the result so a curve that stops short
     /// can say it did so on purpose.
@@ -1008,6 +1032,14 @@ public sealed record ImdVsAmplitudeParameters(
     /// </summary>
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
+    /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
     /// <summary>
     /// End the sweep once a channel's IMD exceeds this many percent; null means sweep to the end.
     /// <see cref="ThdVsAmplitudeParameters.StopThdPercent"/> on the figure this sweep measures: a
@@ -1425,6 +1457,14 @@ public sealed record CrosstalkParameters(
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
     /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
+    /// <summary>
     /// What each level mode's own value and unit were last set to — see <see cref="PerModeLevels"/>.
     /// Null on a result and on a type stored before it existed.
     /// </summary>
@@ -1712,6 +1752,14 @@ public sealed record OscilloscopeParameters(
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
     /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
+    /// <summary>
     /// This result's own annotations, frozen as they were when it was saved — see
     /// <see cref="FftSpectrumParameters.ChartAnnotations"/>.
     /// </summary>
@@ -1879,6 +1927,14 @@ public sealed record OutputImpedanceParameters(
     /// </summary>
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
+    /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
     /// <summary>
     /// What each level mode's own value and unit were last set to — see <see cref="PerModeLevels"/>.
     /// Null on a result and on a type stored before it existed.
@@ -2100,6 +2156,14 @@ public sealed record ImpedanceParameters(
     /// </summary>
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
+    /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
     /// <summary>
     /// This result's own annotations, frozen as they were when it was saved — see
     /// <see cref="FftSpectrumParameters.ChartAnnotations"/>, which carries the whole of why a row
@@ -2457,6 +2521,14 @@ public sealed record FrequencyResponseParameters(
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
     /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
+    /// <summary>
     /// What each level mode's own value and unit were last set to — see <see cref="PerModeLevels"/>.
     /// Null on a result and on a type stored before it existed.
     /// </summary>
@@ -2801,6 +2873,14 @@ public sealed record SteppedResponseParameters(
     /// </summary>
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
+    /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
     /// <summary>
     /// What each level mode's own value and unit were last set to — see <see cref="PerModeLevels"/>.
     /// Null on a result and on a type stored before it existed.
@@ -3180,6 +3260,14 @@ public sealed record ImpulseResponseParameters(
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
     /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
+    /// <summary>
     /// What each level mode's own value and unit were last set to — see <see cref="PerModeLevels"/>.
     /// Null on a result and on a type stored before it existed.
     /// </summary>
@@ -3339,6 +3427,14 @@ public sealed record PotTrackingParameters(
     double? ExternalGainRightDb = null,
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
+    /// <summary>
+    /// Whether the generator's levels meant the voltage between OUT+ and OUT− (balanced) rather than
+    /// on OUT+ alone, as the run was taken. Provenance only, like <c>ProgrammableLoadOhms</c>:
+    /// <c>ApplyAsync</c> never pushes it back, the connection being a fact about the cabling rather
+    /// than a setting of the measurement. Null on a result saved before it was recorded, and on an
+    /// analyzer that has no − outputs.
+    /// </summary>
+    bool? OutputBalanced = null,
     IReadOnlyList<JsonElement>? ChartAnnotations = null)
 {
     /// <summary>The tone as played, snapped onto a bin.</summary>

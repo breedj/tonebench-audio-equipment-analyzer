@@ -178,6 +178,18 @@ export interface DeviceStatus {
   passthroughLowLatency: boolean
   /** How much audio the DAC is holding ahead of real time, in ms — the floor on a pass-through's own delay. */
   passthroughLatencyMs: number
+  /**
+   * Whether generator levels mean the voltage between OUT+ and OUT− (balanced) rather than on OUT+
+   * alone. Always false on an analyzer that cannot be balanced. Optional for a server that predates it.
+   */
+  outputBalanced?: boolean
+  /** Whether this analyzer offers the choice at all — a QA40x does, a sound card does not. */
+  supportsBalancedOutput?: boolean
+  /**
+   * The highest generator level the bench can play, in dBV: the top output range, 6.02 dB higher on a
+   * balanced output. Null with no output ladder. What every panel's level ceiling is.
+   */
+  maxGeneratorDbv?: number | null
   soundCardInputDevice: string | null
   soundCardOutputDevice: string | null
   /**
@@ -1089,6 +1101,11 @@ export interface MainsFrequencyConfig {
  * configuration database and applied server-side at the pipeline's door, so the live screen and
  * every runner read DUT-referred levels alike.
  */
+/** The generator output connection: `balanced` true when the DUT is driven from OUT+ and OUT−. */
+export interface OutputConnectionConfig {
+  balanced: boolean
+}
+
 export interface ExternalGainConfig {
   leftDb: number
   rightDb: number
@@ -6103,6 +6120,10 @@ export const api = {
     request<CaptureDelayConfig>('/config/capture-delay', { method: 'PUT', body: JSON.stringify(config) }),
   setMainsFrequency: (config: MainsFrequencyConfig) =>
     request<MainsFrequencyConfig>('/config/mains-frequency', { method: 'PUT', body: JSON.stringify(config) }),
+
+  getOutputConnection: () => request<OutputConnectionConfig>('/config/output-connection'),
+  setOutputConnection: (config: OutputConnectionConfig) =>
+    request<OutputConnectionConfig>('/config/output-connection', { method: 'PUT', body: JSON.stringify(config) }),
 
   getExternalGain: () => request<ExternalGainConfig>('/config/external-gain'),
   setExternalGain: (config: ExternalGainConfig) =>

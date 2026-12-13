@@ -15,6 +15,8 @@ import { DISTORTING_DUTS } from '../simulator/hints'
 import { allSimulatorKnobsVisible, visibleSimulatorKnobs } from '../simulator/knobs'
 import { formatGain, type GainUnit } from '../soundcard/gainUnits'
 import ExternalGainPopover from './ExternalGainPopover.vue'
+import OutputConnectionPopover from './OutputConnectionPopover.vue'
+import { outputConnectionLabel } from '../device/outputConnection'
 
 // Real instruments first, the synthetic one last: the two entries above it are things on the
 // bench, and the simulator is the odd one out rather than the middle of a scale.
@@ -296,6 +298,7 @@ const emit = defineEmits<{
   openQa40x: []
   openLoad: []
   setExternalGain: [gain: { leftDb: number; rightDb: number; unit: GainUnit }]
+  setOutputConnection: [balanced: boolean]
   setOutputRange: [dbv: number]
   connect: []
 }>()
@@ -776,8 +779,32 @@ const gainAnchor = ref<HTMLElement | null>(null)
  * no window in which an open panel is missing its listener.
  */
 function onDocumentPointerDown(event: PointerEvent) {
+  if (connectionOpen.value && !connectionAnchor.value?.contains(event.target as Node)) connectionOpen.value = false
   if (!gainOpen.value) return
   if (!gainAnchor.value?.contains(event.target as Node)) gainOpen.value = false
+}
+
+/**
+ * The output connection chip and its popover: single-ended or balanced, see
+ * device/outputConnection.ts. On the Output range box because it is about the same outputs, and
+ * always visible because a bench cabled balanced and set unbalanced reads every gain 6 dB high.
+ * Drawn only where the analyzer has − outputs at all.
+ */
+const connectionOpen = ref(false)
+const connectionAnchor = ref<HTMLElement | null>(null)
+const outputBalanced = computed(() => props.status?.outputBalanced === true)
+const connectionLabel = computed(() => outputConnectionLabel(outputBalanced.value))
+const connectionDisabledReason = computed<string | null>(() => {
+  if (rangesLocked.value) return 'Not while a measurement is running.'
+  const s = props.status
+  if (s?.generatorLeft?.enabled || s?.generatorRight?.enabled)
+    return 'Turn the generator off first: changing the connection under a playing tone would step the DUT’s drive by 6 dB.'
+  return null
+})
+
+function applyConnection(balanced: boolean) {
+  emit('setOutputConnection', balanced)
+  connectionOpen.value = false
 }
 
 onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown))
@@ -1477,6 +1504,32 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
         <span :class="BAR_AUTO_CHIP">auto</span>
       </span>
       <span v-if="status?.outputRangeClipping" class="font-medium">clipping</span>
+      <span v-if="status?.supportsBalancedOutput" ref="connectionAnchor" class="relative flex items-center">
+        <button
+          type="button"
+          class="rounded px-1.5 py-px font-sans text-[10px] font-semibold uppercase tracking-wide"
+          :class="
+            outputBalanced
+              ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-neutral-900'
+              : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200'
+          "
+          :aria-expanded="connectionOpen"
+          :aria-label="outputBalanced ? 'Output connection: balanced. Change' : 'Output connection: unbalanced. Change'"
+          :title="connectionLabel.title"
+          data-testid="output-connection-chip"
+          @click="connectionOpen = !connectionOpen"
+        >
+          {{ connectionLabel.chip }}
+        </button>
+        <div v-if="connectionOpen" class="absolute bottom-full right-0 z-30 mb-2">
+          <OutputConnectionPopover
+            :balanced="outputBalanced"
+            :disabled-reason="connectionDisabledReason"
+            @apply="applyConnection"
+            @close="connectionOpen = false"
+          />
+        </div>
+      </span>
     </span>
 
     <!-- Persistent, unlike the request error above: a check found the file damaged, and nothing

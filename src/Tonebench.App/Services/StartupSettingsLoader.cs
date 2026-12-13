@@ -129,12 +129,17 @@ public static class StartupSettingsLoader
         // reads them on its worker thread. A damaged document leaves its slot empty and is logged.
         await services.GetRequiredService<UserWeightingService>().LoadAllAsync(ct);
 
+        // The output connection. Read before the session resolves so the last step below can hand
+        // it over with the external gain; the session applies it to every device it builds.
+        var outputConnection = await ConfigEndpoints.ReadOutputConnectionAsync(config, ct);
+
         // LAST, and the comment above says why: this resolves the session, which builds the first
         // device from the two settings loaded above. Nothing that reads a document may come after
         // it. Handing the session the whole external-gain document also seeds its shared-bench copy
         // outright rather than leaving it to the lazy capture in ApplyEffectiveExternalGain, which
         // exists only because this runs after the container has built the service.
-        services.GetRequiredService<DeviceSessionService>()
-            .SetSharedExternalGain(externalGain.LeftDb, externalGain.RightDb, externalGain.Unit);
+        var session = services.GetRequiredService<DeviceSessionService>();
+        session.SetSharedExternalGain(externalGain.LeftDb, externalGain.RightDb, externalGain.Unit);
+        session.InitialiseOutputBalanced(outputConnection.Balanced);
     }
 }

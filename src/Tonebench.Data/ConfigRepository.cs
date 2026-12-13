@@ -416,6 +416,18 @@ public sealed record TrashRetentionConfig(int Days = 14)
 /// the number behind an enum member is an implementation detail a reordering would silently change
 /// the meaning of.</para>
 /// </param>
+/// <summary>
+/// How the DUT is cabled to the analyzer's generator outputs: <c>false</c> for single-ended (the
+/// level is the voltage on OUT+), <c>true</c> for balanced (the level is the voltage between OUT+ and
+/// OUT−, each leg carrying half). One switch for both channels. A bench setting rather than a
+/// measurement's, like the external gain: it describes the cabling, and a measurement records the
+/// figure it ran with as provenance only. Ignored by an analyzer that has no − outputs.
+/// </summary>
+public sealed record OutputConnectionConfig(bool Balanced = false)
+{
+    public static OutputConnectionConfig Default { get; } = new();
+}
+
 // The literal "Db" rather than DefaultUnit below: a record's primary-constructor default cannot
 // name a const declared in its own body. The two are pinned together by ExternalGainConfigTests.
 public sealed record ExternalGainConfig(double LeftDb = 0.0, double RightDb = 0.0, string Unit = "Db")
@@ -1188,6 +1200,9 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
 
     /// <summary>The external input gain's key. One document, see <see cref="ExternalGainConfig"/>.</summary>
     public const string ExternalGainKey = "acquisition.externalGain";
+
+    /// <summary>The generator output connection's key. One document, see <see cref="OutputConnectionConfig"/>.</summary>
+    public const string OutputConnectionKey = "acquisition.outputConnection";
 
     /// <summary>The auto-ranging step-down delay's key. One document, see <see cref="AutoRangeStepDownDelayConfig"/>.</summary>
     public const string AutoRangeStepDownDelayKey = "acquisition.autoRangeStepDownDelay";

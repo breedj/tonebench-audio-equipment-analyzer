@@ -220,6 +220,16 @@ public sealed class SplitAnalyzerDevice : IAnalyzerDevice, IDisposable
     /// <inheritdoc />
     public bool SupportsPassthrough => _output.SupportsPassthrough;
 
+    /// <summary>The playing half's answer: the connection is a property of the outputs, which are its.</summary>
+    public bool SupportsBalancedOutput => _output.SupportsBalancedOutput;
+
+    /// <inheritdoc />
+    public bool OutputBalanced
+    {
+        get => _output.OutputBalanced;
+        set => _output.OutputBalanced = value;
+    }
+
     /// <summary>
     /// The generator's rate, or null when it follows the analysis rate — see
     /// <see cref="SplitDeviceSettings.GeneratorSampleRateHz"/>.

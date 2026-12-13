@@ -374,8 +374,103 @@ public sealed class DeviceSessionService(
     /// The analyzer's highest output range, in dBV, or null where it reports none -- the ceiling a
     /// level sweep's end level is validated against. The runners already read the top rung inline
     /// (OutputRangeSelector seeds from it); this is that figure for a request to carry.
+    ///
+    /// <para><b>Moved up by <see cref="OutputConnection.BalancedGainDb"/> on a balanced output</b>,
+    /// where a level is the voltage between two legs that each deliver up to the register's full
+    /// scale. Every runner's ceiling is this property, so that one addition is what lets a balanced
+    /// bench ask for +24 dBV everywhere; a runner reading the ladder directly would refuse it.</para>
     /// </summary>
-    public double? MaxGeneratorDbv => Capabilities.OutputRangesDbv is { Count: > 0 } ranges ? ranges.Max() : null;
+    public double? MaxGeneratorDbv => Capabilities.OutputRangesDbv is { Count: > 0 } ranges
+        ? ranges.Max() + (OutputBalanced ? OutputConnection.BalancedGainDb : 0.0)
+        : null;
+
+    /// <summary>
+    /// The connection stored for this bench (<c>acquisition.outputConnection</c>), whether or not the
+    /// device in use can honour it. Kept apart from <see cref="OutputBalanced"/> so switching to a
+    /// sound card and back does not forget it.
+    /// </summary>
+    private volatile bool _outputBalancedPreference;
+
+    /// <summary>
+    /// Whether generator levels mean the voltage between the two output legs -- the stored preference,
+    /// on a device that supports it. Every full-scale comparison in this class reads it through
+    /// <see cref="OutputLegScale"/>; the device reads its own copy, written by
+    /// <see cref="ApplyOutputConnection"/>. See <see cref="OutputConnection"/>.
+    /// </summary>
+    public bool OutputBalanced => _outputBalancedPreference && _device.SupportsBalancedOutput;
+
+    /// <summary>
+    /// <see cref="OutputBalanced"/> as a result records it: null where the analyzer has no − outputs,
+    /// so a sound card's result carries no claim about a connection it cannot make.
+    /// </summary>
+    public bool? OutputBalancedStamp => _device.SupportsBalancedOutput ? OutputBalanced : null;
+
+    /// <summary>Whether the device in use offers the choice at all, which is what the status bar gates its control on.</summary>
+    public bool SupportsBalancedOutput => _device.SupportsBalancedOutput;
+
+    /// <summary><see cref="OutputConnection.LegScale"/> for the connection in force.</summary>
+    private double OutputLegScale => OutputConnection.LegScale(OutputBalanced);
+
+    /// <summary>
+    /// Writes the effective connection into the device. Called wherever a device is built, beside
+    /// <see cref="ApplyEffectiveExternalGain"/>, so a new device never plays a single chunk at the
+    /// other connection's scale.
+    /// </summary>
+    private void ApplyOutputConnection() => _device.OutputBalanced = OutputBalanced;
+
+    /// <summary>
+    /// Seeds the stored connection at startup, before anything has played -- the last step of
+    /// <c>StartupSettingsLoader</c>. No lock and no refusal: nothing can be running yet.
+    /// </summary>
+    public void InitialiseOutputBalanced(bool balanced)
+    {
+        _outputBalancedPreference = balanced;
+        ApplyOutputConnection();
+    }
+
+    /// <summary>
+    /// Changes the output connection. <b>Refused while the generator is voiced</b>: the switch moves
+    /// the DUT's drive by 6.02 dB in one chunk, and the level box would not have changed. The caller
+    /// refuses it while a measurement runs as well, that run's saved settings recording one
+    /// connection. After a change the output range is re-derived, a balanced level needing half the
+    /// per-leg peak and so possibly a narrower rung.
+    /// </summary>
+    /// <returns>Whether the connection now in force is the one asked for -- false on a device that cannot be balanced.</returns>
+    public async Task<bool> SetOutputBalancedAsync(bool balanced, CancellationToken ct)
+    {
+        await _sessionLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_generatorConfig.Left.Enabled || _generatorConfig.Right.Enabled)
+                throw new InvalidOperationException(
+                    "Turn the generator off before changing the output connection: the change would step the DUT's drive by 6 dB.");
+
+            _outputBalancedPreference = balanced;
+            ApplyOutputConnection();
+            logger.LogInformation(
+                "Output connection now {Connection}{Unsupported}",
+                balanced ? "balanced (levels are between OUT+ and OUT-)" : "unbalanced (levels are on OUT+)",
+                balanced && !_device.SupportsBalancedOutput ? " -- stored, but this analyzer cannot be balanced" : "");
+
+            if (_info is not null && _rangingMode == RangingMode.Auto)
+            {
+                double derived = OutputRangeSelector.Select(
+                    _generatorConfig, Capabilities.OutputRangesDbv, GeneratorSampleRateHz, _passthroughPeakVolts, OutputLegScale);
+                if (derived != _outputRangeDbv)
+                    await SetOutputRangeCoreAsync(derived, ct);
+            }
+
+            return OutputBalanced == balanced;
+        }
+        catch (Qa40xDeviceLostException ex)
+        {
+            throw DeviceLostError(ex);
+        }
+        finally
+        {
+            _sessionLock.Release();
+        }
+    }
 
     public IReadOnlyList<double> SweepSampleRatesHz
     {
@@ -702,7 +797,7 @@ public sealed class DeviceSessionService(
     public bool OutputRangeClipping =>
         _info is not null
         && OutputRangeSelector.Clips(
-            _generatorConfig, _outputRangeDbv, GeneratorSampleRateHz, _passthroughPeakVolts);
+            _generatorConfig, _outputRangeDbv, GeneratorSampleRateHz, _passthroughPeakVolts, OutputLegScale);
 
     /// <summary>
     /// The worst-case peak a pass-through can put on the DAC, in volts, or 0 when none is
@@ -793,7 +888,8 @@ public sealed class DeviceSessionService(
             Generator: _generatorConfig,
             OutputClipped: _outputClippedDuringAcquisition,
             DroppedRxChunks: _device.DroppedRxChunks,
-            DroppedBlocks: DroppedBlocks);
+            DroppedBlocks: DroppedBlocks,
+            OutputBalanced: OutputBalancedStamp);
     }
 
     /// <summary>
@@ -831,7 +927,8 @@ public sealed class DeviceSessionService(
             ExternalGainRightDb: ExternalGainRightDb,
             CaptureDelayMs: captureDelay.Ms,
             GeneratorLeft: DiagnosticRecorder.Describe(_generatorConfig.Left),
-            GeneratorRight: DiagnosticRecorder.Describe(_generatorConfig.Right)));
+            GeneratorRight: DiagnosticRecorder.Describe(_generatorConfig.Right),
+            OutputBalanced: OutputBalancedStamp));
     }
 
     /// <summary>
@@ -1433,6 +1530,7 @@ public sealed class DeviceSessionService(
 
             _device = deviceFactory.Create(kind);
             ApplyEffectiveExternalGain();
+            ApplyOutputConnection();
 
             try
             {
@@ -1477,6 +1575,7 @@ public sealed class DeviceSessionService(
             // Before the connect, so the first block the pipeline sees is already scaled by the new
             // analyzer's own front-end rather than the previous one's.
             ApplyEffectiveExternalGain();
+            ApplyOutputConnection();
 
             try
             {
@@ -1654,7 +1753,10 @@ public sealed class DeviceSessionService(
                 PassthroughOverrunFrames: PassthroughOverrunFrames,
                 PassthroughClippedSamples: PassthroughClippedSamples,
                 PassthroughLowLatency: PassthroughLowLatency,
-                PassthroughLatencyMs: StimulusLatencyMs);
+                PassthroughLatencyMs: StimulusLatencyMs,
+            OutputBalanced: OutputBalanced,
+            SupportsBalancedOutput: SupportsBalancedOutput,
+            MaxGeneratorDbv: MaxGeneratorDbv);
 
         return new DeviceStatusResponse(
             true, info.ProductName, info.SerialNumber, info.FirmwareVersion, info.IsSimulated,
@@ -1684,7 +1786,10 @@ public sealed class DeviceSessionService(
             PassthroughOverrunFrames: PassthroughOverrunFrames,
             PassthroughClippedSamples: PassthroughClippedSamples,
             PassthroughLowLatency: PassthroughLowLatency,
-            PassthroughLatencyMs: StimulusLatencyMs);
+            PassthroughLatencyMs: StimulusLatencyMs,
+            OutputBalanced: OutputBalanced,
+            SupportsBalancedOutput: SupportsBalancedOutput,
+            MaxGeneratorDbv: MaxGeneratorDbv);
     }
 
     /// <summary>
@@ -1878,7 +1983,7 @@ public sealed class DeviceSessionService(
             }
 
             double derived = OutputRangeSelector.Select(
-                _generatorConfig, Capabilities.OutputRangesDbv, _lastSampleRateHz);
+                _generatorConfig, Capabilities.OutputRangesDbv, _lastSampleRateHz, legScale: OutputLegScale);
             if (derived != _outputRangeDbv)
                 await SetOutputRangeCoreAsync(derived, ct);
         }
@@ -1917,7 +2022,7 @@ public sealed class DeviceSessionService(
         if (_lastVoicedGeneratorConfig is not { } voiced)
             return;
 
-        double seeded = OutputRangeSelector.Select(voiced, Capabilities.OutputRangesDbv, _lastSampleRateHz);
+        double seeded = OutputRangeSelector.Select(voiced, Capabilities.OutputRangesDbv, _lastSampleRateHz, legScale: OutputLegScale);
         if (seeded != _outputRangeDbv)
             await SetOutputRangeCoreAsync(seeded, ct);
     }
@@ -2390,7 +2495,7 @@ public sealed class DeviceSessionService(
                 "Generator no longer clipping; the stimulus now needs a {PeakV:0.000} V peak against "
                 + "the {RangeDbv:0.#} dBV output range, and the flushed window holds nothing from "
                 + "before the change.",
-                Math.Max(
+                OutputLegScale * Math.Max(
                     OutputRangeSelector.RequiredPeakVolts(_generatorConfig.Left, GeneratorSampleRateHz),
                     OutputRangeSelector.RequiredPeakVolts(_generatorConfig.Right, GeneratorSampleRateHz)),
                 _outputRangeDbv);
@@ -2402,15 +2507,18 @@ public sealed class DeviceSessionService(
 
         _outputClippedDuringAcquisition = true;
 
-        double peakV = Math.Max(
+        // Per leg, which is what the range's full scale is about: half the asked-for peak on a
+        // balanced output.
+        double peakV = OutputLegScale * Math.Max(
             OutputRangeSelector.RequiredPeakVolts(_generatorConfig.Left, GeneratorSampleRateHz),
             OutputRangeSelector.RequiredPeakVolts(_generatorConfig.Right, GeneratorSampleRateHz));
 
         logger.LogWarning(
-            "Generator clipped: the stimulus needs a {PeakV:0.000} V peak, which is more than the "
+            "Generator clipped: the stimulus needs a {PeakV:0.000} V peak{PerLeg}, which is more than the "
             + "{RangeDbv:0.#} dBV output range can deliver ({Mode} ranging). What reaches the DUT is "
             + "clipped, so its distortion is the analyzer's.",
             peakV,
+            OutputBalanced ? " per leg (balanced output)" : "",
             _outputRangeDbv,
             _rangingMode);
     }
@@ -2751,7 +2859,7 @@ public sealed class DeviceSessionService(
         // rather than quietly corrected: correcting it would make "Manual" mean "manual until the
         // app disagrees".
         double nextOutputRangeDbv = _rangingMode == RangingMode.Auto
-            ? OutputRangeSelector.Select(config, Capabilities.OutputRangesDbv, generatorRateHz, livePeakVolts)
+            ? OutputRangeSelector.Select(config, Capabilities.OutputRangesDbv, generatorRateHz, livePeakVolts, OutputLegScale)
             : _outputRangeDbv;
         bool widening = nextOutputRangeDbv > _outputRangeDbv;
 
@@ -2769,7 +2877,7 @@ public sealed class DeviceSessionService(
         // is really programmed. The device clamps either way -- this is what lets a clipping
         // pass-through be *reported* rather than only heard.
         if (_passthrough is { } attached)
-            attached.ClipPeakVolts = Math.Sqrt(2.0) * Math.Pow(10.0, _outputRangeDbv / 20.0);
+            attached.ClipPeakVolts = Math.Sqrt(2.0) * Math.Pow(10.0, _outputRangeDbv / 20.0) / OutputLegScale;
 
         if (_isAcquiring)
         {
@@ -2920,7 +3028,7 @@ public sealed class DeviceSessionService(
         // acquiring, which is the same ordering the capture-delay flush above relies on.
         logger.LogInformation(
             "Acquisition starting at {SampleRateHz:0} Hz, {Channels} ch: stimulus L {Left}, R {Right}; "
-                + "input range {InputDbv:0.#} dBV ({Ranging}), output range {OutputDbv:0.#} dBV, "
+                + "input range {InputDbv:0.#} dBV ({Ranging}), output range {OutputDbv:0.#} dBV {Connection}, "
                 + "external gain {GainLeft:0.##}/{GainRight:0.##} dB, capture delay {CaptureDelayMs:0} ms, "
                 + "stream settle {SettleMs:0} ms",
             config.SampleRateHz, config.ChannelCount,
@@ -2929,6 +3037,7 @@ public sealed class DeviceSessionService(
             InputRangeDbv,
             _device.HasInputAutoRanging ? (AutoRangeEnabled == true ? "auto" : "manual") : "fixed",
             OutputRangeDbv,
+            OutputBalanced ? "balanced (levels between OUT+ and OUT-)" : "unbalanced",
             _externalGain.LeftDb, _externalGain.RightDb,
             captureDelay.Ms, StreamSettleMs);
     }

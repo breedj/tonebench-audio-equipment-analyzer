@@ -101,8 +101,11 @@ const { showPage } = useManual()
       leg at ground, so the shell would ground one of them; measure it through an external
       differential probe or transformer instead, and enter whatever attenuation that introduces as
       the external input gain. And a balanced <em>input</em> on the DUT still needs its cold leg
-      taken somewhere: drive from OUT L+ and tie the DUT's cold input to its own ground, exactly as
-      a single-ended source would.
+      taken somewhere: either drive from OUT L+ and tie the DUT's cold input to its own ground,
+      exactly as a single-ended source would, or drive it from both legs — OUT L+ to hot, OUT L− to
+      cold — and set the status bar's output connection to <strong>bal</strong>, so that every
+      generator level is the voltage across the pair. Driven from both legs with the connection left
+      at <strong>unbal</strong>, the DUT receives 6.02 dB more than the level box says.
     </p>
 
     <h2>Common mistakes</h2>

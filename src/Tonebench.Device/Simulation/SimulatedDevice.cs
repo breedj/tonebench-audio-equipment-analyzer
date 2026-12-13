@@ -48,6 +48,9 @@ public sealed class SimulatedDevice : IAnalyzerDevice
 
     /// <summary>Where a pass-through's samples come from, or null -- read per block, as the tap is. See <see cref="IStimulusSource"/>.</summary>
     private volatile IStimulusSource? _stimulusSource;
+
+    /// <summary>See <see cref="OutputBalanced"/>. Read once per block, beside the two ranges.</summary>
+    private volatile bool _outputBalanced;
     private bool _connected;
 
     public SimulatedDevice(int? randomSeed = null) =>
@@ -159,6 +162,21 @@ public sealed class SimulatedDevice : IAnalyzerDevice
     /// stands in for whatever is plugged into the input.
     /// </summary>
     public bool SupportsPassthrough => true;
+
+    /// <summary>
+    /// True, so the setting can be exercised without a QA403. The simulated DUT is driven with the
+    /// generator's volts as they stand, which are then the differential voltage — exactly what a DUT
+    /// across both legs sees — so the one thing that changes is the DAC clip, which moves out to the
+    /// doubled full scale. See <see cref="OutputConnection"/>.
+    /// </summary>
+    public bool SupportsBalancedOutput => true;
+
+    /// <inheritdoc />
+    public bool OutputBalanced
+    {
+        get => _outputBalanced;
+        set => _outputBalanced = value;
+    }
 
     /// <summary>
     /// The simulator has no autoranging, so this stays false however it is set — the UI reads it to
@@ -299,7 +317,9 @@ public sealed class SimulatedDevice : IAnalyzerDevice
 
             // Two independent clip points, one per end of the signal chain: the generator's own
             // DAC full scale, and the analyzer's ADC full scale. See the per-sample loop below.
-            double outputClipPeakV = SignalSynthesizer.DbvToPeakV(Volatile.Read(ref _outputRangeDbv));
+            // A balanced output clips at the differential full scale, each leg carrying half.
+            double outputClipPeakV = SignalSynthesizer.DbvToPeakV(Volatile.Read(ref _outputRangeDbv))
+                * (_outputBalanced ? OutputConnection.BalancedGain : 1.0);
             double inputClipPeakV = SignalSynthesizer.DbvToPeakV(Volatile.Read(ref _inputRangeDbv));
             int sampleCount = config.BlockFrameCount * config.ChannelCount;
             float[] buffer = ArrayPool<float>.Shared.Rent(sampleCount);

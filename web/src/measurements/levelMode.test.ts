@@ -292,6 +292,6 @@ describe('the generator ceiling reaches the three broadband panels', () => {
   ])('%s reads the ranges and App.vue hands them over', (panel, use) => {
     expect(read(`../components/${panel}.vue`)).toContain(use)
     const mount = app.slice(app.indexOf(`<${panel}`))
-    expect(mount.slice(0, mount.indexOf('/>'))).toContain(':output-ranges-dbv="ranges?.outputRangesDbv"')
+    expect(mount.slice(0, mount.indexOf('/>'))).toContain(':output-ranges-dbv="generatorLevelRanges"')
   })
 })

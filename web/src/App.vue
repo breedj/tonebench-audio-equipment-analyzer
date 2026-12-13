@@ -34,6 +34,7 @@ import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
 import { useCaptureDelay } from './composables/useCaptureDelay'
 import { useExternalGain } from './composables/useExternalGain'
+import { generatorLevelRangesDbv } from './device/outputConnection'
 import { useAutosave } from './composables/useAutosave'
 import { formatAveraging, formatAveragingShort, stimulusSummary, type StimulusSummary } from './metrics'
 import { isWaveKind } from './periodicWave'
@@ -330,6 +331,16 @@ import {
 } from './measurements/liveOwner'
 
 const { status, ranges, error, refreshStatus, refreshRanges } = useDevice()
+
+/**
+ * The output ladder every panel judges a generator *level* against: the device's own, or 6.02 dB
+ * higher on a balanced output, where a level is the voltage between OUT+ and OUT− -- see
+ * device/outputConnection.ts. Handed to the panels in place of the raw ladder, which only ever read
+ * it for that ceiling.
+ */
+const generatorLevelRanges = computed(() =>
+  generatorLevelRangesDbv(ranges.value?.outputRangesDbv, status.value?.outputBalanced === true),
+)
 const soundCard = useSoundCard()
 /**
  * The programmable load. Its poll's lifetime is owned here and nowhere else: the dialog uses the
@@ -4559,6 +4570,18 @@ function setExternalGain(gain: { leftDb: number; rightDb: number; unit: 'Db' | '
   })
 }
 
+/**
+ * The status bar's output connection chip. Through the server, which refuses it while the
+ * generator plays or a measurement runs and re-derives the output range, and the status it then
+ * reports is what the chip and every panel's ceiling read -- so nothing is believed locally.
+ */
+function setOutputConnection(balanced: boolean) {
+  return withErrorReporting(async () => {
+    await api.setOutputConnection({ balanced })
+    status.value = await api.getDevice()
+  })
+}
+
 // The status bar's Ranging control. All three write through the server and take the status it
 // returns rather than setting anything locally: the input range in particular is the *device's*
 // answer, and a range it refuses or a mode change it declines has to show up as the dropdown
@@ -7736,7 +7759,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :reference="impulseReference"
                   :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   @capture-reference="loopbackDialogOpen = true"
                 />
               </template>
@@ -8305,7 +8328,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :min-stimulus-frequency-hz="ranges?.minStimulusFrequencyHz ?? 0"
                   :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   :clock-drift-ppm="ranges?.clockDriftPpm ?? null"
                   :clock-drift-measured-utc="ranges?.clockDriftMeasuredUtc ?? null"
                   :bench-has-two-clocks="ranges?.benchHasTwoClocks ?? false"
@@ -8317,7 +8340,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="steppedResponseConfigPanel"
                   :running="responseRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   @run="runSteppedResponse"
                 />
 
@@ -9047,7 +9070,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="crosstalkConfigPanel"
                   :running="responseRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   @run="runCrosstalk"
                 />
               </template>
@@ -9168,7 +9191,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="outputImpedanceConfigPanel"
                   :running="outputImpedanceRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   @run="runOutputImpedance"
                 />
               </template>
@@ -9325,7 +9348,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :running="potTrackingRunning"
                   :tolerance-db="potTrackingDisplay.toleranceDb"
                   :tolerance-down-to-db="potTrackingDisplay.toleranceDownToDb"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   @run="runPotTracking"
                   @capture-reference="capturePotTrackingReference"
                 />
@@ -9450,7 +9473,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
                   :stimulus-sample-rates-hz="ranges?.stimulusSampleRatesHz"
                   :generator-rate-override-hz="ranges?.generatorRateOverrideHz ?? 0"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   @calibrate="calibrateImpedance"
                 />
               </template>
@@ -9650,7 +9673,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="imdSweepConfigPanel"
                   :running="sweepRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   :input-ranges-dbv="ranges?.inputRangesDbv"
                   @run="runImdSweep"
                 />
@@ -9659,7 +9682,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   ref="amplitudeSweepConfigPanel"
                   :running="sweepRunning"
                   :sweep-sample-rates-hz="ranges?.sweepSampleRatesHz"
-                  :output-ranges-dbv="ranges?.outputRangesDbv"
+                  :output-ranges-dbv="generatorLevelRanges"
                   :input-ranges-dbv="ranges?.inputRangesDbv"
                   @run="runAmplitudeSweep"
                 />
@@ -10050,6 +10073,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
       @open-qa40x="qa40xDialogOpen = true"
       @open-load="loadDialogOpen = true"
       @set-external-gain="setExternalGain"
+      @set-output-connection="setOutputConnection"
       @set-output-range="setOutputRangeManually"
       @connect="connectDevice"
     />

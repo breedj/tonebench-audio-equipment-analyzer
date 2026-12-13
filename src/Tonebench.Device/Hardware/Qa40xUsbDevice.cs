@@ -190,6 +190,9 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     /// </summary>
     private volatile IStimulusSource? _stimulusSource;
 
+    /// <summary>See <see cref="OutputBalanced"/>. Read by the pump once per chunk.</summary>
+    private volatile bool _outputBalanced;
+
     private long _droppedRxChunks;
 
     /// <summary>Block drops from an ended stream, kept until the next one starts and zeroes them. Live drops come off <see cref="_activeAssembler"/> — see <see cref="DroppedBlocks"/>.</summary>
@@ -348,6 +351,25 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
 
     /// <inheritdoc />
     public bool SupportsPassthrough => true;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// True: a QA40x output is a +/− pair. The figure rests on QuantAsylum's published span and
+    /// tutorial, see <see cref="OutputConnection"/>.
+    /// </remarks>
+    public bool SupportsBalancedOutput => true;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Read by the pump <b>once per chunk</b>, beside the output range it scales with, so a chunk is
+    /// never built half one way and half the other. The session only writes it while the generator
+    /// is silent; a chunk built from silence is the same counts whichever way it is read.
+    /// </remarks>
+    public bool OutputBalanced
+    {
+        get => _outputBalanced;
+        set => _outputBalanced = value;
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -756,6 +778,9 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             // And a Func for the same reason again: a pass-through is attached and detached while
             // the stream is up, since the stream runs whenever the generator does.
             () => _stimulusSource,
+            // A Func too: the connection is switched while the stream is up (with the generator
+            // silent), and a latched value would keep the old scale until the next stream.
+            () => _outputBalanced,
             // Whatever is left of an attenuator release booked while there was no stream to attach
             // it to — see _attenuatorSettledAtTicks. Read here rather than at Start() so it is the
             // remaining time, not the whole window.
@@ -1612,7 +1637,8 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         ILogger logger, Func<GeneratorConfig> getGeneratorConfig, double initialOutputRangeDbv,
         double initialInputRangeDbv, Func<bool> isAutoRangeEnabled, double sampleRateHz, Func<bool> isStopRequested,
         Action<double> onInputRangeStepped, Func<IStimulusTap?> getStimulusTap,
-        Func<IStimulusSource?> getStimulusSource, int initialSettleFrames, double? txQueueSeconds)
+        Func<IStimulusSource?> getStimulusSource, Func<bool> isOutputBalanced, int initialSettleFrames,
+        double? txQueueSeconds)
     {
         private readonly Queue<(Qa40xTransport.PendingTransfer Transfer, byte[] Buffer)> _pendingReads = new();
         private readonly Queue<(Qa40xTransport.PendingTransfer Transfer, byte[] Buffer)> _pendingWrites = new();
@@ -2350,8 +2376,12 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
             // And the range once per chunk: it cannot change inside one, being written only from
             // QuiesceAndWriteRegister, which runs between chunks on this same thread. See
             // Qa40xCalibration.DacScaleFor.
-            var slot0Scale = calibration.DacScaleFor(outputRangeDbv, channel: 0);
-            var slot1Scale = calibration.DacScaleFor(outputRangeDbv, channel: 1);
+            //
+            // The balanced flag rides with it, read once per chunk for the same reason: it is the one
+            // other thing that decides what a volt is in counts. See OutputConnection.
+            bool balanced = isOutputBalanced();
+            var slot0Scale = calibration.DacScaleFor(outputRangeDbv, channel: 0, balanced);
+            var slot1Scale = calibration.DacScaleFor(outputRangeDbv, channel: 1, balanced);
 
             for (int frame = 0; frame < TransferChunkFrames; frame++)
             {

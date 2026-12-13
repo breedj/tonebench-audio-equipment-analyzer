@@ -78,6 +78,30 @@ public interface IAnalyzerDevice
     bool SupportsPassthrough => false;
 
     /// <summary>
+    /// Whether this device honours <see cref="OutputBalanced"/> — i.e. whether its outputs are a
+    /// +/− pair whose − leg carries the + leg inverted. See <see cref="OutputConnection"/>.
+    ///
+    /// <para><b>False by default, for <see cref="SupportsPassthrough"/>'s reason.</b> A device that
+    /// silently ignored the setting would play every level 6 dB hot into a balanced DUT while the
+    /// level box claimed otherwise, so the session reads an unsupported device as unbalanced and the
+    /// status bar offers no control for it. A sound card is unsupported: its output full scale is
+    /// calibrated at whatever connection the user measured it with.</para>
+    /// </summary>
+    bool SupportsBalancedOutput => false;
+
+    /// <summary>
+    /// Whether the DUT is driven from both output legs, so every generator level means the voltage
+    /// between them and the device plays half of it on each — see <see cref="OutputConnection"/>.
+    /// Written by the session only while nothing plays, a flip under a voiced generator being a 6 dB
+    /// step into the DUT. An inert default for the devices that do not support it.
+    /// </summary>
+    bool OutputBalanced
+    {
+        get => false;
+        set { }
+    }
+
+    /// <summary>
     /// The lowest frequency this analyzer can actually excite, in Hz. 0 means no floor, which is the
     /// default and is the QA403's answer — it is DC-coupled, so the 2 Hz chirp starts used for
     /// transformer work all reach the DUT.

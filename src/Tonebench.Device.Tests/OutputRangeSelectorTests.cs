@@ -27,6 +27,41 @@ public class OutputRangeSelectorTests
         Assert.Equal(expectedRangeDbv, OutputRangeSelector.Select(SingleTone(ampDbv), Ranges));
     }
 
+    /// <summary>
+    /// On a balanced output a level is split across two legs, so the rung is the one half the peak
+    /// needs: 0 dBV wants the 8 dBV range single-ended and the -2 dBV one balanced, and +20 dBV,
+    /// beyond every single-ended rung, fits the 18 dBV range without clipping.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, 8.0, -2.0)]
+    [InlineData(-10.0, -2.0, -12.0)]
+    [InlineData(20.0, 18.0, 18.0)]
+    public void Select_WithABalancedLegScale_PicksTheRungHalfThePeakNeeds(double ampDbv, double unbalancedDbv, double balancedDbv)
+    {
+        double half = OutputConnection.LegScale(balanced: true);
+        Assert.Equal(unbalancedDbv, OutputRangeSelector.Select(SingleTone(ampDbv), Ranges));
+        Assert.Equal(balancedDbv, OutputRangeSelector.Select(SingleTone(ampDbv), Ranges, legScale: half));
+    }
+
+    [Fact]
+    public void Clips_WithABalancedLegScale_IsAgainstTheDoubledFullScale()
+    {
+        double half = OutputConnection.LegScale(balanced: true);
+        Assert.True(OutputRangeSelector.Clips(SingleTone(20.0), 18.0));
+        Assert.False(OutputRangeSelector.Clips(SingleTone(20.0), 18.0, legScale: half));
+        // 24.02 dBV is the balanced ceiling exactly; a hair above it clips.
+        Assert.False(OutputRangeSelector.Clips(SingleTone(18.0 + OutputConnection.BalancedGainDb), 18.0, legScale: half));
+        Assert.True(OutputRangeSelector.Clips(SingleTone(18.0 + OutputConnection.BalancedGainDb + 0.01), 18.0, legScale: half));
+    }
+
+    [Fact]
+    public void OutputConnection_IsSixDecibels()
+    {
+        Assert.Equal(6.0206, OutputConnection.BalancedGainDb, 4);
+        Assert.Equal(1.0, OutputConnection.LegScale(balanced: false));
+        Assert.Equal(0.5, OutputConnection.LegScale(balanced: true));
+    }
+
     [Fact]
     public void Select_AboveEveryRange_FallsBackToTheLargest()
     {

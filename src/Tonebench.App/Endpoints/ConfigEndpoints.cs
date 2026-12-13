@@ -472,6 +472,24 @@ public static class ConfigEndpoints
         }
     }
 
+    public static async Task<OutputConnectionConfig> ReadOutputConnectionAsync(
+        ConfigRepository repo, CancellationToken ct)
+    {
+        string? stored = await repo.GetAsync(ConfigRepository.OutputConnectionKey, ct);
+        if (string.IsNullOrWhiteSpace(stored))
+            return OutputConnectionConfig.Default;
+
+        try
+        {
+            return JsonSerializer.Deserialize(stored, AppJsonContext.Default.OutputConnectionConfig)
+                ?? OutputConnectionConfig.Default;
+        }
+        catch (JsonException)
+        {
+            return OutputConnectionConfig.Default;
+        }
+    }
+
     public static void MapConfigEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/config");
@@ -712,6 +730,38 @@ public static class ConfigEndpoints
             // divider for this one.
             session.SetSharedExternalGain(config.LeftDb, config.RightDb, config.Unit);
             pipeline.Flush(0);
+
+            return Results.Ok(config);
+        });
+
+        // The generator output connection: single-ended or balanced. Refused while a measurement
+        // runs -- its saved settings record one connection -- and, by the session, while the
+        // generator is voiced, a flip under a playing tone being a 6 dB step into the DUT. The
+        // document is written only once the session has taken it, so a refusal stores nothing.
+        group.MapGet("/output-connection", async (
+            ConfigRepository repo, CancellationToken ct) =>
+            Results.Ok(await ReadOutputConnectionAsync(repo, ct)));
+
+        group.MapPut("/output-connection", async (
+            OutputConnectionConfig config, ConfigRepository repo, DeviceSessionService session,
+            IEnumerable<IMeasurementRun> runs, CancellationToken ct) =>
+        {
+            if (MeasurementRunGuard.AnotherRunIsActive(session, runs))
+                return Results.Conflict(MeasurementRunGuard.Message);
+
+            try
+            {
+                await session.SetOutputBalancedAsync(config.Balanced, ct);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+
+            await repo.SetAsync(
+                ConfigRepository.OutputConnectionKey,
+                JsonSerializer.Serialize(config, AppJsonContext.Default.OutputConnectionConfig),
+                ct);
 
             return Results.Ok(config);
         });

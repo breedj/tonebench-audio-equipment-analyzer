@@ -35,7 +35,7 @@ describe('the stepped panels', () => {
       const start = app.indexOf(`ref="${ref}"`)
       expect(start).toBeGreaterThan(0)
       const tag = app.slice(start, app.indexOf('/>', start))
-      expect(tag).toContain(':output-ranges-dbv="ranges?.outputRangesDbv"')
+      expect(tag).toContain(':output-ranges-dbv="generatorLevelRanges"')
     }
   })
 

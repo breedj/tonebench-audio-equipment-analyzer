@@ -38,6 +38,13 @@ const { showPage } = useManual()
       the shell. <strong>No measurement in this app is made differentially</strong>, so every page
       that follows wires it this way and no diagram ever puts a cable on a − input.
     </p>
+    <p>
+      The one exception is a DUT with a <strong>balanced input</strong> you want to drive from both
+      output legs. OUT− carries the OUT+ signal inverted, so the DUT then sees twice the voltage,
+      6.02 dB more than the level box says. Set the status bar's output connection chip to
+      <strong>bal</strong> for that wiring, and every generator level becomes the voltage between
+      the two legs. See <em>Status bar</em> in the Settings chapter.
+    </p>
     <ul>
       <li>
         <strong>On an output</strong>, drive from <strong>+</strong> and leave <strong>−</strong>

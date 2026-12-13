@@ -540,7 +540,20 @@ public sealed record DeviceStatusResponse(
     /// low-latency option moves, so the panel quotes it rather than computing it from a queue depth
     /// the client cannot see.
     /// </summary>
-    double PassthroughLatencyMs = 0.0);
+    double PassthroughLatencyMs = 0.0,
+    /// <summary>
+    /// Whether generator levels mean the voltage between OUT+ and OUT− rather than on OUT+ alone --
+    /// see <c>Tonebench.Device.OutputConnection</c>. Always false on a device that cannot be
+    /// balanced, whatever is stored.
+    /// </summary>
+    bool OutputBalanced = false,
+    /// <summary>Whether this analyzer offers the choice at all; the status bar draws no control where it does not.</summary>
+    bool SupportsBalancedOutput = false,
+    /// <summary>
+    /// The highest generator level this bench can play, in dBV -- the top output range, 6.02 dB higher
+    /// on a balanced output. Null where there is no output ladder. What the panels validate levels against.
+    /// </summary>
+    double? MaxGeneratorDbv = null);
 
 /// <summary>
 /// Wire shape of <see cref="Tonebench.Device.DeviceTelemetry"/>: the figures QuantAsylum's own software

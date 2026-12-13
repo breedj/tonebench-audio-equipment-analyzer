@@ -712,6 +712,7 @@ public sealed class MeasurementSaveService(
             ExternalGainRightDb = session.ExternalGainRightDb,
             ProgrammableLoadKind = LoadKindStamp,
             ProgrammableLoadOhms = LoadOhmsStamp,
+            OutputBalanced = session.OutputBalancedStamp,
         };
 
         // What the capture was taken under, from the capture rather than from the session: by the
@@ -739,6 +740,8 @@ public sealed class MeasurementSaveService(
                 OutputRangeDbv = capture.OutputRangeDbv,
                 AutoRangeEnabled = capture.AutoRangeEnabled,
                 Generator = capture.Generator,
+                // The connection the capture was played through, not whatever it is by Save.
+                OutputBalanced = capture.OutputBalanced,
             };
         }
         // The pipeline knows the tones it measured with but not which template put them there;
@@ -951,7 +954,7 @@ public sealed class MeasurementSaveService(
                     request.MeasureNoiseFloor,
                     CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                     StopThdPercent: request.StopThdPercent,
                     MeasurementLoFreqHz: request.MeasurementLoFreqHz,
                     MeasurementHiFreqHz: request.MeasurementHiFreqHz,
@@ -973,7 +976,7 @@ public sealed class MeasurementSaveService(
                     request.AdaptiveResolution, request.ThdMethod.ToString(),
                     CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                     MeasurementLoFreqHz: request.MeasurementLoFreqHz,
                     MeasurementHiFreqHz: request.MeasurementHiFreqHz,
                     ChartAnnotations: annotations),
@@ -1047,7 +1050,7 @@ public sealed class MeasurementSaveService(
                 request.MeasureNoiseFloor, request.MaxProductFreqHz,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 StopImdPercent: request.StopImdPercent,
                 MeasurementLoFreqHz: request.MeasurementLoFreqHz,
                 MeasurementHiFreqHz: request.MeasurementHiFreqHz,
@@ -1182,7 +1185,7 @@ public sealed class MeasurementSaveService(
                 NoiseCutoffHz: request.UsesNoise ? request.NoiseCutoffHz : null,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations,
                 // 0 means the run was not corrected, which is a null here rather than a zero:
                 // a stored 0 ppm would read as "measured, and found to be nothing".
@@ -1278,7 +1281,7 @@ public sealed class MeasurementSaveService(
                 ExternalGainLeftDb: session.ExternalGainLeftDb,
                 ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp,
-                ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations),
             SerializerOptions);
 
@@ -1365,7 +1368,7 @@ public sealed class MeasurementSaveService(
                 GeneratorAmpDbvRightToLeft: levels.TryGetValue(FrequencyResponseTraceKind.CrosstalkRightToLeft, out double r2l) ? r2l : null,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
                 EffectiveSampleRateHz = request.EffectiveSampleRateHz,
@@ -1415,7 +1418,7 @@ public sealed class MeasurementSaveService(
                 request.FloorMarginDb, request.BinWidthDb, request.ToleranceDb, request.ToleranceDownToDb,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
                 EffectiveFrequencyHz = request.Tone.FrequencyHz,
@@ -1473,7 +1476,7 @@ public sealed class MeasurementSaveService(
                 InputRangeDbv: status.InputRangeDbv,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
                 EffectiveSampleRateHz = request.EffectiveSampleRateHz,
@@ -1542,7 +1545,7 @@ public sealed class MeasurementSaveService(
                 BandwidthReferenceHighHz: request.BandwidthReferenceHighHz,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
                 EffectiveSampleRateHz = request.EffectiveSampleRateHz,
@@ -1611,7 +1614,7 @@ public sealed class MeasurementSaveService(
                 NoiseCutoffHz: request.Stimulus == ResponseStimulus.Chirp ? null : request.NoiseCutoffHz,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations,
                 // Null rather than 0 where the two ends share a clock, so a stored result reads
                 // "never corrected" rather than "corrected by nothing".
@@ -1738,7 +1741,7 @@ public sealed class MeasurementSaveService(
                 AdaptiveResolution: request.AdaptiveResolution,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
                 ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
-                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations,
                 GeneratorSampleRateHz: request.GeneratorSampleRateHz == 0 ? null : request.GeneratorSampleRateHz,
                 Warning: string.IsNullOrWhiteSpace(status.Warning) ? null : status.Warning)

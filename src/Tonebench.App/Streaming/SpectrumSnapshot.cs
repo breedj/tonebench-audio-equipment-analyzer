@@ -157,7 +157,9 @@ public sealed record CaptureContext(
     bool OutputClipped,
     /// <summary>The acquisition's drop counters at the moment the trace was retained -- see <see cref="Services.DeviceSessionService.DroppedBlocks"/>.</summary>
     long DroppedRxChunks,
-    long DroppedBlocks);
+    long DroppedBlocks,
+    /// <summary>The output connection the stimulus was played through, null where the analyzer has no − outputs -- see <see cref="Services.DeviceSessionService.OutputBalanced"/>.</summary>
+    bool? OutputBalanced = null);
 
 /// <summary>
 /// The two noise figures that need no fundamental: the RMS of everything in the measurement band

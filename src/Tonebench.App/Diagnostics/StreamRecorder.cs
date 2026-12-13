@@ -34,6 +34,11 @@ namespace Tonebench.App.Diagnostics;
 /// <param name="CaptureDelayMs">The settle time every stimulus change in this file was given.</param>
 /// <param name="GeneratorLeft">The stimulus as configured when recording started, formatted the way <c>DiagnosticRecorder</c> formats it.</param>
 /// <param name="GeneratorRight">Likewise.</param>
+/// <param name="OutputBalanced">
+/// Whether the stimulus levels are between OUT+ and OUT−. The stimulus file is in those volts either
+/// way -- the differential voltage on a balanced output -- so this is what says which. Null where the
+/// analyzer has no − outputs.
+/// </param>
 public sealed record StreamRecordingContext(
     double SampleRateHz,
     double StimulusSampleRateHz,
@@ -48,7 +53,8 @@ public sealed record StreamRecordingContext(
     double ExternalGainRightDb,
     double CaptureDelayMs,
     string GeneratorLeft,
-    string GeneratorRight);
+    string GeneratorRight,
+    bool? OutputBalanced = null);
 
 /// <summary>What the Diagnostics panel shows, and what <c>GET /api/config/stream-recording</c> returns.</summary>
 public sealed record StreamRecordingStatus(
@@ -688,6 +694,8 @@ public sealed class StreamRecorder : IStimulusTap
             json.WriteStartObject("settingsAtStart");
             json.WriteNumber("inputRangeDbv", context.InputRangeDbv);
             json.WriteNumber("outputRangeDbv", context.OutputRangeDbv);
+            if (context.OutputBalanced is { } balanced)
+                json.WriteBoolean("outputBalanced", balanced);
             json.WriteNumber("externalGainLeftDb", context.ExternalGainLeftDb);
             json.WriteNumber("externalGainRightDb", context.ExternalGainRightDb);
             json.WriteNumber("captureDelayMs", context.CaptureDelayMs);

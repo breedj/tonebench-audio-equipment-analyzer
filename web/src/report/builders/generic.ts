@@ -201,12 +201,24 @@ export function genericSettingsRows(paramsJson: string): ReportRow[] {
   const rows: ReportRow[] = []
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
     if (key.startsWith('chart')) continue
+    // The output connection reads as what it is rather than "Output balanced: Yes". Null -- a result
+    // from before it was recorded, or an analyzer with no − outputs -- says nothing at all, which the
+    // generic path below already does for a null.
+    if (key === 'outputBalanced' && typeof value === 'boolean') {
+      rows.push({ label: 'Output connection', value: outputConnectionText(value) })
+      continue
+    }
     const text = formatValue(key, value)
     if (text === null) continue
     const { label, unit } = labelAndUnit(key)
     rows.push({ label, value: unit === null ? text : `${text} ${unit}` })
   }
   return rows
+}
+
+/** How a report names the output connection a result was taken through. */
+export function outputConnectionText(balanced: boolean): string {
+  return balanced ? 'Balanced (levels between OUT+ and OUT−)' : 'Unbalanced (levels on OUT+)'
 }
 
 /**
@@ -233,7 +245,7 @@ function formatValue(key: string, value: unknown): string | null {
 const SETTING_GROUPS: { name: string; match: RegExp }[] = [
   { name: 'Acquisition', match: /sample rate|fft|window|averag|block|channel|resolution|span|sweep|steps|points|duration/i },
   { name: 'Analysis', match: /band|harmonic|fundamental|notch|peak|weight|smooth|method|reference|gate|limit/i },
-  { name: 'Levels & generator', match: /level|range|gain|amplitude|volt|dbv|generator|load|impedance|stimulus|tone|freq/i },
+  { name: 'Levels & generator', match: /level|range|gain|amplitude|volt|dbv|generator|load|impedance|stimulus|tone|freq|connection/i },
 ]
 
 /** The last group, which is what makes the grouping lossless. */

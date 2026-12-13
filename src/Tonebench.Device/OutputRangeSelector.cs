@@ -51,17 +51,24 @@ public static class OutputRangeSelector
     /// <paramref name="supportedRangesDbv"/> must be in ascending order, as
     /// <see cref="DeviceCapabilities.OutputRangesDbv"/> is.
     /// </summary>
+    /// <param name="legScale">
+    /// What one output leg has to deliver per volt asked for — <see cref="OutputConnection.LegScale"/>:
+    /// 1 single-ended, 0.5 balanced, where the level means the voltage between two legs that each carry
+    /// half of it. The ranges are the register's, i.e. single-ended, so this is the one place the
+    /// connection meets the ladder. Defaulted so every single-ended caller is unchanged.
+    /// </param>
     public static double Select(
         GeneratorConfig config,
         IReadOnlyList<double> supportedRangesDbv,
         double sampleRateHz = 0.0,
-        double livePeakVolts = 0.0)
+        double livePeakVolts = 0.0,
+        double legScale = 1.0)
     {
         ArgumentNullException.ThrowIfNull(config);
 
         // One register serves both channels, so the range has to satisfy the louder of the two.
         return SelectForPeak(
-            Math.Max(
+            legScale * Math.Max(
                 RequiredPeakVolts(config.Left, sampleRateHz, livePeakVolts),
                 RequiredPeakVolts(config.Right, sampleRateHz, livePeakVolts)),
             supportedRangesDbv);
@@ -114,15 +121,17 @@ public static class OutputRangeSelector
     /// the common case (the ranges are 10 dB apart and users pick round numbers), and the
     /// calibration factor that can push it over is what <see cref="HeadroomDb"/> covers.</para>
     /// </summary>
+    /// <param name="legScale">See <see cref="Select"/>: a balanced output is asked for twice what one leg delivers.</param>
     public static bool Clips(
         GeneratorConfig config,
         double rangeDbv,
         double sampleRateHz = 0.0,
-        double livePeakVolts = 0.0)
+        double livePeakVolts = 0.0,
+        double legScale = 1.0)
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        double requiredPeakV = Math.Max(
+        double requiredPeakV = legScale * Math.Max(
             RequiredPeakVolts(config.Left, sampleRateHz, livePeakVolts),
             RequiredPeakVolts(config.Right, sampleRateHz, livePeakVolts));
         return requiredPeakV > PeakVolts(rangeDbv) * (1.0 + 1e-9);

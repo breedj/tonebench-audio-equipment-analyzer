@@ -176,6 +176,35 @@ public class Qa40xCalibrationTests
         }
     }
 
+    /// <summary>
+    /// A balanced output plays a level as the voltage between OUT+ and OUT−, so each leg gets half
+    /// the counts -- and reading those counts back gives the differential voltage again, which is
+    /// what keeps the stream recorder's stimulus file in the volts the app shows.
+    /// </summary>
+    [Fact]
+    public void DacScale_Balanced_PutsHalfTheCountsOnALeg_AndReadsTheDifferentialVoltageBack()
+    {
+        var cal = DistinctPage();
+        foreach (double rangeDbv in new double[] { -12, -2, 8, 18 })
+        {
+            for (int channel = 0; channel < 2; channel++)
+            {
+                var single = cal.DacScaleFor(rangeDbv, channel);
+                var balanced = cal.DacScaleFor(rangeDbv, channel, balanced: true);
+                double volts = 0.4 * Math.Sqrt(2.0) * Math.Pow(10.0, rangeDbv / 20.0);
+
+                Assert.Equal(single.FullScalePeakVolts * 2.0, balanced.FullScalePeakVolts, 12);
+                Assert.Equal(single.ToRaw(volts / 2.0), balanced.ToRaw(volts));
+
+                int raw = balanced.ToRaw(volts);
+                Assert.Equal(volts, balanced.ToVolts(raw), 6);
+            }
+        }
+
+        // The default stays the single-ended conversion, bit for bit.
+        Assert.Equal(cal.DacScaleFor(8.0, 0), cal.DacScaleFor(8.0, 0, balanced: false));
+    }
+
     [Fact]
     public void AScaleForARangeTheDeviceDoesNotHave_IsRefused_NotDefaulted()
     {

@@ -268,6 +268,8 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(ImpulseCsdRequest))]
 [JsonSerializable(typeof(ImpulseBurstDecayRequest))]
 [JsonSerializable(typeof(DecaySurface))]
+[JsonSerializable(typeof(StepResponseResult))]
+[JsonSerializable(typeof(EnergyDecayResult))]
 [JsonSerializable(typeof(ImpulseResponseParameters))]
 // Serialized directly to params_json/gen_json by MeasurementSaveService, not returned from an
 // endpoint — same trim-metadata requirement applies. Every *Parameters record in Tonebench.Data

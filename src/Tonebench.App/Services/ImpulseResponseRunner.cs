@@ -193,6 +193,58 @@ public sealed class ImpulseResponseRunner(
     }
 
     /// <summary>
+    /// The step response of the impulse on screen, with its rise, overshoot and settling — computed on
+    /// demand from the full-resolution sweep-gated impulse, for the reason the decay surfaces are: the
+    /// client holds only the drawn columns, and a running sum of those would be the sum of a picture.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Nothing has been measured yet.</exception>
+    public Task<StepResponseResult> ComputeStepResponseAsync(CancellationToken ct)
+    {
+        var (impulse, request) = RequireLastImpulse();
+        var (lowHz, _) = StimulusBand(request);
+        return Task.Run(
+            () => StepResponse.Compute(
+                impulse.Gated, impulse.PeakIndex, request.SampleRateHz,
+                AvailablePreSamples(request), AvailablePostSamples(request), lowHz),
+            ct);
+    }
+
+    /// <summary>
+    /// Reverberation time, clarity and definition of the impulse on screen, broadband and per octave
+    /// — see <see cref="EnergyDecay"/>. On demand, from the sweep-gated impulse, like the step.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Nothing has been measured yet.</exception>
+    public Task<EnergyDecayResult> ComputeEnergyDecayAsync(CancellationToken ct)
+    {
+        var (impulse, request) = RequireLastImpulse();
+        var (lowHz, highHz) = StimulusBand(request);
+        return Task.Run(
+            () => EnergyDecay.Compute(
+                impulse.Gated, impulse.PeakIndex, request.SampleRateHz,
+                AvailablePreSamples(request), AvailablePostSamples(request), lowHz, highHz, new FftFlatBackend()),
+            ct);
+    }
+
+    /// <summary>
+    /// The band the stimulus reached, which is the band a step or a decay can say anything about: the
+    /// chirp's start and end, or a noise sequence's cut-off and the analysed top.
+    /// </summary>
+    private static (double LowHz, double HighHz) StimulusBand(ImpulseResponseRequest request) =>
+        request.Stimulus == ResponseStimulus.Chirp
+            ? (request.ChirpStartHz, request.ChirpEndHz)
+            : (request.NoiseCutoffHz, 0.45 * request.SampleRateHz);
+
+    /// <summary>The same band for a stored result, from the run settings it stores.</summary>
+    public static (double LowHz, double HighHz) StoredStimulusBand(ImpulseResponseParameters parameters, double sampleRateHz)
+    {
+        bool chirp = parameters.Stimulus is null
+            || string.Equals(parameters.Stimulus, nameof(ResponseStimulus.Chirp), StringComparison.Ordinal);
+        return chirp
+            ? (parameters.ChirpStartHz, FrequencyResponseRequest.ChirpEndFor(sampleRateHz, parameters.GeneratorSampleRateHz ?? 0.0))
+            : (parameters.NoiseCutoffHz ?? 5.0, 0.45 * sampleRateHz);
+    }
+
+    /// <summary>
     /// How far past the impulse a <i>stored</i> record is the DUT rather than an edge — the same bound
     /// <see cref="AvailablePostSamples"/> applies to the live one, rebuilt from the run settings the
     /// result stores (the sweep gate is fixed by the sweep geometry, which those settings name), and

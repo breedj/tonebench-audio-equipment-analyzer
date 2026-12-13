@@ -150,6 +150,32 @@ public static class ImpulseResponseEndpoints
             }
         });
 
+        // The step response and the energy decay of the impulse on screen. GETs: neither takes a
+        // setting, every figure they print being fixed by the record and by the standard they follow.
+        group.MapGet("/step", async (ImpulseResponseRunner runner, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await runner.ComputeStepResponseAsync(ct));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+        });
+
+        group.MapGet("/energy-decay", async (ImpulseResponseRunner runner, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await runner.ComputeEnergyDecayAsync(ct));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+        });
+
         // Loopback calibrations. Their own sub-resource rather than a mode of /start: capturing one
         // has a physical precondition (patch the generator output straight to the analyzer input),
         // it must not replace the traces on screen, and what it produces is a calibration rather than
@@ -230,7 +256,7 @@ public static class ImpulseResponseEndpoints
 
             try
             {
-                var (ir, left, available, availableBefore) = stored.Value;
+                var (ir, left, available, availableBefore, _) = stored.Value;
                 // This record's own rate, not the live runner's — see ImpulseCsdRequest.SpanMs.
                 var settings = request.ToSettings(windowMode, left.SampleRateHz);
                 return Results.Ok(await Task.Run(
@@ -243,6 +269,16 @@ public static class ImpulseResponseEndpoints
                 return Results.BadRequest(ex.Message);
             }
         });
+
+        // A stored result's step and energy decay, from its stored impulse. That row keeps at most
+        // MaxStoredIrSamples around the peak, which bounds how long a decay a stored result can read.
+        app.MapGet("/api/measurements/{id:long}/step", (
+            long id, MeasurementRepository repo, IOptions<JsonOptions> jsonOptions, CancellationToken ct) =>
+            StoredStepAsync(id, repo, jsonOptions.Value.SerializerOptions, ct));
+
+        app.MapGet("/api/measurements/{id:long}/energy-decay", (
+            long id, MeasurementRepository repo, IOptions<JsonOptions> jsonOptions, CancellationToken ct) =>
+            StoredEnergyDecayAsync(id, repo, jsonOptions.Value.SerializerOptions, ct));
 
         app.MapPost("/api/measurements/{id:long}/decay/burst", async (
             long id, ImpulseBurstDecayRequest request, MeasurementRepository repo,
@@ -257,7 +293,7 @@ public static class ImpulseResponseEndpoints
 
             try
             {
-                var (ir, left, available, _) = stored.Value;
+                var (ir, left, available, _, _) = stored.Value;
                 var settings = request.ToSettings(resolution);
                 return Results.Ok(await Task.Run(
                     () => BurstDecay.Compute(ir, left.PeakIndex, left.SampleRateHz, available, settings),
@@ -270,11 +306,36 @@ public static class ImpulseResponseEndpoints
         });
     }
 
+    /// <summary>The step response of a stored result, from its stored impulse — the live one's arithmetic.</summary>
+    private static async Task<IResult> StoredStepAsync(long id, MeasurementRepository repo, JsonSerializerOptions options, CancellationToken ct)
+    {
+        var stored = await LoadStoredImpulseAsync(id, repo, options, ct);
+        if (stored is null)
+            return Results.NotFound();
+        var (ir, left, available, availableBefore, band) = stored.Value;
+        return Results.Ok(await Task.Run(
+            () => StepResponse.Compute(ir, left.PeakIndex, left.SampleRateHz, availableBefore, available, band.LowHz), ct));
+    }
+
+    /// <summary>The energy decay of a stored result.</summary>
+    private static async Task<IResult> StoredEnergyDecayAsync(long id, MeasurementRepository repo, JsonSerializerOptions options, CancellationToken ct)
+    {
+        var stored = await LoadStoredImpulseAsync(id, repo, options, ct);
+        if (stored is null)
+            return Results.NotFound();
+        var (ir, left, available, availableBefore, band) = stored.Value;
+        return Results.Ok(await Task.Run(
+            () => EnergyDecay.Compute(
+                ir, left.PeakIndex, left.SampleRateHz, availableBefore, available, band.LowHz, band.HighHz, new FftFlatBackend()),
+            ct));
+    }
+
     /// <summary>
     /// A stored result's left impulse as doubles, with how far past the peak a decay analysis may
-    /// read; null when the result does not exist or holds no impulse.
+    /// read and the band its stimulus reached; null when the result does not exist or holds no
+    /// impulse.
     /// </summary>
-    private static async Task<(double[] Ir, StoredImpulseTrace Left, int AvailablePostSamples, int AvailablePreSamples)?> LoadStoredImpulseAsync(
+    private static async Task<(double[] Ir, StoredImpulseTrace Left, int AvailablePostSamples, int AvailablePreSamples, (double LowHz, double HighHz) Band)?> LoadStoredImpulseAsync(
         long id, MeasurementRepository repo, JsonSerializerOptions serializerOptions, CancellationToken ct)
     {
         var stored = await repo.GetImpulseResultAsync(id, ct);
@@ -305,7 +366,13 @@ public static class ImpulseResponseEndpoints
             ? Math.Max(0, left.PeakIndex)
             : ImpulseResponseRunner.StoredAvailablePreSamples(left, parameters);
 
-        return (Array.ConvertAll(left.Ir, v => (double)v), left, available, availableBefore);
+        // A row whose settings cannot be read is analysed over the band the sample rate allows, the
+        // DSP then leaving out nothing on the stimulus' account.
+        var band = parameters is null
+            ? (1.0, 0.45 * left.SampleRateHz)
+            : ImpulseResponseRunner.StoredStimulusBand(parameters, left.SampleRateHz);
+
+        return (Array.ConvertAll(left.Ir, v => (double)v), left, available, availableBefore, band);
     }
 }
 

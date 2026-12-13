@@ -277,6 +277,71 @@ const { showPage } = useManual()
       draws them in the <strong>Viridis</strong> palette.
     </p>
 
+    <h2>Step response and energy decay</h2>
+    <p>
+      Two more views read the measured impulse a different way: <strong>Step response</strong> and
+      <strong>Energy decay (RT60)</strong>. Both are computed by the analyzer from the full-resolution
+      impulse — never from the drawn columns — on demand, so neither re-measures, and both are drawn
+      as curves: the live run solid, every ticked <strong>History</strong> item in its own dash, each
+      from its own stored impulse. Their figures are on the chart card and in the drawer's
+      <strong>Acoustics</strong> tab, and a report prints the same figures in the same words.
+    </p>
+
+    <h3>Step response</h3>
+    <p>
+      The running sum of the impulse: what the DUT's output does when its input steps from zero to
+      one. Scaled as output per unit input, so a unity-gain DUT settles at <strong>1</strong> and an
+      inverting one at <strong>−1</strong> (an <em>Ext. gain</em> in the status bar scales it like
+      every other level). The card and the tab read four things off it: the <strong>settled
+      level</strong>, the 10–90 % <strong>rise time</strong>, the <strong>overshoot</strong> past the
+      settled level, and the <strong>settling time</strong> from the 50 % crossing to within ±2 %.
+    </p>
+    <p>
+      <strong>The figures are read only near the impulse, and that is not a choice.</strong> The
+      stimulus never reaches DC, so below its lowest frequency the measurement knows nothing, and the
+      step droops back towards zero on that time scale whatever the DUT does — a DC-coupled amplifier
+      included. The readings are taken only as far as <em>Read over</em> says, where that droop is
+      under 5 %: 4 ms for a chirp starting at 2 Hz, 1.6 ms for a pink noise cut off at 5 Hz. Rise,
+      overshoot and settling are fast events and are well inside it; the slow tail of the curve is
+      drawn so you can see the droop, and is not a reading of the DUT. On the simulator's fifth-order
+      Butterworth the overshoot reads 12.9 %, the textbook 12.8 %.
+    </p>
+
+    <h3>Energy decay (RT60)</h3>
+    <p>
+      Schroeder's backward integral of the squared impulse: at each moment, how much of the energy is
+      still to come, in dB from the onset. A clean exponential decay is a straight line on it, and the
+      reverberation times are straight-line fits to stretches of it, extrapolated to 60 dB:
+      <strong>EDT</strong> (the first 10 dB, what the ear hears as reverberance), <strong>T20</strong>
+      (−5 to −25 dB) and <strong>T30</strong> (−5 to −35 dB, drawn dashed over the curve). Beside them,
+      <strong>C50</strong> and <strong>C80</strong> (the first 50 or 80 ms against the rest, for speech
+      and music), <strong>D50</strong> and the <strong>centre time</strong>. The onset is where the
+      impulse first comes within 20 dB of its peak, as ISO 3382 has it.
+    </p>
+    <p>
+      <strong>Noise decides every figure</strong>, so it is handled before anything is fitted: the
+      record's own floor is estimated from its last tenth and subtracted from every sample, and the
+      curve stops where it meets that floor (<em>Decay range</em> says how far down that is). A fit is
+      reported only where the curve really reaches its lower end with 10 dB to spare — EDT needs 20 dB
+      of range, T20 35 dB and T30 45 dB — and is a dash otherwise, never extrapolated from a stretch
+      the record does not hold. A fit whose line is not straight carries its <em>r</em>.
+    </p>
+    <p>
+      The legend row switches the curve between <strong>Broadband</strong> and each
+      <strong>octave</strong> from 63 Hz to 8 kHz that the stimulus reached, and the Acoustics tab
+      tables them all. <strong>An octave can only measure a decay longer than its own filter
+      rings</strong> — bandwidth × time above 16 — so a fit shorter than that is printed as
+      “&lt; the limit”: what the band read there is the filter. A loudspeaker or an amplifier decays in
+      milliseconds, which puts the bottom octaves well inside that limit; a room is what the octave
+      figures are for. On the simulator's band-pass model (1 kHz, Q 20) the T30 reads 44.0 ms, which is
+      exactly what that resonance's pole implies.
+    </p>
+    <p>
+      A stored result keeps at most 131 072 samples around its impulse — about 1.4 s of tail at
+      48 kHz, a third of that at 192 kHz — so a long reverberation measured at a high rate can be
+      longer than its stored record supports, and its fits are then dashes.
+    </p>
+
     <h2>How a DUT stops</h2>
     <p>
       A frequency response says how loud each frequency comes out. It says nothing about how long it

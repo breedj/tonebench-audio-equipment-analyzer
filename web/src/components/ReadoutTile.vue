@@ -195,7 +195,7 @@ const accent = computed(() =>
 
     <!-- The sparkline (readouts/spark.ts): the reading across the sweep's points or the last
          readings, on its own scale, a gap where a point has no figure, the point read ringed. -->
-    <div v-if="spark && sparkLine && rows >= 2" class="shrink-0 px-3 pt-1" data-readout-spark>
+    <div v-if="spark && sparkLine && rows >= 2" class="shrink-0 px-7 pt-1" data-readout-spark>
       <div class="truncate text-[10px] leading-3 text-neutral-400 dark:text-neutral-500">{{ spark.caption }}</div>
       <div class="relative" :style="{ height: `${SPARK_HEIGHT_PX}px` }">
         <svg class="absolute inset-0 h-full w-full overflow-visible" :viewBox="`0 0 1000 ${SPARK_HEIGHT_PX}`" preserveAspectRatio="none" aria-hidden="true">
@@ -216,7 +216,9 @@ const accent = computed(() =>
       </div>
     </div>
 
-    <div v-if="showBar && widget.bar" class="shrink-0 px-3 pb-2 pt-1.5">
+    <!-- px-7, not px-3: the end tick ("+3") otherwise ran under the 24 px resize grip in the
+         corner (Joost, 2026-12-13). Both sides, so the bar stays centred under the figure. -->
+    <div v-if="showBar && widget.bar" class="shrink-0 px-7 pb-2 pt-1.5" data-readout-bar>
       <div
         class="h-2.5 overflow-hidden rounded-full bg-[var(--surface-readout-track)]"
         role="meter"

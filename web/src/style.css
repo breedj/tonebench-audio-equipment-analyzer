@@ -42,7 +42,7 @@
    theme had the same fault the other way, white on a white drawer, so there the tile is a faint grey
    set off the drawer and its track a step darker than the tile. */
 :root {
-  --surface-readout: #f5f6f8;
+  --surface-readout: #f9f9f9;
   --border-readout: #dfe2e7;
   --surface-readout-track: #e4e7ec;
 }

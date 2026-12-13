@@ -390,3 +390,11 @@ describe('a tile stands off the drawer in the light theme too (Joost, 2026-12-13
     expect(rootVar('surface-readout-track')).not.toBe(rootVar('surface-readout'))
   })
 })
+
+describe('the resize grip clears the bar’s end tick (Joost, 2026-12-13)', () => {
+  const tile = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../components/ReadoutTile.vue'), 'utf8')
+  it('pads the bar past the grip’s 24 px corner', () => {
+    expect(tile).toMatch(/class="shrink-0 px-7 pb-2 pt-1\.5" data-readout-bar/)
+    expect(tile).toMatch(/absolute bottom-0\.5 right-0\.5 flex h-6 w-6 cursor-nwse-resize/)
+  })
+})

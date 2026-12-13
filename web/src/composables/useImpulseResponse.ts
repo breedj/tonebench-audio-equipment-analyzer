@@ -3,6 +3,8 @@ import { createRemainingTracker, formatRemaining, tickingNow } from '../sweep/re
 import {
   api,
   type DecaySurface,
+  type EnergyDecayJson,
+  type StepResponseJson,
   type FrequencyResponseTraceJson,
   type HarmonicCurveJson,
   type ImpulseReferenceCaptureRequest,
@@ -69,6 +71,18 @@ const extraTokens = new Map<number, number>()
  */
 let decayToken = 0
 
+/**
+ * The step responses and energy decays on screen, per subject — `'live'` for the run, a measurement
+ * id for a ticked History item (measurements/decaySubjects.ts). Curves rather than surfaces, so they
+ * share one chart; each subject keeps its own request token, so a slow stored result cannot land over
+ * a newer answer for the same subject. Cleared with the decay surfaces, for the same reasons.
+ */
+const stepResults = shallowRef<ReadonlyMap<string, StepResponseJson>>(new Map())
+const energyResults = shallowRef<ReadonlyMap<string, EnergyDecayJson>>(new Map())
+const analysisError = ref<string | null>(null)
+const analysisTokens = new Map<string, number>()
+let analysisGeneration = 0
+
 let pollHandle: ReturnType<typeof setInterval> | null = null
 
 /**
@@ -103,6 +117,65 @@ function invalidateDecay() {
   csdExtras.value = new Map()
   burstExtras.value = new Map()
   decayError.value = null
+  invalidateAnalyses()
+}
+
+function invalidateAnalyses() {
+  analysisGeneration++
+  analysisTokens.clear()
+  stepResults.value = new Map()
+  energyResults.value = new Map()
+  analysisError.value = null
+}
+
+/**
+ * Asks for one analysis of every subject on screen, and drops the answers for subjects no longer
+ * there. The live run's error is the one the chart reports: a stored result that cannot be analysed
+ * (one saved without an impulse) is simply left off.
+ */
+async function computeAnalyses(
+  kind: 'Step' | 'EnergyDecay',
+  subjects: readonly { key: string; measurementId: number | null }[],
+): Promise<void> {
+  // One shallowRef of either type, written through `unknown`: the two maps are handled identically.
+  const target = (kind === 'Step' ? stepResults : energyResults) as unknown as { value: ReadonlyMap<string, unknown> }
+  const keep = new Set(subjects.map((s) => s.key))
+  if ([...target.value.keys()].some((k) => !keep.has(k)))
+    target.value = new Map([...target.value].filter(([k]) => keep.has(k)))
+  if (subjects.length === 0) {
+    analysisError.value = null
+    return
+  }
+
+  const generation = analysisGeneration
+  await Promise.all(
+    subjects.map(async (subject) => {
+      const tokenKey = `${kind}:${subject.key}`
+      const mine = (analysisTokens.get(tokenKey) ?? 0) + 1
+      analysisTokens.set(tokenKey, mine)
+      try {
+        const result =
+          kind === 'Step'
+            ? subject.measurementId === null
+              ? await api.getImpulseStep()
+              : await api.getStoredImpulseStep(subject.measurementId)
+            : subject.measurementId === null
+              ? await api.getImpulseEnergyDecay()
+              : await api.getStoredImpulseEnergyDecay(subject.measurementId)
+        if (generation !== analysisGeneration || analysisTokens.get(tokenKey) !== mine) return
+        const next = new Map(target.value)
+        next.set(subject.key, result)
+        target.value = next
+        if (subject.measurementId === null) analysisError.value = null
+      } catch (e) {
+        if (generation !== analysisGeneration || analysisTokens.get(tokenKey) !== mine) return
+        const next = new Map(target.value)
+        next.delete(subject.key)
+        target.value = next
+        if (subject.measurementId === null) analysisError.value = e instanceof Error ? e.message : String(e)
+      }
+    }),
+  )
 }
 
 /**
@@ -393,6 +466,10 @@ export function useImpulseResponse() {
     computeExtraBurstDecay,
     pruneDecayExtras,
     invalidateDecay,
+    stepResults,
+    energyResults,
+    analysisError,
+    computeAnalyses,
     traces,
     impulses,
     impulse,

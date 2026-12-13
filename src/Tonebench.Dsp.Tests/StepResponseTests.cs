@@ -109,14 +109,31 @@ public class StepResponseTests
     }
 
     [Fact]
-    public void TheDrawnCurve_CoversTheWholeAvailableRecord_InTimeFromTheImpulse()
+    public void TheDrawnCurve_StartsJustBeforeTheImpulse_AndRunsTwentyReadingWindowsPastIt()
     {
         var r = StepResponse.Compute(ImpulseOfStep(FirstOrder), Peak, Fs, Pre, Post, 2.0);
 
         Assert.Equal(StepResponse.DisplayColumns, r.TimeS.Length);
-        Assert.True(r.TimeS[0] < 0f);
-        AssertClose((float)(Post / Fs), r.TimeS[^1], (float)(20 / Fs));
-        Assert.Equal(Pre + Post + 1, r.FullSampleCount);
+        // A column centre, so up to half a column (20 µs here) after the start.
+        AssertClose(-StepResponse.LookbackS, r.TimeS[0], 5e-5);
+        // 20 windows of 4 ms is 80 ms, inside the 104 ms the gate keeps here.
+        AssertClose(StepResponse.DrawnWindows * r.ReadingWindowS, r.TimeS[^1], 1e-4);
+    }
+
+    [Fact]
+    public void AWrappedTailBeforeTheImpulse_IsNotSummedIntoTheStep()
+    {
+        // A noise stimulus keeps half the period before the impulse, and that stretch is the
+        // response's own tail wrapped round the record: here a slow negative tail worth −0.9 in all.
+        var ir = ImpulseOfStep(FirstOrder);
+        const int tailStart = Peak - 19000;
+        for (int n = tailStart; n < Peak - 400; n++) ir[n] = -0.9 / (Peak - 400 - tailStart);
+
+        var r = StepResponse.Compute(ir, Peak, Fs, availablePre: 19500, Post, 2.0);
+
+        AssertClose(0.0, r.MaxValue[0], 1e-6);
+        AssertClose(1.0, r.SettledLevel!.Value, 1e-3);
+        AssertClose(0.0, r.OvershootPercent!.Value, 1e-9);
     }
 
     private static void AssertClose(double expected, double actual, double tolerance) =>

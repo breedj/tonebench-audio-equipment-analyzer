@@ -12,6 +12,8 @@ import {
   type SweepLevelUnit,
 } from '../../api/client'
 import { harmonicRows, impulseReadingRows, type ImpulseRunFacts } from '../../measurements/impulseReadings'
+import { energyBandRows, energyReadingRows, stepReadingRows } from '../../measurements/impulseAnalysis'
+import type { EnergyDecayJson, StepResponseJson } from '../../api/client'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
 import { descriptionSections, genericSettingsSection, runWarningSections, stimulusRows } from './generic'
@@ -112,6 +114,8 @@ export function impulseResponseMeasurementSections(
   impulse: ImpulseTraceJson | null,
   run: ImpulseRunFacts,
   harmonics: readonly HarmonicCurveJson[],
+  step: StepResponseJson | null = null,
+  energy: EnergyDecayJson | null = null,
 ): ReportSection[] {
   if (!impulse) return [{ kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' }]
 
@@ -126,6 +130,29 @@ export function impulseResponseMeasurementSections(
         text: 'dBc relative to the fundamental at each frequency; a dash where the order’s curve does not reach it.',
       },
     )
+  }
+
+  // The Acoustics tab's two blocks, in its own wording (measurements/impulseAnalysis.ts).
+  const stepRows = stepReadingRows(step)
+  if (stepRows.length > 0) sections.push({ kind: 'keyValues', title: 'Step response', rows: stepRows.map(({ label, value }) => ({ label, value })) })
+  const energyRows = energyReadingRows(energy)
+  if (energyRows.length > 0) {
+    sections.push({ kind: 'keyValues', title: 'Energy decay', rows: energyRows.map(({ label, value }) => ({ label, value })) })
+    const bands = energyBandRows(energy)
+    if (bands.length > 1) {
+      sections.push(
+        {
+          kind: 'table',
+          title: 'Energy decay by octave',
+          headers: ['Band', 'EDT', 'T20', 'T30', 'C80', 'Range'],
+          cells: bands.map((b) => [b.band, b.edt, b.t20, b.t30, b.c80, b.range]),
+        },
+        {
+          kind: 'paragraph',
+          text: 'A dash is a decay the record cannot support (T20 needs 35 dB above the noise, T30 45 dB); “< x” is a decay shorter than that octave’s own filter can measure.',
+        },
+      )
+    }
   }
 
   return sections
@@ -149,7 +176,7 @@ export function impulseResponseSections(subject: ReportSubject, elements: readon
     const data = subject.data
     sections.push(
       ...(data.kind === 'impulse'
-        ? impulseResponseMeasurementSections(data.impulse, data.run, data.harmonics)
+        ? impulseResponseMeasurementSections(data.impulse, data.run, data.harmonics, data.step ?? null, data.energy ?? null)
         : impulseResponseMeasurementSections(null, EMPTY_RUN, [])),
     )
   }

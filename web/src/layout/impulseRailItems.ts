@@ -29,13 +29,19 @@ export const IMPULSE_RAIL_ITEMS: readonly RailItemSpec[] = [
 /** A list of rows: what the run on screen was measured with. */
 const MEASUREMENT_ICON = ['M4 6h16', 'M4 12h16', 'M4 18h10']
 
+/** A decay falling away to the right, with its fitted line: the room-acoustics readings. */
+const ACOUSTICS_ICON = ['M3 5c4 0 6 3 8 7s4 7 10 7', 'M3 5l18 14']
+
 /**
  * The impulse screen's results drawer tabs, left to right: <b>Measurement</b> (what the impulse on
- * screen was taken with), then the three standard tabs. The ids are stored (the open tab, per kind).
+ * screen was taken with), <b>Acoustics</b> (its step response and energy decay figures),
+ * then the three standard tabs. The ids are stored (the open tab, per kind).
  */
 export function impulseDrawerTabs(): DrawerTabSpec[] {
   return [
     { id: 'measurement', label: 'Measurement', paths: MEASUREMENT_ICON, ink: '#0d9488' },
+    // The step response's and the energy decay's readings, read beside whichever view is on screen.
+    { id: 'acoustics', label: 'Acoustics', paths: ACOUSTICS_ICON, ink: '#7c3aed' },
     { id: 'annotations', label: 'Annotations', paths: DRAWER_ICON.annotations, ink: '#7c3aed' },
     { id: 'notes', label: 'Notes', paths: DRAWER_ICON.notes, ink: '#16a34a' },
     { id: 'history', label: 'History', paths: DRAWER_ICON.history, ink: '#d97706' },

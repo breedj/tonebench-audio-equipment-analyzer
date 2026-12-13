@@ -32,6 +32,7 @@ describe('the annotationNumbers prop', () => {
       'FrequencyResponseChart.vue',
       'ImpedanceChart.vue',
       'ImpedancePlaneChart.vue',
+      'ImpulseAnalysisChart.vue',
       'ImpulseHarmonicsChart.vue',
       'ImpulseResponseChart.vue',
       'OscilloscopeChart.vue',

@@ -11,7 +11,7 @@ import { useSpectrumStream, type FftDisplayState } from './composables/useSpectr
 import { useMeasurements, type OverlayEntry } from './composables/useMeasurements'
 import { curveOverlayScreen, sweepOverlayScreen, type CurveOverlayScreen } from './measurements/overlayScope'
 import { visibleCurveOverlays } from './measurements/responseOverlayColors'
-import { sweepOverlays } from './measurements/sweepOverlayStyles'
+import { sweepOverlayDash, sweepOverlays } from './measurements/sweepOverlayStyles'
 import { nextCaptureTones } from './measurements/captureTones'
 import { singleCaptureSeconds } from './measurements/singleCapture'
 import { formatRemaining, tickingNow } from './sweep/remaining'
@@ -210,6 +210,9 @@ import ImpulseResponseConfigPanel from './components/ImpulseResponseConfigPanel.
 import ImpulseResponseDisplayPanel from './components/ImpulseResponseDisplayPanel.vue'
 import ImpulseResponseChart from './components/ImpulseResponseChart.vue'
 import ImpulseHarmonicsChart from './components/ImpulseHarmonicsChart.vue'
+import ImpulseAnalysisChart, { type AnalysisCurve, type AnalysisLine } from './components/ImpulseAnalysisChart.vue'
+import ImpulseAcousticsPanel from './components/ImpulseAcousticsPanel.vue'
+import { analysisChips, energyBand, fitLine } from './measurements/impulseAnalysis'
 import { prefers3dSurface, useDecaySurfaceEngine } from './composables/useDecaySurfaceEngine'
 import type { DecaySurface } from './api/client'
 import { decayModeIs3d } from './measurements/decay3d'
@@ -1245,6 +1248,10 @@ const {
   computeExtraCsd: computeExtraImpulseCsd,
   computeExtraBurstDecay: computeExtraImpulseBurstDecay,
   pruneDecayExtras: pruneImpulseDecayExtras,
+  stepResults: impulseStepResults,
+  energyResults: impulseEnergyResults,
+  analysisError: impulseAnalysisError,
+  computeAnalyses: computeImpulseAnalyses,
 } = useImpulseResponse()
 
 // Which screen the main pane shows. App.vue used to render the FFT view for any selected type,
@@ -5121,6 +5128,7 @@ const harmonicsNote = computed(() => harmonicsUnavailableNote(
 ))
 
 const impulseHarmonicsChart = ref<InstanceType<typeof ImpulseHarmonicsChart> | null>(null)
+const impulseAnalysisChart = ref<InstanceType<typeof ImpulseAnalysisChart> | null>(null)
 const impulseDecayChart = ref<InstanceType<typeof DecaySurfaceChart> | null>(null)
 const impulseDecay3dChart = ref<{ exportPng: (o: ChartExportOptions) => Promise<Blob> } | null>(null)
 
@@ -5168,6 +5176,9 @@ function chartOnScreen() {
         return impulseResponseChart.value
       case 'Harmonics':
         return impulseHarmonicsChart.value
+      case 'Step':
+      case 'EnergyDecay':
+        return impulseAnalysisChart.value
       default:
         // Whichever of the two decay charts is mounted. Read by the Screenshot dialog and by the
         // issue reporter, which swallows an export failure silently — so this must not go null.
@@ -5210,6 +5221,9 @@ const screenshotAvailable = computed(() => {
         return impulseHarmonics.value.length > 0 || visibleHarmonicOverlays.value.length > 0
       case 'Csd':
         return impulseCsdSurface.value !== null
+      case 'Step':
+      case 'EnergyDecay':
+        return impulseAnalysisCurves.value.length > 0
       default:
         return impulseBurstSurface.value !== null
     }
@@ -5490,6 +5504,9 @@ function buildLiveSubject(): ReportSubject | null {
       impulse: impulseTrace.value,
       traces: impulseTraces.value,
       harmonics: impulseHarmonics.value,
+      // The live run's own analyses — never a ticked History item's, which is a subject of its own.
+      step: impulseStepResults.value.get('live') ?? null,
+      energy: impulseEnergyResults.value.get('live') ?? null,
       display: currentImpulseDisplay(),
       run: {
         referenceMode: impulse?.referenceMode ?? 'None',
@@ -5980,6 +5997,8 @@ const impulseLiveDrawn = computed(() => {
   if (impulseView.value === 'Impulse') return impulseTrace.value !== null
   if (impulseView.value === 'Response') return impulseTraces.value.length > 0
   if (impulseView.value === 'Harmonics') return impulseHarmonics.value.length > 0
+  if (impulseView.value === 'Step') return impulseStepResults.value.has('live')
+  if (impulseView.value === 'EnergyDecay') return impulseEnergyResults.value.has('live')
   return false
 })
 /** The stored results the view on screen draws as curves, in its chart's order; none on a decay surface. */
@@ -5987,14 +6006,86 @@ const impulseDrawnOverlays = computed(() => {
   if (impulseView.value === 'Impulse') return visibleImpulseOverlays.value
   if (impulseView.value === 'Response') return visibleImpulseResponseOverlays.value
   if (impulseView.value === 'Harmonics') return visibleHarmonicOverlays.value
+  // Every checked impulse result: each gets its own analysis and its own dash.
+  if (impulseView.value === 'Step' || impulseView.value === 'EnergyDecay') return visibleImpulseOverlays.value
   return []
 })
+
+/**
+ * The step response and the energy decay as the chart draws them: one curve per run on screen, the
+ * live run first (measurements/decaySubjects.ts), each History item in the dash its chip shows.
+ * Only the first carries the min/max band and, on the decay, the fitted line — two bands or four
+ * fits over each other are mud.
+ */
+const impulseEnergyBandHz = ref<number | null>(null)
+const impulseAnalysisCurves = computed<AnalysisCurve[]>(() => {
+  const view = impulseView.value
+  if (view !== 'Step' && view !== 'EnergyDecay') return []
+  const live = impulseLiveDrawn.value
+  const curves: AnalysisCurve[] = []
+  for (const subject of impulseDecaySubjects.value) {
+    const dash =
+      subject.measurementId === null
+        ? undefined
+        : (sweepOverlayDash(impulseDrawnOverlays.value, subject.measurementId, live, null) ?? undefined)
+    if (view === 'Step') {
+      const step = impulseStepResults.value.get(subject.key)
+      if (!step) continue
+      curves.push({
+        key: subject.key,
+        label: subject.label,
+        timeS: step.timeS,
+        values: step.maxValue,
+        minValues: curves.length === 0 ? step.minValue : undefined,
+        dash,
+      })
+    } else {
+      const band = energyBand(impulseEnergyResults.value.get(subject.key), impulseEnergyBandHz.value)
+      if (!band || band.timeS.length === 0) continue
+      curves.push({ key: subject.key, label: subject.label, timeS: band.timeS, values: band.levelDb, dash })
+    }
+  }
+  return curves
+})
+/** The primary run's T30 (or T20 where there is none) over its decay. */
+const impulseAnalysisLines = computed<AnalysisLine[]>(() => {
+  if (impulseView.value !== 'EnergyDecay') return []
+  const first = impulseDecaySubjects.value[0]
+  const band = first ? energyBand(impulseEnergyResults.value.get(first.key), impulseEnergyBandHz.value) : null
+  const fit = band?.t30 ?? band?.t20 ?? null
+  const line = fitLine(fit)
+  return line ? [{ key: 'fit', label: band?.t30 ? 'T30 fit' : 'T20 fit', x: line.x, y: line.y }] : []
+})
+/** The primary run's step or decay — what the card's chips and the Acoustics tab read. */
+const impulsePrimaryStep = computed(() => {
+  const first = impulseDecaySubjects.value[0]
+  return first ? (impulseStepResults.value.get(first.key) ?? null) : null
+})
+const impulsePrimaryEnergy = computed(() => {
+  const first = impulseDecaySubjects.value[0]
+  return first ? (impulseEnergyResults.value.get(first.key) ?? null) : null
+})
+const impulseAnalysisChips = computed(() =>
+  impulseView.value === 'Step' || impulseView.value === 'EnergyDecay'
+    ? analysisChips(impulseView.value, impulsePrimaryStep.value, impulsePrimaryEnergy.value, impulseEnergyBandHz.value)
+    : [],
+)
+const impulseEnergyOctavesHz = computed(() =>
+  (impulsePrimaryEnergy.value?.octaves ?? []).map((o) => o.centreHz).filter((hz): hz is number => hz !== null),
+)
+
 /**
  * The Annotations tab: the notes of whichever view is on screen, `impulseView` being the annotation
  * view id. Empty under the two decay surfaces, which carry no notes, and the tab then says so.
  */
 const impulseAnnotationTable = computed<AnnotationTableView[]>(() => {
-  const labels: Partial<Record<string, string>> = { Impulse: 'Impulse response', Response: 'Gated response', Harmonics: 'Harmonics' }
+  const labels: Partial<Record<string, string>> = {
+    Impulse: 'Impulse response',
+    Response: 'Gated response',
+    Harmonics: 'Harmonics',
+    Step: 'Step response',
+    EnergyDecay: 'Energy decay',
+  }
   const label = labels[impulseView.value]
   return label ? [{ view: impulseView.value, label, styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' }] : []
 })
@@ -6032,7 +6123,9 @@ const impulseYWindows = reactive<Record<ImpulseLevelView, { top: number; bottom:
  * to the impulse view's rather than indexing a record that has no key for them.
  */
 const impulseLevelView = computed<ImpulseLevelView>(() =>
-  impulseView.value === 'Csd' || impulseView.value === 'BurstDecay' ? 'Impulse' : impulseView.value,
+  impulseView.value === 'Csd' || impulseView.value === 'BurstDecay' || impulseView.value === 'Step' || impulseView.value === 'EnergyDecay'
+    ? 'Impulse'
+    : impulseView.value,
 )
 const impulseYTopDb = computed({
   get: () => impulseYWindows[impulseLevelView.value].top,
@@ -6292,6 +6385,28 @@ watch(
  */
 const impulseDecaySubjects = computed(
   () => decaySubjects((impulseStatus.value?.passesCompleted ?? 0) > 0, visibleImpulseOverlays.value),
+)
+
+/**
+ * Asks for the step or the energy decay of every run on screen whenever the view, the run or the
+ * ticked History items change. Both are fixed by the record, so nothing else asks again — and for
+ * the Acoustics tab both are asked for whatever the view, since the tab is read beside any of them.
+ */
+function requestImpulseAnalyses() {
+  if (!isImpulseResponse.value) return
+  const subjects = impulseDecaySubjects.value
+  void computeImpulseAnalyses('Step', subjects)
+  void computeImpulseAnalyses('EnergyDecay', subjects)
+}
+// Below impulseDecaySubjects, not beside the curves above: a watch runs its getter during setup,
+// and reading a const before its declaration there is a ReferenceError Vue swallows.
+watch(
+  () => [
+    isImpulseResponse.value,
+    impulseStatus.value?.passesCompleted ?? 0,
+    impulseDecaySubjects.value.map((s) => s.key).join(','),
+  ],
+  () => requestImpulseAnalyses(),
 )
 
 /** Everything under the primary chart: always stored results, since a live run is always first. */
@@ -6898,7 +7013,9 @@ function onImpulseFreqAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
 
 /** The chart card's Set axis: time on the impulse, frequency on the two curve views beside it. */
 function onImpulseSetAxis(w: import('./charts/zoomHistory').ZoomWindow) {
-  if (impulseView.value === 'Impulse') onImpulseTimeAxisWindow(w)
+  // The step and the energy decay store no window: Set axis zooms the chart.
+  if (impulseView.value === 'Step' || impulseView.value === 'EnergyDecay') impulseAnalysisChart.value?.zoomTo(w)
+  else if (impulseView.value === 'Impulse') onImpulseTimeAxisWindow(w)
   else onImpulseFreqAxisWindow(w)
 }
 
@@ -7917,6 +8034,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       v-model:move-y="impulseDecayMoveY"
                       v-model:magnification="impulseDecayMagnification"
                       v-model:explode-z="impulseDecayExplodeZ"
+                      v-model:energy-band-hz="impulseEnergyBandHz"
                       @autofit="impulseDisplayPanel?.autofit()"
                       @back="z.back()"
                       @reset="z.reset()"
@@ -8013,6 +8131,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       v-model:move-y="impulseDecayMoveY"
                       v-model:magnification="impulseDecayMagnification"
                       v-model:explode-z="impulseDecayExplodeZ"
+                      v-model:energy-band-hz="impulseEnergyBandHz"
                       @autofit="impulseDisplayPanel?.autofit()"
                       @back="z.back()"
                       @reset="z.reset()"
@@ -8084,6 +8203,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       v-model:move-y="impulseDecayMoveY"
                       v-model:magnification="impulseDecayMagnification"
                       v-model:explode-z="impulseDecayExplodeZ"
+                      v-model:energy-band-hz="impulseEnergyBandHz"
                       @autofit="impulseDisplayPanel?.autofit()"
                       @back="z.back()"
                       @reset="z.reset()"
@@ -8103,6 +8223,79 @@ onBeforeUnmount(() => stopLoadPolling?.())
                      element's top rather than its own, so the stacked ones are the same height as
                      the primary instead of each reserving the charts above it and coming out at
                      the minimum. See CHART_STACK_ATTRIBUTE. -->
+                <!-- The step response and the energy decay: one curve per run on screen, computed
+                     server-side from each run's full-resolution impulse (ImpulseAnalysisChart). -->
+                <ImpulseAnalysisChart
+                  chrome
+                  v-else-if="impulseView === 'Step' || impulseView === 'EnergyDecay'"
+                  ref="impulseAnalysisChart"
+                  v-model:annotations="shownAnnotations"
+                  v-model:annotation-armed="annotationArmed"
+                  :view="impulseView"
+                  :curves="impulseAnalysisCurves"
+                  :lines="impulseAnalysisLines"
+                  :thick-lines="impulseThickLines"
+                  :time-from-ms="impulseView === 'Step' ? impulseTimeFromMs : null"
+                  :time-to-ms="impulseView === 'Step' ? impulseTimeToMs : null"
+                  :empty-text="impulseAnalysisError ?? (impulseDecaySubjects.length === 0 ? 'Measure an impulse response, or tick a stored one in History.' : 'Computing…')"
+                >
+                  <template #chrome="z">
+                    <ImpulseChartChrome
+                      :run-tone="impulseTone"
+                      :run-label="impulseStatusHeadline"
+                      :run-done="impulseAveragesTaken"
+                      :run-total="impulseAverageCount"
+                      :run-detail="impulseRunDetail"
+                      :run-settings="impulseRunSettings"
+                      :status="impulseStatus"
+                      :live-drawn="impulseLiveDrawn"
+                      :surface3d="decayUses3d"
+                      :csd-fft-length="impulseCsdFftLength"
+                      :burst-resolution="impulseBurstResolution"
+                      :burst-full-depth-hz="impulseBurstFullDepthHz"
+                      :burst-max-periods="impulseBurstMaxPeriods"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :current-window="z.currentWindow"
+                      :expand-target="z.root"
+                      :can-autofit="impulseAnalysisCurves.length > 0"
+                      :autofit-title="'Back to the window the curves fit.'"
+                      :analysis-chips="impulseAnalysisChips"
+                      :energy-octaves-hz="impulseEnergyOctavesHz"
+                      v-model:energy-band-hz="impulseEnergyBandHz"
+                      :time-from-ms="impulseTimeFromMs"
+                      :time-to-ms="impulseTimeToMs"
+                      :freq-from-hz="impulseFreqFromHz"
+                      :freq-to-hz="impulseFreqToHz"
+                      :y-top-db="impulseYTopDb"
+                      :y-bottom-db="impulseYBottomDb"
+                      :overlays="overlays"
+                      :drawn-overlays="impulseDrawnOverlays"
+                      v-model:view="impulseView"
+                      v-model:thick-lines="impulseThickLines"
+                      v-model:normalised="impulseNormalised"
+                      v-model:show-phase="impulseShowPhase"
+                      v-model:show-coherence="impulseShowCoherence"
+                      v-model:show-data-points="impulseShowDataPoints"
+                      v-model:harmonic-orders="impulseHarmonicOrders"
+                      v-model:decay-mode="impulseDecayMode"
+                      v-model:decay-filled="impulseDecayFilled"
+                      v-model:decay-colored-curves="impulseDecayColoredCurves"
+                      v-model:decay-mesh-frequency="impulseDecayMeshFrequency"
+                      v-model:decay-mesh-time="impulseDecayMeshTime"
+                      v-model:rotation-deg="impulseDecayRotationDeg"
+                      v-model:depth-percent="impulseDecayDepthPercent"
+                      v-model:move-x="impulseDecayMoveX"
+                      v-model:move-y="impulseDecayMoveY"
+                      v-model:magnification="impulseDecayMagnification"
+                      v-model:explode-z="impulseDecayExplodeZ"
+                      @autofit="impulseAnalysisChart?.resetZoom()"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                      @set-axis="onImpulseSetAxis"
+                    />
+                  </template>
+                </ImpulseAnalysisChart>
                 <div v-else data-chart-stack class="flex flex-col gap-1">
                 <!-- The primary run's name, shown only once there is something to tell it from.
                      The stacked ones carry theirs below. -->
@@ -8182,6 +8375,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       v-model:move-y="impulseDecayMoveY"
                       v-model:magnification="impulseDecayMagnification"
                       v-model:explode-z="impulseDecayExplodeZ"
+                      v-model:energy-band-hz="impulseEnergyBandHz"
                       @autofit="impulseDisplayPanel?.autofit()"
                       
                       @set-axis="onImpulseSetAxis"
@@ -8254,6 +8448,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       v-model:move-y="impulseDecayMoveY"
                       v-model:magnification="impulseDecayMagnification"
                       v-model:explode-z="impulseDecayExplodeZ"
+                      v-model:energy-band-hz="impulseEnergyBandHz"
                       @autofit="impulseDisplayPanel?.autofit()"
                       
                       @set-axis="onImpulseSetAxis"
@@ -8315,6 +8510,14 @@ onBeforeUnmount(() => stopLoadPolling?.())
               <ResultsDrawer :tabs="IMPULSE_DRAWER_TABS">
                 <template #tab-measurement>
                   <ImpulseMeasurementSummary />
+                </template>
+                <template #tab-acoustics>
+                  <ImpulseAcousticsPanel
+                    :step="impulsePrimaryStep"
+                    :energy="impulsePrimaryEnergy"
+                    :subject="impulseDecaySubjects[0]?.label ?? null"
+                    :error="impulseAnalysisError"
+                  />
                 </template>
                 <template #tab-annotations>
                   <AnnotationsDrawerPanel v-if="impulseAnnotationTable.length" :views="impulseAnnotationTable" />

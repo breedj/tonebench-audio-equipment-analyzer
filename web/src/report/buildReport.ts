@@ -271,11 +271,19 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
     const run = impulseRunFromParams(detail.paramsJson)
     // The reference and the removed delay are the stored impulse's own; the rest is the as-run params.
     const storedImpulse = stored.impulses[0] ?? null
+    // The two analyses of the stored impulse, for the Measurements block. A failure leaves them out
+    // rather than failing the report: they are figures beside the measurement, not the measurement.
+    const [step, energy] = await Promise.all([
+      api.getStoredImpulseStep(detail.resultId).catch(() => null),
+      api.getStoredImpulseEnergyDecay(detail.resultId).catch(() => null),
+    ])
     return {
       kind: 'impulse',
       impulse: trace.impulse,
       traces: toResponseTraces(response.traces),
       harmonics: stored.harmonics,
+      step,
+      energy,
       display: withResultAnnotations(
         impulseDisplayFromParams(displayParams, defaultImpulseDisplay()),
         detail,

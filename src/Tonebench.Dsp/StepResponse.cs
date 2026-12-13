@@ -62,6 +62,26 @@ public static class StepResponse
     /// <summary>The fewest samples a reading window may hold, however high the stimulus starts.</summary>
     public const int MinimumWindowSamples = 32;
 
+    /// <summary>
+    /// How far before the impulse the sum starts. Enough for any band-limited DUT's pre-ringing, and
+    /// deliberately not the whole stretch the gate keeps: on a noise stimulus that is half the period,
+    /// and the record before the impulse is then the <i>wrapped tail</i> of the response — small per
+    /// sample and large summed, so starting there put −0.87 into a unity step before its edge arrived
+    /// (found on the simulator's Butterworth, 2026-12-13).
+    /// </summary>
+    public const double LookbackS = 0.001;
+
+    /// <summary>
+    /// The shortest stretch after the impulse the curve is drawn over. The curve is drawn to
+    /// <see cref="DrawnWindows"/> reading windows past the impulse or this, whichever is longer, and
+    /// never past what the gate keeps: across a whole noise period the columns were 0.6 ms wide and
+    /// the edge being read was two of them.
+    /// </summary>
+    public const double MinimumDrawnS = 0.05;
+
+    /// <summary>How many reading windows past the impulse the curve is drawn, so the droop is in view as well as the edge.</summary>
+    public const int DrawnWindows = 20;
+
     /// <param name="ir">The sweep-gated impulse response, circular, the length of the record.</param>
     /// <param name="peakIndex">Where the impulse is.</param>
     /// <param name="availablePre">How many samples before the peak are the DUT rather than the gate's edge.</param>
@@ -77,8 +97,15 @@ public static class StepResponse
         if (!(sampleRateHz > 0.0))
             throw new ArgumentOutOfRangeException(nameof(sampleRateHz), sampleRateHz, "The sample rate must be positive.");
 
-        int pre = Math.Clamp(availablePre, 0, ir.Length - 1);
-        int post = Math.Clamp(availablePost, 1, ir.Length - 1 - pre);
+        double lowHz = lowestFrequencyHz > 0.0 ? lowestFrequencyHz : 1.0;
+        int available = Math.Clamp(availablePost, 1, ir.Length - 1);
+        int window = (int)Math.Round(DroopFraction / (2.0 * Math.PI * lowHz) * sampleRateHz);
+        window = Math.Clamp(window, Math.Min(MinimumWindowSamples, available), available);
+        double windowS = window / sampleRateHz;
+
+        int pre = Math.Clamp(Math.Min(availablePre, (int)Math.Round(LookbackS * sampleRateHz)), 0, ir.Length - 1 - available);
+        int drawn = (int)Math.Round(Math.Max(MinimumDrawnS, DrawnWindows * windowS) * sampleRateHz);
+        int post = Math.Clamp(drawn, window, available);
         int count = pre + post + 1;
 
         var step = new double[count];
@@ -103,11 +130,6 @@ public static class StepResponse
             minValue[c] = (float)minMax[c].Min;
             maxValue[c] = (float)minMax[c].Max;
         }
-
-        double lowHz = lowestFrequencyHz > 0.0 ? lowestFrequencyHz : 1.0;
-        int window = (int)Math.Round(DroopFraction / (2.0 * Math.PI * lowHz) * sampleRateHz);
-        window = Math.Clamp(window, Math.Min(MinimumWindowSamples, post), post);
-        double windowS = window / sampleRateHz;
 
         var readings = Read(step, pre, window, sampleRateHz, settlingBandPercent);
         return new StepResponseResult(

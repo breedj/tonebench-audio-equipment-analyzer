@@ -36,6 +36,12 @@ public sealed record EnergyDecayFit(
 /// <param name="CentreTimeS">The energy's centre of gravity in time, from the onset.</param>
 /// <param name="DecayRangeDb">How far the band falls before it meets its own noise floor — what decides which fits it can support.</param>
 /// <param name="TruncationS">Where the curve stops: the band's noise floor, seconds from the impulse peak.</param>
+/// <param name="FilterLimitS">
+/// The shortest decay this octave's own filter lets through unaltered, 16 / bandwidth (ISO 3382's
+/// B·T &gt; 16); null for the broadband curve, which has no filter. A fit shorter than this is the
+/// filter ringing, not the DUT — measured on the simulator's 2 kHz low-pass, whose whole decay is
+/// under 2 ms, the 63 Hz octave read 99 ms.
+/// </param>
 public sealed record EnergyDecayBand(
     double? CentreHz,
     float[] TimeS,
@@ -48,7 +54,8 @@ public sealed record EnergyDecayBand(
     double? D50Percent,
     double? CentreTimeS,
     double DecayRangeDb,
-    double TruncationS);
+    double TruncationS,
+    double? FilterLimitS = null);
 
 /// <param name="OnsetS">Where the direct sound starts — 20 dB below the impulse's peak, ISO 3382's onset — seconds from the peak.</param>
 /// <param name="AvailableS">How far past the peak the record is the DUT rather than the gate's edge.</param>
@@ -101,6 +108,15 @@ public static class EnergyDecay
 
     /// <summary>The Butterworth order of each octave's band-pass, per side: 3 is a sixth-order band-pass, IEC 61260 class 1 in shape.</summary>
     public const int OctaveOrder = 3;
+
+    /// <summary>
+    /// ISO 3382's bound on what a band filter can measure: bandwidth × reverberation time above 16.
+    /// Conservative for the zero-phase filter here, whose own decay measured about 4 / B.
+    /// </summary>
+    public const double BandwidthTimeProduct = 16.0;
+
+    /// <summary>An octave's bandwidth as a fraction of its centre: f·√2 − f/√2.</summary>
+    public static readonly double OctaveBandwidthFraction = Math.Sqrt(2.0) - (1.0 / Math.Sqrt(2.0));
 
     /// <param name="ir">The sweep-gated impulse response, circular, the length of the record.</param>
     /// <param name="peakIndex">Where the impulse is.</param>
@@ -175,7 +191,8 @@ public static class EnergyDecay
                     filtered[b] = spectrum[b] * gain;
                 }
                 fft.Inverse(filtered, time);
-                octaves.Add(Analyse(time.AsSpan(0, count).ToArray(), onset, pre, sampleRateHz, fc));
+                octaves.Add(Analyse(time.AsSpan(0, count).ToArray(), onset, pre, sampleRateHz, fc)
+                    with { FilterLimitS = BandwidthTimeProduct / (OctaveBandwidthFraction * fc) });
             }
         }
 

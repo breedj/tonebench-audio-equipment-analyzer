@@ -43,6 +43,9 @@ const IMPULSE_VIEWS: ReportView[] = [
   { id: 'Harmonics', label: 'Harmonics', combinable: false },
   { id: 'Csd', label: 'Cumulative spectral decay', combinable: false },
   { id: 'BurstDecay', label: 'Burst decay', combinable: false },
+  // Not combinable: each is an analysis fetched for its own measurement, and a report draws one.
+  { id: 'Step', label: 'Step response', combinable: false },
+  { id: 'EnergyDecay', label: 'Energy decay', combinable: false },
 ]
 const IMPEDANCE_VIEWS: ReportView[] = [
   { id: 'Bode', label: 'Bode', combinable: true },

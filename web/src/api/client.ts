@@ -3007,7 +3007,7 @@ export type DecayChartMode = 'Waterfall' | 'WaterfallPeriods' | 'Sonogram'
 export type DecayPalette = 'Viridis' | 'Jet' | 'Hot' | 'Grey'
 
 /** Which of the things an impulse-response measurement can be read as is on screen. */
-export type ImpulseView = 'Impulse' | 'Response' | 'Harmonics' | 'Csd' | 'BurstDecay'
+export type ImpulseView = 'Impulse' | 'Response' | 'Harmonics' | 'Csd' | 'BurstDecay' | 'Step' | 'EnergyDecay'
 
 export type DecayAxisName = 'Milliseconds' | 'Periods'
 export type CsdWindowModeName = 'Apodizing' | 'Hann'
@@ -3035,6 +3035,63 @@ export interface DecaySlice {
  * cumulative spectral decay is normalised once for the whole surface (so the front slice keeps the
  * DUT's frequency response), a burst decay per frequency (so it does not).
  */
+/**
+ * The step response of an impulse — `Tonebench.Dsp.StepResponseResult`. The curve is drawn whole;
+ * the readings are taken only inside `readingWindowS`, where the stimulus' own low limit has not yet
+ * drooped the step. Each reading is null where the step does not support it, never NaN.
+ */
+export interface StepResponseJson {
+  timeS: number[]
+  minValue: number[]
+  maxValue: number[]
+  sampleRateHz: number
+  fullSampleCount: number
+  readingWindowS: number
+  settledLevel: number | null
+  peakLevel: number | null
+  peakTimeS: number | null
+  riseTimeS: number | null
+  overshootPercent: number | null
+  settlingTimeS: number | null
+  settlingBandPercent: number
+}
+
+/** One reverberation-time fit — `Tonebench.Dsp.EnergyDecayFit`. */
+export interface EnergyDecayFitJson {
+  timeS: number
+  linearity: number
+  fromS: number
+  toS: number
+  interceptDb: number
+  slopeDbPerS: number
+}
+
+/** One band's Schroeder curve and readings — `Tonebench.Dsp.EnergyDecayBand`; centreHz null is broadband. */
+export interface EnergyDecayBandJson {
+  centreHz: number | null
+  timeS: number[]
+  levelDb: number[]
+  edt: EnergyDecayFitJson | null
+  t20: EnergyDecayFitJson | null
+  t30: EnergyDecayFitJson | null
+  c50Db: number | null
+  c80Db: number | null
+  d50Percent: number | null
+  centreTimeS: number | null
+  decayRangeDb: number
+  truncationS: number
+  /** The shortest decay this octave's filter can measure (B·T > 16); null for broadband. */
+  filterLimitS?: number | null
+}
+
+export interface EnergyDecayJson {
+  sampleRateHz: number
+  onsetS: number
+  availableS: number
+  broadband: EnergyDecayBandJson
+  octaves: EnergyDecayBandJson[]
+}
+
 export interface DecaySurface {
   sliceAxis: DecayAxisName
   freqHz: number[]
@@ -6452,6 +6509,14 @@ export const api = {
 
   computeImpulseBurstDecay: (req: ImpulseBurstDecayRequest) =>
     request<DecaySurface>('/impulse-response/decay/burst', { method: 'POST', body: JSON.stringify(req) }),
+
+  // The step response and the energy decay of the impulse on screen, and of a stored result. GETs:
+  // neither takes a setting.
+  getImpulseStep: () => request<StepResponseJson>('/impulse-response/step'),
+  getImpulseEnergyDecay: () => request<EnergyDecayJson>('/impulse-response/energy-decay'),
+  getStoredImpulseStep: (measurementId: number) => request<StepResponseJson>(`/measurements/${measurementId}/step`),
+  getStoredImpulseEnergyDecay: (measurementId: number) =>
+    request<EnergyDecayJson>(`/measurements/${measurementId}/energy-decay`),
 
   getStoredImpulse: (measurementId: number) =>
     request<StoredImpulseResult>(`/measurements/${measurementId}/impulse`),

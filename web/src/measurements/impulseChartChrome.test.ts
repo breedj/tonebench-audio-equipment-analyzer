@@ -36,12 +36,13 @@ describe('the impulse chart card', () => {
     }
   })
 
-  it('is drawn on all five views, each bound with every model', () => {
+  it('is drawn on all seven views, each bound with every model', () => {
     const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
     const models = [...chrome.matchAll(/defineModel<[^>]+>\('(\w+)'/g)].map((m) => m[1])
     const uses = impulseBranch().split('<ImpulseChartChrome').slice(1).map((s) => s.slice(0, s.indexOf('/>')))
-    // The impulse, the gated response, the harmonics, and the primary decay surface in 3D and flat.
-    expect(uses).toHaveLength(5)
+    // The impulse, the gated response, the harmonics, the primary decay surface in 3D and flat, and
+    // the step response and energy decay, which share one chart.
+    expect(uses).toHaveLength(6)
     for (const use of uses) for (const model of models) expect(use).toContain(`v-model:${kebab(model)}="`)
   })
 

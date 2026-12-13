@@ -199,6 +199,10 @@ const QUANTITIES: Readonly<Record<string, AnnotationQuantity>> = Object.freeze({
   // --- the response chart read against a target curve (response/target.ts): a signed dB
   //     difference, and not a gain -- a note placed on it must not be redrawn on the Gain view.
   deviationDb: fixed('Deviation', 'dB', 2, LINEAR_SPACE),
+  // --- the impulse screen's step response and energy decay: output per unit input, which a step
+  //     crosses zero in and an inverting DUT is negative on; and dB re the decay's own start.
+  stepRatio: fixed('Step', 'V/V', 3, LINEAR_SPACE),
+  decayDb: fixed('Energy', 'dB', 1, LINEAR_SPACE),
 })
 
 /**

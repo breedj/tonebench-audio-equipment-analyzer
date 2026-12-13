@@ -124,6 +124,29 @@ public class EnergyDecayTests
     }
 
     [Fact]
+    public void EachOctave_CarriesTheShortestDecayItsFilterCanMeasure()
+    {
+        var r = EnergyDecay.Compute(Room(0.5, -90), Peak, Fs, Pre, Post, 20.0, 20000.0);
+
+        Assert.Null(r.Broadband.FilterLimitS);
+        var at1k = r.Octaves.Single(o => o.CentreHz == 1000.0);
+        // B·T > 16 with B = 707 Hz: 22.6 ms.
+        AssertClose(16.0 / (1000.0 * (Math.Sqrt(2) - (1 / Math.Sqrt(2)))), at1k.FilterLimitS!.Value, 1e-9);
+    }
+
+    [Fact]
+    public void ADecayFasterThanAnOctavesFilter_ReadsTheFilterThere_WhichIsWhyTheLimitIsCarried()
+    {
+        // A 5 ms decay: the 63 Hz octave's filter rings far longer than that, so what it reports is
+        // the filter, and its limit says so.
+        var r = EnergyDecay.Compute(Room(0.005, -120), Peak, Fs, Pre, Post, 20.0, 20000.0);
+        var at63 = r.Octaves.Single(o => o.CentreHz == 63.0);
+
+        Assert.True(at63.FilterLimitS > 0.3);
+        Assert.True(at63.T20 is null || at63.T20.TimeS < at63.FilterLimitS);
+    }
+
+    [Fact]
     public void TheOnset_IsTheFirstSampleWithin20DbOfThePeak()
     {
         var ir = new double[Length];

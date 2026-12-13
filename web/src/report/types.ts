@@ -144,6 +144,13 @@ export type ReportSubjectData =
       display: ImpulseDisplay
       /** What the run says about itself — the Display panel's Measurement block, which no curve carries. */
       run: ImpulseRunFacts
+      /**
+       * The step response and the energy decay of this impulse (the Acoustics tab's figures), or null
+       * where they could not be computed — a stored result saved without an impulse. Optional so a
+       * subject built before they existed still reads.
+       */
+      step?: import('../api/client').StepResponseJson | null
+      energy?: import('../api/client').EnergyDecayJson | null
     }
   | {
       kind: 'impedance'

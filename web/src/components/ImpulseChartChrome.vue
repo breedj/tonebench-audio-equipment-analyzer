@@ -74,8 +74,25 @@ const props = withDefaults(
     overlays: OverlayEntry[]
     /** The drawn ones on this view, in the chart's order — what the dash is counted over. */
     drawnOverlays: OverlayEntry[]
+    /**
+     * The step or energy decay's own figures, on those two views — measurements/impulseAnalysis.ts's
+     * `analysisChips`, the wording the Acoustics tab and the report use.
+     */
+    analysisChips?: { key: string; label: string; value: string; title: string }[]
+    /** The octaves the energy decay holds, for the band chips; empty off that view. */
+    energyOctavesHz?: number[]
   }>(),
-  { runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runSettings: null, autofitTitle: undefined },
+  {
+    runTone: 'idle',
+    runLabel: 'Idle',
+    runDone: 0,
+    runTotal: 0,
+    runDetail: null,
+    runSettings: null,
+    autofitTitle: undefined,
+    analysisChips: () => [],
+    energyOctavesHz: () => [],
+  },
 )
 
 const emit = defineEmits<{ autofit: []; back: []; reset: []; setAxis: [window: ZoomWindow] }>()
@@ -98,6 +115,8 @@ const moveX = defineModel<number>('moveX', { required: true })
 const moveY = defineModel<number>('moveY', { required: true })
 const magnification = defineModel<number>('magnification', { required: true })
 const explodeZ = defineModel<number>('explodeZ', { required: true })
+/** The energy decay's band on the chart: null for broadband, else an octave's centre. */
+const energyBandHz = defineModel<number | null>('energyBandHz', { default: null })
 
 /*
  * The view sliders write their model on every step of a drag, so the chart turns with the thumb.
@@ -112,6 +131,8 @@ const { setOverlayVisible } = useMeasurements()
 const runLook = computed(() => runToneLook(props.runTone))
 const runFraction = computed(() => progressFraction(props.runTone, props.runDone, props.runTotal))
 const decay = computed(() => view.value === 'Csd' || view.value === 'BurstDecay')
+/** The two analysis views: curves, like the three above, but of a computation rather than a reading. */
+const analysis = computed(() => view.value === 'Step' || view.value === 'EnergyDecay')
 /** The 3D view popover is offered where there is a camera: every decay view but the flat sonogram. */
 const hasCamera = computed(() => decay.value && decayMode.value !== 'Sonogram')
 
@@ -121,6 +142,8 @@ const VIEWS: { value: ImpulseView; label: string }[] = [
   { value: 'Harmonics', label: 'Harmonics' },
   { value: 'Csd', label: 'Cumulative spectral decay' },
   { value: 'BurstDecay', label: 'Burst decay' },
+  { value: 'Step', label: 'Step response' },
+  { value: 'EnergyDecay', label: 'Energy decay (RT60)' },
 ]
 
 const CHART_MODES: { value: DecayChartMode; label: string; title: string }[] = [
@@ -186,6 +209,11 @@ const readoutChips = computed(() => {
       })
     }
   }
+  if (analysis.value) {
+    for (const chip of props.analysisChips) {
+      chips.push({ ...chip, detail: null, ink: 'border-l-violet-600 dark:border-l-violet-400' })
+    }
+  }
   if (s.latencySamples !== null) {
     chips.push({
       key: 'delay',
@@ -220,9 +248,11 @@ const historyChips = computed(() =>
 
 // Set axis: the time window on the impulse, the frequency window on the gated response and the
 // harmonics; decibels where the view types them — not the impulse in volts, which fits its own.
-const axisX = computed(() => (view.value === 'Impulse' ? 'time' : 'frequency') as 'time' | 'frequency')
+const axisX = computed(() => (view.value === 'Impulse' || analysis.value ? 'time' : 'frequency') as 'time' | 'frequency')
 const axisLevel = computed(() => {
   if (view.value === 'Impulse') return normalised.value ? { name: 'Level', unit: 'dB' } : null
+  if (view.value === 'Step') return { name: 'Step', unit: 'V/V' }
+  if (view.value === 'EnergyDecay') return { name: 'Level', unit: 'dB' }
   if (view.value === 'Harmonics') return { name: 'Level', unit: 'dBc' }
   return { name: 'Level', unit: 'dB' }
 })
@@ -237,7 +267,13 @@ function setAxisSeed(): ZoomWindow {
 }
 function applySetAxis(w: ZoomWindow) {
   emit('setAxis', axisLevel.value ? w : { ...w, yMin: Number.NaN, yMax: Number.NaN })
-  void nextTick(() => emit('reset'))
+  // The two analysis views store no window: there Set axis *is* a zoom of the chart, and the reset
+  // that hands the other views their new stored window back would undo it.
+  if (!analysis.value) void nextTick(() => emit('reset'))
+}
+
+function octaveLabel(hz: number): string {
+  return hz >= 1000 ? `${hz / 1000}k` : `${hz}`
 }
 
 function setHarmonicShown(order: number, visible: boolean) {
@@ -259,6 +295,16 @@ const depthQuantity = computed(() => (view.value === 'BurstDecay' ? 'Period' : '
 /** The legend row's right-hand line, and the sentence behind it on hover. */
 const meta = computed(() => {
   if (view.value === 'Impulse') return { text: '0 ms is the impulse · drag to zoom · double-click to reset', title: undefined }
+  if (view.value === 'Step')
+    return {
+      text: 'Output per unit input · read near the impulse',
+      title: 'The running sum of the impulse. The stimulus did not reach DC, so the step droops further out by the stimulus’ own doing; the figures are read only where that droop is under 5 %.',
+    }
+  if (view.value === 'EnergyDecay')
+    return {
+      text: 'Schroeder curve · 0 dB is the onset · fits dashed',
+      title: 'The energy still to come, integrated backwards from where the decay meets its own noise floor, with that floor taken out first. The dashed line is the T30 fit (T20 where there is no T30).',
+    }
   if (view.value === 'Csd')
     return {
       text: '0 dB is the loudest point of the whole surface',
@@ -597,8 +643,30 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
           H{{ order }}
         </button>
       </template>
+      <template v-else-if="view === 'EnergyDecay'">
+        <button
+          type="button"
+          :class="[CHIP, energyBandHz === null ? CHIP_ON : CHIP_OFF]"
+          :aria-pressed="energyBandHz === null"
+          title="The whole band's decay."
+          @click="energyBandHz = null"
+        >
+          Broadband
+        </button>
+        <button
+          v-for="hz in props.energyOctavesHz"
+          :key="hz"
+          type="button"
+          :class="[CHIP, energyBandHz === hz ? CHIP_ON : CHIP_OFF]"
+          :aria-pressed="energyBandHz === hz"
+          :title="`The ${octaveLabel(hz)}Hz octave's decay.`"
+          @click="energyBandHz = hz"
+        >
+          {{ octaveLabel(hz) }}
+        </button>
+      </template>
       <button
-        v-else
+        v-else-if="view === 'Impulse'"
         type="button"
         :class="[CHIP, normalised ? CHIP_ON : CHIP_OFF]"
         :aria-pressed="normalised"

@@ -11,6 +11,8 @@ import { targetActive, targetLabel } from '../response/target'
 import ImpedanceChart from '../components/ImpedanceChart.vue'
 import ImpedancePlaneChart from '../components/ImpedancePlaneChart.vue'
 import ImpulseHarmonicsChart from '../components/ImpulseHarmonicsChart.vue'
+import ImpulseAnalysisChart from '../components/ImpulseAnalysisChart.vue'
+import { energyBand, fitLine } from '../measurements/impulseAnalysis'
 import ImpulseResponseChart from '../components/ImpulseResponseChart.vue'
 import OscilloscopeChart from '../components/OscilloscopeChart.vue'
 import OscilloscopeScreenChart from '../components/OscilloscopeScreenChart.vue'
@@ -473,6 +475,45 @@ export async function renderView(
             options,
           )
           return { png, caption: view === 'Csd' ? 'Cumulative spectral decay' : 'Burst decay' }
+        }
+        case 'Step':
+        case 'EnergyDecay': {
+          // The subject's own analysis, from its stored impulse (or the live one), drawn by the chart
+          // the screen uses. Broadband on paper: the octaves are the Measurements block's table.
+          const label = subjectLabel(primary)
+          let curves: { key: string; label: string; timeS: number[]; values: number[]; minValues?: number[] }[] = []
+          let lines: { key: string; label: string; x: [number, number]; y: [number, number] }[] = []
+          try {
+            if (view === 'Step') {
+              const step = primary.resultId === null ? await api.getImpulseStep() : await api.getStoredImpulseStep(primary.resultId)
+              curves = [{ key: 'subject', label, timeS: step.timeS, values: step.maxValue, minValues: step.minValue }]
+            } else {
+              const decay =
+                primary.resultId === null ? await api.getImpulseEnergyDecay() : await api.getStoredImpulseEnergyDecay(primary.resultId)
+              const band = energyBand(decay, null)
+              if (band && band.timeS.length > 0) curves = [{ key: 'subject', label, timeS: band.timeS, values: band.levelDb }]
+              const line = fitLine(band?.t30 ?? band?.t20 ?? null)
+              if (line) lines = [{ key: 'fit', label: band?.t30 ? 'T30 fit' : 'T20 fit', x: line.x, y: line.y }]
+            }
+          } catch (e) {
+            throw new Error(`${view === 'Step' ? 'Step response' : 'Energy decay'} of ${label}: ${(e as Error).message}`)
+          }
+          if (curves.length === 0) return null
+          const png = await renderChartPng(
+            ImpulseAnalysisChart,
+            {
+              view,
+              curves,
+              lines,
+              thickLines: display.thickLines,
+              timeFromMs: view === 'Step' ? display.timeFromMs : null,
+              timeToMs: view === 'Step' ? display.timeToMs : null,
+              annotations: display.annotations,
+              annotationNumbers,
+            },
+            options,
+          )
+          return { png, caption: view === 'Step' ? 'Step response' : 'Energy decay (Schroeder), with the reverberation fit' }
         }
         default:
           return null

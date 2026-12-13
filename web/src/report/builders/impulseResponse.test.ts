@@ -142,3 +142,62 @@ describe('impulseResponseSections', () => {
     ])
   })
 })
+
+describe('the step response and energy decay in the chapter', () => {
+  const fit = { timeS: 0.044, linearity: 0.9999, fromS: 0.004, toS: 0.026, interceptDb: -5, slopeDbPerS: -1364 }
+  const band = (centreHz: number | null) => ({
+    centreHz,
+    timeS: [],
+    levelDb: [],
+    edt: fit,
+    t20: fit,
+    t30: fit,
+    c50Db: null,
+    c80Db: 109.1,
+    d50Percent: 100,
+    centreTimeS: 0.0002,
+    decayRangeDb: 158,
+    truncationS: 0.09,
+    filterLimitS: centreHz === null ? null : 16 / (0.7071 * centreHz),
+  })
+
+  it('prints the Acoustics tab’s two blocks and the octave table, in its wording', () => {
+    const sections = impulseResponseMeasurementSections(
+      impulseTestTrace(),
+      run,
+      [],
+      {
+        timeS: [],
+        minValue: [],
+        maxValue: [],
+        sampleRateHz: 48000,
+        fullSampleCount: 10,
+        readingWindowS: 0.0016,
+        settledLevel: 1,
+        peakLevel: 1.13,
+        peakTimeS: 0.0003,
+        riseTimeS: 0.000204,
+        overshootPercent: 12.9,
+        settlingTimeS: 0.000585,
+        settlingBandPercent: 2,
+      },
+      { sampleRateHz: 48000, onsetS: 0, availableS: 0.3, broadband: band(null), octaves: [band(63), band(1000)] },
+    )
+    const titles = sections.map((s) => s.title)
+    expect(titles).toContain('Step response')
+    expect(titles).toContain('Energy decay')
+    const table = sections.find((s) => s.title === 'Energy decay by octave')
+    expect(table?.kind === 'table' ? (table.cells ?? []).map((c) => [c[0], c[3]]) : []).toEqual([
+      ['Broadband', '44.0 ms'],
+      // 44 ms is under the 63 Hz octave's own limit (359 ms), so that octave can only say "shorter".
+      ['63 Hz', '< 359 ms'],
+      ['1 kHz', '44.0 ms'],
+    ])
+  })
+
+  it('prints neither block for a result that has no analyses', () => {
+    const titles = impulseResponseMeasurementSections(impulseTestTrace(), run, []).map((s) => s.title)
+    expect(titles).not.toContain('Step response')
+    expect(titles).not.toContain('Energy decay')
+  })
+})

@@ -40,6 +40,8 @@ export const RESPONSE_ANNOTATION_VIEW = 'Response'
 export const HARMONICS_ANNOTATION_VIEW = 'Harmonics'
 export const CSD_ANNOTATION_VIEW = 'Csd'
 export const BURST_DECAY_ANNOTATION_VIEW = 'BurstDecay'
+export const STEP_ANNOTATION_VIEW = 'Step'
+export const ENERGY_DECAY_ANNOTATION_VIEW = 'EnergyDecay'
 export const CROSSTALK_ANNOTATION_VIEW = 'Crosstalk'
 export const POT_TRACKING_ANNOTATION_VIEW = 'PotTracking'
 
@@ -73,7 +75,13 @@ export function annotationViewsForKind(kind: string | null | undefined): string[
   }
   // No Csd and no BurstDecay: see the remarks above.
   if (isImpulseResponseKind(kind)) {
-    return [IMPULSE_ANNOTATION_VIEW, RESPONSE_ANNOTATION_VIEW, HARMONICS_ANNOTATION_VIEW]
+    return [
+      IMPULSE_ANNOTATION_VIEW,
+      RESPONSE_ANNOTATION_VIEW,
+      HARMONICS_ANNOTATION_VIEW,
+      STEP_ANNOTATION_VIEW,
+      ENERGY_DECAY_ANNOTATION_VIEW,
+    ]
   }
   if (isImpedanceKind(kind)) return [BODE_ANNOTATION_VIEW, NYQUIST_ANNOTATION_VIEW]
   if (isCrosstalkKind(kind)) return [CROSSTALK_ANNOTATION_VIEW]
@@ -111,6 +119,8 @@ const VIEW_LABELS: Readonly<Record<string, string>> = Object.freeze({
   [HARMONICS_ANNOTATION_VIEW]: 'Harmonics',
   [CSD_ANNOTATION_VIEW]: 'Cumulative spectral decay',
   [BURST_DECAY_ANNOTATION_VIEW]: 'Burst decay',
+  [STEP_ANNOTATION_VIEW]: 'Step response',
+  [ENERGY_DECAY_ANNOTATION_VIEW]: 'Energy decay',
   [CROSSTALK_ANNOTATION_VIEW]: 'Crosstalk',
   [POT_TRACKING_ANNOTATION_VIEW]: 'Tracking error',
 })

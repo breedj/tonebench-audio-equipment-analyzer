@@ -160,7 +160,12 @@ const VIEWS: { value: ImpulseView; label: string }[] = [
   { value: 'Harmonics', label: 'Harmonics' },
   { value: 'Csd', label: 'Cumulative spectral decay' },
   { value: 'BurstDecay', label: 'Burst decay' },
+  { value: 'Step', label: 'Step response' },
+  { value: 'EnergyDecay', label: 'Energy decay (RT60)' },
 ]
+
+/** The step response and the energy decay: curves fitted to themselves, with no window of their own but the step's time. */
+const isAnalysisView = computed(() => view.value === 'Step' || view.value === 'EnergyDecay')
 
 /** The two views that are analyses of the impulse rather than readings off it. */
 const isDecayView = computed(() => view.value === 'Csd' || view.value === 'BurstDecay')
@@ -364,6 +369,8 @@ const canAutofit = computed(() => {
   // The decay views have a range rather than a window: 0 dB is fixed by the surface's own
   // normalisation, so there is nothing for an autofit to find.
   if (isDecayView.value) return false
+  // These two fit themselves to what they draw; the card's own Autofit is their reset.
+  if (isAnalysisView.value) return false
   if (view.value === 'Impulse') {
     return impulse.value !== null || (normalisedImpulse.value && overlayImpulses.value.length > 0)
   }
@@ -665,7 +672,8 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
        its windows stay one instance. -->
   <RailItemPortal item="range">
     <CollapsibleSection title="Axis ranges" icon="rangeX" tone="cyan">
-      <template v-if="view === 'Impulse'">
+      <!-- The step shares the impulse's time window: it is read near the impulse, as the impulse is. -->
+      <template v-if="view === 'Impulse' || view === 'Step'">
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           From (ms)
@@ -759,7 +767,11 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
         </label>
       </div>
       </template>
-    <div v-if="!isDecayView && (view !== 'Impulse' || normalisedImpulse)" class="grid grid-cols-2 gap-2.5">
+    <p v-if="view === 'EnergyDecay'" class="text-[11px] text-neutral-500 dark:text-neutral-400">
+      Fitted to the decay: from the onset to where it meets its noise floor, down to the deepest curve.
+      Drag to zoom.
+    </p>
+    <div v-if="!isDecayView && !isAnalysisView && (view !== 'Impulse' || normalisedImpulse)" class="grid grid-cols-2 gap-2.5">
       <label class="tb-field">
         Top (dB)
         <input

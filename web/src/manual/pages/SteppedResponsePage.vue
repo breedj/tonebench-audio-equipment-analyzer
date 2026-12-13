@@ -230,6 +230,15 @@ const { showPage } = useManual()
       </li>
     </ul>
     <p>
+      The <strong>Target curve</strong> works here exactly as on the chirp — RIAA, de-emphasis or
+      your own time constants, read as a deviation with a Pass / Fail against a tolerance — and this
+      is the screen to use it on for a phono stage: one tone at a time has the dynamic range for the
+      40 dB the RIAA curve spans. See
+      <button type="button" class="manual-link" @click="showPage('frequency-response')">
+        Frequency response
+      </button>, under <em>Reading it against a target curve</em>.
+    </p>
+    <p>
       <strong>Show data points</strong> in the display panel is worth turning on here: it marks
       where readings were actually taken, which on a stepped run is genuine information rather than
       decoration.

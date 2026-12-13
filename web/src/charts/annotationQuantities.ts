@@ -196,6 +196,9 @@ const QUANTITIES: Readonly<Record<string, AnnotationQuantity>> = Object.freeze({
   //     signed (left louder or right louder), so a ratio offset would mean nothing on either.
   attenuationDb: fixed('Attenuation', 'dB', 1, LINEAR_SPACE),
   trackingErrorDb: fixed('Tracking error', 'dB', 2, LINEAR_SPACE),
+  // --- the response chart read against a target curve (response/target.ts): a signed dB
+  //     difference, and not a gain -- a note placed on it must not be redrawn on the Gain view.
+  deviationDb: fixed('Deviation', 'dB', 2, LINEAR_SPACE),
 })
 
 /**

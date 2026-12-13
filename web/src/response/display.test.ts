@@ -90,6 +90,20 @@ describe('responseDisplayFromParams', () => {
       chartSurfaceBottomDb: -80,
       chartSurfacePalette: 'Grey',
       chartSurfaceContours: false,
+      chartTarget: {
+        name: 'RiaaPlaybackIec',
+        customPoleUs: 3180,
+        customZeroUs: 318,
+        customPole2Us: 75,
+        invert: false,
+        mode: 'Overlay',
+        normHz: 1000,
+        tolDb: 0.25,
+        tolFromHz: 30,
+        tolToHz: 16000,
+        topDb: 1,
+        bottomDb: -1,
+      },
     })
 
     expect(responseDisplayFromParams(json)).toEqual({
@@ -136,6 +150,20 @@ describe('responseDisplayFromParams', () => {
       surfaceBottomDb: -80,
       surfacePalette: 'Grey',
       surfaceContours: false,
+      target: {
+        name: 'RiaaPlaybackIec',
+        customPoleUs: 3180,
+        customZeroUs: 318,
+        customPole2Us: 75,
+        invert: false,
+        mode: 'Overlay',
+        normHz: 1000,
+        tolDb: 0.25,
+        tolFromHz: 30,
+        tolToHz: 16000,
+        topDb: 1,
+        bottomDb: -1,
+      },
     })
   })
 
@@ -289,5 +317,13 @@ describe('wholeHzWindow', () => {
     expect(wholeHzWindow(137.24, 6250.5)).toEqual({ fromHz: 137, toHz: 6251 })
     expect(wholeHzWindow(0.3, 0.8)).toEqual({ fromHz: 1, toHz: 2 })
     expect(wholeHzWindow(20, 20000)).toEqual({ fromHz: 20, toHz: 20000 })
+  })
+})
+
+describe('the target curve setting', () => {
+  it('opens a type that stores none on no target, whatever the base holds', () => {
+    const base = { ...DEFAULT_RESPONSE_DISPLAY, target: { ...DEFAULT_RESPONSE_DISPLAY.target, name: 'RiaaPlayback' as const } }
+    // A new measurement must not open on the previous one's RIAA verdict.
+    expect(responseDisplayFromParams(JSON.stringify({ chartView: 'Gain' }), base).target.name).toBe('None')
   })
 })

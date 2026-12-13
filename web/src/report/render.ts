@@ -7,6 +7,7 @@ import { webglAvailable } from '../charts/webgl'
 import { prefers3dSurface, useDecaySurfaceEngine } from '../composables/useDecaySurfaceEngine'
 import DecaySurfaceChart from '../components/DecaySurfaceChart.vue'
 import FrequencyResponseChart from '../components/FrequencyResponseChart.vue'
+import { targetActive, targetLabel } from '../response/target'
 import ImpedanceChart from '../components/ImpedanceChart.vue'
 import ImpedancePlaneChart from '../components/ImpedancePlaneChart.vue'
 import ImpulseHarmonicsChart from '../components/ImpulseHarmonicsChart.vue'
@@ -200,7 +201,16 @@ export async function renderView(
           { traces, overlays: overlayEntries, ...display, ...flags, phaseKind, annotationView: 'Bode', annotationNumbers },
           options,
         )
-        return { png, caption: display.view === 'Gain' ? 'Gain against frequency' : 'Input level against frequency' }
+        // The display carries the target, so the chart above already draws what the screen drew.
+        const deviation = targetActive(display.target) && display.target.mode === 'Deviation'
+        return {
+          png,
+          caption: deviation
+            ? `Deviation from ${targetLabel(display.target)} against frequency`
+            : display.view === 'Gain'
+              ? 'Gain against frequency'
+              : 'Input level against frequency',
+        }
       }
       if (view === 'Nyquist' || view === 'Nichols' || view === 'PoleZero') {
         const png = await renderChartPng(

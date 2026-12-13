@@ -13,6 +13,7 @@ import type {
 import { isSteppedResponseKind } from '../measurements/kinds'
 import { PALETTE_NAMES } from '../measurements/decay'
 import { isDelayView } from './delayAxis'
+import { DEFAULT_RESPONSE_TARGET, targetSettingsFromStored, type ResponseTargetSettings } from './target'
 
 /**
  * The Bode chart's display state — every prop `FrequencyResponseChart` takes that is a preference
@@ -88,6 +89,13 @@ export interface ResponseDisplay {
   surfacePalette: DecayPalette
   surfaceContours: boolean
   /**
+   * The target curve the Bode chart reads the response against — RIAA, a de-emphasis, a set of time
+   * constants — and how: drawn over it, or the response drawn as the deviation from it. Display
+   * only; see response/target.ts. One object rather than a dozen flat fields because the settings
+   * only mean anything together, and it is stored the same way, as `chartTarget`.
+   */
+  target: ResponseTargetSettings
+  /**
    * The notes drawn on this measurement's charts, as stored -- across every view, so one report
    * render can print a table per picture. See measurements/chartAnnotations.ts.
    */
@@ -145,6 +153,7 @@ export const DEFAULT_RESPONSE_DISPLAY: Readonly<ResponseDisplay> = Object.freeze
   surfaceBottomDb: -60,
   surfacePalette: 'Jet',
   surfaceContours: true,
+  target: DEFAULT_RESPONSE_TARGET,
 })
 
 type StoredDisplay = Partial<FrequencyResponseParameters & SteppedResponseParameters>
@@ -224,6 +233,9 @@ export function responseDisplayFromParams(
     display.surfaceBottomDb = stored.chartSurfaceBottomDb
   if (isDecayPalette(stored.chartSurfacePalette)) display.surfacePalette = stored.chartSurfacePalette
   if (typeof stored.chartSurfaceContours === 'boolean') display.surfaceContours = stored.chartSurfaceContours
+  // Over the defaults, never over `base`: a target is a judgement about one DUT, and a new measurement
+  // opening on the previous one's RIAA verdict is the "display comes from somebody else" fault.
+  display.target = targetSettingsFromStored((stored as { chartTarget?: unknown }).chartTarget)
 
   display.annotations = parseAnnotations(
     (stored as { chartAnnotations?: unknown }).chartAnnotations,

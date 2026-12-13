@@ -247,6 +247,7 @@ import {
   wholeHzWindow,
   type ResponseDisplay,
 } from './response/display'
+import { deviationReadings, targetActive, type ResponseTargetSettings } from './response/target'
 import { snapSweepAxisWindow, sweepDisplayFromParams, type SweepDisplay } from './sweep/display'
 import { impedanceDisplayFromParams, type ImpedanceDisplay } from './impedance/display'
 import { crosstalkDisplayFromParams, crosstalkDisplayToParams, DEFAULT_CROSSTALK_DISPLAY, type CrosstalkDisplay } from './crosstalk/display'
@@ -2114,6 +2115,9 @@ const responseSurfaceTopDb = ref(DEFAULT_RESPONSE_DISPLAY.surfaceTopDb)
 const responseSurfaceBottomDb = ref(DEFAULT_RESPONSE_DISPLAY.surfaceBottomDb)
 const responseSurfacePalette = ref<import('./api/client').DecayPalette>(DEFAULT_RESPONSE_DISPLAY.surfacePalette)
 const responseSurfaceContours = ref(DEFAULT_RESPONSE_DISPLAY.surfaceContours)
+// The target curve the Bode chart reads the response against (response/target.ts). One object,
+// replaced whole by every control that edits it, so the dirty watcher below needs no `deep`.
+const responseTarget = ref<ResponseTargetSettings>({ ...DEFAULT_RESPONSE_DISPLAY.target })
 
 /**
  * Whether the measurement on screen has a complex response at all.
@@ -2209,10 +2213,23 @@ const responseProjectionHint = computed(() =>
       ? 'This run measures gain against the generator but phase against the right input, so it has no single complex response. Make the right channel the reference.'
       : 'This run measured no phase. Turn the right-channel generator on and make it the reference.',
 )
+/** The Bode chart is drawing the magnitude as its deviation from a target, on the target's window. */
+const responseDeviationShowing = computed(
+  () => activeResponseProjection.value === 'Bode' && targetActive(responseTarget.value) && responseTarget.value.mode === 'Deviation',
+)
 const responseSetAxisLevel = computed(() =>
-  responseView.value === 'Dbv'
-    ? { name: 'Level', unit: 'dBV', top: responseYTopDbv.value, bottom: responseYBottomDbv.value }
-    : { name: 'Gain', unit: 'dB', top: responseYTopDb.value, bottom: responseYBottomDb.value },
+  responseDeviationShowing.value
+    ? { name: 'Deviation', unit: 'dB', top: responseTarget.value.topDb, bottom: responseTarget.value.bottomDb }
+    : responseView.value === 'Dbv'
+      ? { name: 'Level', unit: 'dBV', top: responseYTopDbv.value, bottom: responseYBottomDbv.value }
+      : { name: 'Gain', unit: 'dB', top: responseYTopDb.value, bottom: responseYBottomDb.value },
+)
+/**
+ * The target readings of the curve the Bode view is about — `primaryResponseTrace`, the one the
+ * Measurements tab and the report read, so the card's chips and their tables are one figure.
+ */
+const responseTargetReadings = computed(() =>
+  deviationReadings(primaryResponseTrace(responseTraces.value, responseView.value, responseShowLeft.value), responseTarget.value),
 )
 /** Set axis: both windows under Bode, the frequency pair alone elsewhere (response/setAxis.ts). */
 function onResponseSetAxis(w: import('./charts/zoomHistory').ZoomWindow) {
@@ -2313,6 +2330,7 @@ function currentResponseDisplay(): ResponseDisplay {
     surfaceBottomDb: responseSurfaceBottomDb.value,
     surfacePalette: responseSurfacePalette.value,
     surfaceContours: responseSurfaceContours.value,
+    target: responseTarget.value,
   }
 }
 
@@ -2377,6 +2395,7 @@ function applyStoredResponseDisplay(paramsJson: string) {
   responseSurfaceBottomDb.value = display.surfaceBottomDb
   responseSurfacePalette.value = display.surfacePalette
   responseSurfaceContours.value = display.surfaceContours
+  responseTarget.value = display.target
   responseInvertLoopSign.value = display.invertLoopSign
   responseRestoreDelay.value = display.restoreDelay
   responseAutofitOnDone.value = stored.chartAutofitOnDone === true
@@ -2425,6 +2444,7 @@ watch(
     responseShowFittedModel, responseHideOutOfBandRoots,
     responseSurfaceScale, responseSurfaceMode, responseSurfaceTopDb, responseSurfaceBottomDb,
     responseSurfacePalette, responseSurfaceContours,
+    responseTarget,
   ],
   () => {
     if (!responseDisplayRestoring && isFrequencyResponse.value) markDirty()
@@ -6591,6 +6611,7 @@ function buildTypeParamsJsonCore(): string | undefined {
       chartSurfaceBottomDb: responseSurfaceBottomDb.value,
       chartSurfacePalette: responseSurfacePalette.value,
       chartSurfaceContours: responseSurfaceContours.value,
+      chartTarget: responseTarget.value,
       chartFitAutoOrder: responseFitAutoOrder.value,
       chartFitPoles: responseFitOrder.value,
       chartFitZeros: responseFitZeroOrder.value,
@@ -6811,6 +6832,12 @@ function onResponseAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
   const snapped = wholeHzWindow(w.xMin, w.xMax)
   responseXFromHz.value = snapped.fromHz
   responseXToHz.value = snapped.toHz
+  // A zoom on the deviation is a window on the deviation: written into the target's own pair, never
+  // into the level or gain window, which describe a different quantity.
+  if (responseDeviationShowing.value && w.yMax > w.yMin) {
+    responseTarget.value = { ...responseTarget.value, topDb: axisNumber(w.yMax), bottomDb: axisNumber(w.yMin) }
+    return
+  }
   const y = responseView.value === 'Dbv' ? { top: responseYTopDbv, bottom: responseYBottomDbv } : { top: responseYTopDb, bottom: responseYBottomDb }
   y.top.value = axisNumber(w.yMax)
   y.bottom.value = axisNumber(w.yMin)
@@ -8402,6 +8429,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:delay-top-us="responseDelayTopUs"
                   v-model:delay-bottom-us="responseDelayBottomUs"
                   v-model:autofit-on-done="responseAutofitOnDone"
+                  v-model:target="responseTarget"
                 />
               </template>
 
@@ -8446,6 +8474,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :sample-rate-hz="responseSampleRateHz"
                   :axis-titles="true"
                   :pinned-x="pinnedResponseHz"
+                  :target="responseTarget"
                   @cursor-x="onResponseCursorX"
                   @cursor-pin="onResponseCursorPin"
                   chrome
@@ -8477,6 +8506,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :right-is-reference="responseRightChannelIsReference"
                       :overlays="overlays"
                       :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      :target-readings="responseTargetReadings"
+                      v-model:target="responseTarget"
                       v-model:projection="responseProjection"
                       v-model:show-left="responseShowLeft"
                       v-model:show-right="responseShowRight"
@@ -8545,6 +8576,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :right-is-reference="responseRightChannelIsReference"
                       :overlays="overlays"
                       :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      :target-readings="responseTargetReadings"
+                      v-model:target="responseTarget"
                       v-model:projection="responseProjection"
                       v-model:show-left="responseShowLeft"
                       v-model:show-right="responseShowRight"
@@ -8625,6 +8658,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :right-is-reference="responseRightChannelIsReference"
                       :overlays="overlays"
                       :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      :target-readings="responseTargetReadings"
+                      v-model:target="responseTarget"
                       v-model:projection="responseProjection"
                       v-model:show-left="responseShowLeft"
                       v-model:show-right="responseShowRight"
@@ -8731,6 +8766,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 <ResponseMeasurementsPanel
                   v-model:show-one-db="responseShowOneDb"
                   v-model:show-three-db="responseShowThreeDb"
+                  :target="responseTarget"
+                  :show-right="!responseRightChannelIsReference && responseShowRight"
                   :traces="responseTraces"
                   :view="responseView"
                   :show-left="responseShowLeft"

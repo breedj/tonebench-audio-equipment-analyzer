@@ -1510,6 +1510,8 @@ export interface FrequencyResponseParameters {
   chartSurfacePalette?: DecayPalette | null
   /** |H(s)| surface: draw the iso-dB contour lines, which are what make it quantitative and printable. */
   chartSurfaceContours?: boolean | null
+  /** The target curve and how it is read (response/target.ts); display only, stored as one object. */
+  chartTarget?: import('../response/target').ResponseTargetSettings | null
   /**
    * A *run* setting, not a chart one: it changes the numbers in the Measurements table rather than
    * how they are drawn. Absent on a type saved before the reference was configurable — those runs
@@ -2584,6 +2586,8 @@ export interface SteppedResponseParameters {
   chartSurfacePalette?: DecayPalette | null
   /** |H(s)| surface: draw the iso-dB contour lines, which are what make it quantitative and printable. */
   chartSurfaceContours?: boolean | null
+  /** The target curve and how it is read (response/target.ts); display only, stored as one object. */
+  chartTarget?: import('../response/target').ResponseTargetSettings | null
   /**
    * A *run* setting, not a chart one: it changes the numbers in the Measurements table rather than
    * how they are drawn. Absent on a type saved before the reference was configurable — those runs

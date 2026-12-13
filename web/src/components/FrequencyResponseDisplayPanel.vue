@@ -29,6 +29,14 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { vFrequency } from '../directives/frequency'
 import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
+import {
+  RESPONSE_TARGET_HINTS,
+  RESPONSE_TARGET_LABELS,
+  RESPONSE_TARGET_NAMES,
+  deviationTrace,
+  targetActive,
+  type ResponseTargetSettings,
+} from '../response/target'
 
 /**
  * Whether coherence is a meaningful thing to offer. A chirp measures it from the cross-spectra of
@@ -99,6 +107,11 @@ const delayView = defineModel<ResponseDelayView>('delayView', { required: true }
 const delayTopUs = defineModel<number>('delayTopUs', { required: true })
 const delayBottomUs = defineModel<number>('delayBottomUs', { required: true })
 const autofitOnDone = defineModel<boolean>('autofitOnDone', { required: true })
+/**
+ * The target curve and how the chart reads against it (response/target.ts). One object, written
+ * whole — `patchTarget` — so a field edit goes out as one emit and comes back as one prop.
+ */
+const target = defineModel<ResponseTargetSettings>('target', { required: true })
 
 const { traces, averageCount, phaseKind, rightChannelIsReference, phaseAvailable, running, latencySamples } =
   useFrequencyResponse()
@@ -179,6 +192,36 @@ const SURFACE_MODES: { value: SurfaceModeName; label: string; title: string }[] 
   { value: 'Slice', label: 'Slice', title: '|H| along rays of constant damping, on log f and dB. ζ 0 is the jω axis — the Bode magnitude, and the one line the measurement can check.' },
 ]
 const { overlays } = useMeasurements()
+
+/** The chart is drawing the magnitude as a deviation from a target, on the target's own window. */
+const deviationShowing = computed(() => bodeShowing.value && targetActive(target.value) && target.value.mode === 'Deviation')
+
+function patchTarget(patch: Partial<ResponseTargetSettings>) {
+  target.value = { ...target.value, ...patch }
+}
+
+/** A target box's typed figure, refused rather than clamped when it is not a positive number. */
+function onTargetNumber(event: Event, field: 'normHz' | 'tolDb' | 'customPoleUs' | 'customZeroUs' | 'customPole2Us', allowZero = false) {
+  const el = event.target as HTMLInputElement
+  const typed = Number(el.value)
+  const ok = el.value.trim() !== '' && Number.isFinite(typed) && (allowZero ? typed >= 0 : typed > 0)
+  if (!ok) {
+    el.value = String(target.value[field])
+    return
+  }
+  patchTarget({ [field]: typed })
+}
+
+const DEVIATION_STEP = 0.5
+const DEVIATION_MIN_SPAN = 0.2
+
+function onDeviationTopChange(event: Event) {
+  patchTarget({ topDb: commitBoundedNumber(event, target.value.topDb, target.value.bottomDb + DEVIATION_MIN_SPAN, DB_MAX) })
+}
+
+function onDeviationBottomChange(event: Event) {
+  patchTarget({ bottomDb: commitBoundedNumber(event, target.value.bottomDb, DB_MIN, target.value.topDb - DEVIATION_MIN_SPAN) })
+}
 
 /** The y window actually in effect -- FR (dBV) and Gain (dB) are independent so switching views never clobbers the other one's range. */
 const yTopDb = computed({
@@ -417,6 +460,10 @@ const phaseTraces = computed<ResponseTrace[]>(() => {
 })
 
 function autofitDb() {
+  if (deviationShowing.value) {
+    autofitDeviation()
+    return
+  }
   const list = fitTraces.value.filter((t) => t.magnitudeMaxDb.length > 0)
   if (list.length === 0) return
 
@@ -439,6 +486,28 @@ function autofitDb() {
   if (!fitted) return
   yTopDb.value = fitted.top
   yBottomDb.value = fitted.bottom
+}
+
+/**
+ * Fits the deviation window to the deviation the chart draws — the same curves, through the same
+ * function — and always keeps the tolerance band in view, so a curve that is well inside it is not
+ * blown up until its noise looks like a fault. Half-decibel steps: these are fractions of a dB.
+ */
+function autofitDeviation() {
+  let lo = -Math.abs(target.value.tolDb)
+  let hi = Math.abs(target.value.tolDb)
+  for (const trace of fitTraces.value) {
+    const deviated = deviationTrace(trace, target.value)
+    for (let i = 0; i < deviated.freqHz.length; i++) {
+      const freqHz = deviated.freqHz[i]
+      if (freqHz < xFromHz.value || freqHz > xToHz.value) continue
+      if (Number.isFinite(deviated.magnitudeMinDb[i])) lo = Math.min(lo, deviated.magnitudeMinDb[i])
+      if (Number.isFinite(deviated.magnitudeMaxDb[i])) hi = Math.max(hi, deviated.magnitudeMaxDb[i])
+    }
+  }
+  const fitted = fitDbWindow(lo, hi, { step: DEVIATION_STEP, pad: 0.1, minSpan: 1, min: DB_MIN, max: DB_MAX })
+  if (!fitted) return
+  patchTarget({ topDb: fitted.top, bottomDb: fitted.bottom })
 }
 
 /**
@@ -554,8 +623,23 @@ watch(running, (isRunning, wasRunning) => {
   <!-- The axis windows, first in the rail and laid out the way the FFT screen's Level range /
        Frequency range are (ChartDisplayPanel.vue): label over a full-width field. Multi-root, so
        each is its own section, which the `section` prop hands to a rail item. -->
+  <!-- The deviation view's own window, in place of the level or gain one while it is drawn: the two
+       are different quantities, and the level window is kept for when the target is turned off. -->
+  <CollapsibleSection v-if="shows('range') && deviationShowing" title="Deviation range (dB)" panel-id="level-range" size="xs">
+    <div class="grid grid-cols-2 gap-2.5">
+      <label class="tb-field">
+        Top
+        <input :value="target.topDb" type="number" :step="DEVIATION_STEP" class="tb-input" @change="onDeviationTopChange" />
+      </label>
+      <label class="tb-field">
+        Bottom
+        <input :value="target.bottomDb" type="number" :step="DEVIATION_STEP" class="tb-input" @change="onDeviationBottomChange" />
+      </label>
+    </div>
+  </CollapsibleSection>
+
   <CollapsibleSection
-    v-if="shows('range') && bodeShowing"
+    v-if="shows('range') && bodeShowing && !deviationShowing"
     :title="view === 'Dbv' ? 'dBV range' : 'Gain range'"
     panel-id="level-range"
     size="xs"
@@ -910,6 +994,76 @@ watch(running, (isRunning, wasRunning) => {
         <input v-model="showDataPoints" type="checkbox" class="tb-check" /> Show data points
       </label>
     </div>
+  </CollapsibleSection>
+
+  <!-- What the response should be, and how the chart reads it against that. Bode only: the complex
+       views draw one contour, and a deviation of a magnitude has no place on them. -->
+  <CollapsibleSection v-if="shows('display') && bodeShowing" title="Target curve" icon="formula" tone="teal">
+    <label class="tb-field" :title="RESPONSE_TARGET_HINTS[target.name]">
+      Target
+      <select
+        :value="target.name"
+        class="tb-input"
+        @change="patchTarget({ name: ($event.target as HTMLSelectElement).value as ResponseTargetSettings['name'] })"
+      >
+        <option v-for="name in RESPONSE_TARGET_NAMES" :key="name" :value="name">{{ RESPONSE_TARGET_LABELS[name] }}</option>
+      </select>
+    </label>
+
+    <template v-if="target.name === 'Custom'">
+      <div class="grid grid-cols-3 gap-2">
+        <label class="tb-field" title="The first pole's time constant, in µs. 0 leaves it out.">
+          Pole µs
+          <input :value="target.customPoleUs" type="number" step="1" class="tb-input" @change="onTargetNumber($event, 'customPoleUs', true)" />
+        </label>
+        <label class="tb-field" title="The zero's time constant, in µs. 0 leaves it out.">
+          Zero µs
+          <input :value="target.customZeroUs" type="number" step="1" class="tb-input" @change="onTargetNumber($event, 'customZeroUs', true)" />
+        </label>
+        <label class="tb-field" title="The second pole's time constant, in µs. 0 leaves it out.">
+          Pole µs
+          <input :value="target.customPole2Us" type="number" step="1" class="tb-input" @change="onTargetNumber($event, 'customPole2Us', true)" />
+        </label>
+      </div>
+    </template>
+
+    <template v-if="target.name !== 'None'">
+      <label class="tb-check-row" title="Turns the target upside down: a de-emphasis into its pre-emphasis, playback into record.">
+        <input :checked="target.invert" type="checkbox" class="tb-check" @change="patchTarget({ invert: ($event.target as HTMLInputElement).checked })" />
+        Invert
+      </label>
+      <SegmentedToggle
+        :model-value="target.mode"
+        group-label="Target view"
+        :options="[
+          { value: 'Deviation', label: 'Deviation', title: 'The response minus the target, on its own window with the ± tolerance band: what a RIAA accuracy figure is read off.' },
+          { value: 'Overlay', label: 'Overlay', title: 'The target drawn over the response, met at the normalise frequency.' },
+        ]"
+        @update:model-value="patchTarget({ mode: $event as ResponseTargetSettings['mode'] })"
+      />
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field" title="Where the response and the target are made to meet. A target says what the shape should be, not what level the DUT has.">
+          Normalise at (Hz)
+          <input v-frequency :value="target.normHz" type="text" class="tb-input" @change="onTargetNumber($event, 'normHz')" />
+        </label>
+        <label class="tb-field" title="The ± band the deviation is judged against; Pass means inside it everywhere between the two frequencies below.">
+          Tolerance ± dB
+          <input :value="target.tolDb" type="number" step="0.1" class="tb-input" @change="onTargetNumber($event, 'tolDb')" />
+        </label>
+      </div>
+      <FrequencyRangeBoxes
+        :from="target.tolFromHz"
+        :to="target.tolToHz"
+        from-label="Judged from"
+        to-label="To"
+        @update:from="patchTarget({ tolFromHz: $event })"
+        @update:to="patchTarget({ tolToHz: $event })"
+      />
+      <p class="text-[11px] text-neutral-500 dark:text-neutral-400">
+        Display only: the stored response, its corners and the CSV stay as measured. The phase is not
+        compared — a removed delay or a channel difference has no target phase.
+      </p>
+    </template>
   </CollapsibleSection>
 
   <!-- The notes of whichever projection is on screen. `projection`'s values are the annotation view

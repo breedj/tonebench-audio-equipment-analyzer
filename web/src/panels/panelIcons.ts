@@ -155,6 +155,10 @@ const BY_TITLE: Record<string, PanelIconSpec> = {
   tracking: { icon: 'sine', tone: 'orange' },
   // What its curve is judged against: a window on the error axis.
   tolerance: { icon: 'rangeY', tone: 'green' },
+  // The frequency-response screens' target (RIAA, de-emphasis, time constants): a curve worked
+  // out from a formula, which the response is then read against. Teal, the colour its curve and
+  // tolerance band are drawn in on the chart.
+  'target curve': { icon: 'formula', tone: 'teal' },
   // Its horizontal axis is an attenuation, which the "every range but frequency is vertical"
   // pattern would get wrong.
   'attenuation range (db)': { icon: 'rangeX', tone: 'cyan' },

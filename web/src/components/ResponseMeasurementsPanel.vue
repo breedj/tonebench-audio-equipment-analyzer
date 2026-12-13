@@ -14,6 +14,13 @@ import {
 import BandwidthReferenceControls from './BandwidthReferenceControls.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import ReadingValue from './ReadingValue.vue'
+import {
+  channelMatchDb,
+  deviationReadings,
+  targetActive,
+  targetReadingRows,
+  type ResponseTargetSettings,
+} from '../response/target'
 import { useAppTheme } from '../composables/useAppTheme'
 import { bandwidthColor, type BandwidthMarker } from '../charts/bandwidthColors'
 
@@ -25,6 +32,14 @@ const props = defineProps<{
   phaseKind: ResponsePhaseKindName
   /** Which measurement the reference controls apply their change to. */
   stepped: boolean
+  /** The target curve in force on the chart (response/target.ts); its readings get a block here. */
+  target?: ResponseTargetSettings | null
+  /**
+   * The right input's curve is on the chart — what makes the left − right row mean something. With the
+   * right input as the reference, or as the generator's own loopback, it is not a second channel of
+   * the DUT, and a "channel matching" against it would be the DUT's whole response.
+   */
+  showRight?: boolean
 }>()
 
 const showOneDb = defineModel<boolean>('showOneDb', { required: true })
@@ -47,6 +62,18 @@ const delays = computed(() =>
     ? delayReadings(delayTrace.value, { lowHz: bandwidthReferenceLowHz.value, highHz: bandwidthReferenceHighHz.value })
     : null,
 )
+// The deviation from the target, of the same curve the corners above are read off, in the wording
+// the report prints (targetReadingRows). The left − right row only where both inputs are curves of
+// their own — on the level view, with the right input not the reference.
+const targetRows = computed(() => {
+  const target = props.target ?? null
+  if (!target || !targetActive(target)) return []
+  const left = props.traces.find((t) => t.kind === 'Left') ?? null
+  const right = props.traces.find((t) => t.kind === 'Right') ?? null
+  const match = props.view === 'Dbv' && props.showLeft && props.showRight ? channelMatchDb(left, right, target) : null
+  return targetReadingRows(deviationReadings(trace.value, target), target, match)
+})
+
 const delaySuffix = computed(() => (props.phaseKind === 'ChannelDifference' ? ' diff.' : ''))
 
 // The colour each band's row shows beside its name — the chart's own dashed markers, and the same
@@ -238,5 +265,32 @@ function bandwidthSwatch(marker: BandwidthMarker): string {
     </p>
 
     <p v-if="!trace" class="text-[12px] text-neutral-500 dark:text-neutral-400">Nothing measured yet.</p>
+
+    <!-- Against the target set on the Display rail's Target curve section: the deviation figures of
+         the same curve, in the report's own wording. The corners above stay those of the measured
+         curve, which a target does not change. -->
+    <template v-if="targetRows.length > 0">
+      <div
+        class="mt-2 border-b border-neutral-200 py-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400"
+        data-target-readings
+      >
+        Deviation from target
+      </div>
+      <dl class="text-[12.5px] tabular-nums">
+        <div
+          v-for="row in targetRows"
+          :key="row.label"
+          class="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-3 border-b border-neutral-100 py-1.5 last:border-b-0 dark:border-neutral-800"
+        >
+          <dt class="text-neutral-500 dark:text-neutral-400">{{ row.label }}</dt>
+          <dd
+            class="m-0 text-right"
+            :class="row.label === 'Verdict' ? (row.value.startsWith('Pass') ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'font-semibold text-red-600 dark:text-red-400') : ''"
+          >
+            {{ row.value }}
+          </dd>
+        </div>
+      </dl>
+    </template>
   </CollapsibleSection>
 </template>

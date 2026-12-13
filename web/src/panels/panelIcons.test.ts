@@ -47,6 +47,9 @@ describe('panelIconFor', () => {
       'Tolerance',
       'Attenuation range (dB)',
       'Error range (dB)',
+      // The response screens' target curve and the deviation view's own window.
+      'Target curve',
+      'Deviation range (dB)',
       'Filter chain',
       'Measurements',
       // The oscilloscope's readout under the chart, against the rail's own panel above.

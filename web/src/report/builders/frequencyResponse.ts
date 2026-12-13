@@ -34,6 +34,7 @@ import {
   stimulusRows,
 } from './generic'
 import { isNoiseStimulus } from '../../measurements/responseStimulus'
+import { channelMatchDb, deviationReadings, targetReadingRows, type ResponseTargetSettings } from '../../response/target'
 import type { ResponseStimulusName } from '../../api/client'
 
 /**
@@ -328,6 +329,27 @@ export function frequencyResponseMeasurementSections(
 }
 
 /**
+ * The deviation from the target the measurement was set up against, when there is one — the rows the
+ * Measurements tab prints (targetReadingRows), so paper and screen quote the same figures in the same
+ * words. Read off the same curve as the corners above.
+ */
+export function targetDeviationSections(
+  traces: ResponseTrace[],
+  view: ResponseView,
+  showLeft: boolean,
+  target: ResponseTargetSettings | null | undefined,
+  /** Both inputs are curves of the DUT's on the chart — the screen's own condition for the left − right row. */
+  bothChannels = false,
+): ReportSection[] {
+  const trace = primaryResponseTrace(traces, view, showLeft)
+  const left = traces.find((t) => t.kind === 'Left') ?? null
+  const right = traces.find((t) => t.kind === 'Right') ?? null
+  const match = view === 'Dbv' && showLeft && bothChannels ? channelMatchDb(left, right, target) : null
+  const rows = targetReadingRows(deviationReadings(trace, target), target, match)
+  return rows.length > 0 ? [{ kind: 'keyValues', title: 'Deviation from target', rows }] : []
+}
+
+/**
  * Every section of a frequency-response chapter except the chart, in report order, for the chosen
  * elements. The orchestrator puts the chart image first when `chart` is chosen.
  */
@@ -353,6 +375,13 @@ export function frequencyResponseSections(subject: ReportSubject, elements: read
           subject.data.display.showLeft,
           subject.data.phaseKind,
           bandwidthReferenceBandFromParams(subject.paramsJson),
+        ),
+        ...targetDeviationSections(
+          subject.data.traces,
+          subject.data.display.view,
+          subject.data.display.showLeft,
+          subject.data.display.target,
+          subject.data.display.showRight && !subject.data.rightChannelIsReference,
         ),
       )
     } else {

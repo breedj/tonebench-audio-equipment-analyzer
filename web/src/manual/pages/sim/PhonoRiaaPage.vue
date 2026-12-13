@@ -138,8 +138,11 @@ const fftSeries = computed<ManualSeries[]>(() => [
         band a bin wide somewhere between 600 and 800 Hz, and the −3 dB row reads "&lt; 4.4 Hz – 2.3 kHz" — the lower
         corner clamped because the response never falls below the reference going down. Every
         figure is a correct search of a curve that has no passband. Quote a phono stage's accuracy
-        as deviation from RIAA, which is what the dashed line is for; the CSV export gives you the
-        numbers to subtract.
+        as deviation from RIAA instead: set the Display item's <strong>Target curve</strong> to
+        <strong>RIAA playback</strong>. Against this model at 48 kHz it reads flat to 0.00 dB up to a
+        few kilohertz, −0.23 dB at 10 kHz and <strong>−0.34 dB at 15 kHz</strong>, back to
+        +0.01 dB at 20 kHz — the model's own matched-z departure from the analog curve, the 0.35 dB
+        the dashed line above shows — and so Passes a ±0.5 dB tolerance.
       </li>
       <li>
         <strong>The input range follows the peak, not the tone.</strong> The runner starts on its

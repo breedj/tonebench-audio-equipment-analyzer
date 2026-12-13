@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_RESPONSE_DISPLAY } from '../../response/display'
 import { makeTrace } from '../../response/testTrace'
 import type { ReportSubject } from '../types'
-import { frequencyResponseMeasurementSections, frequencyResponseSections, frequencyResponseSettingsRows } from './frequencyResponse'
+import {
+  frequencyResponseMeasurementSections,
+  frequencyResponseSections,
+  frequencyResponseSettingsRows,
+  targetDeviationSections,
+} from './frequencyResponse'
 import { chapterSections } from './index'
 import { genericSettingsRows, humanizeKey } from './generic'
 
@@ -215,5 +220,34 @@ describe('generic settings', () => {
       { label: 'A', value: '1.5' },
       { label: 'Flag', value: 'Yes' },
     ])
+  })
+})
+
+describe('the deviation from a target', () => {
+  const riaa = { ...DEFAULT_RESPONSE_DISPLAY.target, name: 'RiaaPlayback' as const }
+  const freqHz = [20, 100, 1000, 10000, 20000]
+  const riaaDb = [19.274, 13.088, 0, -13.734, -19.62]
+
+  it('prints the target block the Measurements tab prints, read off the same curve', () => {
+    const trace = makeTrace({ freqHz, magnitudeMaxDb: riaaDb.map((v) => v + 30), phaseDeg: freqHz.map(() => 0) })
+    const [section] = targetDeviationSections([trace], 'Gain', true, riaa)
+    expect(section.kind).toBe('keyValues')
+    const rows = section.kind === 'keyValues' ? Object.fromEntries((section.rows ?? []).map((r) => [r.label, r.value])) : {}
+    expect(section.title).toBe('Deviation from target')
+    expect(rows['Target']).toBe('RIAA playback')
+    expect(rows['Verdict']).toBe('Pass (±0.50 dB)')
+  })
+
+  it('prints nothing without a target, and no left − right row unless both inputs are curves', () => {
+    const trace = makeTrace({ freqHz, magnitudeMaxDb: riaaDb, phaseDeg: freqHz.map(() => 0) })
+    expect(targetDeviationSections([trace], 'Gain', true, DEFAULT_RESPONSE_DISPLAY.target)).toEqual([])
+    const left = { ...trace, kind: 'Left' as const }
+    const right = { ...trace, kind: 'Right' as const, magnitudeMaxDb: riaaDb.map(() => 0), magnitudeMinDb: riaaDb.map(() => 0) }
+    const labels = (both: boolean) => {
+      const [section] = targetDeviationSections([left, right], 'Dbv', true, riaa, both)
+      return section.kind === 'keyValues' ? (section.rows ?? []).map((r) => r.label) : []
+    }
+    expect(labels(false)).not.toContain('Left − right')
+    expect(labels(true)).toContain('Left − right')
   })
 })

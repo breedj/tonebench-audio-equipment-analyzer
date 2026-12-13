@@ -10,6 +10,13 @@ import { curveOverlayScreen, type CurveOverlayScreen } from '../measurements/ove
 import { SWEEP_OVERLAY_DASH, responseOverlayDash } from '../measurements/sweepOverlayStyles'
 import type { StabilityMargins } from '../response/margins'
 import { formatHz } from '../response/format'
+import {
+  RESPONSE_TARGET_HINTS,
+  targetActive,
+  targetLabel,
+  type DeviationReadings,
+  type ResponseTargetSettings,
+} from '../response/target'
 import { useAppTheme } from '../composables/useAppTheme'
 import ChartZoomControls from './ChartZoomControls.vue'
 import ExpandToggle from './ExpandToggle.vue'
@@ -66,8 +73,15 @@ const props = withDefaults(
     rightIsReference: boolean
     overlays: OverlayEntry[]
     screen: CurveOverlayScreen
+    /**
+     * The curve the target readings are of, read against the target in force (response/target.ts's
+     * `deviationReadings`, computed in App.vue from the curve the view is about) — the figures the
+     * Measurements tab and the report print, so the chip and the table cannot disagree. Null with no
+     * target or nothing measured.
+     */
+    targetReadings?: DeviationReadings | null
   }>(),
-  { runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runSettings: null },
+  { runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runSettings: null, targetReadings: null },
 )
 
 const emit = defineEmits<{ autofit: []; back: []; reset: []; setAxis: [window: ZoomWindow] }>()
@@ -84,6 +98,8 @@ const surfaceScale = defineModel<SPlaneScaleName>('surfaceScale', { required: tr
 const thickLines = defineModel<boolean>('thickLines', { required: true })
 const showDataPoints = defineModel<boolean>('showDataPoints', { required: true })
 const autofitOnDone = defineModel<boolean>('autofitOnDone', { required: true })
+/** The target settings, the same object the Display rail's Target curve section writes. */
+const target = defineModel<ResponseTargetSettings>('target', { required: true })
 
 const { mode: readoutMode, nicholsPhase } = useChartReadout()
 const { isDark } = useAppTheme()
@@ -120,6 +136,40 @@ const marginChips = computed(() => {
   return [
     { key: 'pm', label: 'PM', value: formatDeg(m.phaseMarginDeg), at: m.gainCrossoverHz, bad: m.phaseMarginDeg !== null && m.phaseMarginDeg < 0, title: 'Phase margin: how far the phase is from −180° where the gain crosses 1.' },
     { key: 'gm', label: 'GM', value: formatDb(m.gainMarginDb), at: m.phaseCrossoverHz, bad: m.gainMarginDb !== null && m.gainMarginDb < 0, title: 'Gain margin: how far the gain is below 1 where the phase crosses −180°.' },
+  ]
+})
+
+/** Whether a target is set, which is what puts its chips and its switch on the card. */
+const targetSet = computed(() => bode.value && targetActive(target.value))
+
+function setTargetMode(mode: ResponseTargetSettings['mode']) {
+  target.value = { ...target.value, mode }
+}
+
+/** The target's chips: which target, its worst deviation and the verdict against the tolerance. */
+const targetChips = computed(() => {
+  const r = props.targetReadings
+  if (!targetSet.value || !r) return []
+  const tol = Math.abs(target.value.tolDb)
+  return [
+    {
+      key: 'worst',
+      label: 'Worst',
+      value: formatDb(r.worstDb),
+      at: r.worstHz as number | null,
+      bad: !r.pass,
+      title: `The largest deviation from ${targetLabel(target.value)} between ${formatHz(r.fromHz)} and ${formatHz(r.toHz)}, normalised at ${formatHz(r.normHz)}.`,
+    },
+    {
+      key: 'verdict',
+      label: r.pass ? 'Pass' : 'Fail',
+      value: `±${tol.toFixed(2)} dB`,
+      at: null,
+      bad: !r.pass,
+      title: r.pass
+        ? `Inside ±${tol} dB of the target everywhere from ${formatHz(r.fromHz)} to ${formatHz(r.toHz)}.`
+        : `Outside ±${tol} dB somewhere between ${formatHz(r.fromHz)} and ${formatHz(r.toHz)}: +${r.maxDevDb.toFixed(2)} / ${r.minDevDb.toFixed(2)} dB.`,
+    },
   ]
 })
 
@@ -221,7 +271,22 @@ const segClass = (on: boolean) =>
         <span class="font-mono text-[13.5px] font-semibold text-neutral-900 dark:text-neutral-100">{{ chip.value }}</span>
         <span v-if="chip.at !== null" class="font-mono text-[11px] text-neutral-400">{{ formatHz(chip.at) }}</span>
       </span>
-      <span v-if="marginChips.length === 0" class="py-1.5 text-[12px] text-neutral-400 dark:text-neutral-500">
+      <!-- Under Bode with a target set, the target's own figures where the margins would be. -->
+      <span v-if="targetSet" class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 px-2 text-[12px] font-semibold text-teal-700 dark:border-neutral-700 dark:text-teal-300" :title="RESPONSE_TARGET_HINTS[target.name]" data-response-target-chip>
+        vs {{ targetLabel(target) }}
+      </span>
+      <span
+        v-for="chip in targetChips"
+        :key="chip.key"
+        class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-l-[3px] border-neutral-200 px-2 dark:border-neutral-700"
+        :class="chip.bad ? '!border-l-red-600 dark:!border-l-red-400' : '!border-l-emerald-600 dark:!border-l-emerald-400'"
+        :title="chip.title"
+      >
+        <span class="text-[11px] font-semibold" :class="chip.bad ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'">{{ chip.label }}</span>
+        <span class="font-mono text-[13.5px] font-semibold text-neutral-900 dark:text-neutral-100">{{ chip.value }}</span>
+        <span v-if="chip.at !== null" class="font-mono text-[11px] text-neutral-400">{{ formatHz(chip.at) }}</span>
+      </span>
+      <span v-if="marginChips.length === 0 && !targetSet" class="py-1.5 text-[12px] text-neutral-400 dark:text-neutral-500">
         {{ contour ? 'No margins: nothing measured crosses unity gain or −180°.' : 'Phase and gain margins appear under Nyquist and Nichols.' }}
       </span>
     </div>
@@ -348,6 +413,16 @@ const segClass = (on: boolean) =>
               <span :class="SEG" role="radiogroup" aria-label="s-plane radius">
                 <button type="button" role="radio" :aria-checked="surfaceScale === 'Linear'" :class="segClass(surfaceScale === 'Linear')" title="The plane as a textbook draws it." @click="surfaceScale = 'Linear'">Linear</button>
                 <button type="button" role="radio" :aria-checked="surfaceScale === 'LogModulus'" :class="segClass(surfaceScale === 'LogModulus')" title="|s| on a log scale, the angle kept, so every decade of roots is visible." @click="surfaceScale = 'LogModulus'">Log</button>
+              </span>
+            </div>
+          </template>
+          <template v-if="targetSet">
+            <div :class="MENU_HEAD">Target</div>
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[12.5px] text-neutral-700 dark:text-neutral-200">
+              Read against target
+              <span :class="SEG" role="radiogroup" aria-label="Target view">
+                <button type="button" role="radio" :aria-checked="target.mode === 'Deviation'" :class="segClass(target.mode === 'Deviation')" title="The response minus the target, with the ± tolerance band." @click="setTargetMode('Deviation')">Deviation</button>
+                <button type="button" role="radio" :aria-checked="target.mode === 'Overlay'" :class="segClass(target.mode === 'Overlay')" title="The target drawn over the response." @click="setTargetMode('Overlay')">Overlay</button>
               </span>
             </div>
           </template>

@@ -71,6 +71,13 @@ import {
 import { measuredColumns, mergeGrids } from '../charts/chartGrid'
 import { responseLatencySamplesFromParams } from '../response/display'
 import { useZoomHistory, type ZoomWindow } from '../charts/zoomHistory'
+import {
+  deviationTrace,
+  targetActive,
+  targetCurveOnto,
+  targetLabel,
+  type ResponseTargetSettings,
+} from '../response/target'
 
 const annotationArmed = defineModel<AnnotationStyle | null>('annotationArmed', { default: null })
 /**
@@ -167,6 +174,13 @@ const props = withDefaults(defineProps<{
   restoreDelay?: boolean
   latencySamples?: number | null
   sampleRateHz?: number | null
+  /**
+   * The target curve to read the response against (response/target.ts) — drawn over it, or the
+   * magnitude curves drawn as the deviation from it on the target's own window. Display only, and
+   * ignored on the crosstalk view, which has no shape a target could describe. Absent or None and
+   * the chart is exactly as it was.
+   */
+  target?: ResponseTargetSettings | null
 }>(), { annotationNumbers: true })
 
 /**
@@ -271,6 +285,11 @@ const PHASE_COLOR = ['#7c3aed', '#a78bfa'] as const
 const COHERENCE_COLOR = ['#059669', '#34d399'] as const
 /** Pink: distinct from the violet phase, the green coherence, the blue/orange inputs and the amber/blue markers. */
 const DELAY_COLOR = ['#db2777', '#f472b6'] as const
+/**
+ * Teal: the target curve and the tolerance band. A reference, not a measurement — distinct from the
+ * inputs' blue and orange, the phase's violet, the delay's pink and the corners' amber.
+ */
+const TOLERANCE_COLOR = ['#0d9488', '#2dd4bf'] as const
 
 /**
  * The pinned cursor's vertical — [light, dark] like every pair here, and deliberately the inverse of
@@ -291,9 +310,34 @@ const makePalette = makeChartPalette
 /** The screen's palette, following the app theme. */
 const palette = computed(() => makePalette(isDark.value))
 
-const gainTrace = computed(() => props.traces.find((t) => t.kind === 'Gain') ?? null)
-const leftTrace = computed(() => props.traces.find((t) => t.kind === 'Left') ?? null)
-const rightTrace = computed(() => props.traces.find((t) => t.kind === 'Right') ?? null)
+/** A target is in force on this view — see the `target` prop. */
+const targetOn = computed(() => props.view !== 'Crosstalk' && targetActive(props.target))
+/** The magnitude curves are drawn as their deviation from the target. */
+const deviationOn = computed(() => targetOn.value && props.target!.mode === 'Deviation')
+/** The target is drawn as a curve of its own, over the measured one. */
+const targetOverlayOn = computed(() => targetOn.value && props.target!.mode === 'Overlay')
+
+/**
+ * A magnitude curve as this chart draws it: as measured, or as its deviation from the target. Every
+ * magnitude path goes through this one function — the live curves and the stored ones — so the band,
+ * the markers, the readout and the off-scale cue all follow the mode with no change of their own.
+ */
+function shown(trace: ResponseTrace): ResponseTrace {
+  return deviationOn.value ? deviationTrace(trace, props.target!) : trace
+}
+
+/**
+ * The live curves as measured. The phase is read off these and never off the deviation: a target
+ * says nothing about the phase here (see response/target.ts), and the phase floor is relative to the
+ * curve's own level, which a deviation would move.
+ */
+const rawGainTrace = computed(() => props.traces.find((t) => t.kind === 'Gain') ?? null)
+const rawLeftTrace = computed(() => props.traces.find((t) => t.kind === 'Left') ?? null)
+const rawRightTrace = computed(() => props.traces.find((t) => t.kind === 'Right') ?? null)
+
+const gainTrace = computed(() => (rawGainTrace.value ? shown(rawGainTrace.value) : null))
+const leftTrace = computed(() => (rawLeftTrace.value ? shown(rawLeftTrace.value) : null))
+const rightTrace = computed(() => (rawRightTrace.value ? shown(rawRightTrace.value) : null))
 
 /**
  * The curves currently on screen, in draw order. In gain view there is exactly one; in dBV view
@@ -335,7 +379,9 @@ const overlayCurves = computed(() => {
     .map((overlay) => {
       const wanted: ResponseTrace['kind'] = props.view === 'Gain' ? 'Gain' : props.showLeft ? 'Left' : 'Right'
       const trace = overlay.responseTraces?.find((t) => t.kind === wanted)
-      return trace ? { id: overlay.id, name: overlay.detail.name, trace } : null
+      // A stored curve is read against the same target as the live one, each normalised at its own
+      // level: comparing two phono stages' RIAA accuracy is what ticking one on is for.
+      return trace ? { id: overlay.id, name: overlay.detail.name, trace: shown(trace) } : null
     })
     .filter((entry): entry is { id: number; name: string; trace: ResponseTrace } => entry !== null)
 })
@@ -377,8 +423,12 @@ const primaryTrace = computed<ResponseTrace | null>(() => {
  * The y window actually in effect — the FR (dBV) pair or the Gain (dB) pair, whichever `view` is
  * showing. The two are independent so switching views never clobbers the other one's range.
  */
-const activeYTop = computed(() => (props.view === 'Dbv' ? props.yTopDbv : props.yTopDb))
-const activeYBottom = computed(() => (props.view === 'Dbv' ? props.yBottomDbv : props.yBottomDb))
+const activeYTop = computed(() =>
+  deviationOn.value ? props.target!.topDb : props.view === 'Dbv' ? props.yTopDbv : props.yTopDb,
+)
+const activeYBottom = computed(() =>
+  deviationOn.value ? props.target!.bottomDb : props.view === 'Dbv' ? props.yBottomDbv : props.yBottomDb,
+)
 
 /**
  * Whether any currently-visible magnitude trace, within the plotted frequency window, sits above
@@ -426,7 +476,7 @@ const outOfRange = computed(() => {
  * means a kind this axis has nothing to say about — and falling back to a magnitude curve is the
  * very thing above.</p>
  */
-const phaseTrace = computed<ResponseTrace | null>(() => gainTrace.value)
+const phaseTrace = computed<ResponseTrace | null>(() => rawGainTrace.value)
 
 /**
  * Every trace that contributes a column to the shared x grid: the curves on screen, the one the
@@ -663,7 +713,9 @@ function bandwidthPlugin(p: Palette): uPlot.Plugin {
       draw: [
         (u) => {
           const trace = primaryTrace.value
-          if (!trace) return
+          // The corners describe the measured curve, not its deviation from a target: drawn over a
+          // deviation they would sit at heights that mean nothing.
+          if (!trace || deviationOn.value) return
 
           const ctx = u.ctx
           ctx.save()
@@ -756,6 +808,66 @@ function bandwidthPlugin(p: Palette): uPlot.Plugin {
   }
 }
 
+/**
+ * The deviation view's furniture: the 0 dB line the curve should sit on and the ± tolerance lines,
+ * drawn across the band the verdict is judged over and nowhere else, so the picture and the Pass /
+ * Fail beside it are about the same frequencies.
+ */
+function tolerancePlugin(p: Palette): uPlot.Plugin {
+  return {
+    hooks: {
+      drawAxes: [
+        (u) => {
+          if (!deviationOn.value) return
+          const t = props.target!
+          const ctx = u.ctx
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height)
+          ctx.clip()
+
+          const lo = Math.min(t.tolFromHz, t.tolToHz)
+          const hi = Math.max(t.tolFromHz, t.tolToHz)
+          const x0 = u.valToPos(lo, 'x', true)
+          const x1 = u.valToPos(hi, 'x', true)
+          const tol = Math.abs(t.tolDb)
+
+          // The band itself, faintly, so "inside" reads at a glance.
+          const yTop = u.valToPos(tol, 'y', true)
+          const yBottom = u.valToPos(-tol, 'y', true)
+          ctx.fillStyle = p.color(TOLERANCE_COLOR)
+          ctx.globalAlpha = 0.08
+          ctx.fillRect(x0, yTop, x1 - x0, yBottom - yTop)
+          ctx.globalAlpha = 1
+
+          ctx.strokeStyle = p.color(TOLERANCE_COLOR)
+          ctx.lineWidth = 1
+          ctx.setLineDash([6, 4])
+          for (const y of [yTop, yBottom]) {
+            ctx.beginPath()
+            ctx.moveTo(x0, y)
+            ctx.lineTo(x1, y)
+            ctx.stroke()
+          }
+          ctx.setLineDash([])
+          ctx.strokeStyle = p.axis
+          ctx.globalAlpha = 0.6
+          const y0 = u.valToPos(0, 'y', true)
+          ctx.beginPath()
+          ctx.moveTo(u.bbox.left, y0)
+          ctx.lineTo(u.bbox.left + u.bbox.width, y0)
+          ctx.stroke()
+          ctx.globalAlpha = 1
+          ctx.restore()
+        },
+      ],
+    },
+  }
+}
+
+/** The curve the Overlay mode puts the target on — the one the view is about. */
+const targetAnchor = computed<ResponseTrace | null>(() => (targetOverlayOn.value ? primaryTrace.value : null))
+
 function buildData(): uPlot.AlignedData {
   const x = gridHz.value
   if (x.length === 0) return [[], []]
@@ -794,7 +906,15 @@ function buildData(): uPlot.AlignedData {
     for (const overlay of overlayCurves.value) series.push(delayOnGrid(overlayPhaseSource(overlay.id), x))
   }
 
-
+  // Last of all, so every index above is untouched by it: the target in the Overlay mode, met with
+  // the measured curve at the normalisation frequency. Null outside the anchor's band, like a curve.
+  if (targetOverlayOn.value) {
+    const anchor = targetAnchor.value
+    const lo = anchor?.freqHz[0] ?? Infinity
+    const hi = anchor?.freqHz[anchor.freqHz.length - 1] ?? -Infinity
+    const curve = anchor ? targetCurveOnto(anchor, props.target!, x) : new Array<number | null>(x.length).fill(null)
+    series.push(curve.map((v, i) => (x[i] < lo || x[i] > hi ? null : v)))
+  }
 
   return [x, ...series] as uPlot.AlignedData
 }
@@ -977,6 +1097,16 @@ function buildSeries(p: Palette): uPlot.Series[] {
     }
   }
 
+  if (targetOverlayOn.value) {
+    series.push({
+      label: targetLabel(props.target!),
+      stroke: p.color(TOLERANCE_COLOR),
+      width,
+      dash: [8, 4],
+      points: { show: false },
+    })
+  }
+
   return series
 }
 
@@ -1087,6 +1217,13 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
     }
   }
 
+  // The target's own row, last as its series is.
+  if (targetOverlayOn.value) {
+    const color = p.color(TOLERANCE_COLOR)
+    const name = 'Target'
+    entries.push({ row: 'target', rowName: name, rowTitle: targetLabel(props.target!), rowColor: color, key: 'target', column: 'mag', label: targetLabel(props.target!), color, digits: 2 })
+  }
+
   return entries
 }
 
@@ -1180,7 +1317,9 @@ const COLUMN_ORDER: ReadoutColumnKey[] = ['mag', 'phase', 'delay', 'coh']
 const readoutColumns = computed<ReadoutColumn[]>(() => {
   const present = new Set(readoutSeries.value.map((s) => s.column))
   const labels: Record<ReadoutColumnKey, ReadoutColumn> = {
-    mag: { key: 'mag', label: props.view === 'Dbv' ? 'dBV' : 'dB', title: props.view === 'Dbv' ? 'Input level' : 'Gain' },
+    mag: deviationOn.value
+      ? { key: 'mag', label: 'dev', title: 'Deviation from the target, dB' }
+      : { key: 'mag', label: props.view === 'Dbv' ? 'dBV' : 'dB', title: props.view === 'Dbv' ? 'Input level' : 'Gain' },
     phase: { key: 'phase', label: 'phase', title: phaseLabel.value },
     delay: { key: 'delay', label: delayUnit.value, title: delayLabelText.value },
     coh: { key: 'coh', label: 'coh', title: 'Coherence' },
@@ -1386,6 +1525,11 @@ const signature = computed(() =>
     props.xToHz,
     activeYBottom.value,
     activeYTop.value,
+    // The target's mode changes the series list (Overlay adds one) and the axis title; its curve
+    // and figures are data, refreshed by the watch below.
+    deviationOn.value,
+    targetOverlayOn.value,
+    targetOverlayOn.value ? targetLabel(props.target!) : '',
   ].join('|'),
 )
 
@@ -1580,6 +1724,7 @@ function buildOptions(width: number, height: number, p: Palette, interactive: bo
       : {},
     // The annotations go last: whatever draws after them paints over the labels.
     plugins: [
+      tolerancePlugin(p),
       minMaxBandPlugin(p),
       bandwidthPlugin(p),
       pinnedCursorPlugin(p),
@@ -1603,7 +1748,7 @@ function buildOptions(width: number, height: number, p: Palette, interactive: bo
  */
 const ANNOTATION_AXES = computed<UplotAnnotationAxes>(() => ({
   x: { quantity: 'hz' },
-  y: { quantity: props.view === 'Dbv' ? 'dbv' : 'db' },
+  y: { quantity: deviationOn.value ? 'deviationDb' : props.view === 'Dbv' ? 'dbv' : 'db' },
 }))
 
 const annotationOverlay = useAnnotationOverlay({
@@ -1629,6 +1774,7 @@ function onWindowKeyDown(event: KeyboardEvent) {
 
 /** The magnitude axis title, by view. */
 function magnitudeAxisLabel(): string {
+  if (deviationOn.value) return 'Deviation from target (dB)'
   switch (props.view) {
     case 'Gain':
       return 'Gain (dB)'
@@ -1915,6 +2061,10 @@ watch(() => [props.restoreDelay, props.latencySamples, props.sampleRateHz], () =
 // series or their styling needs rebuilding here. The phase scale has no watcher of its own because
 // it has no window to change -- see PHASE_SCALE_RANGE.
 watch(delayRange, () => refresh())
+
+// A target figure moved — the normalisation frequency, the tolerance, a time constant: the curves are
+// data, so a refresh redraws them; the mode and the window are in the signature and rebuild.
+watch(() => props.target, () => refresh(), { deep: true })
 </script>
 
 <template>

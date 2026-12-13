@@ -538,6 +538,58 @@ const { showPage } = useManual()
       </li>
     </ul>
 
+    <h3 id="target-curve">Reading it against a target curve (RIAA)</h3>
+    <p>
+      A phono stage, a de-emphasis network or a tape equaliser is meant to follow a curve, and its
+      accuracy is quoted as how far it strays from that curve rather than as a bandwidth. The
+      Display item's <strong>Target curve</strong> section sets one:
+    </p>
+    <ul>
+      <li>
+        <strong>Target</strong> — <strong>RIAA playback</strong> (3180 µs and 75 µs poles, a 318 µs
+        zero: +19.27 dB at 20 Hz, −19.62 dB at 20 kHz), <strong>RIAA playback + IEC</strong> (the
+        1976 amendment's extra 7950 µs high-pass, 3 dB down at 20 Hz — many preamps follow it and
+        many do not), <strong>RIAA record (inverse)</strong>, <strong>50 µs</strong> and
+        <strong>75 µs de-emphasis</strong>, and <strong>Custom time constants</strong>: two poles and
+        a zero in µs, 0 leaving one out, which covers a tape equaliser. Every target reads 0 dB at
+        1 kHz. <strong>Invert</strong> turns any of them upside down.
+      </li>
+      <li>
+        <strong>Deviation</strong> draws the response <em>minus</em> the target on a window of its
+        own (the Range item's <strong>Deviation range (dB)</strong>, ±2 dB to start), with a 0 dB
+        line and the ± tolerance band shaded between the two <strong>Judged</strong> frequencies.
+        <strong>Overlay</strong> leaves the response as it is and draws the target over it, dashed in
+        teal. The same switch is in the chart card's <strong>View</strong> menu.
+      </li>
+      <li>
+        <strong>Normalise at</strong> is where the response and the target are made to meet, 1 kHz
+        by default: a target says what the shape should be, never what level the DUT has, so its
+        gain drops out. A frequency outside the measured band is moved to the band's nearest end.
+      </li>
+      <li>
+        <strong>Tolerance ± dB</strong> and the two frequencies it is judged over decide the
+        <strong>Pass</strong> or <strong>Fail</strong> chip on the card, beside the
+        <strong>Worst</strong> deviation and where it is. The drawer's Measurements tab prints the
+        rest — the most above and below, the deviation at 20, 50, 100 Hz and 10, 20 kHz and, when
+        both inputs are drawn, how far the left and right channels differ — and the report prints the
+        same block. Both the top and the bottom of each display column are judged, so a ripple inside
+        one is not hidden, and the band's own edges are read between columns, so a coarse stepped
+        sweep is still judged all the way to 20 kHz.
+      </li>
+    </ul>
+    <p>
+      It is <strong>display only</strong>. The stored response, its corners, the bandwidth rows and
+      the CSV all stay as measured, so a stored result can be read against another target at any
+      time with nothing re-measured; a ticked History item is read against the same target, each
+      normalised at its own level. The corners are not drawn on a deviation, because they describe
+      the measured curve. The <strong>phase is not compared</strong>: a chirp's has its bulk delay
+      removed and a stepped run's is often a difference between two channels, and a target phase
+      subtracted from either would look like a deviation without being one. For a phono stage, use
+      the <button type="button" class="manual-link" @click="showPage('stepped-response')">stepped
+      sine</button> at a level the stage cannot clip at 20 Hz, where it has 19 dB more gain than at
+      1 kHz.
+    </p>
+
     <h3>Measurements panel</h3>
     <p>
       In the drawer's <strong>Measurements</strong> tab: the lower corner, upper corner and width of each band, plus the peak level,

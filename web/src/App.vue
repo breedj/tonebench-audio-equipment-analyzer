@@ -28,7 +28,7 @@ import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
 import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
-import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
+import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, INPUT_NOISE_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -87,6 +87,7 @@ import { CROSSTALK_DRAWER_TABS, CROSSTALK_RAIL_ITEMS } from './layout/crosstalkR
 import { OUTPUT_IMPEDANCE_DRAWER_TABS, OUTPUT_IMPEDANCE_RAIL_ITEMS } from './layout/outputImpedanceRailItems'
 import { POT_TRACKING_DISPLAY_SECTIONS, POT_TRACKING_DRAWER_TABS, POT_TRACKING_RAIL_ITEMS } from './layout/potTrackingRailItems'
 import { MONITOR_DISPLAY_SECTIONS, MONITOR_DRAWER_TABS, MONITOR_RAIL_ITEMS } from './layout/monitorRailItems'
+import { INPUT_NOISE_DISPLAY_SECTIONS, INPUT_NOISE_DRAWER_TABS, INPUT_NOISE_RAIL_ITEMS } from './layout/inputNoiseRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
 import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
@@ -210,6 +211,19 @@ import MonitorDisplayPanel from './components/MonitorDisplayPanel.vue'
 import MonitorChart from './components/MonitorChart.vue'
 import MonitorChartChrome from './components/MonitorChartChrome.vue'
 import MonitorMeasurementsPanel from './components/MonitorMeasurementsPanel.vue'
+import InputNoiseConfigPanel from './components/InputNoiseConfigPanel.vue'
+import InputNoiseDisplayPanel from './components/InputNoiseDisplayPanel.vue'
+import InputNoiseChart from './components/InputNoiseChart.vue'
+import InputNoiseChartChrome from './components/InputNoiseChartChrome.vue'
+import InputNoiseMeasurementsPanel from './components/InputNoiseMeasurementsPanel.vue'
+import { useInputNoise } from './composables/useInputNoise'
+import {
+  DEFAULT_INPUT_NOISE_DISPLAY,
+  inputNoiseAnnotationsFromParams,
+  inputNoiseDisplayFromParams,
+  inputNoiseDisplayToParams,
+  type InputNoiseDisplay,
+} from './inputNoise/display'
 import FrequencyResponseDisplayPanel from './components/FrequencyResponseDisplayPanel.vue'
 import FrequencyResponseChart from './components/FrequencyResponseChart.vue'
 import ImpulseResponseConfigPanel from './components/ImpulseResponseConfigPanel.vue'
@@ -333,6 +347,7 @@ import {
   isOutputImpedanceKind,
   isPotTrackingKind,
   isMonitorKind,
+  isInputNoiseKind,
   OSCILLOSCOPE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -1440,6 +1455,10 @@ const isPotTracking = computed(() => isPotTrackingKind(currentType.value?.kind))
 // A ninth: a DUT watched over time. Its own runner, store, chart and panels, pot tracking's shape.
 const isMonitor = computed(() => isMonitorKind(currentType.value?.kind))
 
+// A tenth: a stage's noise referred to its input -- a gain pass, a pause with the input shorted, a
+// noise pass. Its own runner, store, chart and panels, the monitor's shape.
+const isInputNoise = computed(() => isInputNoiseKind(currentType.value?.kind))
+
 // The FFT screen: the `v-else` at the end of the template's chain of screens, so it is that chain's
 // negation, arm for arm, rather than a kind test that could disagree with which screen is drawn.
 // It decides whether Run/Single/Stop sit in the measurement bar (the icon-rail frame, 2026-12-08)
@@ -1453,6 +1472,7 @@ const isFftScreen = computed(
     !isOutputImpedance.value &&
     !isPotTracking.value &&
     !isMonitor.value &&
+    !isInputNoise.value &&
     !isImpedance.value &&
     !isSweepKind.value,
 )
@@ -1552,6 +1572,38 @@ const monitorRunSettings = computed(() => {
       : ['generator off']
   parts.push(`every ${s.intervalS} s`, s.durationS > 0 ? `for ${formatElapsed(s.durationS)}` : 'until stopped')
   if (s.inputRangeDbv !== null) parts.push(`range ${s.inputRangeDbv} dBV`)
+  return parts.join(' · ')
+})
+
+// Input-referred noise: one status with both passes' curves, kept current by a long poll while its
+// screen is open -- see useInputNoise.
+const {
+  status: inputNoiseStatus,
+  running: inputNoiseRunning,
+  waiting: inputNoiseWaiting,
+  waitingFor: inputNoiseWaitingFor,
+  tone: inputNoiseTone,
+  progressLabel: inputNoiseProgressLabel,
+  fraction: inputNoiseFraction,
+  startPolling: startInputNoisePoll,
+  stopPolling: stopInputNoisePoll,
+  refresh: refreshInputNoise,
+  start: startInputNoise,
+  continueRun: continueInputNoiseRun,
+  cancel: cancelInputNoiseRun,
+  clear: clearInputNoiseRun,
+  switchOwner: switchInputNoiseOwner,
+} = useInputNoise()
+const inputNoiseStatusHeadline = computed(() => statusHeadline(inputNoiseTone.value, inputNoiseProgressLabel.value))
+const inputNoiseStatusDetail = computed(() => statusDetail(inputNoiseTone.value, inputNoiseProgressLabel.value))
+/** The figures at the right of the status strip: the drive, the ranges each pass held, the band. */
+const inputNoiseRunSettings = computed(() => {
+  const s = inputNoiseStatus.value
+  if (!s || s.sampleRateHz <= 0 || (!s.curves && !s.running)) return null
+  const parts = [`${s.generatorAmpDbv.toFixed(1)} dBV`]
+  if (s.inputRangeDbv !== null) parts.push(`gain range ${s.inputRangeDbv} dBV`)
+  if (s.noiseInputRangeDbv !== null) parts.push(`noise range ${s.noiseInputRangeDbv} dBV`)
+  parts.push(`${Math.round(s.bandLowHz)} Hz – ${s.bandHighHz >= 1000 ? `${+(s.bandHighHz / 1000).toFixed(1)} kHz` : `${Math.round(s.bandHighHz)} Hz`}`)
   return parts.join(' · ')
 })
 
@@ -1782,6 +1834,7 @@ const visibleImpedanceOverlays = computed(() => curveOverlaysFor('Impedance'))
 const visibleOutputImpedanceOverlays = computed(() => curveOverlaysFor('OutputImpedance'))
 const visiblePotTrackingOverlays = computed(() => curveOverlaysFor('PotTracking'))
 const visibleMonitorOverlays = computed(() => curveOverlaysFor('Monitor'))
+const visibleInputNoiseOverlays = computed(() => curveOverlaysFor('InputNoise'))
 
 /**
  * The same filter for the impulse waveform. Gated on the trace actually being there, so a result of
@@ -4476,6 +4529,95 @@ function autofitMonitorChart() {
   monitorChart.value?.resetZoom()
 }
 
+// The input-noise screen's display state, as one object: every field is a stored preference of
+// the type, read and written together -- the monitor's arrangement.
+const inputNoiseDisplay = ref<InputNoiseDisplay>({ ...DEFAULT_INPUT_NOISE_DISPLAY })
+let inputNoiseDisplayRestoring = false
+
+function applyStoredInputNoiseDisplay(paramsJson: string) {
+  inputNoiseDisplayRestoring = true
+  inputNoiseDisplay.value = inputNoiseDisplayFromParams(paramsJson)
+  applyLoadedAnnotations(inputNoiseAnnotationsFromParams(paramsJson))
+  void nextTick(() => {
+    inputNoiseDisplayRestoring = false
+  })
+}
+
+watch(
+  () => (isInputNoise.value ? currentType.value?.paramsJson : undefined),
+  (paramsJson) => {
+    if (paramsJson) applyStoredInputNoiseDisplay(paramsJson)
+  },
+  { immediate: true },
+)
+
+watch(
+  inputNoiseDisplay,
+  () => {
+    if (!inputNoiseDisplayRestoring && isInputNoise.value) markDirty()
+  },
+  { deep: true },
+)
+
+watch(
+  isInputNoise,
+  (selected) => {
+    if (selected) startInputNoisePoll()
+    else stopInputNoisePoll()
+  },
+  { immediate: true },
+)
+
+const inputNoiseConfigPanel = ref<InstanceType<typeof InputNoiseConfigPanel> | null>(null)
+const inputNoiseChart = ref<InstanceType<typeof InputNoiseChart> | null>(null)
+
+function runInputNoise(request: import('./api/client').InputNoiseStartRequest) {
+  return withErrorReporting(async () => {
+    await startInputNoise(request)
+  })
+}
+
+function continueInputNoise() {
+  return withErrorReporting(() => continueInputNoiseRun())
+}
+
+function cancelInputNoise() {
+  return withErrorReporting(() => cancelInputNoiseRun())
+}
+
+function clearInputNoise() {
+  return withErrorReporting(() => clearInputNoiseRun())
+}
+
+/** The curves the figures are read off -- the chips, the Measurements tab: the live run's, else the first stored run drawn. */
+const inputNoiseShownStored = computed(() =>
+  inputNoiseStatus.value?.curves ? null : (visibleInputNoiseOverlays.value[0] ?? null),
+)
+const inputNoiseShownCurves = computed(
+  () => inputNoiseShownStored.value?.inputNoise?.curves ?? inputNoiseStatus.value?.curves ?? null,
+)
+/** The band and nominal input those curves were quoted over: the stored run's own, else the live status's. */
+const inputNoiseShownQuote = computed(() => {
+  const p = inputNoiseShownStored.value?.inputNoise
+  const s = inputNoiseStatus.value
+  return {
+    bandLowHz: p?.bandLowHz ?? s?.bandLowHz ?? 20,
+    bandHighHz: p?.bandHighHz ?? s?.bandHighHz ?? 20000,
+    nominalInputMv: p?.nominalInputMv ?? s?.nominalInputMv ?? 5,
+    warning: p ? (p.warning ?? null) : (s?.warning ?? null),
+  }
+})
+const inputNoiseDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onInputNoiseDisplayPanel(section: string, el: unknown) {
+  if (el) inputNoiseDisplayPanels.set(section, el as { autofitAll: () => void })
+  else inputNoiseDisplayPanels.delete(section)
+}
+
+function autofitInputNoiseChart() {
+  inputNoiseDisplayPanels.get('range')?.autofitAll()
+  inputNoiseChart.value?.resetZoom()
+}
+
 /**
  * The crosstalk sweep: the stepped sine's single RUN SWEEP model, from the panel's own `run` emit.
  */
@@ -5225,6 +5367,7 @@ const runnerActive = computed(
     outputImpedanceRunning.value ||
     potTrackingRunning.value ||
     monitorRunning.value ||
+    inputNoiseRunning.value ||
     soundCard.active.value,
 )
 
@@ -5307,6 +5450,7 @@ function chartOnScreen() {
   if (isOutputImpedance.value) return outputImpedanceChart.value
   if (isPotTracking.value) return potTrackingChart.value
   if (isMonitor.value) return monitorChart.value
+  if (isInputNoise.value) return inputNoiseChart.value
   if (isSweepKind.value) return sweepChart.value
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5351,6 +5495,7 @@ const screenshotAvailable = computed(() => {
   if (isPotTracking.value)
     return (potTrackingStatus.value?.bins.length ?? 0) > 0 || visiblePotTrackingOverlays.value.length > 0
   if (isMonitor.value) return (monitorStatus.value?.pointCount ?? 0) > 0 || visibleMonitorOverlays.value.length > 0
+  if (isInputNoise.value) return inputNoiseStatus.value?.curves != null || visibleInputNoiseOverlays.value.length > 0
   if (isSweepKind.value) return sweepPoints.value.length > 0 || visibleSweepOverlays.value.length > 0
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5503,6 +5648,7 @@ function issueReportClientState(): unknown {
       outputImpedance: outputImpedanceRunning.value,
       potTracking: potTrackingRunning.value,
       monitor: monitorRunning.value,
+      inputNoise: inputNoiseRunning.value,
     },
     // The third capture rate, which the server cannot see: how many records reached this browser.
     // Its own log line carries the other two and deliberately does not invent this one, so a report
@@ -5644,6 +5790,24 @@ function buildLiveSubject(): ReportSubject | null {
       rangeSteps: s?.rangeSteps ?? 0,
       discardedReadings: s?.discardedReadings ?? 0,
       display: { ...monitorDisplay.value, tolerances: { ...monitorDisplay.value.tolerances } },
+      annotations: liveAnnotations.value,
+    }
+  } else if (isInputNoise.value) {
+    const s = inputNoiseStatus.value
+    subject.sampleRateHz = s?.sampleRateHz ?? 0
+    if (s?.curves) {
+      facts.push({ label: 'Sample rate', value: `${s.sampleRateHz} Hz` })
+      facts.push({ label: 'Generator level (gain pass)', value: `${s.generatorAmpDbv.toFixed(2)} dBV` })
+      if (s.noiseInputRangeDbv !== null) facts.push({ label: 'Input range (noise, held)', value: `${s.noiseInputRangeDbv} dBV` })
+    }
+    subject.runWarning = s?.warning ?? null
+    subject.data = {
+      kind: 'inputNoise',
+      curves: s?.curves ?? null,
+      bandLowHz: s?.bandLowHz ?? 20,
+      bandHighHz: s?.bandHighHz ?? 20000,
+      nominalInputMv: s?.nominalInputMv ?? 5,
+      display: { ...inputNoiseDisplay.value },
       annotations: liveAnnotations.value,
     }
   } else if (isSweepKind.value) {
@@ -5798,6 +5962,7 @@ const anythingLive = computed(
     outputImpedanceRunning.value ||
     potTrackingRunning.value ||
     monitorRunning.value ||
+    inputNoiseRunning.value ||
     scopeRunning.value,
 )
 
@@ -5968,6 +6133,7 @@ const PARKED_LIVE_STORES: Partial<
   outputImpedance: { switch: switchOutputImpedanceOwner, reread: refreshOutputImpedance },
   potTracking: { switch: switchPotTrackingOwner, reread: refreshPotTracking },
   monitor: { switch: switchMonitorOwner, reread: refreshMonitor },
+  inputNoise: { switch: switchInputNoiseOwner, reread: refreshInputNoise },
   scope: { switch: switchOscilloscopeOwner, reread: refreshOscilloscope },
 }
 
@@ -6058,6 +6224,8 @@ function discardLiveStore(store: LiveStore): Promise<unknown> {
       return clearPotTrackingRun()
     case 'monitor':
       return clearMonitorRun()
+    case 'inputNoise':
+      return clearInputNoiseRun()
     case 'scope':
       return api.clearOscilloscope()
   }
@@ -6865,6 +7033,12 @@ function buildTypeParamsJsonCore(): string | undefined {
     return JSON.stringify({ ...JSON.parse(base), ...monitorDisplayToParams(monitorDisplay.value) })
   }
 
+  if (isInputNoise.value) {
+    const base = inputNoiseConfigPanel.value?.buildParamsJson()
+    if (!base) return undefined
+    return JSON.stringify({ ...JSON.parse(base), ...inputNoiseDisplayToParams(inputNoiseDisplay.value) })
+  }
+
   if (isOscilloscope.value) {
     const base = scopeConfigPanel.value?.buildParamsJson()
     if (!base) return undefined
@@ -7162,6 +7336,9 @@ const POT_TRACKING_ANNOTATION_TABLE: AnnotationTableView[] = [
 ]
 const MONITOR_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: MONITOR_ANNOTATION_VIEW, label: 'Monitor', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
+const INPUT_NOISE_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: INPUT_NOISE_ANNOTATION_VIEW, label: 'Input-referred noise', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
 ]
 const CROSSTALK_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: CROSSTALK_ANNOTATION_VIEW, label: 'Crosstalk', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
@@ -7752,6 +7929,44 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <!-- Input-referred noise: RUN, then CONTINUE in its place at each pause (the input shorted,
+                 and the analyzer's own inputs shorted when the floor is asked for), and STOP. -->
+            <div v-else-if="isInputNoise" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                v-if="!inputNoiseWaiting"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="inputNoiseRunning || !!inputNoiseConfigPanel?.invalid"
+                :title="
+                  inputNoiseConfigPanel?.invalid ??
+                  'Measures the gain with the generator driving the DUT, pauses for you to short its input, then captures its output noise.'
+                "
+                @click="inputNoiseConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn-run-go h-9 flex-none animate-pulse px-4"
+                :title="inputNoiseWaitingFor ?? 'The generator is silent. Press to go on.'"
+                @click="continueInputNoise"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4l10 8-10 8V4zM17 4h2v16h-2z" /></svg>
+                Continue
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!inputNoiseRunning"
+                title="Stops the measurement and silences the generator. A run stopped before the noise pass has nothing to keep."
+                @click="cancelInputNoise"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <div v-else-if="isImpulseResponse" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
               <button
                 type="button"
@@ -7861,7 +8076,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save as…
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -7872,7 +8087,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save measurement result
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -8017,6 +8232,28 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Clear
             </button>
             <button
+              v-if="isInputNoise"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="inputNoiseRunning || !inputNoiseStatus?.curves"
+              title="Saves the run on screen as a new measurement result: the gain, the output and input-referred densities, the floor if captured, and every reading."
+              @click="openSaveDialog"
+            >
+              <ToolbarIcon name="save-result" tone="green" />
+              Save noise result
+            </button>
+            <button
+              v-if="isInputNoise"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="inputNoiseRunning || !inputNoiseStatus?.curves"
+              title="Clears the curves on screen — stop the run first. Does not delete anything saved to History, and leaves the settings alone."
+              @click="clearInputNoise"
+            >
+              <ToolbarIcon name="clear" tone="red" />
+              Clear
+            </button>
+            <button
               v-if="isImpulseResponse"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
@@ -8082,7 +8319,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
             <button
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
-              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning || monitorRunning"
+              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning || monitorRunning || inputNoiseRunning"
               title="A PDF report of what is on screen: chart, notes, settings and readings, as chosen. Stored results have their own Report button in History details."
               @click="openReport(null)"
             >
@@ -9901,6 +10138,113 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 </template>
                 <template #tab-annotations>
                   <AnnotationsDrawerPanel :views="MONITOR_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
+          </template>
+
+          <!-- Input-referred noise: Gain and Noise under Setup (one form, Noise portalled out); Range and
+               Display under View, one InputNoiseDisplayPanel each; the readings, notes and history in
+               the drawer. The wait banner is above the chart: the run holds the bench until answered. -->
+          <template v-else-if="isInputNoise">
+            <IconRailLayout :items="INPUT_NOISE_RAIL_ITEMS">
+              <template #item-gain>
+                <InputNoiseConfigPanel
+                  ref="inputNoiseConfigPanel"
+                  :running="inputNoiseRunning"
+                  :output-ranges-dbv="generatorLevelRanges"
+                  @run="runInputNoise"
+                />
+              </template>
+              <template v-for="section in INPUT_NOISE_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <InputNoiseDisplayPanel
+                  :ref="(el) => onInputNoiseDisplayPanel(section, el)"
+                  :section="section"
+                  :curves="inputNoiseShownCurves"
+                  v-model:trace="inputNoiseDisplay.trace"
+                  v-model:unit="inputNoiseDisplay.unit"
+                  v-model:show-gain="inputNoiseDisplay.showGain"
+                  v-model:show-floor="inputNoiseDisplay.showFloor"
+                  v-model:show-left="inputNoiseDisplay.showLeft"
+                  v-model:show-right="inputNoiseDisplay.showRight"
+                  v-model:freq-from-hz="inputNoiseDisplay.freqFromHz"
+                  v-model:freq-to-hz="inputNoiseDisplay.freqToHz"
+                  v-model:y-auto="inputNoiseDisplay.yAuto"
+                  v-model:y-top="inputNoiseDisplay.yTop"
+                  v-model:y-bottom="inputNoiseDisplay.yBottom"
+                  v-model:thick-lines="inputNoiseDisplay.thickLines"
+                />
+              </template>
+
+              <div class="flex min-w-0 flex-col gap-2">
+                <div
+                  v-if="inputNoiseWaiting"
+                  class="rounded-lg border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-200"
+                  data-input-noise-waiting
+                >
+                  {{ inputNoiseWaitingFor }}
+                </div>
+                <p v-if="inputNoiseStatus?.error" class="text-xs text-red-600 dark:text-red-400">{{ inputNoiseStatus.error }}</p>
+                <p v-else-if="inputNoiseStatus?.warning" class="text-xs text-amber-700 dark:text-amber-400" data-input-noise-warning>
+                  {{ inputNoiseStatus.warning }}
+                </p>
+
+                <InputNoiseChart
+                  ref="inputNoiseChart"
+                  v-model:annotations="shownAnnotations"
+                  v-model:annotation-armed="annotationArmed"
+                  :curves="inputNoiseStatus?.curves ?? null"
+                  :overlays="visibleInputNoiseOverlays"
+                  :display="inputNoiseDisplay"
+                  chrome
+                >
+                  <template #chrome="z">
+                    <InputNoiseChartChrome
+                      :run-tone="inputNoiseTone"
+                      :run-label="inputNoiseStatusHeadline"
+                      :run-detail="inputNoiseStatusDetail || null"
+                      :run-settings="inputNoiseRunSettings"
+                      :run-fraction="inputNoiseFraction"
+                      :status="inputNoiseStatus"
+                      :curves="inputNoiseShownCurves"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :overlays="overlays"
+                      v-model:trace="inputNoiseDisplay.trace"
+                      v-model:unit="inputNoiseDisplay.unit"
+                      v-model:show-left="inputNoiseDisplay.showLeft"
+                      v-model:show-right="inputNoiseDisplay.showRight"
+                      v-model:show-gain="inputNoiseDisplay.showGain"
+                      v-model:show-floor="inputNoiseDisplay.showFloor"
+                      v-model:thick-lines="inputNoiseDisplay.thickLines"
+                      @autofit="autofitInputNoiseChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                    />
+                  </template>
+                </InputNoiseChart>
+              </div>
+
+              <ResultsDrawer :tabs="INPUT_NOISE_DRAWER_TABS" :badges="drawerBadges">
+                <template #tab-measurements>
+                  <InputNoiseMeasurementsPanel
+                    :curves="inputNoiseShownCurves"
+                    :stored-name="inputNoiseShownStored?.detail.name ?? null"
+                    :band-low-hz="inputNoiseShownQuote.bandLowHz"
+                    :band-high-hz="inputNoiseShownQuote.bandHighHz"
+                    :nominal-input-mv="inputNoiseShownQuote.nominalInputMv"
+                    :warning="inputNoiseShownQuote.warning"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="INPUT_NOISE_ANNOTATION_TABLE" />
                 </template>
                 <template #tab-notes>
                   <MeasurementNotesPanel />

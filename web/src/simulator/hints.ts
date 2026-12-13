@@ -6,6 +6,7 @@ import {
   IMD_VS_AMPLITUDE_KIND,
   IMPEDANCE_KIND,
   IMPULSE_RESPONSE_KIND,
+  INPUT_NOISE_KIND,
   MONITOR_KIND,
   OUTPUT_IMPEDANCE_KIND,
   POT_TRACKING_KIND,
@@ -169,6 +170,10 @@ export function simulatorHint(kind: string | null | undefined, status: DeviceSta
     case MONITOR_KIND:
       if (dut === 'WarmingAmplifier') return null
       return `The simulated "${label(dut)}" does not change with time, so every reading of a monitor run is the same and the curves are flat lines. Pick "Warming amplifier (τ 60 s)" in the status bar: its gain starts 1 dB low and its H2 at 2 %, and both settle with a one-minute time constant from the start of every run.`
+
+    case INPUT_NOISE_KIND:
+      if (dut === 'PhonoRiaa') return null
+      return `The simulator adds its noise after the DUT, so the simulated "${label(dut)}" refers it to its input through a flat gain and the curve is just the Noise knob's density. Pick "Phono RIAA" in the status bar: its gain climbs 20 dB towards 20 Hz and falls 20 dB towards 20 kHz, and the input-referred noise is the knob's density divided by that curve.`
 
     case OUTPUT_IMPEDANCE_KIND:
       if (status.simulatedOutputStage === 'None') {

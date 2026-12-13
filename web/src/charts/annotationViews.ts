@@ -24,6 +24,7 @@ import {
   isOutputImpedanceKind,
   isPotTrackingKind,
   isMonitorKind,
+  isInputNoiseKind,
   isSweepKind,
 } from '../measurements/kinds'
 
@@ -46,6 +47,7 @@ export const ENERGY_DECAY_ANNOTATION_VIEW = 'EnergyDecay'
 export const CROSSTALK_ANNOTATION_VIEW = 'Crosstalk'
 export const POT_TRACKING_ANNOTATION_VIEW = 'PotTracking'
 export const MONITOR_ANNOTATION_VIEW = 'Monitor'
+export const INPUT_NOISE_ANNOTATION_VIEW = 'InputNoise'
 
 /**
  * The views of a kind that can carry annotations, in the order their panels and report tables list
@@ -90,6 +92,7 @@ export function annotationViewsForKind(kind: string | null | undefined): string[
   if (isOutputImpedanceKind(kind)) return [BODE_ANNOTATION_VIEW]
   if (isPotTrackingKind(kind)) return [POT_TRACKING_ANNOTATION_VIEW]
   if (isMonitorKind(kind)) return [MONITOR_ANNOTATION_VIEW]
+  if (isInputNoiseKind(kind)) return [INPUT_NOISE_ANNOTATION_VIEW]
   return []
 }
 
@@ -127,6 +130,7 @@ const VIEW_LABELS: Readonly<Record<string, string>> = Object.freeze({
   [CROSSTALK_ANNOTATION_VIEW]: 'Crosstalk',
   [POT_TRACKING_ANNOTATION_VIEW]: 'Tracking error',
   [MONITOR_ANNOTATION_VIEW]: 'Monitor',
+  [INPUT_NOISE_ANNOTATION_VIEW]: 'Input-referred noise',
 })
 
 /** The name of a view, or the id itself for one this build does not know. */
@@ -158,5 +162,6 @@ export function storedAnnotationFrame(kind: string | null | undefined): Annotati
   if (isPotTrackingKind(kind)) return { view, xQuantity: 'attenuationDb', yQuantity: 'trackingErrorDb' }
   // The level, the figure a new monitor opens on: a note on another figure carries its own quantity.
   if (isMonitorKind(kind)) return { view, xQuantity: 'elapsedS', yQuantity: 'dbv' }
+  if (isInputNoiseKind(kind)) return { view, xQuantity: 'hz', yQuantity: 'noiseDensity' }
   return { view, xQuantity: 'hz', yQuantity: 'dbv' }
 }

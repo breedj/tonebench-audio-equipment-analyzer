@@ -3633,3 +3633,130 @@ public static class MonitorPreviewKind
     public static MonitorChannelReading From(IReadOnlyList<double?> figures) =>
         new(figures[0], figures[1], figures[2], figures[3], figures[4], figures[5], figures[6], figures[7]);
 }
+
+/// <summary>
+/// Configured or as-run parameters for the 'InputNoise' kind: a stepped gain pass, a pause to short
+/// the DUT's input, and an averaged noise capture with the generator off, divided point by point.
+/// The as-run block (the init-only properties) is what a stored result says about how it was taken;
+/// its readings are here rather than in metric rows because they are integrals of a full-resolution
+/// spectrum that is not stored.
+/// </summary>
+/// <param name="LevelUnit">"Dbv", "Volt" or "MilliVolt": the gain pass is driven at the generator.</param>
+/// <param name="NominalInputMv">The input level the signal-to-noise ratio is quoted against, mV -- the phono convention's 5 mV for moving magnet, 0.5 mV for moving coil.</param>
+/// <param name="MeasureAnalyzerFloor">Whether the run pauses a second time to capture the analyzer's own floor at the held range.</param>
+public sealed record InputNoiseParameters(
+    double StartFreqHz,
+    double EndFreqHz,
+    int StepsPerOctave,
+    double LevelValue,
+    string LevelUnit,
+    bool MeasureLeft,
+    bool MeasureRight,
+    int FftSize,
+    int AverageCount,
+    double SampleRateHz,
+    bool AdaptiveResolution,
+    int NoiseFftSize,
+    int NoiseAverageCount,
+    double BandLowHz,
+    double BandHighHz,
+    bool ExcludeMains,
+    double NominalInputMv,
+    bool MeasureAnalyzerFloor,
+    double? CaptureDelayMs = null,
+    double? ExternalGainLeftDb = null,
+    double? ExternalGainRightDb = null,
+    string? ProgrammableLoadKind = null,
+    int? ProgrammableLoadOhms = null,
+    /// <summary>Provenance only, as on <see cref="PotTrackingParameters.OutputBalanced"/>.</summary>
+    bool? OutputBalanced = null,
+    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+{
+    public double? EffectiveSampleRateHz { get; init; }
+
+    /// <summary>The generator level in dBV the gain pass played.</summary>
+    public double? GeneratorAmpDbv { get; init; }
+
+    /// <summary>The input range the noise capture was held at, dBV.</summary>
+    public double? NoiseInputRangeDbv { get; init; }
+
+    /// <summary>The mains frequency the hum lines were excluded at, Hz; null where they were not.</summary>
+    public double? MainsFrequencyHz { get; init; }
+
+    /// <summary>Whether the analyzer's floor was captured, so the near-floor counts mean something.</summary>
+    public bool? FloorMeasured { get; init; }
+
+    public InputNoiseReadings? LeftReadings { get; init; }
+
+    public InputNoiseReadings? RightReadings { get; init; }
+
+    public string? Warning { get; init; }
+}
+
+/// <summary>
+/// One input's integrated figures. The band is the run's (20 Hz–20 kHz by default); "A" is the same
+/// integral A-weighted. <b>Absent is null, never NaN</b>: an input-referred figure needs the gain at
+/// every bin it integrates, a noise resistance a density at 1 kHz.
+/// </summary>
+/// <param name="EinDbv">Input-referred noise, the output's divided by the gain bin by bin.</param>
+/// <param name="ReferredThrough1kDbv">The output noise divided by the 1 kHz gain alone -- how a phono stage's noise is quoted.</param>
+/// <param name="SnrDb">The nominal input over <paramref name="ReferredThrough1kDbv"/>.</param>
+/// <param name="ColumnsNearFloor">How many density columns lie within 6 dB of the analyzer's own floor; null where the floor was not captured.</param>
+public sealed record InputNoiseReadings(
+    double? GainAt1kDb,
+    double? OutputNoiseDbv,
+    double? OutputNoiseADbv,
+    double? EinDbv,
+    double? EinADbv,
+    double? EinDensityAt1kDbv,
+    double? ReferredThrough1kDbv,
+    double? ReferredThrough1kADbv,
+    double? SnrDb,
+    double? SnrADb,
+    double? NoiseResistanceOhms,
+    int? ColumnsNearFloor);
+
+/// <summary>
+/// One input's curves: the gain at each stepped point (null where its tone was missing) and the
+/// densities on the shared columns, dBV/√Hz (null where absent; the floor list is empty when it was
+/// not captured). <see cref="Readings"/> is null on a stored read -- the endpoint fills it from the
+/// parameters.
+/// </summary>
+public sealed record InputNoiseChannel(
+    IReadOnlyList<double> GainFreqHz,
+    IReadOnlyList<double?> GainDb,
+    IReadOnlyList<double?> OutputDbv,
+    IReadOnlyList<double?> InputDbv,
+    IReadOnlyList<double?> FloorDbv,
+    InputNoiseReadings? Readings);
+
+/// <summary>Both inputs' curves against one column grid; an input not measured is null.</summary>
+public sealed record InputNoiseCurves(IReadOnlyList<double> ColumnHz, InputNoiseChannel? Left, InputNoiseChannel? Right);
+
+/// <summary>An input-referred noise run to store: its curves go in as <c>capture_preview</c> rows on the result's one capture.</summary>
+public sealed record InputNoiseSaveRequest(
+    long MeasurementTypeId,
+    string Name,
+    string? Notes,
+    string ParamsJson,
+    string? DeviceName,
+    string? Serial,
+    string? FwVer,
+    bool IsSimulated,
+    double SampleRateHz,
+    int FftSize,
+    double? InRangeDbv,
+    double? OutRangeDbv,
+    InputNoiseCurves Curves);
+
+/// <summary>
+/// The <c>capture_preview.kind</c> values an input-noise result writes, per input: the gain against
+/// the stepped frequencies, and the three densities against the column centres. NaN stands for null.
+/// </summary>
+public static class InputNoisePreviewKind
+{
+    public const string Gain = "ein_gain";
+    public const string Output = "ein_out";
+    public const string Input = "ein_in";
+    public const string Floor = "ein_floor";
+}

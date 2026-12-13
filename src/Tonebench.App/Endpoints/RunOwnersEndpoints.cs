@@ -42,12 +42,14 @@ public static class RunOwnersEndpoints
             OscilloscopeRunner oscilloscope,
             PotTrackingRunner potTracking,
             MonitorRunner monitor,
+            InputNoiseRunner inputNoise,
             SpectrumPipeline pipeline) =>
         {
             foreach (string owner in request.Normalized)
             {
                 potTracking.ForgetOwner(owner);
                 monitor.ForgetOwner(owner);
+                inputNoise.ForgetOwner(owner);
                 thd.ForgetOwner(owner);
                 imd.ForgetOwner(owner);
                 response.ForgetOwner(owner);
@@ -78,13 +80,14 @@ public static class RunOwnersEndpoints
             OutputImpedanceRunner outputImpedance,
             OscilloscopeRunner oscilloscope,
             PotTrackingRunner potTracking,
-            MonitorRunner monitor) =>
+            MonitorRunner monitor,
+            InputNoiseRunner inputNoise) =>
             Results.Ok(new ActiveRunResponse(ActiveOwner(
             [
                 (thd, thd.Owner), (imd, imd.Owner), (response, response.Owner), (stepped, stepped.Owner),
                 (crosstalk, crosstalk.Owner), (impedance, impedance.Owner), (impulse, impulse.Owner),
                 (outputImpedance, outputImpedance.Owner), (oscilloscope, oscilloscope.Owner),
-                (potTracking, potTracking.Owner), (monitor, monitor.Owner),
+                (potTracking, potTracking.Owner), (monitor, monitor.Owner), (inputNoise, inputNoise.Owner),
             ]))));
     }
 

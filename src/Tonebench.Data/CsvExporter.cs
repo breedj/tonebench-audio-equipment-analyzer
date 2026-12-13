@@ -902,6 +902,65 @@ public static class CsvExporter
         return sb.ToString();
     }
 
+    /// <summary>
+    /// An input-noise result as CSV: one row per density column, for each input measured the gain at
+    /// the column's centre (interpolated between the stepped points as the referral did), the output
+    /// density, the input-referred density and the analyzer's floor where it was captured. An empty
+    /// cell is a figure that column does not have; the integrated readings are in the
+    /// <c>params_json</c> comment.
+    /// </summary>
+    public static string ExportInputNoise(MeasurementDetail detail, InputNoiseCurves curves)
+    {
+        if (curves.Left is null && curves.Right is null)
+            throw new ArgumentException("An input-noise result with at least one input is required.", nameof(curves));
+
+        var sb = new StringBuilder();
+        WriteResultComments(sb, detail);
+        WriteRunWarning(sb, detail);
+        WriteComment(sb, "params_json", detail.ParamsJson);
+
+        var inputs = new[] { ("left_", curves.Left), ("right_", curves.Right) }.Where(c => c.Item2 is not null).ToArray();
+        sb.Append("freq_hz");
+        foreach (var (prefix, channel) in inputs)
+        {
+            sb.Append(',').Append(prefix).Append("gain_db")
+                .Append(',').Append(prefix).Append("output_dbv_per_root_hz")
+                .Append(',').Append(prefix).Append("input_dbv_per_root_hz");
+            if (channel!.FloorDbv.Count > 0)
+                sb.Append(',').Append(prefix).Append("floor_dbv_per_root_hz");
+        }
+
+        sb.Append('\n');
+
+        static void Cell(StringBuilder sb, double? value)
+        {
+            sb.Append(',');
+            if (value is { } v && double.IsFinite(v))
+                sb.Append(v.ToString("G7", CultureInfo.InvariantCulture));
+        }
+
+        static double? At(IReadOnlyList<double?> values, int i) => i < values.Count ? values[i] : null;
+
+        for (int i = 0; i < curves.ColumnHz.Count; i++)
+        {
+            double hz = curves.ColumnHz[i];
+            sb.Append(hz.ToString("G7", CultureInfo.InvariantCulture));
+            foreach (var (_, channel) in inputs)
+            {
+                double[] gains = [.. channel!.GainDb.Select(g => g ?? double.NaN)];
+                Cell(sb, InputReferredNoise.GainDbAt(channel.GainFreqHz, gains, hz));
+                Cell(sb, At(channel.OutputDbv, i));
+                Cell(sb, At(channel.InputDbv, i));
+                if (channel.FloorDbv.Count > 0)
+                    Cell(sb, At(channel.FloorDbv, i));
+            }
+
+            sb.Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
     private static void WriteResultComments(StringBuilder sb, MeasurementDetail detail)
     {
         WriteComment(sb, "project", detail.ProjectName);

@@ -4801,6 +4801,122 @@ export interface MonitorParameters {
   warning?: string | null
 }
 
+/** Which part of an input-noise run is going on, or is being waited for -- see InputNoiseStage server-side. */
+export type InputNoiseStage = 'Gain' | 'Noise' | 'Floor'
+
+/** POST /api/input-noise/start. The gain pass is driven at the generator. */
+export interface InputNoiseStartRequest {
+  startFreqHz: number
+  endFreqHz: number
+  stepsPerOctave: number
+  levelValue: number
+  levelUnit: 'Dbv' | 'Volt' | 'MilliVolt'
+  measureLeft: boolean
+  measureRight: boolean
+  fftSize: number
+  averageCount: number
+  sampleRateHz: number
+  adaptiveResolution: boolean
+  noiseFftSize: number
+  noiseAverageCount: number
+  bandLowHz: number
+  bandHighHz: number
+  excludeMains: boolean
+  nominalInputMv: number
+  measureAnalyzerFloor: boolean
+}
+
+export interface InputNoiseStarted {
+  pointCount: number
+  frequenciesHz: number[]
+  sampleRateHz: number
+  estimatedGainSeconds: number
+  noiseSeconds: number
+}
+
+/** One input's integrated figures -- InputNoiseReadings server-side. Absent is null. */
+export interface InputNoiseReadings {
+  gainAt1kDb: number | null
+  outputNoiseDbv: number | null
+  outputNoiseADbv: number | null
+  einDbv: number | null
+  einADbv: number | null
+  einDensityAt1kDbv: number | null
+  referredThrough1kDbv: number | null
+  referredThrough1kADbv: number | null
+  snrDb: number | null
+  snrADb: number | null
+  noiseResistanceOhms: number | null
+  columnsNearFloor: number | null
+}
+
+/** One input's curves: gain at the stepped points, densities (dBV/√Hz) on the shared columns. */
+export interface InputNoiseChannel {
+  gainFreqHz: number[]
+  gainDb: (number | null)[]
+  outputDbv: (number | null)[]
+  inputDbv: (number | null)[]
+  /** Empty when the analyzer's floor was not captured. */
+  floorDbv: (number | null)[]
+  readings: InputNoiseReadings | null
+}
+
+export interface InputNoiseCurves {
+  columnHz: number[]
+  left: InputNoiseChannel | null
+  right: InputNoiseChannel | null
+}
+
+/** GET /api/input-noise/status, and the status a poll carries. */
+export interface InputNoiseStatus {
+  running: boolean
+  phase: ResponsePhaseName
+  stage: InputNoiseStage
+  error: string | null
+  warning: string | null
+  pointsMeasured: number
+  pointCount: number
+  sampleRateHz: number
+  generatorAmpDbv: number
+  inputRangeDbv: number | null
+  noiseInputRangeDbv: number | null
+  bandLowHz: number
+  bandHighHz: number
+  nominalInputMv: number
+  mainsFrequencyHz: number | null
+  floorMeasured: boolean
+  generation: number
+  curves: InputNoiseCurves | null
+}
+
+export interface InputNoisePollResponse {
+  stamp: number
+  status: InputNoiseStatus
+}
+
+/** GET /api/measurements/{id}/input-noise: a stored result's curves with their readings. */
+export interface InputNoiseStoredResult {
+  bandLowHz: number
+  bandHighHz: number
+  nominalInputMv: number
+  floorMeasured: boolean
+  curves: InputNoiseCurves
+  /** The run's warning line as it was saved, or null. */
+  warning?: string | null
+}
+
+/** An input-noise type's params_json -- InputNoiseParameters server-side, plus the display fields the screen adds. */
+export interface InputNoiseParameters extends InputNoiseStartRequest {
+  effectiveSampleRateHz?: number | null
+  generatorAmpDbv?: number | null
+  noiseInputRangeDbv?: number | null
+  mainsFrequencyHz?: number | null
+  floorMeasured?: boolean | null
+  leftReadings?: InputNoiseReadings | null
+  rightReadings?: InputNoiseReadings | null
+  warning?: string | null
+}
+
 /**
  * What every runner-backed save takes -- the sweeps, the two frequency responses, crosstalk, output
  * impedance, impedance and the impulse response.
@@ -6479,6 +6595,34 @@ export const api = {
 
   getStoredMonitor: (measurementId: number) =>
     request<MonitorStoredResult>(`/measurements/${measurementId}/monitor`),
+
+  // Input-referred noise: a long poll on a change stamp carrying the whole status, a run's curves
+  // being a few hundred numbers; Continue ends each of its pauses.
+  startInputNoise: (req: InputNoiseStartRequest) =>
+    request<InputNoiseStarted>('/input-noise/start', { method: 'POST', body: JSON.stringify(req) }),
+
+  continueInputNoise: () => request<InputNoiseStatus>('/input-noise/continue', { method: 'POST' }),
+
+  cancelInputNoise: () => request<InputNoiseStatus>('/input-noise/cancel', { method: 'POST' }),
+
+  clearInputNoise: () => request<InputNoiseStatus>('/input-noise/clear', { method: 'POST' }),
+
+  getInputNoiseStatus: () => request<InputNoiseStatus>('/input-noise/status'),
+
+  pollInputNoise: (after: number | null, waitMs: number, signal?: AbortSignal) =>
+    request<InputNoisePollResponse | undefined>(
+      `/input-noise/poll${after === null ? '' : `?after=${after}&waitMs=${waitMs}`}`,
+      { signal },
+    ),
+
+  setInputNoiseOwner: (owner: string | null) =>
+    request<InputNoiseStatus>('/input-noise/owner', { method: 'POST', body: JSON.stringify({ owner }) }),
+
+  saveInputNoise: (req: SaveRunRequest) =>
+    request<{ id: number }>('/input-noise/save', { method: 'POST', body: JSON.stringify(req) }),
+
+  getStoredInputNoise: (measurementId: number) =>
+    request<InputNoiseStoredResult>(`/measurements/${measurementId}/input-noise`),
 
   // The oscilloscope. The usual six verbs plus `getOscilloscopeRecord`, which is this one's own:
   // the samples do not travel on the socket at all. One second of 192 kS/s stereo is 1.5 MB and

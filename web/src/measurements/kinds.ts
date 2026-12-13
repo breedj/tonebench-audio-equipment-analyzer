@@ -114,6 +114,9 @@ export const POT_TRACKING_KIND = 'PotTracking'
 /** Mirrors MeasurementSaveService.MonitorKind — a DUT's level, distortion and noise logged against time while it warms up or drifts. */
 export const MONITOR_KIND = 'Monitor'
 
+/** Mirrors MeasurementSaveService.InputNoiseKind — a DUT's noise referred to its input through its own measured gain. */
+export const INPUT_NOISE_KIND = 'InputNoise'
+
 /** Mirrors MeasurementSaveService.OscilloscopeKind — a triggered time-domain capture. */
 export const OSCILLOSCOPE_KIND = 'Oscilloscope'
 
@@ -191,6 +194,14 @@ export function isPotTrackingKind(kind: string | null | undefined): boolean {
  */
 export function isMonitorKind(kind: string | null | undefined): boolean {
   return kind === MONITOR_KIND
+}
+
+/**
+ * Whether a kind's result is an input-noise run. Its own predicate: densities and a gain against
+ * frequency on two different grids, which no response reader can draw.
+ */
+export function isInputNoiseKind(kind: string | null | undefined): boolean {
+  return kind === INPUT_NOISE_KIND
 }
 
 /**
@@ -316,6 +327,14 @@ export const MEASUREMENT_KINDS: MeasurementKindMeta[] = [
       'Holds one tone on (or the generator off) for minutes or hours and logs level, frequency, THD, THD+N, SNR, H2, H3 and noise at every interval — a valve amplifier warming up, a bias drifting, a thermal effect, read as curves against time.',
     group: 'distortion',
     tone: 'red',
+  },
+  {
+    kind: INPUT_NOISE_KIND,
+    label: 'Input-referred noise',
+    description:
+      'Measures a stage\u2019s gain against frequency, then its output noise with the input shorted, and divides one by the other — the noise density at its input, and the integrated and A-weighted figures a phono stage is quoted in.',
+    group: 'distortion',
+    tone: 'violet',
   },
   {
     kind: POT_TRACKING_KIND,

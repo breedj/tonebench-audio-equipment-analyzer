@@ -18,6 +18,7 @@ import OscilloscopeChart from '../components/OscilloscopeChart.vue'
 import OscilloscopeScreenChart from '../components/OscilloscopeScreenChart.vue'
 import PotTrackingChart from '../components/PotTrackingChart.vue'
 import MonitorChart from '../components/MonitorChart.vue'
+import InputNoiseChart from '../components/InputNoiseChart.vue'
 import ScopeXyChart from '../components/ScopeXyChart.vue'
 import ScopeEyeChart from '../components/ScopeEyeChart.vue'
 import ResponsePolarChart from '../components/ResponsePolarChart.vue'
@@ -73,6 +74,7 @@ export function toOverlayEntry(subject: ReportSubject): OverlayEntry | null {
     impedanceTraces: data.kind === 'impedance' ? data.traces : data.kind === 'outputImpedance' && data.trace ? [data.trace] : undefined,
     potTracking: data.kind === 'potTracking' ? data.stored : undefined,
     monitor: data.kind === 'monitor' ? data.stored : undefined,
+    inputNoise: data.kind === 'inputNoise' ? data.stored : undefined,
   }
 }
 
@@ -103,6 +105,8 @@ export function subjectHasChartData(subject: ReportSubject): boolean {
       return data.bins.length > 0
     case 'monitor':
       return data.points.length > 0
+    case 'inputNoise':
+      return data.curves !== null
     default:
       return false
   }
@@ -741,6 +745,22 @@ export async function renderView(
         options,
       )
       return { png, caption: 'Monitor readings against time' }
+    }
+
+    case 'inputNoise': {
+      if (data.curves === null || view !== 'InputNoise') return null
+      const png = await renderChartPng(
+        InputNoiseChart,
+        {
+          curves: data.curves,
+          overlays: overlayEntries,
+          display: data.display,
+          annotations: data.annotations,
+          annotationNumbers,
+        },
+        options,
+      )
+      return { png, caption: data.display.trace === 'input' ? 'Input-referred noise density against frequency' : 'Output noise density against frequency' }
     }
 
     default:

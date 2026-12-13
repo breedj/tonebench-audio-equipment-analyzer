@@ -896,6 +896,140 @@ public sealed class MeasurementRepository(SqliteConnectionFactory connectionFact
     }
 
     /// <summary>
+    /// Stores an input-referred noise run: a result, one capture, and per input four
+    /// <c>capture_preview</c> rows -- the gain against the stepped frequencies and the output, input
+    /// and floor densities against the column centres -- see <see cref="InputNoisePreviewKind"/>. The
+    /// integrated readings travel in the parameters. NaN stands for an absent figure.
+    /// </summary>
+    public async Task<long> SaveInputNoiseResultAsync(InputNoiseSaveRequest request, CancellationToken ct)
+    {
+        if (request.Curves.Left is null && request.Curves.Right is null)
+            throw new ArgumentException("An input-noise result needs at least one input's curves.", nameof(request));
+
+        await using var connection = await connectionFactory.OpenAsync(ct);
+        await using var transaction = connection.BeginTransaction();
+
+        long resultId = await connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO measurement_result
+                (measurement_type_id, name, notes, ts, params_json, device_name, serial, fw_ver, is_simulated)
+            VALUES (@MeasurementTypeId, @Name, @Notes, @Ts, @ParamsJson, @DeviceName, @Serial, @FwVer, @IsSimulated)
+            RETURNING id;
+            """,
+            new
+            {
+                request.MeasurementTypeId,
+                request.Name,
+                request.Notes,
+                Ts = TonebenchTimestamp.Now(),
+                request.ParamsJson,
+                request.DeviceName,
+                request.Serial,
+                request.FwVer,
+                request.IsSimulated,
+            },
+            transaction);
+
+        long captureId = await connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO capture
+                (measurement_result_id, seq_index, ts, fs, n, in_range_dbv, out_range_dbv, gen_json, channels)
+            VALUES (@ResultId, 0, @Ts, @Fs, @N, @InRangeDbv, @OutRangeDbv, NULL, 2)
+            RETURNING id;
+            """,
+            new
+            {
+                ResultId = resultId,
+                Ts = TonebenchTimestamp.Now(),
+                Fs = RoundedFs(request.SampleRateHz),
+                N = request.FftSize,
+                request.InRangeDbv,
+                request.OutRangeDbv,
+            },
+            transaction);
+
+        static float[] Values(IReadOnlyList<double?> values) =>
+            [.. values.Select(v => v is { } d && double.IsFinite(d) ? (float)d : float.NaN)];
+
+        byte[] columns = PreviewCodec.Encode([.. request.Curves.ColumnHz.Select(f => (float)f)]);
+        var rows = new List<(int Channel, string Kind, byte[] X, float[] Values)>();
+        foreach (var (channel, curves) in new[] { (0, request.Curves.Left), (1, request.Curves.Right) })
+        {
+            if (curves is null)
+                continue;
+
+            rows.Add((channel, InputNoisePreviewKind.Gain, PreviewCodec.Encode([.. curves.GainFreqHz.Select(f => (float)f)]), Values(curves.GainDb)));
+            rows.Add((channel, InputNoisePreviewKind.Output, columns, Values(curves.OutputDbv)));
+            rows.Add((channel, InputNoisePreviewKind.Input, columns, Values(curves.InputDbv)));
+            if (curves.FloorDbv.Count > 0)
+                rows.Add((channel, InputNoisePreviewKind.Floor, columns, Values(curves.FloorDbv)));
+        }
+
+        foreach (var (channel, kind, x, values) in rows)
+        {
+            byte[] encoded = PreviewCodec.Encode(values);
+            await connection.ExecuteAsync(
+                """
+                INSERT INTO capture_preview (capture_id, channel, kind, x, min, max)
+                VALUES (@CaptureId, @Channel, @Kind, @X, @Min, @Max);
+                """,
+                new { CaptureId = captureId, Channel = channel, Kind = kind, X = x, Min = encoded, Max = encoded },
+                transaction);
+        }
+
+        await transaction.CommitAsync(ct);
+        return resultId;
+    }
+
+    /// <summary>
+    /// A stored input-noise run's curves, readings left null for the caller to fill from the
+    /// parameters. Null for a result of any other kind, or one with no output-density row.
+    /// </summary>
+    public async Task<InputNoiseCurves?> GetInputNoiseCurvesAsync(long resultId, CancellationToken ct)
+    {
+        await using var connection = await connectionFactory.OpenAsync(ct);
+
+        var rows = (await connection.QueryAsync<PotTrackingPreviewRowRaw>(
+            """
+            SELECT cp.channel AS Channel, cp.kind AS Kind, cp.x AS X, cp.min AS Min
+            FROM capture c
+            JOIN capture_preview cp ON cp.capture_id = c.id
+            WHERE c.measurement_result_id = @resultId AND c.seq_index = 0
+              AND cp.kind LIKE 'ein\_%' ESCAPE '\';
+            """,
+            new { resultId })).ToList();
+
+        var anyOutput = rows.FirstOrDefault(r => r.Kind == InputNoisePreviewKind.Output);
+        if (anyOutput is null)
+            return null;
+
+        double[] columnHz = [.. PreviewCodec.Decode(anyOutput.X).Select(f => (double)f)];
+
+        static double?[] Nullable(float[] values) => [.. values.Select(v => float.IsFinite(v) ? (double?)v : null)];
+
+        InputNoiseChannel? Channel(long channel)
+        {
+            var output = rows.FirstOrDefault(r => r.Channel == channel && r.Kind == InputNoisePreviewKind.Output);
+            if (output is null)
+                return null;
+
+            var gain = rows.FirstOrDefault(r => r.Channel == channel && r.Kind == InputNoisePreviewKind.Gain);
+            var input = rows.FirstOrDefault(r => r.Channel == channel && r.Kind == InputNoisePreviewKind.Input);
+            var floor = rows.FirstOrDefault(r => r.Channel == channel && r.Kind == InputNoisePreviewKind.Floor);
+
+            return new InputNoiseChannel(
+                gain is null ? [] : [.. PreviewCodec.Decode(gain.X).Select(f => (double)f)],
+                gain is null ? [] : Nullable(PreviewCodec.Decode(gain.Min)),
+                Nullable(PreviewCodec.Decode(output.Min)),
+                input is null ? [] : Nullable(PreviewCodec.Decode(input.Min)),
+                floor is null ? [] : Nullable(PreviewCodec.Decode(floor.Min)),
+                Readings: null);
+        }
+
+        return new InputNoiseCurves(columnHz, Channel(0), Channel(1));
+    }
+
+    /// <summary>
     /// A saved stepped-sine response's per-point captures, for the preview charts beside the chart.
     ///
     /// <para>Empty for every other kind of response result, which stores none -- a chirp has no

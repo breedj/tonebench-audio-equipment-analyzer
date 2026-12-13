@@ -28,6 +28,7 @@ import { crosstalkFlooredFromParams } from '../crosstalk/readings'
 import { outputImpedanceDisplayFromParams } from '../outputImpedance/display'
 import { potTrackingAnnotationsFromParams, potTrackingDisplayFromParams } from '../potTracking/display'
 import { monitorAnnotationsFromParams, monitorDisplayFromParams } from '../monitor/display'
+import { inputNoiseAnnotationsFromParams, inputNoiseDisplayFromParams } from '../inputNoise/display'
 import { zoutResolutionFromParams } from '../outputImpedance/readings'
 import { defaultImpulseDisplay, impulseDisplayFromParams } from '../measurements/impulseDisplay'
 import {
@@ -36,6 +37,7 @@ import {
   isOutputImpedanceKind,
   isPotTrackingKind,
   isMonitorKind,
+  isInputNoiseKind,
   isFrequencyResponseKind,
   isImpedanceKind,
   isImpulseResponseKind,
@@ -377,6 +379,21 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       discardedReadings: monitorRunCount(detail.paramsJson, 'discardedReadings'),
       display: monitorDisplayFromParams(displayParams),
       annotations: monitorAnnotationsFromParams(detail.paramsJson),
+      stored,
+    }
+  }
+
+  if (isInputNoiseKind(detail.kind)) {
+    // The curves and readings as saved; the display is the type's, as on every other kind.
+    const stored = await api.getStoredInputNoise(detail.resultId)
+    return {
+      kind: 'inputNoise',
+      curves: stored.curves,
+      bandLowHz: stored.bandLowHz,
+      bandHighHz: stored.bandHighHz,
+      nominalInputMv: stored.nominalInputMv,
+      display: inputNoiseDisplayFromParams(displayParams),
+      annotations: inputNoiseAnnotationsFromParams(detail.paramsJson),
       stored,
     }
   }

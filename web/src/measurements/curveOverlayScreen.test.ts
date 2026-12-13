@@ -12,6 +12,7 @@ import {
   OUTPUT_IMPEDANCE_KIND,
   POT_TRACKING_KIND,
   MONITOR_KIND,
+  INPUT_NOISE_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -86,6 +87,8 @@ describe('curveOverlayScreen', () => {
       PotTracking: [POT_TRACKING_KIND],
       // Stored readings against time: no response_trace either, and one screen.
       Monitor: [MONITOR_KIND],
+      // Stored densities and gains against frequency, in capture_preview rows: one screen.
+      InputNoise: [INPUT_NOISE_KIND],
     })
   })
 })

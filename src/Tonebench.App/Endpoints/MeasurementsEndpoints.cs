@@ -334,6 +334,14 @@ public static class MeasurementsEndpoints
                     new PotTrackingReference(run.Result.Reference.LeftDbv, run.Result.Reference.RightDbv),
                     run.Result.FloorMarginDb, run.Result.BinWidthDb);
             }
+            else if (ExportShapeFor(detail.Kind) == CsvExportShape.InputNoise)
+            {
+                var curves = await repo.GetInputNoiseCurvesAsync(detail.ResultId, ct);
+                if (curves is null)
+                    return Results.NotFound();
+
+                csv = CsvExporter.ExportInputNoise(detail, curves);
+            }
             else if (ExportShapeFor(detail.Kind) == CsvExportShape.Monitor)
             {
                 var points = await repo.GetMonitorPointsAsync(detail.ResultId, ct);
@@ -417,6 +425,9 @@ public static class MeasurementsEndpoints
 
         /// <summary>A monitor run's readings, one row per reading in time order, out of <c>capture_preview</c>.</summary>
         Monitor,
+
+        /// <summary>One row per density column: each input's gain there and its output, input-referred and floor densities.</summary>
+        InputNoise,
     }
 
     /// <summary>Which of an impulse result's three grids the caller asked for.</summary>
@@ -594,6 +605,9 @@ public static class MeasurementsEndpoints
 
         if (MeasurementSaveService.IsMonitorKind(kind))
             return CsvExportShape.Monitor;
+
+        if (MeasurementSaveService.IsInputNoiseKind(kind))
+            return CsvExportShape.InputNoise;
 
         return CsvExportShape.Spectrum;
     }

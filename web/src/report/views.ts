@@ -8,9 +8,10 @@ import {
   isOutputImpedanceKind,
   isPotTrackingKind,
   isMonitorKind,
+  isInputNoiseKind,
   isSweepKind,
 } from '../measurements/kinds'
-import { MONITOR_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW } from '../charts/annotationViews'
+import { INPUT_NOISE_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW } from '../charts/annotationViews'
 
 /**
  * The chart views a report of a kind can carry — the screen's own projections and views, by the
@@ -56,6 +57,7 @@ const CROSSTALK_VIEWS: ReportView[] = [{ id: 'Crosstalk', label: 'Crosstalk', co
 const OUTPUT_IMPEDANCE_VIEWS: ReportView[] = [{ id: 'Bode', label: 'Output impedance', combinable: true }]
 const POT_TRACKING_VIEWS: ReportView[] = [{ id: POT_TRACKING_ANNOTATION_VIEW, label: 'Tracking error', combinable: true }]
 const MONITOR_VIEWS: ReportView[] = [{ id: MONITOR_ANNOTATION_VIEW, label: 'Monitor', combinable: true }]
+const INPUT_NOISE_VIEWS: ReportView[] = [{ id: INPUT_NOISE_ANNOTATION_VIEW, label: 'Input-referred noise', combinable: true }]
 // Not combinable, and the id is the annotation view's: a waveform chart draws one record and takes
 // no overlays, so two measurements cannot share it any more than two can share a decay surface.
 const OSCILLOSCOPE_VIEWS: ReportView[] = [{ id: 'Oscilloscope', label: 'Waveform', combinable: false }]
@@ -70,6 +72,7 @@ export function reportViewsForKind(kind: string | null | undefined): readonly Re
   if (isOutputImpedanceKind(kind)) return OUTPUT_IMPEDANCE_VIEWS
   if (isPotTrackingKind(kind)) return POT_TRACKING_VIEWS
   if (isMonitorKind(kind)) return MONITOR_VIEWS
+  if (isInputNoiseKind(kind)) return INPUT_NOISE_VIEWS
   if (isOscilloscopeKind(kind)) return OSCILLOSCOPE_VIEWS
   return []
 }

@@ -208,6 +208,9 @@ const QUANTITIES: Readonly<Record<string, AnnotationQuantity>> = Object.freeze({
   elapsedS: fixed('Elapsed', 's', 1, LINEAR_SPACE),
   snrDb: fixed('SNR', 'dB', 1, LINEAR_SPACE),
   noiseDensity: fixed('Noise density', 'dBV/√Hz', 1, LINEAR_SPACE),
+  // --- input-referred noise (inputNoise/display.ts): the same density in linear volts, the way a
+  //     datasheet quotes it, on a log axis.
+  nvPerRootHz: decades('Noise density', 'nV/√Hz', RATIO_SPACE),
 })
 
 /**

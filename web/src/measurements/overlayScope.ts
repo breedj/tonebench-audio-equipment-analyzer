@@ -10,6 +10,7 @@ import {
   isOutputImpedanceKind,
   isPotTrackingKind,
   isMonitorKind,
+  isInputNoiseKind,
   isSteppedResponseKind,
 } from './kinds'
 
@@ -85,6 +86,8 @@ export type CurveOverlayScreen =
   | 'PotTracking'
   /** The monitor, whose overlays are stored readings against time. */
   | 'Monitor'
+  /** Input-referred noise, whose overlays are stored densities and gains against frequency. */
+  | 'InputNoise'
 
 /**
  * Which screen a stored result may be overlaid on, for the five kinds whose curves all come out of
@@ -126,6 +129,7 @@ export function curveOverlayScreen(kind: string | null | undefined): CurveOverla
   if (isOscilloscopeKind(kind)) return 'Oscilloscope'
   if (isPotTrackingKind(kind)) return 'PotTracking'
   if (isMonitorKind(kind)) return 'Monitor'
+  if (isInputNoiseKind(kind)) return 'InputNoise'
   return null
 }
 

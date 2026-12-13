@@ -101,6 +101,21 @@ public class RunnerPhaseCoverageTests
             // stimulus and the range across the whole log.
             FrequencyResponsePhase.Sweeping,
         ],
+        [typeof(InputNoiseRunner)] =
+        [
+            // The gain pass's range probe and the noise pass's.
+            FrequencyResponsePhase.DeterminingRange,
+
+            // The stepped gain pass.
+            FrequencyResponsePhase.Sweeping,
+
+            // Both pauses -- the DUT's input shorted, then the analyzer's: the run still owns the
+            // session, the options and the held range.
+            FrequencyResponsePhase.WaitingForLoadChange,
+
+            // The noise and floor captures.
+            FrequencyResponsePhase.Measuring,
+        ],
     };
 
     [Fact]

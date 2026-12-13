@@ -56,6 +56,10 @@ const EXPECTED: Record<string, SimulatorKnob[]> = {
   // Each input's own figures at its own tone: the harmonic stack is in THD, H2 and H3; nothing is
   // a ratio of the two inputs.
   Monitor: ['noise', 'hum', 'harmonics'],
+
+  // The noise is the measurement and hum is in it; the gain pass reads one tone's own bin, where
+  // the harmonic stack does not land, and nothing is a ratio of the two inputs.
+  InputNoise: ['noise', 'hum'],
 }
 
 describe('visibleSimulatorKnobs', () => {

@@ -40,7 +40,8 @@ public sealed class MeasurementSaveService(
     // Optional and last for the same reason as the two above: the tests that build this service
     // by hand do not save a potentiometer-tracking run, and DI fills it in the app.
     PotTrackingRunner? potTrackingRunner = null,
-    MonitorRunner? monitorRunner = null)
+    MonitorRunner? monitorRunner = null,
+    InputNoiseRunner? inputNoiseRunner = null)
 {
     // Reuses the app's own HTTP JSON options (JsonStringEnumConverter etc, configured once in
     // Program.cs) rather than a second, independently-drifting JsonSerializerOptions instance —
@@ -180,10 +181,21 @@ public sealed class MeasurementSaveService(
     /// </summary>
     public static bool IsMonitorKind(string kind) => kind is MonitorKind;
 
+    /// <summary>A DUT's noise referred to its input through its measured gain — <see cref="InputNoiseRunner"/>. Mirrors web/src/measurements/kinds.ts.</summary>
+    public const string InputNoiseKind = "InputNoise";
+
+    /// <summary>
+    /// Whether a kind's result is an input-noise run. Its own predicate: curves against frequency, but
+    /// densities and a gain on two different grids, stored as <c>capture_preview</c> rows -- no
+    /// response reader can draw them.
+    /// </summary>
+    public static bool IsInputNoiseKind(string kind) => kind is InputNoiseKind;
+
     /// <summary>Whether a kind's configuration lives only in its panel, with nothing live to snapshot — see <see cref="ResolveTypeParamsJson"/>.</summary>
     public static bool HasNoLiveConfiguration(string kind) =>
         IsSweepKind(kind) || IsFrequencyResponseKind(kind) || IsImpulseResponseKind(kind) || IsImpedanceKind(kind) || IsCrosstalkKind(kind)
-        || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind) || IsPotTrackingKind(kind) || IsMonitorKind(kind);
+        || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind) || IsPotTrackingKind(kind) || IsMonitorKind(kind)
+        || IsInputNoiseKind(kind);
 
     /// <summary>
     /// Every kind this build has a screen for, i.e. every <c>*Kind</c> constant above -- the same set
@@ -194,7 +206,7 @@ public sealed class MeasurementSaveService(
     [
         FftSpectrumKind, ThdVsFrequencyKind, ThdVsAmplitudeKind, ImdVsAmplitudeKind, FrequencyResponseKind,
         SteppedResponseKind, CrosstalkKind, OutputImpedanceKind, OscilloscopeKind, ImpulseResponseKind, ImpedanceKind,
-        PotTrackingKind, MonitorKind,
+        PotTrackingKind, MonitorKind, InputNoiseKind,
     ];
 
     /// <summary>
@@ -473,6 +485,32 @@ public sealed class MeasurementSaveService(
             SampleRateHz: MonitorRequest.DefaultSampleRateHz,
             AverageCount: MonitorRequest.DefaultAverageCount), SerializerOptions);
 
+    /// <summary>
+    /// A brand-new input-noise type's <c>params_json</c>: a moving-magnet phono stage's bench --
+    /// 20 Hz–20 kHz at three points an octave, driven at 5 mV, both inputs; 65536 points × 32
+    /// averages of noise over 20 Hz–20 kHz, mains lines kept, S/N quoted against 5 mV, no floor pass.
+    /// </summary>
+    public string DefaultInputNoiseParametersJson() =>
+        AppJson.Serialize(new InputNoiseParameters(
+            StartFreqHz: InputNoiseRequest.DefaultStartFreqHz,
+            EndFreqHz: InputNoiseRequest.DefaultEndFreqHz,
+            StepsPerOctave: InputNoiseRequest.DefaultStepsPerOctave,
+            LevelValue: InputNoiseRequest.DefaultLevelDbv,
+            LevelUnit: nameof(ThdSweepLevelUnit.Dbv),
+            MeasureLeft: true,
+            MeasureRight: true,
+            FftSize: InputNoiseRequest.DefaultFftSize,
+            AverageCount: InputNoiseRequest.DefaultAverageCount,
+            SampleRateHz: InputNoiseRequest.DefaultSampleRateHz,
+            AdaptiveResolution: true,
+            NoiseFftSize: InputNoiseRequest.DefaultNoiseFftSize,
+            NoiseAverageCount: InputNoiseRequest.DefaultNoiseAverageCount,
+            BandLowHz: InputNoiseRequest.DefaultStartFreqHz,
+            BandHighHz: InputNoiseRequest.DefaultEndFreqHz,
+            ExcludeMains: false,
+            NominalInputMv: InputNoiseRequest.DefaultNominalInputMv,
+            MeasureAnalyzerFloor: false), SerializerOptions);
+
     public string DefaultPotTrackingParametersJson() =>
         AppJson.Serialize(new PotTrackingParameters(
             FrequencyHz: PotTrackingRequest.DefaultFrequencyHz,
@@ -681,6 +719,9 @@ public sealed class MeasurementSaveService(
 
         if (IsMonitorKind(kind))
             return existingParamsJson ?? DefaultMonitorParametersJson();
+
+        if (IsInputNoiseKind(kind))
+            return existingParamsJson ?? DefaultInputNoiseParametersJson();
 
         if (IsImpedanceKind(kind))
             return existingParamsJson ?? DefaultImpedanceParametersJson(globalCalibrationAvailable, globalShortAvailable);
@@ -1471,6 +1512,55 @@ public sealed class MeasurementSaveService(
             run.Points);
 
         return await measurementRepository.SaveMonitorResultAsync(saveRequest, ct);
+    }
+
+    /// <summary>
+    /// Saves the input-noise run on hand: the gain points and the three density curves per input, and
+    /// the integrated readings in the parameters -- they are integrals of a full-resolution spectrum
+    /// that is not stored, so they cannot be worked out again from the curves.
+    /// </summary>
+    public async Task<long> SaveInputNoiseAsync(long measurementTypeId, string name, string? notes, IReadOnlyList<JsonElement>? annotations, CancellationToken ct)
+    {
+        var runner = inputNoiseRunner
+            ?? throw new InvalidOperationException("Input-referred noise is not available.");
+        if (runner.Running)
+            throw new InvalidOperationException("Wait for the measurement to finish before saving it.");
+
+        var run = runner.RunRecord
+            ?? throw new InvalidOperationException("No input noise has been measured yet.");
+        var request = run.Request;
+
+        string paramsJson = AppJson.Serialize(
+            new InputNoiseParameters(
+                request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave, request.LevelValue, request.LevelUnit.ToString(),
+                request.MeasureLeft, request.MeasureRight, request.FftSize, request.AverageCount, request.SampleRateHz,
+                request.AdaptiveResolution, request.NoiseFftSize, request.NoiseAverageCount, request.BandLowHz, request.BandHighHz,
+                request.ExcludeMains, request.NominalInputMv, request.MeasureAnalyzerFloor,
+                CaptureDelayMs: session.LastAppliedCaptureDelayMs,
+                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
+                ChartAnnotations: annotations)
+            {
+                EffectiveSampleRateHz = request.EffectiveSampleRateHz,
+                GeneratorAmpDbv = run.GeneratorAmpDbv,
+                NoiseInputRangeDbv = run.NoiseInputRangeDbv,
+                MainsFrequencyHz = run.MainsFrequencyHz,
+                FloorMeasured = run.FloorMeasured,
+                LeftReadings = run.Curves.Left?.Readings,
+                RightReadings = run.Curves.Right?.Readings,
+                Warning = run.Warning,
+            },
+            SerializerOptions);
+
+        var info = session.Info;
+        var saveRequest = new InputNoiseSaveRequest(
+            measurementTypeId, name, notes, paramsJson,
+            info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false,
+            request.EffectiveSampleRateHz, request.NoiseFftSize,
+            run.NoiseInputRangeDbv ?? session.InputRangeDbv, session.OutputRangeDbv,
+            run.Curves);
+
+        return await measurementRepository.SaveInputNoiseResultAsync(saveRequest, ct);
     }
 
     public async Task<long> SavePotTrackingAsync(long measurementTypeId, string name, string? notes, IReadOnlyList<JsonElement>? annotations, CancellationToken ct)

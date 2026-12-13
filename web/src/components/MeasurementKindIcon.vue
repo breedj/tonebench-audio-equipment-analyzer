@@ -61,6 +61,15 @@ withDefaults(defineProps<{ kind: string; size?: number }>(), { size: 20 })
     <path d="M3 20c3-7 6-8.5 9-8.5h9" />
     <path d="M12 15.5h9" opacity="0.55" stroke-dasharray="2 2.5" />
   </svg>
+  <!-- Input-referred noise: a shorted input (a ground symbol) feeding a triangle, and a band of
+       noise out of it -- what comes out of a stage with nothing going in. -->
+  <svg v-else-if="kind === 'InputNoise'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 12h3" />
+    <path d="M5 9v6" />
+    <path d="M3.5 17h3M4.3 19h1.4" />
+    <path d="M8 6v12l8-6z" />
+    <path d="M16 12l1.2-2 1.2 3.5 1.2-4 1.2 4.5 1.2-2" />
+  </svg>
   <!-- Potentiometer tracking: a knob with its pointer, over two lines that run together and then
        part -- two gangs that track until they do not. -->
   <svg v-else-if="kind === 'PotTracking'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

@@ -9,6 +9,7 @@ import {
   isOutputImpedanceKind,
   isPotTrackingKind,
   isMonitorKind,
+  isInputNoiseKind,
   isSweepKind,
 } from '../../measurements/kinds'
 import type { ReportElementId } from '../elements'
@@ -18,6 +19,7 @@ import { crosstalkSections } from './crosstalk'
 import { outputImpedanceSections } from './outputImpedance'
 import { potTrackingSections } from './potTracking'
 import { monitorSections } from './monitor'
+import { inputNoiseSections } from './inputNoise'
 import { frequencyResponseSections } from './frequencyResponse'
 import { descriptionSections, genericSettingsSection } from './generic'
 import { impedanceSections } from './impedance'
@@ -57,6 +59,7 @@ function kindSections(subject: ReportSubject, elements: readonly ReportElementId
   if (isOutputImpedanceKind(subject.kind)) return outputImpedanceSections(subject, elements)
   if (isPotTrackingKind(subject.kind)) return potTrackingSections(subject, elements)
   if (isMonitorKind(subject.kind)) return monitorSections(subject, elements)
+  if (isInputNoiseKind(subject.kind)) return inputNoiseSections(subject, elements)
   if (isSweepKind(subject.kind)) return sweepSections(subject, elements)
   if (isImpedanceKind(subject.kind)) return impedanceSections(subject, elements)
   if (isImpulseResponseKind(subject.kind)) return impulseResponseSections(subject, elements)

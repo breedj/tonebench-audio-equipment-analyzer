@@ -10,6 +10,8 @@ import type {
   PotTrackingStoredResult,
   MonitorPoint,
   MonitorStoredResult,
+  InputNoiseCurves,
+  InputNoiseStoredResult,
   ReportRow,
   ResponsePhaseKindName,
   ScopeRecordResponse,
@@ -27,6 +29,7 @@ import type { CrosstalkDisplay } from '../crosstalk/display'
 import type { OutputImpedanceDisplay } from '../outputImpedance/display'
 import type { PotTrackingDisplay } from '../potTracking/display'
 import type { MonitorDisplay } from '../monitor/display'
+import type { InputNoiseDisplay } from '../inputNoise/display'
 import type { ChartAnnotation } from '../measurements/chartAnnotations'
 import type { ZoutResolution } from '../outputImpedance/readings'
 import type { ImpulseDisplay } from '../measurements/impulseDisplay'
@@ -267,6 +270,20 @@ export type ReportSubjectData =
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
       stored?: MonitorStoredResult
+    }
+  | {
+      kind: 'inputNoise'
+      /** The run's curves and readings -- the live one's, or the stored result's. */
+      curves: InputNoiseCurves | null
+      bandLowHz: number
+      bandHighHz: number
+      nominalInputMv: number
+      /** The density, unit and windows -- the type's, like every other kind's display. */
+      display: InputNoiseDisplay
+      /** The notes on the input-noise chart, as on the monitor. */
+      annotations: ChartAnnotation[]
+      /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      stored?: InputNoiseStoredResult
     }
   | { kind: 'none' }
 

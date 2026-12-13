@@ -80,6 +80,7 @@ public class MeasurementRunGuardTests
             new ImpedanceRunner(session, pipeline, hub, NullLogger<ImpedanceRunner>.Instance),
             new PotTrackingRunner(session, pipeline, NullLogger<PotTrackingRunner>.Instance),
             new MonitorRunner(session, pipeline, NullLogger<MonitorRunner>.Instance),
+            new InputNoiseRunner(session, pipeline, new MainsFrequencySetting(), NullLogger<InputNoiseRunner>.Instance),
         ];
 
         foreach (var runner in runners)

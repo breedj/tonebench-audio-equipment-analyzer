@@ -8,6 +8,7 @@ import {
   type MeasurementSummary,
   type PotTrackingStoredResult,
   type MonitorStoredResult,
+  type InputNoiseStoredResult,
   type SaveMeasurementRequest,
   type SaveRunRequest,
   type ScopeRecordResponse,
@@ -28,6 +29,7 @@ import {
   isImpulseResponseKind,
   isPotTrackingKind,
   isMonitorKind,
+  isInputNoiseKind,
   isSteppedResponseKind,
   isSweepKind,
 } from '../measurements/kinds'
@@ -98,6 +100,8 @@ export interface OverlayEntry {
 
   /** A stored monitor run's readings. Undefined for every other kind. */
   monitor?: MonitorStoredResult
+  /** A stored input-noise run's curves and readings. Undefined for every other kind. */
+  inputNoise?: InputNoiseStoredResult
 
   /**
    * A stepped-sine response result's per-point captures, in the shape the live run holds them — so
@@ -457,6 +461,19 @@ export function useMeasurements() {
    * own, so it goes through its own endpoint even though the curves are identical.
    */
   /** Saves the output-impedance run on screen — its Zout row and the two gain rows, through its own endpoint. */
+  /** Saves the input-noise run on hand -- its curves and readings, through its own endpoint. */
+  async function saveInputNoise(req: SaveRunRequest) {
+    try {
+      const result = await api.saveInputNoise(req)
+      await load()
+      error.value = null
+      return result
+    } catch (e) {
+      error.value = (e as Error).message
+      throw e
+    }
+  }
+
   /** Saves the monitor run on hand -- every reading, through its own endpoint. */
   async function saveMonitor(req: SaveRunRequest) {
     try {
@@ -644,9 +661,11 @@ export function useMeasurements() {
       const potTracking = isPotTrackingKind(detail.kind) ? await api.getStoredPotTracking(resultId) : undefined
       // A monitor run: its readings as taken.
       const monitor = isMonitorKind(detail.kind) ? await api.getStoredMonitor(resultId) : undefined
+      // An input-noise run: its curves, with the readings the save took from the full spectrum.
+      const inputNoise = isInputNoiseKind(detail.kind) ? await api.getStoredInputNoise(resultId) : undefined
       overlays.value = [
         ...overlays.value,
-        { id: resultId, detail, visible: true, sweepPoints, sweepMethod, sweepFamily, sweepEndFreqHz, responseTraces, responsePreviews, impulseTrace, harmonicCurves, impedanceTraces, scopeRecord, potTracking, monitor },
+        { id: resultId, detail, visible: true, sweepPoints, sweepMethod, sweepFamily, sweepEndFreqHz, responseTraces, responsePreviews, impulseTrace, harmonicCurves, impedanceTraces, scopeRecord, potTracking, monitor, inputNoise },
       ]
       error.value = null
     } catch (e) {
@@ -919,7 +938,7 @@ export function useMeasurements() {
   // with nothing to show it on. HistoryTable loads on mount and on every type change,
   // which covers every screen the list is shown on.
 
-  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor,
+  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise,
     update, remove,
     addOverlay, reloadOverlay, removeOverlay, pruneOverlaysToTypes, clearOverlays, switchOverlays, forgetParkedSelections, setOverlayVisible, setOverlayWindow,
     setScopeOverlayWindow,

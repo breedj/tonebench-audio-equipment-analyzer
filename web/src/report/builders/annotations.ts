@@ -42,6 +42,7 @@ export function annotationsOf(data: ReportSubjectData): ChartAnnotation[] {
       return data.display.annotations
     case 'potTracking':
     case 'monitor':
+    case 'inputNoise':
       return data.annotations
     default:
       return []

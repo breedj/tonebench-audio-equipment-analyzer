@@ -54,4 +54,14 @@ describe('response history colours', () => {
     ]
     expect(visibleCurveOverlays(overlays, 'Response').map((o) => o.id)).toEqual([1, 4])
   })
+
+  it('draws a stored run of every kind whose curves arrive in a field of their own', () => {
+    // Each of these carries no response_trace rows: the filter must name its field, or a ticked
+    // history item gets a legend chip and no curve -- how the input-noise screen first shipped.
+    const own = (id: number, kind: string, field: string) =>
+      ({ id, visible: true, detail: { kind }, [field]: {} }) as unknown as OverlayEntry
+    expect(visibleCurveOverlays([own(1, 'PotTracking', 'potTracking')], 'PotTracking')).toHaveLength(1)
+    expect(visibleCurveOverlays([own(2, 'Monitor', 'monitor')], 'Monitor')).toHaveLength(1)
+    expect(visibleCurveOverlays([own(3, 'InputNoise', 'inputNoise')], 'InputNoise')).toHaveLength(1)
+  })
 })

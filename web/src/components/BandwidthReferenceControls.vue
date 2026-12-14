@@ -14,6 +14,8 @@ import { vFrequency } from '../directives/frequency'
 const props = defineProps<{
   /** Which measurement's traces a change is applied to. */
   stepped: boolean
+  /** The level the reference came out at on the curve on screen; null before a run or on an old result. */
+  referenceDb?: number | null
 }>()
 
 const {
@@ -80,56 +82,63 @@ onBeforeUnmount(() => {
   if (timer) clearTimeout(timer)
 })
 
-// A third of the share the old auto-fit grid gave each field. At that width the browser's spinner
-// arrows would eat the last digit of "96000" while the pointer is over the box -- the generator
-// panel's own NO_SPINNER lesson (2026-10-14) -- and stepping a reference band by 1 Hz is not worth
-// a control anyway, so they are dropped here too.
-const NO_SPINNER =
-  '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
+// The band boxes: a frequency box with its unit inside, as the design draws them. Text boxes, so a
+// "2k" reads (v-frequency) and there is no spinner to eat the last digit of "96000".
+const BOX =
+  'inline-flex h-7 w-[84px] items-center gap-1 rounded-[7px] border border-neutral-300 bg-[var(--surface-panel)] px-2 focus-within:border-blue-500 dark:border-neutral-700'
+const BOX_INPUT =
+  'min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-[12.5px] text-neutral-900 outline-none focus:ring-0 dark:text-neutral-100'
 
 defineExpose({ invalid })
 </script>
 
 <template>
-  <!-- One row, as the 2026-10-12 mockup lays it out: the reference and the band it is taken over
-       are read together. Each field is a **fixed** width and the row is `flex-wrap`, where it was
-       an `auto-fit` grid under a 620 px cap — which gave every field a share of whatever was going,
-       so at **Peak**, with the two band boxes gone, the dropdown alone stretched to the full 620 px
-       (reported 2026-10-23). A fixed width also stops the three fields moving as the reference is
-       switched, and wrapping is what the grid was there for in the narrow case: this panel lands
-       both beside the chart and in the two-wide flow under it. The boxes are a third of their old
-       share, which is all four digits of a frequency ever need; the dropdown keeps that share,
-       since "Passband median" has to fit. -->
-  <div class="mb-2 flex max-w-[620px] flex-col gap-2">
-    <p class="text-[12px] leading-snug text-neutral-500 dark:text-neutral-400">
-      The level the bandwidth corners below are measured down from — what counts as the DUT's own
-      passband. A change is applied to the curves already on screen.
-    </p>
-    <div class="flex flex-wrap gap-2.5">
-      <label
-        class="tb-field w-[200px]"
+  <!-- The three controls read as one sentence — "Corners are measured down from the passband median
+       over 200 – 2000 Hz = 0.00 dB" — with the level it came out at (Joost's design, 2026-12-14). It
+       wraps where the tab is narrow; the boxes keep a fixed width so nothing moves as the reference
+       is switched. -->
+  <div class="flex flex-col gap-1">
+    <div
+      class="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[9px] border border-neutral-200 bg-[var(--surface-control)] px-2.5 py-1.5 text-[12.5px] text-neutral-600 dark:border-neutral-800 dark:text-neutral-300"
+      data-reference-sentence
+    >
+      <span class="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md bg-[var(--kind-blue-chip-bg)] text-[var(--kind-blue-chip-fg)]">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" />
+        </svg>
+      </span>
+      <span>Corners are measured down from the</span>
+      <select
+        v-model="reference"
+        class="tb-input-sm w-[170px] text-[12.5px]"
+        aria-label="Bandwidth reference"
         title="What the bandwidth corners are measured down from. Passband median is right for an amplifier: its output transformer's HF resonance is often taller than the passband, and referencing the peak then measures the resonance instead. Pick Peak for a DUT whose response is itself a peak. A change is applied to the curves on screen at once."
       >
-        Bandwidth reference
-        <select v-model="reference" class="tb-input">
-          <option v-for="option in BANDWIDTH_REFERENCES" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </option>
-        </select>
-      </label>
-
-      <!-- Three fields of one row, not a nested pair: all three are read together, and the wrap is
-           what lets them stack where the panel is narrow. -->
+        <option v-for="option in BANDWIDTH_REFERENCES" :key="option.value" :value="option.value">
+          {{ option.label }}
+        </option>
+      </select>
       <template v-if="usesReferenceBand">
-        <label class="tb-field w-[68px]" title="Bottom of the band the reference level is the median of.">
-          From (Hz)
-          <input v-frequency v-model.number="lowHz" type="text" min="1" max="96000" class="tb-input" :class="NO_SPINNER" />
+        <span>over</span>
+        <label :class="BOX" title="Bottom of the band the reference level is the median of.">
+          <input v-frequency v-model.number="lowHz" type="text" :class="BOX_INPUT" aria-label="Reference band from (Hz)" />
+          <span class="text-[11px] text-neutral-400 dark:text-neutral-500">Hz</span>
         </label>
-        <label class="tb-field w-[68px]" title="Top of the band the reference level is the median of.">
-          To (Hz)
-          <input v-frequency v-model.number="highHz" type="text" min="1" max="96000" class="tb-input" :class="NO_SPINNER" />
+        <span>–</span>
+        <label :class="BOX" title="Top of the band the reference level is the median of.">
+          <input v-frequency v-model.number="highHz" type="text" :class="BOX_INPUT" aria-label="Reference band to (Hz)" />
+          <span class="text-[11px] text-neutral-400 dark:text-neutral-500">Hz</span>
         </label>
       </template>
+      <template v-if="referenceDb !== null && referenceDb !== undefined && Number.isFinite(referenceDb)">
+        <span>=</span>
+        <span class="whitespace-nowrap">
+          <span class="font-mono text-[14px] font-semibold text-blue-700 dark:text-blue-300">{{ (referenceDb + 0).toFixed(2).replace(/^-0\.00$/, '0.00') }}</span>
+          <span class="font-mono text-[11px] text-neutral-400 dark:text-neutral-500"> dB</span>
+        </span>
+      </template>
+      <span class="flex-1"></span>
+      <span class="text-[11.5px] text-neutral-400 dark:text-neutral-500">changing this re-measures the curves already on screen</span>
     </div>
 
     <p v-if="invalid" class="text-[12px] text-red-600 dark:text-red-400">{{ invalid }}</p>

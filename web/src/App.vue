@@ -9867,6 +9867,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :show-left="responseShowLeft"
                   :phase-kind="effectiveResponsePhaseKind"
                   :stepped="!isChirpResponse"
+                  :subject="currentType?.name ?? null"
                 />
                 </template>
                 <template #tab-annotations>

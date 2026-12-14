@@ -146,7 +146,7 @@ const impulseSeries = computed<ManualSeries[]>(() => [
     <p>
       That is the reference doing its job rather than failing at it — on a real amplifier it is what
       keeps a transformer resonance from being mistaken for the passband — but on this model it is
-      worth knowing. Set the <strong>Bandwidth reference</strong> band to something genuinely flat,
+      worth knowing. Set the reference band in the Measurements tab to something genuinely flat,
       20 – 200 Hz say, and the two corners come back to 2.00 kHz and 1.02 kHz, which is what the
       formula says they are. See
       <button type="button" class="manual-link" @click="showPage('frequency-response')">Frequency response</button>

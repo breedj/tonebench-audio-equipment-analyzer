@@ -592,41 +592,63 @@ const { showPage } = useManual()
 
     <h3>Measurements panel</h3>
     <p>
-      In the drawer's <strong>Measurements</strong> tab: the lower corner, upper corner and width of each band, plus the peak level,
-      the frequency it occurs at, and the reference the corners were measured from. A corner shown
-      with <strong>&lt;</strong> or <strong>&gt;</strong> was never reached inside the measured band —
-      that is where the search stopped, not where the response rolls off. Widen the sweep before
-      quoting it. The <strong>Plot</strong> column at the right of each band's row is where its
-      markers are turned on and off, beside the figures they mark; the display rail carried a second
-      pair of those checkboxes until 2026-10-23 and no longer does.
+      In the drawer's <strong>Measurements</strong> tab. Across the top, one sentence says what the
+      corners are measured down from — <em>Corners are measured down from the passband median over
+      200 – 2000 Hz = 0.00 dB</em> — with the level that reference came out at on the curve on
+      screen. Below it, three cards.
     </p>
     <p>
-      Below those, the delay readings: <strong>Group delay @ ref</strong> and <strong>Phase delay @
-      ref</strong> are the median over the same reference band the corners use (or the value at the
-      peak under a Peak reference), and <strong>Group delay min</strong> / <strong>max</strong> are
-      the extremes over the whole measured band with the frequency each sits at — on an amplifier
-      the maximum is at the low-frequency corner, where a 10 Hz high-pass alone is worth some 15 ms.
-      They read from the same curve the chart's Delay trace is drawn from, so they mean physical
-      delay only where that curve does. A result saved before the delay curves existed shows dashes
-      here and draws no delay curve; measure it again to get them.
+      <strong>Bandwidth</strong> draws the bands on a small log frequency axis: the measured band as a
+      green box, the reference band shaded blue and labelled <em>ref</em>, the peak as a dashed line,
+      and a bar for <strong>−3 dB</strong> above one for <strong>±1 dB</strong>, each in the colour its
+      markers have on the chart. The table under it gives each band's <strong>f low</strong>,
+      <strong>f high</strong>, <strong>Width</strong> and <strong>Span</strong> in octaves. A corner
+      shown with <strong>&lt;</strong> or <strong>&gt;</strong> was never reached inside the measured
+      band — that is where the search stopped, not where the response rolls off — and its bar is drawn
+      without an end stop there; its span reads "&gt;", the band being at least that wide. Widen the
+      sweep before quoting it. The <strong>On chart</strong> switch at the end of each row turns that
+      band's markers on the chart on and off.
     </p>
     <p>
-      At the top of the panel, under a line saying what it decides, is what those corners are
-      measured down from — and it can be changed after the measurement: the corners are re-found on the curves already on screen, without a new
-      run, and the chart's markers follow. Nothing about the measurement itself moves — the
-      reference is a reading <em>of</em> the response, not a parameter of the stimulus, which is why
-      it lives here and the smoothing, which is baked into the curve, stays in the settings.
+      <strong>Level</strong> gives the peak level (<strong>Max. amplitude</strong>, or
+      <strong>Max. gain</strong> in the gain view) with its linear ratio, the frequency it occurs at,
+      and the <strong>Reference</strong> level with what it was taken over.
+    </p>
+    <p>
+      <strong>Delay</strong> gives <strong>Group delay</strong> and <strong>Phase delay</strong> at
+      the reference — the median over the same reference band the corners use, or the value at the
+      peak under a Peak reference — and <strong>GD minimum</strong> / <strong>GD maximum</strong>, the
+      extremes over the whole measured band with the frequency each sits at. A negative group delay
+      is shown in red. An extreme on the first or last measured column carries an amber
+      <strong>edge</strong> badge and a line saying so: it is where the measurement stopped, and the
+      delay may go on past the sweep — on an amplifier the maximum is at the low-frequency corner,
+      where a 10 Hz high-pass alone is worth some 15 ms. These read from the same curve the chart's
+      Delay trace is drawn from, so they mean physical delay only where that curve does. A result
+      saved before the delay curves existed says so here and draws no delay curve; measure it again
+      to get them.
+    </p>
+    <p>
+      With a target curve set, a fourth card, <strong>Deviation from target</strong>, gives the
+      verdict and the worst deviation. <strong>Copy</strong> and <strong>CSV</strong> in the tab strip
+      write every figure on the tab, tab-separated or as a file.
+    </p>
+    <p>
+      The reference can be changed after the measurement: the corners are re-found on the curves
+      already on screen, without a new run, and the chart's markers follow. Nothing about the
+      measurement itself moves — the reference is a reading <em>of</em> the response, not a parameter
+      of the stimulus, which is why it lives here and the smoothing, which is baked into the curve,
+      stays in the settings.
     </p>
     <ul>
       <li>
-        <strong>Bandwidth reference</strong> — <strong>Passband median</strong> (the default) takes
+        The dropdown after <em>measured down from the</em> — <strong>Passband median</strong> (the default) takes
         the median level over the reference band beside it. <strong>Peak</strong> uses the highest point
         of the curve — right only when the DUT's response <em>is</em> a peak, such as a bandpass
         filter or a tweeter. See <em>Choosing the reference</em> below. The same reference is where
         an output-referred generator level applies — see <em>Setting the level by output</em>.
       </li>
       <li>
-        <strong>From (Hz)</strong> and <strong>To (Hz)</strong> — the band the passband median is
+        The two <strong>Hz</strong> boxes after <em>over</em> — the band the passband median is
         taken over, 200 Hz – 2 kHz by default. It must lie somewhere the DUT is flat: a band that
         straddles a corner is already part-way down the roll-off, and every figure referenced to it
         shifts with it. The two boxes appear only under the passband median; under <strong>Peak</strong>

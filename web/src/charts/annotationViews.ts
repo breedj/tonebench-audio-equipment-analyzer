@@ -26,6 +26,7 @@ import {
   isMonitorKind,
   isInputNoiseKind,
   isCmrrKind,
+  isWowFlutterKind,
   isSweepKind,
 } from '../measurements/kinds'
 
@@ -50,6 +51,8 @@ export const POT_TRACKING_ANNOTATION_VIEW = 'PotTracking'
 export const MONITOR_ANNOTATION_VIEW = 'Monitor'
 export const INPUT_NOISE_ANNOTATION_VIEW = 'InputNoise'
 export const CMRR_ANNOTATION_VIEW = 'Cmrr'
+export const WOW_FLUTTER_ANNOTATION_VIEW = 'WowFlutter'
+export const FLUTTER_SPECTRUM_ANNOTATION_VIEW = 'FlutterSpectrum'
 
 /**
  * The views of a kind that can carry annotations, in the order their panels and report tables list
@@ -96,6 +99,7 @@ export function annotationViewsForKind(kind: string | null | undefined): string[
   if (isMonitorKind(kind)) return [MONITOR_ANNOTATION_VIEW]
   if (isInputNoiseKind(kind)) return [INPUT_NOISE_ANNOTATION_VIEW]
   if (isCmrrKind(kind)) return [CMRR_ANNOTATION_VIEW]
+  if (isWowFlutterKind(kind)) return [WOW_FLUTTER_ANNOTATION_VIEW, FLUTTER_SPECTRUM_ANNOTATION_VIEW]
   return []
 }
 
@@ -135,6 +139,8 @@ const VIEW_LABELS: Readonly<Record<string, string>> = Object.freeze({
   [MONITOR_ANNOTATION_VIEW]: 'Monitor',
   [INPUT_NOISE_ANNOTATION_VIEW]: 'Input-referred noise',
   [CMRR_ANNOTATION_VIEW]: 'CMRR',
+  [WOW_FLUTTER_ANNOTATION_VIEW]: 'Speed deviation',
+  [FLUTTER_SPECTRUM_ANNOTATION_VIEW]: 'Flutter spectrum',
 })
 
 /** The name of a view, or the id itself for one this build does not know. */
@@ -168,5 +174,6 @@ export function storedAnnotationFrame(kind: string | null | undefined): Annotati
   if (isMonitorKind(kind)) return { view, xQuantity: 'elapsedS', yQuantity: 'dbv' }
   if (isInputNoiseKind(kind)) return { view, xQuantity: 'hz', yQuantity: 'noiseDensity' }
   if (isCmrrKind(kind)) return { view, xQuantity: 'hz', yQuantity: 'cmrrDb' }
+  if (isWowFlutterKind(kind)) return { view, xQuantity: 'elapsedS', yQuantity: 'flutterPct' }
   return { view, xQuantity: 'hz', yQuantity: 'dbv' }
 }

@@ -14,6 +14,8 @@ import type {
   InputNoiseStoredResult,
   CmrrCurves,
   CmrrStoredResult,
+  WowFlutterChannel,
+  WowFlutterStoredResult,
   ReportRow,
   ResponsePhaseKindName,
   ScopeRecordResponse,
@@ -33,6 +35,7 @@ import type { PotTrackingDisplay } from '../potTracking/display'
 import type { MonitorDisplay } from '../monitor/display'
 import type { InputNoiseDisplay } from '../inputNoise/display'
 import type { CmrrDisplay } from '../cmrr/display'
+import type { WowFlutterDisplay } from '../wowFlutter/display'
 import type { ChartAnnotation } from '../measurements/chartAnnotations'
 import type { ZoutResolution } from '../outputImpedance/readings'
 import type { ImpulseDisplay } from '../measurements/impulseDisplay'
@@ -303,6 +306,20 @@ export type ReportSubjectData =
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
       stored?: CmrrStoredResult
+    }
+  | {
+      kind: 'wowFlutter'
+      /** Each input's analysis -- the live run's, or the stored result's re-analysed. */
+      left: WowFlutterChannel | null
+      right: WowFlutterChannel | null
+      /** The tone the run read against, Hz; null before a run. */
+      carrierHz: number | null
+      /** The view, weighting, windows and rotation markers -- the type's, like every other kind's display. */
+      display: WowFlutterDisplay
+      /** The notes on the two charts. */
+      annotations: ChartAnnotation[]
+      /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      stored?: WowFlutterStoredResult
     }
   | { kind: 'none' }
 

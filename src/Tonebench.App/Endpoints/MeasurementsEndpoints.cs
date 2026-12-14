@@ -350,6 +350,15 @@ public static class MeasurementsEndpoints
 
                 csv = CsvExporter.ExportCmrr(detail, curves);
             }
+            else if (ExportShapeFor(detail.Kind) == CsvExportShape.WowFlutter)
+            {
+                if (await WowFlutterEndpoints.LoadAsync(detail.ResultId, repo, jsonOptions.Value.SerializerOptions, ct) is not { } loaded)
+                    return Results.NotFound();
+
+                csv = CsvExporter.ExportWowFlutter(
+                    detail, loaded.Pcm, loaded.Parameters?.CarrierHz ?? WowFlutterRequest.DefaultCarrierHz,
+                    WowFlutterEndpoints.ChannelNames(loaded.Parameters, loaded.Pcm.Channels.Length));
+            }
             else if (ExportShapeFor(detail.Kind) == CsvExportShape.Monitor)
             {
                 var points = await repo.GetMonitorPointsAsync(detail.ResultId, ct);
@@ -433,6 +442,9 @@ public static class MeasurementsEndpoints
 
         /// <summary>A monitor run's readings, one row per reading in time order, out of <c>capture_preview</c>.</summary>
         Monitor,
+
+        /// <summary>A wow and flutter run's deviation signal, one row per sample, re-analysed from <c>capture.pcm</c>.</summary>
+        WowFlutter,
 
         /// <summary>One row per density column: each input's gain there and its output, input-referred and floor densities.</summary>
         InputNoise,
@@ -622,6 +634,9 @@ public static class MeasurementsEndpoints
 
         if (MeasurementSaveService.IsCmrrKind(kind))
             return CsvExportShape.Cmrr;
+
+        if (MeasurementSaveService.IsWowFlutterKind(kind))
+            return CsvExportShape.WowFlutter;
 
         return CsvExportShape.Spectrum;
     }

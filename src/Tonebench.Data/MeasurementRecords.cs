@@ -3762,6 +3762,49 @@ public static class InputNoisePreviewKind
 }
 
 /// <summary>
+/// A wow and flutter result's settings and how it was taken. The deviation signal itself is in
+/// <c>capture.pcm</c> at <see cref="DeviationRateHz"/>, one channel per entry of
+/// <see cref="Channels"/>, as <c>f / f_nominal - 1</c> with NaN where there was no reading -- so a
+/// stored result is re-analysed by the same code as the run and reads the same figures.
+/// </summary>
+/// <param name="Source">"Record" (the generator off) or "PlayTone".</param>
+/// <param name="LevelUnit">"Dbv", "Volt" or "MilliVolt", for a played tone.</param>
+public sealed record WowFlutterParameters(
+    double CarrierHz,
+    string Source,
+    double LevelValue,
+    string LevelUnit,
+    bool ReadLeft,
+    bool ReadRight,
+    double DurationS,
+    double SampleRateHz,
+    double? CaptureDelayMs = null,
+    double? ExternalGainLeftDb = null,
+    double? ExternalGainRightDb = null,
+    string? ProgrammableLoadKind = null,
+    int? ProgrammableLoadOhms = null,
+    bool? OutputBalanced = null,
+    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+{
+    /// <summary>The rate the stored deviation signal is on.</summary>
+    public double? DeviationRateHz { get; init; }
+
+    /// <summary>Which input each stored channel is: "Left" and/or "Right", in the order stored.</summary>
+    public IReadOnlyList<string>? Channels { get; init; }
+
+    public double? LeftCarrierLevelDbv { get; init; }
+
+    public double? RightCarrierLevelDbv { get; init; }
+
+    public double? InputRangeDbv { get; init; }
+
+    /// <summary>The level the tone was played at, dBV; null where the run read a record.</summary>
+    public double? GeneratorDbv { get; init; }
+
+    public string? Warning { get; init; }
+}
+
+/// <summary>
 /// Configured or as-run parameters for the 'Cmrr' kind: a stepped differential pass, a pause to tie
 /// the DUT's hot and cold together, and the same grid driving the tied pair. The as-run block (the
 /// init-only properties) is what a stored result says about how it was taken -- above all what the

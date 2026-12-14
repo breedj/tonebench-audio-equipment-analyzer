@@ -120,6 +120,9 @@ export const INPUT_NOISE_KIND = 'InputNoise'
 /** Mirrors MeasurementSaveService.CmrrKind — a balanced input's common-mode rejection against frequency. */
 export const CMRR_KIND = 'Cmrr'
 
+/** Mirrors MeasurementSaveService.WowFlutterKind — a test tone's speed error, wow and flutter. */
+export const WOW_FLUTTER_KIND = 'WowFlutter'
+
 /** Mirrors MeasurementSaveService.OscilloscopeKind — a triggered time-domain capture. */
 export const OSCILLOSCOPE_KIND = 'Oscilloscope'
 
@@ -213,6 +216,15 @@ export function isInputNoiseKind(kind: string | null | undefined): boolean {
  */
 export function isCmrrKind(kind: string | null | undefined): boolean {
   return kind === CMRR_KIND
+}
+
+/**
+ * Whether a kind's result is a wow and flutter run. Its own predicate: the deviation signal is
+ * stored like a waveform's samples, but it is a frequency and only the wow and flutter analysis
+ * can read it.
+ */
+export function isWowFlutterKind(kind: string | null | undefined): boolean {
+  return kind === WOW_FLUTTER_KIND
 }
 
 /**
@@ -338,6 +350,14 @@ export const MEASUREMENT_KINDS: MeasurementKindMeta[] = [
       'Measures a balanced input’s gain driven differentially, then again with its hot and cold tied together and driven alike, and plots how much of the common-mode signal it rejects, in dB against frequency.',
     group: 'channels',
     tone: 'teal',
+  },
+  {
+    kind: WOW_FLUTTER_KIND,
+    label: 'Wow & flutter',
+    description:
+      'Reads a 3150 Hz or 3000 Hz test tone from a record or tape and plots its speed against time: speed error, weighted wow & flutter (AES6 2σ and RMS), and the flutter spectrum that names the part turning at fault.',
+    group: 'response',
+    tone: 'amber',
   },
   {
     kind: MONITOR_KIND,

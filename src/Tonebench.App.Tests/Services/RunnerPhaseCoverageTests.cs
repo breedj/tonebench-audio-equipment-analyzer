@@ -116,6 +116,14 @@ public class RunnerPhaseCoverageTests
             // The noise and floor captures.
             FrequencyResponsePhase.Measuring,
         ],
+        [typeof(WowFlutterRunner)] =
+        [
+            // The range probe, from the widest rung, at the tone the run will read.
+            FrequencyResponsePhase.DeterminingRange,
+
+            // Capturing and analysing the deviation.
+            FrequencyResponsePhase.Sweeping,
+        ],
         [typeof(CmrrRunner)] =
         [
             // Each pass's range probe, from the widest rung.

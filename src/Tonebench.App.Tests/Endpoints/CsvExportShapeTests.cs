@@ -50,6 +50,7 @@ public class CsvExportShapeTests
         [MeasurementSaveService.MonitorKind] = CsvExportShape.Monitor,
         [MeasurementSaveService.InputNoiseKind] = CsvExportShape.InputNoise,
         [MeasurementSaveService.CmrrKind] = CsvExportShape.Cmrr,
+        [MeasurementSaveService.WowFlutterKind] = CsvExportShape.WowFlutter,
     };
 
     /// <summary>Every <c>public const string *Kind</c> on the save service — the kinds a result can actually be saved under.</summary>

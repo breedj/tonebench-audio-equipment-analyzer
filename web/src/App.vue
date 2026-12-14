@@ -28,7 +28,7 @@ import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
 import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
-import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, INPUT_NOISE_ANNOTATION_VIEW, CMRR_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
+import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, INPUT_NOISE_ANNOTATION_VIEW, CMRR_ANNOTATION_VIEW, WOW_FLUTTER_ANNOTATION_VIEW, FLUTTER_SPECTRUM_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -89,6 +89,7 @@ import { POT_TRACKING_DISPLAY_SECTIONS, POT_TRACKING_DRAWER_TABS, POT_TRACKING_R
 import { MONITOR_DISPLAY_SECTIONS, MONITOR_DRAWER_TABS, MONITOR_RAIL_ITEMS } from './layout/monitorRailItems'
 import { INPUT_NOISE_DISPLAY_SECTIONS, INPUT_NOISE_DRAWER_TABS, INPUT_NOISE_RAIL_ITEMS } from './layout/inputNoiseRailItems'
 import { CMRR_DISPLAY_SECTIONS, CMRR_DRAWER_TABS, CMRR_RAIL_ITEMS } from './layout/cmrrRailItems'
+import { WOW_FLUTTER_DISPLAY_SECTIONS, WOW_FLUTTER_DRAWER_TABS, WOW_FLUTTER_RAIL_ITEMS } from './layout/wowFlutterRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
 import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
@@ -232,6 +233,13 @@ import CmrrChartChrome from './components/CmrrChartChrome.vue'
 import CmrrMeasurementsPanel from './components/CmrrMeasurementsPanel.vue'
 import { useCmrr } from './composables/useCmrr'
 import { DEFAULT_CMRR_DISPLAY, cmrrAnnotationsFromParams, cmrrDisplayFromParams, cmrrDisplayToParams, type CmrrDisplay } from './cmrr/display'
+import WowFlutterConfigPanel from './components/WowFlutterConfigPanel.vue'
+import WowFlutterDisplayPanel from './components/WowFlutterDisplayPanel.vue'
+import WowFlutterChart from './components/WowFlutterChart.vue'
+import WowFlutterChartChrome from './components/WowFlutterChartChrome.vue'
+import WowFlutterMeasurementsPanel from './components/WowFlutterMeasurementsPanel.vue'
+import { useWowFlutter } from './composables/useWowFlutter'
+import { DEFAULT_WOW_FLUTTER_DISPLAY, wowFlutterAnnotationsFromParams, wowFlutterDisplayFromParams, wowFlutterDisplayToParams, type WowFlutterDisplay } from './wowFlutter/display'
 import { useMainsFrequency } from './composables/useMainsFrequency'
 import FrequencyResponseDisplayPanel from './components/FrequencyResponseDisplayPanel.vue'
 import FrequencyResponseChart from './components/FrequencyResponseChart.vue'
@@ -358,6 +366,7 @@ import {
   isMonitorKind,
   isInputNoiseKind,
   isCmrrKind,
+  isWowFlutterKind,
   OSCILLOSCOPE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -1472,6 +1481,10 @@ const isInputNoise = computed(() => isInputNoiseKind(currentType.value?.kind))
 // An eleventh: a balanced input's common-mode rejection -- a differential pass, a pause to tie hot
 // and cold together, a common-mode pass. Input noise's shape.
 const isCmrr = computed(() => isCmrrKind(currentType.value?.kind))
+
+// A twelfth: a test tone's speed -- frequency-demodulated from the raw stream, not read off FFT
+// records. One pass, no pause.
+const isWowFlutter = computed(() => isWowFlutterKind(currentType.value?.kind))
 // The FFT screen: the `v-else` at the end of the template's chain of screens, so it is that chain's
 // negation, arm for arm, rather than a kind test that could disagree with which screen is drawn.
 // It decides whether Run/Single/Stop sit in the measurement bar (the icon-rail frame, 2026-12-08)
@@ -1487,6 +1500,7 @@ const isFftScreen = computed(
     !isMonitor.value &&
     !isInputNoise.value &&
     !isCmrr.value &&
+    !isWowFlutter.value &&
     !isImpedance.value &&
     !isSweepKind.value,
 )
@@ -1649,6 +1663,32 @@ const cmrrRunSettings = computed(() => {
   const parts = [`diff ${s.differentialGeneratorDbv.toFixed(1)} dBV`, `cm ${s.commonModeDriveDbv.toFixed(1)} dBV${s.outputBalanced ? ' (OUT+)' : ''}`]
   if (s.differentialInputRangeDbv !== null) parts.push(`diff range ${s.differentialInputRangeDbv} dBV`)
   if (s.commonModeInputRangeDbv !== null) parts.push(`cm range ${s.commonModeInputRangeDbv} dBV`)
+  return parts.join(' · ')
+})
+// Wow and flutter: one status with both inputs' analysis, kept current by a long poll while its
+// screen is open -- see useWowFlutter.
+const {
+  status: wowFlutterStatus,
+  running: wowFlutterRunning,
+  tone: wowFlutterTone,
+  progressLabel: wowFlutterProgressLabel,
+  fraction: wowFlutterFraction,
+  startPolling: startWowFlutterPoll,
+  stopPolling: stopWowFlutterPoll,
+  refresh: refreshWowFlutter,
+  start: startWowFlutter,
+  cancel: cancelWowFlutterRun,
+  clear: clearWowFlutterRun,
+  switchOwner: switchWowFlutterOwner,
+} = useWowFlutter()
+const wowFlutterStatusHeadline = computed(() => statusHeadline(wowFlutterTone.value, wowFlutterProgressLabel.value))
+const wowFlutterStatusDetail = computed(() => statusDetail(wowFlutterTone.value, wowFlutterProgressLabel.value))
+/** The figures at the right of the status strip: the tone read against, where it came from, the range held. */
+const wowFlutterRunSettings = computed(() => {
+  const s = wowFlutterStatus.value
+  if (!s || s.sampleRateHz <= 0 || (!s.left && !s.right && !s.running)) return null
+  const parts = [`${s.carrierHz.toFixed(s.carrierHz % 1 === 0 ? 0 : 2)} Hz`, s.source === 'PlayTone' ? `played at ${s.generatorAmpDbv.toFixed(1)} dBV` : 'from the input']
+  if (s.inputRangeDbv !== null) parts.push(`range ${s.inputRangeDbv} dBV`)
   return parts.join(' · ')
 })
 const { mainsFrequencyHz, load: loadMainsFrequency } = useMainsFrequency()
@@ -1883,6 +1923,7 @@ const visiblePotTrackingOverlays = computed(() => curveOverlaysFor('PotTracking'
 const visibleMonitorOverlays = computed(() => curveOverlaysFor('Monitor'))
 const visibleInputNoiseOverlays = computed(() => curveOverlaysFor('InputNoise'))
 const visibleCmrrOverlays = computed(() => curveOverlaysFor('Cmrr'))
+const visibleWowFlutterOverlays = computed(() => curveOverlaysFor('WowFlutter'))
 
 /**
  * The same filter for the impulse waveform. Gated on the trace actually being there, so a result of
@@ -4746,6 +4787,82 @@ function autofitCmrrChart() {
   cmrrChart.value?.resetZoom()
 }
 
+// The wow and flutter screen's display state, as one object -- CMRR's arrangement.
+const wowFlutterDisplay = ref<WowFlutterDisplay>({ ...DEFAULT_WOW_FLUTTER_DISPLAY })
+let wowFlutterDisplayRestoring = false
+
+function applyStoredWowFlutterDisplay(paramsJson: string) {
+  wowFlutterDisplayRestoring = true
+  wowFlutterDisplay.value = wowFlutterDisplayFromParams(paramsJson)
+  applyLoadedAnnotations(wowFlutterAnnotationsFromParams(paramsJson))
+  void nextTick(() => {
+    wowFlutterDisplayRestoring = false
+  })
+}
+
+watch(
+  () => (isWowFlutter.value ? currentType.value?.paramsJson : undefined),
+  (paramsJson) => {
+    if (paramsJson) applyStoredWowFlutterDisplay(paramsJson)
+  },
+  { immediate: true },
+)
+
+watch(
+  wowFlutterDisplay,
+  () => {
+    if (!wowFlutterDisplayRestoring && isWowFlutter.value) markDirty()
+  },
+  { deep: true },
+)
+
+watch(
+  isWowFlutter,
+  (selected) => {
+    if (selected) startWowFlutterPoll()
+    else stopWowFlutterPoll()
+  },
+  { immediate: true },
+)
+
+const wowFlutterConfigPanel = ref<InstanceType<typeof WowFlutterConfigPanel> | null>(null)
+const wowFlutterChart = ref<InstanceType<typeof WowFlutterChart> | null>(null)
+
+function runWowFlutter(request: import('./api/client').WowFlutterStartRequest) {
+  return withErrorReporting(async () => {
+    await startWowFlutter(request)
+  })
+}
+
+function cancelWowFlutter() {
+  return withErrorReporting(() => cancelWowFlutterRun())
+}
+
+function clearWowFlutter() {
+  return withErrorReporting(() => clearWowFlutterRun())
+}
+
+/** Whether the live run holds anything to draw. */
+const wowFlutterHasLive = computed(() => wowFlutterStatus.value?.left != null || wowFlutterStatus.value?.right != null)
+/** The inputs the figures are read off -- the chips, the Measurements tab: the live run's, else the first stored run drawn. */
+const wowFlutterShownStored = computed(() => (wowFlutterHasLive.value ? null : (visibleWowFlutterOverlays.value[0] ?? null)))
+const wowFlutterShown = computed(() => {
+  const stored = wowFlutterShownStored.value?.wowFlutter
+  if (stored) return { left: stored.left, right: stored.right, carrierHz: stored.carrierHz, warning: stored.warning ?? null }
+  const s = wowFlutterStatus.value
+  return { left: s?.left ?? null, right: s?.right ?? null, carrierHz: wowFlutterHasLive.value ? (s?.carrierHz ?? null) : null, warning: s?.warning ?? null }
+})
+const wowFlutterDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onWowFlutterDisplayPanel(section: string, el: unknown) {
+  if (el) wowFlutterDisplayPanels.set(section, el as { autofitAll: () => void })
+  else wowFlutterDisplayPanels.delete(section)
+}
+
+function autofitWowFlutterChart() {
+  wowFlutterDisplayPanels.get('range')?.autofitAll()
+  wowFlutterChart.value?.resetZoom()
+}
+
 /**
  * The crosstalk sweep: the stepped sine's single RUN SWEEP model, from the panel's own `run` emit.
  */
@@ -5497,6 +5614,7 @@ const runnerActive = computed(
     monitorRunning.value ||
     inputNoiseRunning.value ||
     cmrrRunning.value ||
+    wowFlutterRunning.value ||
     soundCard.active.value,
 )
 
@@ -5581,6 +5699,7 @@ function chartOnScreen() {
   if (isMonitor.value) return monitorChart.value
   if (isInputNoise.value) return inputNoiseChart.value
   if (isCmrr.value) return cmrrChart.value
+  if (isWowFlutter.value) return wowFlutterChart.value
   if (isSweepKind.value) return sweepChart.value
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5627,6 +5746,7 @@ const screenshotAvailable = computed(() => {
   if (isMonitor.value) return (monitorStatus.value?.pointCount ?? 0) > 0 || visibleMonitorOverlays.value.length > 0
   if (isInputNoise.value) return inputNoiseStatus.value?.curves != null || visibleInputNoiseOverlays.value.length > 0
   if (isCmrr.value) return cmrrStatus.value?.curves != null || visibleCmrrOverlays.value.length > 0
+  if (isWowFlutter.value) return wowFlutterHasLive.value || visibleWowFlutterOverlays.value.length > 0
   if (isSweepKind.value) return sweepPoints.value.length > 0 || visibleSweepOverlays.value.length > 0
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5781,6 +5901,7 @@ function issueReportClientState(): unknown {
       monitor: monitorRunning.value,
       inputNoise: inputNoiseRunning.value,
       cmrr: cmrrRunning.value,
+      wowFlutter: wowFlutterRunning.value,
     },
     // The third capture rate, which the server cannot see: how many records reached this browser.
     // Its own log line carries the other two and deliberately does not invent this one, so a report
@@ -5960,6 +6081,23 @@ function buildLiveSubject(): ReportSubject | null {
       display: { ...cmrrDisplay.value },
       annotations: liveAnnotations.value,
     }
+  } else if (isWowFlutter.value) {
+    const s = wowFlutterStatus.value
+    subject.sampleRateHz = s?.sampleRateHz ?? 0
+    if (wowFlutterHasLive.value && s) {
+      facts.push({ label: 'Sample rate', value: `${s.sampleRateHz} Hz` })
+      facts.push({ label: 'Test tone', value: `${s.carrierHz.toFixed(2)} Hz` })
+      facts.push({ label: 'Captured', value: `${s.elapsedS.toFixed(1)} s` })
+    }
+    subject.runWarning = s?.warning ?? null
+    subject.data = {
+      kind: 'wowFlutter',
+      left: s?.left ?? null,
+      right: s?.right ?? null,
+      carrierHz: wowFlutterHasLive.value ? (s?.carrierHz ?? null) : null,
+      display: { ...wowFlutterDisplay.value },
+      annotations: liveAnnotations.value,
+    }
   } else if (isSweepKind.value) {
     if (sweepPoints.value.length > 0) facts.push({ label: 'Points', value: String(sweepPoints.value.length) })
     subject.data = {
@@ -6114,6 +6252,7 @@ const anythingLive = computed(
     monitorRunning.value ||
     inputNoiseRunning.value ||
     cmrrRunning.value ||
+    wowFlutterRunning.value ||
     scopeRunning.value,
 )
 
@@ -6286,6 +6425,7 @@ const PARKED_LIVE_STORES: Partial<
   monitor: { switch: switchMonitorOwner, reread: refreshMonitor },
   inputNoise: { switch: switchInputNoiseOwner, reread: refreshInputNoise },
   cmrr: { switch: switchCmrrOwner, reread: refreshCmrr },
+  wowFlutter: { switch: switchWowFlutterOwner, reread: refreshWowFlutter },
   scope: { switch: switchOscilloscopeOwner, reread: refreshOscilloscope },
 }
 
@@ -6380,6 +6520,8 @@ function discardLiveStore(store: LiveStore): Promise<unknown> {
       return clearInputNoiseRun()
     case 'cmrr':
       return clearCmrrRun()
+    case 'wowFlutter':
+      return clearWowFlutterRun()
     case 'scope':
       return api.clearOscilloscope()
   }
@@ -7199,6 +7341,12 @@ function buildTypeParamsJsonCore(): string | undefined {
     return JSON.stringify({ ...JSON.parse(base), ...cmrrDisplayToParams(cmrrDisplay.value) })
   }
 
+  if (isWowFlutter.value) {
+    const base = wowFlutterConfigPanel.value?.buildParamsJson()
+    if (!base) return undefined
+    return JSON.stringify({ ...JSON.parse(base), ...wowFlutterDisplayToParams(wowFlutterDisplay.value) })
+  }
+
   if (isOscilloscope.value) {
     const base = scopeConfigPanel.value?.buildParamsJson()
     if (!base) return undefined
@@ -7502,6 +7650,10 @@ const INPUT_NOISE_ANNOTATION_TABLE: AnnotationTableView[] = [
 ]
 const CMRR_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: CMRR_ANNOTATION_VIEW, label: 'CMRR', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
+const WOW_FLUTTER_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: WOW_FLUTTER_ANNOTATION_VIEW, label: 'Speed deviation', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+  { view: FLUTTER_SPECTRUM_ANNOTATION_VIEW, label: 'Flutter spectrum', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
 ]
 const CROSSTALK_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: CROSSTALK_ANNOTATION_VIEW, label: 'Crosstalk', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
@@ -8166,6 +8318,28 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <div v-else-if="isWowFlutter" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="wowFlutterRunning || !!wowFlutterConfigPanel?.invalid"
+                :title="wowFlutterConfigPanel?.invalid ?? 'Reads the test tone for the time set, then analyses its speed. Stop ends it early and keeps what was read.'"
+                @click="wowFlutterConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!wowFlutterRunning"
+                title="Stops the run and keeps what it read: the figures are those of the time captured, if it holds at least the standards' five seconds past the settle."
+                @click="cancelWowFlutter"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <div v-else-if="isImpulseResponse" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
               <button
                 type="button"
@@ -8275,7 +8449,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save as…
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isCmrr && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isCmrr && !isWowFlutter && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -8286,7 +8460,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save measurement result
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isCmrr && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isCmrr && !isWowFlutter && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -8453,6 +8627,28 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Clear
             </button>
             <button
+              v-if="isWowFlutter"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="wowFlutterRunning || !wowFlutterHasLive"
+              title="Saves the run on screen as a new measurement result: the speed deviation itself, so it can be analysed again, re-weighted and exported."
+              @click="openSaveDialog"
+            >
+              <ToolbarIcon name="save-result" tone="green" />
+              Save wow & flutter result
+            </button>
+            <button
+              v-if="isWowFlutter"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="wowFlutterRunning || !wowFlutterHasLive"
+              title="Clears the run on screen — stop it first. Does not delete anything saved to History, and leaves the settings alone."
+              @click="clearWowFlutter"
+            >
+              <ToolbarIcon name="clear" tone="red" />
+              Clear
+            </button>
+            <button
               v-if="isCmrr"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
@@ -8540,7 +8736,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
             <button
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
-              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning || monitorRunning || inputNoiseRunning || cmrrRunning"
+              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning || monitorRunning || inputNoiseRunning || cmrrRunning || wowFlutterRunning"
               title="A PDF report of what is on screen: chart, notes, settings and readings, as chosen. Stored results have their own Report button in History details."
               @click="openReport(null)"
             >
@@ -10466,6 +10662,106 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 </template>
                 <template #tab-annotations>
                   <AnnotationsDrawerPanel :views="INPUT_NOISE_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
+          </template>
+
+          <!-- Wow & flutter: Tone under Setup; Range and Display under View, one WowFlutterDisplayPanel
+               each; the readings, the spectrum's largest lines, notes and history in the drawer. -->
+          <template v-else-if="isWowFlutter">
+            <IconRailLayout :items="WOW_FLUTTER_RAIL_ITEMS">
+              <template #item-tone>
+                <WowFlutterConfigPanel
+                  ref="wowFlutterConfigPanel"
+                  :running="wowFlutterRunning"
+                  :output-ranges-dbv="generatorLevelRanges"
+                  @run="runWowFlutter"
+                />
+              </template>
+              <template v-for="section in WOW_FLUTTER_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <WowFlutterDisplayPanel
+                  :ref="(el) => onWowFlutterDisplayPanel(section, el)"
+                  :section="section"
+                  :left="wowFlutterShown.left"
+                  :right="wowFlutterShown.right"
+                  v-model:view="wowFlutterDisplay.view"
+                  v-model:weighted="wowFlutterDisplay.weighted"
+                  v-model:show-left="wowFlutterDisplay.showLeft"
+                  v-model:show-right="wowFlutterDisplay.showRight"
+                  v-model:y-auto="wowFlutterDisplay.yAuto"
+                  v-model:y-percent="wowFlutterDisplay.yPercent"
+                  v-model:spectrum-auto="wowFlutterDisplay.spectrumAuto"
+                  v-model:spectrum-top-percent="wowFlutterDisplay.spectrumTopPercent"
+                  v-model:freq-from-hz="wowFlutterDisplay.freqFromHz"
+                  v-model:freq-to-hz="wowFlutterDisplay.freqToHz"
+                  v-model:rpm="wowFlutterDisplay.rpm"
+                  v-model:thick-lines="wowFlutterDisplay.thickLines"
+                />
+              </template>
+
+              <div class="flex min-w-0 flex-col gap-2">
+                <p v-if="wowFlutterStatus?.error" class="text-xs text-red-600 dark:text-red-400">{{ wowFlutterStatus.error }}</p>
+                <p v-else-if="wowFlutterStatus?.warning" class="text-xs text-amber-700 dark:text-amber-400" data-wow-flutter-warning>
+                  {{ wowFlutterStatus.warning }}
+                </p>
+
+                <WowFlutterChart
+                  ref="wowFlutterChart"
+                  v-model:annotations="shownAnnotations"
+                  v-model:annotation-armed="annotationArmed"
+                  :left="wowFlutterStatus?.left ?? null"
+                  :right="wowFlutterStatus?.right ?? null"
+                  :overlays="visibleWowFlutterOverlays"
+                  :display="wowFlutterDisplay"
+                  chrome
+                >
+                  <template #chrome="z">
+                    <WowFlutterChartChrome
+                      :run-tone="wowFlutterTone"
+                      :run-label="wowFlutterStatusHeadline"
+                      :run-detail="wowFlutterStatusDetail || null"
+                      :run-settings="wowFlutterRunSettings"
+                      :run-fraction="wowFlutterFraction"
+                      :status="wowFlutterStatus"
+                      :left="wowFlutterShown.left"
+                      :right="wowFlutterShown.right"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :overlays="overlays"
+                      v-model:view="wowFlutterDisplay.view"
+                      v-model:weighted="wowFlutterDisplay.weighted"
+                      v-model:show-left="wowFlutterDisplay.showLeft"
+                      v-model:show-right="wowFlutterDisplay.showRight"
+                      v-model:thick-lines="wowFlutterDisplay.thickLines"
+                      @autofit="autofitWowFlutterChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                    />
+                  </template>
+                </WowFlutterChart>
+              </div>
+
+              <ResultsDrawer :tabs="WOW_FLUTTER_DRAWER_TABS" :badges="drawerBadges">
+                <template #tab-measurements>
+                  <WowFlutterMeasurementsPanel
+                    :left="wowFlutterShown.left"
+                    :right="wowFlutterShown.right"
+                    :stored-name="wowFlutterShownStored?.detail.name ?? null"
+                    :carrier-hz="wowFlutterShown.carrierHz"
+                    :rpm="wowFlutterDisplay.rpm"
+                    :warning="wowFlutterShown.warning"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="WOW_FLUTTER_ANNOTATION_TABLE" />
                 </template>
                 <template #tab-notes>
                   <MeasurementNotesPanel />

@@ -82,6 +82,7 @@ public class MeasurementRunGuardTests
             new MonitorRunner(session, pipeline, NullLogger<MonitorRunner>.Instance),
             new InputNoiseRunner(session, pipeline, new MainsFrequencySetting(), NullLogger<InputNoiseRunner>.Instance),
             new CmrrRunner(session, pipeline, NullLogger<CmrrRunner>.Instance),
+            new WowFlutterRunner(session, pipeline, new FlutterEngine(), NullLogger<WowFlutterRunner>.Instance),
         ];
 
         foreach (var runner in runners)

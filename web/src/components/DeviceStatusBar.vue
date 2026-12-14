@@ -535,6 +535,11 @@ const EXTERNAL_SOURCES: { value: SimulatedExternalSourceModel; label: string; ti
     label: 'Pink',
     title: 'Pink noise at −20 dBV — the better stimulus for looking at what a filter chain is doing to the shape of a signal.',
   },
+  {
+    value: 'TapeTransport',
+    label: 'Tape 3150',
+    title: 'A 3150 Hz wow & flutter test tone at −20 dBV from a deck running 0.3 % fast, with 0.10 % of wow at 0.556 Hz and 0.05 % of flutter at 9.6 Hz.',
+  },
 ]
 
 function onSimulatedExternalSourceChange(e: Event) {

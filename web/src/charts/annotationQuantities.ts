@@ -213,6 +213,9 @@ const QUANTITIES: Readonly<Record<string, AnnotationQuantity>> = Object.freeze({
   nvPerRootHz: decades('Noise density', 'nV/√Hz', RATIO_SPACE),
   // --- CMRR (cmrr/display.ts): a rejection, larger is better, on a linear dB axis.
   cmrrDb: fixed('CMRR', 'dB', 1, LINEAR_SPACE),
+  // --- wow and flutter (wowFlutter/display.ts): a speed deviation in % of the mean frequency,
+  //     signed on the time view and a line's peak on the spectrum -- linear either way.
+  flutterPct: fixed('Deviation', '%', 3, LINEAR_SPACE),
 })
 
 /**

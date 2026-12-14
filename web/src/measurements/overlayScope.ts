@@ -12,6 +12,7 @@ import {
   isMonitorKind,
   isInputNoiseKind,
   isCmrrKind,
+  isWowFlutterKind,
   isSteppedResponseKind,
 } from './kinds'
 
@@ -91,6 +92,8 @@ export type CurveOverlayScreen =
   | 'InputNoise'
   /** CMRR, whose overlays are stored differential and common-mode gains against frequency. */
   | 'Cmrr'
+  /** Wow and flutter, whose overlays are stored deviation signals analysed again. */
+  | 'WowFlutter'
 
 /**
  * Which screen a stored result may be overlaid on, for the five kinds whose curves all come out of
@@ -134,6 +137,7 @@ export function curveOverlayScreen(kind: string | null | undefined): CurveOverla
   if (isMonitorKind(kind)) return 'Monitor'
   if (isInputNoiseKind(kind)) return 'InputNoise'
   if (isCmrrKind(kind)) return 'Cmrr'
+  if (isWowFlutterKind(kind)) return 'WowFlutter'
   return null
 }
 

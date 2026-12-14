@@ -2,6 +2,7 @@ import type { InjectionKey, Ref } from 'vue'
 import type { DeviceStatus, SimulatedDutModel } from '../api/client'
 import {
   CMRR_KIND,
+  WOW_FLUTTER_KIND,
   CROSSTALK_KIND,
   FREQUENCY_RESPONSE_KIND,
   IMD_VS_AMPLITUDE_KIND,
@@ -183,6 +184,10 @@ export function simulatorHint(kind: string | null | undefined, status: DeviceSta
         return 'The simulator cannot see a cable, so the re-cabling is a model switch: run the differential pass on Straight wire, and at the CONTINUE pause pick "Balanced input, common mode" in the status bar. That model is 70 dB down, rising 6 dB an octave above 1 kHz, so the CMRR reads 70 dB, 65 dB at 1.5 kHz and about 35 dB at 20 kHz — faster at the top than an analog input would fall, the model being a filter sampled at 48 kHz.'
       }
       return `The simulated "${label(dut)}" is not a balanced input. Pick Straight wire in the status bar for the differential pass, and at the CONTINUE pause pick "Balanced input, common mode", as the cables would be moved.`
+
+    case WOW_FLUTTER_KIND:
+      if (status.simulatedExternalSource === 'TapeTransport') return null
+      return 'The simulator\u2019s own generator plays at a perfectly steady frequency, so a run reads no wow or flutter at all. Pick "Tape 3150" under Source in the status bar: a 3150 Hz tone from a deck running 0.3 % fast, with 0.10 % of wow at 0.556 Hz (a record\u2019s rotation at 33⅓) and 0.05 % of flutter at 9.6 Hz. Leave Source at Record, and read for 30 s to resolve the wow line.'
 
     case OUTPUT_IMPEDANCE_KIND:
       if (status.simulatedOutputStage === 'None') {

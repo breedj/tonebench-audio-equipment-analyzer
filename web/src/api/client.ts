@@ -340,7 +340,7 @@ export interface SimulatedProfileRequest {
  * removes the feedback loop: the simulator wires its generator to its own input, so adding would be
  * an insert patched back to itself.
  */
-export type SimulatedExternalSourceModel = 'None' | 'Tone' | 'PinkNoise'
+export type SimulatedExternalSourceModel = 'None' | 'Tone' | 'PinkNoise' | 'TapeTransport'
 
 /** How a voltage was entered. A card calibrated against the wrong one is 3.01 dB out. */
 export type VoltageEntryUnitName = 'Rms' | 'Peak'
@@ -5009,6 +5009,110 @@ export interface CmrrParameters extends CmrrStartRequest {
   warning?: string | null
 }
 
+/** Where a wow and flutter run's tone comes from: a test record or tape, or the generator (a three-head deck). */
+export type WowFlutterSource = 'Record' | 'PlayTone'
+
+/** POST /api/wow-flutter/start. A duration of 0 runs until Stop, at most ten minutes. */
+export interface WowFlutterStartRequest {
+  carrierHz: number
+  source: WowFlutterSource
+  levelValue: number
+  levelUnit: 'Dbv' | 'Volt' | 'MilliVolt'
+  readLeft: boolean
+  readRight: boolean
+  durationS: number
+  sampleRateHz: number
+}
+
+export interface WowFlutterStarted {
+  sampleRateHz: number
+  /** The carrier the run reads against -- a played tone's is its bin-snapped frequency. */
+  carrierHz: number
+  durationS: number
+}
+
+/** WowFlutterReadings server-side: every figure in % of the mean frequency, the speed error of the nominal carrier. */
+export interface WowFlutterReadings {
+  meanFrequencyHz: number | null
+  speedErrorPercent: number | null
+  driftPercent: number | null
+  weighted2SigmaPercent: number | null
+  weightedRmsPercent: number | null
+  weightedPeakPercent: number | null
+  unweightedPeakPercent: number | null
+  unweightedRmsPercent: number | null
+  wowRmsPercent: number | null
+  flutterRmsPercent: number | null
+  analysedSeconds: number
+  invalidSeconds: number
+  dropouts: number
+}
+
+/** One line of the flutter spectrum. */
+export interface WowFlutterLine {
+  frequencyHz: number
+  percent: number
+}
+
+/** One input's analysis: readings, the deviation against time as min / max columns, and the flutter spectrum. */
+export interface WowFlutterChannel {
+  readings: WowFlutterReadings
+  carrierLevelDbv: number | null
+  timeS: number[]
+  unweightedMin: (number | null)[]
+  unweightedMax: (number | null)[]
+  weightedMin: (number | null)[]
+  weightedMax: (number | null)[]
+  spectrumHz: number[]
+  spectrumPercent: number[]
+  peaks: WowFlutterLine[]
+  spectrumResolutionHz: number
+}
+
+/** GET /api/wow-flutter/status, and the status a poll carries. */
+export interface WowFlutterStatus {
+  running: boolean
+  phase: ResponsePhaseName
+  error: string | null
+  warning: string | null
+  source: WowFlutterSource
+  carrierHz: number
+  sampleRateHz: number
+  durationS: number
+  elapsedS: number
+  inputRangeDbv: number | null
+  generatorAmpDbv: number
+  generation: number
+  left: WowFlutterChannel | null
+  right: WowFlutterChannel | null
+}
+
+export interface WowFlutterPollResponse {
+  stamp: number
+  status: WowFlutterStatus
+}
+
+/** GET /api/measurements/{id}/wow-flutter: a stored result, re-analysed from its stored deviation signal. */
+export interface WowFlutterStoredResult {
+  carrierHz: number
+  source: WowFlutterSource
+  durationS: number
+  left: WowFlutterChannel | null
+  right: WowFlutterChannel | null
+  warning?: string | null
+}
+
+/** A wow and flutter type's params_json -- WowFlutterParameters server-side, plus the display fields the screen adds. */
+export interface WowFlutterParameters extends WowFlutterStartRequest {
+  deviationRateHz?: number | null
+  channels?: string[] | null
+  leftCarrierLevelDbv?: number | null
+  rightCarrierLevelDbv?: number | null
+  inputRangeDbv?: number | null
+  generatorDbv?: number | null
+  warning?: string | null
+}
+
 /**
  * What every runner-backed save takes -- the sweeps, the two frequency responses, crosstalk, output
  * impedance, impedance and the impulse response.
@@ -6743,6 +6847,32 @@ export const api = {
 
   getStoredCmrr: (measurementId: number) =>
     request<CmrrStoredResult>(`/measurements/${measurementId}/cmrr`),
+
+  // Wow and flutter: the same long poll, the whole status each time -- the analysis is redone over
+  // the whole run on every pass, so there is nothing to send by increments.
+  startWowFlutter: (req: WowFlutterStartRequest) =>
+    request<WowFlutterStarted>('/wow-flutter/start', { method: 'POST', body: JSON.stringify(req) }),
+
+  cancelWowFlutter: () => request<WowFlutterStatus>('/wow-flutter/cancel', { method: 'POST' }),
+
+  clearWowFlutter: () => request<WowFlutterStatus>('/wow-flutter/clear', { method: 'POST' }),
+
+  getWowFlutterStatus: () => request<WowFlutterStatus>('/wow-flutter/status'),
+
+  pollWowFlutter: (after: number | null, waitMs: number, signal?: AbortSignal) =>
+    request<WowFlutterPollResponse | undefined>(
+      `/wow-flutter/poll${after === null ? '' : `?after=${after}&waitMs=${waitMs}`}`,
+      { signal },
+    ),
+
+  setWowFlutterOwner: (owner: string | null) =>
+    request<WowFlutterStatus>('/wow-flutter/owner', { method: 'POST', body: JSON.stringify({ owner }) }),
+
+  saveWowFlutter: (req: SaveRunRequest) =>
+    request<{ id: number }>('/wow-flutter/save', { method: 'POST', body: JSON.stringify(req) }),
+
+  getStoredWowFlutter: (measurementId: number) =>
+    request<WowFlutterStoredResult>(`/measurements/${measurementId}/wow-flutter`),
 
   // The oscilloscope. The usual six verbs plus `getOscilloscopeRecord`, which is this one's own:
   // the samples do not travel on the socket at all. One second of 192 kS/s stereo is 1.5 MB and

@@ -44,6 +44,7 @@ export function annotationsOf(data: ReportSubjectData): ChartAnnotation[] {
     case 'monitor':
     case 'inputNoise':
     case 'cmrr':
+    case 'wowFlutter':
       return data.annotations
     default:
       return []

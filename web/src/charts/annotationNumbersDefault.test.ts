@@ -45,6 +45,7 @@ describe('the annotationNumbers prop', () => {
       'ResponseSPlaneChart.vue',
       'SpectrogramChart.vue',
       'ThdSweepChart.vue',
+      'WowFlutterChart.vue',
     ])
   })
 

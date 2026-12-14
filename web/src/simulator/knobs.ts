@@ -13,6 +13,7 @@ import {
   POT_TRACKING_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
+  WOW_FLUTTER_KIND,
   THD_VS_FREQUENCY_KIND,
 } from '../measurements/kinds'
 
@@ -134,8 +135,10 @@ export function visibleSimulatorKnobs(
   // the input captured -- but an engaged source REPLACES the generator's contribution at the input
   // on every measurement, so hiding it while engaged would leave every reading coming from a signal
   // nothing on screen names, which is the worse fault.
+  // Wow and flutter is the other screen that reads it, the tape transport being the only simulated
+  // source whose speed wanders -- the knob a hint on that screen sends the reader to.
   const externalSource =
-    kind === FFT_SPECTRUM_KIND || (status?.simulatedExternalSource ?? 'None') !== 'None'
+    kind === FFT_SPECTRUM_KIND || kind === WOW_FLUTTER_KIND || (status?.simulatedExternalSource ?? 'None') !== 'None'
 
   return {
     // Hum and noise are added to both channels after the DUT, the output stage and the crosstalk, so

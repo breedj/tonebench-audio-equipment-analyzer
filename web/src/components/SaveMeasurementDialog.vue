@@ -4,7 +4,7 @@ import Modal from './Modal.vue'
 import { useProjects } from '../composables/useProjects'
 import { useMeasurements } from '../composables/useMeasurements'
 import { useAnnotations } from '../composables/useAnnotations'
-import { isCrosstalkKind, isFrequencyResponseKind, isImpedanceKind, isOutputImpedanceKind, isPotTrackingKind, isMonitorKind, isInputNoiseKind, isCmrrKind,
+import { isCrosstalkKind, isFrequencyResponseKind, isImpedanceKind, isOutputImpedanceKind, isPotTrackingKind, isMonitorKind, isInputNoiseKind, isCmrrKind, isWowFlutterKind,
   isImpulseResponseKind, isImdSweepKind, isOscilloscopeKind, isSweepKind } from '../measurements/kinds'
 
 const props = defineProps<{ open: boolean }>()
@@ -16,7 +16,7 @@ const emit = defineEmits<{ close: []; saved: [] }>()
 // itself does; the project is the one the server has open.
 const { currentProject, types, currentTypeId, typeNotes } = useProjects()
 const { save, saveSweep, saveImdSweep, saveResponse, saveImpulse,
-    saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise, saveCmrr, error } = useMeasurements()
+    saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise, saveCmrr, saveWowFlutter, error } = useMeasurements()
 
 const currentType = computed(() => types.value.find((t) => t.id === currentTypeId.value) ?? null)
 
@@ -76,6 +76,7 @@ async function onSave() {
   else if (isMonitorKind(currentType.value.kind)) await saveMonitor(req)
   else if (isInputNoiseKind(currentType.value.kind)) await saveInputNoise(req)
   else if (isCmrrKind(currentType.value.kind)) await saveCmrr(req)
+  else if (isWowFlutterKind(currentType.value.kind)) await saveWowFlutter(req)
   else if (isImpulseResponseKind(currentType.value.kind)) await saveImpulse(req)
   else if (isFrequencyResponseKind(currentType.value.kind)) await saveResponse(req, currentType.value.kind)
   // The IMD sweep before the generic sweep arm: it is a sweep kind, but its own runner holds the points.

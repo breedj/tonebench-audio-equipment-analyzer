@@ -29,7 +29,7 @@ public class RunOwnerCoverageTests
             .OrderBy(t => t.Name, StringComparer.Ordinal)];
 
     [Fact]
-    public void TheRunnersThatParkARunAreTheThirteenThisTestExpects()
+    public void TheRunnersThatParkARunAreTheFourteenThisTestExpects()
     {
         // Named rather than counted, so that adding a runner is a decision taken here — the two
         // tests below then hold it to the whole contract.
@@ -37,7 +37,7 @@ public class RunOwnerCoverageTests
             [
                 "CmrrRunner", "CrosstalkRunner", "FrequencyResponseRunner", "ImdSweepRunner", "ImpedanceRunner",
                 "ImpulseResponseRunner", "InputNoiseRunner", "MonitorRunner", "OscilloscopeRunner", "OutputImpedanceRunner",
-                "PotTrackingRunner", "SteppedResponseRunner", "ThdSweepRunner",
+                "PotTrackingRunner", "SteppedResponseRunner", "ThdSweepRunner", "WowFlutterRunner",
             ],
             ParkingRunners.Select(t => t.Name));
     }

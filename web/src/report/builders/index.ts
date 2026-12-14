@@ -11,6 +11,7 @@ import {
   isMonitorKind,
   isInputNoiseKind,
   isCmrrKind,
+  isWowFlutterKind,
   isSweepKind,
 } from '../../measurements/kinds'
 import type { ReportElementId } from '../elements'
@@ -22,6 +23,7 @@ import { potTrackingSections } from './potTracking'
 import { monitorSections } from './monitor'
 import { inputNoiseSections } from './inputNoise'
 import { cmrrSections } from './cmrr'
+import { wowFlutterSections } from './wowFlutter'
 import { frequencyResponseSections } from './frequencyResponse'
 import { descriptionSections, genericSettingsSection } from './generic'
 import { impedanceSections } from './impedance'
@@ -63,6 +65,7 @@ function kindSections(subject: ReportSubject, elements: readonly ReportElementId
   if (isMonitorKind(subject.kind)) return monitorSections(subject, elements)
   if (isInputNoiseKind(subject.kind)) return inputNoiseSections(subject, elements)
   if (isCmrrKind(subject.kind)) return cmrrSections(subject, elements)
+  if (isWowFlutterKind(subject.kind)) return wowFlutterSections(subject, elements)
   if (isSweepKind(subject.kind)) return sweepSections(subject, elements)
   if (isImpedanceKind(subject.kind)) return impedanceSections(subject, elements)
   if (isImpulseResponseKind(subject.kind)) return impulseResponseSections(subject, elements)

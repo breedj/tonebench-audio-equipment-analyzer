@@ -436,6 +436,80 @@ public static class CsvExporter
         return sb.ToString();
     }
 
+    /// <summary>
+    /// A wow and flutter result: one row per deviation sample, per input the deviation and the
+    /// weighted deviation in % of the mean frequency and whether that sample was a reading, with the
+    /// run's figures as comments. Re-analysed from the stored signal by the same code as the run, so
+    /// the file and the screen cannot quote different figures.
+    /// </summary>
+    /// <param name="channelNames">Which input each stored channel is ("Left", "Right"), in order.</param>
+    public static string ExportWowFlutter(MeasurementDetail detail, StoredPcm pcm, double carrierHz, IReadOnlyList<string> channelNames)
+    {
+        if (pcm.Channels.Length == 0)
+            throw new ArgumentException("A wow and flutter result needs at least one channel.", nameof(pcm));
+
+        var analyses = new WowFlutterAnalysis[pcm.Channels.Length];
+        for (int ch = 0; ch < analyses.Length; ch++)
+            analyses[ch] = WowFlutter.Analyse(Array.ConvertAll(pcm.Channels[ch], v => (float)v), pcm.SampleRateHz, carrierHz);
+
+        static string G(double? v) => v is { } x ? x.ToString("G6", CultureInfo.InvariantCulture) : "";
+
+        var sb = new StringBuilder();
+        WriteResultComments(sb, detail);
+        WriteComment(sb, "carrier_hz", carrierHz.ToString(CultureInfo.InvariantCulture));
+        WriteComment(sb, "deviation_rate_hz", pcm.SampleRateHz.ToString("G9", CultureInfo.InvariantCulture));
+        WriteComment(sb, "percent_of", "the mean frequency; the speed error is of the nominal carrier");
+        WriteComment(sb, "deviation_band", "0.2-200 Hz, unweighted");
+        WriteComment(sb, "weighting", "CCIR 409-2 / IEC 60386 / AES6");
+        for (int ch = 0; ch < analyses.Length; ch++)
+        {
+            string name = (ch < channelNames.Count ? channelNames[ch] : $"ch{ch}").ToLowerInvariant();
+            var r = analyses[ch].Readings;
+            WriteComment(sb, $"{name}_mean_frequency_hz", G(r.MeanFrequencyHz));
+            WriteComment(sb, $"{name}_speed_error_percent", G(r.SpeedErrorPercent));
+            WriteComment(sb, $"{name}_drift_percent", G(r.DriftPercent));
+            WriteComment(sb, $"{name}_weighted_2sigma_percent", G(r.Weighted2SigmaPercent));
+            WriteComment(sb, $"{name}_weighted_rms_percent", G(r.WeightedRmsPercent));
+            WriteComment(sb, $"{name}_weighted_peak_percent", G(r.WeightedPeakPercent));
+            WriteComment(sb, $"{name}_unweighted_peak_percent", G(r.UnweightedPeakPercent));
+            WriteComment(sb, $"{name}_unweighted_rms_percent", G(r.UnweightedRmsPercent));
+            WriteComment(sb, $"{name}_wow_rms_percent", G(r.WowRmsPercent));
+            WriteComment(sb, $"{name}_flutter_rms_percent", G(r.FlutterRmsPercent));
+            WriteComment(sb, $"{name}_analysed_s", G(r.AnalysedSeconds));
+            WriteComment(sb, $"{name}_dropouts", r.Dropouts.ToString(CultureInfo.InvariantCulture));
+        }
+
+        sb.Append("time_s");
+        for (int ch = 0; ch < analyses.Length; ch++)
+        {
+            string name = (ch < channelNames.Count ? channelNames[ch] : $"ch{ch}").ToLowerInvariant();
+            sb.Append($",{name}_deviation_percent,{name}_weighted_percent,{name}_valid");
+        }
+
+        sb.Append('\n');
+
+        int frames = pcm.Channels[0].Length;
+        for (int i = 0; i < frames; i++)
+        {
+            sb.Append((i / pcm.SampleRateHz).ToString("G9", CultureInfo.InvariantCulture));
+            foreach (var a in analyses)
+            {
+                bool valid = i < a.Unweighted.Length && !double.IsNaN(a.Unweighted[i]);
+                sb.Append(',');
+                if (valid)
+                    sb.Append(a.Unweighted[i].ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(',');
+                if (valid)
+                    sb.Append(a.Weighted[i].ToString("G6", CultureInfo.InvariantCulture));
+                sb.Append(valid ? ",1" : ",0");
+            }
+
+            sb.Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
     public static string ExportImpulse(MeasurementDetail detail, StoredImpulseResult impulse)
     {
         if (impulse.Impulses.Count == 0)

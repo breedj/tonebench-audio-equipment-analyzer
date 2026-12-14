@@ -10,6 +10,7 @@ import {
   type MonitorStoredResult,
   type InputNoiseStoredResult,
   type CmrrStoredResult,
+  type WowFlutterStoredResult,
   type SaveMeasurementRequest,
   type SaveRunRequest,
   type ScopeRecordResponse,
@@ -32,6 +33,7 @@ import {
   isMonitorKind,
   isInputNoiseKind,
   isCmrrKind,
+  isWowFlutterKind,
   isSteppedResponseKind,
   isSweepKind,
 } from '../measurements/kinds'
@@ -106,6 +108,8 @@ export interface OverlayEntry {
   inputNoise?: InputNoiseStoredResult
   /** A stored CMRR run's curves. Undefined for every other kind. */
   cmrr?: CmrrStoredResult
+  /** A stored wow and flutter run, re-analysed from its stored deviation. Undefined for every other kind. */
+  wowFlutter?: WowFlutterStoredResult
 
   /**
    * A stepped-sine response result's per-point captures, in the shape the live run holds them — so
@@ -465,6 +469,19 @@ export function useMeasurements() {
    * own, so it goes through its own endpoint even though the curves are identical.
    */
   /** Saves the output-impedance run on screen — its Zout row and the two gain rows, through its own endpoint. */
+  /** Saves the wow and flutter run on hand -- its deviation signal, through its own endpoint. */
+  async function saveWowFlutter(req: SaveRunRequest) {
+    try {
+      const result = await api.saveWowFlutter(req)
+      await load()
+      error.value = null
+      return result
+    } catch (e) {
+      error.value = (e as Error).message
+      throw e
+    }
+  }
+
   /** Saves the CMRR run on hand -- its two gains per input, through its own endpoint. */
   async function saveCmrr(req: SaveRunRequest) {
     try {
@@ -682,9 +699,11 @@ export function useMeasurements() {
       const inputNoise = isInputNoiseKind(detail.kind) ? await api.getStoredInputNoise(resultId) : undefined
       // A CMRR run: its two gains per input, and what drove the tied pair.
       const cmrr = isCmrrKind(detail.kind) ? await api.getStoredCmrr(resultId) : undefined
+      // A wow and flutter run: its stored deviation, analysed again by the same code as the run.
+      const wowFlutter = isWowFlutterKind(detail.kind) ? await api.getStoredWowFlutter(resultId) : undefined
       overlays.value = [
         ...overlays.value,
-        { id: resultId, detail, visible: true, sweepPoints, sweepMethod, sweepFamily, sweepEndFreqHz, responseTraces, responsePreviews, impulseTrace, harmonicCurves, impedanceTraces, scopeRecord, potTracking, monitor, inputNoise, cmrr },
+        { id: resultId, detail, visible: true, sweepPoints, sweepMethod, sweepFamily, sweepEndFreqHz, responseTraces, responsePreviews, impulseTrace, harmonicCurves, impedanceTraces, scopeRecord, potTracking, monitor, inputNoise, cmrr, wowFlutter },
       ]
       error.value = null
     } catch (e) {
@@ -957,7 +976,7 @@ export function useMeasurements() {
   // with nothing to show it on. HistoryTable loads on mount and on every type change,
   // which covers every screen the list is shown on.
 
-  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise, saveCmrr,
+  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise, saveCmrr, saveWowFlutter,
     update, remove,
     addOverlay, reloadOverlay, removeOverlay, pruneOverlaysToTypes, clearOverlays, switchOverlays, forgetParkedSelections, setOverlayVisible, setOverlayWindow,
     setScopeOverlayWindow,

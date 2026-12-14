@@ -56,6 +56,7 @@ export type LiveStore =
   | 'monitor'
   | 'inputNoise'
   | 'cmrr'
+  | 'wowFlutter'
 
 /**
  * A project as the first half of an owner key: <b>which project file</b>, not which row.
@@ -149,6 +150,8 @@ export function liveStoreForKind(kind: string | null | undefined): LiveStore | n
       return 'inputNoise'
     case 'Cmrr':
       return 'cmrr'
+    case 'WowFlutter':
+      return 'wowFlutter'
     default:
       return null
   }

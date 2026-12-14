@@ -64,6 +64,8 @@ const EXPECTED: Record<string, SimulatorKnob[]> = {
   // Each input's own gain at its own tone in two passes; the common-mode pass reads a residue at
   // the floor, which noise and hum decide, and nothing is a ratio of the two inputs.
   Cmrr: ['noise', 'hum'],
+  // The tape transport is the source this screen is verified on: the knob a hint sends the reader to.
+  WowFlutter: ['noise', 'hum', 'externalSource'],
 }
 
 describe('visibleSimulatorKnobs', () => {

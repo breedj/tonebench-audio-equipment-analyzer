@@ -30,6 +30,7 @@ import { potTrackingAnnotationsFromParams, potTrackingDisplayFromParams } from '
 import { monitorAnnotationsFromParams, monitorDisplayFromParams } from '../monitor/display'
 import { inputNoiseAnnotationsFromParams, inputNoiseDisplayFromParams } from '../inputNoise/display'
 import { cmrrAnnotationsFromParams, cmrrDisplayFromParams } from '../cmrr/display'
+import { wowFlutterAnnotationsFromParams, wowFlutterDisplayFromParams } from '../wowFlutter/display'
 import { useMainsFrequency } from '../composables/useMainsFrequency'
 import { zoutResolutionFromParams } from '../outputImpedance/readings'
 import { defaultImpulseDisplay, impulseDisplayFromParams } from '../measurements/impulseDisplay'
@@ -41,6 +42,7 @@ import {
   isMonitorKind,
   isInputNoiseKind,
   isCmrrKind,
+  isWowFlutterKind,
   isFrequencyResponseKind,
   isImpedanceKind,
   isImpulseResponseKind,
@@ -412,6 +414,20 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       mainsHz: useMainsFrequency().mainsFrequencyHz.value,
       display: cmrrDisplayFromParams(displayParams),
       annotations: cmrrAnnotationsFromParams(detail.paramsJson),
+      stored,
+    }
+  }
+
+  if (isWowFlutterKind(detail.kind)) {
+    // The stored deviation, analysed again by the same code as the run; the display is the type's.
+    const stored = await api.getStoredWowFlutter(detail.resultId)
+    return {
+      kind: 'wowFlutter',
+      left: stored.left,
+      right: stored.right,
+      carrierHz: stored.carrierHz,
+      display: wowFlutterDisplayFromParams(displayParams),
+      annotations: wowFlutterAnnotationsFromParams(detail.paramsJson),
       stored,
     }
   }

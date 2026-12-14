@@ -10,6 +10,7 @@ import {
   isMonitorKind,
   isInputNoiseKind,
   isCmrrKind,
+  isWowFlutterKind,
   isSweepKind,
 } from '../measurements/kinds'
 
@@ -94,6 +95,12 @@ const CMRR_MEASUREMENTS: ReportElement = {
   id: 'measurements',
   label: 'Measurements',
   hint: 'Each input’s rejection at the mains frequency, 1 kHz and 10 kHz, the worst point and how many points were at the floor — the Measurements tab.',
+}
+
+const WOW_FLUTTER_MEASUREMENTS: ReportElement = {
+  id: 'measurements',
+  label: 'Measurements',
+  hint: 'Each input’s weighted wow & flutter (2σ, RMS, peak), unweighted peak and RMS, wow, flutter, speed error and drift, and the spectrum’s largest lines — the Measurements tab.',
 }
 
 const MONITOR_MEASUREMENTS: ReportElement = {
@@ -203,6 +210,7 @@ export function reportElementsForKind(kind: string | null | undefined): readonly
   if (isMonitorKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, MONITOR_MEASUREMENTS]
   if (isInputNoiseKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, INPUT_NOISE_MEASUREMENTS]
   if (isCmrrKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, CMRR_MEASUREMENTS]
+  if (isWowFlutterKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, WOW_FLUTTER_MEASUREMENTS]
   if (isSweepKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SWEEP_MEASUREMENTS]
   if (isImpedanceKind(kind))
     return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, IMPEDANCE_MEASUREMENTS, IMPEDANCE_COMPONENT, IMPEDANCE_EQUIVALENT]

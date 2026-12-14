@@ -79,6 +79,14 @@ withDefaults(defineProps<{ kind: string; size?: number }>(), { size: 20 })
     <path d="M18 12h4" opacity="0.4" stroke-dasharray="1.5 2" />
     <path d="M10.5 9.5h2M11.5 8.5v2M10.5 14.5h2" stroke-width="1.5" />
   </svg>
+  <!-- Wow & flutter: a record turning on its spindle, over a tone whose period wanders -- the
+       speed of the one written into the other. -->
+  <svg v-else-if="kind === 'WowFlutter'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="8.5" r="6" />
+    <circle cx="12" cy="8.5" r="1" fill="currentColor" stroke="none" />
+    <path d="M12 4.5a4 4 0 0 1 4 4" opacity="0.5" stroke-width="1.5" />
+    <path d="M2 20c1-2.5 2-2.5 3 0s1.6 2.5 2.6 0 2.4-2.5 3.6 0 3 2.5 4.5 0 3.5-2.5 6.3 0" />
+  </svg>
   <!-- Potentiometer tracking: a knob with its pointer, over two lines that run together and then
        part -- two gangs that track until they do not. -->
   <svg v-else-if="kind === 'PotTracking'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

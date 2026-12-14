@@ -22,7 +22,7 @@ public sealed class DeviceSessionService(
     SoundCardSetting? soundCard = null, StreamRecorder? streamRecorder = null,
     AutoRangeStepDownDelaySetting? stepDownDelay = null, SplitDeviceSetting? split = null,
     ScopeTriggerEngine? scopeEngine = null, CurrentProjectFile? projectFile = null,
-    StimulusPreparation? preparation = null)
+    StimulusPreparation? preparation = null, FlutterEngine? flutterEngine = null)
     : IDisposable, IMeasurementRun
 {
     /// <summary>
@@ -3525,7 +3525,7 @@ public sealed class DeviceSessionService(
             // The drop counters go in as one sum because only their *movement* is read —
             // a record they move across is spliced. They are per-acquisition, so the
             // absolute value would read exactly like a fresh fault after a stale run.
-            if (scopeEngine is not null)
+            if (scopeEngine is not null || flutterEngine is not null)
             {
                 // One array for the life of the stream, refilled per block rather than
                 // allocated per block: this runs once per 4096 frames for as long as the
@@ -3536,11 +3536,16 @@ public sealed class DeviceSessionService(
                 for (int ch = 0; ch < scopeGains.Length; ch++)
                     scopeGains[ch] = externalGain?.LinearScale(ch) ?? 1.0;
 
-                scopeEngine.Write(
+                scopeEngine?.Write(
                     block.Samples,
                     scopeGains,
                     streamBroke,
                     _device.DroppedRxChunks + DroppedBlocks);
+
+                // The fourth consumer the comment above anticipated: wow and flutter's demodulators,
+                // which need the stream without the pipeline's record seams. Returns at once unless
+                // a run has armed it.
+                flutterEngine?.Write(block.Samples, scopeGains, streamBroke);
             }
 
             spectrumPipeline.Enqueue(block); // takes ownership — disposes the block itself

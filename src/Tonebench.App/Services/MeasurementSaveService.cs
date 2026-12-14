@@ -42,7 +42,8 @@ public sealed class MeasurementSaveService(
     PotTrackingRunner? potTrackingRunner = null,
     MonitorRunner? monitorRunner = null,
     InputNoiseRunner? inputNoiseRunner = null,
-    CmrrRunner? cmrrRunner = null)
+    CmrrRunner? cmrrRunner = null,
+    WowFlutterRunner? wowFlutterRunner = null)
 {
     // Reuses the app's own HTTP JSON options (JsonStringEnumConverter etc, configured once in
     // Program.cs) rather than a second, independently-drifting JsonSerializerOptions instance —
@@ -201,11 +202,21 @@ public sealed class MeasurementSaveService(
     /// </summary>
     public static bool IsCmrrKind(string kind) => kind is CmrrKind;
 
+    /// <summary>A test tone's speed error, wow and flutter -- <see cref="WowFlutterRunner"/>. Mirrors web/src/measurements/kinds.ts.</summary>
+    public const string WowFlutterKind = "WowFlutter";
+
+    /// <summary>
+    /// Whether a kind's result is a wow and flutter run. Its own predicate: the deviation signal is in
+    /// <c>capture.pcm</c>, like a waveform, but it is a frequency and not volts, and only the wow and
+    /// flutter analysis can read it.
+    /// </summary>
+    public static bool IsWowFlutterKind(string kind) => kind is WowFlutterKind;
+
     /// <summary>Whether a kind's configuration lives only in its panel, with nothing live to snapshot — see <see cref="ResolveTypeParamsJson"/>.</summary>
     public static bool HasNoLiveConfiguration(string kind) =>
         IsSweepKind(kind) || IsFrequencyResponseKind(kind) || IsImpulseResponseKind(kind) || IsImpedanceKind(kind) || IsCrosstalkKind(kind)
         || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind) || IsPotTrackingKind(kind) || IsMonitorKind(kind)
-        || IsInputNoiseKind(kind) || IsCmrrKind(kind);
+        || IsInputNoiseKind(kind) || IsCmrrKind(kind) || IsWowFlutterKind(kind);
 
     /// <summary>
     /// Every kind this build has a screen for, i.e. every <c>*Kind</c> constant above -- the same set
@@ -216,7 +227,7 @@ public sealed class MeasurementSaveService(
     [
         FftSpectrumKind, ThdVsFrequencyKind, ThdVsAmplitudeKind, ImdVsAmplitudeKind, FrequencyResponseKind,
         SteppedResponseKind, CrosstalkKind, OutputImpedanceKind, OscilloscopeKind, ImpulseResponseKind, ImpedanceKind,
-        PotTrackingKind, MonitorKind, InputNoiseKind, CmrrKind,
+        PotTrackingKind, MonitorKind, InputNoiseKind, CmrrKind, WowFlutterKind,
     ];
 
     /// <summary>
@@ -522,6 +533,21 @@ public sealed class MeasurementSaveService(
             MeasureAnalyzerFloor: false), SerializerOptions);
 
     /// <summary>
+    /// A brand-new wow and flutter type's <c>params_json</c>: a 3150 Hz test record on the left
+    /// input, thirty seconds at 48 kHz.
+    /// </summary>
+    public string DefaultWowFlutterParametersJson() =>
+        AppJson.Serialize(new WowFlutterParameters(
+            CarrierHz: WowFlutterRequest.DefaultCarrierHz,
+            Source: nameof(WowFlutterSource.Record),
+            LevelValue: WowFlutterRequest.DefaultLevelDbv,
+            LevelUnit: nameof(ThdSweepLevelUnit.Dbv),
+            ReadLeft: true,
+            ReadRight: false,
+            DurationS: WowFlutterRequest.DefaultDurationS,
+            SampleRateHz: WowFlutterRequest.DefaultSampleRateHz), SerializerOptions);
+
+    /// <summary>
     /// A brand-new CMRR type's <c>params_json</c>: 20 Hz–20 kHz at three points an octave, the
     /// differential pass at -20 dBV and the common-mode pass 20 dB louder, the left input.
     /// </summary>
@@ -754,6 +780,9 @@ public sealed class MeasurementSaveService(
 
         if (IsCmrrKind(kind))
             return existingParamsJson ?? DefaultCmrrParametersJson();
+
+        if (IsWowFlutterKind(kind))
+            return existingParamsJson ?? DefaultWowFlutterParametersJson();
 
         if (IsImpedanceKind(kind))
             return existingParamsJson ?? DefaultImpedanceParametersJson(globalCalibrationAvailable, globalShortAvailable);
@@ -1318,6 +1347,76 @@ public sealed class MeasurementSaveService(
     /// filtering are all computed from the samples, so a result that kept only a 200-column curve
     /// could be looked at and never read again.</para>
     /// </summary>
+    /// <summary>
+    /// Saves the wow and flutter run on hand: the deviation signal itself in <c>capture.pcm</c>, one
+    /// channel per input read, so the stored result is re-analysed by the same code and reads the
+    /// same figures -- re-weighted, its spectrum redrawn, its CSV written -- with nothing derived
+    /// stored beside it to disagree.
+    /// </summary>
+    public async Task<long> SaveWowFlutterAsync(long measurementTypeId, string name, string? notes, IReadOnlyList<JsonElement>? annotations, CancellationToken ct)
+    {
+        var runner = wowFlutterRunner
+            ?? throw new InvalidOperationException("Wow and flutter is not available.");
+        if (runner.Running)
+            throw new InvalidOperationException("Wait for the measurement to finish before saving it.");
+
+        var run = runner.RunRecord
+            ?? throw new InvalidOperationException("No wow and flutter has been measured yet.");
+        var request = run.Request;
+
+        var channels = new List<string>();
+        var samples = new List<double[]>();
+        foreach (var (input, deviation) in new[] { ("Left", run.Left), ("Right", run.Right) })
+        {
+            if (deviation is null)
+                continue;
+            channels.Add(input);
+            samples.Add(Array.ConvertAll(deviation, v => (double)v));
+        }
+
+        if (samples.Count == 0 || samples[0].Length == 0)
+            throw new InvalidOperationException("No wow and flutter has been measured yet.");
+
+        // Both inputs are demodulated from the same blocks, so they are the same length; a stop
+        // between the two writes of one block is the one way they could differ by a sample.
+        int frames = samples.Min(c => c.Length);
+        for (int i = 0; i < samples.Count; i++)
+            if (samples[i].Length != frames)
+                samples[i] = samples[i][..frames];
+
+        string paramsJson = AppJson.Serialize(
+            new WowFlutterParameters(
+                request.CarrierHz, request.Source.ToString(), request.LevelValue, request.LevelUnit.ToString(),
+                request.ReadLeft, request.ReadRight, request.DurationS, request.SampleRateHz,
+                CaptureDelayMs: session.LastAppliedCaptureDelayMs,
+                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                OutputBalanced: session.OutputBalancedStamp,
+                ChartAnnotations: annotations)
+            {
+                DeviationRateHz = run.DeviationRateHz,
+                Channels = channels,
+                LeftCarrierLevelDbv = run.LeftCarrierLevelDbv,
+                RightCarrierLevelDbv = run.RightCarrierLevelDbv,
+                InputRangeDbv = run.InputRangeDbv,
+                GeneratorDbv = request.PlaysTone ? run.GeneratorAmpDbv : null,
+                Warning = run.Warning,
+            },
+            SerializerOptions);
+
+        var info = session.Info;
+        return await measurementRepository.SaveWaveformResultAsync(
+            new WaveformSaveRequest(
+                measurementTypeId, name, notes, paramsJson,
+                run.DeviationRateHz,
+                samples,
+                run.InputRangeDbv,
+                session.OutputRangeDbv,
+                GenJson: null,
+                info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false),
+            ct);
+    }
+
     public async Task<long> SaveOscilloscopeAsync(
         long measurementTypeId,
         string name,

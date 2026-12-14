@@ -18,6 +18,7 @@ import { defineAsyncComponent, h } from 'vue'
 import {
   CROSSTALK_KIND,
   CMRR_KIND,
+  WOW_FLUTTER_KIND,
   OUTPUT_IMPEDANCE_KIND,
   FFT_SPECTRUM_KIND,
   FREQUENCY_RESPONSE_KIND,
@@ -359,6 +360,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/wiring/WiringCmrrPage.vue')),
   },
   {
+    id: 'wiring-wow-flutter',
+    title: 'Wiring: wow & flutter',
+    summary: 'A turntable through its phono stage, a tape deck from its line outputs: nothing driven, the analyzer only listening.',
+    group: 'Wiring',
+    component: manualPage(() => import('./pages/wiring/WiringWowFlutterPage.vue')),
+  },
+  {
     id: 'fft-spectrum',
     title: 'FFT analysis',
     summary: 'Spectrum, THD, harmonics and noise floor from a single FFT capture.',
@@ -429,6 +437,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     kind: CMRR_KIND,
     group: 'Measurements',
     component: manualPage(() => import('./pages/CmrrPage.vue')),
+  },
+  {
+    id: 'wow-flutter',
+    title: 'Wow & flutter',
+    summary: 'How steadily a turntable or tape deck turns: a test tone followed in frequency, its speed error, weighted wow & flutter and the spectrum that names the part at fault.',
+    kind: WOW_FLUTTER_KIND,
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/WowFlutterPage.vue')),
   },
   {
     id: 'oscilloscope',
@@ -717,6 +733,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     summary: 'A balanced input with hot and cold tied, 70 dB down and rising above 1 kHz: what the CMRR measurement should read.',
     group: 'Simulator',
     component: manualPage(() => import('./pages/sim/CommonModePage.vue')),
+  },
+  {
+    id: 'sim-tape-transport',
+    title: 'Tape 3150',
+    summary: 'A 3150 Hz test tone from a deck 0.3 % fast, with 0.1 % of wow and 0.05 % of flutter: what the wow & flutter measurement should read.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/TapeTransportPage.vue')),
   },
   {
     id: 'view-nyquist',

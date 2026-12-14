@@ -252,6 +252,8 @@ try
     builder.Services.AddSingleton<MonitorRunner>();
     builder.Services.AddSingleton<InputNoiseRunner>();
     builder.Services.AddSingleton<CmrrRunner>();
+    builder.Services.AddSingleton<FlutterEngine>();
+    builder.Services.AddSingleton<WowFlutterRunner>();
     builder.Services.AddSingleton<OscilloscopeRunner>();
     builder.Services.AddSingleton<ClockDriftRunner>();
     builder.Services.AddSingleton<OutputImpedanceRunner>();
@@ -313,6 +315,7 @@ try
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<MonitorRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<InputNoiseRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<CmrrRunner>());
+    builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<WowFlutterRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<OscilloscopeRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<ClockDriftRunner>());
     builder.Services.AddSingleton<IMeasurementRun>(sp => sp.GetRequiredService<OutputImpedanceRunner>());
@@ -434,6 +437,7 @@ try
     app.MapMonitorEndpoints();
     app.MapInputNoiseEndpoints();
     app.MapCmrrEndpoints();
+    app.MapWowFlutterEndpoints();
     app.MapOscilloscopeEndpoints();
     app.MapClockDriftEndpoints();
     app.MapOutputImpedanceEndpoints();

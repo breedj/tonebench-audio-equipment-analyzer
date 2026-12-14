@@ -20,6 +20,7 @@ import PotTrackingChart from '../components/PotTrackingChart.vue'
 import MonitorChart from '../components/MonitorChart.vue'
 import InputNoiseChart from '../components/InputNoiseChart.vue'
 import CmrrChart from '../components/CmrrChart.vue'
+import WowFlutterChart from '../components/WowFlutterChart.vue'
 import ScopeXyChart from '../components/ScopeXyChart.vue'
 import ScopeEyeChart from '../components/ScopeEyeChart.vue'
 import ResponsePolarChart from '../components/ResponsePolarChart.vue'
@@ -77,6 +78,7 @@ export function toOverlayEntry(subject: ReportSubject): OverlayEntry | null {
     monitor: data.kind === 'monitor' ? data.stored : undefined,
     inputNoise: data.kind === 'inputNoise' ? data.stored : undefined,
     cmrr: data.kind === 'cmrr' ? data.stored : undefined,
+    wowFlutter: data.kind === 'wowFlutter' ? data.stored : undefined,
   }
 }
 
@@ -110,6 +112,8 @@ export function subjectHasChartData(subject: ReportSubject): boolean {
     case 'inputNoise':
     case 'cmrr':
       return data.curves !== null
+    case 'wowFlutter':
+      return data.left !== null || data.right !== null
     default:
       return false
   }
@@ -780,6 +784,29 @@ export async function renderView(
         options,
       )
       return { png, caption: data.display.trace === 'cmrr' ? 'Common-mode rejection against frequency' : 'Differential and common-mode gain against frequency' }
+    }
+
+    case 'wowFlutter': {
+      if (data.left === null && data.right === null) return null
+      // One picture per view, the view the report asks for rather than the one on screen.
+      const asView = view === 'FlutterSpectrum' ? 'spectrum' : view === 'WowFlutter' ? 'deviation' : null
+      if (asView === null) return null
+      const png = await renderChartPng(
+        WowFlutterChart,
+        {
+          left: data.left,
+          right: data.right,
+          overlays: overlayEntries,
+          display: { ...data.display, view: asView },
+          annotations: data.annotations,
+          annotationNumbers,
+        },
+        options,
+      )
+      return {
+        png,
+        caption: asView === 'spectrum' ? 'Spectrum of the speed deviation' : data.display.weighted ? 'Speed deviation against time, weighted' : 'Speed deviation against time, unweighted',
+      }
     }
 
     default:

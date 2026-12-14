@@ -180,7 +180,7 @@ export function simulatorHint(kind: string | null | undefined, status: DeviceSta
     case CMRR_KIND:
       if (dut === 'BalancedInputCommonMode') return null
       if (dut === 'StraightWire') {
-        return 'The simulator cannot see a cable, so the re-cabling is a model switch: run the differential pass on Straight wire, and at the CONTINUE pause pick "Balanced input, common mode" in the status bar. That model is 70 dB down, rising 6 dB an octave above 1 kHz, so the CMRR reads 70 dB falling to about 44 dB at 20 kHz.'
+        return 'The simulator cannot see a cable, so the re-cabling is a model switch: run the differential pass on Straight wire, and at the CONTINUE pause pick "Balanced input, common mode" in the status bar. That model is 70 dB down, rising 6 dB an octave above 1 kHz, so the CMRR reads 70 dB, 65 dB at 1.5 kHz and about 35 dB at 20 kHz — faster at the top than an analog input would fall, the model being a filter sampled at 48 kHz.'
       }
       return `The simulated "${label(dut)}" is not a balanced input. Pick Straight wire in the status bar for the differential pass, and at the CONTINUE pause pick "Balanced input, common mode", as the cables would be moved.`
 

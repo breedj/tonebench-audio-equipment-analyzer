@@ -49,14 +49,17 @@ const progressLabel = computed(() => {
   }
 })
 
-/** How far the run is, 0..1: the differential pass is the first half, the common-mode pass the second. */
+/**
+ * How far the run is, 0..1. The counts are cumulative over both passes -- `pointCount` is the two
+ * passes' points together, as crosstalk's Both is -- so the differential pass is the first half on
+ * its own, and the bar sits at one half through the pause.
+ */
 const fraction = computed(() => {
   const s = status.value
   if (!s) return null
   if (s.phase === 'Finished') return 1
   if (s.phase === 'Idle' || s.phase === 'Cancelled' || s.phase === 'Failed') return null
-  const pass = s.pointCount > 0 ? s.pointsMeasured / s.pointCount : 0
-  return s.stage === 'Differential' ? 0.5 * pass : 0.5 + 0.5 * pass
+  return s.pointCount > 0 ? s.pointsMeasured / s.pointCount : 0
 })
 
 async function pollLoop(controller: AbortController) {

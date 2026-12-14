@@ -14,6 +14,12 @@ public enum SimulatedExternalSourceModel
 
     /// <summary>Pink noise at the same level, which is the better stimulus for looking at a filter's shape.</summary>
     PinkNoise,
+
+    /// <summary>
+    /// A tape deck or turntable playing a 3150 Hz test tone with a known speed error, wow and
+    /// flutter -- what the wow and flutter measurement reads. See <see cref="SimulatedExternalSource.TapeSpeedError"/>.
+    /// </summary>
+    TapeTransport,
 }
 
 /// <summary>
@@ -53,6 +59,18 @@ public sealed class SimulatedExternalSource
     /// <summary>The tone's frequency. 1 kHz, the figure every other check in this project reads.</summary>
     public const double ToneHz = 1000.0;
 
+    /// <summary>The tape transport's nominal test tone, Hz: IEC 60386's 3150.</summary>
+    public const double TapeCarrierHz = 3150.0;
+
+    /// <summary>The transport's speed error: it runs 0.3 % fast, so the tone's mean is 3159.45 Hz.</summary>
+    public const double TapeSpeedError = 0.003;
+
+    /// <summary>Its wow: 0.10 % peak, once per revolution of a 33⅓ rpm platter (0.5556 Hz).</summary>
+    public const double TapeWowDepth = 0.001, TapeWowHz = 100.0 / 180.0;
+
+    /// <summary>Its flutter: 0.05 % peak at 9.6 Hz, a capstan or belt.</summary>
+    public const double TapeFlutterDepth = 0.0005, TapeFlutterHz = 9.6;
+
     private readonly SimulatedExternalSourceModel _model;
     private readonly double _sampleRateHz;
     private readonly double _peakVolts;
@@ -84,6 +102,9 @@ public sealed class SimulatedExternalSource
             case SimulatedExternalSourceModel.Tone:
                 return _peakVolts * Math.Sin(2.0 * Math.PI * ToneHz * frameIndex / _sampleRateHz);
 
+            case SimulatedExternalSourceModel.TapeTransport:
+                return _peakVolts * Math.Sin(2.0 * Math.PI * TapeCycles(frameIndex / _sampleRateHz));
+
             case SimulatedExternalSourceModel.PinkNoise:
                 int slot = Math.Clamp(channelIndex, 0, _shapers.Length - 1);
                 var shaper = _shapers[slot] ??= new PinkNoiseShaper(_sampleRateHz);
@@ -96,5 +117,21 @@ public sealed class SimulatedExternalSource
             default:
                 return 0.0;
         }
+    }
+
+    /// <summary>
+    /// The tape tone's phase at <paramref name="t"/> seconds, in cycles reduced to [0, 1): the
+    /// integral of <c>f(t) = f_mean (1 + wow sin(2π f_w t) + flutter sin(2π f_f t))</c>, in closed
+    /// form so a ten-minute run drifts by nothing. The modulation depths are of the <i>mean</i>
+    /// frequency, which is what wow and flutter are quoted against, so the readings are exactly
+    /// these figures rather than these figures over 1.003.
+    /// </summary>
+    public static double TapeCycles(double t)
+    {
+        double mean = TapeCarrierHz * (1.0 + TapeSpeedError);
+        double cycles = (mean * t)
+            - (mean * TapeWowDepth / (2.0 * Math.PI * TapeWowHz) * (Math.Cos(2.0 * Math.PI * TapeWowHz * t) - 1.0))
+            - (mean * TapeFlutterDepth / (2.0 * Math.PI * TapeFlutterHz) * (Math.Cos(2.0 * Math.PI * TapeFlutterHz * t) - 1.0));
+        return cycles - Math.Floor(cycles);
     }
 }

@@ -33,8 +33,8 @@ const { showPage } = useManual()
       behind the two decay surfaces; on the other views it just says so), <strong>Range</strong>
       (every axis window of the view on screen) and <strong>Display</strong> (which view, and how
       it is drawn). Each opens over the chart, or pins beside it. Under the chart, the results
-      drawer holds <strong>Measurement</strong>, <strong>Annotations</strong>, <strong>Notes</strong>
-      and <strong>History</strong>.
+      drawer holds <strong>Measurement</strong>, <strong>Acoustics</strong>,
+      <strong>Annotations</strong>, <strong>Notes</strong> and <strong>History</strong>.
     </p>
 
     <p>
@@ -229,11 +229,12 @@ const { showPage } = useManual()
     </p>
     <p>
       The drawer's <strong>Measurement</strong> tab describes the data on screen rather
-      than the settings in the panel, which after an edit are not the same thing: the
-      <strong>Reference</strong> the run divided by, the <strong>Gate</strong> and what it
-      <strong>resolves above</strong>, how many <strong>records</strong> of the requested average
-      have arrived, the <strong>generator</strong> level, and — only when the reference was measured
-      — the <strong>DUT delay</strong> the deconvolution removed, in samples. A report of the
+      than the settings in the panel, which after an edit are not the same thing. It is five cards:
+      the <strong>Reference</strong> the run divided by, the <strong>Gate</strong> (drawn around the
+      peak) and what it <strong>resolves above</strong> (a bar whose shaded end is the part the gate
+      is too short for), how many <strong>records</strong> of the requested average have arrived, and
+      the <strong>generator</strong> level. Only when the reference was measured, the Reference card
+      also gives the <strong>DUT delay</strong> the deconvolution removed, in samples. A report of the
       measurement prints that block, with the impulse's peak and record length beside it, and the
       harmonic orders' levels at 100 Hz, 1 kHz and 10 kHz. It deliberately quotes no ±1 dB or −3 dB
       corners: this response is gated, so below the resolution limit the curve is the window's and a
@@ -293,8 +294,13 @@ const { showPage } = useManual()
       one. Scaled as output per unit input, so a unity-gain DUT settles at <strong>1</strong> and an
       inverting one at <strong>−1</strong> (an <em>Ext. gain</em> in the status bar scales it like
       every other level). The card and the tab read four things off it: the <strong>settled
-      level</strong>, the 10–90 % <strong>rise time</strong>, the <strong>overshoot</strong> past the
-      settled level, and the <strong>settling time</strong> from the 50 % crossing to within ±2 %.
+      level</strong> (marked <em>inverting</em> when it is negative), the 10–90 % <strong>rise
+      time</strong>, the <strong>overshoot</strong> past the settled level, and the <strong>settling
+      time</strong> from the 50 % crossing to within ±2 %. Beside them the Acoustics tab draws the step
+      normalised to its settled level, around its edge, with the rise, the overshoot and the ±2 % band
+      marked — the analyzer's own trace, so the plot shows exactly what the figures were read from.
+      A figure the step cannot support is a dash with the reason under it, such as a step that
+      <em>does not settle within</em> the stretch it was read over.
     </p>
     <p>
       <strong>The figures are read only near the impulse, and that is not a choice.</strong> The
@@ -324,14 +330,24 @@ const { showPage } = useManual()
       curve stops where it meets that floor (<em>Decay range</em> says how far down that is). A fit is
       reported only where the curve really reaches its lower end with 10 dB to spare — EDT needs 20 dB
       of range, T20 35 dB and T30 45 dB — and is a dash otherwise, never extrapolated from a stretch
-      the record does not hold. A fit whose line is not straight carries its <em>r</em>.
+      the record does not hold. A fit whose line is not straight carries its <em>r</em> as an amber
+      pill. On the Acoustics tab every dash says why under it — the range it lacks, a first 10 dB
+      too fast to fit, or <em>no energy after 80 ms</em> for a C80 — and the small plot beside the
+      figures is the broadband curve with the T20 and T30 ranges shaded and the noise floor dashed.
+      Where all the energy arrives within a few milliseconds, as it does from an amplifier or a
+      filter, <strong>C50</strong> and <strong>D50</strong> are drawn grey: they describe how a
+      room's early sound arrives, and here they are near 100 % by definition.
     </p>
     <p>
       The legend row switches the curve between <strong>Broadband</strong> and each
-      <strong>octave</strong> from 63 Hz to 8 kHz that the stimulus reached, and the Acoustics tab
-      tables them all. <strong>An octave can only measure a decay longer than its own filter
+      <strong>octave</strong> from 63 Hz to 8 kHz that the stimulus reached, and the Acoustics tab's
+      <strong>By octave</strong> table puts them all side by side, one column a band with broadband
+      first, so a figure reads across the spectrum; its <em>Decay range</em> row has a bar with the
+      35 and 45 dB that T20 and T30 need marked on it. <strong>Copy</strong> and
+      <strong>CSV</strong> at the right of the tab strip take every figure on the tab. <strong>An octave can only measure a decay longer than its own filter
       rings</strong> — bandwidth × time above 16 — so a fit shorter than that is printed as
-      “&lt; the limit”: what the band read there is the filter. A loudspeaker or an amplifier decays in
+      “&lt; the limit” on a hatched pill: what the band read there is the filter.
+      <strong>Show filter-limited values</strong> turns those pills into plain dashes. A loudspeaker or an amplifier decays in
       milliseconds, which puts the bottom octaves well inside that limit; a room is what the octave
       figures are for. On the simulator's band-pass model (1 kHz, Q 20) the T30 reads 44.0 ms, which is
       exactly what that resonance's pole implies.

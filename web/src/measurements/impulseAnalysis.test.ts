@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { EnergyDecayBandJson, EnergyDecayJson, StepResponseJson } from '../api/client'
 import {
+  acousticsTable,
   analysisChips,
   energyBand,
+  energyBandColumns,
   energyBandRows,
   energyReadingRows,
   fitLine,
   formatFit,
   formatTime,
   stepReadingRows,
+  toCsv,
+  toTsv,
 } from './impulseAnalysis'
 
 const step: StepResponseJson = {
@@ -31,8 +35,8 @@ function band(centreHz: number | null, t30: number | null, linearity = 0.999): E
   const fit = t30 === null ? null : { timeS: t30, linearity, fromS: 0.01, toS: 0.2, interceptDb: -5, slopeDbPerS: -60 / t30 }
   return {
     centreHz,
-    timeS: [],
-    levelDb: [],
+    timeS: [0, 0.4],
+    levelDb: [0, -62],
     edt: fit,
     t20: fit,
     t30: fit,
@@ -63,9 +67,9 @@ describe('the impulse analyses as printed', () => {
 
   it('prints the step readings with their window', () => {
     const rows = Object.fromEntries(stepReadingRows(step).map((r) => [r.label, r.value]))
-    expect(rows['Rise time']).toBe('171 µs')
+    expect(rows['Rise time · 10–90 %']).toBe('171 µs')
     expect(rows['Overshoot']).toBe('12.8 %')
-    expect(rows['Settling (±2 %)']).toBe('900 µs')
+    expect(rows['Settling · ±2 %']).toBe('900 µs')
     expect(rows['Read over']).toBe('4.00 ms')
   })
 
@@ -112,5 +116,75 @@ describe('the impulse analyses as printed', () => {
     expect(analysisChips('Step', step, null).map((c) => c.label)).toEqual(['Rise', 'Overshoot', 'Settles at'])
     expect(analysisChips('EnergyDecay', null, decay, 1000).map((c) => c.value)).toEqual(['480 ms', '480 ms', '+7.2 dB'])
     expect(analysisChips('Step', null, null)).toEqual([])
+  })
+
+  it('says why every dash on the step is one', () => {
+    const notes = (st: StepResponseJson) => Object.fromEntries(stepReadingRows(st).map((r) => [r.label, r.note]))
+    expect(notes(step)['Settling · ±2 %']).toBeUndefined()
+    expect(notes({ ...step, settlingTimeS: null })['Settling · ±2 %']).toBe('does not settle within the 4.00 ms read')
+    const noRise = notes({ ...step, riseTimeS: null, overshootPercent: null, settlingTimeS: null })
+    expect(noRise['Rise time · 10–90 %']).toBe('the rise does not finish within the first half of the 4.00 ms read')
+    expect(noRise['Settling · ±2 %']).toBe(noRise['Rise time · 10–90 %'])
+    const flat = notes({ ...step, settledLevel: null, riseTimeS: null, overshootPercent: null, settlingTimeS: null })
+    expect(flat['Settled level']).toBe('the step never rises within the 4.00 ms read')
+  })
+
+  it('marks an inverting step with a pill', () => {
+    expect(stepReadingRows({ ...step, settledLevel: -19.636 })[0].pill).toBe('inverting')
+    expect(stepReadingRows(step)[0].pill).toBeUndefined()
+  })
+
+  it('says why every dash on the decay is one', () => {
+    const rows = (b: EnergyDecayBandJson) => Object.fromEntries(energyReadingRows({ ...decay, broadband: b }).map((r) => [r.label, r]))
+    const short = rows({ ...band(null, null), decayRangeDb: 30 })
+    expect(short['T30'].note).toBe('needs 45 dB of range, has 30')
+    expect(short['T20'].note).toBe('needs 35 dB of range, has 30')
+    // EDT needs 20 dB and has it: the stretch was too fast to put a line through.
+    expect(short['EDT'].note).toBe('first 10 dB too fast to fit')
+    const ended = rows({ ...band(null, 0.5), c50Db: null, c80Db: null, d50Percent: null })
+    expect(ended['C80'].note).toBe('no energy after 80 ms')
+    expect(ended['C50'].note).toBe('no energy after 50 ms')
+    expect(ended['D50'].note).toBe('no energy after 50 ms')
+    expect(rows(band(null, 0.5))['C80'].note).toBeUndefined()
+  })
+
+  it('sets the r of a doubtful fit apart from its figure', () => {
+    const b = band(null, 0.000174, 0.94)
+    const t20 = energyReadingRows({ ...decay, broadband: b }).find((r) => r.label === 'T20')!
+    expect(t20.value).toBe('174 µs (r 0.94)')
+    expect(t20.figure).toBe('174 µs')
+    expect(t20.r).toBe(0.94)
+    expect(energyReadingRows(decay).find((r) => r.label === 'T20')!.r).toBeUndefined()
+  })
+
+  it('greys C50 and D50 where all the energy arrives within a few milliseconds', () => {
+    const electronic = { ...band(null, 0.0003), centreTimeS: 3.45e-6 }
+    const rows = Object.fromEntries(energyReadingRows({ ...decay, broadband: electronic }).map((r) => [r.label, r]))
+    expect(rows['C50'].muted).toBe(true)
+    expect(rows['D50'].muted).toBe(true)
+    expect(rows['C80'].muted).toBeUndefined()
+    const room = Object.fromEntries(energyReadingRows(decay).map((r) => [r.label, r]))
+    expect(room['C50'].muted).toBeUndefined()
+  })
+
+  it('turns the band table so each band is a column, cells typed by what they hold', () => {
+    const fast = { ...band(63, 0.099), filterLimitS: 0.36 }
+    const columns = energyBandColumns({ ...decay, octaves: [fast, band(8000, null)] })
+    expect(columns.map((c) => c.band)).toEqual(['Broadband', '63 Hz', '8 kHz'])
+    expect(columns[0].t30).toEqual({ kind: 'figure', value: '500', unit: 'ms', r: null })
+    expect(columns[1].t30).toMatchObject({ kind: 'limited', text: '< 360 ms' })
+    expect(columns[2].t30).toEqual({ kind: 'dash', title: '−5…−35 dB too fast to fit' })
+    expect(columns[0].c80).toEqual({ kind: 'figure', value: '+7.2', unit: 'dB', r: null })
+    expect(columns[0].range).toEqual({ kind: 'range', value: '62', unit: 'dB', db: 62 })
+  })
+
+  it('copies and exports the tab as rows, bands across', () => {
+    const rows = acousticsTable(step, decay)
+    expect(rows[0]).toEqual(['Step response'])
+    expect(rows).toContainEqual(['T30', '500 ms', '480 ms', '—'])
+    expect(rows).toContainEqual(['By octave', 'Broadband', '1 kHz', '8 kHz'])
+    expect(toTsv([['a', 'b'], ['c']])).toBe('a\tb\nc')
+    expect(toCsv([['T30', '174 µs (r 0.94)'], ['x', 'say "hi", twice']])).toBe('T30,174 µs (r 0.94)\r\nx,"say ""hi"", twice"\r\n')
+    expect(acousticsTable(null, null)).toEqual([])
   })
 })

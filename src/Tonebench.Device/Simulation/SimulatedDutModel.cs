@@ -495,6 +495,22 @@ public enum SimulatedDutModel
     /// stream's clock that <see cref="SimulatedDevice"/> applies where a DUT would be, on the left.</para>
     /// </summary>
     WarmingAmplifier = 29,
+
+    /// <summary>
+    /// A balanced input <b>with its hot and cold tied together</b>: what comes out of a good
+    /// differential stage when both its inputs are driven with the same signal. 70 dB down at low
+    /// frequencies, and rising 6 dB per octave above <see cref="SimulatedDut.CommonModeZeroHz"/> --
+    /// the shape a real input's CMRR has, its rejection falling with frequency as the stray
+    /// capacitances that balance it stop matching.
+    ///
+    /// <para>Here for the CMRR measurement, which needs the DUT re-cabled between its two passes, and
+    /// the simulator cannot see a cable: the differential pass is run on
+    /// <see cref="StraightWire"/> (a balanced input with unity differential gain) and this model is
+    /// selected in the pause, as the cables would be moved. The CMRR the run reads is then
+    /// <c>-20 log10 |H(f)|</c> of this one section, exactly -- see
+    /// <see cref="SimulatedDut.CommonModeGain"/>.</para>
+    /// </summary>
+    BalancedInputCommonMode = 30,
 }
 
 public static class SimulatedDutModelExtensions

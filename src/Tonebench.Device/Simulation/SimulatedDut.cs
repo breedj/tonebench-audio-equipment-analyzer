@@ -635,9 +635,46 @@ internal sealed class SimulatedDut
                 model, sampleRateHz, FilterPrototype.SecondOrder.Sections(FilterCornerHz, sampleRateHz),
                 reflectionMs: 0.0, reflectionGain: 0.0),
 
+            SimulatedDutModel.BalancedInputCommonMode => new SimulatedDut(
+                model, sampleRateHz, [CommonModeSection(sampleRateHz)],
+                reflectionMs: 0.0, reflectionGain: 0.0),
+
             _ => null,
         };
     }
+
+    /// <summary>The common-mode gain of <see cref="SimulatedDutModel.BalancedInputCommonMode"/> at low frequencies, dB.</summary>
+    public const double CommonModeGainDb = -70.0;
+
+    /// <summary>Where its common-mode gain starts to rise 6 dB per octave -- the zero of its one section.</summary>
+    public const double CommonModeZeroHz = 1_000.0;
+
+    /// <summary>
+    /// The pole that keeps that section proper, far enough above the audio band that the rise is a
+    /// clean 6 dB per octave across it.
+    /// </summary>
+    public const double CommonModePoleHz = 200_000.0;
+
+    /// <summary>
+    /// <c>k (1 + s/w0) / (1 + s/wp)</c>, prewarped at the zero so the rise starts where it is said to.
+    /// The bilinear map squeezes the pole toward Nyquist, bending the top octave at a low rate, which
+    /// is why the oracle is <see cref="CommonModeGain"/> and not the analog formula.
+    /// </summary>
+    private static Biquad CommonModeSection(double sampleRateHz)
+    {
+        double k = Math.Pow(10.0, CommonModeGainDb / 20.0);
+        double w0 = 2.0 * Math.PI * CommonModeZeroHz;
+        double wp = 2.0 * Math.PI * CommonModePoleHz;
+        return Biquad.FromAnalog(0.0, k / w0, k, 0.0, 1.0 / wp, 1.0, sampleRateHz, CommonModeZeroHz);
+    }
+
+    /// <summary>
+    /// The exact gain, linear, of <see cref="SimulatedDutModel.BalancedInputCommonMode"/> at
+    /// <paramref name="freqHz"/>: the sampled section's own response, which is what a CMRR run against
+    /// the simulator recovers.
+    /// </summary>
+    public static double CommonModeGain(double freqHz, double sampleRateHz) =>
+        CommonModeSection(sampleRateHz).ResponseAt(2.0 * Math.PI * freqHz / sampleRateHz).Magnitude;
 
     /// <summary>
     /// The triode's second-order coefficient. <c>H2/H1 = k2 A / 2</c> for a peak drive <c>A</c>, so

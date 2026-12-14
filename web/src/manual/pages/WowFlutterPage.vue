@@ -57,8 +57,9 @@ const { showPage } = useManual()
     <SettingsTable
       :rows="[
         ['Tone (Hz)', 'The test tone’s nominal frequency: 3150 (IEC, DIN, AES6) or 3000 (NAB, JIS), the two buttons beside it. Anything from 1 to 10 kHz. The speed error is read against it.'],
-        ['Source', 'Record: the generator stays off and the tone comes from a record or tape. Play tone: the analyzer plays it on both outputs, for a three-head deck recording and playing back at once, or to read the analyzer’s own residual in loopback. A played tone is snapped onto the analyzer’s bin grid (3150 Hz plays as 3149.41 Hz), and the speed error is reckoned from what was played.'],
-        ['Level', 'Play tone only: the level it is played at, in dBV, V or mV. Default −10 dBV.'],
+        ['Source', 'Record: the generator stays off and the tone comes from a record or tape. Play tone: the analyzer plays it on both outputs, for a three-head deck recording and playing back at once, or to read the analyzer’s own residual in loopback. A played tone is snapped onto the analyzer’s bin grid (3150 Hz plays as 3149.41 Hz), and the speed error is reckoned from what was played. Play file: the analyzer plays a .wav on a loop on both outputs (its first channel), as the FFT screen’s Arbitrary stimulus does — a calibration tone with a known deviation, read back in loopback, or a test-tape transfer recorded on a deck. A file is not snapped: the Tone box is the carrier the speed error is read against.'],
+        ['File', 'Play file only: the .wav, read when Run is pressed, so it can be changed and run again.'],
+        ['Level', 'Play tone and Play file: the level, in dBV, V or mV — a tone’s, or the file’s rms. Default −10 dBV.'],
         ['Duration (s)', 'How long the run reads. Default 30 s, which resolves a 33⅓ rpm record’s once-a-turn wow as a line of its own; 5 s to 10 minutes. Until Stop reads until stopped, ten minutes at most.'],
         ['Left, Right', 'Which inputs read the tone, from the same stream. Default Left.'],
       ]"
@@ -115,6 +116,15 @@ const { showPage } = useManual()
       15–30 s with steps of one master-clock cycle, 20.3 ns. At 3150 Hz each is a 0.023° phase step,
       a spike in the deviation far below any transport's — but on a played tone in loopback, which is
       the analyzer measuring itself, wait half a minute after changing the rate.
+    </p>
+
+    <p>
+      <strong>Checking the meter.</strong> The standards calibrate a flutter meter with a 3150 Hz tone
+      frequency-modulated by ±0.1 % at 4 Hz, where the weighting is 0 dB. Played with
+      <strong>Play file</strong> through a loopback it must read a weighted peak of 0.100 %, a 2σ of
+      0.0997 % (the 95th percentile of |cos|), a weighted and unweighted RMS of 0.0707 %, and one
+      spectrum line of 0.100 % at 4 Hz. The file has to loop without a step: a whole number of carrier
+      and of modulation cycles, 60 s of 3150 Hz and 4 Hz being one such length.
     </p>
 
     <div class="manual-note">

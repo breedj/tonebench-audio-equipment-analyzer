@@ -80,6 +80,12 @@ describe('the wow and flutter report chapter', () => {
     expect(rows['Duration']).toBe('Until stopped')
   })
 
+  it('names the file a run played, and its level', () => {
+    const played = { carrierHz: 3150, source: 'PlayFile', levelValue: -10, levelUnit: 'Dbv', durationS: 30, generatorDbv: -10, filePath: 'C:\\bench\\fm-3150Hz.wav' }
+    const rows = Object.fromEntries(wowFlutterSettingsRows(JSON.stringify(played)).map((r) => [r.label, r.value]))
+    expect(rows['Source']).toBe('File fm-3150Hz.wav played by the analyzer at −10 dBV rms')
+  })
+
   it('prints the Measurements tab’s own rows and the largest lines, named by rotation', () => {
     const [table, lines, note] = wowFlutterMeasurementSections(subject())
     expect(table.kind).toBe('table')

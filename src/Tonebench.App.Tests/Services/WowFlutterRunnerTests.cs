@@ -158,14 +158,82 @@ public class WowFlutterRunnerTests
     [Fact]
     public void TheStartRequest_MapsEveryField()
     {
-        var wire = new WowFlutterStartRequest(3000.0, "PlayTone", 5.0, "MilliVolt", false, true, 45.0, 96_000.0);
+        var wire = new WowFlutterStartRequest(3000.0, "PlayFile", 5.0, "MilliVolt", false, true, 45.0, 96_000.0, "C:/bench/fm.wav");
         Assert.True(wire.TryToMeasurement(out var request, out _));
-        Assert.Equal(new WowFlutterRequest(3000.0, WowFlutterSource.PlayTone, 5.0, ThdSweepLevelUnit.MilliVolt, false, true, 45.0, 96_000.0), request);
+        Assert.Equal(
+            new WowFlutterRequest(3000.0, WowFlutterSource.PlayFile, 5.0, ThdSweepLevelUnit.MilliVolt, false, true, 45.0, 96_000.0)
+            {
+                FilePath = "C:/bench/fm.wav",
+            },
+            request);
 
         // A parameter added to either record and not the other fails here rather than defaulting.
+        // The wire record's one extra is the file path, an init property on the measurement.
         Assert.Equal(
-            typeof(WowFlutterRequest).GetConstructors().Single().GetParameters().Length,
+            typeof(WowFlutterRequest).GetConstructors().Single().GetParameters().Length + 1,
             typeof(WowFlutterStartRequest).GetConstructors().Single().GetParameters().Length);
+    }
+
+    [Fact]
+    public void PlayingAFile_WithNoFileChosen_IsRefused()
+    {
+        var error = Assert.Throws<ArgumentOutOfRangeException>(Request(WowFlutterSource.PlayFile).Validate);
+        Assert.Contains("Choose a .wav", error.Message);
+    }
+
+    /// <summary>
+    /// The standards' calibration point, played by the analyzer from a file and read back in
+    /// loopback: 3150 Hz frequency-modulated by ±0.1 % at 4 Hz, where the weighting is 0 dB, so the
+    /// weighted peak reads 0.100 % and the RMS 0.0707 %. The carrier is the typed one, not snapped:
+    /// the file sets the frequency.
+    /// </summary>
+    [Fact]
+    public async Task AFileWithAKnownDeviation_PlayedInLoopback_ReadsThatDeviation()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"tonebench-fm-{Guid.NewGuid():N}.wav");
+        try
+        {
+            WriteFmWave(path, carrierHz: 3150.0, modHz: 4.0, deviation: 0.001, seconds: 1);
+            var harness = await CreateAsync(SimulatedExternalSourceModel.None);
+            var status = await RunAsync(harness, Request(WowFlutterSource.PlayFile) with { FilePath = path });
+
+            Assert.Equal(3150.0, status.CarrierHz, 9);
+            var left = status.Left!;
+            Assert.Equal(0.0, left.Readings.SpeedErrorPercent!.Value, 0.002);
+            Assert.Equal(0.100, left.Readings.WeightedPeakPercent!.Value, 0.004);
+            Assert.Equal(0.0707, left.Readings.UnweightedRmsPercent!.Value, 0.003);
+            Assert.Equal(-10.0, status.GeneratorAmpDbv, 6);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>A 16-bit mono .wav at the test rate that loops without a step: whole carrier and modulation cycles.</summary>
+    private static void WriteFmWave(string path, double carrierHz, double modHz, double deviation, int seconds)
+    {
+        int rate = (int)SampleRateHz, frames = rate * seconds;
+        using var stream = File.Create(path);
+        using var writer = new BinaryWriter(stream);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + frames * 2);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(rate);
+        writer.Write(rate * 2);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(frames * 2);
+        for (int i = 0; i < frames; i++)
+        {
+            double t = (double)i / rate;
+            double phase = 2.0 * Math.PI * carrierHz * t + carrierHz * deviation / modHz * Math.Sin(2.0 * Math.PI * modHz * t);
+            writer.Write((short)Math.Round(0.5 * 32767.0 * Math.Sin(phase)));
+        }
     }
 
     [Theory]

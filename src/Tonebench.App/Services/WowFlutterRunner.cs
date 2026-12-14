@@ -171,7 +171,7 @@ public sealed class WowFlutterRunner(
             throw new InvalidOperationException("No device is connected.");
 
         session.RequireSupportedSampleRate(request.SampleRateHz);
-        if (request.PlaysTone)
+        if (request.Generates)
             session.RequirePlayableStimulusRate(request.SampleRateHz);
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -191,7 +191,7 @@ public sealed class WowFlutterRunner(
                 _left = null;
                 _right = null;
                 _inputRangeDbv = null;
-                _generatorAmpDbv = request.PlaysTone ? request.LevelDbv : 0.0;
+                _generatorAmpDbv = request.Generates ? request.LevelDbv : 0.0;
                 _elapsedS = 0.0;
                 _generation++;
                 NoteChangeLocked();
@@ -334,7 +334,9 @@ public sealed class WowFlutterRunner(
 
         var stimulus = request.PlaysTone
             ? SteppedCaptureSupport.ToneConfig(request.CarrierHz, request.LevelDbv, true, true)
-            : GeneratorConfig.Off;
+            : request.PlaysFile
+                ? FileConfig(request.FilePath!, request.LevelDbv)
+                : GeneratorConfig.Off;
         var terminalPhase = FrequencyResponsePhase.Failed;
         string? terminalError = null;
         bool armed = false;
@@ -345,7 +347,9 @@ public sealed class WowFlutterRunner(
             logger.LogInformation(
                 "Wow and flutter starting: {CarrierHz:0} Hz {Source}, {Inputs}, {Duration}, {SampleRateHz:0} Hz",
                 request.CarrierHz,
-                request.PlaysTone ? $"played at {request.LevelDbv:0.##} dBV" : "from the input",
+                request.PlaysTone ? $"played at {request.LevelDbv:0.##} dBV"
+                    : request.PlaysFile ? $"from {Path.GetFileName(request.FilePath)} played at {request.LevelDbv:0.##} dBV rms"
+                    : "from the input",
                 request.ReadLeft && request.ReadRight ? "both inputs" : request.ReadLeft ? "left input" : "right input",
                 request.DurationS > 0 ? $"{request.DurationS:0} s" : "until stopped",
                 request.SampleRateHz);
@@ -360,7 +364,7 @@ public sealed class WowFlutterRunner(
             if (engine.OwnsInputRange)
             {
                 await SteppedCaptureSupport.ProbeInputRangeAsync(
-                    session, pipeline, stimulus, request.CarrierHz, request.PlaysTone ? request.LevelDbv : -60.0,
+                    session, pipeline, stimulus, request.CarrierHz, request.Generates ? request.LevelDbv : -60.0,
                     WowFlutterRequest.ProbeFftSize, timeout, logger, ct);
             }
 
@@ -440,7 +444,7 @@ public sealed class WowFlutterRunner(
                 }
             }
 
-            if (request.PlaysTone && session.OutputClippedDuringAcquisition)
+            if (request.Generates && session.OutputClippedDuringAcquisition)
                 AddWarning(SteppedCaptureSupport.GeneratorClippedNote);
 
             lock (_stateLock)
@@ -452,6 +456,21 @@ public sealed class WowFlutterRunner(
 
             SetPhase(terminalPhase, terminalError);
         }
+    }
+
+    /// <summary>
+    /// The file on both outputs, its first channel, as the FFT screen's Arbitrary stimulus plays it:
+    /// the session reads and resamples it when the generator is configured, so a file that cannot be
+    /// read fails the run with a message naming it.
+    /// </summary>
+    internal static GeneratorConfig FileConfig(string path, double levelDbv)
+    {
+        var channel = new ChannelGeneratorConfig(true, [])
+        {
+            Kind = GeneratorKind.Arbitrary,
+            Arbitrary = new ArbitrarySettings { Path = path, Channel = ArbitraryChannel.Left, LevelDbv = levelDbv },
+        };
+        return new GeneratorConfig(channel, channel);
     }
 
     private static string? Summary(WowFlutterChannelResult? channel) =>

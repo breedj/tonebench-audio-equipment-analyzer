@@ -175,7 +175,8 @@ public sealed record WowFlutterStartRequest(
     bool ReadLeft = true,
     bool ReadRight = false,
     double DurationS = WowFlutterRequest.DefaultDurationS,
-    double SampleRateHz = WowFlutterRequest.DefaultSampleRateHz)
+    double SampleRateHz = WowFlutterRequest.DefaultSampleRateHz,
+    string? FilePath = null)
 {
     /// <summary>The measurement this request asks for, field by field -- see <see cref="SteppedResponseStartRequest.ToMeasurement"/>.</summary>
     public WowFlutterRequest ToMeasurement(WowFlutterSource source, ThdSweepLevelUnit levelUnit) =>
@@ -186,7 +187,10 @@ public sealed record WowFlutterStartRequest(
             ReadLeft,
             ReadRight,
             DurationS,
-            SampleRateHz);
+            SampleRateHz)
+        {
+            FilePath = FilePath,
+        };
 
     /// <summary>The enums parsed and the measurement built, or the 400's message.</summary>
     public bool TryToMeasurement(out WowFlutterRequest? measurement, out string? error)

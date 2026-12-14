@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import type { WowFlutterParameters, WowFlutterSource, WowFlutterStartRequest } from '../api/client'
 import { useProjects } from '../composables/useProjects'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
+import FileBrowserDialog from './FileBrowserDialog.vue'
 import { vFrequency } from '../directives/frequency'
 
 /**
@@ -13,7 +14,9 @@ import { vFrequency } from '../directives/frequency'
  * <p><b>Record</b> is the ordinary case -- the generator off, a test record or tape playing into
  * the input. <b>Play tone</b> is for a three-head deck recording and playing back at once, and is
  * also how the analyzer's own residual is read in loopback. The tone a run plays is snapped onto
- * the analyzer's bin grid, and the run reckons the speed error from what it played. 48 kHz: the
+ * the analyzer's bin grid, and the run reckons the speed error from what it played. <b>Play
+ * file</b> plays a .wav on a loop, the FFT screen's Arbitrary stimulus: a calibration tone whose
+ * deviation is known, read back in loopback, or a test-tape transfer into a deck. 48 kHz: the
  * tone is under 10 kHz and the deviation it carries under 200 Hz, so a faster rate buys nothing.</p>
  */
 const props = defineProps<{
@@ -42,7 +45,13 @@ const form = reactive({
   readRight: false,
   durationS: 30,
   untilStop: false,
+  filePath: null as string | null,
 })
+
+/** The .wav browser; its folder is the FFT screen's Arbitrary one, both being "a waveform to play". */
+const fileBrowserOpen = ref(false)
+const fileName = computed(() => (form.filePath ? form.filePath.split(/[\\/]/).pop() || form.filePath : null))
+const generates = computed(() => form.source === 'PlayTone' || form.source === 'PlayFile')
 
 let restoring = false
 
@@ -59,7 +68,8 @@ function applyStoredParams(paramsJson: string) {
   restoring = true
   const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
   if (num(stored.carrierHz)) form.carrierHz = stored.carrierHz
-  if (stored.source === 'Record' || stored.source === 'PlayTone') form.source = stored.source
+  if (stored.source === 'Record' || stored.source === 'PlayTone' || stored.source === 'PlayFile') form.source = stored.source
+  form.filePath = typeof stored.filePath === 'string' && stored.filePath ? stored.filePath : null
   if (num(stored.levelValue)) form.levelValue = stored.levelValue
   if (isUnit(stored.levelUnit)) form.levelUnit = stored.levelUnit
   if (typeof stored.readLeft === 'boolean') form.readLeft = stored.readLeft
@@ -105,6 +115,7 @@ const levelDbv = computed(() => toDbv(form.levelValue, form.levelUnit))
 const SOURCES = [
   { value: 'Record' as WowFlutterSource, label: 'Record', title: 'The generator stays off: a test record or tape plays into the input.' },
   { value: 'PlayTone' as WowFlutterSource, label: 'Play tone', title: 'The analyzer plays the tone on both outputs: a three-head deck recording and playing back at once, or the analyzer’s own residual in loopback.' },
+  { value: 'PlayFile' as WowFlutterSource, label: 'Play file', title: 'The analyzer plays a .wav on a loop on both outputs: a calibration tone with a known deviation, read back in loopback, or a test-tape transfer recorded on a deck.' },
 ]
 
 /** The two standard test tones. */
@@ -118,7 +129,8 @@ const invalid = computed(() => {
   if (!form.readLeft && !form.readRight) return 'Read at least one input.'
   if (!form.untilStop && !(form.durationS >= MIN_DURATION_S && form.durationS <= MAX_DURATION_S))
     return `The duration must be between ${MIN_DURATION_S} s and ${MAX_DURATION_S / 60} minutes: the standards ask for at least ${MIN_DURATION_S} s.`
-  if (form.source === 'PlayTone') {
+  if (form.source === 'PlayFile' && !form.filePath) return 'Choose a .wav file to play.'
+  if (generates.value) {
     if (!Number.isFinite(levelDbv.value)) return 'The level must be a positive voltage.'
     if (levelDbv.value < -60) return 'The level must be at least −60 dBV.'
     const ceiling = props.outputRangesDbv?.length ? Math.max(...props.outputRangesDbv) : null
@@ -137,6 +149,7 @@ function request(): WowFlutterStartRequest {
     readRight: form.readRight,
     durationS: form.untilStop ? 0 : form.durationS,
     sampleRateHz: SAMPLE_RATE_HZ,
+    filePath: form.source === 'PlayFile' ? form.filePath : null,
   }
 }
 
@@ -184,9 +197,36 @@ defineExpose({ run, invalid, buildParamsJson })
       <span class="text-xs text-neutral-600 dark:text-neutral-300">Source</span>
       <SegmentedToggle v-model="form.source" group-label="Source" :options="SOURCES.map((o) => ({ ...o, disabled: running }))" />
     </div>
-    <div v-if="form.source === 'PlayTone'" class="grid grid-cols-[2fr_1fr] items-end gap-2.5">
-      <label class="tb-field" title="The level the tone is played at, on both outputs.">
-        Level
+    <div v-if="form.source === 'PlayFile'" class="flex flex-col gap-1">
+      <span class="text-xs text-neutral-600 dark:text-neutral-300">File</span>
+      <div class="flex items-center gap-2">
+        <span
+          class="min-w-0 flex-1 truncate rounded border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700"
+          :class="form.filePath ? '' : 'text-neutral-400 dark:text-neutral-600'"
+          :title="form.filePath ?? 'No file chosen'"
+          data-wow-flutter-file
+        >
+          {{ fileName ?? 'No file chosen' }}
+        </span>
+        <button type="button" class="btn-secondary shrink-0" :disabled="running" @click="fileBrowserOpen = true">Choose…</button>
+      </div>
+      <p class="text-xs text-neutral-400 dark:text-neutral-600">
+        Played on a loop from its first channel and read when Run is pressed. The tone box above is the carrier the speed error is read against: a file is not snapped.
+      </p>
+      <FileBrowserDialog
+        :open="fileBrowserOpen"
+        mode="open"
+        extension=".wav"
+        title="Choose a waveform"
+        purpose="arbitrary-waveform"
+        :start-path="form.filePath"
+        @close="fileBrowserOpen = false"
+        @select="(path: string) => { fileBrowserOpen = false; form.filePath = path }"
+      />
+    </div>
+    <div v-if="generates" class="grid grid-cols-[2fr_1fr] items-end gap-2.5">
+      <label class="tb-field" :title="form.source === 'PlayFile' ? 'The file’s rms level on both outputs.' : 'The level the tone is played at, on both outputs.'">
+        {{ form.source === 'PlayFile' ? 'Level (rms)' : 'Level' }}
         <input v-model.number="form.levelValue" type="number" step="any" :disabled="running" class="tb-input" />
       </label>
       <label class="tb-field">

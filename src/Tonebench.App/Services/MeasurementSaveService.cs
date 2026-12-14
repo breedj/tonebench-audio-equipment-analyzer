@@ -1399,8 +1399,9 @@ public sealed class MeasurementSaveService(
                 LeftCarrierLevelDbv = run.LeftCarrierLevelDbv,
                 RightCarrierLevelDbv = run.RightCarrierLevelDbv,
                 InputRangeDbv = run.InputRangeDbv,
-                GeneratorDbv = request.PlaysTone ? run.GeneratorAmpDbv : null,
+                GeneratorDbv = request.Generates ? run.GeneratorAmpDbv : null,
                 Warning = run.Warning,
+                FilePath = request.PlaysFile ? request.FilePath : null,
             },
             SerializerOptions);
 

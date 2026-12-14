@@ -11,6 +11,13 @@ public enum WowFlutterSource
 
     /// <summary>The analyzer plays the tone, for a deck that records and plays back at once (three heads), or for checking the meter in loopback.</summary>
     PlayTone = 1,
+
+    /// <summary>
+    /// The analyzer plays a .wav on a loop -- the Arbitrary stimulus -- so a file whose deviation is
+    /// known (a calibration tone frequency-modulated at 4 Hz) can be read back in loopback, or a
+    /// test-tape transfer played into a deck. The carrier is the typed one: a file is not snapped.
+    /// </summary>
+    PlayFile = 2,
 }
 
 /// <summary>
@@ -63,6 +70,14 @@ public sealed record WowFlutterRequest(
 
     public bool PlaysTone => Source == WowFlutterSource.PlayTone;
 
+    /// <summary>The .wav the analyzer plays under <see cref="WowFlutterSource.PlayFile"/>; read when the run starts, like the FFT screen's Arbitrary stimulus.</summary>
+    public string? FilePath { get; init; }
+
+    public bool PlaysFile => Source == WowFlutterSource.PlayFile;
+
+    /// <summary>Whether the analyzer drives its output during the run: a tone or a file.</summary>
+    public bool Generates => PlaysTone || PlaysFile;
+
     /// <summary>How long the run keeps capturing: its duration, or the cap when it runs until stopped.</summary>
     public double CaptureSeconds => DurationS > 0.0 ? DurationS : MaxDurationS;
 
@@ -88,8 +103,11 @@ public sealed record WowFlutterRequest(
         if (DurationS > 0.0 && DurationS < MinDurationS)
             throw new ArgumentOutOfRangeException(nameof(DurationS), DurationS, $"The standards ask for at least {MinDurationS:0} s.");
 
-        if (!PlaysTone)
+        if (!Generates)
             return;
+
+        if (PlaysFile && string.IsNullOrWhiteSpace(FilePath))
+            throw new ArgumentOutOfRangeException(nameof(FilePath), FilePath, "Choose a .wav file to play.");
 
         if (LevelUnit.IsPower())
             throw new ArgumentOutOfRangeException(nameof(LevelUnit), LevelUnit, "The level is a generator voltage: dBV, V or mV.");

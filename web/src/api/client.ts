@@ -5009,8 +5009,8 @@ export interface CmrrParameters extends CmrrStartRequest {
   warning?: string | null
 }
 
-/** Where a wow and flutter run's tone comes from: a test record or tape, or the generator (a three-head deck). */
-export type WowFlutterSource = 'Record' | 'PlayTone'
+/** Where a wow and flutter run's tone comes from: a test record or tape, the generator's tone (a three-head deck), or a .wav the generator plays on a loop. */
+export type WowFlutterSource = 'Record' | 'PlayTone' | 'PlayFile'
 
 /** POST /api/wow-flutter/start. A duration of 0 runs until Stop, at most ten minutes. */
 export interface WowFlutterStartRequest {
@@ -5022,6 +5022,8 @@ export interface WowFlutterStartRequest {
   readRight: boolean
   durationS: number
   sampleRateHz: number
+  /** The .wav the generator plays under PlayFile, a path on the analyzer's machine; null otherwise. */
+  filePath?: string | null
 }
 
 export interface WowFlutterStarted {

@@ -3802,6 +3802,9 @@ public sealed record WowFlutterParameters(
     public double? GeneratorDbv { get; init; }
 
     public string? Warning { get; init; }
+
+    /// <summary>The .wav played under the PlayFile source, as the run was given it; null otherwise.</summary>
+    public string? FilePath { get; init; }
 }
 
 /// <summary>

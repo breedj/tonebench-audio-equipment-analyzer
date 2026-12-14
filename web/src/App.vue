@@ -1687,7 +1687,7 @@ const wowFlutterStatusDetail = computed(() => statusDetail(wowFlutterTone.value,
 const wowFlutterRunSettings = computed(() => {
   const s = wowFlutterStatus.value
   if (!s || s.sampleRateHz <= 0 || (!s.left && !s.right && !s.running)) return null
-  const parts = [`${s.carrierHz.toFixed(s.carrierHz % 1 === 0 ? 0 : 2)} Hz`, s.source === 'PlayTone' ? `played at ${s.generatorAmpDbv.toFixed(1)} dBV` : 'from the input']
+  const parts = [`${s.carrierHz.toFixed(s.carrierHz % 1 === 0 ? 0 : 2)} Hz`, s.source === 'PlayTone' ? `played at ${s.generatorAmpDbv.toFixed(1)} dBV` : s.source === 'PlayFile' ? `file played at ${s.generatorAmpDbv.toFixed(1)} dBV rms` : 'from the input']
   if (s.inputRangeDbv !== null) parts.push(`range ${s.inputRangeDbv} dBV`)
   return parts.join(' · ')
 })

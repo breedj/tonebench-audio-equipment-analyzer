@@ -41,6 +41,11 @@ export function wowFlutterSettingsRows(paramsJson: string): ReportRow[] {
           : null
     rows.push({ label: 'Source', value: level ? `Played by the analyzer at ${level}` : 'Played by the analyzer' })
   }
+  if (params.source === 'PlayFile') {
+    const name = typeof params.filePath === 'string' && params.filePath ? params.filePath.split(/[\\/]/).pop() : null
+    const level = typeof params.generatorDbv === 'number' ? ` at ${formatNumber(Number(params.generatorDbv.toFixed(2)))} dBV rms` : ''
+    rows.push({ label: 'Source', value: `${name ? `File ${name}` : 'A file'} played by the analyzer${level}` })
+  }
   if (typeof params.durationS === 'number') rows.push({ label: 'Duration', value: params.durationS > 0 ? `${formatNumber(params.durationS)} s` : 'Until stopped' })
   const inputs = params.readLeft && params.readRight ? 'Left and right' : params.readLeft ? 'Left' : params.readRight ? 'Right' : null
   if (inputs) rows.push({ label: 'Inputs', value: inputs })

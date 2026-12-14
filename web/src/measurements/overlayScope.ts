@@ -11,6 +11,7 @@ import {
   isPotTrackingKind,
   isMonitorKind,
   isInputNoiseKind,
+  isCmrrKind,
   isSteppedResponseKind,
 } from './kinds'
 
@@ -88,6 +89,8 @@ export type CurveOverlayScreen =
   | 'Monitor'
   /** Input-referred noise, whose overlays are stored densities and gains against frequency. */
   | 'InputNoise'
+  /** CMRR, whose overlays are stored differential and common-mode gains against frequency. */
+  | 'Cmrr'
 
 /**
  * Which screen a stored result may be overlaid on, for the five kinds whose curves all come out of
@@ -130,6 +133,7 @@ export function curveOverlayScreen(kind: string | null | undefined): CurveOverla
   if (isPotTrackingKind(kind)) return 'PotTracking'
   if (isMonitorKind(kind)) return 'Monitor'
   if (isInputNoiseKind(kind)) return 'InputNoise'
+  if (isCmrrKind(kind)) return 'Cmrr'
   return null
 }
 

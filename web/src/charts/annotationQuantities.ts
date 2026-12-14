@@ -211,6 +211,8 @@ const QUANTITIES: Readonly<Record<string, AnnotationQuantity>> = Object.freeze({
   // --- input-referred noise (inputNoise/display.ts): the same density in linear volts, the way a
   //     datasheet quotes it, on a log axis.
   nvPerRootHz: decades('Noise density', 'nV/√Hz', RATIO_SPACE),
+  // --- CMRR (cmrr/display.ts): a rejection, larger is better, on a linear dB axis.
+  cmrrDb: fixed('CMRR', 'dB', 1, LINEAR_SPACE),
 })
 
 /**

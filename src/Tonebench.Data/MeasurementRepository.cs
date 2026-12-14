@@ -1030,6 +1030,130 @@ public sealed class MeasurementRepository(SqliteConnectionFactory connectionFact
     }
 
     /// <summary>
+    /// Stores a CMRR run: a result, one capture, and per input three <c>capture_preview</c> rows
+    /// against the run's frequencies -- the two gains and the floor marks; see
+    /// <see cref="CmrrPreviewKind"/>. NaN stands for an absent gain.
+    /// </summary>
+    public async Task<long> SaveCmrrResultAsync(CmrrSaveRequest request, CancellationToken ct)
+    {
+        if (request.Curves.Left is null && request.Curves.Right is null)
+            throw new ArgumentException("A CMRR result needs at least one input's curves.", nameof(request));
+
+        await using var connection = await connectionFactory.OpenAsync(ct);
+        await using var transaction = connection.BeginTransaction();
+
+        long resultId = await connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO measurement_result
+                (measurement_type_id, name, notes, ts, params_json, device_name, serial, fw_ver, is_simulated)
+            VALUES (@MeasurementTypeId, @Name, @Notes, @Ts, @ParamsJson, @DeviceName, @Serial, @FwVer, @IsSimulated)
+            RETURNING id;
+            """,
+            new
+            {
+                request.MeasurementTypeId,
+                request.Name,
+                request.Notes,
+                Ts = TonebenchTimestamp.Now(),
+                request.ParamsJson,
+                request.DeviceName,
+                request.Serial,
+                request.FwVer,
+                request.IsSimulated,
+            },
+            transaction);
+
+        long captureId = await connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO capture
+                (measurement_result_id, seq_index, ts, fs, n, in_range_dbv, out_range_dbv, gen_json, channels)
+            VALUES (@ResultId, 0, @Ts, @Fs, @N, @InRangeDbv, @OutRangeDbv, NULL, 2)
+            RETURNING id;
+            """,
+            new
+            {
+                ResultId = resultId,
+                Ts = TonebenchTimestamp.Now(),
+                Fs = RoundedFs(request.SampleRateHz),
+                N = request.FftSize,
+                request.InRangeDbv,
+                request.OutRangeDbv,
+            },
+            transaction);
+
+        static float[] Values(IReadOnlyList<double?> values) =>
+            [.. values.Select(v => v is { } d && double.IsFinite(d) ? (float)d : float.NaN)];
+
+        byte[] freqs = PreviewCodec.Encode([.. request.Curves.FreqHz.Select(f => (float)f)]);
+        var rows = new List<(int Channel, string Kind, float[] Values)>();
+        foreach (var (channel, curves) in new[] { (0, request.Curves.Left), (1, request.Curves.Right) })
+        {
+            if (curves is null)
+                continue;
+
+            rows.Add((channel, CmrrPreviewKind.Differential, Values(curves.DifferentialGainDb)));
+            rows.Add((channel, CmrrPreviewKind.CommonMode, Values(curves.CommonModeGainDb)));
+            rows.Add((channel, CmrrPreviewKind.Floored, [.. curves.Floored.Select(f => f ? 1f : 0f)]));
+        }
+
+        foreach (var (channel, kind, values) in rows)
+        {
+            byte[] encoded = PreviewCodec.Encode(values);
+            await connection.ExecuteAsync(
+                """
+                INSERT INTO capture_preview (capture_id, channel, kind, x, min, max)
+                VALUES (@CaptureId, @Channel, @Kind, @X, @Min, @Max);
+                """,
+                new { CaptureId = captureId, Channel = channel, Kind = kind, X = freqs, Min = encoded, Max = encoded },
+                transaction);
+        }
+
+        await transaction.CommitAsync(ct);
+        return resultId;
+    }
+
+    /// <summary>A stored CMRR run's curves. Null for a result of any other kind, or one with no differential row.</summary>
+    public async Task<CmrrCurves?> GetCmrrCurvesAsync(long resultId, CancellationToken ct)
+    {
+        await using var connection = await connectionFactory.OpenAsync(ct);
+
+        var rows = (await connection.QueryAsync<PotTrackingPreviewRowRaw>(
+            """
+            SELECT cp.channel AS Channel, cp.kind AS Kind, cp.x AS X, cp.min AS Min
+            FROM capture c
+            JOIN capture_preview cp ON cp.capture_id = c.id
+            WHERE c.measurement_result_id = @resultId AND c.seq_index = 0
+              AND cp.kind LIKE 'cmrr\_%' ESCAPE '\';
+            """,
+            new { resultId })).ToList();
+
+        var anyDifferential = rows.FirstOrDefault(r => r.Kind == CmrrPreviewKind.Differential);
+        if (anyDifferential is null)
+            return null;
+
+        double[] freqHz = [.. PreviewCodec.Decode(anyDifferential.X).Select(f => (double)f)];
+
+        static double?[] Nullable(float[] values) => [.. values.Select(v => float.IsFinite(v) ? (double?)v : null)];
+
+        CmrrChannel? Channel(long channel)
+        {
+            var differential = rows.FirstOrDefault(r => r.Channel == channel && r.Kind == CmrrPreviewKind.Differential);
+            if (differential is null)
+                return null;
+
+            var commonMode = rows.FirstOrDefault(r => r.Channel == channel && r.Kind == CmrrPreviewKind.CommonMode);
+            var floored = rows.FirstOrDefault(r => r.Channel == channel && r.Kind == CmrrPreviewKind.Floored);
+
+            return new CmrrChannel(
+                Nullable(PreviewCodec.Decode(differential.Min)),
+                commonMode is null ? [.. freqHz.Select(_ => (double?)null)] : Nullable(PreviewCodec.Decode(commonMode.Min)),
+                floored is null ? [.. freqHz.Select(_ => false)] : [.. PreviewCodec.Decode(floored.Min).Select(v => v > 0.5f)]);
+        }
+
+        return new CmrrCurves(freqHz, Channel(0), Channel(1));
+    }
+
+    /// <summary>
     /// A saved stepped-sine response's per-point captures, for the preview charts beside the chart.
     ///
     /// <para>Empty for every other kind of response result, which stores none -- a chirp has no

@@ -9,6 +9,7 @@ import {
   type PotTrackingStoredResult,
   type MonitorStoredResult,
   type InputNoiseStoredResult,
+  type CmrrStoredResult,
   type SaveMeasurementRequest,
   type SaveRunRequest,
   type ScopeRecordResponse,
@@ -30,6 +31,7 @@ import {
   isPotTrackingKind,
   isMonitorKind,
   isInputNoiseKind,
+  isCmrrKind,
   isSteppedResponseKind,
   isSweepKind,
 } from '../measurements/kinds'
@@ -102,6 +104,8 @@ export interface OverlayEntry {
   monitor?: MonitorStoredResult
   /** A stored input-noise run's curves and readings. Undefined for every other kind. */
   inputNoise?: InputNoiseStoredResult
+  /** A stored CMRR run's curves. Undefined for every other kind. */
+  cmrr?: CmrrStoredResult
 
   /**
    * A stepped-sine response result's per-point captures, in the shape the live run holds them — so
@@ -461,6 +465,19 @@ export function useMeasurements() {
    * own, so it goes through its own endpoint even though the curves are identical.
    */
   /** Saves the output-impedance run on screen — its Zout row and the two gain rows, through its own endpoint. */
+  /** Saves the CMRR run on hand -- its two gains per input, through its own endpoint. */
+  async function saveCmrr(req: SaveRunRequest) {
+    try {
+      const result = await api.saveCmrr(req)
+      await load()
+      error.value = null
+      return result
+    } catch (e) {
+      error.value = (e as Error).message
+      throw e
+    }
+  }
+
   /** Saves the input-noise run on hand -- its curves and readings, through its own endpoint. */
   async function saveInputNoise(req: SaveRunRequest) {
     try {
@@ -663,9 +680,11 @@ export function useMeasurements() {
       const monitor = isMonitorKind(detail.kind) ? await api.getStoredMonitor(resultId) : undefined
       // An input-noise run: its curves, with the readings the save took from the full spectrum.
       const inputNoise = isInputNoiseKind(detail.kind) ? await api.getStoredInputNoise(resultId) : undefined
+      // A CMRR run: its two gains per input, and what drove the tied pair.
+      const cmrr = isCmrrKind(detail.kind) ? await api.getStoredCmrr(resultId) : undefined
       overlays.value = [
         ...overlays.value,
-        { id: resultId, detail, visible: true, sweepPoints, sweepMethod, sweepFamily, sweepEndFreqHz, responseTraces, responsePreviews, impulseTrace, harmonicCurves, impedanceTraces, scopeRecord, potTracking, monitor, inputNoise },
+        { id: resultId, detail, visible: true, sweepPoints, sweepMethod, sweepFamily, sweepEndFreqHz, responseTraces, responsePreviews, impulseTrace, harmonicCurves, impedanceTraces, scopeRecord, potTracking, monitor, inputNoise, cmrr },
       ]
       error.value = null
     } catch (e) {
@@ -938,7 +957,7 @@ export function useMeasurements() {
   // with nothing to show it on. HistoryTable loads on mount and on every type change,
   // which covers every screen the list is shown on.
 
-  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise,
+  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise, saveCmrr,
     update, remove,
     addOverlay, reloadOverlay, removeOverlay, pruneOverlaysToTypes, clearOverlays, switchOverlays, forgetParkedSelections, setOverlayVisible, setOverlayWindow,
     setScopeOverlayWindow,

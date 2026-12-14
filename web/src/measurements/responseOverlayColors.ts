@@ -53,7 +53,8 @@ export function visibleCurveOverlays(overlays: OverlayEntry[], screen: CurveOver
         (o.impedanceTraces?.length ?? 0) > 0 ||
         o.potTracking != null ||
         o.monitor != null ||
-        o.inputNoise != null) &&
+        o.inputNoise != null ||
+        o.cmrr != null) &&
       curveOverlayScreen(o.detail.kind) === screen,
   )
 }

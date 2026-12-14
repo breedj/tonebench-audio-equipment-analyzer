@@ -70,6 +70,15 @@ withDefaults(defineProps<{ kind: string; size?: number }>(), { size: 20 })
     <path d="M8 6v12l8-6z" />
     <path d="M16 12l1.2-2 1.2 3.5 1.2-4 1.2 4.5 1.2-2" />
   </svg>
+  <!-- CMRR: two inputs (hot and cold) joined into one by a bar -- tied together and driven alike --
+       feeding a differential stage, and almost nothing out of it. -->
+  <svg v-else-if="kind === 'Cmrr'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 9h6M2 15h6" />
+    <path d="M5 9v6" />
+    <path d="M9 5v14l9-7z" />
+    <path d="M18 12h4" opacity="0.4" stroke-dasharray="1.5 2" />
+    <path d="M10.5 9.5h2M11.5 8.5v2M10.5 14.5h2" stroke-width="1.5" />
+  </svg>
   <!-- Potentiometer tracking: a knob with its pointer, over two lines that run together and then
        part -- two gangs that track until they do not. -->
   <svg v-else-if="kind === 'PotTracking'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

@@ -9,6 +9,7 @@ import {
   isPotTrackingKind,
   isMonitorKind,
   isInputNoiseKind,
+  isCmrrKind,
   isSweepKind,
 } from '../measurements/kinds'
 
@@ -87,6 +88,12 @@ const INPUT_NOISE_MEASUREMENTS: ReportElement = {
   id: 'measurements',
   label: 'Measurements',
   hint: 'Each input’s gain at 1 kHz, input-referred noise flat and A-weighted, density, noise resistance, output noise and S/N against the nominal input — the Measurements tab.',
+}
+
+const CMRR_MEASUREMENTS: ReportElement = {
+  id: 'measurements',
+  label: 'Measurements',
+  hint: 'Each input’s rejection at the mains frequency, 1 kHz and 10 kHz, the worst point and how many points were at the floor — the Measurements tab.',
 }
 
 const MONITOR_MEASUREMENTS: ReportElement = {
@@ -195,6 +202,7 @@ export function reportElementsForKind(kind: string | null | undefined): readonly
   if (isPotTrackingKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, POT_TRACKING_MEASUREMENTS]
   if (isMonitorKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, MONITOR_MEASUREMENTS]
   if (isInputNoiseKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, INPUT_NOISE_MEASUREMENTS]
+  if (isCmrrKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, CMRR_MEASUREMENTS]
   if (isSweepKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SWEEP_MEASUREMENTS]
   if (isImpedanceKind(kind))
     return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, IMPEDANCE_MEASUREMENTS, IMPEDANCE_COMPONENT, IMPEDANCE_EQUIVALENT]

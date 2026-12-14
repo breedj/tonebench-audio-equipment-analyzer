@@ -12,6 +12,8 @@ import type {
   MonitorStoredResult,
   InputNoiseCurves,
   InputNoiseStoredResult,
+  CmrrCurves,
+  CmrrStoredResult,
   ReportRow,
   ResponsePhaseKindName,
   ScopeRecordResponse,
@@ -30,6 +32,7 @@ import type { OutputImpedanceDisplay } from '../outputImpedance/display'
 import type { PotTrackingDisplay } from '../potTracking/display'
 import type { MonitorDisplay } from '../monitor/display'
 import type { InputNoiseDisplay } from '../inputNoise/display'
+import type { CmrrDisplay } from '../cmrr/display'
 import type { ChartAnnotation } from '../measurements/chartAnnotations'
 import type { ZoutResolution } from '../outputImpedance/readings'
 import type { ImpulseDisplay } from '../measurements/impulseDisplay'
@@ -284,6 +287,22 @@ export type ReportSubjectData =
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
       stored?: InputNoiseStoredResult
+    }
+  | {
+      kind: 'cmrr'
+      /** Both passes' gains per input -- the live run's, or the stored result's. */
+      curves: CmrrCurves | null
+      /** The voltage on the tied hot and cold, dBV; null before a run. */
+      commonModeDriveDbv: number | null
+      outputBalanced: boolean
+      /** The grid frequency the "at mains" reading is quoted at: this bench's. */
+      mainsHz: number
+      /** The trace, windows and inputs -- the type's, like every other kind's display. */
+      display: CmrrDisplay
+      /** The notes on the CMRR chart, as on input noise. */
+      annotations: ChartAnnotation[]
+      /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      stored?: CmrrStoredResult
     }
   | { kind: 'none' }
 

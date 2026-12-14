@@ -19,6 +19,7 @@ import OscilloscopeScreenChart from '../components/OscilloscopeScreenChart.vue'
 import PotTrackingChart from '../components/PotTrackingChart.vue'
 import MonitorChart from '../components/MonitorChart.vue'
 import InputNoiseChart from '../components/InputNoiseChart.vue'
+import CmrrChart from '../components/CmrrChart.vue'
 import ScopeXyChart from '../components/ScopeXyChart.vue'
 import ScopeEyeChart from '../components/ScopeEyeChart.vue'
 import ResponsePolarChart from '../components/ResponsePolarChart.vue'
@@ -75,6 +76,7 @@ export function toOverlayEntry(subject: ReportSubject): OverlayEntry | null {
     potTracking: data.kind === 'potTracking' ? data.stored : undefined,
     monitor: data.kind === 'monitor' ? data.stored : undefined,
     inputNoise: data.kind === 'inputNoise' ? data.stored : undefined,
+    cmrr: data.kind === 'cmrr' ? data.stored : undefined,
   }
 }
 
@@ -106,6 +108,7 @@ export function subjectHasChartData(subject: ReportSubject): boolean {
     case 'monitor':
       return data.points.length > 0
     case 'inputNoise':
+    case 'cmrr':
       return data.curves !== null
     default:
       return false
@@ -761,6 +764,22 @@ export async function renderView(
         options,
       )
       return { png, caption: data.display.trace === 'input' ? 'Input-referred noise density against frequency' : 'Output noise density against frequency' }
+    }
+
+    case 'cmrr': {
+      if (data.curves === null || view !== 'Cmrr') return null
+      const png = await renderChartPng(
+        CmrrChart,
+        {
+          curves: data.curves,
+          overlays: overlayEntries,
+          display: data.display,
+          annotations: data.annotations,
+          annotationNumbers,
+        },
+        options,
+      )
+      return { png, caption: data.display.trace === 'cmrr' ? 'Common-mode rejection against frequency' : 'Differential and common-mode gain against frequency' }
     }
 
     default:

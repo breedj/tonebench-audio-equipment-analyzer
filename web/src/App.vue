@@ -28,7 +28,7 @@ import { useScopeDisplay } from './composables/useScopeDisplay'
 import { useChartDisplay } from './composables/useChartDisplay'
 import { useAnnotations } from './composables/useAnnotations'
 import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } from './measurements/chartAnnotations'
-import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, INPUT_NOISE_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
+import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, INPUT_NOISE_ANNOTATION_VIEW, CMRR_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
 import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
@@ -88,6 +88,7 @@ import { OUTPUT_IMPEDANCE_DRAWER_TABS, OUTPUT_IMPEDANCE_RAIL_ITEMS } from './lay
 import { POT_TRACKING_DISPLAY_SECTIONS, POT_TRACKING_DRAWER_TABS, POT_TRACKING_RAIL_ITEMS } from './layout/potTrackingRailItems'
 import { MONITOR_DISPLAY_SECTIONS, MONITOR_DRAWER_TABS, MONITOR_RAIL_ITEMS } from './layout/monitorRailItems'
 import { INPUT_NOISE_DISPLAY_SECTIONS, INPUT_NOISE_DRAWER_TABS, INPUT_NOISE_RAIL_ITEMS } from './layout/inputNoiseRailItems'
+import { CMRR_DISPLAY_SECTIONS, CMRR_DRAWER_TABS, CMRR_RAIL_ITEMS } from './layout/cmrrRailItems'
 import { IMPEDANCE_RAIL_ITEMS, impedanceDrawerTabs } from './layout/impedanceRailItems'
 import { IMPULSE_RAIL_ITEMS, impulseDrawerTabs } from './layout/impulseRailItems'
 import { SCOPE_RAIL_ITEMS, scopeDrawerTabs } from './layout/scopeRailItems'
@@ -224,6 +225,14 @@ import {
   inputNoiseDisplayToParams,
   type InputNoiseDisplay,
 } from './inputNoise/display'
+import CmrrConfigPanel from './components/CmrrConfigPanel.vue'
+import CmrrDisplayPanel from './components/CmrrDisplayPanel.vue'
+import CmrrChart from './components/CmrrChart.vue'
+import CmrrChartChrome from './components/CmrrChartChrome.vue'
+import CmrrMeasurementsPanel from './components/CmrrMeasurementsPanel.vue'
+import { useCmrr } from './composables/useCmrr'
+import { DEFAULT_CMRR_DISPLAY, cmrrAnnotationsFromParams, cmrrDisplayFromParams, cmrrDisplayToParams, type CmrrDisplay } from './cmrr/display'
+import { useMainsFrequency } from './composables/useMainsFrequency'
 import FrequencyResponseDisplayPanel from './components/FrequencyResponseDisplayPanel.vue'
 import FrequencyResponseChart from './components/FrequencyResponseChart.vue'
 import ImpulseResponseConfigPanel from './components/ImpulseResponseConfigPanel.vue'
@@ -348,6 +357,7 @@ import {
   isPotTrackingKind,
   isMonitorKind,
   isInputNoiseKind,
+  isCmrrKind,
   OSCILLOSCOPE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -1459,6 +1469,9 @@ const isMonitor = computed(() => isMonitorKind(currentType.value?.kind))
 // noise pass. Its own runner, store, chart and panels, the monitor's shape.
 const isInputNoise = computed(() => isInputNoiseKind(currentType.value?.kind))
 
+// An eleventh: a balanced input's common-mode rejection -- a differential pass, a pause to tie hot
+// and cold together, a common-mode pass. Input noise's shape.
+const isCmrr = computed(() => isCmrrKind(currentType.value?.kind))
 // The FFT screen: the `v-else` at the end of the template's chain of screens, so it is that chain's
 // negation, arm for arm, rather than a kind test that could disagree with which screen is drawn.
 // It decides whether Run/Single/Stop sit in the measurement bar (the icon-rail frame, 2026-12-08)
@@ -1473,6 +1486,7 @@ const isFftScreen = computed(
     !isPotTracking.value &&
     !isMonitor.value &&
     !isInputNoise.value &&
+    !isCmrr.value &&
     !isImpedance.value &&
     !isSweepKind.value,
 )
@@ -1606,6 +1620,39 @@ const inputNoiseRunSettings = computed(() => {
   parts.push(`${Math.round(s.bandLowHz)} Hz – ${s.bandHighHz >= 1000 ? `${+(s.bandHighHz / 1000).toFixed(1)} kHz` : `${Math.round(s.bandHighHz)} Hz`}`)
   return parts.join(' · ')
 })
+
+// CMRR: one status with both passes' gains, kept current by a long poll while its screen is open --
+// see useCmrr.
+const {
+  status: cmrrStatus,
+  running: cmrrRunning,
+  waiting: cmrrWaiting,
+  waitingFor: cmrrWaitingFor,
+  tone: cmrrTone,
+  progressLabel: cmrrProgressLabel,
+  fraction: cmrrFraction,
+  startPolling: startCmrrPoll,
+  stopPolling: stopCmrrPoll,
+  refresh: refreshCmrr,
+  start: startCmrr,
+  continueRun: continueCmrrRun,
+  cancel: cancelCmrrRun,
+  clear: clearCmrrRun,
+  switchOwner: switchCmrrOwner,
+} = useCmrr()
+const cmrrStatusHeadline = computed(() => statusHeadline(cmrrTone.value, cmrrProgressLabel.value))
+const cmrrStatusDetail = computed(() => statusDetail(cmrrTone.value, cmrrProgressLabel.value))
+/** The figures at the right of the status strip: both drives and the range each pass held. */
+const cmrrRunSettings = computed(() => {
+  const s = cmrrStatus.value
+  if (!s || s.sampleRateHz <= 0 || (!s.curves && !s.running)) return null
+  const parts = [`diff ${s.differentialGeneratorDbv.toFixed(1)} dBV`, `cm ${s.commonModeDriveDbv.toFixed(1)} dBV${s.outputBalanced ? ' (OUT+)' : ''}`]
+  if (s.differentialInputRangeDbv !== null) parts.push(`diff range ${s.differentialInputRangeDbv} dBV`)
+  if (s.commonModeInputRangeDbv !== null) parts.push(`cm range ${s.commonModeInputRangeDbv} dBV`)
+  return parts.join(' · ')
+})
+const { mainsFrequencyHz, load: loadMainsFrequency } = useMainsFrequency()
+void loadMainsFrequency()
 
 /**
  * A stepped-sine impedance run is single-shot, so the continuous RUN button goes away and the
@@ -1835,6 +1882,7 @@ const visibleOutputImpedanceOverlays = computed(() => curveOverlaysFor('OutputIm
 const visiblePotTrackingOverlays = computed(() => curveOverlaysFor('PotTracking'))
 const visibleMonitorOverlays = computed(() => curveOverlaysFor('Monitor'))
 const visibleInputNoiseOverlays = computed(() => curveOverlaysFor('InputNoise'))
+const visibleCmrrOverlays = computed(() => curveOverlaysFor('Cmrr'))
 
 /**
  * The same filter for the impulse waveform. Gated on the trace actually being there, so a result of
@@ -4618,6 +4666,86 @@ function autofitInputNoiseChart() {
   inputNoiseChart.value?.resetZoom()
 }
 
+// The CMRR screen's display state, as one object -- input noise's arrangement.
+const cmrrDisplay = ref<CmrrDisplay>({ ...DEFAULT_CMRR_DISPLAY })
+let cmrrDisplayRestoring = false
+
+function applyStoredCmrrDisplay(paramsJson: string) {
+  cmrrDisplayRestoring = true
+  cmrrDisplay.value = cmrrDisplayFromParams(paramsJson)
+  applyLoadedAnnotations(cmrrAnnotationsFromParams(paramsJson))
+  void nextTick(() => {
+    cmrrDisplayRestoring = false
+  })
+}
+
+watch(
+  () => (isCmrr.value ? currentType.value?.paramsJson : undefined),
+  (paramsJson) => {
+    if (paramsJson) applyStoredCmrrDisplay(paramsJson)
+  },
+  { immediate: true },
+)
+
+watch(
+  cmrrDisplay,
+  () => {
+    if (!cmrrDisplayRestoring && isCmrr.value) markDirty()
+  },
+  { deep: true },
+)
+
+watch(
+  isCmrr,
+  (selected) => {
+    if (selected) startCmrrPoll()
+    else stopCmrrPoll()
+  },
+  { immediate: true },
+)
+
+const cmrrConfigPanel = ref<InstanceType<typeof CmrrConfigPanel> | null>(null)
+const cmrrChart = ref<InstanceType<typeof CmrrChart> | null>(null)
+
+function runCmrr(request: import('./api/client').CmrrStartRequest) {
+  return withErrorReporting(async () => {
+    await startCmrr(request)
+  })
+}
+
+function continueCmrr() {
+  return withErrorReporting(() => continueCmrrRun())
+}
+
+function cancelCmrr() {
+  return withErrorReporting(() => cancelCmrrRun())
+}
+
+function clearCmrr() {
+  return withErrorReporting(() => clearCmrrRun())
+}
+
+/** The curves the figures are read off -- the chips, the Measurements tab: the live run's, else the first stored run drawn. */
+const cmrrShownStored = computed(() => (cmrrStatus.value?.curves ? null : (visibleCmrrOverlays.value[0] ?? null)))
+const cmrrShownCurves = computed(() => cmrrShownStored.value?.cmrr?.curves ?? cmrrStatus.value?.curves ?? null)
+/** What the common-mode pass was driven at and the warning, for those same curves. */
+const cmrrShownQuote = computed(() => {
+  const stored = cmrrShownStored.value?.cmrr
+  if (stored) return { driveDbv: stored.commonModeDriveDbv, balanced: stored.outputBalanced, warning: stored.warning ?? null }
+  const s = cmrrStatus.value
+  return { driveDbv: s?.curves ? s.commonModeDriveDbv : null, balanced: s?.outputBalanced ?? false, warning: s?.warning ?? null }
+})
+const cmrrDisplayPanels = new Map<string, { autofitAll: () => void }>()
+function onCmrrDisplayPanel(section: string, el: unknown) {
+  if (el) cmrrDisplayPanels.set(section, el as { autofitAll: () => void })
+  else cmrrDisplayPanels.delete(section)
+}
+
+function autofitCmrrChart() {
+  cmrrDisplayPanels.get('range')?.autofitAll()
+  cmrrChart.value?.resetZoom()
+}
+
 /**
  * The crosstalk sweep: the stepped sine's single RUN SWEEP model, from the panel's own `run` emit.
  */
@@ -5368,6 +5496,7 @@ const runnerActive = computed(
     potTrackingRunning.value ||
     monitorRunning.value ||
     inputNoiseRunning.value ||
+    cmrrRunning.value ||
     soundCard.active.value,
 )
 
@@ -5451,6 +5580,7 @@ function chartOnScreen() {
   if (isPotTracking.value) return potTrackingChart.value
   if (isMonitor.value) return monitorChart.value
   if (isInputNoise.value) return inputNoiseChart.value
+  if (isCmrr.value) return cmrrChart.value
   if (isSweepKind.value) return sweepChart.value
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5496,6 +5626,7 @@ const screenshotAvailable = computed(() => {
     return (potTrackingStatus.value?.bins.length ?? 0) > 0 || visiblePotTrackingOverlays.value.length > 0
   if (isMonitor.value) return (monitorStatus.value?.pointCount ?? 0) > 0 || visibleMonitorOverlays.value.length > 0
   if (isInputNoise.value) return inputNoiseStatus.value?.curves != null || visibleInputNoiseOverlays.value.length > 0
+  if (isCmrr.value) return cmrrStatus.value?.curves != null || visibleCmrrOverlays.value.length > 0
   if (isSweepKind.value) return sweepPoints.value.length > 0 || visibleSweepOverlays.value.length > 0
   if (isImpulseResponse.value) {
     switch (impulseView.value) {
@@ -5649,6 +5780,7 @@ function issueReportClientState(): unknown {
       potTracking: potTrackingRunning.value,
       monitor: monitorRunning.value,
       inputNoise: inputNoiseRunning.value,
+      cmrr: cmrrRunning.value,
     },
     // The third capture rate, which the server cannot see: how many records reached this browser.
     // Its own log line carries the other two and deliberately does not invent this one, so a report
@@ -5810,6 +5942,24 @@ function buildLiveSubject(): ReportSubject | null {
       display: { ...inputNoiseDisplay.value },
       annotations: liveAnnotations.value,
     }
+  } else if (isCmrr.value) {
+    const s = cmrrStatus.value
+    subject.sampleRateHz = s?.sampleRateHz ?? 0
+    if (s?.curves) {
+      facts.push({ label: 'Sample rate', value: `${s.sampleRateHz} Hz` })
+      facts.push({ label: 'Generator level (differential)', value: `${s.differentialGeneratorDbv.toFixed(2)} dBV` })
+      facts.push({ label: 'Common-mode drive (tied pair)', value: `${s.commonModeDriveDbv.toFixed(2)} dBV${s.outputBalanced ? ' (OUT+ of a balanced output)' : ''}` })
+    }
+    subject.runWarning = s?.warning ?? null
+    subject.data = {
+      kind: 'cmrr',
+      curves: s?.curves ?? null,
+      commonModeDriveDbv: s?.curves ? s.commonModeDriveDbv : null,
+      outputBalanced: s?.outputBalanced ?? false,
+      mainsHz: mainsFrequencyHz.value,
+      display: { ...cmrrDisplay.value },
+      annotations: liveAnnotations.value,
+    }
   } else if (isSweepKind.value) {
     if (sweepPoints.value.length > 0) facts.push({ label: 'Points', value: String(sweepPoints.value.length) })
     subject.data = {
@@ -5963,6 +6113,7 @@ const anythingLive = computed(
     potTrackingRunning.value ||
     monitorRunning.value ||
     inputNoiseRunning.value ||
+    cmrrRunning.value ||
     scopeRunning.value,
 )
 
@@ -6134,6 +6285,7 @@ const PARKED_LIVE_STORES: Partial<
   potTracking: { switch: switchPotTrackingOwner, reread: refreshPotTracking },
   monitor: { switch: switchMonitorOwner, reread: refreshMonitor },
   inputNoise: { switch: switchInputNoiseOwner, reread: refreshInputNoise },
+  cmrr: { switch: switchCmrrOwner, reread: refreshCmrr },
   scope: { switch: switchOscilloscopeOwner, reread: refreshOscilloscope },
 }
 
@@ -6226,6 +6378,8 @@ function discardLiveStore(store: LiveStore): Promise<unknown> {
       return clearMonitorRun()
     case 'inputNoise':
       return clearInputNoiseRun()
+    case 'cmrr':
+      return clearCmrrRun()
     case 'scope':
       return api.clearOscilloscope()
   }
@@ -7039,6 +7193,12 @@ function buildTypeParamsJsonCore(): string | undefined {
     return JSON.stringify({ ...JSON.parse(base), ...inputNoiseDisplayToParams(inputNoiseDisplay.value) })
   }
 
+  if (isCmrr.value) {
+    const base = cmrrConfigPanel.value?.buildParamsJson()
+    if (!base) return undefined
+    return JSON.stringify({ ...JSON.parse(base), ...cmrrDisplayToParams(cmrrDisplay.value) })
+  }
+
   if (isOscilloscope.value) {
     const base = scopeConfigPanel.value?.buildParamsJson()
     if (!base) return undefined
@@ -7339,6 +7499,9 @@ const MONITOR_ANNOTATION_TABLE: AnnotationTableView[] = [
 ]
 const INPUT_NOISE_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: INPUT_NOISE_ANNOTATION_VIEW, label: 'Input-referred noise', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
+]
+const CMRR_ANNOTATION_TABLE: AnnotationTableView[] = [
+  { view: CMRR_ANNOTATION_VIEW, label: 'CMRR', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
 ]
 const CROSSTALK_ANNOTATION_TABLE: AnnotationTableView[] = [
   { view: CROSSTALK_ANNOTATION_VIEW, label: 'Crosstalk', styles: DEFAULT_ANNOTATION_STYLES, pointHint: 'Click the chart to place it.' },
@@ -7967,6 +8130,42 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 Stop
               </button>
             </div>
+            <div v-else-if="isCmrr" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
+              <button
+                v-if="!cmrrWaiting"
+                type="button"
+                class="btn-run-go h-9 flex-none px-4"
+                :disabled="cmrrRunning || !!cmrrConfigPanel?.invalid"
+                :title="
+                  cmrrConfigPanel?.invalid ??
+                  'Sweeps the DUT driven differentially, pauses for you to tie its hot and cold inputs together, then sweeps the tied pair.'
+                "
+                @click="cmrrConfigPanel?.run()"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
+                Run sweep
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn-run-go h-9 flex-none animate-pulse px-4"
+                :title="cmrrWaitingFor ?? 'The generator is silent. Press to go on.'"
+                @click="continueCmrr"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4l10 8-10 8V4zM17 4h2v16h-2z" /></svg>
+                Continue
+              </button>
+              <button
+                type="button"
+                class="btn-run-stop h-9 flex-none px-4"
+                :disabled="!cmrrRunning"
+                title="Stops the measurement and silences the generator. A run stopped before the common-mode pass has nothing to keep."
+                @click="cancelCmrr"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" /></svg>
+                Stop
+              </button>
+            </div>
             <div v-else-if="isImpulseResponse" class="ml-2 flex shrink-0 items-center gap-2" role="group" aria-label="Run controls">
               <button
                 type="button"
@@ -8076,7 +8275,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save as…
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isCmrr && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -8087,7 +8286,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Save measurement result
             </button>
             <button
-              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isOscilloscope"
+              v-if="!isSweepKind && !isFrequencyResponse && !isImpulseResponse && !isImpedance && !isCrosstalk && !isOutputImpedance && !isPotTracking && !isMonitor && !isInputNoise && !isCmrr && !isOscilloscope"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
               :disabled="status?.acquiring"
@@ -8254,6 +8453,28 @@ onBeforeUnmount(() => stopLoadPolling?.())
               Clear
             </button>
             <button
+              v-if="isCmrr"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="cmrrRunning || !cmrrStatus?.curves"
+              title="Saves the run on screen as a new measurement result: both passes' gains for each input, and which points were at the floor."
+              @click="openSaveDialog"
+            >
+              <ToolbarIcon name="save-result" tone="green" />
+              Save CMRR result
+            </button>
+            <button
+              v-if="isCmrr"
+              type="button"
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
+              :disabled="cmrrRunning || !cmrrStatus?.curves"
+              title="Clears the curves on screen — stop the run first. Does not delete anything saved to History, and leaves the settings alone."
+              @click="clearCmrr"
+            >
+              <ToolbarIcon name="clear" tone="red" />
+              Clear
+            </button>
+            <button
               v-if="isImpulseResponse"
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
@@ -8319,7 +8540,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
             <button
               type="button"
               class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-neutral-800 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-neutral-800"
-              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning || monitorRunning || inputNoiseRunning"
+              :disabled="!currentType || responseRunning || sweepRunning || impedanceRunning || impulseRunning || outputImpedanceRunning || potTrackingRunning || monitorRunning || inputNoiseRunning || cmrrRunning"
               title="A PDF report of what is on screen: chart, notes, settings and readings, as chosen. Stored results have their own Report button in History details."
               @click="openReport(null)"
             >
@@ -10245,6 +10466,109 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 </template>
                 <template #tab-annotations>
                   <AnnotationsDrawerPanel :views="INPUT_NOISE_ANNOTATION_TABLE" />
+                </template>
+                <template #tab-notes>
+                  <MeasurementNotesPanel />
+                </template>
+                <template #tab-history>
+                  <HistoryTable @error="reportError" @report="openReport" />
+                </template>
+              </ResultsDrawer>
+            </IconRailLayout>
+          </template>
+
+          <!-- CMRR: Sweep under Setup; Range and Display under View, one CmrrDisplayPanel each; the
+               readings, notes and history in the drawer. The re-cabling banner is above the chart: the
+               run holds the bench until it is answered. -->
+          <template v-else-if="isCmrr">
+            <IconRailLayout :items="CMRR_RAIL_ITEMS">
+              <template #item-sweep>
+                <CmrrConfigPanel
+                  ref="cmrrConfigPanel"
+                  :running="cmrrRunning"
+                  :output-ranges-dbv="generatorLevelRanges"
+                  :output-balanced="status?.outputBalanced === true"
+                  @run="runCmrr"
+                />
+              </template>
+              <template v-for="section in CMRR_DISPLAY_SECTIONS" :key="section" #[`item-${section}`]>
+                <CmrrDisplayPanel
+                  :ref="(el) => onCmrrDisplayPanel(section, el)"
+                  :section="section"
+                  :curves="cmrrShownCurves"
+                  v-model:trace="cmrrDisplay.trace"
+                  v-model:show-left="cmrrDisplay.showLeft"
+                  v-model:show-right="cmrrDisplay.showRight"
+                  v-model:freq-from-hz="cmrrDisplay.freqFromHz"
+                  v-model:freq-to-hz="cmrrDisplay.freqToHz"
+                  v-model:y-auto="cmrrDisplay.yAuto"
+                  v-model:y-top="cmrrDisplay.yTop"
+                  v-model:y-bottom="cmrrDisplay.yBottom"
+                  v-model:thick-lines="cmrrDisplay.thickLines"
+                />
+              </template>
+
+              <div class="flex min-w-0 flex-col gap-2">
+                <div
+                  v-if="cmrrWaiting"
+                  class="rounded-lg border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-200"
+                  data-cmrr-waiting
+                >
+                  {{ cmrrWaitingFor }}
+                </div>
+                <p v-if="cmrrStatus?.error" class="text-xs text-red-600 dark:text-red-400">{{ cmrrStatus.error }}</p>
+                <p v-else-if="cmrrStatus?.warning" class="text-xs text-amber-700 dark:text-amber-400" data-cmrr-warning>
+                  {{ cmrrStatus.warning }}
+                </p>
+
+                <CmrrChart
+                  ref="cmrrChart"
+                  v-model:annotations="shownAnnotations"
+                  v-model:annotation-armed="annotationArmed"
+                  :curves="cmrrStatus?.curves ?? null"
+                  :overlays="visibleCmrrOverlays"
+                  :display="cmrrDisplay"
+                  chrome
+                >
+                  <template #chrome="z">
+                    <CmrrChartChrome
+                      :run-tone="cmrrTone"
+                      :run-label="cmrrStatusHeadline"
+                      :run-detail="cmrrStatusDetail || null"
+                      :run-settings="cmrrRunSettings"
+                      :run-fraction="cmrrFraction"
+                      :status="cmrrStatus"
+                      :curves="cmrrShownCurves"
+                      :mains-hz="mainsFrequencyHz"
+                      :zoomed="z.zoomed"
+                      :can-go-back="z.canGoBack"
+                      :expand-target="z.root"
+                      :overlays="overlays"
+                      v-model:trace="cmrrDisplay.trace"
+                      v-model:show-left="cmrrDisplay.showLeft"
+                      v-model:show-right="cmrrDisplay.showRight"
+                      v-model:thick-lines="cmrrDisplay.thickLines"
+                      @autofit="autofitCmrrChart"
+                      @back="z.back()"
+                      @reset="z.reset()"
+                    />
+                  </template>
+                </CmrrChart>
+              </div>
+
+              <ResultsDrawer :tabs="CMRR_DRAWER_TABS" :badges="drawerBadges">
+                <template #tab-measurements>
+                  <CmrrMeasurementsPanel
+                    :curves="cmrrShownCurves"
+                    :stored-name="cmrrShownStored?.detail.name ?? null"
+                    :mains-hz="mainsFrequencyHz"
+                    :common-mode-drive-dbv="cmrrShownQuote.driveDbv"
+                    :output-balanced="cmrrShownQuote.balanced"
+                    :warning="cmrrShownQuote.warning"
+                  />
+                </template>
+                <template #tab-annotations>
+                  <AnnotationsDrawerPanel :views="CMRR_ANNOTATION_TABLE" />
                 </template>
                 <template #tab-notes>
                   <MeasurementNotesPanel />

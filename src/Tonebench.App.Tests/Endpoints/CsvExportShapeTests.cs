@@ -49,6 +49,7 @@ public class CsvExportShapeTests
         [MeasurementSaveService.PotTrackingKind] = CsvExportShape.PotTracking,
         [MeasurementSaveService.MonitorKind] = CsvExportShape.Monitor,
         [MeasurementSaveService.InputNoiseKind] = CsvExportShape.InputNoise,
+        [MeasurementSaveService.CmrrKind] = CsvExportShape.Cmrr,
     };
 
     /// <summary>Every <c>public const string *Kind</c> on the save service — the kinds a result can actually be saved under.</summary>

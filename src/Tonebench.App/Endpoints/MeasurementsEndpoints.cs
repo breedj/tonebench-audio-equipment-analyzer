@@ -342,6 +342,14 @@ public static class MeasurementsEndpoints
 
                 csv = CsvExporter.ExportInputNoise(detail, curves);
             }
+            else if (ExportShapeFor(detail.Kind) == CsvExportShape.Cmrr)
+            {
+                var curves = await repo.GetCmrrCurvesAsync(detail.ResultId, ct);
+                if (curves is null)
+                    return Results.NotFound();
+
+                csv = CsvExporter.ExportCmrr(detail, curves);
+            }
             else if (ExportShapeFor(detail.Kind) == CsvExportShape.Monitor)
             {
                 var points = await repo.GetMonitorPointsAsync(detail.ResultId, ct);
@@ -428,6 +436,9 @@ public static class MeasurementsEndpoints
 
         /// <summary>One row per density column: each input's gain there and its output, input-referred and floor densities.</summary>
         InputNoise,
+
+        /// <summary>One row per frequency: each input's differential and common-mode gains, their difference and whether it is a lower bound.</summary>
+        Cmrr,
     }
 
     /// <summary>Which of an impulse result's three grids the caller asked for.</summary>
@@ -608,6 +619,9 @@ public static class MeasurementsEndpoints
 
         if (MeasurementSaveService.IsInputNoiseKind(kind))
             return CsvExportShape.InputNoise;
+
+        if (MeasurementSaveService.IsCmrrKind(kind))
+            return CsvExportShape.Cmrr;
 
         return CsvExportShape.Spectrum;
     }

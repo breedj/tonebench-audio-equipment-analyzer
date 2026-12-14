@@ -1,6 +1,7 @@
 import type { InjectionKey, Ref } from 'vue'
 import type { DeviceStatus, SimulatedDutModel } from '../api/client'
 import {
+  CMRR_KIND,
   CROSSTALK_KIND,
   FREQUENCY_RESPONSE_KIND,
   IMD_VS_AMPLITUDE_KIND,
@@ -105,6 +106,7 @@ const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
   ImpedanceOpen: 'Fixture: open',
   StereoPotentiometer: 'Stereo pot (turns itself)',
   WarmingAmplifier: 'Warming amplifier (τ 60 s)',
+  BalancedInputCommonMode: 'Balanced input, common mode',
 }
 
 function label(model: SimulatedDutModel): string {
@@ -174,6 +176,13 @@ export function simulatorHint(kind: string | null | undefined, status: DeviceSta
     case INPUT_NOISE_KIND:
       if (dut === 'PhonoRiaa') return null
       return `The simulator adds its noise after the DUT, so the simulated "${label(dut)}" refers it to its input through a flat gain and the curve is just the Noise knob's density. Pick "Phono RIAA" in the status bar: its gain climbs 20 dB towards 20 Hz and falls 20 dB towards 20 kHz, and the input-referred noise is the knob's density divided by that curve.`
+
+    case CMRR_KIND:
+      if (dut === 'BalancedInputCommonMode') return null
+      if (dut === 'StraightWire') {
+        return 'The simulator cannot see a cable, so the re-cabling is a model switch: run the differential pass on Straight wire, and at the CONTINUE pause pick "Balanced input, common mode" in the status bar. That model is 70 dB down, rising 6 dB an octave above 1 kHz, so the CMRR reads 70 dB falling to about 44 dB at 20 kHz.'
+      }
+      return `The simulated "${label(dut)}" is not a balanced input. Pick Straight wire in the status bar for the differential pass, and at the CONTINUE pause pick "Balanced input, common mode", as the cables would be moved.`
 
     case OUTPUT_IMPEDANCE_KIND:
       if (status.simulatedOutputStage === 'None') {

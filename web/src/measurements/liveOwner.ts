@@ -55,6 +55,7 @@ export type LiveStore =
   | 'potTracking'
   | 'monitor'
   | 'inputNoise'
+  | 'cmrr'
 
 /**
  * A project as the first half of an owner key: <b>which project file</b>, not which row.
@@ -146,6 +147,8 @@ export function liveStoreForKind(kind: string | null | undefined): LiveStore | n
       return 'monitor'
     case 'InputNoise':
       return 'inputNoise'
+    case 'Cmrr':
+      return 'cmrr'
     default:
       return null
   }

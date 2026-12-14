@@ -29,6 +29,7 @@ describe('the annotationNumbers prop', () => {
     // A guard on the guard: a rename that made the regex above match nothing would otherwise leave
     // every assertion below passing over an empty list.
     expect(chartsDeclaringTheFlag().map((f) => f.name).sort()).toEqual([
+      'CmrrChart.vue',
       'FrequencyResponseChart.vue',
       'ImpedanceChart.vue',
       'ImpedancePlaneChart.vue',

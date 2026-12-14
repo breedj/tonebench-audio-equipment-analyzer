@@ -116,6 +116,18 @@ public class RunnerPhaseCoverageTests
             // The noise and floor captures.
             FrequencyResponsePhase.Measuring,
         ],
+        [typeof(CmrrRunner)] =
+        [
+            // Each pass's range probe, from the widest rung.
+            FrequencyResponsePhase.DeterminingRange,
+
+            // The two stepped passes.
+            FrequencyResponsePhase.Sweeping,
+
+            // The pause while the DUT's hot and cold are tied together: the run still owns the
+            // session and the options.
+            FrequencyResponsePhase.WaitingForLoadChange,
+        ],
     };
 
     [Fact]

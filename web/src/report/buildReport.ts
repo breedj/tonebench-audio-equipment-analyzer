@@ -29,6 +29,8 @@ import { outputImpedanceDisplayFromParams } from '../outputImpedance/display'
 import { potTrackingAnnotationsFromParams, potTrackingDisplayFromParams } from '../potTracking/display'
 import { monitorAnnotationsFromParams, monitorDisplayFromParams } from '../monitor/display'
 import { inputNoiseAnnotationsFromParams, inputNoiseDisplayFromParams } from '../inputNoise/display'
+import { cmrrAnnotationsFromParams, cmrrDisplayFromParams } from '../cmrr/display'
+import { useMainsFrequency } from '../composables/useMainsFrequency'
 import { zoutResolutionFromParams } from '../outputImpedance/readings'
 import { defaultImpulseDisplay, impulseDisplayFromParams } from '../measurements/impulseDisplay'
 import {
@@ -38,6 +40,7 @@ import {
   isPotTrackingKind,
   isMonitorKind,
   isInputNoiseKind,
+  isCmrrKind,
   isFrequencyResponseKind,
   isImpedanceKind,
   isImpulseResponseKind,
@@ -394,6 +397,21 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       nominalInputMv: stored.nominalInputMv,
       display: inputNoiseDisplayFromParams(displayParams),
       annotations: inputNoiseAnnotationsFromParams(detail.paramsJson),
+      stored,
+    }
+  }
+
+  if (isCmrrKind(detail.kind)) {
+    // The gains as saved; the display is the type's, and the mains frequency this bench's own.
+    const stored = await api.getStoredCmrr(detail.resultId)
+    return {
+      kind: 'cmrr',
+      curves: stored.curves,
+      commonModeDriveDbv: stored.commonModeDriveDbv,
+      outputBalanced: stored.outputBalanced,
+      mainsHz: useMainsFrequency().mainsFrequencyHz.value,
+      display: cmrrDisplayFromParams(displayParams),
+      annotations: cmrrAnnotationsFromParams(detail.paramsJson),
       stored,
     }
   }

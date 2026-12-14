@@ -3760,3 +3760,92 @@ public static class InputNoisePreviewKind
     public const string Input = "ein_in";
     public const string Floor = "ein_floor";
 }
+
+/// <summary>
+/// Configured or as-run parameters for the 'Cmrr' kind: a stepped differential pass, a pause to tie
+/// the DUT's hot and cold together, and the same grid driving the tied pair. The as-run block (the
+/// init-only properties) is what a stored result says about how it was taken -- above all what the
+/// tied pair was driven at, which the common-mode gain is read against.
+/// </summary>
+/// <param name="DifferentialLevelUnit">"Dbv", "Volt" or "MilliVolt": both passes are driven at the generator.</param>
+public sealed record CmrrParameters(
+    double StartFreqHz,
+    double EndFreqHz,
+    int StepsPerOctave,
+    double DifferentialLevelValue,
+    string DifferentialLevelUnit,
+    double CommonModeLevelValue,
+    string CommonModeLevelUnit,
+    bool MeasureLeft,
+    bool MeasureRight,
+    int FftSize,
+    int AverageCount,
+    double SampleRateHz,
+    bool AdaptiveResolution,
+    double? CaptureDelayMs = null,
+    double? ExternalGainLeftDb = null,
+    double? ExternalGainRightDb = null,
+    string? ProgrammableLoadKind = null,
+    int? ProgrammableLoadOhms = null,
+    /// <summary>Provenance, as on the other kinds -- and here also what decided <see cref="CommonModeDriveDbv"/>.</summary>
+    bool? OutputBalanced = null,
+    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+{
+    public double? EffectiveSampleRateHz { get; init; }
+
+    /// <summary>The generator level the differential pass played, dBV.</summary>
+    public double? DifferentialGeneratorDbv { get; init; }
+
+    /// <summary>The generator level the common-mode pass played, dBV.</summary>
+    public double? CommonModeGeneratorDbv { get; init; }
+
+    /// <summary>The voltage on the tied hot and cold, dBV: the level played, 6.02 dB less where the output was balanced.</summary>
+    public double? CommonModeDriveDbv { get; init; }
+
+    public double? DifferentialInputRangeDbv { get; init; }
+
+    public double? CommonModeInputRangeDbv { get; init; }
+
+    public string? Warning { get; init; }
+}
+
+/// <summary>
+/// One input's curves against the run's frequencies: the differential and common-mode gains, dB
+/// (null where the point was not measured, or the differential tone was missing), and per point
+/// whether the common-mode reading was within 10 dB of its own floor -- a lower bound on the CMRR
+/// there. CMRR is the first gain less the second, worked out where it is read.
+/// </summary>
+public sealed record CmrrChannel(
+    IReadOnlyList<double?> DifferentialGainDb,
+    IReadOnlyList<double?> CommonModeGainDb,
+    IReadOnlyList<bool> Floored);
+
+/// <summary>Both inputs' curves against one frequency grid; an input not measured is null.</summary>
+public sealed record CmrrCurves(IReadOnlyList<double> FreqHz, CmrrChannel? Left, CmrrChannel? Right);
+
+/// <summary>A CMRR run to store: its curves go in as <c>capture_preview</c> rows on the result's one capture.</summary>
+public sealed record CmrrSaveRequest(
+    long MeasurementTypeId,
+    string Name,
+    string? Notes,
+    string ParamsJson,
+    string? DeviceName,
+    string? Serial,
+    string? FwVer,
+    bool IsSimulated,
+    double SampleRateHz,
+    int FftSize,
+    double? InRangeDbv,
+    double? OutRangeDbv,
+    CmrrCurves Curves);
+
+/// <summary>
+/// The <c>capture_preview.kind</c> values a CMRR result writes, per input, all against the run's
+/// frequencies: the two gains (NaN for null) and the floor marks (1 for a lower bound, 0 otherwise).
+/// </summary>
+public static class CmrrPreviewKind
+{
+    public const string Differential = "cmrr_diff";
+    public const string CommonMode = "cmrr_cm";
+    public const string Floored = "cmrr_floor";
+}

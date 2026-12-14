@@ -117,6 +117,9 @@ export const MONITOR_KIND = 'Monitor'
 /** Mirrors MeasurementSaveService.InputNoiseKind — a DUT's noise referred to its input through its own measured gain. */
 export const INPUT_NOISE_KIND = 'InputNoise'
 
+/** Mirrors MeasurementSaveService.CmrrKind — a balanced input's common-mode rejection against frequency. */
+export const CMRR_KIND = 'Cmrr'
+
 /** Mirrors MeasurementSaveService.OscilloscopeKind — a triggered time-domain capture. */
 export const OSCILLOSCOPE_KIND = 'Oscilloscope'
 
@@ -202,6 +205,14 @@ export function isMonitorKind(kind: string | null | undefined): boolean {
  */
 export function isInputNoiseKind(kind: string | null | undefined): boolean {
   return kind === INPUT_NOISE_KIND
+}
+
+/**
+ * Whether a kind's result is a CMRR run. Its own predicate: two gains and a lower-bound mark per
+ * point, which no response reader can draw.
+ */
+export function isCmrrKind(kind: string | null | undefined): boolean {
+  return kind === CMRR_KIND
 }
 
 /**
@@ -319,6 +330,14 @@ export const MEASUREMENT_KINDS: MeasurementKindMeta[] = [
       'Drives one channel with a stepped sine and reads how much of it reaches the other input, in dB against frequency — left to right, right to left, or both in one run.',
     group: 'channels',
     tone: 'green',
+  },
+  {
+    kind: CMRR_KIND,
+    label: 'Common-mode rejection (CMRR)',
+    description:
+      'Measures a balanced input’s gain driven differentially, then again with its hot and cold tied together and driven alike, and plots how much of the common-mode signal it rejects, in dB against frequency.',
+    group: 'channels',
+    tone: 'teal',
   },
   {
     kind: MONITOR_KIND,

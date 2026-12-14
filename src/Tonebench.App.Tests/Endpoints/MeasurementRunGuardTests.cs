@@ -81,6 +81,7 @@ public class MeasurementRunGuardTests
             new PotTrackingRunner(session, pipeline, NullLogger<PotTrackingRunner>.Instance),
             new MonitorRunner(session, pipeline, NullLogger<MonitorRunner>.Instance),
             new InputNoiseRunner(session, pipeline, new MainsFrequencySetting(), NullLogger<InputNoiseRunner>.Instance),
+            new CmrrRunner(session, pipeline, NullLogger<CmrrRunner>.Instance),
         ];
 
         foreach (var runner in runners)

@@ -268,6 +268,7 @@ export type SimulatedDutModel =
   // a fixed schedule with a known tracking error between its gangs -- see SimulatedPotentiometer.
   | 'StereoPotentiometer'
   | 'WarmingAmplifier'
+  | 'BalancedInputCommonMode'
 
 /**
  * Real QA403 over USB, the synthetic device, or a sound card with an analog front-end. Switchable
@@ -4917,6 +4918,97 @@ export interface InputNoiseParameters extends InputNoiseStartRequest {
   warning?: string | null
 }
 
+/** Which pass of a CMRR run is going on, or is being waited for -- see CmrrStage server-side. */
+export type CmrrStage = 'Differential' | 'CommonMode'
+
+/** POST /api/cmrr/start. Both passes are driven at the generator. */
+export interface CmrrStartRequest {
+  startFreqHz: number
+  endFreqHz: number
+  stepsPerOctave: number
+  differentialLevelValue: number
+  differentialLevelUnit: 'Dbv' | 'Volt' | 'MilliVolt'
+  commonModeLevelValue: number
+  commonModeLevelUnit: 'Dbv' | 'Volt' | 'MilliVolt'
+  measureLeft: boolean
+  measureRight: boolean
+  fftSize: number
+  averageCount: number
+  sampleRateHz: number
+  adaptiveResolution: boolean
+}
+
+export interface CmrrStarted {
+  pointCount: number
+  frequenciesHz: number[]
+  sampleRateHz: number
+  estimatedSecondsPerPass: number
+}
+
+/**
+ * One input's curves against the run's frequencies: the two gains (null where not measured) and
+ * whether each common-mode reading sat within 10 dB of its own floor -- a lower bound on the CMRR.
+ */
+export interface CmrrChannel {
+  differentialGainDb: (number | null)[]
+  commonModeGainDb: (number | null)[]
+  floored: boolean[]
+}
+
+export interface CmrrCurves {
+  freqHz: number[]
+  left: CmrrChannel | null
+  right: CmrrChannel | null
+}
+
+/** GET /api/cmrr/status, and the status a poll carries. */
+export interface CmrrStatus {
+  running: boolean
+  phase: ResponsePhaseName
+  stage: CmrrStage
+  error: string | null
+  warning: string | null
+  pointsMeasured: number
+  pointCount: number
+  sampleRateHz: number
+  differentialGeneratorDbv: number
+  commonModeGeneratorDbv: number
+  /** The voltage on the tied hot and cold: the level played, 6.02 dB less with a balanced output. */
+  commonModeDriveDbv: number
+  outputBalanced: boolean
+  differentialInputRangeDbv: number | null
+  commonModeInputRangeDbv: number | null
+  generation: number
+  curves: CmrrCurves | null
+}
+
+export interface CmrrPollResponse {
+  stamp: number
+  status: CmrrStatus
+}
+
+/** GET /api/measurements/{id}/cmrr: a stored result's curves and what its common-mode pass was driven at. */
+export interface CmrrStoredResult {
+  differentialGeneratorDbv: number
+  commonModeDriveDbv: number
+  outputBalanced: boolean
+  curves: CmrrCurves
+  /** The run's warning line as it was saved, or null. */
+  warning?: string | null
+}
+
+/** A CMRR type's params_json -- CmrrParameters server-side, plus the display fields the screen adds. */
+export interface CmrrParameters extends CmrrStartRequest {
+  effectiveSampleRateHz?: number | null
+  differentialGeneratorDbv?: number | null
+  commonModeGeneratorDbv?: number | null
+  commonModeDriveDbv?: number | null
+  differentialInputRangeDbv?: number | null
+  commonModeInputRangeDbv?: number | null
+  outputBalanced?: boolean | null
+  warning?: string | null
+}
+
 /**
  * What every runner-backed save takes -- the sweeps, the two frequency responses, crosstalk, output
  * impedance, impedance and the impulse response.
@@ -6623,6 +6715,34 @@ export const api = {
 
   getStoredInputNoise: (measurementId: number) =>
     request<InputNoiseStoredResult>(`/measurements/${measurementId}/input-noise`),
+
+  // CMRR: input noise's shape -- a long poll on a change stamp carrying the whole status, and
+  // Continue ending its one pause.
+  startCmrr: (req: CmrrStartRequest) =>
+    request<CmrrStarted>('/cmrr/start', { method: 'POST', body: JSON.stringify(req) }),
+
+  continueCmrr: () => request<CmrrStatus>('/cmrr/continue', { method: 'POST' }),
+
+  cancelCmrr: () => request<CmrrStatus>('/cmrr/cancel', { method: 'POST' }),
+
+  clearCmrr: () => request<CmrrStatus>('/cmrr/clear', { method: 'POST' }),
+
+  getCmrrStatus: () => request<CmrrStatus>('/cmrr/status'),
+
+  pollCmrr: (after: number | null, waitMs: number, signal?: AbortSignal) =>
+    request<CmrrPollResponse | undefined>(
+      `/cmrr/poll${after === null ? '' : `?after=${after}&waitMs=${waitMs}`}`,
+      { signal },
+    ),
+
+  setCmrrOwner: (owner: string | null) =>
+    request<CmrrStatus>('/cmrr/owner', { method: 'POST', body: JSON.stringify({ owner }) }),
+
+  saveCmrr: (req: SaveRunRequest) =>
+    request<{ id: number }>('/cmrr/save', { method: 'POST', body: JSON.stringify(req) }),
+
+  getStoredCmrr: (measurementId: number) =>
+    request<CmrrStoredResult>(`/measurements/${measurementId}/cmrr`),
 
   // The oscilloscope. The usual six verbs plus `getOscilloscopeRecord`, which is this one's own:
   // the samples do not travel on the socket at all. One second of 192 kS/s stereo is 1.5 MB and

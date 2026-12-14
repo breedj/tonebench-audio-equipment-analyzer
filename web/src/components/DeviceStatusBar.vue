@@ -43,6 +43,7 @@ type DutGroup =
   | 'Impedance fixtures — for the impedance screen'
   | 'Stereo — both channels at once'
   | 'Over time — for the monitor'
+  | 'Balanced input — for CMRR'
 
 /**
  * What the simulator can pretend is patched in. A straight wire has no response and no memory,
@@ -259,6 +260,13 @@ const DUT_MODELS: { value: SimulatedDutModel; label: string; title: string; grou
       'An amplifier warming up, on the left input: its gain starts 1 dB low and its second harmonic at 2 % (0.2 % settled), and both close on their final values with a one-minute time constant from the start of every acquisition — so the time a monitor run says it took to settle within a tolerance is τ·ln(initial error / tolerance) in closed form. The model the monitor measurement is checked against.',
     group: 'Over time — for the monitor',
   },
+  {
+    value: 'BalancedInputCommonMode',
+    label: 'Balanced input, common mode',
+    title:
+      'A balanced input with its hot and cold tied together, on the left input: 70 dB down at low frequencies and rising 6 dB an octave above 1 kHz, the way a real input’s rejection falls with frequency. The simulator cannot see a cable, so a CMRR run uses Straight wire for its differential pass and this model is picked at the CONTINUE pause, as the cables would be moved.',
+    group: 'Balanced input — for CMRR',
+  },
 ]
 
 const DUT_GROUPS: DutGroup[] = [
@@ -268,6 +276,7 @@ const DUT_GROUPS: DutGroup[] = [
   'Impedance fixtures — for the impedance screen',
   'Stereo — both channels at once',
   'Over time — for the monitor',
+  'Balanced input — for CMRR',
 ]
 
 const props = defineProps<{

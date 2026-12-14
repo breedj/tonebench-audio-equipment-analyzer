@@ -60,6 +60,10 @@ const EXPECTED: Record<string, SimulatorKnob[]> = {
   // The noise is the measurement and hum is in it; the gain pass reads one tone's own bin, where
   // the harmonic stack does not land, and nothing is a ratio of the two inputs.
   InputNoise: ['noise', 'hum'],
+
+  // Each input's own gain at its own tone in two passes; the common-mode pass reads a residue at
+  // the floor, which noise and hum decide, and nothing is a ratio of the two inputs.
+  Cmrr: ['noise', 'hum'],
 }
 
 describe('visibleSimulatorKnobs', () => {

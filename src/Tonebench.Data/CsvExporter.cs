@@ -961,6 +961,63 @@ public static class CsvExporter
         return sb.ToString();
     }
 
+    /// <summary>
+    /// A CMRR result as CSV: one row per frequency, for each input measured the differential and
+    /// common-mode gains, their difference -- the CMRR -- and whether that is a lower bound (the
+    /// common-mode reading within 10 dB of its own floor). An empty cell is a figure the point does
+    /// not have.
+    /// </summary>
+    public static string ExportCmrr(MeasurementDetail detail, CmrrCurves curves)
+    {
+        if (curves.Left is null && curves.Right is null)
+            throw new ArgumentException("A CMRR result with at least one input is required.", nameof(curves));
+
+        var sb = new StringBuilder();
+        WriteResultComments(sb, detail);
+        WriteRunWarning(sb, detail);
+        WriteComment(sb, "params_json", detail.ParamsJson);
+
+        var inputs = new[] { ("left_", curves.Left), ("right_", curves.Right) }.Where(c => c.Item2 is not null).ToArray();
+        sb.Append("freq_hz");
+        foreach (var (prefix, _) in inputs)
+        {
+            sb.Append(',').Append(prefix).Append("differential_gain_db")
+                .Append(',').Append(prefix).Append("common_mode_gain_db")
+                .Append(',').Append(prefix).Append("cmrr_db")
+                .Append(',').Append(prefix).Append("cmrr_lower_bound");
+        }
+
+        sb.Append('\n');
+
+        static void Cell(StringBuilder sb, double? value)
+        {
+            sb.Append(',');
+            if (value is { } v && double.IsFinite(v))
+                sb.Append(v.ToString("G7", CultureInfo.InvariantCulture));
+        }
+
+        for (int i = 0; i < curves.FreqHz.Count; i++)
+        {
+            sb.Append(curves.FreqHz[i].ToString("G7", CultureInfo.InvariantCulture));
+            foreach (var (_, channel) in inputs)
+            {
+                double? differential = i < channel!.DifferentialGainDb.Count ? channel.DifferentialGainDb[i] : null;
+                double? commonMode = i < channel.CommonModeGainDb.Count ? channel.CommonModeGainDb[i] : null;
+                bool floored = i < channel.Floored.Count && channel.Floored[i];
+                Cell(sb, differential);
+                Cell(sb, commonMode);
+                Cell(sb, differential is { } d && commonMode is { } c ? d - c : null);
+                sb.Append(',');
+                if (commonMode is not null)
+                    sb.Append(floored ? '1' : '0');
+            }
+
+            sb.Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
     private static void WriteResultComments(StringBuilder sb, MeasurementDetail detail)
     {
         WriteComment(sb, "project", detail.ProjectName);

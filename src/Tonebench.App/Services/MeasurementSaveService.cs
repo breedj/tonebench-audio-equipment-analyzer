@@ -41,7 +41,8 @@ public sealed class MeasurementSaveService(
     // by hand do not save a potentiometer-tracking run, and DI fills it in the app.
     PotTrackingRunner? potTrackingRunner = null,
     MonitorRunner? monitorRunner = null,
-    InputNoiseRunner? inputNoiseRunner = null)
+    InputNoiseRunner? inputNoiseRunner = null,
+    CmrrRunner? cmrrRunner = null)
 {
     // Reuses the app's own HTTP JSON options (JsonStringEnumConverter etc, configured once in
     // Program.cs) rather than a second, independently-drifting JsonSerializerOptions instance —
@@ -191,11 +192,20 @@ public sealed class MeasurementSaveService(
     /// </summary>
     public static bool IsInputNoiseKind(string kind) => kind is InputNoiseKind;
 
+    /// <summary>A balanced input's common-mode rejection against frequency -- <see cref="CmrrRunner"/>. Mirrors web/src/measurements/kinds.ts.</summary>
+    public const string CmrrKind = "Cmrr";
+
+    /// <summary>
+    /// Whether a kind's result is a CMRR run. Its own predicate: two gains and a floor mark per point,
+    /// stored as <c>capture_preview</c> rows -- no response reader can draw them.
+    /// </summary>
+    public static bool IsCmrrKind(string kind) => kind is CmrrKind;
+
     /// <summary>Whether a kind's configuration lives only in its panel, with nothing live to snapshot — see <see cref="ResolveTypeParamsJson"/>.</summary>
     public static bool HasNoLiveConfiguration(string kind) =>
         IsSweepKind(kind) || IsFrequencyResponseKind(kind) || IsImpulseResponseKind(kind) || IsImpedanceKind(kind) || IsCrosstalkKind(kind)
         || IsOutputImpedanceKind(kind) || IsOscilloscopeKind(kind) || IsPotTrackingKind(kind) || IsMonitorKind(kind)
-        || IsInputNoiseKind(kind);
+        || IsInputNoiseKind(kind) || IsCmrrKind(kind);
 
     /// <summary>
     /// Every kind this build has a screen for, i.e. every <c>*Kind</c> constant above -- the same set
@@ -206,7 +216,7 @@ public sealed class MeasurementSaveService(
     [
         FftSpectrumKind, ThdVsFrequencyKind, ThdVsAmplitudeKind, ImdVsAmplitudeKind, FrequencyResponseKind,
         SteppedResponseKind, CrosstalkKind, OutputImpedanceKind, OscilloscopeKind, ImpulseResponseKind, ImpedanceKind,
-        PotTrackingKind, MonitorKind, InputNoiseKind,
+        PotTrackingKind, MonitorKind, InputNoiseKind, CmrrKind,
     ];
 
     /// <summary>
@@ -511,6 +521,25 @@ public sealed class MeasurementSaveService(
             NominalInputMv: InputNoiseRequest.DefaultNominalInputMv,
             MeasureAnalyzerFloor: false), SerializerOptions);
 
+    /// <summary>
+    /// A brand-new CMRR type's <c>params_json</c>: 20 Hz–20 kHz at three points an octave, the
+    /// differential pass at -20 dBV and the common-mode pass 20 dB louder, the left input.
+    /// </summary>
+    public string DefaultCmrrParametersJson() =>
+        AppJson.Serialize(new CmrrParameters(
+            StartFreqHz: CmrrRequest.DefaultStartFreqHz,
+            EndFreqHz: CmrrRequest.DefaultEndFreqHz,
+            StepsPerOctave: CmrrRequest.DefaultStepsPerOctave,
+            DifferentialLevelValue: CmrrRequest.DefaultDifferentialLevelDbv,
+            DifferentialLevelUnit: nameof(ThdSweepLevelUnit.Dbv),
+            CommonModeLevelValue: CmrrRequest.DefaultCommonModeLevelDbv,
+            CommonModeLevelUnit: nameof(ThdSweepLevelUnit.Dbv),
+            MeasureLeft: true,
+            MeasureRight: false,
+            FftSize: CmrrRequest.DefaultFftSize,
+            AverageCount: CmrrRequest.DefaultAverageCount,
+            SampleRateHz: CmrrRequest.DefaultSampleRateHz,
+            AdaptiveResolution: true), SerializerOptions);
     public string DefaultPotTrackingParametersJson() =>
         AppJson.Serialize(new PotTrackingParameters(
             FrequencyHz: PotTrackingRequest.DefaultFrequencyHz,
@@ -722,6 +751,9 @@ public sealed class MeasurementSaveService(
 
         if (IsInputNoiseKind(kind))
             return existingParamsJson ?? DefaultInputNoiseParametersJson();
+
+        if (IsCmrrKind(kind))
+            return existingParamsJson ?? DefaultCmrrParametersJson();
 
         if (IsImpedanceKind(kind))
             return existingParamsJson ?? DefaultImpedanceParametersJson(globalCalibrationAvailable, globalShortAvailable);
@@ -1563,6 +1595,56 @@ public sealed class MeasurementSaveService(
         return await measurementRepository.SaveInputNoiseResultAsync(saveRequest, ct);
     }
 
+    /// <summary>
+    /// Saves the CMRR run on hand: per input the two gains and the floor marks, and in the parameters
+    /// what the tied pair was driven at -- without it a stored common-mode gain cannot say what it
+    /// was a gain from.
+    /// </summary>
+    public async Task<long> SaveCmrrAsync(long measurementTypeId, string name, string? notes, IReadOnlyList<JsonElement>? annotations, CancellationToken ct)
+    {
+        var runner = cmrrRunner
+            ?? throw new InvalidOperationException("CMRR is not available.");
+        if (runner.Running)
+            throw new InvalidOperationException("Wait for the measurement to finish before saving it.");
+
+        var run = runner.RunRecord
+            ?? throw new InvalidOperationException("No common-mode gain has been measured yet.");
+        var request = run.Request;
+
+        string paramsJson = AppJson.Serialize(
+            new CmrrParameters(
+                request.StartFreqHz, request.EndFreqHz, request.StepsPerOctave,
+                request.DifferentialLevelValue, request.DifferentialLevelUnit.ToString(),
+                request.CommonModeLevelValue, request.CommonModeLevelUnit.ToString(),
+                request.MeasureLeft, request.MeasureRight, request.FftSize, request.AverageCount, request.SampleRateHz,
+                request.AdaptiveResolution,
+                CaptureDelayMs: session.LastAppliedCaptureDelayMs,
+                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
+                // The run's own reading of the connection, not the session's now: it decided the drive.
+                OutputBalanced: session.OutputBalancedStamp is null ? null : run.OutputBalanced,
+                ChartAnnotations: annotations)
+            {
+                EffectiveSampleRateHz = request.EffectiveSampleRateHz,
+                DifferentialGeneratorDbv = run.DifferentialGeneratorDbv,
+                CommonModeGeneratorDbv = run.CommonModeGeneratorDbv,
+                CommonModeDriveDbv = run.CommonModeDriveDbv,
+                DifferentialInputRangeDbv = run.DifferentialInputRangeDbv,
+                CommonModeInputRangeDbv = run.CommonModeInputRangeDbv,
+                Warning = run.Warning,
+            },
+            SerializerOptions);
+
+        var info = session.Info;
+        var saveRequest = new CmrrSaveRequest(
+            measurementTypeId, name, notes, paramsJson,
+            info?.ProductName, info?.SerialNumber, info?.FirmwareVersion, info?.IsSimulated ?? false,
+            request.EffectiveSampleRateHz, request.FftSize,
+            run.CommonModeInputRangeDbv ?? session.InputRangeDbv, session.OutputRangeDbv,
+            run.Curves);
+
+        return await measurementRepository.SaveCmrrResultAsync(saveRequest, ct);
+    }
     public async Task<long> SavePotTrackingAsync(long measurementTypeId, string name, string? notes, IReadOnlyList<JsonElement>? annotations, CancellationToken ct)
     {
         var runner = potTrackingRunner

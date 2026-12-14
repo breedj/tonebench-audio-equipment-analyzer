@@ -24,7 +24,7 @@ import { resolve } from 'node:path'
 
 const appSource = readFileSync(resolve(import.meta.dirname, '..', 'App.vue'), 'utf8')
 
-/** The ten restores, named as App.vue spells them. */
+/** The eleven restores, named as App.vue spells them. */
 const RESTORES = [
   'sweepDisplayFromParams',
   'responseDisplayFromParams',
@@ -36,6 +36,7 @@ const RESTORES = [
   'potTrackingDisplayFromParams',
   'monitorDisplayFromParams',
   'inputNoiseDisplayFromParams',
+  'cmrrDisplayFromParams',
 ] as const
 
 /** Every argument list App.vue passes to `fn`, as written. */
@@ -111,7 +112,7 @@ function bodyOf(fn: string): string {
 
 describe('App.vue declaring what its display restores read', () => {
   it('finds every restore, so the assertions below are not vacuous', () => {
-    expect(RESTORE_FUNCTIONS).toHaveLength(10)
+    expect(RESTORE_FUNCTIONS).toHaveLength(11)
   })
 
   it('declares everything a restore touches before the restore itself', () => {

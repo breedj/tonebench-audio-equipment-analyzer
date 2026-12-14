@@ -13,6 +13,7 @@ import {
   POT_TRACKING_KIND,
   MONITOR_KIND,
   INPUT_NOISE_KIND,
+  CMRR_KIND,
   STEPPED_RESPONSE_KIND,
   THD_VS_AMPLITUDE_KIND,
   THD_VS_FREQUENCY_KIND,
@@ -89,6 +90,8 @@ describe('curveOverlayScreen', () => {
       Monitor: [MONITOR_KIND],
       // Stored densities and gains against frequency, in capture_preview rows: one screen.
       InputNoise: [INPUT_NOISE_KIND],
+      // Both passes' gains against frequency, in capture_preview rows: one screen.
+      Cmrr: [CMRR_KIND],
     })
   })
 })

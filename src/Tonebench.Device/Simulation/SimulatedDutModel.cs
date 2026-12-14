@@ -542,6 +542,13 @@ public static class SimulatedDutModelExtensions
     /// <summary>The amplifier that warms up — a law of the stream's clock rather than a filter. See <see cref="SimulatedDutModel.WarmingAmplifier"/>.</summary>
     public static bool IsWarmingAmplifier(this SimulatedDutModel model) => model == SimulatedDutModel.WarmingAmplifier;
 
+    /// <summary>
+    /// The linear gain of <see cref="SimulatedDutModel.BalancedInputCommonMode"/> at a frequency: the
+    /// oracle a CMRR run against the simulator is read against. Here, public, because the section it
+    /// reads lives in the internal <see cref="SimulatedDut"/>.
+    /// </summary>
+    public static double CommonModeGain(double freqHz, double sampleRateHz) => SimulatedDut.CommonModeGain(freqHz, sampleRateHz);
+
     /// <summary>The four textbook low-pass alignments, all at <see cref="SimulatedDut.FilterCornerHz"/> — see <see cref="FilterPrototype"/>.</summary>
     public static bool IsClassicFilter(this SimulatedDutModel model) => model
         is SimulatedDutModel.ButterworthLowPass

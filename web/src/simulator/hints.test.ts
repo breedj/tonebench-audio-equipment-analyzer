@@ -33,6 +33,7 @@ const ALL_MODELS: SimulatedDutModel[] = [
   'ButterworthLowPass', 'ChebyshevLowPass', 'BesselLowPass', 'EllipticLowPass',
   'StereoPotentiometer',
   'WarmingAmplifier',
+  'BalancedInputCommonMode',
 ]
 
 describe('simulatorHint', () => {
@@ -123,6 +124,12 @@ describe('simulatorHint', () => {
   it('sends the monitor to the warming amplifier, the one model that changes with time', () => {
     expect(simulatorHint('Monitor', status({ simulatedDut: 'StraightWire' }))).toMatch(/Warming amplifier/)
     expect(simulatorHint('Monitor', status({ simulatedDut: 'WarmingAmplifier' }))).toBeNull()
+  })
+
+  it('walks a CMRR run through its re-cabling: Straight wire first, the common-mode model at the pause', () => {
+    expect(simulatorHint('Cmrr', status({ simulatedDut: 'StraightWire' }))).toMatch(/at the CONTINUE pause pick "Balanced input, common mode"/)
+    expect(simulatorHint('Cmrr', status({ simulatedDut: 'PhonoRiaa' }))).toMatch(/not a balanced input/)
+    expect(simulatorHint('Cmrr', status({ simulatedDut: 'BalancedInputCommonMode' }))).toBeNull()
   })
 
   it('has an answer for every model on every kind, never an exception', () => {

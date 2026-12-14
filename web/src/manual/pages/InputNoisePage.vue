@@ -31,7 +31,12 @@ const { showPage } = useManual()
         <button type="button" class="manual-link" @click="showPage('stepped-response')">frequency response (stepped sine)</button>
         at the generator level you set: a tone per point, its level read on each input, the gain being
         that level less the generator's. Drive the stage at its rated input — 5 mV for a moving-magnet
-        stage, 0.5 mV for a moving-coil one — so it is measured where it will be used. A point whose tone
+        stage, 0.5 mV for a moving-coil one — so it is measured where it will be used. The level matters
+        most at the bottom of the sweep: the RIAA curve has 19.3 dB more gain at 20 Hz than at 1 kHz, so a
+        level that is comfortable at 1 kHz can overload the stage at 20 Hz, and a clipped gain is the
+        figure the noise is divided by. For a DUT that is not a phono stage, set its own rated input
+        instead — −20 dBV for a typical line-level input. Only this pass uses the level: the noise pass
+        runs with the generator off. A point whose tone
         does not come back is left out of the curve, and three of them in a row end the run, which is
         what an unplugged DUT looks like.
       </li>
@@ -71,7 +76,7 @@ const { showPage } = useManual()
         ['Start, End (Hz)', 'The span of the gain pass. Default 20 Hz – 20 kHz. Anything above 95 % of Nyquist is dropped.'],
         ['Steps per octave', 'Points per octave; the gain is interpolated between them. Default 3.'],
         ['Averages per point', 'Records averaged at each point. Default 1.'],
-        ['Level and Unit', 'The generator level, in dBV, V or mV. Default −46 dBV, which is 5 mV.'],
+        ['Level and Unit', 'The generator level for the gain pass, in dBV, V or mV. Default −46 dBV, which is 5 mV: a moving-magnet cartridge’s nominal output. Use −66 dBV (0.5 mV) for a moving-coil stage and the DUT’s own rated input for anything else.'],
         ['Left, Right', 'Which inputs are measured. The left output drives the left input and the right the right.'],
       ]"
     />

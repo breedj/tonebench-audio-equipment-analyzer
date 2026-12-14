@@ -25,7 +25,7 @@ const waitingFor = computed(() => {
   if (!s || s.phase !== 'WaitingForLoadChange') return null
   return s.stage === 'Floor'
     ? 'Short the analyzer’s inputs (take the DUT away and fit shorting plugs), then press Continue.'
-    : 'Short the DUT’s input — or fit the plug that presents its source impedance — then press Continue.'
+    : 'Unplug the generator from the DUT’s input and short that input — or fit the plug that presents its source impedance — leaving the DUT’s output on the analyzer, then press Continue. The generator off is not enough: its idle output still carries noise the DUT would amplify.'
 })
 
 /** The words beside the status dot. */

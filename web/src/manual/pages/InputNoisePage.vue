@@ -18,7 +18,8 @@ const { showPage } = useManual()
     </p>
     <p>
       One run has two passes with a pause between them. First a stepped sine measures the gain on each
-      input. Then the generator goes silent and the run waits while you short the DUT's input. Continue
+      input. Then the generator goes silent and the run waits while you unplug it from the DUT and short
+      the DUT's input. Continue
       captures one long averaged record of the output noise, and the run divides it by the gain it has
       just measured.
     </p>
@@ -36,9 +37,12 @@ const { showPage } = useManual()
       </li>
       <li>
         <strong>The pause.</strong> The generator is off, and the banner above the chart says what to do:
-        short the DUT's input, or fit the plug that presents its source impedance (a resistor of the
-        cartridge's value in a plug, the usual way a phono stage is specified). Leave everything else as
-        it is. <strong>Continue</strong> takes Run's place in the measurement bar.
+        unplug the generator's cable from the DUT's input and short that input at the DUT, or fit the plug
+        that presents its source impedance (a resistor of the cartridge's value in a plug, the usual way
+        a phono stage is specified). Leave the DUT's output on the analyzer. <strong>Switching the
+        generator off is not enough</strong>: its idle output still carries noise — on a QA403 about
+        −156.5 dBV/√Hz, a few decibels above the analyzer's own input floor — and the DUT would amplify
+        it with its own. <strong>Continue</strong> takes Run's place in the measurement bar.
       </li>
       <li>
         <strong>The noise pass</strong> chooses its input range from the noise itself, hum included, and

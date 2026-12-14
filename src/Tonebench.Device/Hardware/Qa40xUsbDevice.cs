@@ -1255,6 +1255,18 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     /// device streaming is not, because that state survives the process and nothing on the USB side
     /// clears it. Wrapped in its own try: if the register write throws, the handle must still be
     /// released below, or the *next* process cannot even claim the interface.
+    ///
+    /// <para>Then the input is parked on its widest range, which engages the attenuator relay
+    /// (anything from <see cref="Qa40xAutoRanger.AttenuatedRangeFloorDbv"/> up, ASIO40x <c>CONFIGURATION.md</c>) and
+    /// lights the front panel's attenuator LED. The input range is device state that outlives this
+    /// process, so whatever range the last measurement left — 0 dBV after a quiet DUT — stayed in
+    /// force with nothing running, and a bench that patched in an amplifier output before starting
+    /// any app drove a full-gain input. QuantAsylum's own software leaves it engaged, and a user
+    /// looks for that light (reported 2026-12-14). After the StreamingStop, so no EP2 transfer is in
+    /// flight for the write; its own try, a failure here costing the safety state and not the
+    /// handle release. The next connect programs register 5 to the session's range, so nothing
+    /// measured later starts on this one. A device lost to an unplug never reaches it, having no
+    /// transport left, which is right: there is nothing to write to.</para>
     /// </summary>
     public void Dispose()
     {
@@ -1263,15 +1275,35 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
         if (transport is null)
             return;
 
+        bool stopped = false;
         try
         {
             transport.WriteRegisterAsync(Qa40xRegisters.StreamingEnable, Qa40xRegisters.StreamingStop, CancellationToken.None)
                 .GetAwaiter().GetResult();
             logger.LogInformation("QA40x teardown: StreamingStop written");
+            stopped = true;
         }
         catch (Exception ex)
         {
             logger.LogWarning("QA40x teardown: final StreamingStop failed ({Error}) — releasing the handle anyway", ex.Message);
+        }
+
+        // Only after a StreamingStop that landed: a device that refused that write is gone or wedged,
+        // and a second write would spend another transfer timeout of the nested shutdown budget on a
+        // device that cannot act on it.
+        if (stopped)
+        {
+            try
+            {
+                double safeRangeDbv = Qa40xRegisters.InputRangesDbv[^1];
+                transport.WriteRegisterAsync(Qa40xRegisters.InputRange, Qa40xRegisters.InputRangeDbvToRegister(safeRangeDbv), CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                logger.LogInformation("QA40x teardown: input parked on {RangeDbv} dBV, attenuator engaged", safeRangeDbv);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("QA40x teardown: could not engage the input attenuator ({Error}) — releasing the handle anyway", ex.Message);
+            }
         }
 
         transport.Dispose();

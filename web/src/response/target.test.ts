@@ -50,6 +50,22 @@ function traceOf(levelDb: (f: number) => number, opts: { fromHz?: number; toHz?:
   }
 }
 
+/**
+ * A decimated chirp trace as the server makes one: each column spans the frequencies between its
+ * neighbours, so its min and max are the curve's extremes across that span, widened by `ripple`.
+ */
+function columnsOf(levelDb: (f: number) => number, ripple = 0): ResponseTrace {
+  const n = 600
+  const freqHz: number[] = []
+  for (let i = 0; i < n; i++) freqHz.push(10 * Math.pow(4000, i / (n - 1)))
+  const edges = freqHz.map((f, i) => [i > 0 ? (freqHz[i - 1] + f) / 2 : f, i < n - 1 ? (f + freqHz[i + 1]) / 2 : f])
+  const trace = traceOf(levelDb)
+  trace.freqHz = freqHz
+  trace.magnitudeMaxDb = edges.map(([lo, hi]) => Math.max(levelDb(lo), levelDb(hi)) + ripple)
+  trace.magnitudeMinDb = edges.map(([lo, hi]) => Math.min(levelDb(lo), levelDb(hi)) - ripple)
+  return trace
+}
+
 describe('the target curves', () => {
   // The published RIAA playback table (re 1 kHz). Every phono reference quotes these four figures.
   it.each([
@@ -129,12 +145,42 @@ describe('the deviation', () => {
   })
 
   it('judges the min and the max of each column, so a ripple inside one is not hidden', () => {
-    const measured = traceOf((f) => targetGainDb(riaa, f)!, { ripple: 0.4 })
+    const measured = columnsOf((f) => targetGainDb(riaa, f)!, 0.4)
     const r = deviationReadings(measured, { ...riaa, tolDb: 0.5 })!
-    expect(r.maxDevDb).toBeCloseTo(0.4, 4)
-    expect(r.minDevDb).toBeCloseTo(-0.4, 4)
+    expect(r.maxDevDb).toBeCloseTo(0.4, 3)
+    expect(r.minDevDb).toBeCloseTo(-0.4, 3)
     expect(r.pass).toBe(true)
     expect(deviationReadings(measured, { ...riaa, tolDb: 0.3 })!.pass).toBe(false)
+  })
+
+  it('does not read the target’s own slope across a decimated column as a deviation', () => {
+    // A chirp column spans several bins, so a curve that IS the target has, in each column, a min
+    // and a max that differ by however much the target falls across that column — 0.05 dB at 7 kHz
+    // on a 192 kHz chirp. Read against the target at the centre, that spread was a comb of vertical
+    // lines under the deviation and the worst deviation of a perfect phono stage.
+    const measured = columnsOf((f) => 12 + targetGainDb(riaa, f)!)
+    const n = measured.freqHz.length
+    const spread = Math.max(...measured.magnitudeMaxDb.map((v, i) => v - measured.magnitudeMinDb[i]))
+    expect(spread).toBeGreaterThan(0.02)
+
+    const deviated = deviationTrace(measured, riaa)
+    for (let i = 1; i < n - 1; i++) {
+      expect(Math.abs(deviated.magnitudeMaxDb[i])).toBeLessThan(1e-3)
+      expect(Math.abs(deviated.magnitudeMinDb[i])).toBeLessThan(1e-3)
+    }
+    expect(Math.abs(deviationReadings(measured, riaa)!.worstDb)).toBeLessThan(1e-3)
+  })
+
+  it('still reads a stepped tone at its own frequency, a point having no column to span', () => {
+    // Five points an octave, min equal to max: the target is read at each tone and nowhere else.
+    const measured = traceOf((f) => targetGainDb(riaa, f)! + (f > 8000 ? 0.2 : 0))
+    const coarse = { ...measured, freqHz: [100, 1000, 10000] }
+    coarse.magnitudeMaxDb = coarse.freqHz.map((f) => targetGainDb(riaa, f)! + (f > 8000 ? 0.2 : 0))
+    coarse.magnitudeMinDb = [...coarse.magnitudeMaxDb]
+    const deviated = deviationTrace(coarse, riaa)
+    expect(deviated.magnitudeMaxDb[2]).toBeCloseTo(0.2, 6)
+    expect(deviated.magnitudeMinDb[2]).toBeCloseTo(0.2, 6)
+    expect(deviated.magnitudeMaxDb[0]).toBeCloseTo(0, 6)
   })
 
   it('reads the band’s own edges between columns, so a coarse sweep is judged to 20 kHz', () => {

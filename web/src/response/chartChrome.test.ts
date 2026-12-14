@@ -37,6 +37,16 @@ describe('the response chart card', () => {
     expect(branch).not.toMatch(/@click="autofitResponseChart"/)
   })
 
+  it('drops a drag zoom before it fits, so a fit onto the windows already set still shows', () => {
+    // Autofit writes the panel's windows; where they come out unchanged nothing rebuilds, and a drag
+    // zoom sat on screen as if the button had done nothing (Joost, 2026-12-14).
+    expect(chrome).toMatch(/function autofit\(\) \{\n\s+emit\('reset'\)\n\s+emit\('autofit'\)/)
+    expect(chrome).not.toContain(`@click="emit('autofit')"`)
+    expect(chrome).not.toContain(`@autofit="emit('autofit')"`)
+    const uses = app.split('<ResponseChartChrome').slice(1).map((s) => s.slice(0, s.indexOf('/>')))
+    for (const use of uses) expect(use).toContain('@reset="z.reset()"')
+  })
+
   it('is drawn by each chart through its chrome slot, which keeps the old header without one', () => {
     for (const name of CHARTS) {
       const chart = read(`../components/${name}.vue`)

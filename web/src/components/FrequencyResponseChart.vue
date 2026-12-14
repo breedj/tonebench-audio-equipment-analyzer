@@ -658,10 +658,9 @@ function overlayPhaseSeries(overlayId: number, grid: Float64Array): (number | nu
 }
 
 /**
- * Draws the min of each column as a vertical stroke under its max, exactly as the spectrum chart's
- * band does. Both bounds must be drawn: the line alone is the max over the bins in that column, so
- * a rippled response would be redrawn riding along the top of its own ripple rather than through
- * the middle of it.
+ * Draws the band between each column's min and its max as a filled region. Both bounds must be
+ * drawn: the line alone is the max over the bins in that column, so a rippled response would be
+ * redrawn riding along the top of its own ripple rather than through the middle of it.
  */
 function minMaxBandPlugin(p: Palette): uPlot.Plugin {
   return {
@@ -674,21 +673,37 @@ function minMaxBandPlugin(p: Palette): uPlot.Plugin {
           ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height)
           ctx.clip()
 
+          // One filled region between the two outlines, per unbroken run of columns — never a stroke
+          // per column. Strokes read as a band only while the columns are denser than the pixels;
+          // zoomed in they came apart into a comb of vertical lines (Joost, 2026-12-14), the same
+          // fault the oscilloscope's band had (docs/rules/oscilloscope-display.md).
           for (const trace of visibleTraces.value) {
             const path = new Path2D()
-            for (let i = 0; i < trace.freqHz.length; i++) {
-              const freqHz = trace.freqHz[i]
-              if (!(freqHz > 0)) continue
-
-              const x = u.valToPos(freqHz, 'x', true)
-              path.moveTo(x, u.valToPos(trace.magnitudeMinDb[i], 'y', true))
-              path.lineTo(x, u.valToPos(trace.magnitudeMaxDb[i], 'y', true))
+            const n = trace.freqHz.length
+            let i = 0
+            while (i < n) {
+              const ok = (k: number) =>
+                trace.freqHz[k] > 0 && Number.isFinite(trace.magnitudeMinDb[k]) && Number.isFinite(trace.magnitudeMaxDb[k])
+              if (!ok(i)) {
+                i++
+                continue
+              }
+              let end = i
+              while (end + 1 < n && ok(end + 1)) end++
+              for (let k = i; k <= end; k++) {
+                const x = u.valToPos(trace.freqHz[k], 'x', true)
+                const y = u.valToPos(trace.magnitudeMaxDb[k], 'y', true)
+                if (k === i) path.moveTo(x, y)
+                else path.lineTo(x, y)
+              }
+              for (let k = end; k >= i; k--) path.lineTo(u.valToPos(trace.freqHz[k], 'x', true), u.valToPos(trace.magnitudeMinDb[k], 'y', true))
+              path.closePath()
+              i = end + 1
             }
 
-            ctx.strokeStyle = p.color(TRACE_COLORS[trace.kind])
-            ctx.globalAlpha = 0.35
-            ctx.lineWidth = 1
-            ctx.stroke(path)
+            ctx.fillStyle = p.color(TRACE_COLORS[trace.kind])
+            ctx.globalAlpha = 0.25
+            ctx.fill(path)
             ctx.globalAlpha = 1
           }
 

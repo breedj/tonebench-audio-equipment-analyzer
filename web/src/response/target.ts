@@ -226,13 +226,39 @@ export function targetOffsetDb(trace: ResponseTrace, settings: Readonly<Response
 export function deviationTrace(trace: ResponseTrace, settings: Readonly<ResponseTargetSettings>): ResponseTrace {
   const offset = targetOffsetDb(trace, settings)
   if (offset === null) return trace
-  const min = new Array<number>(trace.freqHz.length)
-  const max = new Array<number>(trace.freqHz.length)
-  for (let i = 0; i < trace.freqHz.length; i++) {
-    const target = targetGainDb(settings, trace.freqHz[i])
-    const shift = target === null ? Number.NaN : target + offset
-    min[i] = trace.magnitudeMinDb[i] - shift
-    max[i] = trace.magnitudeMaxDb[i] - shift
+  const f = trace.freqHz
+  const n = f.length
+  const min = new Array<number>(n)
+  const max = new Array<number>(n)
+  for (let i = 0; i < n; i++) {
+    const centre = targetGainDb(settings, f[i])
+    const top = trace.magnitudeMaxDb[i]
+    const bottom = trace.magnitudeMinDb[i]
+    if (centre === null) {
+      min[i] = Number.NaN
+      max[i] = Number.NaN
+      continue
+    }
+    // A point — a stepped tone, or a chirp column one bin wide — is read at its own frequency.
+    if (!(top > bottom)) {
+      min[i] = bottom - centre - offset
+      max[i] = top - centre - offset
+      continue
+    }
+    // A column spanning several bins also spans the target's own slope across it. Subtracting the
+    // target at the centre from both ends leaves that slope as a min/max spread the DUT never had:
+    // at 7 kHz, RIAA falls ~0.05 dB across one column of a 192 kHz chirp, which drew a comb of
+    // vertical lines under the deviation and read as the worst deviation near 20 kHz. So the column's
+    // top is read against the target's top across the column and its bottom against its bottom —
+    // exact for a curve that follows the target, and never wider than the true spread.
+    const loEdge = n > 1 ? (i > 0 ? (f[i - 1] + f[i]) / 2 : f[i] - (f[i + 1] - f[i]) / 2) : f[i]
+    const hiEdge = n > 1 ? (i < n - 1 ? (f[i] + f[i + 1]) / 2 : f[i] + (f[i] - f[i - 1]) / 2) : f[i]
+    const tLo = targetGainDb(settings, loEdge) ?? centre
+    const tHi = targetGainDb(settings, hiEdge) ?? centre
+    const a = top - Math.max(tLo, tHi, centre) - offset
+    const b = bottom - Math.min(tLo, tHi, centre) - offset
+    max[i] = Math.max(a, b)
+    min[i] = Math.min(a, b)
   }
   return { ...trace, magnitudeMinDb: min, magnitudeMaxDb: max }
 }

@@ -142,6 +142,16 @@ const marginChips = computed(() => {
 /** Whether a target is set, which is what puts its chips and its switch on the card. */
 const targetSet = computed(() => bode.value && targetActive(target.value))
 
+/**
+ * Autofit fits the panel's windows, and a drag zoom sits on top of those: where the fit lands on the
+ * windows the panel already holds, nothing changes, nothing rebuilds and the zoom stays on screen —
+ * which read as an Autofit that did nothing (Joost, 2026-12-14). So the zoom goes first.
+ */
+function autofit() {
+  emit('reset')
+  emit('autofit')
+}
+
 function setTargetMode(mode: ResponseTargetSettings['mode']) {
   target.value = { ...target.value, mode }
 }
@@ -318,7 +328,7 @@ const segClass = (on: boolean) =>
         class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-semibold hover:brightness-95"
         :style="{ backgroundColor: 'var(--kind-violet-chip-bg)', color: 'var(--kind-violet-chip-fg)' }"
         title="Fits every axis the chart is showing to what is drawn: the frequency window to the measured band, and then whichever value axes the projection has."
-        @click="emit('autofit')"
+        @click="autofit"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 20 20 4M14 4h6v6M10 20H4v-6" />
@@ -350,7 +360,7 @@ const segClass = (on: boolean) =>
             :seed="setAxisSeed()"
             :level="bode ? { name: props.level.name, unit: props.level.unit } : null"
             @apply="applySetAxis"
-            @autofit="emit('autofit')"
+            @autofit="autofit"
             @close="close"
           />
         </template>

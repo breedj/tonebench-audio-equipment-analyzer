@@ -87,6 +87,25 @@ describe('the input-noise screen in the icon-rail frame', () => {
     expect(chrome).not.toMatch(/\bref\(/)
   })
 
+  it('names which axis each curve is read on, in the dash the chart draws it in (Joost, 2026-12-14)', () => {
+    const chart = read('../components/InputNoiseChart.vue')
+    // The dashes the legend draws are the chart's own.
+    expect(chart).toContain("if (c.kind === 'floor') return [2, 3]")
+    expect(chart).toContain("if (c.kind === 'gain') return [6, 4]")
+    const legend = chrome.slice(chrome.indexOf('data-input-noise-legend'))
+    const noise = legend.slice(legend.indexOf('data-legend-noise'), legend.indexOf('data-legend-gain'))
+    const gain = legend.slice(legend.indexOf('data-legend-gain'), legend.indexOf('data-legend-floor'))
+    const floor = legend.slice(legend.indexOf('data-legend-floor'), legend.indexOf('historyChips'))
+    expect(noise).toContain('left axis')
+    expect(noise).not.toContain('stroke-dasharray')
+    expect(gain).toContain('right axis')
+    expect(gain).toContain('stroke-dasharray="6 4"')
+    expect(gain).toContain('showGain = !showGain')
+    expect(floor).toContain('left axis')
+    expect(floor).toContain('stroke-dasharray="2 3"')
+    expect(floor).toContain('showFloor = !showFloor')
+  })
+
   it('lets go of its poll when the screen is left', () => {
     expect(app).toContain('if (selected) startInputNoisePoll()')
     expect(app).toContain('else stopInputNoisePoll()')

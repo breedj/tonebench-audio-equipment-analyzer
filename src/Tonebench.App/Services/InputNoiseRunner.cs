@@ -619,7 +619,8 @@ public sealed class InputNoiseRunner(
                 freqs, gain, InputNoiseSolver.PsdOf(snapshot), snapshot.BinSizeHz,
                 floorSnapshot is null ? null : InputNoiseSolver.PsdOf(floorSnapshot),
                 edges, request.BandLowHz, request.BandHighHz, request.NominalInputDbv,
-                InputNoiseSolver.NotchFor(snapshot, mainsHz));
+                InputNoiseSolver.NotchFor(snapshot, mainsHz),
+                InputNoiseSolver.NotchFor(snapshot, mainsFrequency.Hz));
         }
 
         var curves = new InputNoiseCurves(

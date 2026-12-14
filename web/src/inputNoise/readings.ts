@@ -93,7 +93,7 @@ export function inputNoiseRows(
       (r) => formatNoiseLevel(r.einDbv),
     ),
     row('Input noise (A)', `The same, A-weighted.`, (r) => formatNoiseLevel(r.einADbv)),
-    row('Density at 1 kHz', 'The input-referred noise density in the 1/12-octave column holding 1 kHz.', (r) => formatDensity(r.einDensityAt1kDbv)),
+    row('Density at 1 kHz', 'The input-referred noise density in the 1/12-octave column holding 1 kHz, with the mains line in it left out: 1000 Hz is the 20th harmonic of 50 Hz.', (r) => formatDensity(r.einDensityAt1kDbv)),
     row(
       'Noise resistance',
       'The resistance whose own thermal noise (at 290 K) is that density: a phono stage is compared with its cartridge’s or its input resistor’s.',

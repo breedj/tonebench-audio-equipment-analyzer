@@ -87,7 +87,7 @@ const { showPage } = useManual()
         ['Averages', 'Records averaged, at half-record hops. The scatter of the density falls as their square root. Default 32.'],
         ['Band from, Band to (Hz)', 'What the integrated figures cover. It has to lie inside the gain pass, the division needing a gain at every frequency it adds up. Default 20 Hz – 20 kHz.'],
         ['Nominal input (mV)', 'The level the S/N is quoted against. Default 5 mV.'],
-        ['Exclude mains hum', 'Leaves the mains frequency and its harmonics out of the integrals, putting back the noise under each line from its own column. The curve keeps its lines.'],
+        ['Exclude mains hum', 'Leaves the mains frequency and its harmonics out of the curve and the integrals, putting back the noise under each line from its own column — so EIN and S/N describe the DUT’s random noise, not its hum. Off, the curve shows every line; the 1 kHz density leaves the line out either way.'],
         ['Measure the analyzer floor too', 'Adds the second pause described above.'],
       ]"
     />
@@ -99,7 +99,7 @@ const { showPage } = useManual()
         ['Gain at 1 kHz', 'The stage’s gain at 1 kHz, between the stepped points.'],
         ['Input noise', 'The output noise over the band, divided by the gain bin by bin. In µV, dBV and dBu.'],
         ['Input noise (A)', 'The same, A-weighted.'],
-        ['Density at 1 kHz', 'The input-referred density in the column holding 1 kHz, in nV/√Hz.'],
+        ['Density at 1 kHz', 'The input-referred density in the column holding 1 kHz, in nV/√Hz, always with the mains line left out: 1000 Hz is the 20th harmonic of 50 Hz (and the column holds 1020 Hz on a 60 Hz bench), so on a DUT with hum the column would otherwise read the hum line rather than the noise.'],
         ['Noise resistance', 'The resistor whose own thermal noise at 290 K is that density. A 1 kΩ resistor is 4.0 nV/√Hz; a stage quieter than its cartridge’s resistance is quieter than it needs to be.'],
         ['Output noise', 'The noise at the output over the band, as measured, flat and A-weighted.'],
         ['Through 1 kHz gain', 'The output noise divided by the 1 kHz gain alone. This is how a phono stage’s noise is usually quoted: the RIAA curve is left in, acting as a weighting of its own.'],

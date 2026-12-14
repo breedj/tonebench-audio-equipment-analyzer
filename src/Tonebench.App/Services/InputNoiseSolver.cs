@@ -39,6 +39,14 @@ internal static class InputNoiseSolver
     /// <param name="gainDb">The gain at each, null where its tone was missing.</param>
     /// <param name="psd">The output noise, V²/Hz per bin.</param>
     /// <param name="floorPsd">The analyzer's own floor on this input at the same range, or null.</param>
+    /// <param name="notch">The mains lines left out of the curve and the integrals: the bench's mains under Exclude mains hum, else none.</param>
+    /// <param name="spotNotch">
+    /// The mains lines left out of the 1 kHz density and the noise resistance read from it, <b>whatever
+    /// Exclude mains hum says</b>. 1000 Hz is the 20th harmonic of 50 Hz, and the 1/12-octave column
+    /// holding it holds 1020 Hz on a 60 Hz bench, so on a DUT with hum the spot reading was the hum
+    /// line's: 221 nV/√Hz on a push-pull EL84 whose noise between the lines there is ~55. A spot
+    /// density is a figure about the DUT's random noise, so it never includes a line.
+    /// </param>
     public static InputNoiseChannel Solve(
         IReadOnlyList<double> gainFreqHz,
         IReadOnlyList<double?> gainDb,
@@ -49,7 +57,8 @@ internal static class InputNoiseSolver
         double bandLowHz,
         double bandHighHz,
         double nominalInputDbv,
-        MainsNotch notch)
+        MainsNotch notch,
+        MainsNotch spotNotch = default)
     {
         var centres = InputReferredNoise.ColumnCentres(edges);
         double[] gains = [.. gainDb.Select(g => g ?? double.NaN)];
@@ -69,7 +78,8 @@ internal static class InputNoiseSolver
         double? gainAt1k = InputReferredNoise.GainDbAt(gainFreqHz, gains, InputNoiseRequest.ReferenceHz);
 
         int at1k = ColumnHolding(edges, InputNoiseRequest.ReferenceHz);
-        double? einDensityAt1k = at1k >= 0 ? DensityDbv(inputColumns[at1k]) : null;
+        double spotV2 = at1k >= 0 ? SpotDensity(psd, binSizeHz, edges, at1k, centres, gainFreqHz, gains, notch, spotNotch) : double.NaN;
+        double? einDensityAt1k = DensityDbv(spotV2);
 
         double? referred = outputFlat is { } o && gainAt1k is { } g ? o - g : null;
         double? referredA = outputA is { } oa && gainAt1k is { } ga ? oa - ga : null;
@@ -99,7 +109,7 @@ internal static class InputNoiseSolver
             referredA,
             referred is { } r ? nominalInputDbv - r : null,
             referredA is { } ra ? nominalInputDbv - ra : null,
-            at1k >= 0 && double.IsFinite(inputColumns[at1k]) ? InputReferredNoise.EquivalentNoiseResistanceOhms(inputColumns[at1k]) : null,
+            double.IsFinite(spotV2) && spotV2 > 0.0 ? InputReferredNoise.EquivalentNoiseResistanceOhms(spotV2) : null,
             nearFloor);
 
         return new InputNoiseChannel(
@@ -109,6 +119,23 @@ internal static class InputNoiseSolver
             [.. inputColumns.Select(DensityDbv)],
             floorColumns is null ? [] : [.. floorColumns.Select(DensityDbv)],
             readings);
+    }
+
+    /// <summary>
+    /// The input-referred density of one column with the mains lines left out: <paramref name="notch"/>
+    /// where it is in force (the curve's own column, then), else <paramref name="spotNotch"/>. A column
+    /// the notch would empty -- a resolution too coarse for one -- keeps its lines rather than reading nothing.
+    /// </summary>
+    private static double SpotDensity(
+        double[] psd, double binSizeHz, IReadOnlyList<double> edges, int column, double[] centres,
+        IReadOnlyList<double> gainFreqHz, double[] gains, MainsNotch notch, MainsNotch spotNotch)
+    {
+        var columnEdges = new[] { edges[column], edges[column + 1] };
+        var output = InputReferredNoise.ColumnDensities(psd, binSizeHz, columnEdges, notch.FrequencyHz > 0.0 ? notch : spotNotch);
+        if (!double.IsFinite(output[0]))
+            output = InputReferredNoise.ColumnDensities(psd, binSizeHz, columnEdges, notch);
+
+        return InputReferredNoise.ReferToInput(output, [centres[column]], gainFreqHz, gains)[0];
     }
 
     /// <summary>The index of the column whose edges hold <paramref name="freqHz"/>, or −1.</summary>

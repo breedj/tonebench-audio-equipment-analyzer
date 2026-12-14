@@ -84,6 +84,12 @@ const historyChips = computed(() => {
     }))
 })
 
+/** Whether any curve on the chart carries an analyzer floor, so its legend chip has something to name. */
+const hasFloor = computed(() =>
+  [props.curves?.left, props.curves?.right].some((c) => (c?.floorDbv.length ?? 0) > 0)
+  || props.overlays.some((o) => o.visible && [o.inputNoise?.curves.left, o.inputNoise?.curves.right].some((c) => (c?.floorDbv.length ?? 0) > 0)),
+)
+
 const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
 const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
@@ -183,6 +189,48 @@ const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg b
       <span class="h-[3px] w-4 rounded-full bg-orange-600 dark:bg-orange-400" aria-hidden="true"></span>
       R
     </button>
+    <span class="mx-0.5 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
+    <span
+      :class="[CHIP, CHIP_ON]"
+      :title="`The ${trace === 'input' ? 'input-referred' : 'output'} noise density, solid, read on the left axis.`"
+      data-legend-noise
+    >
+      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" />
+      </svg>
+      {{ trace === 'input' ? 'Input noise' : 'Output noise' }}
+      <span class="text-neutral-400 dark:text-neutral-500">· left axis</span>
+    </span>
+    <button
+      type="button"
+      :class="[CHIP, showGain ? CHIP_ON : CHIP_OFF]"
+      :aria-pressed="showGain"
+      title="The gain measured in the gain pass, dashed with a dot at each stepped point, read on the right axis. Show or hide it."
+      data-legend-gain
+      @click="showGain = !showGain"
+    >
+      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 4" />
+        <circle cx="8" cy="3" r="2" fill="currentColor" />
+      </svg>
+      Gain
+      <span class="text-neutral-400 dark:text-neutral-500">· right axis</span>
+    </button>
+    <button
+      v-if="hasFloor"
+      type="button"
+      :class="[CHIP, showFloor ? CHIP_ON : CHIP_OFF]"
+      :aria-pressed="showFloor"
+      title="The analyzer's own floor at the range the noise was read on, dotted, read on the left axis. Show or hide it."
+      data-legend-floor
+      @click="showFloor = !showFloor"
+    >
+      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3" />
+      </svg>
+      Analyzer floor
+      <span class="text-neutral-400 dark:text-neutral-500">· left axis</span>
+    </button>
     <button
       v-for="chip in historyChips"
       :key="chip.id"
@@ -198,7 +246,7 @@ const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg b
       <span class="truncate">{{ chip.name }}</span>
     </button>
     <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>
-      Gain dashed on the right axis · analyzer floor dotted · drag to zoom
+      Colour is the input · drag to zoom
     </span>
   </div>
 </template>

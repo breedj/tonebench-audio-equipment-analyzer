@@ -17,6 +17,7 @@ import type { MeasurementKindTone } from '../measurements/kinds'
 import { defineAsyncComponent, h } from 'vue'
 import {
   CROSSTALK_KIND,
+  CMRR_KIND,
   OUTPUT_IMPEDANCE_KIND,
   FFT_SPECTRUM_KIND,
   FREQUENCY_RESPONSE_KIND,
@@ -351,6 +352,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/wiring/WiringPotTrackingPage.vue')),
   },
   {
+    id: 'wiring-cmrr',
+    title: 'Wiring: CMRR',
+    summary: 'The two cablings of a balanced input, one per pass: hot and cold driven apart, then tied together.',
+    group: 'Wiring',
+    component: manualPage(() => import('./pages/wiring/WiringCmrrPage.vue')),
+  },
+  {
     id: 'fft-spectrum',
     title: 'FFT analysis',
     summary: 'Spectrum, THD, harmonics and noise floor from a single FFT capture.',
@@ -413,6 +421,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     kind: CROSSTALK_KIND,
     group: 'Measurements',
     component: manualPage(() => import('./pages/CrosstalkPage.vue')),
+  },
+  {
+    id: 'cmrr',
+    title: 'Common-mode rejection (CMRR)',
+    summary: 'How well a balanced input ignores what arrives on both legs at once: a differential pass, a re-cabling, a common-mode pass.',
+    kind: CMRR_KIND,
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/CmrrPage.vue')),
   },
   {
     id: 'oscilloscope',
@@ -694,6 +710,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     summary: 'A DUT whose gain and H2 settle with a one-minute time constant from Run: what the Monitor should read.',
     group: 'Simulator',
     component: manualPage(() => import('./pages/sim/WarmingAmplifierPage.vue')),
+  },
+  {
+    id: 'sim-common-mode',
+    title: 'Balanced input, common mode',
+    summary: 'A balanced input with hot and cold tied, 70 dB down and rising above 1 kHz: what the CMRR measurement should read.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/CommonModePage.vue')),
   },
   {
     id: 'view-nyquist',

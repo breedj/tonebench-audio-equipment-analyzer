@@ -10532,6 +10532,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :expand-target="z.root"
                       :overlays="overlays"
                       v-model:metric="monitorDisplay.metric"
+                      :metric2="monitorDisplay.metric2"
                       v-model:show-left="monitorDisplay.showLeft"
                       v-model:show-right="monitorDisplay.showRight"
                       v-model:thick-lines="monitorDisplay.thickLines"

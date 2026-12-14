@@ -66,6 +66,21 @@ describe('the monitor screen in the icon-rail frame', () => {
     expect(chrome).not.toMatch(/\bref\(/)
   })
 
+  it('names which axis each figure is read on, in the dash the chart draws it in (Joost, 2026-12-14)', () => {
+    const chart = read('../components/MonitorChart.vue')
+    // The live run draws the right axis's figure dashed [5, 4], the left one solid.
+    expect(chart).toMatch(/c\.axis === 'y2'\s*\?\s*\[5, 4\]/)
+    const legend = chrome.slice(chrome.indexOf('data-monitor-legend'))
+    const left = legend.slice(legend.indexOf('data-legend-left-axis'), legend.indexOf('data-legend-right-axis'))
+    const right = legend.slice(legend.indexOf('data-legend-right-axis'), legend.indexOf('historyChips'))
+    expect(left).toContain('left axis')
+    expect(left).not.toContain('stroke-dasharray')
+    expect(right).toContain('right axis')
+    expect(right).toContain('stroke-dasharray="5 4"')
+    expect(chrome).toContain('v-if="meta2"')
+    expect(branch()).toContain(':metric2="monitorDisplay.metric2"')
+  })
+
   it('lets go of its poll when the screen is left', () => {
     expect(app).toContain('if (selected) startMonitorPoll()')
     expect(app).toContain('else stopMonitorPoll()')

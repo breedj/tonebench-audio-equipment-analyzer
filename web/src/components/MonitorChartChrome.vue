@@ -46,12 +46,14 @@ const props = withDefaults(
     /** Whether those readings have a tone, so which figures are offered. */
     toneOn: boolean
     tolerance: number
+    /** The figure on the right axis, or null for none -- set in the Figures panel, so only named here. */
+    metric2?: MonitorMetric | null
     zoomed: boolean
     canGoBack: boolean
     expandTarget: HTMLElement | null | undefined
     overlays: OverlayEntry[]
   }>(),
-  { runTone: 'idle', runLabel: 'Idle', runDetail: null, runSettings: null, runFraction: null },
+  { runTone: 'idle', runLabel: 'Idle', runDetail: null, runSettings: null, runFraction: null, metric2: null },
 )
 
 const emit = defineEmits<{ autofit: []; back: []; reset: [] }>()
@@ -77,6 +79,7 @@ const channel = computed<MonitorChannel>(() => {
 
 const readings = computed(() => seriesReadings(monitorSeries(props.points, channel.value, metric.value), props.tolerance))
 const meta = computed(() => monitorMetric(metric.value))
+const meta2 = computed(() => (props.metric2 ? monitorMetric(props.metric2) : null))
 
 /** Every stored run, drawn or not -- the eye on each chip is the same as History's. */
 const historyChips = computed(() => {
@@ -223,6 +226,26 @@ const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg b
       <span class="h-[3px] w-4 rounded-full bg-orange-600 dark:bg-orange-400" aria-hidden="true"></span>
       R
     </button>
+    <span class="mx-0.5 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
+    <span :class="[CHIP, CHIP_ON]" :title="`${meta.label}, solid, read on the left axis. Chosen in the toolbar.`" data-legend-left-axis>
+      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" />
+      </svg>
+      {{ meta.label }}
+      <span class="text-neutral-400 dark:text-neutral-500">· left axis</span>
+    </span>
+    <span
+      v-if="meta2"
+      :class="[CHIP, CHIP_ON]"
+      :title="`${meta2.label}, dashed, read on the right axis. Chosen in the Figures panel.`"
+      data-legend-right-axis
+    >
+      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4" />
+      </svg>
+      {{ meta2.label }}
+      <span class="text-neutral-400 dark:text-neutral-500">· right axis</span>
+    </span>
     <button
       v-for="chip in historyChips"
       :key="chip.id"

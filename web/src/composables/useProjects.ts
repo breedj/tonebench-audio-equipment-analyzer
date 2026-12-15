@@ -171,7 +171,7 @@ export function useProjects() {
    * on), then loads this one's parameters — silent ones (spectrum, ranges) applied immediately,
    * generator/acquisition staged into loadedParams for the Run button. See SpectrumConfigPanel.vue and App.vue's runFromCurrentSettings.
    */
-  async function selectType(id: number, options: { reattach?: boolean } = {}) {
+  async function selectType(id: number, options: { reattach?: boolean; runList?: boolean } = {}) {
     const changing = id !== currentTypeId.value
     // `reattach` is the one way past the run lock: a page loaded mid-run opening the measurement the
     // server says the run belongs to (App.vue's reattachToActiveRun). It neither stops that run --
@@ -182,6 +182,17 @@ export function useProjects() {
     // 2026-10-17). This still guards the paths that do not go through those rows.
     if (options.reattach) {
       if (currentTypeId.value !== null) return
+    } else if (options.runList) {
+      // The run list moving to its next measurement: past the lock, which the list itself holds,
+      // and never stopping to ask. Anything the previous measurement's run made dirty -- a display
+      // setting a Run handler sets, such as the right channel shown -- is written by the autosave
+      // when it is on, as a manual Run would have it written, and dropped when it is off: the list
+      // confirmed the user's own unsaved edits once, at Start, and the sidebar has been locked since.
+      if (changing && currentTypeId.value !== null && dirtyTypeIds.value.has(currentTypeId.value)) {
+        if (autosaveFlush) await autosaveFlush().catch(() => undefined)
+        markClean(currentTypeId.value)
+      }
+      await stopRun()
     } else {
       if (changing && runActive.value) return
       if (changing && !(await confirmDiscardCurrentIfDirty())) return

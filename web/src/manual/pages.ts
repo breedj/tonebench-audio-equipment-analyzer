@@ -785,6 +785,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/SavingPage.vue')),
   },
   {
+    id: 'run-list',
+    title: 'Run list',
+    summary:
+      'Several measurements one after another, each saved, with a wiring figure for your bench wherever the cabling changes.',
+    group: 'Reference',
+    component: manualPage(() => import('./pages/RunListPage.vue')),
+  },
+  {
     id: 'settings',
     title: 'Configuration and status bar',
     summary: 'Global settings, attenuation, and what the warnings mean.',

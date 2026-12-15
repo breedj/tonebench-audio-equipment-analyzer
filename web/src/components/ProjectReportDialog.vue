@@ -26,6 +26,12 @@ const props = defineProps<{
   types: readonly MeasurementType[]
   /** The measurement on screen, listed under its own type when it has been measured; null otherwise. */
   liveSubject: ReportSubject | null
+  /**
+   * The results to tick, when the dialog is opened for them -- the run list's summary, which
+   * offers the report of what it has just measured. Everything else starts unticked, the live
+   * subject and the notes-only chapters included. Absent ticks everything, as the Project menu does.
+   */
+  initialResultIds?: readonly number[] | null
 }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -70,9 +76,11 @@ watch(
         loaded.push({ type, items: [...response.items].reverse() })
       }
       groups.value = loaded
-      selected.value = new Set(loaded.flatMap((g) => g.items.map((i) => i.resultId)))
-      includeLive.value = liveTypeId.value !== null
-      selectedTypeOnly.value = new Set(loaded.filter((g) => isTypeOnly(g)).map((g) => g.type.id))
+      const all = loaded.flatMap((g) => g.items.map((i) => i.resultId))
+      const only = props.initialResultIds ? new Set(props.initialResultIds) : null
+      selected.value = new Set(only ? all.filter((id) => only.has(id)) : all)
+      includeLive.value = !only && liveTypeId.value !== null
+      selectedTypeOnly.value = only ? new Set() : new Set(loaded.filter((g) => isTypeOnly(g)).map((g) => g.type.id))
       monochrome.value = chartsMonochrome.value
     } catch (e) {
       error.value = (e as Error).message

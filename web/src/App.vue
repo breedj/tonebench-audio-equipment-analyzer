@@ -274,6 +274,11 @@ import ResponseFormulaPanel from './components/ResponseFormulaPanel.vue'
 import ResponseMeasurementsPanel from './components/ResponseMeasurementsPanel.vue'
 import ReportDialog from './components/ReportDialog.vue'
 import ProjectReportDialog from './components/ProjectReportDialog.vue'
+import RunListDialog from './components/RunListDialog.vue'
+import RunListStrip from './components/RunListStrip.vue'
+import { createRunListDriver, type KindRunEntry } from './runList/driver'
+import { setRunListDriver, useRunList } from './runList/useRunList'
+import { benchFromStatus } from './wiring/bench'
 import ProjectExportDialog from './components/ProjectExportDialog.vue'
 import ProjectImportDialog from './components/ProjectImportDialog.vue'
 import ToolbarIcon from './components/ToolbarIcon.vue'
@@ -6267,7 +6272,237 @@ watch(anythingLive, (live) => {
 // every runner, which is why the flag is pushed down rather than computed there. `immediate`
 // because a reload lands mid-run often enough to matter: the status poll answers before the user
 // can click, but the first paint should not offer a row it is about to refuse.
-watch(anythingLive, setRunActive, { immediate: true })
+// A run list holds the lock from its Start to its summary: between two of its measurements nothing
+// is live, and a click in the sidebar there would switch the screen out from under the next start.
+// `runList` is declared here, above the watcher, because `immediate` reads it during setup.
+const runList = useRunList()
+watch(() => anythingLive.value || runList.state.active, setRunActive, { immediate: true })
+
+// ---------------------------------------------------------------------------
+// The run list (runList/): every kind's Run button, state and pause, as one entry each, for the
+// driver that opens, starts, watches and saves each measurement of the list in turn.
+// ---------------------------------------------------------------------------
+const { appliedTypeId } = useProjects()
+const { saveLiveResult } = useMeasurements()
+
+/** What the output-impedance banner says, as the prompt the list shows at that run's pause. */
+const outputImpedancePrompt = computed(() => {
+  const first = formatOhms(outputImpedanceLoadOhms.value)
+  const change =
+    outputImpedanceSecondLoadOhms.value === null
+      ? `Disconnect the ${first} load from the amplifier's output`
+      : `Replace the ${first} load on the amplifier's output with the ${formatOhms(outputImpedanceSecondLoadOhms.value)} one`
+  return `First pass done; the generator is silent. ${change} -- leave the amplifier on and everything else as it is -- then Continue for the second pass.`
+})
+
+/**
+ * One entry per kind: what its Run (or Single) button does, and how its screen says it is running,
+ * waiting, finished or failed. Single wherever a kind has one: a list runs each measurement once.
+ * Read only while that kind's screen is the one open -- the driver selects it first -- which is
+ * what lets the kind-switched computeds (`sweepRunning`, `activeSweepPanel`) be used as they are.
+ */
+function runListEntry(kind: string): KindRunEntry | null {
+  if (kind === FFT_SPECTRUM_KIND)
+    return {
+      start: () => singleShotCapture(),
+      running: () => status.value?.acquiring === true,
+      tone: () => fftTone.value,
+      cancel: () => stopMeasurement(),
+      error: () => error.value,
+      warning: () => null,
+      label: () => fftHeadline.value,
+    }
+  if (isSweepKindName(kind))
+    return {
+      start: () => activeSweepPanel.value?.run(),
+      invalid: () => activeSweepPanel.value?.invalid,
+      running: () => sweepRunning.value,
+      tone: () => sweepTone.value,
+      cancel: () => cancelSweep(),
+      error: () => sweepError.value,
+      warning: () => sweepStopReason.value,
+      // A THD-vs-frequency level list saves each pass itself (ThdLevelSequence).
+      savedIds: () =>
+        !isImdSweepKind(kind) && thdLevelSequence.value?.measurementTypeId === currentTypeId.value
+          ? thdLevelSequence.value?.savedResultIds
+          : null,
+      label: () => sweepProgressLabel.value,
+    }
+  if (isFrequencyResponseKind(kind) || isCrosstalkKind(kind))
+    return {
+      start: () =>
+        isSteppedResponseKind(kind)
+          ? steppedResponseConfigPanel.value?.run()
+          : isCrosstalkKind(kind)
+            ? crosstalkConfigPanel.value?.run()
+            : runFrequencyResponse(false),
+      invalid: () =>
+        (isSteppedResponseKind(kind) ? steppedResponseConfigPanel : isCrosstalkKind(kind) ? crosstalkConfigPanel : responseConfigPanel)
+          .value?.invalid,
+      running: () => responseRunning.value,
+      tone: () => responseTone.value,
+      cancel: () => cancelFrequencyResponse(),
+      error: () => responseError.value,
+      warning: () => responseWarning.value,
+      label: () => responseProgressLabel.value,
+    }
+  if (isImpedanceKind(kind))
+    return {
+      start: () => runImpedance(false),
+      invalid: () => impedanceConfigPanel.value?.invalid,
+      running: () => impedanceRunning.value,
+      tone: () => impedanceTone.value,
+      cancel: () => cancelImpedance(),
+      error: () => impedanceError.value,
+      warning: () => impedanceWarning.value,
+      label: () => impedanceProgressLabel.value,
+    }
+  if (isOutputImpedanceKind(kind))
+    return {
+      start: () => outputImpedanceConfigPanel.value?.run(),
+      invalid: () => outputImpedanceConfigPanel.value?.invalid,
+      running: () => outputImpedanceRunning.value,
+      tone: () => outputImpedanceTone.value,
+      waitingFor: () => (outputImpedanceWaiting.value ? outputImpedancePrompt.value : null),
+      continueRun: () => continueOutputImpedanceRun(),
+      cancel: () => cancelOutputImpedance(),
+      error: () => outputImpedanceError.value,
+      warning: () => outputImpedanceWarning.value,
+      label: () => outputImpedanceProgressLabel.value,
+    }
+  if (isMonitorKind(kind))
+    return {
+      start: () => monitorConfigPanel.value?.run(),
+      invalid: () => monitorConfigPanel.value?.invalid,
+      running: () => monitorRunning.value,
+      tone: () => monitorTone.value,
+      cancel: () => cancelMonitor(),
+      error: () => monitorStatus.value?.error ?? null,
+      warning: () => monitorStatus.value?.warning ?? null,
+      label: () => monitorProgressLabel.value,
+    }
+  if (isInputNoiseKind(kind))
+    return {
+      start: () => inputNoiseConfigPanel.value?.run(),
+      invalid: () => inputNoiseConfigPanel.value?.invalid,
+      running: () => inputNoiseRunning.value,
+      tone: () => inputNoiseTone.value,
+      waitingFor: () => (inputNoiseWaiting.value ? (inputNoiseWaitingFor.value ?? 'The run is waiting for you.') : null),
+      continueRun: () => continueInputNoiseRun(),
+      cancel: () => cancelInputNoise(),
+      error: () => inputNoiseStatus.value?.error ?? null,
+      warning: () => inputNoiseStatus.value?.warning ?? null,
+      label: () => inputNoiseProgressLabel.value,
+    }
+  if (isCmrrKind(kind))
+    return {
+      start: () => cmrrConfigPanel.value?.run(),
+      invalid: () => cmrrConfigPanel.value?.invalid,
+      running: () => cmrrRunning.value,
+      tone: () => cmrrTone.value,
+      waitingFor: () => (cmrrWaiting.value ? (cmrrWaitingFor.value ?? 'The run is waiting for you.') : null),
+      continueRun: () => continueCmrrRun(),
+      cancel: () => cancelCmrr(),
+      error: () => cmrrStatus.value?.error ?? null,
+      warning: () => cmrrStatus.value?.warning ?? null,
+      label: () => cmrrProgressLabel.value,
+    }
+  if (isWowFlutterKind(kind))
+    return {
+      start: () => wowFlutterConfigPanel.value?.run(),
+      invalid: () => wowFlutterConfigPanel.value?.invalid,
+      running: () => wowFlutterRunning.value,
+      tone: () => wowFlutterTone.value,
+      cancel: () => cancelWowFlutter(),
+      error: () => wowFlutterStatus.value?.error ?? null,
+      warning: () => wowFlutterStatus.value?.warning ?? null,
+      label: () => wowFlutterProgressLabel.value,
+    }
+  if (isImpulseResponseKind(kind))
+    return {
+      start: () => runImpulseResponse(false),
+      invalid: () => impulseConfigPanel.value?.invalid,
+      running: () => impulseRunning.value,
+      tone: () => impulseTone.value,
+      cancel: () => cancelImpulseResponse(),
+      error: () => impulseError.value,
+      warning: () => impulseWarning.value,
+      label: () => impulseProgressLabel.value,
+    }
+  if (isOscilloscopeKind(kind))
+    return {
+      start: () => scopeConfigPanel.value?.run(true),
+      invalid: () => scopeConfigPanel.value?.invalid,
+      running: () => scopeRunning.value,
+      tone: () => responseRunToneByName(scopePhase.value),
+      cancel: () => cancelOscilloscopeRun(),
+      error: () => scopeError.value,
+      warning: () => null,
+      label: () => scopePhase.value,
+    }
+  // Pot tracking runs until it is stopped by hand, so a list never offers it (runList/plan.ts).
+  return null
+}
+
+/** The panel a kind's screen starts from: mounted and holding that measurement's settings. */
+function runListPanel(kind: string): unknown {
+  if (kind === FFT_SPECTRUM_KIND) return generatorPanel.value
+  if (isSweepKindName(kind)) return activeSweepPanel.value
+  if (isSteppedResponseKind(kind)) return steppedResponseConfigPanel.value
+  if (isCrosstalkKind(kind)) return crosstalkConfigPanel.value
+  if (isFrequencyResponseKind(kind)) return responseConfigPanel.value
+  if (isImpedanceKind(kind)) return impedanceConfigPanel.value
+  if (isOutputImpedanceKind(kind)) return outputImpedanceConfigPanel.value
+  if (isMonitorKind(kind)) return monitorConfigPanel.value
+  if (isInputNoiseKind(kind)) return inputNoiseConfigPanel.value
+  if (isCmrrKind(kind)) return cmrrConfigPanel.value
+  if (isWowFlutterKind(kind)) return wowFlutterConfigPanel.value
+  if (isImpulseResponseKind(kind)) return impulseConfigPanel.value
+  if (isOscilloscopeKind(kind)) return scopeConfigPanel.value
+  return null
+}
+
+setRunListDriver(
+  createRunListDriver({
+    select: (row) => selectType(row.id, { runList: true }),
+    ready: (row) => currentTypeId.value === row.id && appliedTypeId.value === row.id && runListPanel(row.kind) != null,
+    entry: runListEntry,
+    appError: () => error.value,
+    clearAppError: () => void (error.value = null),
+    // Three renders: the panel's own restore watchers, then what they set, then what that set.
+    settle: async () => {
+      for (let i = 0; i < 3; i++) await nextTick()
+    },
+    save: async (row, name) => [
+      await saveLiveResult(row.kind, {
+        measurementTypeId: row.id,
+        name,
+        notes: types.value.find((t) => t.id === row.id)?.notes ?? null,
+        chartAnnotations: liveAnnotations.value,
+      }),
+    ],
+  }),
+)
+
+const runListBench = computed(() => benchFromStatus(status.value))
+/** Why the list cannot start now, or null. */
+const runListStartBlocked = computed(() => {
+  if (anythingLive.value) return 'A measurement is running. Stop it before starting the list.'
+  if (status.value && !status.value.connected) return 'The analyzer is not connected.'
+  return null
+})
+/** The open screen's own status line, for the strip. */
+const runListHeadline = computed(() => {
+  const kind = runList.current.value?.row.kind
+  const entry = kind ? runListEntry(kind) : null
+  return entry?.label?.() || null
+})
+const runListReportIds = ref<number[] | null>(null)
+function openRunListReport(ids: number[]) {
+  runList.close()
+  runListReportIds.value = ids
+  openProjectReport()
+}
 
 /**
  * A page loaded mid-run opens the measurement the run belongs to. A reload selects nothing, and the
@@ -7502,7 +7737,11 @@ function onProjectAction(action: ProjectMenuAction) {
     case 'save':
       void saveCurrentProject()
       break
+    case 'runList':
+      runList.openSetup()
+      break
     case 'report':
+      runListReportIds.value = null
       openProjectReport()
       break
     case 'export':
@@ -7895,6 +8134,13 @@ onBeforeUnmount(() => stopLoadPolling?.())
         <HeaderIcon name="config" />
       </button>
     </header>
+    <!-- Where a run list is while one of its measurements runs, the dialog having stepped aside. -->
+    <RunListStrip
+      v-if="currentProject !== null"
+      :headline="runListHeadline"
+      :can-force-trigger="isOscilloscope && scopeRunning"
+      @force-trigger="forceOscilloscopeTrigger"
+    />
 
     <!-- No project open is the welcome screen; the header (Project menu, manual, configuration)
          and the status bar stay, so the device can be connected and a database problem read
@@ -11716,7 +11962,15 @@ onBeforeUnmount(() => stopLoadPolling?.())
       :project="currentProject"
       :types="types"
       :live-subject="reportLiveSubject"
+      :initial-result-ids="runListReportIds"
       @close="projectReportOpen = false"
+    />
+    <RunListDialog
+      :bench="runListBench"
+      :output-balanced="status?.outputBalanced === true"
+      :simulated="status?.deviceKind === 'Simulated'"
+      :start-blocked="runListStartBlocked"
+      @report="openRunListReport"
     />
     <ProjectExportDialog
       :open="projectExportOpen"

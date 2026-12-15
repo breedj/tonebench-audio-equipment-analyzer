@@ -4,8 +4,6 @@ import Modal from './Modal.vue'
 import { useProjects } from '../composables/useProjects'
 import { useMeasurements } from '../composables/useMeasurements'
 import { useAnnotations } from '../composables/useAnnotations'
-import { isCrosstalkKind, isFrequencyResponseKind, isImpedanceKind, isOutputImpedanceKind, isPotTrackingKind, isMonitorKind, isInputNoiseKind, isCmrrKind, isWowFlutterKind,
-  isImpulseResponseKind, isImdSweepKind, isOscilloscopeKind, isSweepKind } from '../measurements/kinds'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -15,8 +13,7 @@ const emit = defineEmits<{ close: []; saved: [] }>()
 // selected (see App.vue), so currentTypeId is never null here. Same currentType lookup App.vue
 // itself does; the project is the one the server has open.
 const { currentProject, types, currentTypeId, typeNotes } = useProjects()
-const { save, saveSweep, saveImdSweep, saveResponse, saveImpulse,
-    saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise, saveCmrr, saveWowFlutter, error } = useMeasurements()
+const { saveLiveResult, error } = useMeasurements()
 
 const currentType = computed(() => types.value.find((t) => t.id === currentTypeId.value) ?? null)
 
@@ -64,28 +61,12 @@ async function onSave() {
     notes: form.notes.trim() || null,
     chartAnnotations: liveAnnotations.value,
   }
-  // Which endpoint depends on the kind: a sweep's result is N captures built from the runner's
-  // points, a response's is its runner's curves, an FFT's is the pipeline's single retained
-  // spectrum. Same dialog either way — the name/notes it collects are all the difference the user
-  // cares about.
-  if (isOscilloscopeKind(currentType.value.kind)) await saveOscilloscope(req)
-  else if (isImpedanceKind(currentType.value.kind)) await saveImpedance(req)
-  else if (isCrosstalkKind(currentType.value.kind)) await saveCrosstalk(req)
-  else if (isOutputImpedanceKind(currentType.value.kind)) await saveOutputImpedance(req)
-  else if (isPotTrackingKind(currentType.value.kind)) await savePotTracking(req)
-  else if (isMonitorKind(currentType.value.kind)) await saveMonitor(req)
-  else if (isInputNoiseKind(currentType.value.kind)) await saveInputNoise(req)
-  else if (isCmrrKind(currentType.value.kind)) await saveCmrr(req)
-  else if (isWowFlutterKind(currentType.value.kind)) await saveWowFlutter(req)
-  else if (isImpulseResponseKind(currentType.value.kind)) await saveImpulse(req)
-  else if (isFrequencyResponseKind(currentType.value.kind)) await saveResponse(req, currentType.value.kind)
-  // The IMD sweep before the generic sweep arm: it is a sweep kind, but its own runner holds the points.
-  else if (isImdSweepKind(currentType.value.kind)) await saveImdSweep(req)
-  else if (isSweepKind(currentType.value.kind)) await saveSweep(req)
-  // Sent with the save rather than read back off the measurement type afterwards, because the
-  // type's copy is only as fresh as the last time the measurement itself was saved -- see
+  // Which endpoint depends on the kind -- useMeasurements.saveLiveResult, shared with the run list.
+  // Same dialog either way: the name and notes it collects are all the difference the user cares
+  // about. The annotations are sent with the save rather than read back off the measurement type
+  // afterwards, because the type's copy is only as fresh as its last save -- see
   // SaveMeasurementRequest.chartAnnotations.
-  else await save(req)
+  await saveLiveResult(currentType.value.kind, req)
   emit('saved')
   emit('close')
 }

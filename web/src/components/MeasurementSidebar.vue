@@ -7,9 +7,12 @@ import { useTrash } from '../composables/useTrash'
 import { dropIndex, moveItem } from '../measurements/reorder'
 import MeasurementKindChip from './MeasurementKindChip.vue'
 import NewMeasurementDialog from './NewMeasurementDialog.vue'
+import { useRunList } from '../runList/useRunList'
 
 const { types, currentTypeId, currentProjectId, dirtyTypeIds, selectType, deleteMeasurementType, reorderTypes, error, runActive } =
   useProjects()
+
+const { openSetup: openRunList } = useRunList()
 
 /**
  * Whether this row would open a different measurement while one is running — which `selectType`
@@ -254,6 +257,22 @@ async function onDelete(id: number) {
             <path d="M12 5v14M5 12h14" />
           </svg>
           New measurement
+        </button>
+        <!-- The run list: the project's measurements one after another, each saved, with a wiring
+             prompt between groups. Beside New measurement because both act on the list below. -->
+        <button
+          type="button"
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-neutral-700 hover:bg-neutral-200 disabled:opacity-40 dark:text-neutral-200 dark:hover:bg-neutral-800"
+          title="Run list: run a selection of these measurements, each saved, with wiring prompts"
+          aria-label="Run list"
+          :disabled="runActive || types.length === 0"
+          data-run-list-open
+          @click="openRunList"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h9M4 12h9M4 18h6" />
+            <path d="M15 14.5v6l5-3z" fill="currentColor" />
+          </svg>
         </button>
         <button
           type="button"

@@ -3900,6 +3900,17 @@ export interface MeasurementType {
   /** The user's own sidebar position, set by dragging — listMeasurementTypes already returns the list in this order. */
   sortOrder: number
   createdUtc: string
+  /**
+   * Its place in the run list, null when it is not listed. `wiring` is the setup chosen for it
+   * (web/src/wiring/setups.ts), or null for the one proposed from its settings. Optional for a
+   * server that predates the run list.
+   */
+  runList?: RunListEntry | null
+}
+
+/** Mirrors Tonebench.Data.RunListEntry. */
+export interface RunListEntry {
+  wiring: string | null
 }
 
 /** Mirrors Tonebench.App.Endpoints.MeasurementTypeResultCountResponse. */
@@ -6292,6 +6303,20 @@ export const api = {
    */
   reorderMeasurementTypes: (projectId: number, ids: number[]) =>
     request<void>(`/projects/${projectId}/measurement-types/order`, { method: 'PUT', body: JSON.stringify({ ids }) }),
+
+  /**
+   * Writes the run list: every measurement named is listed with its wiring, every other one of the
+   * project is taken out (409 for a foreign or repeated id; see ProjectRepository.SetRunListAsync).
+   */
+  setRunList: (projectId: number, items: { id: number; wiring: string | null }[]) =>
+    request<void>(`/projects/${projectId}/run-list`, { method: 'PUT', body: JSON.stringify({ items }) }),
+
+  /**
+   * Takes or renews (`active: true`) or lets go of the hold that keeps the project from being
+   * switched while a run list works through it -- a 30 s lease, renewed every ten seconds.
+   */
+  holdRunList: (active: boolean) =>
+    request<{ active: boolean }>(`/run-list/hold`, { method: 'POST', body: JSON.stringify({ active }) }),
 
   /**
    * Pushes this type's stored spectrum/range parameters into the live app (silent, safe at select

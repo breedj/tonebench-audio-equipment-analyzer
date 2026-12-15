@@ -13,6 +13,7 @@ export type ProjectMenuAction =
   | 'save'
   | 'saveAs'
   | 'properties'
+  | 'runList'
   | 'report'
   | 'export'
   | 'import'
@@ -46,6 +47,7 @@ const items = computed<Item[]>(() => {
     { action: 'save', label: 'Save', title: 'Save every changed measurement in this project (Ctrl+S).', disabled: props.busy || !open || !props.dirty },
     { action: 'saveAs', label: 'Save As…', title: 'Save this project as a new file and continue in the copy.', disabled: props.busy || !open },
     { action: 'properties', label: 'Properties…', title: 'Rename the project or edit its description.', disabled: props.busy || !open },
+    { action: 'runList', label: 'Run measurements…', title: 'Run a selection of this project’s measurements one after another, each saved as a History item, with a wiring prompt wherever the bench changes.', disabled: props.busy || !open },
     { action: 'report', label: 'Report…', title: 'A PDF of the stored results in this project, one chapter each, grouped by measurement.', disabled: props.busy || !open },
     // Transfer, its own group: these two move measurements between project files rather than acting
     // on this one, and the divider on 'export' is what separates them from the file operations

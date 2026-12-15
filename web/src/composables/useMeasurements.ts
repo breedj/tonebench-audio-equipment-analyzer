@@ -976,7 +976,34 @@ export function useMeasurements() {
   // with nothing to show it on. HistoryTable loads on mount and on every type change,
   // which covers every screen the list is shown on.
 
-  return { items, filter, overlays, error, load, save, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise, saveCmrr, saveWowFlutter,
+  /**
+   * Saves the live run of a measurement of `kind` and answers the new result's id: the one place
+   * that decides which endpoint a kind's result is saved through. The Save measurement dialog and
+   * the run list both call it, so the two cannot disagree about where a kind's run is kept.
+   *
+   * <p>Which endpoint depends on the kind: a sweep's result is N captures built from the runner's
+   * points, a response's is its runner's curves, an FFT's is the pipeline's single retained
+   * spectrum. The IMD sweep is tested before the generic sweep arm: it is a sweep kind, but its own
+   * runner holds the points.</p>
+   */
+  async function saveLiveResult(kind: string, req: SaveRunRequest): Promise<number> {
+    if (isOscilloscopeKind(kind)) return (await saveOscilloscope(req)).id
+    if (isImpedanceKind(kind)) return (await saveImpedance(req)).id
+    if (isCrosstalkKind(kind)) return (await saveCrosstalk(req)).id
+    if (isOutputImpedanceKind(kind)) return (await saveOutputImpedance(req)).id
+    if (isPotTrackingKind(kind)) return (await savePotTracking(req)).id
+    if (isMonitorKind(kind)) return (await saveMonitor(req)).id
+    if (isInputNoiseKind(kind)) return (await saveInputNoise(req)).id
+    if (isCmrrKind(kind)) return (await saveCmrr(req)).id
+    if (isWowFlutterKind(kind)) return (await saveWowFlutter(req)).id
+    if (isImpulseResponseKind(kind)) return (await saveImpulse(req)).id
+    if (isFrequencyResponseKind(kind)) return (await saveResponse(req, kind)).id
+    if (isImdSweepKind(kind)) return (await saveImdSweep(req)).id
+    if (isSweepKind(kind)) return (await saveSweep(req)).id
+    return (await save({ ...req, chartAnnotations: req.chartAnnotations ? [...req.chartAnnotations] : undefined })).resultId
+  }
+
+  return { items, filter, overlays, error, load, save, saveLiveResult, saveSweep, saveImdSweep, saveResponse, saveImpulse, saveImpedance, saveCrosstalk, saveOscilloscope, saveOutputImpedance, savePotTracking, saveMonitor, saveInputNoise, saveCmrr, saveWowFlutter,
     update, remove,
     addOverlay, reloadOverlay, removeOverlay, pruneOverlaysToTypes, clearOverlays, switchOverlays, forgetParkedSelections, setOverlayVisible, setOverlayWindow,
     setScopeOverlayWindow,

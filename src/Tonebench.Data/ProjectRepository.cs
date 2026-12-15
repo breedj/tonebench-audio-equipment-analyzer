@@ -66,7 +66,8 @@ public sealed class ProjectRepository(SqliteConnectionFactory connectionFactory)
         var rows = await from.QueryAsync<MeasurementTypeRowRaw>(
             """
             SELECT id AS Id, project_id AS ProjectId, kind AS Kind, name AS Name, notes AS Notes,
-                   params_json AS ParamsJson, sort_order AS SortOrder, created_utc AS CreatedUtc
+                   params_json AS ParamsJson, sort_order AS SortOrder, created_utc AS CreatedUtc,
+                   run_list_json AS RunListJson
             FROM measurement_type
             WHERE project_id = @fromProjectId AND deleted_utc IS NULL
             ORDER BY sort_order, id;
@@ -95,7 +96,8 @@ public sealed class ProjectRepository(SqliteConnectionFactory connectionFactory)
         var rows = await connection.QueryAsync<MeasurementTypeRowRaw>(
             """
             SELECT id AS Id, project_id AS ProjectId, kind AS Kind, name AS Name, notes AS Notes,
-                   params_json AS ParamsJson, sort_order AS SortOrder, created_utc AS CreatedUtc
+                   params_json AS ParamsJson, sort_order AS SortOrder, created_utc AS CreatedUtc,
+                   run_list_json AS RunListJson
             FROM measurement_type
             WHERE project_id = @projectId AND deleted_utc IS NULL
             ORDER BY sort_order, id;
@@ -114,7 +116,8 @@ public sealed class ProjectRepository(SqliteConnectionFactory connectionFactory)
         var row = await connection.QuerySingleOrDefaultAsync<MeasurementTypeRowRaw>(
             """
             SELECT id AS Id, project_id AS ProjectId, kind AS Kind, name AS Name, notes AS Notes,
-                   params_json AS ParamsJson, sort_order AS SortOrder, created_utc AS CreatedUtc
+                   params_json AS ParamsJson, sort_order AS SortOrder, created_utc AS CreatedUtc,
+                   run_list_json AS RunListJson
             FROM measurement_type WHERE id = @id AND deleted_utc IS NULL;
             """,
             new { id });
@@ -175,6 +178,45 @@ public sealed class ProjectRepository(SqliteConnectionFactory connectionFactory)
             await connection.ExecuteAsync(
                 "UPDATE measurement_type SET sort_order = @sortOrder WHERE id = @id AND project_id = @projectId;",
                 new { sortOrder = i, id = orderedIds[i], projectId }, transaction);
+        }
+
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Rewrites which of the project's measurements are in the run list, and the wiring each was
+    /// given: every listed id gets its entry and every other measurement of the project is taken
+    /// out. A whole-selection write for ReorderTypesAsync's reason -- the client holds the list it
+    /// is showing, and two writes racing over halves of it would leave a selection nobody made.
+    ///
+    /// <para>Rejects an id that is not one of the project's own (trashed rows excluded) or that
+    /// appears twice, so a stale client cannot write onto a measurement it has never seen. Returns
+    /// false for a project with no measurements.</para>
+    /// </summary>
+    public async Task<bool> SetRunListAsync(long projectId, IReadOnlyList<(long Id, RunListEntry Entry)> entries, CancellationToken ct)
+    {
+        await using var connection = await connectionFactory.OpenAsync(ct);
+
+        var existing = (await connection.QueryAsync<long>(
+            "SELECT id FROM measurement_type WHERE project_id = @projectId AND deleted_utc IS NULL;",
+            new { projectId })).ToHashSet();
+
+        if (existing.Count == 0) return false;
+        var ids = entries.Select(e => e.Id).ToList();
+        if (ids.Distinct().Count() != ids.Count || !ids.All(existing.Contains))
+            throw new InvalidOperationException(
+                $"The run list must name measurements of project {projectId}, each at most once.");
+
+        await using var transaction = connection.BeginTransaction();
+        await connection.ExecuteAsync(
+            "UPDATE measurement_type SET run_list_json = NULL WHERE project_id = @projectId;",
+            new { projectId }, transaction);
+        foreach (var (id, entry) in entries)
+        {
+            await connection.ExecuteAsync(
+                "UPDATE measurement_type SET run_list_json = @json WHERE id = @id AND project_id = @projectId;",
+                new { json = entry.ToJson(), id, projectId }, transaction);
         }
 
         await transaction.CommitAsync(ct);
@@ -295,7 +337,8 @@ public sealed class ProjectRepository(SqliteConnectionFactory connectionFactory)
     }
 
     private static MeasurementTypeRow ToRow(MeasurementTypeRowRaw r) =>
-        new(r.Id, r.ProjectId, r.Kind, r.Name, r.Notes, r.ParamsJson, (int)r.SortOrder, TonebenchTimestamp.Parse(r.CreatedUtc));
+        new(r.Id, r.ProjectId, r.Kind, r.Name, r.Notes, r.ParamsJson, (int)r.SortOrder, TonebenchTimestamp.Parse(r.CreatedUtc),
+            RunListEntry.Parse(r.RunListJson));
 
     private sealed record ProjectRowRaw(long Id, string Name, string? Notes, string CreatedUtc);
 
@@ -303,5 +346,6 @@ public sealed class ProjectRepository(SqliteConnectionFactory connectionFactory)
     private sealed record TrashedTypeNameRow(long ProjectId, string Name);
 
     private sealed record MeasurementTypeRowRaw(
-        long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, long SortOrder, string CreatedUtc);
+        long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, long SortOrder, string CreatedUtc,
+        string? RunListJson);
 }

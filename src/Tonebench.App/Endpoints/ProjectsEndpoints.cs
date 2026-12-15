@@ -150,7 +150,7 @@ public static class ProjectsEndpoints
     private static ProjectResponse ToResponse(ProjectRow row) => new(row.Id, row.Name, row.Notes, row.CreatedUtc);
 
     private static MeasurementTypeResponse ToResponse(MeasurementTypeRow row) =>
-        new(row.Id, row.ProjectId, row.Kind, row.Name, row.Notes, row.ParamsJson, row.SortOrder, row.CreatedUtc);
+        new(row.Id, row.ProjectId, row.Kind, row.Name, row.Notes, row.ParamsJson, row.SortOrder, row.CreatedUtc, row.RunList);
 
     /// <summary>
     /// The stored global impedance fixture, or null where there is none to read.
@@ -265,8 +265,10 @@ public sealed record StagedMeasurementConfig(
     double? SettledStimulusLevelDbv = null, double? SettledMeasuredDbv = null,
     string? SettledLevelReading = null);
 
+/// <param name="RunList">Its place in the run list, null when it is not listed -- see <see cref="RunListEntry"/>.</param>
 public sealed record MeasurementTypeResponse(
-    long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, int SortOrder, DateTimeOffset CreatedUtc);
+    long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, int SortOrder, DateTimeOffset CreatedUtc,
+    RunListEntry? RunList = null);
 
 /// <summary>Every measurement-type id in the project, in the order the sidebar should list them.</summary>
 public sealed record ReorderMeasurementTypesRequest(IReadOnlyList<long> Ids);

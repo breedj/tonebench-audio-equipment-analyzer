@@ -43,7 +43,8 @@ public sealed class ProjectSessionService(
     DatabaseHealth health,
     IEnumerable<IMeasurementRun> runs,
     IOptions<JsonOptions> jsonOptions,
-    ILogger<ProjectSessionService> logger)
+    ILogger<ProjectSessionService> logger,
+    RunListHold? runListHold = null)
 {
     private static readonly byte[] SqliteHeader = Encoding.ASCII.GetBytes("SQLite format 3\0");
 
@@ -472,6 +473,10 @@ public sealed class ProjectSessionService(
     {
         if (runs.Any(r => r.Running))
             throw new InvalidOperationException($"Stop the running measurement before {action}.");
+        // Between two of a run list's measurements nothing is Running, and the list's next save
+        // would land on this file's type id in whatever project replaced it -- see RunListHold.
+        if (runListHold?.Active == true)
+            throw new InvalidOperationException($"Stop the run list before {action}.");
     }
 
     private static string RequireName(string name)

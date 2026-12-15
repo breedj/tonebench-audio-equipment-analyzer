@@ -32,9 +32,18 @@ public class ProjectSessionServiceTests : IDisposable
     private readonly CurrentProjectFile _current = new();
     private readonly DatabaseHealth _health = new();
     private readonly FakeRun _run = new();
+    private readonly ManualClock _clock = new();
+    private readonly RunListHold _hold;
     private readonly ConfigRepository _config;
     private readonly ProjectSessionService _session;
     private readonly SqliteConnectionFactory _factory;
+
+    private sealed class ManualClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 
     private sealed class FakeRun : IMeasurementRun
     {
@@ -56,9 +65,10 @@ public class ProjectSessionServiceTests : IDisposable
         var jsonOptions = new JsonOptions();
         jsonOptions.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default);
 
+        _hold = new RunListHold(_clock);
         _session = new ProjectSessionService(
             _current, _config, _health, [_run], Options.Create(jsonOptions),
-            NullLogger<ProjectSessionService>.Instance);
+            NullLogger<ProjectSessionService>.Instance, _hold);
         _factory = new SqliteConnectionFactory(_current);
 
         using var connection = SqliteConnectionFactory.OpenAtAsync(_configPath, create: true, CancellationToken.None).GetAwaiter().GetResult();
@@ -338,6 +348,29 @@ public class ProjectSessionServiceTests : IDisposable
         Assert.Equal(info.Path, _current.Path);
         Assert.True(File.Exists(info.Path));
         Assert.False(File.Exists(In("x.tbench")));
+    }
+
+    /// <summary>
+    /// Between two of a run list's measurements no runner is Running, so the hold is what keeps a
+    /// second window from switching the project under the list -- whose next save would then land
+    /// on that type id in another file. And it lapses on its own, so a browser closed mid-list does
+    /// not lock the project until a restart.
+    /// </summary>
+    [Fact]
+    public async Task EveryOperation_WhileARunListHolds_IsRefused_UntilTheHoldLapses()
+    {
+        var info = await _session.CreateAsync(In("listed"), "listed", null, CancellationToken.None);
+        _hold.Renew();
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => _session.OpenAsync(info.Path, CancellationToken.None));
+        Assert.Contains("run list", refused.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _session.CreateAsync(In("x"), "x", null, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _session.CloseAsync(CancellationToken.None));
+        Assert.Equal(info.Path, _current.Path);
+
+        _clock.Now += RunListHold.Lease + TimeSpan.FromSeconds(1);
+        await _session.CloseAsync(CancellationToken.None);
+        Assert.Null(_current.Path);
     }
 
     [Fact]

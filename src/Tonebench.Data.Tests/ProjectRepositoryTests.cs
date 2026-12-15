@@ -204,6 +204,90 @@ public class ProjectRepositoryTests
     /// The count is what the delete confirmation quotes, so it has to be what the delete is about to
     /// move to the trash — not what is already in it.
     /// </summary>
+    /// <summary>
+    /// The run list is a whole-selection write: every measurement named is listed with its wiring,
+    /// every other measurement of that project is taken out, and another project's list is left
+    /// alone.
+    /// </summary>
+    [Fact]
+    public async Task SetRunList_ListsTheNamedMeasurements_TakesTheRestOut_AndLeavesOtherProjectsAlone()
+    {
+        string path = TestDb.CreateTempPath();
+        try
+        {
+            var repo = new ProjectRepository(await TestDb.CreateMigratedFactoryAsync(path));
+            long projectA = await repo.CreateProjectAsync("GM70", null, CancellationToken.None);
+            long projectB = await repo.CreateProjectAsync("Other", null, CancellationToken.None);
+            long a1 = await repo.CreateTypeAsync(projectA, "FFTSpectrum", "A1", null, "{}", CancellationToken.None);
+            long a2 = await repo.CreateTypeAsync(projectA, "ThdVsFrequency", "A2", null, "{}", CancellationToken.None);
+            long a3 = await repo.CreateTypeAsync(projectA, "Impedance", "A3", null, "{}", CancellationToken.None);
+            long b1 = await repo.CreateTypeAsync(projectB, "FFTSpectrum", "B1", null, "{}", CancellationToken.None);
+
+            Assert.True(await repo.SetRunListAsync(projectB, [(b1, new RunListEntry("loopback"))], CancellationToken.None));
+            Assert.True(await repo.SetRunListAsync(
+                projectA, [(a1, new RunListEntry((string?)null)), (a3, new RunListEntry("impedance-fixture"))], CancellationToken.None));
+
+            var types = (await repo.ListTypesAsync(projectA, CancellationToken.None)).ToDictionary(t => t.Id);
+            Assert.Equal(new RunListEntry((string?)null), types[a1].RunList);
+            Assert.Null(types[a2].RunList);
+            Assert.Equal(new RunListEntry("impedance-fixture"), types[a3].RunList);
+            Assert.Equal(new RunListEntry("impedance-fixture"), (await repo.GetTypeAsync(a3, CancellationToken.None))!.RunList);
+
+            Assert.True(await repo.SetRunListAsync(projectA, [(a2, new RunListEntry((string?)null))], CancellationToken.None));
+            types = (await repo.ListTypesAsync(projectA, CancellationToken.None)).ToDictionary(t => t.Id);
+            Assert.Null(types[a1].RunList);
+            Assert.NotNull(types[a2].RunList);
+            Assert.Null(types[a3].RunList);
+
+            Assert.Equal(new RunListEntry("loopback"), Assert.Single(await repo.ListTypesAsync(projectB, CancellationToken.None)).RunList);
+        }
+        finally
+        {
+            TestDb.Cleanup(path);
+        }
+    }
+
+    /// <summary>A list naming another project's measurement, or one twice, is refused rather than half applied.</summary>
+    [Fact]
+    public async Task SetRunList_WithAForeignOrRepeatedId_IsRejectedAndChangesNothing()
+    {
+        string path = TestDb.CreateTempPath();
+        try
+        {
+            var repo = new ProjectRepository(await TestDb.CreateMigratedFactoryAsync(path));
+            long projectA = await repo.CreateProjectAsync("GM70", null, CancellationToken.None);
+            long projectB = await repo.CreateProjectAsync("Other", null, CancellationToken.None);
+            long a1 = await repo.CreateTypeAsync(projectA, "FFTSpectrum", "A1", null, "{}", CancellationToken.None);
+            long b1 = await repo.CreateTypeAsync(projectB, "FFTSpectrum", "B1", null, "{}", CancellationToken.None);
+            await repo.SetRunListAsync(projectA, [(a1, new RunListEntry("line-level"))], CancellationToken.None);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repo.SetRunListAsync(projectA, [(b1, new RunListEntry((string?)null))], CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repo.SetRunListAsync(projectA, [(a1, new RunListEntry((string?)null)), (a1, new RunListEntry((string?)null))], CancellationToken.None));
+
+            Assert.Equal(new RunListEntry("line-level"), Assert.Single(await repo.ListTypesAsync(projectA, CancellationToken.None)).RunList);
+            Assert.Null(Assert.Single(await repo.ListTypesAsync(projectB, CancellationToken.None)).RunList);
+        }
+        finally
+        {
+            TestDb.Cleanup(path);
+        }
+    }
+
+    [Fact]
+    public void RunListEntry_ReadsAnUnreadableDocumentAsListedAndProposed_AndRefusesAnOddWiringId()
+    {
+        Assert.Null(RunListEntry.Parse(null));
+        Assert.Equal(new RunListEntry((string?)null), RunListEntry.Parse("not json"));
+        Assert.Equal(new RunListEntry((string?)null), RunListEntry.Parse("""{"wiring":"Robert'); DROP TABLE"}"""));
+        Assert.Equal(new RunListEntry("power-amp-ref"), RunListEntry.Parse(new RunListEntry("power-amp-ref").ToJson()));
+        Assert.Equal(new RunListEntry((string?)null), RunListEntry.Parse(new RunListEntry((string?)null).ToJson()));
+        Assert.False(RunListEntry.IsValidWiring(""));
+        Assert.False(RunListEntry.IsValidWiring(new string('a', RunListEntry.MaxWiringLength + 1)));
+        Assert.True(RunListEntry.IsValidWiring(null));
+    }
+
     [Fact]
     public async Task CountTypeResults_CountsOnlyTheResultsThatWouldGoToTheTrash()
     {
@@ -332,6 +416,7 @@ public class ProjectRepositoryTests
                         ALTER TABLE response_trace DROP COLUMN reference_mode;
                         ALTER TABLE response_trace DROP COLUMN group_delay_s;
                         ALTER TABLE response_trace DROP COLUMN phase_delay_s;
+                        ALTER TABLE measurement_type DROP COLUMN run_list_json;
                         DELETE FROM schema_version WHERE version >= 8;
                         """;
                     await command.ExecuteNonQueryAsync();

@@ -96,7 +96,7 @@ public class MigrationRunnerTests
                  (9L, "009_impulse_response.sql"), (10L, "010_impulse_orphans.sql"),
                  (11L, "011_response_trace_reference.sql"), (12L, "012_response_trace_delay.sql"),
                  (13L, "013_trash.sql"), (14L, "014_simulation_source.sql"),
-                 (15L, "015_capture_fs_integer.sql")],
+                 (15L, "015_capture_fs_integer.sql"), (16L, "016_run_list.sql")],
                 rows);
 
             // LatestVersion and ReadVersionAsync are what a transfer uses to decide between
@@ -136,6 +136,7 @@ public class MigrationRunnerTests
                 // column an index refers to, and the plain index has to come back in its place or
                 // 013 cannot re-create it.
                 command.CommandText = """
+                    ALTER TABLE measurement_type DROP COLUMN run_list_json;
                     DELETE FROM schema_version WHERE version >= 5;
                     DROP INDEX ix_measurement_result_source;
                     ALTER TABLE measurement_result DROP COLUMN source;

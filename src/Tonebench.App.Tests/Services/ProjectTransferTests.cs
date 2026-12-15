@@ -249,7 +249,10 @@ public class ProjectTransferTests : IDisposable
         // copies a value with its storage class, so an un-migrated source would carry the fractional
         // rate into the recipient and take its whole History list down with a Dapper error naming
         // nothing that is wrong.
-        await ExecuteAsync(source, "DELETE FROM schema_version WHERE version = 15;");
+        // Every version from 015 up is wound back, and 016's column with it: the runner resumes from
+        // MAX(version), so leaving 016 in place would read the file as current and skip the copy path.
+        await ExecuteAsync(source, "DELETE FROM schema_version WHERE version >= 15;");
+        await ExecuteAsync(source, "ALTER TABLE measurement_type DROP COLUMN run_list_json;");
         await ExecuteAsync(source, "UPDATE capture SET fs = 172345.6789;");
         Assert.Equal("real", await StringAsync(source, "SELECT typeof(fs) FROM capture LIMIT 1;"));
 
@@ -405,7 +408,8 @@ public class ProjectTransferTests : IDisposable
     public async Task Import_LeavesNoTempFileBehind()
     {
         string source = await BuildSourceFileAsync("sent");
-        await ExecuteAsync(source, "DELETE FROM schema_version WHERE version = 15;"); // forces the copy path
+        await ExecuteAsync(source, "DELETE FROM schema_version WHERE version >= 15;"); // forces the copy path
+        await ExecuteAsync(source, "ALTER TABLE measurement_type DROP COLUMN run_list_json;");
 
         await _session.CreateAsync(In("mine"), "Mine", null, CancellationToken.None);
         int before = CountTempCopies();

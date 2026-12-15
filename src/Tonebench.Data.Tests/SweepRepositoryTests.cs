@@ -619,6 +619,7 @@ public class SweepRepositoryTests
             // never shipped.
             await using (var connection = await factory.OpenAsync(CancellationToken.None))
             {
+                await connection.ExecuteAsync("ALTER TABLE measurement_type DROP COLUMN run_list_json;");
                 await connection.ExecuteAsync("DELETE FROM schema_version WHERE version >= 15;");
                 await new MigrationRunner().RunAsync(connection, CancellationToken.None);
             }

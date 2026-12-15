@@ -244,6 +244,7 @@ try
     builder.Services.AddSingleton<DeviceSessionService>();
     builder.Services.AddSingleton<ThdSweepRunner>();
     builder.Services.AddSingleton<ThdLevelSequence>();
+    builder.Services.AddSingleton<RunListHold>();
     builder.Services.AddSingleton<ImdSweepRunner>();
     builder.Services.AddSingleton<FrequencyResponseRunner>();
     builder.Services.AddSingleton<SteppedResponseRunner>();
@@ -448,6 +449,7 @@ try
     app.MapLoadEndpoints();
     app.MapStreamingEndpoints();
     app.MapProjectsEndpoints();
+    app.MapRunListEndpoints();
     app.MapProjectSessionEndpoints();
     app.MapMeasurementsEndpoints();
     app.MapSimulationEndpoints();

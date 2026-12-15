@@ -82,7 +82,8 @@ public static class ProjectTransferRepository
             ["kind", "notes", "params_json", "created_utc"],
             // id: the destination allocates it. project_id: the destination's project. name: may be
             // suffixed. sort_order: appended at the destination's end. deleted_utc: never carried.
-            ["id", "project_id", "name", "sort_order", "deleted_utc"]),
+            // run_list_json: a selection belongs to the bench it was made on, so a copy starts empty.
+            ["id", "project_id", "name", "sort_order", "deleted_utc", "run_list_json"]),
 
         new("measurement_result",
             // `ts` is carried, not restamped: when a measurement was taken is the whole point of

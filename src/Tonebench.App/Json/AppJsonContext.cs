@@ -229,6 +229,9 @@ namespace Tonebench.App.Json;
 // Found by AppJsonContextTests when it was written, alongside the stepped-sine three: the sidebar
 // reorder endpoint has been unable to accept a body on a trimmed publish since it shipped.
 [JsonSerializable(typeof(ReorderMeasurementTypesRequest))]
+[JsonSerializable(typeof(SetRunListRequest))]
+[JsonSerializable(typeof(RunListHoldRequest))]
+[JsonSerializable(typeof(RunListHoldResponse))]
 [JsonSerializable(typeof(SteppedResponseStartRequest))]
 [JsonSerializable(typeof(SteppedResponseStarted))]
 [JsonSerializable(typeof(SteppedResponseParameters))]

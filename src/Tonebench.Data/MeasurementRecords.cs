@@ -1153,7 +1153,61 @@ public sealed record ProjectRow(long Id, string Name, string? Notes, DateTimeOff
 
 /// <summary><c>SortOrder</c> is the user's own sidebar ordering (drag handle), not a name sort -- see ProjectRepository.ReorderTypesAsync.</summary>
 public sealed record MeasurementTypeRow(
-    long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, int SortOrder, DateTimeOffset CreatedUtc);
+    long Id, long ProjectId, string Kind, string Name, string? Notes, string ParamsJson, int SortOrder, DateTimeOffset CreatedUtc,
+    RunListEntry? RunList = null);
+
+/// <summary>
+/// A measurement's place in the project's run list (migration 016): present means listed.
+/// <c>Wiring</c> is the setup the user chose, by its client-side id (web/src/wiring/setups.ts), or
+/// null for the one the client proposes from the measurement's own settings. The server does not
+/// know the setups -- it checks the id's shape and leaves its meaning to the client, which reads an
+/// id it does not know as "proposed".
+/// </summary>
+public sealed record RunListEntry(string? Wiring)
+{
+    /// <summary>Longer than any setup id; what keeps an arbitrary string out of the column.</summary>
+    public const int MaxWiringLength = 40;
+
+    public static bool IsValidWiring(string? wiring) =>
+        wiring is null
+        || (wiring.Length is > 0 and <= MaxWiringLength && wiring.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'));
+
+    /// <summary>The stored document, or null where the column is NULL. Unreadable reads as listed, proposed.</summary>
+    public static RunListEntry? Parse(string? json)
+    {
+        if (json is null) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("wiring", out var w)
+                && w.ValueKind == System.Text.Json.JsonValueKind.String
+                && IsValidWiring(w.GetString()))
+                return new RunListEntry(w.GetString());
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+        return new RunListEntry((string?)null);
+    }
+
+    /// <summary>
+    /// Written by hand rather than through <c>JsonSerializer</c>, which with no options reaches a
+    /// reflection resolver a trimmed publish does not have.
+    /// </summary>
+    public string ToJson()
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            if (Wiring is null) writer.WriteNull("wiring");
+            else writer.WriteString("wiring", Wiring);
+            writer.WriteEndObject();
+        }
+        return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+    }
+}
 
 /// <summary>
 /// What the trash holds, as the two levels the view draws: one entry per measurement that has

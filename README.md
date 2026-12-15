@@ -20,7 +20,7 @@ Developed with the help of Claude.ai
 
 ## What it measures
 
-Eleven measurement kinds, each with its own settings, charts and stored results:
+Sixteen measurement kinds, each with its own settings, charts and stored results:
 
 | Measurement | What it does |
 |---|---|
@@ -35,10 +35,19 @@ Eleven measurement kinds, each with its own settings, charts and stored results:
 | **Impedance** | Magnitude and phase in ohms through a series reference resistor, with open/short calibration and a Thiele–Small readout for drivers. |
 | **Output impedance** | A two-load load step giving output impedance in ohms and damping factor against frequency. |
 | **Crosstalk** | One channel driven, the other read: dB against frequency, either direction or both. |
+| **Common-mode rejection (CMRR)** | IEC 60268-3's two passes: the DUT's balanced input driven normally, then with hot and cold tied together and driven in common, the gap between the two gains against frequency. A point too close to the noise floor is shown as a lower bound. |
+| **Input-referred noise** | The stage's gain measured by a stepped sine, then its output noise with the input shorted, divided back to the input bin by bin: nV/√Hz against frequency, the integrated noise over a band, and the figure through the 1 kHz gain that a datasheet quotes. |
+| **Wow & flutter** | A test tone demodulated to its frequency deviation: AES6 2σ, weighted RMS and peak, wow and flutter separately, drift and speed error, and the deviation spectrum. Plays its own tone, plays a file, or reads a source such as a tape deck or turntable. |
+| **Monitor (warm-up and drift)** | Level, THD, noise and the other distortion figures read at a set interval for minutes or hours, with a "settled after" time once the readings have stayed within a tolerance. |
+| **Potentiometer tracking** | A tone on both channels while you turn a stereo volume control: the left–right error against attenuation, judged against a tolerance you set. |
 
 A built-in simulator and a set of synthetic DUTs (tube amp, loudspeaker, phono stage, classic
-filters, clipping stages, impedance fixtures) let every screen be used and verified without
-hardware.
+filters, clipping stages, impedance fixtures, a balanced input, a stereo pot, a warming amplifier,
+a tape transport with wow and flutter) let every screen be used and verified without hardware.
+
+A **run list** measures a selection of the project's measurements in one go. It saves each result,
+pauses with a wiring diagram whenever the cabling has to change, and offers the project report at
+the end.
 
 ## Filters in the signal path
 
@@ -136,8 +145,8 @@ their own heading, to be overlaid, re-analysed, exported and reported on like an
 ## The manual
 
 The app carries its own manual, opened from the book button in the header, in two editions over the
-same contents: a **Simple guide** (15 pages, plain language and no formulas — what to plug in, what
-to press, what the numbers mean) and the **Full manual** (55 pages: every screen, control and
+same contents: a **Simple guide** (17 pages, plain language and no formulas — what to plug in, what
+to press, what the numbers mean) and the **Full manual** (81 pages: every screen, control and
 convention, the wiring diagrams, the simulator's DUT models and the measured figures behind them).
 Each measurement screen also has a **?** button that opens straight at its own page.
 

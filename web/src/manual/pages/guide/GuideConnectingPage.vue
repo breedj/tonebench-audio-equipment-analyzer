@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import WiringDiagram from '../../components/WiringDiagram.vue'
+import WiringDiagram from '../../../wiring/WiringDiagram.vue'
 import { useManual } from '../../useManual'
 
 const { showPage } = useManual()

@@ -14,9 +14,13 @@ import {
   type ConnectorId,
   type Pt,
 } from './wiring'
+import { computed } from 'vue'
+import { QA40X_BENCH, plugsFor, type Bench, type BenchHalf } from './bench'
 
 /**
- * A wiring diagram: the QA403's front panel drawn to scale, with whatever the page hangs off it.
+ * A wiring diagram: the QA403's front panel drawn to scale, with whatever the page hangs off it — or,
+ * given a `bench`, a sound card or a split bench with its sockets on the same coordinates, so the
+ * drawing hung off it serves all three (see bench.ts).
  *
  * Inline SVG for the same reasons ManualChart is — it follows the page's theme, scales with the
  * column and ships no image file. The panel itself keeps its real colours in both themes, because
@@ -38,8 +42,10 @@ const props = withDefaults(
     height?: number
     /** Screen-reader description of the whole figure. */
     alt?: string
+    /** Which hardware to draw. The manual draws the QA403 it was written against. */
+    bench?: Bench
   }>(),
-  { terminate: () => [], height: 400 },
+  { terminate: () => [], height: 400, bench: () => QA40X_BENCH },
 )
 
 function toPt(p: Pt | readonly [number, number]): Pt {
@@ -67,15 +73,63 @@ function path(points: readonly (Pt | readonly [number, number])[]): string {
 }
 
 const PANEL_RED = '#a3202b'
+const PANEL_SLATE = '#2f3237'
 
-const isTerminated = (id: ConnectorId) => props.terminate.includes(id)
+const plugs = computed(() => plugsFor(props.bench, props.terminate))
+const isTerminated = (id: ConnectorId) => plugs.value.includes(id)
+
+/** The QA403's own panel, drawn exactly as the manual has always drawn it. */
+const isQaPanel = computed(() => !props.bench.split && props.bench.output === 'qa40x')
+
+type Side = 'out' | 'in'
+interface PanelBox {
+  x0: number
+  x1: number
+  skin: BenchHalf
+  sides: Side[]
+  label: string
+  /** Where the box's name goes: beside the groups on the left, or turned on its side at the right. */
+  labelAt: 'left' | 'right'
+}
+
+/** Every panel but the QA403's own: one box for a sound card, two for a split bench. */
+const boxes = computed<PanelBox[]>(() => {
+  const b = props.bench
+  if (!b.split) {
+    return [{ x0: 0, x1: PANEL_WIDTH, skin: b.output, sides: ['out', 'in'], label: b.outputLabel ?? 'Sound card', labelAt: 'left' }]
+  }
+  return [
+    { x0: 0, x1: 404, skin: b.output, sides: ['out'], label: b.outputLabel ?? '', labelAt: 'left' },
+    { x0: 414, x1: PANEL_WIDTH, skin: b.input, sides: ['in'], label: b.inputLabel ?? '', labelAt: 'right' },
+  ]
+})
+
+/** A connector group's outline and the break its label sits in — the QA403's own geometry. */
+const GROUPS: Record<Side, { x: number; w: number; breakX: number; breakW: number; labelX: number; label: string }> = {
+  out: { x: 230, w: 156, breakX: 278, breakW: 60, labelX: 308, label: 'Output' },
+  in: { x: 434, w: 154, breakX: 474, breakW: 54, labelX: 501, label: 'Input' },
+}
+
+function sideConnectors(side: Side): ConnectorId[] {
+  return CONNECTOR_IDS.filter((id) => id.startsWith(side === 'out' ? 'out' : 'in'))
+}
+
+/** The connectors a box draws: all four of a side on a QA40x, the two + positions on a card. */
+function boxConnectors(box: PanelBox, side: Side): ConnectorId[] {
+  return sideConnectors(side).filter((id) => box.skin === 'qa40x' || id.endsWith('+'))
+}
+
+function boxFill(box: PanelBox): string {
+  return box.skin === 'qa40x' ? PANEL_RED : PANEL_SLATE
+}
+
 </script>
 
 <template>
   <figure class="manual-figure manual-wiring">
     <svg :viewBox="`0 0 ${PANEL_WIDTH} ${height}`" role="img" :aria-label="alt ?? caption">
       <!-- ── The front panel ───────────────────────────────────────────────────────────────── -->
-      <g class="w-panel">
+      <g v-if="isQaPanel" class="w-panel">
         <rect x="0" y="0" :width="PANEL_WIDTH" :height="PANEL_HEIGHT" rx="7" :fill="PANEL_RED" />
         <circle v-for="c in [16, 624]" :key="`s${c}`" :cx="c" cy="17" r="5" class="w-screw" />
         <circle v-for="c in [16, 624]" :key="`s2${c}`" :cx="c" cy="133" r="5" class="w-screw" />
@@ -155,8 +209,76 @@ const isTerminated = (id: ConnectorId) => props.terminate.includes(id)
         </g>
       </g>
 
+      <!-- ── A sound card, or the two devices of a split bench ───────────────────────────────── -->
+      <g v-else class="w-panel">
+        <g v-for="box in boxes" :key="box.x0">
+          <rect :x="box.x0" y="0" :width="box.x1 - box.x0" :height="PANEL_HEIGHT" rx="7" :fill="boxFill(box)" />
+          <circle v-for="c in [box.x0 + 16, box.x1 - 16]" :key="`s${c}`" :cx="c" cy="17" r="5" class="w-screw" />
+          <circle v-for="c in [box.x0 + 16, box.x1 - 16]" :key="`s2${c}`" :cx="c" cy="133" r="5" class="w-screw" />
+
+          <!-- The device's name -->
+          <template v-if="box.labelAt === 'left'">
+            <template v-if="box.skin === 'qa40x'">
+              <rect x="46" y="8" width="112" height="21" rx="3" fill="#ffffff" />
+              <text x="102" y="23" text-anchor="middle" font-size="12" class="w-brand">QuantAsylum</text>
+            </template>
+            <text x="46" :y="box.skin === 'qa40x' ? 44 : 30" font-size="10.5" class="w-silk">{{ box.label }}</text>
+            <text v-if="box.skin === 'soundcard'" x="46" y="46" font-size="8" class="w-silk w-silk-dim">line outputs and inputs</text>
+          </template>
+          <text
+            v-else
+            :x="box.x1 - 22"
+            y="71"
+            text-anchor="middle"
+            font-size="10"
+            class="w-silk"
+            :transform="`rotate(-90 ${box.x1 - 22} 71)`"
+          >{{ box.label }}</text>
+
+          <!-- Its connector groups -->
+          <g v-for="side in box.sides" :key="side">
+            <rect :x="GROUPS[side].x" y="9" :width="GROUPS[side].w" height="124" rx="8" class="w-group-outline" />
+            <rect :x="GROUPS[side].breakX" y="126" :width="GROUPS[side].breakW" height="14" :fill="boxFill(box)" stroke="none" />
+            <text :x="GROUPS[side].labelX" y="137" text-anchor="middle" font-size="11" class="w-silk">{{ GROUPS[side].label }}</text>
+            <template v-if="box.skin === 'qa40x'">
+              <text :x="GROUPS[side].x + 6" y="44" font-size="11" class="w-silk">+</text>
+              <text :x="GROUPS[side].x + GROUPS[side].w - 6" y="44" text-anchor="end" font-size="11" class="w-silk">+</text>
+              <text :x="GROUPS[side].x + 6" y="103" font-size="11" class="w-silk">−</text>
+              <text :x="GROUPS[side].x + GROUPS[side].w - 6" y="103" text-anchor="end" font-size="11" class="w-silk">−</text>
+              <text :x="GROUPS[side].x + 6" y="75" font-size="10" class="w-silk">L</text>
+              <text :x="GROUPS[side].x + GROUPS[side].w - 6" y="75" text-anchor="end" font-size="10" class="w-silk">R</text>
+              <text v-if="side === 'in'" x="588" y="146" text-anchor="end" font-size="6.5" class="w-warn">+32 dBV max</text>
+            </template>
+
+            <g v-for="id in boxConnectors(box, side)" :key="id" class="w-bnc">
+              <template v-if="box.skin === 'qa40x'">
+                <polygon :points="hexPoints(pin(id))" />
+                <circle :cx="pin(id).x" :cy="pin(id).y" r="7.5" class="w-bnc-barrel" />
+                <circle :cx="pin(id).x" :cy="pin(id).y" r="3.2" class="w-bnc-bore" />
+                <circle :cx="pin(id).x" :cy="pin(id).y" r="1.3" class="w-bnc-pin" />
+                <template v-if="isTerminated(id)">
+                  <circle :cx="pin(id).x" :cy="pin(id).y" :r="CONNECTOR_RADIUS - 3" class="w-plug" />
+                  <line :x1="pin(id).x - 5" :y1="pin(id).y" :x2="pin(id).x + 5" :y2="pin(id).y" class="w-plug-mark" />
+                  <line :x1="pin(id).x" :y1="pin(id).y" :x2="pin(id).x" :y2="pin(id).y + 4" class="w-plug-mark" />
+                  <line :x1="pin(id).x - 3" :y1="pin(id).y + 4" :x2="pin(id).x + 3" :y2="pin(id).y + 4" class="w-plug-mark" />
+                </template>
+              </template>
+              <!-- A line jack: a ring in the panel, its socket, and the channel under it. -->
+              <template v-else>
+                <circle :cx="pin(id).x" :cy="pin(id).y" r="12" class="w-jack-ring" />
+                <circle :cx="pin(id).x" :cy="pin(id).y" r="7" class="w-jack-face" />
+                <circle :cx="pin(id).x" :cy="pin(id).y" r="3.4" class="w-bnc-bore" />
+                <text :x="pin(id).x" :y="pin(id).y + 30" text-anchor="middle" font-size="10" class="w-silk">
+                  {{ id.includes('-l') ? 'L' : 'R' }}
+                </text>
+              </template>
+            </g>
+          </g>
+        </g>
+      </g>
+
       <!-- ── Whatever this page wires to it ───────────────────────────────────────────────── -->
-      <slot :pin="pin" :cable="cable" :link="link" :path="path" />
+      <slot :pin="pin" :cable="cable" :link="link" :path="path" :bench="bench" />
     </svg>
     <figcaption v-if="caption">{{ caption }}</figcaption>
   </figure>
@@ -164,15 +286,17 @@ const isTerminated = (id: ConnectorId) => props.terminate.includes(id)
 
 <style>
 /* Unscoped, like ManualChart's: the slot content is written by the page, so a scoped rule would
-   not reach the cables and blocks the pages draw. */
-.manual-prose .manual-wiring svg {
+   not reach the cables and blocks the pages draw. Two classes on the figure itself rather than
+   `.manual-prose .manual-wiring`, so the run list's dialog can draw one too: the same specificity
+   the manual's prefix gave, and nothing in the manual changes. */
+.manual-figure.manual-wiring svg {
   max-width: 38rem;
   --w-drive: #2563eb;
   --w-measure: #ea580c;
   --w-reference: #7c3aed;
   --w-muted: #737373;
 }
-.dark .manual-prose .manual-wiring svg {
+.dark .manual-figure.manual-wiring svg {
   --w-drive: #60a5fa;
   --w-measure: #fb923c;
   --w-reference: #a78bfa;
@@ -182,113 +306,132 @@ const isTerminated = (id: ConnectorId) => props.terminate.includes(id)
 /* A colour class sets `stroke` so a cable is drawn in it; a label wearing the same class must not
    pick that stroke up, and the manual's own `.manual-figure svg text` rule is not specific enough
    to stop it. */
-.manual-prose .manual-wiring svg text {
+.manual-figure.manual-wiring svg text {
   stroke: none;
 }
 
 /* The panel keeps its own colours in both themes — it is an object, not a chart. */
-.manual-prose .manual-wiring .w-panel text {
+.manual-figure.manual-wiring .w-panel text {
   stroke: none;
 }
-.manual-prose .manual-wiring .w-silk,
-.manual-prose .manual-wiring .w-silk-fill text {
+.manual-figure.manual-wiring .w-silk,
+.manual-figure.manual-wiring .w-silk-fill text {
   fill: #ffffff;
 }
-.manual-prose .manual-wiring .w-brand {
+.manual-figure.manual-wiring .w-brand {
   fill: #a3202b;
 }
-.manual-prose .manual-wiring .w-warn {
+.manual-figure.manual-wiring .w-warn {
   fill: #fcd34d;
 }
-.manual-prose .manual-wiring .w-screw {
+.manual-figure.manual-wiring .w-screw {
   fill: #6b6b6b;
   stroke: #4a4a4a;
   stroke-width: 1;
 }
-.manual-prose .manual-wiring .w-group rect {
+.manual-figure.manual-wiring .w-group rect {
   fill: none;
   stroke: rgba(255, 255, 255, 0.85);
   stroke-width: 1.4;
 }
-.manual-prose .manual-wiring .w-bnc polygon {
+.manual-figure.manual-wiring .w-bnc polygon {
   fill: #d4d4d4;
   stroke: #8a8a8a;
   stroke-width: 1;
 }
-.manual-prose .manual-wiring .w-bnc-barrel {
+.manual-figure.manual-wiring .w-bnc-barrel {
   fill: #b4b4b4;
   stroke: #6b6b6b;
   stroke-width: 1;
 }
-.manual-prose .manual-wiring .w-bnc-bore {
+.manual-figure.manual-wiring .w-bnc-bore {
   fill: #4a4a4a;
   stroke: none;
 }
-.manual-prose .manual-wiring .w-bnc-pin {
+.manual-figure.manual-wiring .w-bnc-pin {
   fill: #e8c33a;
   stroke: none;
 }
-.manual-prose .manual-wiring .w-plug {
+.manual-figure.manual-wiring .w-plug {
   fill: #3f3f46;
   stroke: #18181b;
   stroke-width: 1.2;
 }
-.manual-prose .manual-wiring .w-plug-mark {
+.manual-figure.manual-wiring .w-plug-mark {
   stroke: #e5e5e5;
   stroke-width: 1.2;
 }
 
+.manual-figure.manual-wiring .w-silk-dim {
+  fill: rgba(255, 255, 255, 0.6);
+}
+.manual-figure.manual-wiring .w-group-outline {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1.4;
+}
+.manual-figure.manual-wiring .w-jack-ring {
+  fill: #18181b;
+  stroke: #9a9a9a;
+  stroke-width: 1.2;
+}
+.manual-figure.manual-wiring .w-jack-face {
+  fill: #52525b;
+  stroke: #27272a;
+  stroke-width: 1;
+}
+
 /* What the pages draw. A cable class sets the stroke and currentColor, so a label beside a cable
    picks its colour up with fill: currentColor — the ManualChart convention. */
-.manual-prose .manual-wiring .w-cable {
+.manual-figure.manual-wiring .w-cable {
   fill: none;
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.manual-prose .manual-wiring .w-drive {
+.manual-figure.manual-wiring .w-drive {
   stroke: var(--w-drive);
   color: var(--w-drive);
 }
-.manual-prose .manual-wiring .w-measure {
+.manual-figure.manual-wiring .w-measure {
   stroke: var(--w-measure);
   color: var(--w-measure);
 }
-.manual-prose .manual-wiring .w-reference {
+.manual-figure.manual-wiring .w-reference {
   stroke: var(--w-reference);
   color: var(--w-reference);
   stroke-dasharray: 7 4;
 }
-.manual-prose .manual-wiring .w-block {
+.manual-figure.manual-wiring .w-block {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.4;
 }
-.manual-prose .manual-wiring .w-block-fill {
+.manual-figure.manual-wiring .w-block-fill {
   fill: rgba(115, 115, 115, 0.08);
   stroke: currentColor;
   stroke-width: 1.4;
 }
-.manual-prose .manual-wiring text.w-label {
+.manual-figure.manual-wiring text.w-label {
   fill: currentColor;
   stroke: none;
   font-size: 11px;
 }
-.manual-prose .manual-wiring text.w-note {
+.manual-figure.manual-wiring text.w-note {
   fill: var(--w-muted);
   stroke: none;
   font-size: 9.5px;
 }
-.manual-prose .manual-wiring .w-node {
+.manual-figure.manual-wiring .w-node {
   fill: currentColor;
   stroke: none;
 }
-.manual-prose .manual-wiring .w-thin {
+.manual-figure.manual-wiring .w-thin {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.2;
 }
-.manual-prose .manual-wiring .w-dashed {
+.manual-figure.manual-wiring .w-dashed {
   stroke-dasharray: 4 3;
 }
 </style>

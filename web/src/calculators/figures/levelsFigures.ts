@@ -1,7 +1,7 @@
 /**
  * The geometry of the three Levels & ratios figures.
  *
- * <p>Here rather than in the components for the reason `manual/components/wiring.ts` and
+ * <p>Here rather than in the components for the reason `wiring/wiring.ts` and
  * `scope/mathFigures.ts` are: nothing inside a `.vue` is reachable from a test here — the suite runs
  * on `environment: 'node'` — so every coordinate a value decides, and every label a figure prints,
  * is computed in this module and the component only draws it. A figure whose arithmetic lived in

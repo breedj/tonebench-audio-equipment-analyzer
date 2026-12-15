@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import WiringDiagram from '../../components/WiringDiagram.vue'
+import LineLevelScene from '../../../wiring/scenes/LineLevelScene.vue'
 import { useManual } from '../../useManual'
 
 const { showPage } = useManual()
@@ -25,26 +25,7 @@ const { showPage } = useManual()
 
     <h2>The basic connection</h2>
 
-    <WiringDiagram
-      :terminate="['in-l-', 'in-r+', 'in-r-']"
-      :height="360"
-      alt="Output L plus drives the device under test; the device's output returns to Input L plus. The remaining three inputs carry shorting plugs."
-      caption="One cable out, one cable back. Everything else is plugged."
-    >
-      <template #default="{ cable }">
-        <rect x="200" y="280" width="290" height="60" rx="4" class="w-block-fill" />
-        <text x="345" y="308" text-anchor="middle" class="w-label">Device under test</text>
-        <text x="345" y="325" text-anchor="middle" class="w-note">preamp, filter, phono stage…</text>
-
-        <path class="w-cable w-drive" :d="cable('out-l+', 280, [242, 280])" />
-        <path class="w-cable w-measure" :d="cable('in-l+', 280, [445, 280])" />
-        <circle cx="242" cy="280" r="3" class="w-node" />
-        <circle cx="445" cy="280" r="3" class="w-node" />
-
-        <text x="250" y="208" class="w-label w-drive">Drive</text>
-        <text x="453" y="208" class="w-label w-measure">Measure</text>
-      </template>
-    </WiringDiagram>
+    <LineLevelScene />
 
     <ul>
       <li><strong>OUT L+</strong> to the DUT's input.</li>

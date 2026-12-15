@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import WiringDiagram from '../../components/WiringDiagram.vue'
+import LoopbackScene from '../../../wiring/scenes/LoopbackScene.vue'
 import { useManual } from '../../useManual'
 
 const { showPage } = useManual()
@@ -17,22 +17,7 @@ const { showPage } = useManual()
       number looks wrong.
     </p>
 
-    <WiringDiagram
-      :terminate="['in-l-', 'in-r-']"
-      :height="310"
-      alt="Output L plus wired to Input L plus, Output R plus to Input R plus, with shorting plugs on both minus inputs."
-      caption="Single-ended loopback, both channels. The unused − inputs still need their plugs."
-    >
-      <template #default="{ link }">
-        <path class="w-cable w-measure" :d="link('out-r+', 'in-r+', 205)" />
-        <path class="w-cable w-measure" :d="link('out-l+', 'in-l+', 252)" />
-        <text x="345" y="185" text-anchor="end" class="w-label">Right</text>
-        <text x="255" y="232" text-anchor="end" class="w-label">Left</text>
-        <text x="320" y="292" text-anchor="middle" class="w-note">
-          One BNC cable per channel. Nothing else connected.
-        </text>
-      </template>
-    </WiringDiagram>
+    <LoopbackScene />
 
     <h2>What it is good for</h2>
     <ul>

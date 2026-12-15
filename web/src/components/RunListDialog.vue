@@ -36,7 +36,7 @@ const { currentProject, types, loadTypes, confirmDiscardCurrentIfDirty } = usePr
 const runList = useRunList()
 const { state } = runList
 
-const open = computed(() => state.face !== 'closed' && state.face !== 'running')
+const open = computed(() => state.face !== 'closed' && state.face !== 'running' && !state.aside)
 
 // ---- the selection --------------------------------------------------------------------------
 
@@ -186,6 +186,9 @@ function sceneProps(setup: WiringSetupId) {
 
 const notesOf = (id: number) => types.value.find((t) => t.id === id)?.notes?.trim() || null
 
+const HIDE_TITLE =
+  'Step aside to use the screen and the status bar; the strip under the header has Continue and brings this back'
+
 const pauseScene = computed(() => (step.value ? PAUSE_SCENES[step.value.row.setup] : undefined))
 
 // ---- the summary ----------------------------------------------------------------------------
@@ -195,9 +198,10 @@ const summary = computed(() =>
 )
 const savedCount = computed(() => runList.savedIds.value.length)
 
+/** Escape or the ×: closes the dialog, or while the list runs steps its question aside for the screen. */
 function close() {
-  if (state.active) return
-  runList.close()
+  if (state.active) runList.setAside(true)
+  else runList.close()
 }
 
 const title = computed(() => {
@@ -429,16 +433,19 @@ const title = computed(() => {
         <button type="button" class="btn-primary" :disabled="!canStart" data-run-list-start @click="startList">Start</button>
       </template>
       <template v-else-if="state.face === 'wiring'">
+        <button type="button" class="btn-secondary" :title="HIDE_TITLE" data-run-list-hide @click="runList.setAside(true)">Hide</button>
         <span class="flex-1"></span>
         <button type="button" class="btn-secondary" @click="runList.requestStop()">Stop list</button>
         <button type="button" class="btn-primary" data-run-list-continue @click="runList.answer(true)">Continue</button>
       </template>
       <template v-else-if="state.face === 'pause'">
+        <button type="button" class="btn-secondary" :title="HIDE_TITLE" data-run-list-hide @click="runList.setAside(true)">Hide</button>
         <span class="flex-1"></span>
         <button type="button" class="btn-secondary" @click="runList.requestStop()">Stop list</button>
         <button type="button" class="btn-primary" data-run-list-continue @click="runList.answer(true)">Continue</button>
       </template>
       <template v-else-if="state.face === 'failed'">
+        <button type="button" class="btn-secondary" :title="HIDE_TITLE" data-run-list-hide @click="runList.setAside(true)">Hide</button>
         <span class="flex-1"></span>
         <button type="button" class="btn-secondary" @click="runList.requestStop()">Stop list</button>
         <button type="button" class="btn-secondary" data-run-list-skip @click="runList.answer('skip')">Skip</button>

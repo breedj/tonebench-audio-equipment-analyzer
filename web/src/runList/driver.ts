@@ -14,7 +14,7 @@
  * - A refusal is the app's error line appearing, or the panel's own validation message, which the
  *   Run button would have shown in the panel.
  */
-import { watch } from 'vue'
+import { shallowRef, watch } from 'vue'
 import type { RunTone } from '../measurements/runStatus'
 import type { RunListRow } from './plan'
 import type { RunEnd, RunListDriver } from './sequencer'
@@ -95,8 +95,12 @@ export function createRunListDriver(deps: DriverDeps): RunListDriver {
   const startTimeoutMs = deps.startTimeoutMs ?? 20_000
   const readyTimeoutMs = deps.readyTimeoutMs ?? 10_000
 
-  /** Per started run: whether `running` has been seen true, and the saved ids before it started. */
-  let sawRunning = false
+  /**
+   * Per started run: whether `running` has been seen true, and the saved ids before it started.
+   * A ref and not a plain flag, because the start's own `waitUntil` reads it: a plain variable is
+   * invisible to that watcher, which then woke only at its timeout -- every start took 20 s.
+   */
+  const sawRunning = shallowRef(false)
   let stopWatching: (() => void) | null = null
   let savedBefore = ''
 
@@ -115,19 +119,19 @@ export function createRunListDriver(deps: DriverDeps): RunListDriver {
 
       deps.clearAppError()
       savedBefore = JSON.stringify(entry.savedIds?.() ?? [])
-      sawRunning = entry.running()
+      sawRunning.value = entry.running()
       stopWatching?.()
       stopWatching = watch(
         () => entry.running(),
         (running) => {
-          if (running) sawRunning = true
+          if (running) sawRunning.value = true
         },
         { flush: 'sync' },
       )
 
       await entry.start()
-      const started = await waitUntil(() => sawRunning || deps.appError() !== null, startTimeoutMs)
-      if (!sawRunning) {
+      const started = await waitUntil(() => sawRunning.value || deps.appError() !== null, startTimeoutMs)
+      if (!sawRunning.value) {
         stopWatching()
         stopWatching = null
         throw new Error(deps.appError() ?? (started ? 'The measurement did not start.' : 'The measurement did not start in time.'))

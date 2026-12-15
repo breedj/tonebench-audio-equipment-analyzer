@@ -2827,10 +2827,23 @@ watch(
   },
 )
 
+/**
+ * The status fetches a screen makes on arrival, counted while they are in flight. The run list's
+ * readiness waits for zero: it presses Run a few renders after selecting, and an arrival fetch
+ * answered after that lands the runner's *previous* state -- idle -- over the run just started, which
+ * the list read as the run having ended (found driving it 2026-12-15: a chirp "finished" at once and
+ * its save was refused). Declared above the first immediate watcher that uses it.
+ */
+const arrivalRefreshes = ref(0)
+function arrivalRefresh(fetch: Promise<unknown>) {
+  arrivalRefreshes.value++
+  void fetch.catch(() => undefined).finally(() => arrivalRefreshes.value--)
+}
+
 // A measurement runs server-side, so a reload (or a second tab) mid-run has to re-attach rather than
 // start from an empty chart.
 watch(isImpedance, (selected) => {
-  if (selected) void refreshImpedance().catch(() => undefined)
+  if (selected) arrivalRefresh(refreshImpedance())
 }, { immediate: true })
 
 // Crosstalk chart display preferences — the same arrangement as the impedance screen's, through
@@ -4359,7 +4372,7 @@ watch(
 
 // A run — or its pause — survives a reload, so arriving on the screen re-attaches.
 watch(isOutputImpedance, (selected) => {
-  if (selected) void refreshOutputImpedance().catch(() => undefined)
+  if (selected) arrivalRefresh(refreshOutputImpedance())
 }, { immediate: true })
 
 function runImpedance(continuous: boolean) {
@@ -4888,7 +4901,7 @@ watch(
   [isSteppedResponse, isCrosstalk],
   ([stepped, crosstalk]) => {
     setResponseTarget(crosstalk ? 'Crosstalk' : stepped ? 'Stepped' : 'Chirp')
-    if (isFrequencyResponse.value || crosstalk) void refreshResponse().catch(() => undefined)
+    if (isFrequencyResponse.value || crosstalk) arrivalRefresh(refreshResponse())
   },
   { immediate: true },
 )
@@ -4897,7 +4910,7 @@ watch(
 // than start from an empty chart. Covers arriving from a non-response kind, which the watcher above
 // does not see.
 watch(isFrequencyResponse, (isResponse) => {
-  if (isResponse) void refreshResponse().catch(() => undefined)
+  if (isResponse) arrivalRefresh(refreshResponse())
 })
 
 function runSweep(request: import('./api/client').ThdSweepStartRequest, levels: number[] = [request.levelValue]) {
@@ -4981,8 +4994,8 @@ function clearSweep() {
 // is the open type's, and switching between the two sweep kinds does not pass through false.
 watch(isSweepKind, (isSweep) => {
   if (isSweep) {
-    void refreshSweep().catch(() => undefined)
-    void imdSweep.refresh().catch(() => undefined)
+    arrivalRefresh(refreshSweep())
+    arrivalRefresh(imdSweep.refresh())
   }
 })
 
@@ -6438,7 +6451,8 @@ function runListEntry(kind: string): KindRunEntry | null {
       cancel: () => cancelOscilloscopeRun(),
       error: () => scopeError.value,
       warning: () => null,
-      label: () => scopePhase.value,
+      // The status bar's own trigger word (Armed, Ready, Trig'd...), not the runner's enum name.
+      label: () => `Trigger: ${scopeTriggerState.value.state}`,
     }
   // Pot tracking runs until it is stopped by hand, so a list never offers it (runList/plan.ts).
   return null
@@ -6465,7 +6479,11 @@ function runListPanel(kind: string): unknown {
 setRunListDriver(
   createRunListDriver({
     select: (row) => selectType(row.id, { runList: true }),
-    ready: (row) => currentTypeId.value === row.id && appliedTypeId.value === row.id && runListPanel(row.kind) != null,
+    ready: (row) =>
+      currentTypeId.value === row.id &&
+      appliedTypeId.value === row.id &&
+      runListPanel(row.kind) != null &&
+      arrivalRefreshes.value === 0,
     entry: runListEntry,
     appError: () => error.value,
     clearAppError: () => void (error.value = null),
@@ -7435,7 +7453,7 @@ watch(
   isImpulseResponse,
   (isImpulse) => {
     if (!isImpulse) return
-    void refreshImpulse().catch(() => undefined)
+    arrivalRefresh(refreshImpulse())
     // The calibration list is what the reference picker offers; fetched on arrival rather than on
     // first open so the dropdown is never briefly empty.
     void refreshLoopbackReferences().catch(() => undefined)

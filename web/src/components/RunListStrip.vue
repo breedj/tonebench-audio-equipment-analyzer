@@ -18,7 +18,22 @@ const emit = defineEmits<{ forceTrigger: [] }>()
 const runList = useRunList()
 const { state } = runList
 
-const visible = computed(() => state.active && state.face === 'running')
+const visible = computed(() => state.active && (state.face === 'running' || state.aside))
+
+/** A question stepped aside: what it is waiting for, in the strip's own few words. */
+const asideLabel = computed(() => {
+  if (!state.aside) return null
+  switch (state.face) {
+    case 'wiring':
+      return 'Waiting for the bench to be wired'
+    case 'pause':
+      return 'Waiting for you'
+    case 'failed':
+      return 'Did not finish'
+    default:
+      return null
+  }
+})
 
 const phaseLabel = computed(() => {
   switch (state.phase) {
@@ -44,9 +59,21 @@ const phaseLabel = computed(() => {
     <span class="font-semibold">Run list</span>
     <span class="font-mono text-[12px]">{{ state.index + 1 }} of {{ state.steps.length }}</span>
     <span class="truncate font-semibold">{{ runList.current.value?.row.name }}</span>
-    <span class="truncate text-green-800/80 dark:text-green-300/80">{{ phaseLabel }}</span>
+    <span class="truncate text-green-800/80 dark:text-green-300/80">{{ asideLabel ?? phaseLabel }}</span>
     <span class="flex-1"></span>
-    <button v-if="canForceTrigger" type="button" class="btn-secondary h-7 py-0" @click="emit('forceTrigger')">
+    <template v-if="state.aside">
+      <button type="button" class="btn-secondary h-7 py-0" data-run-list-show @click="runList.setAside(false)">Show</button>
+      <button
+        v-if="state.face !== 'failed'"
+        type="button"
+        class="btn-primary h-7 py-0"
+        data-run-list-strip-continue
+        @click="runList.answer(true)"
+      >
+        Continue
+      </button>
+    </template>
+    <button v-if="canForceTrigger && !state.aside" type="button" class="btn-secondary h-7 py-0" @click="emit('forceTrigger')">
       Force trigger
     </button>
     <button type="button" class="btn-secondary h-7 py-0" data-run-list-stop @click="runList.requestStop()">Stop list</button>

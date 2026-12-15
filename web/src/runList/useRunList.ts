@@ -28,6 +28,13 @@ interface RunListState {
   outcomes: StepOutcome[]
   name: string
   stopRequested: boolean
+  /**
+   * A question (wire it, continue, retry) stepped aside for the screen: the dialog is closed and the
+   * strip carries the question instead. The dialog is modal, so without this the status bar -- the
+   * simulator's Load and DUT boxes above all -- cannot be reached while the list waits on a change
+   * made there (found driving the list on the simulator, 2026-12-15). Every new question comes back.
+   */
+  aside: boolean
 }
 
 const state = reactive<RunListState>({
@@ -40,6 +47,7 @@ const state = reactive<RunListState>({
   outcomes: [],
   name: '',
   stopRequested: false,
+  aside: false,
 })
 
 let driver: RunListDriver | null = null
@@ -51,6 +59,7 @@ const HOLD_RENEW_MS = 10_000
 function ask(face: RunListFace, message: string | null = null): Promise<Answer> {
   state.face = face
   state.message = message
+  state.aside = false
   return new Promise<Answer>((resolve) => {
     pendingAnswer = resolve
   })
@@ -75,10 +84,16 @@ export function useRunList() {
     state.face = 'closed'
   }
 
+  /** Steps a question aside for the screen, or brings it back; only while one is being asked. */
+  function setAside(value: boolean) {
+    state.aside = value && state.active && pendingAnswer !== null
+  }
+
   /** Answers whatever the sequencer is waiting on. */
   function answer(value: Answer) {
     const resolve = pendingAnswer
     pendingAnswer = null
+    state.aside = false
     resolve?.(value)
   }
 
@@ -148,6 +163,7 @@ export function useRunList() {
       clearInterval(renew)
       await api.holdRunList(false).catch(() => undefined)
       pendingAnswer = null
+      state.aside = false
       state.active = false
       state.phase = null
       state.message = null
@@ -162,6 +178,7 @@ export function useRunList() {
     openSetup,
     close,
     answer,
+    setAside,
     requestStop,
     start,
   }

@@ -66,6 +66,18 @@ describe('the driver', () => {
     })
   })
 
+  it('confirms a start the moment the run shows, not at the start timeout', async () => {
+    // A runner rises a request later, and nothing else on the screen changes meanwhile. The flag
+    // the wait reads has to be reactive: as a plain variable the wait woke only at its timeout,
+    // so on the bench every measurement sat 20 s at "Starting" (found driving the list 2026-12-15).
+    const s = screen()
+    s.deps.startTimeoutMs = 5_000
+    s.entry.start = () => void setTimeout(() => (s.running.value = true), 10)
+    const t0 = Date.now()
+    await createRunListDriver(s.deps).start(row)
+    expect(Date.now() - t0).toBeLessThan(1_000)
+  })
+
   it('reports the app’s error line for a start that was refused', async () => {
     const s = screen()
     s.entry.start = () => void (s.appError.value = 'Another measurement is running.')

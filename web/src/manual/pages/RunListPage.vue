@@ -87,6 +87,13 @@ const split = benchFromStatus({ deviceKind: 'Split', splitOutputKind: 'SoundCard
       <em>Force trigger</em> on the same strip. The sidebar and the project menu are locked for the
       length of the list, and the project cannot be switched from another window either.
     </p>
+    <p>
+      Any question the list asks — wire the bench, make a runner's change, retry a failure — can be
+      put aside with <strong>Hide</strong> (or Esc) to look at the screen or use the status bar; the
+      strip then carries the question, with <strong>Show</strong> to bring it back and
+      <strong>Continue</strong> to answer it. On the simulator that is how an output-impedance run's
+      second load is chosen: hide the request, set <em>Load</em> in the status bar, Continue.
+    </p>
 
     <h2>When a measurement fails</h2>
     <p>

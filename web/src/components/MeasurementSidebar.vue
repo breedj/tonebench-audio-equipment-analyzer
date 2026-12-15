@@ -180,6 +180,22 @@ async function onDelete(id: number) {
           <path d="M12 5v14M5 12h14" />
         </svg>
       </button>
+      <!-- The run list on the rail too: the rail at rest is what a sidebar left unpinned shows, and a
+           button reachable only by hovering the rail open is one nobody finds. -->
+      <button
+        type="button"
+        class="flex h-8 w-8 items-center justify-center rounded-[10px] text-neutral-700 hover:bg-neutral-200 disabled:opacity-40 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        title="Run list: run a selection of these measurements, each saved, with wiring prompts"
+        aria-label="Run list"
+        :disabled="runActive || types.length === 0"
+        data-run-list-open
+        @click="openRunList"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6h9M4 12h9M4 18h6" />
+          <path d="M15 14.5v6l5-3z" fill="currentColor" />
+        </svg>
+      </button>
       <nav class="flex flex-col gap-0.5">
         <button
           v-for="t in types"

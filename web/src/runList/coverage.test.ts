@@ -39,4 +39,16 @@ describe('the run list covers every kind', () => {
     expect(app.indexOf('const runList = useRunList()')).toBeGreaterThan(0)
     expect(app.indexOf('const runList = useRunList()')).toBeLessThan(app.indexOf('runList.state.active, setRunActive'))
   })
+
+  it('waits for a screen’s arrival status fetches before pressing Run, and counts every one of them', () => {
+    // An arrival fetch answered after the start puts the runner's idle state over the new run, which
+    // reads as the run having ended at once. Every on-arrival refresh goes through the counter (a
+    // bare `void refreshX()` in a selection watcher escapes it), and the readiness check reads it.
+    const ready = app.slice(app.indexOf('ready: (row) =>'), app.indexOf('entry: runListEntry'))
+    expect(ready).toContain('arrivalRefreshes.value === 0')
+    const declared = app.indexOf('const arrivalRefreshes = ref(0)')
+    expect(declared).toBeGreaterThan(0)
+    expect(declared).toBeLessThan(app.indexOf('arrivalRefresh(refresh'))
+    expect(app).not.toMatch(/void refresh(Impedance|OutputImpedance|Response|Sweep|Impulse)\(\)\.catch/)
+  })
 })

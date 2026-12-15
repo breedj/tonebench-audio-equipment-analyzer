@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ref } from 'vue'
 import type { RunTone } from '../measurements/runStatus'
-import { createRunListDriver, waitUntil, type DriverDeps, type KindRunEntry } from './driver'
+import { GENERATOR_CLIPPED_WARNING, createRunListDriver, waitUntil, type DriverDeps, type KindRunEntry } from './driver'
 import { rowFor } from './plan'
 
 const row = rowFor({ id: 4, kind: 'OutputImpedance', name: 'Zout', paramsJson: '{}' }, null)
@@ -64,6 +64,30 @@ describe('the driver', () => {
     expect(await driver.waitForEnd(row, async () => true)).toEqual({
       status: 'finished', message: null, warning: null, savedIds: undefined,
     })
+  })
+
+  it('says the generator clipped where the device says so, once, after the run’s own warning', async () => {
+    // A THD sweep at +30 dBV, its THD 35 %, was listed as plain "Saved": the sweep runners put no
+    // clipping note on their warning line, so the device's own per-acquisition flag is asked.
+    async function end(clipped: boolean, own: string | null) {
+      const s = screen()
+      s.warning.value = own
+      s.deps.generatorClipped = async () => clipped
+      s.entry.start = () => {
+        s.running.value = true
+        s.tone.value = 'ok'
+        s.running.value = false
+      }
+      const driver = createRunListDriver(s.deps)
+      await driver.start(row)
+      return (await driver.waitForEnd(row, async () => true)).warning
+    }
+    expect(await end(true, null)).toBe(GENERATOR_CLIPPED_WARNING)
+    expect(await end(true, 'Stopped early.')).toBe(`Stopped early. ${GENERATOR_CLIPPED_WARNING}`)
+    expect(await end(false, null)).toBeNull()
+    // A runner that already says so (SteppedCaptureSupport.GeneratorClippedNote) is not said twice.
+    const own = 'The generator clipped at some point during the run: a level above its output range’s full scale reached the DAC.'
+    expect(await end(true, own)).toBe(own)
   })
 
   it('confirms a start the moment the run shows, not at the start timeout', async () => {

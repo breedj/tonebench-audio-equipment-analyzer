@@ -45,6 +45,17 @@ function onSelect(id: number) {
   void selectType(id)
 }
 
+/**
+ * A click on a row's grip that did not drag selects the row, as the rest of the row does. The
+ * unpinned menu opens over the rail the moment the mouse reaches it, and a rail icon's centre sits
+ * over the grip of its own row, so a click on a rail icon landed on the grip and selected nothing
+ * (2026-12-15). A drag that moved the row fires no click.
+ */
+function onGripClick(id: number) {
+  gripHeldIndex.value = null
+  if (!locked(id)) onSelect(id)
+}
+
 const dialogOpen = ref(false)
 
 // Pinned, the sidebar is a fixed-width column as it always was. Unpinned, it collapses to a rail of
@@ -66,9 +77,16 @@ const expanded = computed(() => pinned.value || hovered.value)
 // Keyboard users reach the rail by Tab, so focus entering it expands the menu too; focus leaving
 // for somewhere outside the sidebar collapses it again, while focus moving between its own rows
 // keeps it open.
+//
+// Not while the pointer is over it: pressing something that takes no focus -- a row's grip --
+// sends focus to the page, and closing the menu there pulled it from under the press, so the
+// release landed on the rail and the click on neither (2026-12-15). The mouse leaving still closes it.
 function onFocusOut(event: FocusEvent) {
+  const aside = event.currentTarget as HTMLElement
   const next = event.relatedTarget as Node | null
-  if (!next || !(event.currentTarget as HTMLElement).contains(next)) hovered.value = false
+  if (next && aside.contains(next)) return
+  if (aside.matches(':hover')) return
+  hovered.value = false
 }
 
 // Rows are draggable only while their own grip is held: with `draggable` left on permanently,
@@ -359,6 +377,7 @@ async function onDelete(id: number) {
             title="Drag to reorder"
             aria-label="Drag to reorder"
             @mousedown="gripHeldIndex = index"
+            @click="onGripClick(t.id)"
             >⠿</span
           >
           <button

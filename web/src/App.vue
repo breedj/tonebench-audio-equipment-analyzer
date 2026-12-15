@@ -6491,6 +6491,9 @@ setRunListDriver(
     settle: async () => {
       for (let i = 0; i < 3; i++) await nextTick()
     },
+    // Asked rather than read off `status`, which the poll refreshes once a second: the run may
+    // have ended since.
+    generatorClipped: async () => (await api.getDevice()).outputClippedDuringAcquisition === true,
     save: async (row, name) => [
       await saveLiveResult(row.kind, {
         measurementTypeId: row.id,

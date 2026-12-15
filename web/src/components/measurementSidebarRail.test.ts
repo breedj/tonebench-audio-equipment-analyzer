@@ -42,6 +42,19 @@ describe('the collapsed sidebar rail', () => {
     expect(menu).toMatch(/class="flex flex-col gap-2 p-2"/)
   })
 
+  it('selects a row from its grip, where a click on a rail icon lands once the menu is open', () => {
+    const grip = /<span\b[^>]*title="Drag to reorder"[^>]*>/.exec(src.slice(src.indexOf('<nav', menuStart)))?.[0] ?? ''
+    expect(grip).toContain('@click="onGripClick(t.id)"')
+    expect(src).toMatch(/function onGripClick\(id: number\) \{[^}]*if \(!locked\(id\)\) onSelect\(id\)/)
+  })
+
+  it('keeps the menu open while the pointer is on it, focus leaving or not', () => {
+    // Pressing the grip sends focus to the page; closing the menu there lost the click.
+    const handler = src.slice(src.indexOf('function onFocusOut'), src.indexOf('\n}\n', src.indexOf('function onFocusOut')))
+    expect(handler).toContain("aside.matches(':hover')")
+    expect(handler.indexOf("matches(':hover')")).toBeLessThan(handler.indexOf('hovered.value = false'))
+  })
+
   it('marks the open measurement on the rail with more than a tint', () => {
     const icons = src.slice(src.indexOf('<nav', railStart), src.indexOf('</nav>', railStart))
     expect(icons).toContain('ring-2')

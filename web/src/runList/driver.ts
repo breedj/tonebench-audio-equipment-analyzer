@@ -55,10 +55,30 @@ export interface DriverDeps {
   save: (row: RunListRow, name: string) => Promise<number[]>
   /** Waits for the screen to render what was just changed. */
   settle: () => Promise<void>
+  /**
+   * Whether the generator clipped during the run just ended: the device's per-acquisition flag,
+   * asked for when the run ends. Kept until the next acquisition starts, so it is this run's.
+   */
+  generatorClipped?: () => Promise<boolean>
   /** How long a start may take to show `running`; a refusal arrives well inside it. */
   startTimeoutMs?: number
   /** How long a selected screen may take to mount. */
   readyTimeoutMs?: number
+}
+
+/**
+ * Said in the summary of a run the generator clipped in. Six runners put their own sentence on
+ * their warning line (`SteppedCaptureSupport.GeneratorClippedNote`); the FFT, the distortion
+ * sweeps, the chirp, impedance, impulse and the scope do not, so a sweep driven at +30 dBV, its
+ * THD 35 %, was listed as plain "Saved" (2026-12-15).
+ */
+export const GENERATOR_CLIPPED_WARNING =
+  'The generator clipped during this measurement: a level above its output range’s full scale reached the DAC, so it was measured through a clipped stimulus.'
+
+/** The run's own warning with the clipped sentence added, unless the run already says so. */
+export function withClippedWarning(warning: string | null, clipped: boolean): string | null {
+  if (!clipped || (warning !== null && /generator clipped/i.test(warning))) return warning
+  return warning ? `${warning} ${GENERATOR_CLIPPED_WARNING}` : GENERATOR_CLIPPED_WARNING
 }
 
 /** Resolves once `predicate` is true, checked on every change it reads; false on timeout. */
@@ -159,7 +179,8 @@ export function createRunListDriver(deps: DriverDeps): RunListDriver {
       }
 
       const tone = entry.tone()
-      const warning = entry.warning() ?? null
+      const clipped = (await deps.generatorClipped?.().catch(() => false)) ?? false
+      const warning = withClippedWarning(entry.warning() ?? null, clipped)
       if (tone === 'error')
         return { status: 'failed', message: entry.error() ?? deps.appError() ?? null, warning }
       if (tone === 'cancelled') return { status: 'cancelled', message: entry.error() ?? null, warning }

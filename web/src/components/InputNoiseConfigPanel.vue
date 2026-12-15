@@ -191,11 +191,11 @@ defineExpose({ run, invalid, buildParamsJson })
     <div class="grid grid-cols-2 gap-2.5">
       <label class="tb-field" title="Lowest frequency measured.">
         Start (Hz)
-        <input v-frequency v-model.number="form.startFreqHz" type="text" :disabled="running" class="tb-input" />
+        <input v-frequency="{ below: form.endFreqHz }" v-model.number="form.startFreqHz" type="text" :disabled="running" class="tb-input" />
       </label>
       <label class="tb-field" title="Highest frequency measured; above 95 % of Nyquist is dropped.">
         End (Hz)
-        <input v-frequency v-model.number="form.endFreqHz" type="text" :disabled="running" class="tb-input" />
+        <input v-frequency="{ above: form.startFreqHz }" v-model.number="form.endFreqHz" type="text" :disabled="running" class="tb-input" />
       </label>
     </div>
     <div class="grid grid-cols-2 gap-2.5">
@@ -256,11 +256,11 @@ defineExpose({ run, invalid, buildParamsJson })
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field" title="The bottom of the band the figures integrate over. Inside the gain pass.">
           Band from (Hz)
-          <input v-frequency v-model.number="form.bandLowHz" type="text" :disabled="running" class="tb-input" />
+          <input v-frequency="{ below: form.bandHighHz, belowName: 'the upper band edge' }" v-model.number="form.bandLowHz" type="text" :disabled="running" class="tb-input" />
         </label>
         <label class="tb-field" title="The top of the band.">
           Band to (Hz)
-          <input v-frequency v-model.number="form.bandHighHz" type="text" :disabled="running" class="tb-input" />
+          <input v-frequency="{ above: form.bandLowHz, aboveName: 'the lower band edge' }" v-model.number="form.bandHighHz" type="text" :disabled="running" class="tb-input" />
         </label>
       </div>
       <label class="tb-field" title="The input level the signal-to-noise ratio is quoted against: 5 mV for moving magnet, 0.5 mV for moving coil.">

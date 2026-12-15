@@ -69,7 +69,9 @@ function onPresetChange() {
 }
 
 function onEdge(which: 'lo' | 'hi', event: Event) {
-  const value = (event.target as HTMLInputElement).valueAsNumber
+  // `Number(value)`, never `valueAsNumber`: that is NaN on a text box, which these became on
+  // 2026-12-09, and a typed custom band was emitted as NaN until 2026-12-15.
+  const value = Number((event.target as HTMLInputElement).value)
   fromHere = true
   // Spelled out rather than emit(which === 'lo' ? ... ) : `emit` is an overload set, and a computed
   // event name matches neither overload -- which `vue-tsc -b`, the check `npm run build` runs,
@@ -95,7 +97,7 @@ function onEdge(which: 'lo' | 'hi', event: Event) {
     <template v-if="choice === 'custom'">
       <label class="tb-field w-24" title="Lower edge of the measurement band, in Hz.">
         From (Hz)
-        <input v-frequency
+        <input v-frequency="{ below: props.hiHz, belowName: 'the upper band edge' }"
           type="text"
           min="0"
           :value="props.loHz"
@@ -106,7 +108,7 @@ function onEdge(which: 'lo' | 'hi', event: Event) {
       </label>
       <label class="tb-field w-28" title="Upper edge of the measurement band, in Hz.">
         To (Hz)
-        <input v-frequency
+        <input v-frequency="{ above: props.loHz, aboveName: 'the lower band edge' }"
           type="text"
           min="1"
           :value="props.hiHz"

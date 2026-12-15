@@ -461,7 +461,7 @@ function run() {
     <div class="grid grid-cols-2 gap-2.5">
       <label class="tb-field" title="The lower tone — SMPTE's modulating tone, CCIF's f1.">
         Tone 1 (Hz)
-        <input v-frequency
+        <input v-frequency="{ below: form.toneHighHz, belowName: 'the high tone' }"
           v-model.number="form.toneLowHz"
           type="text"
           min="1"
@@ -472,7 +472,7 @@ function run() {
       </label>
       <label class="tb-field" title="The upper tone — SMPTE's carrier, CCIF's f2.">
         Tone 2 (Hz)
-        <input v-frequency
+        <input v-frequency="{ above: form.toneLowHz, aboveName: 'the low tone' }"
           v-model.number="form.toneHighHz"
           type="text"
           min="1"

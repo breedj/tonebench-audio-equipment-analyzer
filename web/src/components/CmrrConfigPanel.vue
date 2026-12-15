@@ -179,11 +179,11 @@ defineExpose({ run, invalid, buildParamsJson })
     <div class="grid grid-cols-2 gap-2.5">
       <label class="tb-field" title="Lowest frequency measured.">
         Start (Hz)
-        <input v-frequency v-model.number="form.startFreqHz" type="text" :disabled="running" class="tb-input" />
+        <input v-frequency="{ below: form.endFreqHz }" v-model.number="form.startFreqHz" type="text" :disabled="running" class="tb-input" />
       </label>
       <label class="tb-field" title="Highest frequency measured; above 95 % of Nyquist is dropped.">
         End (Hz)
-        <input v-frequency v-model.number="form.endFreqHz" type="text" :disabled="running" class="tb-input" />
+        <input v-frequency="{ above: form.startFreqHz }" v-model.number="form.endFreqHz" type="text" :disabled="running" class="tb-input" />
       </label>
     </div>
     <div class="grid grid-cols-2 gap-2.5">

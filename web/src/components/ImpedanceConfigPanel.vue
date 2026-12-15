@@ -994,7 +994,7 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
     <div v-if="usesStepped" class="grid grid-cols-2 gap-2.5">
       <label class="tb-field">
         <span>Sweep from (Hz)<span v-if="form.stimulus !== 'SteppedSine'" class="text-neutral-500 dark:text-neutral-400"> (cal)</span></span>
-        <input v-frequency
+        <input v-frequency="{ below: form.endFreqHz }"
           v-model.number="form.startFreqHz"
           type="text"
           step="any"
@@ -1004,7 +1004,7 @@ defineExpose({ buildRequest, invalid, buildParamsJson })
       </label>
       <label class="tb-field">
         To (Hz)
-        <input v-frequency
+        <input v-frequency="{ above: form.startFreqHz }"
           v-model.number="form.endFreqHz"
           type="text"
           step="any"

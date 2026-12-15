@@ -22,6 +22,13 @@ import { parseFrequency } from '../charts/setAxis'
  * "2" did on the way to "2000". A keystroke that leaves no leading number at all (a lone "k") is
  * held back, so a model never holds a string.</p>
  *
+ * <p>A box that is one end of a range takes the other end as its value —
+ * `v-frequency="{ above: form.startFreqHz }"` on an end box, `{ below: form.endFreqHz }` on a start
+ * box — and a commit that would cross it is refused the same way: the old figure goes back and a
+ * note under the box names the other end (Joost, 2026-12-15: "it shouldn't be possible to enter an
+ * end frequency lower than the start frequency"). Equal is a crossing too, a sweep from 1 kHz to
+ * 1 kHz having no band. The value is read at the commit, so it is the other end as it is now.</p>
+ *
  * <p>`v-frequency.int` rounds to whole hertz, for the sweep chart's axis; `v-frequency.signed`
  * takes a minus, for the pole–zero window, the one place a frequency below zero means something. The arrow keys step by the
  * box's `step` (1 where there is none or it is "any"), which the number box's spinner used to do.</p>
@@ -31,7 +38,34 @@ const MARK = Symbol('frequencyCommit')
 
 type Marked = Event & { [MARK]?: true }
 
+/** The other end of a range, for a box that is one end of it. Null or absent bounds nothing. */
+export interface FrequencyBounds {
+  /** This box must stay above it: an end, a high tone, a band's top. */
+  above?: number | null
+  /** This box must stay below it: a start, a low tone, a band's bottom. */
+  below?: number | null
+  /** How the note names the other end. Defaults to "the start frequency" / "the end frequency". */
+  aboveName?: string
+  belowName?: string
+}
+
+/** Why a committed figure crosses the other end of its range, or null where it does not. */
+export function crossingMessage(hz: number, bounds: FrequencyBounds | null | undefined): string | null {
+  if (!bounds) return null
+  const { above, below } = bounds
+  if (typeof above === 'number' && Number.isFinite(above) && !(hz > above)) {
+    return `Must be above ${bounds.aboveName ?? 'the start frequency'} (${frequencyText(above)} Hz).`
+  }
+  if (typeof below === 'number' && Number.isFinite(below) && !(hz < below)) {
+    return `Must be below ${bounds.belowName ?? 'the end frequency'} (${frequencyText(below)} Hz).`
+  }
+  return null
+}
+
 interface State {
+  bounds: FrequencyBounds | null | undefined
+  note: HTMLElement | null
+  noteTimer: ReturnType<typeof setTimeout> | null
   focusValue: string
   onFocus: () => void
   onInput: (event: Event) => void
@@ -60,13 +94,53 @@ export function commitFrequencyText(text: string, integer: boolean, signed = fal
   return frequencyText((integer ? Math.round(hz) : hz) || 0)
 }
 
+function clearNote(state: State) {
+  if (state.noteTimer !== null) clearTimeout(state.noteTimer)
+  state.noteTimer = null
+  state.note?.remove()
+  state.note = null
+}
+
+/**
+ * The refusal, shown under the box for a few seconds. Drawn by hand rather than with a class, the
+ * directive having no template, and hung in the box's own `<dialog>` where it has one — a modal
+ * dialog is in the top layer and would cover a note on the body — and in the box's own document,
+ * a panel in a window of its own being in another one.
+ */
+function showNote(el: HTMLInputElement, state: State, message: string) {
+  clearNote(state)
+  const doc = el.ownerDocument
+  const rect = el.getBoundingClientRect()
+  const note = doc.createElement('div')
+  note.setAttribute('role', 'alert')
+  note.setAttribute('data-frequency-refusal', '')
+  note.textContent = message
+  Object.assign(note.style, {
+    position: 'fixed',
+    left: `${Math.round(rect.left)}px`,
+    top: `${Math.round(rect.bottom + 4)}px`,
+    maxWidth: '260px',
+    zIndex: '1000',
+    padding: '4px 8px',
+    borderRadius: '6px',
+    font: '500 11.5px/1.35 system-ui, sans-serif',
+    color: '#fff',
+    background: '#dc2626',
+    boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+    pointerEvents: 'none',
+  })
+  ;(el.closest('dialog') ?? doc.body).appendChild(note)
+  state.note = note
+  state.noteTimer = setTimeout(() => clearNote(state), 4000)
+}
+
 function fireInput(el: HTMLInputElement) {
   const event: Marked = new Event('input', { bubbles: true })
   event[MARK] = true
   el.dispatchEvent(event)
 }
 
-export const vFrequency: Directive<HTMLInputElement, unknown, 'int' | 'signed'> = {
+export const vFrequency: Directive<HTMLInputElement, FrequencyBounds | null | undefined, 'int' | 'signed'> = {
   mounted(el, binding) {
     el.setAttribute('inputmode', 'decimal')
     el.setAttribute('autocomplete', 'off')
@@ -75,6 +149,9 @@ export const vFrequency: Directive<HTMLInputElement, unknown, 'int' | 'signed'> 
     const signed = () => binding.modifiers.signed === true
 
     const state: State = {
+      bounds: binding.value,
+      note: null,
+      noteTimer: null,
       focusValue: el.value,
       onFocus: () => {
         state.focusValue = el.value
@@ -87,7 +164,14 @@ export const vFrequency: Directive<HTMLInputElement, unknown, 'int' | 'signed'> 
       },
       onChange: () => {
         const text = el.value.trim()
-        const next = text === '' ? null : commitFrequencyText(text, integer(), signed())
+        let next = text === '' ? null : commitFrequencyText(text, integer(), signed())
+        const refusal = next === null ? null : crossingMessage(Number(next), state.bounds)
+        if (refusal !== null) {
+          next = null
+          showNote(el, state, refusal)
+        } else {
+          clearNote(state)
+        }
         el.value = next ?? state.focusValue
         state.focusValue = el.value
         fireInput(el)
@@ -115,9 +199,14 @@ export const vFrequency: Directive<HTMLInputElement, unknown, 'int' | 'signed'> 
     el.addEventListener('change', state.onChange, { capture: true })
     el.addEventListener('keydown', state.onKeyDown)
   },
+  updated(el, binding) {
+    const state = states.get(el)
+    if (state) state.bounds = binding.value
+  },
   beforeUnmount(el) {
     const state = states.get(el)
     if (!state) return
+    clearNote(state)
     el.removeEventListener('focus', state.onFocus)
     el.removeEventListener('input', state.onInput, { capture: true })
     el.removeEventListener('change', state.onChange, { capture: true })

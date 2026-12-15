@@ -722,7 +722,7 @@ watch(running, (isRunning, wasRunning) => {
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           σ/2π from
-          <input v-frequency.signed
+          <input v-frequency.signed="{ below: poleZeroXMaxHz, belowName: 'the maximum' }"
             :value="poleZeroXMinHz"
             type="text"
             class="tb-input"
@@ -731,7 +731,7 @@ watch(running, (isRunning, wasRunning) => {
         </label>
         <label class="tb-field">
           σ/2π to
-          <input v-frequency.signed
+          <input v-frequency.signed="{ above: poleZeroXMinHz, aboveName: 'the minimum' }"
             :value="poleZeroXMaxHz"
             type="text"
             class="tb-input"
@@ -742,7 +742,7 @@ watch(running, (isRunning, wasRunning) => {
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           jω/2π from
-          <input v-frequency.signed
+          <input v-frequency.signed="{ below: poleZeroYMaxHz, belowName: 'the maximum' }"
             :value="poleZeroYMinHz"
             type="text"
             class="tb-input"
@@ -751,7 +751,7 @@ watch(running, (isRunning, wasRunning) => {
         </label>
         <label class="tb-field">
           jω/2π to
-          <input v-frequency.signed
+          <input v-frequency.signed="{ above: poleZeroYMinHz, aboveName: 'the minimum' }"
             :value="poleZeroYMaxHz"
             type="text"
             class="tb-input"

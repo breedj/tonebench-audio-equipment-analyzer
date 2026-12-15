@@ -815,7 +815,7 @@ defineExpose({ currentConfig, syncFromStatus })
         <div v-if="imd.mode === 'Manual'" class="grid w-full grid-cols-2 gap-3">
           <label class="flex flex-col gap-1" title="The lower of the two frequencies the products are counted from. For DIM this is the square's fundamental, not one of its harmonics.">
             f1 (Hz)
-            <input v-frequency
+            <input v-frequency="{ below: imd.toneHighHz, belowName: 'the high tone' }"
               type="text"
               v-model.number="imd.toneLowHz"
               class="w-full rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
@@ -825,7 +825,7 @@ defineExpose({ currentConfig, syncFromStatus })
           </label>
           <label class="flex flex-col gap-1" title="The higher of the two. Under the SMPTE convention this is the carrier the sidebands are read against.">
             f2 (Hz)
-            <input v-frequency
+            <input v-frequency="{ above: imd.toneLowHz, aboveName: 'the low tone' }"
               type="text"
               v-model.number="imd.toneHighHz"
               class="w-full rounded border border-neutral-300 px-1.5 py-1 dark:border-neutral-700"
@@ -1205,7 +1205,7 @@ defineExpose({ currentConfig, syncFromStatus })
       </label>
       <label class="flex flex-col gap-1">
         Start frequency (Hz)
-        <input v-frequency
+        <input v-frequency="{ below: chirp.endFreqHz }"
           type="text"
           min="1"
           v-model.number="chirp.startFreqHz"
@@ -1215,7 +1215,7 @@ defineExpose({ currentConfig, syncFromStatus })
       </label>
       <label class="flex flex-col gap-1">
         End frequency (Hz)
-        <input v-frequency
+        <input v-frequency="{ above: chirp.startFreqHz }"
           type="text"
           v-model.number="chirp.endFreqHz"
           class="w-24 rounded border border-neutral-300 px-2 py-1 dark:border-neutral-700"

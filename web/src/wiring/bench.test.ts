@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { QA40X_BENCH, benchFromStatus, deviceOf, hasConnector, plugsFor } from './bench'
+import { QA40X_BENCH, benchFromStatus, benchSummary, deviceOf, hasConnector, plugsFor } from './bench'
 
 describe('benchFromStatus', () => {
   it('draws a QA40x when there is no status, and for the simulator, which stands in for one', () => {
@@ -11,13 +11,17 @@ describe('benchFromStatus', () => {
     })
   })
 
-  it('labels a single device with its own name', () => {
-    expect(benchFromStatus({ deviceKind: 'SoundCard', productName: 'MOTU M4' })).toEqual({
+  it('labels a single device by its kind, and keeps its own name for the line above the figure', () => {
+    const bench = benchFromStatus({ deviceKind: 'SoundCard', productName: 'MOTU M4' })
+    expect(bench).toEqual({
       output: 'soundcard',
       input: 'soundcard',
       split: false,
-      outputLabel: 'MOTU M4',
+      outputLabel: 'Sound card',
+      deviceName: 'MOTU M4',
     })
+    expect(benchSummary(bench)).toBe('MOTU M4')
+    expect(benchSummary(benchFromStatus({ deviceKind: 'SoundCard' }))).toBe('Sound card')
   })
 
   it('draws a split bench as the half that plays and the half that captures', () => {

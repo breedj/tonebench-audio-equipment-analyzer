@@ -121,12 +121,12 @@ defineExpose({ invalid })
       <template v-if="usesReferenceBand">
         <span>over</span>
         <label :class="BOX" title="Bottom of the band the reference level is the median of.">
-          <input v-frequency v-model.number="lowHz" type="text" :class="BOX_INPUT" aria-label="Reference band from (Hz)" />
+          <input v-frequency="{ below: highHz, belowName: 'the upper band edge' }" v-model.number="lowHz" type="text" :class="BOX_INPUT" aria-label="Reference band from (Hz)" />
           <span class="text-[11px] text-neutral-400 dark:text-neutral-500">Hz</span>
         </label>
         <span>–</span>
         <label :class="BOX" title="Top of the band the reference level is the median of.">
-          <input v-frequency v-model.number="highHz" type="text" :class="BOX_INPUT" aria-label="Reference band to (Hz)" />
+          <input v-frequency="{ above: lowHz, aboveName: 'the lower band edge' }" v-model.number="highHz" type="text" :class="BOX_INPUT" aria-label="Reference band to (Hz)" />
           <span class="text-[11px] text-neutral-400 dark:text-neutral-500">Hz</span>
         </label>
       </template>

@@ -167,24 +167,42 @@ async function onDelete(id: number) {
   >
     <!-- The rail: what an unpinned sidebar shows at rest. One icon per measurement so the list is
          still recognisable and selectable without opening it; names are in the tooltip. -->
-    <div v-if="!pinned" class="flex flex-col items-center gap-2 px-0.5 py-1.5">
-      <button
-        type="button"
-        class="flex h-8 w-8 items-center justify-center rounded-[10px] bg-neutral-900 text-white hover:bg-neutral-700 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-white"
-        title="New measurement"
-        aria-label="New measurement"
-        :disabled="runActive"
-        @click="dialogOpen = true"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      </button>
-      <!-- Nothing may be added between the + and the icons: the fly-out opens on the mouse entering
-           the rail and covers it, so a click lands on whatever row the fly-out has under the pointer.
-           The icons sit level with the fly-out's rows only while the rail's header is as tall as the
-           fly-out's. A Run list icon here (2026-12-15) put every icon over the next measurement's row.
-           The run list is beside New measurement in the fly-out, and in the Project menu. -->
+    <!-- The rail's rows are the expanded menu's rows, slot for slot: the same 8 px padding, two 40 px
+         header rows (the +, then the run list) and the same 42 px pitch below them. The menu opens on
+         the mouse entering the rail and covers it, so a click lands on whatever the menu has under the
+         pointer, and a button that moves when the menu opens is one the pointer misses (Joost,
+         2026-12-15: "the run list buttons do not line up"). measurementSidebarRail.test.ts pins it. -->
+    <div v-if="!pinned" class="flex flex-col items-center gap-2 px-0.5 py-2">
+      <div class="flex h-10 items-center" data-sidebar-head>
+        <button
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-[10px] bg-neutral-900 text-white hover:bg-neutral-700 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-white"
+          title="New measurement"
+          aria-label="New measurement"
+          :disabled="runActive"
+          @click="dialogOpen = true"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+      </div>
+      <div class="flex h-10 items-center" data-sidebar-head>
+        <button
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-[10px] text-neutral-700 hover:bg-neutral-200 disabled:opacity-40 dark:text-neutral-200 dark:hover:bg-neutral-800"
+          title="Run list: run a selection of these measurements, each saved, with wiring prompts"
+          aria-label="Run list"
+          :disabled="runActive || types.length === 0"
+          data-run-list-open
+          @click="openRunList"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h9M4 12h9M4 18h6" />
+            <path d="M15 14.5v6l5-3z" fill="currentColor" />
+          </svg>
+        </button>
+      </div>
       <nav class="flex flex-col gap-0.5">
         <button
           v-for="t in types"
@@ -192,11 +210,14 @@ async function onDelete(id: number) {
           type="button"
           class="relative flex h-10 w-10 items-center justify-center rounded-[10px]"
           :class="[
+            // A ring, not only the expanded row's tint: the chip fills 30 of the button's 40 px, so a
+            // tint showed as a 5 px margin nobody could see (Joost, 2026-12-15).
             t.id === currentTypeId
-              ? 'bg-blue-50 dark:bg-blue-900/30'
+              ? 'bg-blue-50 ring-2 ring-inset ring-blue-500 dark:bg-blue-900/30 dark:ring-blue-400'
               : 'hover:bg-neutral-100 dark:hover:bg-neutral-800',
             locked(t.id) ? 'opacity-40' : '',
           ]"
+          :aria-current="t.id === currentTypeId ? 'true' : undefined"
           :title="t.name"
           :aria-label="t.name"
           :disabled="locked(t.id)"
@@ -251,7 +272,7 @@ async function onDelete(id: number) {
           : 'absolute inset-y-0 left-0 z-30 w-[15.4rem] overflow-y-auto border-r border-neutral-200 bg-[var(--surface-panel)] shadow-xl dark:border-neutral-800'
       "
     >
-      <div class="flex items-center gap-1">
+      <div class="flex h-10 items-center gap-1" data-sidebar-head>
         <button
           type="button"
           class="flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-neutral-900 px-2 text-[13px] font-semibold text-white hover:bg-neutral-700 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-white"
@@ -262,22 +283,6 @@ async function onDelete(id: number) {
             <path d="M12 5v14M5 12h14" />
           </svg>
           New measurement
-        </button>
-        <!-- The run list: the project's measurements one after another, each saved, with a wiring
-             prompt between groups. Beside New measurement because both act on the list below. -->
-        <button
-          type="button"
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-neutral-700 hover:bg-neutral-200 disabled:opacity-40 dark:text-neutral-200 dark:hover:bg-neutral-800"
-          title="Run list: run a selection of these measurements, each saved, with wiring prompts"
-          aria-label="Run list"
-          :disabled="runActive || types.length === 0"
-          data-run-list-open
-          @click="openRunList"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 6h9M4 12h9M4 18h6" />
-            <path d="M15 14.5v6l5-3z" fill="currentColor" />
-          </svg>
         </button>
         <button
           type="button"
@@ -306,6 +311,27 @@ async function onDelete(id: number) {
           </svg>
         </button>
       </div>
+
+      <!-- The run list: the project's measurements one after another, each saved, with a wiring
+           prompt between groups. A row of its own, its icon where the rail's is (8 px + 13.5 px, the
+           rail's 21.5 px centre), so opening the menu leaves it under the pointer. -->
+      <button
+        type="button"
+        class="flex h-10 shrink-0 items-center gap-2 rounded-[10px] pr-2 text-left text-[13px] text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        title="Run list: run a selection of these measurements, each saved, with wiring prompts"
+        :disabled="runActive || types.length === 0"
+        data-sidebar-head
+        data-run-list-open
+        @click="openRunList"
+      >
+        <span class="flex w-[27px] shrink-0 justify-center" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6h9M4 12h9M4 18h6" />
+            <path d="M15 14.5v6l5-3z" fill="currentColor" />
+          </svg>
+        </span>
+        Run list
+      </button>
 
       <p v-if="error" class="px-2 text-xs text-red-600 dark:text-red-400">{{ error }}</p>
 

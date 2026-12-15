@@ -21,10 +21,16 @@ export interface Bench {
   input: BenchHalf
   /** Two devices, drawn as two boxes. False means one device, and then `output === input`. */
   split: boolean
-  /** The name printed on the output device's box. */
+  /**
+   * The name printed on the output device's box: its kind ("Sound card", "QA40x"), never the device's
+   * own name — a figure is read as how to cable *a* bench, and "MOTU M4" on it reads as a requirement
+   * (Joost, 2026-12-15). The device's own name is `deviceName`, said in the line above the figure.
+   */
   outputLabel?: string
   /** The name printed on the input device's box (a split bench only). */
   inputLabel?: string
+  /** The connected device's own name, for the line above a figure; never drawn on it. */
+  deviceName?: string
 }
 
 /** What every manual page draws: the QA403 it was written against. */
@@ -59,7 +65,9 @@ export function benchFromStatus(status: BenchStatus | null | undefined): Bench {
   }
   const half = halfOf(status.deviceKind)
   const name = status.productName?.trim()
-  return { output: half, input: half, split: false, outputLabel: name || halfLabel(half) }
+  const bench: Bench = { output: half, input: half, split: false, outputLabel: halfLabel(half) }
+  if (name) bench.deviceName = name
+  return bench
 }
 
 /** Which device a connector belongs to on this bench. */
@@ -86,5 +94,5 @@ export function plugsFor(bench: Bench, terminate: readonly ConnectorId[]): Conne
 /** A one-line description of the bench, for a heading under a figure. */
 export function benchSummary(bench: Bench): string {
   if (bench.split) return `${bench.outputLabel ?? halfLabel(bench.output)} plays, ${bench.inputLabel ?? halfLabel(bench.input)} captures`
-  return bench.outputLabel ?? halfLabel(bench.output)
+  return bench.deviceName ?? bench.outputLabel ?? halfLabel(bench.output)
 }

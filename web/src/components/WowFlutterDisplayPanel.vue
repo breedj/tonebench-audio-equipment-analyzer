@@ -111,11 +111,11 @@ defineExpose({ autofitAll })
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           From (Hz)
-          <input v-frequency :value="freqFromHz" type="text" class="tb-input" @change="freqFromHz = commitEdge($event, freqFromHz, freqToHz, false)" />
+          <input v-frequency="{ below: freqToHz, belowName: 'To' }" :value="freqFromHz" type="text" class="tb-input" @change="freqFromHz = commitEdge($event, freqFromHz, freqToHz, false)" />
         </label>
         <label class="tb-field">
           To (Hz)
-          <input v-frequency :value="freqToHz" type="text" class="tb-input" @change="freqToHz = commitEdge($event, freqToHz, freqFromHz, true)" />
+          <input v-frequency="{ above: freqFromHz, aboveName: 'From' }" :value="freqToHz" type="text" class="tb-input" @change="freqToHz = commitEdge($event, freqToHz, freqFromHz, true)" />
         </label>
       </div>
       <label class="tb-check-row" title="Fit the spectrum's height to its largest line. Off, it holds the figure below.">

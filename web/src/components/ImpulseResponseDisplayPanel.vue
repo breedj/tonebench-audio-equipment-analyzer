@@ -700,7 +700,7 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           From (Hz)
-          <input v-frequency
+          <input v-frequency="{ below: freqToHz }"
             v-model.number="freqFromHz"
             type="text"
             :max="freqCeilingHz"
@@ -712,7 +712,7 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
         </label>
         <label class="tb-field">
           To (Hz)
-          <input v-frequency
+          <input v-frequency="{ above: freqFromHz }"
             v-model.number="freqToHz"
             type="text"
             :max="freqCeilingHz"
@@ -743,7 +743,7 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           From (Hz)
-          <input v-frequency
+          <input v-frequency="{ below: decayFreqToHz }"
             v-model.number="freqFromHz"
             type="text"
             :max="freqCeilingHz"
@@ -755,7 +755,7 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
         </label>
         <label class="tb-field">
           To (Hz)
-          <input v-frequency
+          <input v-frequency="{ above: freqFromHz }"
             v-model.number="decayFreqToHz"
             type="text"
             :max="freqCeilingHz"

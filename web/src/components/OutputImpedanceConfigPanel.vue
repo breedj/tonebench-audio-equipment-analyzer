@@ -384,7 +384,7 @@ function run() {
     <div class="grid grid-cols-2 gap-2.5">
       <label class="tb-field" title="Lowest frequency measured. The sweep steps upward from here.">
         Start (Hz)
-        <input v-frequency
+        <input v-frequency="{ below: form.endFreqHz }"
           v-model.number="form.startFreqHz"
           type="text"
           min="1"
@@ -394,7 +394,7 @@ function run() {
       </label>
       <label class="tb-field" title="Highest frequency measured. Anything above 98% of Nyquist is dropped.">
         End (Hz)
-        <input v-frequency
+        <input v-frequency="{ above: form.startFreqHz }"
           v-model.number="form.endFreqHz"
           type="text"
           min="2"

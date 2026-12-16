@@ -642,7 +642,9 @@ useHostListener(panelHost, 'window', 'mouseup', onWindowMouseUp)
 useHostListener<KeyboardEvent>(panelHost, 'window', 'keydown', onWindowKeyDown)
 // uPlot caches the plot's rectangle and refreshes it on the main window's scroll and resize only, so
 // in a window of its own the cursor would read against a stale rectangle after either.
-const staleRect = () => plot?.syncRect(true)
+// uPlot defines `syncRect` only when its cursor is shown, and this chart has none (`cursor: { show: false }`),
+// so the optional call is load-bearing: without it every resize and scroll threw a TypeError.
+const staleRect = () => plot?.syncRect?.(true)
 useHostListener(panelHost, 'window', 'resize', staleRect)
 useHostListener(panelHost, 'window', 'scroll', staleRect, true)
 watch(panelHost, () => {

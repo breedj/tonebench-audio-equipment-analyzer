@@ -38,6 +38,14 @@ describe('charts offered a window of their own', () => {
       expect(source).toContain("useHostListener(panelHost, 'window', 'resize', staleRect)")
       expect(source).toContain("useHostListener(panelHost, 'window', 'scroll', staleRect, true)")
     })
+
+    // uPlot attaches `syncRect` only inside `if (showCursor)`, and the spectrogram has `cursor: { show: false }`:
+    // the unguarded call threw "plot?.syncRect is not a function" on every resize and scroll.
+    it(`${id}: calls syncRect as optional, because uPlot defines it only while the cursor is shown`, () => {
+      const source = read(path)
+      expect(source).toContain('plot?.syncRect?.(true)')
+      expect(source).not.toContain('plot?.syncRect(true)')
+    })
   }
 
   it('fit their height to the window they are in, and expand and collapse on its Esc', () => {

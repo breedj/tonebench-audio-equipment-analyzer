@@ -16,7 +16,7 @@ const display = read('../components/MonitorDisplayPanel.vue')
 const chrome = read('../components/MonitorChartChrome.vue')
 
 function branch(): string {
-  const start = app.indexOf('<IconRailLayout :items="MONITOR_RAIL_ITEMS">')
+  const start = app.indexOf('<IconRailLayout ref="monitorRail" :items="MONITOR_RAIL_ITEMS">')
   const end = app.indexOf('</IconRailLayout>', start)
   expect(start, 'the screen renders through IconRailLayout').toBeGreaterThan(0)
   expect(end).toBeGreaterThan(start)

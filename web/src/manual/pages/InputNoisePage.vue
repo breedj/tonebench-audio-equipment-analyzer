@@ -370,9 +370,33 @@ const mathFlow = `flowchart TD
 
     <h2>The figures</h2>
     <p>
-      The <strong>Measurements</strong> tab lists every reading for each input. The three chips above the chart
-      show three of them for the first drawn input.
+      The <strong>Measurements</strong> tab lists every reading for each input, in one panel per input side by side. The
+      gain at 1 kHz is in each panel's header. The rows are grouped: <strong>At the output</strong> (as measured),
+      <strong>Referred to the input</strong> (output ÷ gain) and <strong>S/N</strong>. The three chips above the chart show
+      three of them for the first drawn input.
     </p>
+    <ul>
+      <li>
+        <strong>Units.</strong> The switch at the top right picks <strong>V</strong>, <strong>dBV</strong>, <strong>dBu</strong> or
+        <strong>All</strong>. Under All, each level is in volts with its dBV and dBu beside it. A density is nV, µV or mV per root
+        hertz and a noise resistance goes up to TΩ. It is a view only: nothing is stored.
+      </li>
+      <li>
+        <strong>An amber banner</strong>, <em>At the analyzer’s floor: these are upper bounds</em>, leads the tab when any
+        density column lies within 6 dB of the analyzer’s own floor. Every figure the floor set then carries a <strong>≤</strong>, so a
+        limit is never read as a measurement. S/N, which follows from them, carries a <strong>≥</strong>. Each panel header counts its own
+        columns at the floor. <strong>Show floor on chart</strong> draws the floor, when it is not drawn already.
+      </li>
+      <li>
+        <strong>A red note</strong> appears above the input figures of an input whose gain at 1 kHz is under −20 dB. It says by how
+        much dividing by that gain multiplies the output noise, and asks whether the DUT is connected and passing signal. Those
+        figures are red.
+      </li>
+      <li>
+        <strong>An input at 0 dB gain</strong> whose output noise equals the other input’s is called the reference input. Its panel says
+        it reads the analyzer’s own floor, as expected when Right is the reference input.
+      </li>
+    </ul>
     <SettingsTable
       :headings="['Chip', 'Same as this row']"
       :rows="[
@@ -567,12 +591,12 @@ const mathFlow = `flowchart TD
     <h3>Example 5: the Measurements tab</h3>
     <ManualShot
       shot="input-noise-measurements"
-      :width="1354"
-      :height="762"
-      alt="The Measurements tab listing eleven readings for the left and right inputs."
+      :width="1292"
+      :height="676"
+      alt="The Measurements tab with a panel for the left input and one for the right. Each has the gain at 1 kHz in its header, then At the output, Referred to the input and S/N rows with values in microvolts, dBV and dBu. The right panel notes that it reads the analyzer own floor."
       caption="Every reading of the run, left and right."
     />
-    <p>The most useful thing in this table is how the left column differs from the right one:</p>
+    <p>The most useful thing here is how the two panels differ:</p>
     <ul>
       <li>
         <strong>Input noise</strong> is 32.1 µV (−89.9 dBV) on the left and 6.70 µV (−103.5 dBV) on the right.
@@ -584,14 +608,18 @@ const mathFlow = `flowchart TD
         figure to compare across phono-stage datasheets.
       </li>
       <li>
-        <strong>S/N re 5 mV</strong> is 57.5 dB on both inputs, and <strong>(A)</strong> is 59.5 dB. These use
+        <strong>S/N re 5 mV</strong> is 57.5 dB on both inputs, and the A-weighted figure is 59.5 dB. These use
         the 1 kHz gain.
       </li>
       <li>
         <strong>Density at 1 kHz</strong> is about 62 nV/√Hz and <strong>Noise resistance</strong> about
-        245 kΩ. That is the value of a resistor that makes the same hiss.
+        240 kΩ. That is the value of a resistor that makes the same hiss.
       </li>
-      <li><strong>Columns near floor</strong> is a dash. This run did not capture the analyzer floor.</li>
+      <li>
+        The right panel says it <strong>reads the analyzer’s own floor</strong>. The simulator’s phono stage is on the left only,
+        so the right input has 0 dB gain and the same output noise. That is the case this note is for.
+      </li>
+      <li>There is no banner and there are no ≤ marks. This run did not capture the analyzer floor.</li>
     </ul>
 
     <h3>Example 6: the two settings panels</h3>
@@ -734,6 +762,18 @@ const mathFlow = `flowchart TD
       On a real bench a good DUT is far above the floor. The floor line sits well below the noise curve.
       Where the two meet, trust the floor and not the DUT.
     </p>
+    <p>
+      With the default settings (20 Hz – 20 kHz) and the floor measured too, the Measurements tab leads with the amber banner.
+      It counts 242 columns, 121 per input. Every noise figure carries a <strong>≤</strong> and every S/N a
+      <strong>≥</strong>.
+    </p>
+    <ManualShot
+      shot="input-noise-measurements-floor"
+      :width="1292"
+      :height="755"
+      alt="The Measurements tab of a run with the analyzer floor measured. An amber banner reads At the analyzer floor: these are upper bounds. Each panel header says 121 columns at floor. Every noise figure carries a less-than-or-equal sign and every S/N a greater-than-or-equal sign."
+      caption="The same bench with the floor measured. The banner leads, and every figure the floor set is marked as a limit."
+    />
 
     <h3>Reading a gain pass that starts and stops inside your band</h3>
     <p>

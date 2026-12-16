@@ -555,45 +555,58 @@ const maths = `flowchart TD
 
     <h3>The Measurements tab</h3>
     <p>
-      The <strong>Measurements</strong> tab in the drawer lists every figure on every input. A figure that
-      the run does not hold has no row.
+      The <strong>Measurements</strong> tab in the drawer answers the question first: has it settled? Then it lists every
+      figure on every input. A figure that the run does not hold has no row.
     </p>
+    <ul>
+      <li>
+        <strong>The settled line.</strong> One box per input, for example <em>L 3 / 8 settled · still moving: Level, THD, THD+N,
+        H2, H3</em>. It is amber while any figure is still moving and green when all are settled.
+      </li>
+      <li>
+        At its right: <strong>Readings</strong> and the time they cover, <strong>Range steps</strong> and <strong>Retaken</strong> for a live
+        run, and the number that are suspect. <strong>Both / L / R</strong> hides one input. <strong>Tolerances…</strong> opens the
+        Figures item, where each tolerance is set.
+      </li>
+      <li>
+        A row with a figure still settling has a faint amber tint. Its drift and rate are amber too. A drift that rounds to
+        nothing is a grey <strong>0</strong>, never −0.000.
+      </li>
+    </ul>
     <table class="manual-wrap">
       <thead>
         <tr><th>Column</th><th>What it says</th></tr>
       </thead>
       <tbody>
-        <tr><td>Figure</td><td>The figure's name. Hover for its description.</td></tr>
-        <tr><td>In</td><td>The input: <strong>L</strong> (blue) for left, <strong>R</strong> (orange) for right.</td></tr>
-        <tr><td>Start, End</td><td>The first and the newest reading.</td></tr>
-        <tr><td>Drift</td><td>End less Start, in the unit of a difference.</td></tr>
+        <tr><td>Figure</td><td>The figure's name, once for its L and R rows. Hover for its description.</td></tr>
+        <tr><td>L, R badge</td><td>The input: <strong>L</strong> (blue) for left, <strong>R</strong> (orange) for right.</td></tr>
+        <tr><td>Now</td><td>The newest reading.</td></tr>
         <tr>
-          <td>Per min, last 5 min</td>
+          <td>Readings</td>
+          <td>
+            A small line of the run's readings of this figure. Its scale is never finer than twice the tolerance. A figure that
+            has settled therefore draws flat, and a real climb draws as one.
+          </td>
+        </tr>
+        <tr><td>Start</td><td>The first reading.</td></tr>
+        <tr><td>Drift</td><td>The newest less the first, with an arrow, in the unit of a difference.</td></tr>
+        <tr>
+          <td>Rate</td>
           <td>
             The drift rate over the last five minutes of the run, as a least-squares slope. It is the figure
             to quote for an amplifier that is warm but still creeping.
           </td>
         </tr>
-        <tr><td>Min, Max</td><td>The extremes of the run.</td></tr>
+        <tr><td>Min … max</td><td>The extremes of the run. A dash when they are the same.</td></tr>
         <tr>
           <td>Settled</td>
-          <td>The settle time, with its tolerance beside it, for example "30 s ±0.5". It is amber and reads <em>not yet</em> until the run has shown it.</td>
+          <td>
+            A green <strong>settled</strong> or an amber <strong>settling</strong> chip, with the tolerance beside it. The chart's chip
+            gives the time, for example "30 s", and <em>not yet</em> until the run has shown it.
+          </td>
         </tr>
       </tbody>
     </table>
-    <p>
-      A line above the table gives the run's counts. An example is
-      "31 readings over 2:30 · 0 range steps · 0 retaken".
-    </p>
-    <ul>
-      <li><strong>Range steps</strong> are the times the clip backstop stepped the input range up.</li>
-      <li><strong>Retaken</strong> counts the readings that were captured again.</li>
-      <li>
-        <strong>Suspect</strong> appears in amber when readings were kept after a second break. It is the
-        number of rings on the chart.
-      </li>
-      <li>For a stored run, the line names the stored run and leaves out the range steps and the retakes.</li>
-    </ul>
     <p>
       The table reads the live run. When nothing is live, it reads the first stored run that you ticked in
       History.
@@ -787,33 +800,36 @@ const maths = `flowchart TD
     </p>
     <ManualShot
       shot="monitor-measurements-tab"
-      :width="1240"
-      :height="561"
-      alt="The Measurements tab. A table with a row for each figure of each input: level, frequency, THD, THD+N, SNR, H2, H3 and noise density, with start, end, drift, rate, extremes and settle time."
+      :width="1292"
+      :height="824"
+      alt="The Measurements tab. Two boxes read L 3 of 8 settled and R 6 of 8 settled. Below is a table with an L and an R row for each figure: level, frequency, THD, THD+N, SNR, H2, H3 and noise density, each with its value now, a small line of the readings, start, drift, rate, extremes and a settled or settling chip."
       caption="The Measurements tab after a 1-minute run."
     />
-    <p>The line above the table reads "13 readings over 1:00 · 0 range steps · 0 retaken". Read the rows like this.</p>
+    <p>The top line reads "Readings 13 over 1:00 · Range steps 0 · Retaken 0". Read the rows like this.</p>
     <ul>
       <li>
-        <strong>Level, L</strong> went from −20.934 dBV to −20.345 dBV. The drift is +0.589 dB. The rate over
-        the last five minutes is +0.586 dB per minute. The run is shorter than five minutes, so the rate
-        covers the whole run. It is still climbing, so <strong>Settled</strong> reads <em>not yet</em>.
+        <strong>The two boxes.</strong> The left input has 3 of 8 figures settled and names the ones still moving: Level, THD,
+        THD+N, H2 and H3. The right input has 6 of 8, with H2 and H3 still moving.
       </li>
       <li>
-        <strong>Level, R</strong> is the control. It stays at −20.000 dBV with no drift. A steady figure
-        settles at once, so it reads <strong>0 s</strong>.
+        <strong>Level, L</strong> went from −20.934 dBV to −20.345 dBV. The drift is ↑0.589 dB. The rate over
+        the last five minutes is ↑0.586 dB per minute. The run is shorter than five minutes, so the rate
+        covers the whole run. It is still climbing, so the chip reads <strong>settling</strong>. The line climbs.
       </li>
-      <li><strong>THD, L</strong> fell from 1.8811 % to 0.8204 %. The drift is −1.0608 %.</li>
-      <li><strong>H2, L</strong> fell from −34.51 dBc to −41.72 dBc. That is −7.21 dB, and the rate is −7.25 dB per minute.</li>
       <li>
-        <strong>Noise density</strong> hardly moved: −146.67 dBV/√Hz to −146.63 dBV/√Hz. The analyzer's own
+        <strong>Level, R</strong> is the control. It stays at −20.000 dBV with no drift: a grey <strong>0</strong>. A steady figure
+        has settled, and its line is flat. The min … max column has nothing to say, so it reads the same figure twice.
+      </li>
+      <li><strong>THD, L</strong> fell from 1.8813 % to 0.8204 %. The drift is ↓1.0609 %.</li>
+      <li><strong>H2, L</strong> fell from −34.51 dBc to −41.72 dBc. That is ↓7.21 dB, and the rate is 7.25 dB per minute.</li>
+      <li>
+        <strong>Noise density</strong> hardly moved: −146.59 dBV/√Hz to −146.62 dBV/√Hz. It is settled. The analyzer's own
         noise does not warm up.
       </li>
       <li>
         <strong>H2, R</strong> and <strong>H3</strong> sit at the analyzer's floor, near −134 dBc. They
-        wobble by several dB from reading to reading. So the H2 of the right input shows a settle
-        time of 20 s. The other rows show <em>not yet</em>. Do not trust a settle time on a figure at the
-        floor.
+        wobble by several dB from reading to reading, and their lines show it. Do not trust a settle time on a figure
+        at the floor.
       </li>
     </ul>
 

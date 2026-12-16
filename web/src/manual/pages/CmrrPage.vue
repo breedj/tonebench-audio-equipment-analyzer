@@ -347,7 +347,7 @@ const maths = `flowchart TD
     <ul>
       <li>The note under the levels shows that drive as it will be.</li>
       <li>The status strip shows it as <strong>cm x dBV (OUT+)</strong> beside the run.</li>
-      <li>The Measurements tab prints it in its footer.</li>
+      <li>The Measurements tab prints it at the right of its top line.</li>
       <li>The saved result records it, so a stored common-mode gain says what it is a gain from.</li>
     </ul>
 
@@ -491,18 +491,48 @@ const maths = `flowchart TD
     </p>
 
     <h3>The Measurements tab</h3>
+    <p>
+      The tab leads with the verdict, then the figures. One input shows at a time. When both were measured, an
+      <strong>L</strong> and an <strong>R</strong> button at the left of the top line pick which one. Blue is left. Orange
+      is right.
+    </p>
     <ul>
-      <li>It has one column per measured input: <strong>Left</strong> in blue and <strong>Right</strong> in orange.</li>
       <li>
-        When the curves are a stored run and not the live one, its name appears above the table.
+        <strong>A valid run</strong> shows a green <strong>Valid run</strong> pill and how far apart the two steps were, for
+        example <em>differential and common-mode steps differ by 35–70 dB</em>.
       </li>
-      <li>The run's warning, if it has one, appears above the table in amber.</li>
       <li>
-        A footer reads <strong>Common mode driven at x dBV on the tied pair</strong>. For a balanced output it adds
-        <strong>(OUT+ of a balanced output)</strong>. That is the voltage the common-mode pass really drove, after the
+        <strong>A run that measured no rejection</strong> opens with a red banner instead: <strong>No common-mode rejection
+        measured on the left input</strong>. It says what that most likely means, lists three things to check, and offers
+        <strong>Run the sweep again</strong> and <strong>Show the wiring</strong>. The readings stay below it, greyed. They are
+        kept, not hidden, because they are what the check is about. See Example 7. The three tick boxes are yours to tick off.
+        Nothing reads them back.
+      </li>
+      <li>
+        <strong>Five cards.</strong> <strong>At 50 Hz</strong> (or 60 Hz), <strong>At 1 kHz</strong> and <strong>At 10 kHz</strong> are
+        the readings from the table above, each with a bar. <strong>Worst</strong> is red. <strong>Floor-limited points</strong>
+        counts the bounds and says where they are. The bars share one scale, 100 dB, or the next 20 dB above your best reading.
+        So you can compare them by eye.
+      </li>
+      <li>
+        Under <strong>Worst</strong> is where it is and, when the curve falls, how fast: <em>at 20 kHz · falls ~8 dB/oct above
+        1.14 kHz</em>. The knee is the first frequency past the best reading where the rejection is 3 dB lower.
+      </li>
+      <li>
+        A figure with a <strong>≥</strong> before it is a lower bound. Its card says so: <em>floor-limited: rejection is at
+        least this</em>.
+      </li>
+      <li>
+        <strong>The small plot</strong> draws CMRR against frequency. A triangle marks a lower bound. A ring marks the worst
+        point. It shows where the spot values come from.
+      </li>
+      <li>
+        At the right of the top line: <strong>Common mode driven at x dBV on the tied pair</strong>. For a balanced output it
+        adds <strong>(OUT+ of a balanced output)</strong>. That is the voltage the common-mode pass really drove, after the
         6.02 dB correction.
       </li>
-      <li>Before a run it says <strong>Nothing measured yet. Press Run sweep.</strong></li>
+      <li>When the curves are a stored run and not the live one, its name appears above the strip. The run's warning, if it has one, appears in amber.</li>
+      <li>Hover a card for its description. Before a run the tab says <strong>Nothing measured yet. Press Run sweep.</strong></li>
     </ul>
     <p>
       With no live run, the chips and the tab read the first stored run you ticked in History. The run's own curves
@@ -566,7 +596,8 @@ const maths = `flowchart TD
     <h2>Warnings and failures</h2>
     <p>
       A run's warning line appears in amber above the chart while the run goes on. The Measurements tab, the saved
-      result, the CSV and the report keep it. A red line shows an error instead.
+      result, the CSV and the report keep it. A red line shows an error instead. On the Measurements tab the
+      first row below, the one about re-cabling, is said by a red banner, so it is not printed a second time.
     </p>
     <table class="manual-wrap">
       <thead>
@@ -757,18 +788,25 @@ const maths = `flowchart TD
     <h3>Example 5: the Measurements tab</h3>
     <ManualShot
       shot="cmrr-measurements"
-      :width="1354"
-      :height="246"
-      alt="The Measurements tab open. A table with one Left column: At 50 Hz 70.0 dB, At 1 kHz 67.4 dB, At 10 kHz 48.9 dB, Worst 35.2 dB at 20 kHz, Bounded points 0. A footer says Common mode driven at 0.0 dBV on the tied pair."
+      :width="1292"
+      :height="267"
+      alt="The Measurements tab open. A green Valid run pill, then five cards: At 50 Hz 70.0 dB, At 1 kHz 67.4 dB, At 10 kHz 48.9 dB, Worst 35.2 dB at 20 kHz in red, and Floor-limited points 0. A small plot of CMRR against frequency falls from 70 dB to 35 dB with a ring at 20 kHz."
       caption="The Measurements tab of the same run."
     />
     <ul>
-      <li>It holds the chips' figures, plus <strong>Bounded points</strong>.</li>
       <li>
-        The footer reads <strong>Common mode driven at 0.0 dBV on the tied pair.</strong> The output is unbalanced, so
+        The pill reads <strong>Valid run</strong> and <em>differential and common-mode steps differ by 35–70 dB</em>.
+      </li>
+      <li>
+        The cards hold the chips' figures, plus <strong>Floor-limited points</strong>, which is <strong>0</strong>.
+        <strong>Worst</strong> reads <strong>35.2 dB</strong> at 20 kHz. The note under it says the curve falls about
+        8 dB an octave above 1.14 kHz.
+      </li>
+      <li>
+        The top line ends with <strong>Common mode driven at 0.0 dBV on the tied pair.</strong> The output is unbalanced, so
         the tied pair carries the whole level. There is no OUT+ note.
       </li>
-      <li>There is one column, <strong>Left</strong>, because only Left was measured.</li>
+      <li>There is no L and R button, because only Left was measured.</li>
     </ul>
 
     <h3>Example 6: the saved result</h3>
@@ -798,7 +836,7 @@ const maths = `flowchart TD
       <strong>Continue</strong> and leave the DUT on <strong>Straight wire</strong>.
     </p>
     <ul>
-      <li>CMRR is 0.0 dB at every point. The chips read 0.0 dB, 0.0 dB, -0.0 dB and Worst -0.0 dB · 19 Hz.</li>
+      <li>CMRR is 0.0 dB at every point. The chips read 0.0 dB, 0.0 dB, 0.0 dB and Worst 0.0 dB · 19 Hz. A figure that rounds to nothing prints as 0.0, never −0.0.</li>
       <li>
         The amber warning is the one quoted under <strong>Warnings and failures</strong>. It asks whether the hot and
         cold were tied together before Continue.
@@ -809,6 +847,24 @@ const maths = `flowchart TD
       </li>
     </ul>
     <p>A real input never reads a flat 0 dB. Re-cable and run again.</p>
+    <ManualShot
+      shot="cmrr-measurements-invalid"
+      :width="1292"
+      :height="387"
+      alt="The Measurements tab of the same run. A red banner reads No common-mode rejection measured on the left input, with a check list and the buttons Run the sweep again and Show the wiring. Below it the five cards read 0.0 dB, greyed, and the plot shows a red line at 0 dB."
+      caption="The Measurements tab of the same run. The banner says what to do. The readings stay, greyed."
+    />
+    <ul>
+      <li>
+        The banner is red and leads the tab. Its sentence is the amber warning above the chart, with what to do about it:
+        tie hot and cold together, drive the tied pair against ground, then press Continue.
+      </li>
+      <li>
+        <strong>Run the sweep again</strong> starts the whole sweep from the Sweep settings: both steps, with the pause between
+        them. There is no way to run only the second step. <strong>Show the wiring</strong> opens this page.
+      </li>
+      <li>The cards are greyed and <strong>Worst</strong> says <em>not meaningful while all points are ≈ 0</em>. The plot draws the line at 0 dB.</li>
+    </ul>
 
     <h3>Example 8: points at the floor</h3>
     <ManualShot
@@ -876,7 +932,7 @@ const maths = `flowchart TD
         The note shows the drive: 0 dBV asked for, so −6.0 dBV on the tied pair (0 − 6.02 dB).
       </li>
       <li>
-        After the run, the status strip reads <strong>cm −6.0 dBV (OUT+)</strong>. The Measurements footer reads
+        After the run, the status strip reads <strong>cm −6.0 dBV (OUT+)</strong>. The top line of the Measurements tab reads
         <strong>Common mode driven at −6.0 dBV on the tied pair (OUT+ of a balanced output).</strong>
       </li>
     </ul>

@@ -3197,6 +3197,8 @@ const scopeDisplayPanel = ref<InstanceType<typeof ScopeDisplayPanel> | null>(nul
 const SCOPE_DRAWER_TABS = scopeDrawerTabs()
 /** The frame, so a Math chip on the chart card can open the Math panel. */
 const scopeRail = ref<InstanceType<typeof IconRailLayout> | null>(null)
+const monitorRail = ref<InstanceType<typeof IconRailLayout> | null>(null)
+const potTrackingRail = ref<InstanceType<typeof IconRailLayout> | null>(null)
 /** Which inputs the record carries — the chart card's L and R disable a channel not captured. */
 const scopeCapturedChannels = computed(() => capturedScopeChannels(scopeRecord.value?.channels))
 /** Why the card's trigger-level stepper is dead, or null: the Trigger panel's own two cases. */
@@ -10565,6 +10567,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :traces="responseTraces"
                     :generator-amp-dbv="responseGeneratorAmpDbv"
                     :floored="responseFloored"
+                    :running="responseRunning"
                   />
                 </template>
                 <template #tab-annotations>
@@ -10740,7 +10743,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
           <!-- The monitor: Monitor under Setup; Figures, Range and Display under View, one
                MonitorDisplayPanel each; the readings, notes and history in the drawer. -->
           <template v-else-if="isMonitor">
-            <IconRailLayout :items="MONITOR_RAIL_ITEMS">
+            <IconRailLayout ref="monitorRail" :items="MONITOR_RAIL_ITEMS">
               <template #item-monitor>
                 <MonitorConfigPanel
                   ref="monitorConfigPanel"
@@ -10820,6 +10823,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :points="monitorShownPoints"
                     :stored-name="monitorShownStored?.detail.name ?? null"
                     :tolerances="monitorDisplay.tolerances"
+                    @tolerances="monitorRail?.openItem('figures')"
                   />
                 </template>
                 <template #tab-annotations>
@@ -10927,6 +10931,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :band-high-hz="inputNoiseShownQuote.bandHighHz"
                     :nominal-input-mv="inputNoiseShownQuote.nominalInputMv"
                     :warning="inputNoiseShownQuote.warning"
+                    :floor-shown="inputNoiseDisplay.showFloor"
+                    @show-floor="inputNoiseDisplay.showFloor = true"
                   />
                 </template>
                 <template #tab-annotations>
@@ -11130,6 +11136,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :common-mode-drive-dbv="cmrrShownQuote.driveDbv"
                     :output-balanced="cmrrShownQuote.balanced"
                     :warning="cmrrShownQuote.warning"
+                    @rerun="cmrrConfigPanel?.run()"
+                    @wiring="openManualForKind(currentType?.kind)"
                   />
                 </template>
                 <template #tab-annotations>
@@ -11148,7 +11156,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
           <!-- Potentiometer tracking: Tracking under Setup; Tolerance, Range and Display under View, one
                PotTrackingDisplayPanel each; the readings, notes and history in the drawer. -->
           <template v-else-if="isPotTracking">
-            <IconRailLayout :items="POT_TRACKING_RAIL_ITEMS">
+            <IconRailLayout ref="potTrackingRail" :items="POT_TRACKING_RAIL_ITEMS">
               <template #item-tracking>
                 <PotTrackingConfigPanel
                   ref="potTrackingConfigPanel"
@@ -11236,6 +11244,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :bin-width-db="potTrackingFitBinWidthDb"
                     :stored-name="potTrackingShownStored?.detail.name ?? null"
                     :tolerance="potTrackingTolerance"
+                    @tolerance="potTrackingRail?.openItem('tolerance')"
                   />
                 </template>
                 <!-- Large tiles: the pot's position now, and the curve's figures (potTracking/readoutTiles.ts). -->

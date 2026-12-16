@@ -727,33 +727,47 @@ const maths = `flowchart TD
     </p>
 
     <h2>The Measurements tab</h2>
-    <p>Open the <strong>Measurements</strong> tab of the results drawer. It holds these figures:</p>
+    <p>Open the <strong>Measurements</strong> tab of the results drawer. It leads with the result in words.</p>
     <ul>
       <li>
-        <strong>Zout and DF</strong> at the points nearest <strong>20 Hz, 1 kHz and 20 kHz</strong>. These
-        are the three a specification gives.
+        <strong>The banner.</strong> When every point is below the resolution it is green and reads <em>Too low to measure — below
+        this setup’s resolution</em>. It says the two passes differed by less than 0.005 dB at every point, and that the results are
+        limits, not readings. Otherwise it is grey and gives Zout and the damping factor at 1 kHz, with the worst point and the median.
       </li>
       <li>
-        <strong>Worst</strong>, with the frequency it falls at. This is the highest impedance, so the
-        lowest damping factor.
+        <strong>Two large cards.</strong> <strong>Output impedance</strong> and <strong>Damping factor</strong>, at the point nearest
+        1 kHz. A limit is marked <strong>&lt;</strong> and <strong>&gt;</strong>. The card says whether Zout is a magnitude that assumes
+        Zout in phase with the load, or complex.
       </li>
-      <li><strong>Median</strong>, with its damping factor.</li>
+      <li>
+        <strong>Same limit at…</strong> When every quoted reading is below the resolution they are all the same figure. The tab says
+        so in one line: 19.0 Hz, 902 Hz, 20.0 kHz, worst, median. Otherwise it gives a small table instead: <strong>Zout and DF</strong> at
+        the points nearest <strong>20 Hz, 1 kHz and 20 kHz</strong>, <strong>Worst</strong> with the frequency it falls at, and
+        <strong>Median</strong>.
+      </li>
+      <li>
+        <strong>The log scale.</strong> From 1 mΩ to 10 Ω, with the damping factor each tick stands for under it. For a limit it hatches
+        the region under the limit and says <em>true Zout is here</em>. For a reading it draws the range of the quoted points and rings
+        the one at 1 kHz.
+      </li>
+      <li>
+        <strong>How it was measured.</strong> <strong>Loads</strong>: your two loads, or <em>open</em>. <strong>Gain at 1 kHz</strong>: the
+        two gains the 1 kHz reading came from, in dB, and whether they are identical or by how much they differ. <strong>Generator</strong>:
+        the level both passes ran at, in dBV. <strong>Input range</strong>: the range both passes were read at. <strong>Model</strong>:
+        <em>magnitude only</em>, which assumes Zout in phase with the load, or <em>complex</em> with the reference on.
+      </li>
       <li>
         <strong>Series equivalent at</strong> the top of the band, for a referenced run. It gives the
         series resistance R and, when the phase is inductive, the inductance L. An output coil reads here.
       </li>
-      <li><strong>Loads</strong>: your two loads, or <em>open</em>.</li>
-      <li><strong>Gain at 1 kHz</strong>: the two gains the 1 kHz reading came from, in dB.</li>
-      <li><strong>Generator</strong>: the level both passes ran at, in dBV.</li>
-      <li><strong>Input range</strong>: the range both passes were read at, in dBV.</li>
       <li>
-        The method line. It reads <em>Magnitude only — assumes Zout in phase with the load</em>.
-        With the reference on, it reads <em>Complex — right channel is the reference</em>.
+        <strong>The limit, with its working.</strong> For a limit the card shows the formula and what it gives, and the lever that
+        lowers it: more contrast between the loads, or more averaging to resolve a smaller gain step.
       </li>
     </ul>
     <p>
-      A point below the resolution reads as a bound, as described above. The amber line is repeated at
-      the foot. If every point read zero, the tab says so. It tells you the simulator's <strong>Zout</strong>
+      A point below the resolution reads as a bound, as described above. The amber line above the chart is not printed again in the tab
+      when the banner already says it. If every point read zero, the tab says so. It tells you the simulator's <strong>Zout</strong>
       box is at <em>None</em>.
     </p>
     <p>
@@ -828,16 +842,16 @@ const maths = `flowchart TD
     </ul>
     <ManualShot
       shot="output-impedance-measurements"
-      :width="1354"
-      :height="762"
-      alt="The Measurements tab open under the chart. Rows for 19.0 hertz, 902 hertz and 20.0 kilohertz, then Worst and Median, each with Zout and DF. Below are the loads, the two gains at 1 kHz, the generator level and the input range."
+      :width="1292"
+      :height="649"
+      alt="The Measurements tab open under the chart. A grey banner reads Output impedance 28.0 milliohm at 902 hertz, damping factor 286. Two large cards give 28.0 milliohm and 286. A table lists 19.0 hertz, 902 hertz and 20.0 kilohertz, then Worst and Median, each with Zout and DF. A log scale shows the range. A card on the right gives the loads, the two gains at 1 kHz, the generator level, the input range and the model."
       caption="The Measurements tab for the same run."
     />
     <p>The lower lines give the run facts:</p>
     <ul>
-      <li><strong>Loads 8.000 Ω · 4.000 Ω</strong>.</li>
+      <li><strong>Loads 8 Ω · 4 Ω</strong>, two passes.</li>
       <li>
-        <strong>Gain at 1 kHz: −0.030 dB · −0.061 dB</strong>. Check it. A 28 mΩ source into 8 Ω gives
+        <strong>Gain at 1 kHz: −0.03 dB · −0.06 dB</strong>, which differ by 0.030 dB. Check it. A 28 mΩ source into 8 Ω gives
         20 log<sub>10</sub>(8 / 8.028) = −0.030 dB.
       </li>
       <li><strong>Generator 9.06 dBV</strong>, which is 1 W into 8 Ω (9.03 dBV) after the probe.</li>
@@ -879,9 +893,9 @@ const maths = `flowchart TD
     </ul>
     <ManualShot
       shot="output-impedance-referenced-measurements"
-      :width="1354"
-      :height="762"
-      alt="The Measurements tab of the referenced run. It adds a line, Series equivalent at 20.0 kHz, with R 28.0 milliohm and L 4.29 microhenry. The last line reads Complex, right channel is the reference."
+      :width="1292"
+      :height="649"
+      alt="The Measurements tab of the referenced run. A grey banner reads Output impedance 29.3 milliohm at 902 hertz, damping factor 273. The note under the first card reads complex, right channel is the reference. The table shows 540.3 milliohm at 20 kilohertz. The right card adds a Series at 20.0 kHz row, R 28.0 milliohm, L 4.29 microhenry, and the model reads complex."
       caption="The Measurements tab of the referenced run. It adds the series equivalent and names the method."
     />
     <div class="manual-note">
@@ -974,6 +988,23 @@ const maths = `flowchart TD
       <li>The two gains at 1 kHz are −0.000 dB and 0.000 dB. The generator is 9.03 dBV.</li>
       <li>
         The simulator's own hint above the amber line says that Zout is None. That is correct, not broken.
+      </li>
+    </ul>
+    <p>The Measurements tab says the same thing in its own way.</p>
+    <ManualShot
+      shot="output-impedance-measurements-limit"
+      :width="1292"
+      :height="497"
+      alt="The Measurements tab of the ideal-source run. A green banner reads Too low to measure, below this setup resolution. The Output impedance card reads less than 4.61 milliohm and the Damping factor card more than 1736. A line reads Same limit at 19.0 hertz, 902 hertz, 20.0 kilohertz, worst, median. A log scale hatches the region under the 4.61 milliohm resolution limit and says true Zout is here. A card gives the formula for the limit."
+      caption="An ideal source on the Measurements tab. The banner leads. The five identical rows are one line. The scale shows where the true value lies."
+    />
+    <ul>
+      <li>The banner says the 8 Ω and 4 Ω passes differed by less than 0.005 dB at every point. The amber line above the chart is not repeated in the tab.</li>
+      <li>The two cards read <strong>&lt; 4.61 mΩ</strong> and <strong>&gt; 1736</strong>. The tab gives the limit to three figures.</li>
+      <li>The hatched region on the scale is where the true Zout must be.</li>
+      <li>
+        The <strong>Limit</strong> line gives the formula and the lever. For 8 Ω then 2 Ω, the same 0.005 dB step solves to about
+        1.54 mΩ, so more contrast between the loads lowers the limit.
       </li>
     </ul>
 

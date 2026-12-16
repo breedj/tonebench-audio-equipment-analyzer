@@ -16,7 +16,7 @@ const display = read('../components/PotTrackingDisplayPanel.vue')
 const chrome = read('../components/PotTrackingChartChrome.vue')
 
 function branch(): string {
-  const start = app.indexOf('<IconRailLayout :items="POT_TRACKING_RAIL_ITEMS">')
+  const start = app.indexOf('<IconRailLayout ref="potTrackingRail" :items="POT_TRACKING_RAIL_ITEMS">')
   const end = app.indexOf('</IconRailLayout>', start)
   expect(start, 'the screen renders through IconRailLayout').toBeGreaterThan(0)
   expect(end).toBeGreaterThan(start)

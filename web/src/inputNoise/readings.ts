@@ -36,7 +36,15 @@ export const DBU_OVER_DBV = 2.2184874961635637
 export function formatDensity(dbv: number | null | undefined): string {
   if (dbv == null || !Number.isFinite(dbv)) return '—'
   const nv = densityNv(dbv)
+  // Past a thousand nanovolts it is microvolts: "141576 nV/√Hz" is a count of digits to read, not a figure.
+  if (nv >= 1e6) return `${scale3(nv / 1e6)} mV/√Hz`
+  if (nv >= 1000) return `${scale3(nv / 1000)} µV/√Hz`
   return `${nv < 10 ? nv.toFixed(2) : nv < 100 ? nv.toFixed(1) : nv.toFixed(0)} nV/√Hz`
+}
+
+/** Three significant figures, no exponent, for the values a unit step has brought under 1000. */
+function scale3(v: number): string {
+  return v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0)
 }
 
 export function formatDb(db: number | null | undefined, digits = 1): string {
@@ -46,6 +54,9 @@ export function formatDb(db: number | null | undefined, digits = 1): string {
 
 export function formatOhms(ohms: number | null | undefined): string {
   if (ohms == null || !Number.isFinite(ohms)) return '—'
+  // A floor-limited run can quote a noise resistance in the teraohms; "1.25e+6 MΩ" is not a unit.
+  if (ohms >= 1e12) return `${(ohms / 1e12).toPrecision(3)} TΩ`
+  if (ohms >= 1e9) return `${(ohms / 1e9).toPrecision(3)} GΩ`
   if (ohms >= 1e6) return `${(ohms / 1e6).toPrecision(3)} MΩ`
   if (ohms >= 1e3) return `${(ohms / 1e3).toPrecision(3)} kΩ`
   return `${ohms.toPrecision(3)} Ω`

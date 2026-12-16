@@ -31,7 +31,10 @@ export function cmrrPoints(ch: CmrrChannel | null | undefined): (CmrrPoint | nul
 /** "72.4 dB", "≥ 92.1 dB", or a dash. */
 export function formatCmrr(p: CmrrPoint | null | undefined): string {
   if (!p) return '—'
-  return `${p.bound ? '≥ ' : ''}${p.db.toFixed(1)} dB`
+  // A figure that rounds to nothing is 0.0, never "-0.0": a run that was not re-cabled reads about
+  // zero everywhere, and a column of -0.0 looks like a fault in the arithmetic rather than a result.
+  const text = p.db.toFixed(1)
+  return `${p.bound ? '≥ ' : ''}${text === '-0.0' ? '0.0' : text} dB`
 }
 
 /**

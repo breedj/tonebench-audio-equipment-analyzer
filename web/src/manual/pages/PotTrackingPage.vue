@@ -553,40 +553,58 @@ const readFlow = `flowchart TD
 
     <h3>Measurements tab</h3>
     <p>
-      The Measurements tab has two columns. It quotes the same figures as the chart's chips and the report.
+      The tab opens with the verdict as a banner, then the curve, then the run's facts. It quotes the same figures as the
+      chart's chips and the report.
     </p>
     <table>
       <thead>
-        <tr><th>Row</th><th>What it says</th></tr>
+        <tr><th>Part</th><th>What it says</th></tr>
       </thead>
       <tbody>
         <tr>
-          <td>Error, L − R: at 0 dB, −10 … −60 dB</td>
-          <td>The error at each round attenuation. It reads the nearest bin within 1 dB. It shows <strong>—</strong> where the curve has none.</td>
+          <td>The banner</td>
+          <td>
+            <strong>Pass</strong>, <strong>Fail</strong> or <strong>Not reached</strong>, and the reason in words. For a fail:
+            <em>Tracks within ±1 dB down to ≈ −50.4 dB — the target was −60.0 dB</em>. The ≈ figure is where the curve leaves
+            the tolerance, worked out between the bin before it and the bin after. The second line gives the largest error
+            and which channel ends up louder. <strong>Change tolerance</strong> opens the Tolerance item.
+          </td>
         </tr>
         <tr>
-          <td>±1 dB to −60.0 dB</td>
-          <td>The tolerance and the verdict.</td>
+          <td>Tracking error · L − R</td>
+          <td>
+            The error against the attenuation, from 0 dB down. The green band is the tolerance, down to the target. A dashed red
+            line and a ring mark where the curve leaves it. The hatched stretch beyond the target, labelled <em>followed, not
+            judged</em>, is how far the curve went past it. A positive error means the left is louder.
+          </td>
         </tr>
         <tr>
-          <td>Largest error</td>
-          <td>The biggest mean error inside the tolerance range, and where it is.</td>
+          <td>Seven chips</td>
+          <td>
+            The error at 0, −10 … −60 dB, in the curve's order. It reads the nearest bin within 1 dB and shows
+            <strong>—</strong> where the curve has none. A chip is red where the error is outside the tolerance and inside the range
+            it judges. It is green within half the tolerance.
+          </td>
         </tr>
         <tr>
-          <td>Followed down to</td>
-          <td>The deepest attenuation any record on the curve reached. Below it the tone is too near the floor to read.</td>
+          <td>Tolerance</td>
+          <td>The tolerance and the depth it is judged down to.</td>
+        </tr>
+        <tr>
+          <td>Followed to</td>
+          <td>The deepest attenuation any record on the curve reached. Below it the tone is too near the floor to read. The line under it says whether the curve went past the target or stopped short of it.</td>
         </tr>
         <tr>
           <td>Records</td>
           <td>
-            <code>valid / total</code>, then <code>· n discarded</code> when any were thrown away. Valid records are
+            <code>valid / total</code>, with a bar, then how many are missing and how many were discarded. Valid records are
             on the curve. The tooltip splits the total in three: on the curve, under the floor margin, and thrown away.
             Thrown away means a stream break or a range step.
           </td>
         </tr>
         <tr>
           <td>Reference</td>
-          <td>How the reference was taken (<em>measured at Run</em>, <em>stored</em> or <em>the generator level</em>). Then each channel's gain against the generator.</td>
+          <td>Each channel's gain against the generator, and how the reference was taken (<em>measured at Run</em>, <em>a stored reference</em> or <em>no reference</em>).</td>
         </tr>
         <tr>
           <td>Tone</td>
@@ -596,8 +614,8 @@ const readFlow = `flowchart TD
     </table>
     <p>
       Before any run the tab says <em>Nothing tracked yet</em>. With a stored run on the chart and no live
-      run, it quotes the stored run by name. It shows the error figures, the verdict, the largest error and
-      the depth. An amber line under the table repeats the run's warning.
+      run, it quotes the stored run by name. It shows the banner, the curve and the chips, and the tolerance and the depth.
+      A stored run carries no records, reference or tone. An amber line under the banner repeats the run's warning.
     </p>
 
     <h3>Readouts tab</h3>
@@ -748,31 +766,21 @@ const readFlow = `flowchart TD
       <li>The chips <strong>Left 0.0 dB</strong>, <strong>Right 0.0 dB</strong> and <strong>Error 0.00 dB</strong> are the last record. The shaft is back at the top.</li>
       <li>A second stroke, up, lands on the first. Many bins hold only one or two records here, because the simulated shaft moves 0.7 dB in one record. A real pot turned by hand is slower. The spread band then has more to show.</li>
     </ul>
-    <p>The same run, read in the Measurements tab:</p>
+    <p>The same setup, read in the Measurements tab. This picture is a second run, so its figures differ from the chart above in the last digit.</p>
     <ManualShot
       shot="pot-measurements"
-      :width="1242"
-      :height="333"
-      alt="The Measurements tab. The left column lists the error at 0, minus 10 up to minus 60 dB. The right column shows the verdict Fail, the largest error plus 1.67 dB at minus 60 dB, followed down to minus 80 dB, 254 of 317 records, the reference and the tone."
-      caption="The Measurements tab for the run above."
+      :width="1292"
+      :height="544"
+      alt="The Measurements tab. A red banner reads Fail: Tracks within plus or minus 1 dB down to about minus 50.4 dB, the target was minus 60 dB. Below it a chart of the error against attenuation shows the curve leaving the green tolerance band near minus 50 dB, then a hatched stretch to minus 78.5 dB. Seven chips give the error at each 10 dB step. A panel on the right lists the tolerance, how far it was followed, the records, the reference and the tone."
+      caption="The Measurements tab for the same setup."
     />
-    <table>
-      <thead>
-        <tr><th>Attenuation</th><th>Error (L − R)</th></tr>
-      </thead>
-      <tbody>
-        <tr><td>0 dB</td><td>0.00 dB</td></tr>
-        <tr><td>−10 dB</td><td>+0.01 dB</td></tr>
-        <tr><td>−20 dB</td><td>+0.06 dB</td></tr>
-        <tr><td>−30 dB</td><td>+0.21 dB</td></tr>
-        <tr><td>−40 dB</td><td>+0.51 dB</td></tr>
-        <tr><td>−50 dB</td><td>+0.98 dB</td></tr>
-        <tr><td>−60 dB</td><td>+1.67 dB</td></tr>
-      </tbody>
-    </table>
     <ul>
-      <li>The <strong>Reference</strong> row reads <em>measured at Run · L 0.00 dB, R +0.30 dB</em>. That is the 0.3 dB the simulator adds to the right gang. The run took it out.</li>
-      <li>The <strong>Tone</strong> row reads <em>1002.0 Hz at −20.0 dBV</em>.</li>
+      <li>The banner reads <strong>Fail</strong>. The curve leaves ±1 dB at ≈ −50.4 dB. The target was −60 dB.</li>
+      <li>The largest error inside the tolerance range is <strong>+1.65 dB at −60.0 dB</strong>. A positive error means the left gang is louder.</li>
+      <li>The seven chips read 0.00, +0.01, +0.06, +0.21, +0.51, +0.97 and +1.65 dB. The last is red.</li>
+      <li><strong>Followed to −78.5 dB</strong>: the curve went past the target, and the hatched stretch is not judged.</li>
+      <li><strong>Records 253 / 320</strong>, 67 missing. The Reference row reads <em>L 0.00 dB, R +0.30 dB</em>, measured at Run. That is the 0.3 dB the simulator adds to the right gang. The run took it out.</li>
+      <li>The tone row reads <em>1002.0 Hz at −20.0 dBV</em>.</li>
       <li>The error crosses 1 dB just past −50 dB. That is the simulator's design, so the verdict is Fail.</li>
       <li>The depth varies by a few dB from run to run, because the noise changes. The error figures at −10 to −60 dB vary in the last digit only.</li>
     </ul>

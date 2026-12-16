@@ -569,27 +569,35 @@ const maths = `flowchart TD
 
     <h3>The Measurements tab</h3>
     <p>
-      The <strong>Measurements</strong> tab of the results drawer has one block for each direction.
-      Each block has four rows:
+      The <strong>Measurements</strong> tab of the results drawer leads with the conclusion, then has one card for each
+      direction measured.
     </p>
-    <table>
-      <tbody>
-        <tr><td>At 1.00 kHz</td><td>The point nearest 1 kHz.</td></tr>
-        <tr><td>Worst</td><td>The worst point above the floor, and the frequency it is at.</td></tr>
-        <tr><td>At (first frequency)</td><td>The low end of the band, the first measured point.</td></tr>
-        <tr><td>At (last frequency)</td><td>The high end of the band, the last measured point.</td></tr>
-      </tbody>
-    </table>
-    <p>
-      A floor point carries the <strong>≤ … (floor)</strong> mark. If every point is at the floor,
-      Worst is the highest of them, marked.
-    </p>
-    <p>
-      Under the blocks is the line <strong>Generator x.xx dBV</strong>. It is the aggressor's drive
-      level. In an output-referred mode under <strong>Both</strong>, each direction solves its own
-      level. The line then shows the <em>most recent</em> pass's. A saved result records both
-      levels.
-    </p>
+    <ul>
+      <li>
+        <strong>The banner.</strong> When every reading is a floor point it is green and reads <em>No crosstalk found above the
+        analyzer’s floor</em>. It says the true crosstalk is at or below the values shown, and that channel separation is at least
+        so many dB everywhere measured. When some point is above the floor it is grey and names the worst figure and where it is. The
+        <strong>Generator</strong> level, the aggressor's drive, is at its right. In an output-referred mode under <strong>Both</strong>,
+        each direction solves its own level, and the figure there is the <em>most recent</em> pass's. A saved result records both.
+      </li>
+      <li>
+        <strong>L → R and R → L.</strong> Each card has source and destination badges and a caption, <em>L driven, leakage read on
+        R</em>.
+      </li>
+      <li>
+        <strong>The headline</strong> is the worst point above the floor and the frequency it is at, with the separation under it.
+        When every point is at the floor it is the <strong>highest bound</strong>, marked <strong>≤</strong>, and its separation is
+        <strong>≥</strong>. It is not called “worst”, because a floor figure says what the analyzer can see, not what the DUT leaks.
+      </li>
+      <li>
+        <strong>The listed points</strong> are the low end of the band, the point nearest 1 kHz and the high end, each once. A
+        floor point carries the <strong>≤</strong> mark. When a direction measured no point near 1 kHz, or only two points, an amber note says so.
+      </li>
+      <li>
+        <strong>The small plot</strong> draws the whole curve. A downward triangle is a floor point: the true value is lower. A circle
+        is a measured point. A ring names the worst one. The grey band at the top is the level no point reached.
+      </li>
+    </ul>
 
     <h3>Stored results</h3>
     <p>
@@ -809,20 +817,28 @@ const maths = `flowchart TD
 
     <ManualShot
       shot="crosstalk-floor-drawer"
-      :width="1354"
-      :height="842"
-      alt="The lower part of the screen. The wandering blue curve fills the chart. Below it the Measurements tab is open. The L to R block reads At 902.3 Hz at most minus 119.1 dB (floor), Worst at most minus 102.1 dB (floor) at 6.05 kHz, At 19.04 Hz at most minus 104.9 dB (floor), At 20.0 kHz at most minus 107.6 dB (floor). Under the block it reads Generator minus 20.00 dBV."
-      caption="Example 2: the Measurements tab. Every figure carries the (floor) mark."
+      :width="1292"
+      :height="433"
+      alt="The lower part of the screen. The wandering blue curve fills the chart. Below it the Measurements tab is open. A green banner reads No crosstalk found above the analyzer floor, with Generator minus 20.00 dBV at its right. Two cards follow, L to R and R to L. Each has a large highest bound, marked at-most, and three listed points."
+      caption="Example 2: the Measurements tab. Every figure carries the ≤ mark."
     />
 
     <ul>
       <li>
-        <strong>Worst is also a floor point here.</strong> Worst is taken from the points above the
-        floor. When every point is a floor point, it is the highest of them, and it is marked. It
-        reads ≤ −102.1 dB (floor) at 6.05 kHz. The noise draw is random, so your figures will differ.
+        <strong>The banner is green.</strong> Every point is a floor point, so the tab says so first: <em>Channel separation is at
+        least 100.9 dB everywhere measured</em>. That is the weaker of the two directions.
       </li>
       <li>
-        <strong>Read "≤ −119.1 dB (floor)" as "no worse than −119 dB".</strong> The crosstalk may be far better.
+        <strong>The headline is the highest bound.</strong> L → R reads <strong>≤ −102.7 dB</strong> at 3.23 kHz. R → L reads
+        <strong>≤ −100.9 dB</strong> at 3.70 kHz. The noise draw is random, so your figures will differ.
+      </li>
+      <li>
+        <strong>The listed points</strong> for L → R read ≤ −127.6 dB at 19.04 Hz, ≤ −111.2 dB at 1.04 kHz and ≤ −107.5 dB at
+        20.0 kHz.
+      </li>
+      <li>
+        <strong>Read "≤ −102.7 dB" as "no worse than −102.7 dB".</strong> The crosstalk may be far better. The triangles in the
+        plots point down for the same reason.
       </li>
     </ul>
 

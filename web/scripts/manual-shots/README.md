@@ -42,3 +42,13 @@ screen changes.
   expect copies in `C:/Users/Public/Tonebench demo/simulations/` and `amplifier-ac.raw` next to the demo project.
   `Modelled driver.raw` is written by `m-impedance-makeraw.mjs` from a closed-form solution, not by LTspice.
 - Never press "Replace global calibration" in a capture: it overwrites the stored calibration.
+
+## The six Measurements tabs of 2026-12-16 (`m-tab-*.mjs`)
+
+`m-tab-cmrr`, `-input-noise`, `-monitor`, `-pot`, `-crosstalk` and `-output-impedance` each take the drawer's
+Measurements tab, from the tab bar to the foot of the panel, through `tab-lib.mjs` (which waits for the drawer
+to stop moving and crops to the viewport it was launched with: a tall panel needs `launch({ height })`).
+`TABS="m-tab-pot m-tab-crosstalk" sh run-tabs.sh` runs a few in turn, about 15 minutes for all six; `DARK=1` on
+`m-tab-pot` and `LIMIT_ONLY=1` on `m-tab-output-impedance` are for looking and for one state only. Kill nothing
+half way: a run left waiting in the app keeps the demo project open and the next `launch({ reset: true })`
+fails with EPERM until it is cancelled (`POST /api/<kind>/cancel`).

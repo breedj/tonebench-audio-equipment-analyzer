@@ -35,30 +35,74 @@ const h2EndDbc = (20 * Math.log10(SIM_WARM_UP.finalH2Percent / 100)).toFixed(1)
     <h1>Warming amplifier</h1>
 
     <p>
-      A DUT that warms up. Its gain starts {{ -SIM_WARM_UP.initialGainDb }} dB low and its second
-      harmonic at {{ SIM_WARM_UP.initialH2Percent }} %, and both close on their final values —
-      unity gain and {{ SIM_WARM_UP.finalH2Percent }} % — with one time constant of
-      {{ SIM_WARM_UP.timeConstantS }} s, the way a valve stage's do as its cathodes and its bias
-      settle. It is there for the
-      <button type="button" class="manual-link" @click="showPage('monitor')">Monitor</button>
-      measurement, which otherwise could only be checked with a cold amplifier and an hour.
+      This is a DUT that warms up. Its gain starts {{ -SIM_WARM_UP.initialGainDb }} dB low and its second
+      harmonic starts at {{ SIM_WARM_UP.initialH2Percent }} %. Both close on their final values: unity
+      gain and {{ SIM_WARM_UP.finalH2Percent }} %. They follow one time constant of
+      {{ SIM_WARM_UP.timeConstantS }} s. A valve stage does the same as its cathodes and bias settle.
     </p>
     <p>
-      Pick it in the status bar as <strong>Warming amplifier (τ 60 s)</strong>, under
-      <em>Over time — for the monitor</em>. The clock is the stream's own, so "switched on" is the
-      stream starting: <strong>pressing Run starts the warm-up again from cold</strong>, and so does
-      any other screen's Run. Like every DUT model it sits on the left input; the right one is the
-      straight wire, which makes it the control.
+      It is there for the
+      <button type="button" class="manual-link" @click="showPage('monitor')">Monitor</button>
+      measurement ("Monitor (warm-up and drift)"). Without it, you could only check that measurement with
+      a cold amplifier and an hour of waiting.
+    </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Time constant (τ)</td><td>The time a figure takes to close about 63 % of its remaining distance to its final value. Here it is {{ SIM_WARM_UP.timeConstantS }} s.</td></tr>
+        <tr><td>Settled</td><td>A figure has settled when every later reading stays within a set tolerance of the newest one.</td></tr>
+        <tr><td>H2</td><td>The second harmonic. It is a tone at twice the frequency you play.</td></tr>
+        <tr><td>dBc</td><td>A level in decibels against the fundamental (the tone you play).</td></tr>
+        <tr><td>THD</td><td>Total harmonic distortion. All the harmonics added together, against the fundamental.</td></tr>
+        <tr><td>Cold, warm</td><td>The start of a run, and the end of the warm-up.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>How to run it</h2>
+    <ol>
+      <li>Open a <strong>Monitor (warm-up and drift)</strong> measurement.</li>
+      <li>
+        In the status bar, set <strong>DUT</strong> to <strong>Warming amplifier (τ 60 s)</strong>. It is
+        under <em>Over time — for the monitor</em>.
+      </li>
+      <li>
+        Open the <strong>Monitor</strong> item on the icon rail (Setup group). Choose the
+        <strong>Tone</strong> stimulus. Set <strong>Duration (min)</strong> to 6 or more, or tick
+        <strong>Until stopped</strong>.
+      </li>
+      <li>Press <strong>Run</strong>.</li>
+      <li>
+        Open the <strong>Figures</strong> item (View group). <strong>Settled within ±</strong> holds the
+        tolerance for each figure. The default for the level is 0.05 dB.
+      </li>
+      <li>Read the <strong>Settled</strong> column on the <strong>Measurements</strong> tab.</li>
+    </ol>
+    <p>
+      The clock is the stream's own, so "switched on" is the stream starting.
+      <strong>Pressing Run starts the warm-up again from cold.</strong> So does any other screen's Run.
+    </p>
+    <p>
+      Like every DUT model, it sits on the left input. The right input is the straight wire, which makes
+      it the control.
     </p>
 
     <h2>The law</h2>
     <p>
-      Every figure is the same exponential, so the time any of them takes to come within a tolerance
-      of where it ends is τ·ln(initial error / tolerance) in closed form. For the level at the
-      Monitor's default ±0.05 dB that is 60 · ln(20) = <strong>{{ levelSettle.toFixed(1) }} s</strong>,
-      which the Monitor reads as about three minutes, on whichever reading of its interval first
-      falls inside — and quotes only once the run has held there as long again, so run it for six
-      minutes or more to see the figure.
+      Every figure follows the same exponential. So the time a figure takes to come within a tolerance of
+      where it ends has a closed form. It is τ·ln(initial error / tolerance).
+    </p>
+    <p>
+      For the level at the Monitor's default ±0.05 dB, that is 60 · ln(20) =
+      <strong>{{ levelSettle.toFixed(1) }} s</strong>. The Monitor reads it as about three minutes. It
+      reports the first reading, at its interval, that falls inside the tolerance.
+    </p>
+    <p>
+      The Monitor quotes the figure only once the run has held there as long again. <strong>Run it for
+      six minutes or more to see the figure.</strong>
     </p>
     <ManualChart
       :series="gain"
@@ -73,11 +117,14 @@ const h2EndDbc = (20 * Math.log10(SIM_WARM_UP.finalH2Percent / 100)).toFixed(1)
       caption="The level a Monitor run should draw against time, re its final value."
     />
     <p>
-      The distortion is a square term, <code>x + k·x²</code>, sized so the second harmonic is the
-      stated percentage at {{ SIM_WARM_UP.referenceLevelDbv }} dBV and rises one-for-one with level
-      above it, as a single-ended stage's does: H2 {{ h2StartDbc }} dBc cold, {{ h2EndDbc }} dBc
-      warm, at the default tone. At another level the two ends move together, and the time constant
-      does not. THD follows H2, there being no other harmonic.
+      The distortion is a square term, <code>x + k·x²</code>. It is sized so the second harmonic is the
+      stated percentage at {{ SIM_WARM_UP.referenceLevelDbv }} dBV. It rises one-for-one with level above
+      that, as a single-ended stage's does. At the default tone, H2 is {{ h2StartDbc }} dBc cold and
+      {{ h2EndDbc }} dBc warm.
+    </p>
+    <p>
+      At another level, the two ends move together. The time constant does not. THD follows H2, because
+      there is no other harmonic.
     </p>
     <ManualChart
       :series="h2"
@@ -91,12 +138,21 @@ const h2EndDbc = (20 * Math.log10(SIM_WARM_UP.finalH2Percent / 100)).toFixed(1)
       caption="The second harmonic against time. On a dB axis an exponential approach to a non-zero end is not a straight line."
     />
 
+    <h2>What a run measured on the simulator</h2>
+    <p>
+      An 8-minute run of the Monitor settled at ±0.05 dB at 2 min 57 s. The first H2 reading was
+      −34.39 dBc, against −34.38 from the law. Both match the closed form.
+    </p>
+
     <div class="manual-note">
       <p>
-        The other knobs still act on it: Noise and Hum add to the left input after the warm-up, and
-        <strong>Harmonics</strong> adds the generator's own stack on top of this model's H2 — leave it
-        off to read the model alone. On any other screen the model is simply an amplifier a decibel
-        quiet for the first few minutes, which a THD sweep started straight after Run will show.
+        The other knobs still act on this model. <strong>Noise</strong> and <strong>Hum</strong> add to
+        the left input after the warm-up. <strong>Harmonics</strong> adds the generator's own stack on
+        top of this model's H2. Leave Harmonics off to read the model alone.
+      </p>
+      <p>
+        On any other screen, this model is simply an amplifier a decibel quiet for the first few
+        minutes. A THD sweep started straight after Run will show it.
       </p>
     </div>
   </div>

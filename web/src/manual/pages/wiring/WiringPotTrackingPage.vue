@@ -10,12 +10,30 @@ const { showPage } = useManual()
     <h1>Wiring: potentiometer tracking</h1>
 
     <p>
-      Both generator outputs play the same tone and both inputs read it back, each through one gang
-      of the pot. Left to left and right to right, straight through, as in a
-      <button type="button" class="manual-link" @click="showPage('wiring-loopback')">loopback</button>
-      — the pot is simply what sits in the two loops. There are two ways to do it: the pot on its own,
-      out of the equipment, or the pot left where it is, measured through the amplifier around it.
+      Both generator outputs play the same tone. Both inputs read it back, each through one gang of the
+      pot. Wire left to left and right to right, straight through, as in a
+      <button type="button" class="manual-link" @click="showPage('wiring-loopback')">loopback</button>.
+      The pot is simply what sits in the two loops. You can do this in two ways:
     </p>
+    <ul>
+      <li>The pot on its own, out of the equipment.</li>
+      <li>The pot left where it is, measured through the amplifier around it.</li>
+    </ul>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Pot</td><td>A potentiometer: a volume control. Turning the shaft moves a contact along a resistive track.</td></tr>
+        <tr><td>Gang</td><td>One track and wiper of a stereo pot. A stereo pot has two gangs on one shaft.</td></tr>
+        <tr><td>Wiper</td><td>The sliding contact. It picks off a part of the voltage across the track.</td></tr>
+        <tr><td>Shorting plug</td><td>A plug that shorts an input that you do not use, to hold it quiet.</td></tr>
+        <tr><td>dBV</td><td>A level in decibels against 1 volt rms.</td></tr>
+        <tr><td>Noise floor</td><td>The faint hiss every circuit makes, the analyzer included.</td></tr>
+      </tbody>
+    </table>
 
     <h2>The pot on its own</h2>
     <WiringDiagram
@@ -61,25 +79,26 @@ const { showPage } = useManual()
       </template>
     </WiringDiagram>
 
-    <ul>
+    <ol>
       <li>
-        <strong>OUT L+ to one end of gang A, OUT R+ to the same end of gang B.</strong> The end that is
-        the input in the equipment — the top of the track, full volume with the shaft fully clockwise.
+        <strong>Connect OUT L+ to one end of gang A and OUT R+ to the same end of gang B.</strong>
+        Use the end that is the input in the equipment. That is the top of the track, at full volume
+        with the shaft fully clockwise.
       </li>
       <li>
-        <strong>Each wiper to the input of the same name</strong>: gang A's to IN L+, gang B's to
-        IN R+. Swap them and the measurement still runs; it just reads right minus left.
+        <strong>Connect each wiper to the input of the same name.</strong> Gang A goes to IN L+ and
+        gang B goes to IN R+. If you swap them, the measurement still runs. It then reads right minus left.
       </li>
       <li>
-        <strong>The other end of each track to ground</strong> — the shells of the BNC cables. A track
-        left floating reads full volume at every position.
+        <strong>Connect the other end of each track to ground.</strong> Use the shells of the BNC
+        cables. A track left floating reads full volume at every position.
       </li>
-      <li><strong>Shorting plugs on IN L− and IN R−.</strong></li>
-    </ul>
+      <li><strong>Fit shorting plugs on IN L− and IN R−.</strong></li>
+    </ol>
     <p>
-      The analyzer's input is 100 kΩ, which loads each wiper the way the next stage in the equipment
-      would. It bends the law a little — most where the wiper is half way along the track — and bends
-      both gangs alike, so the difference between them, which is the measurement, is not moved.
+      The analyzer's input is 100 kΩ. It loads each wiper the way the next stage in the equipment
+      would. This bends the pot's law a little, most where the wiper is half way along the track.
+      It bends both gangs alike. So the difference between them, which is the measurement, does not move.
     </p>
 
     <h2>The pot in circuit</h2>
@@ -132,39 +151,54 @@ const { showPage } = useManual()
       </template>
     </WiringDiagram>
 
-    <ul>
+    <ol>
       <li>
-        <strong>Both generator outputs to the matching amplifier inputs</strong>, and both amplifier
-        outputs back to the inputs of the same name.
+        <strong>Connect both generator outputs to the matching amplifier inputs.</strong> Then connect
+        both amplifier outputs back to the inputs of the same name.
       </li>
       <li>
-        <strong>Load both outputs</strong> on a power amplifier, at the rated impedance. On a valve
-        amplifier an unloaded output is a hazard, not just a different measurement. Past about 40 V of
-        output the analyzer needs a divider — see
+        <strong>Load both outputs</strong> on a power amplifier, at the rated impedance. For output
+        above about 40 V, the analyzer needs a divider. See
         <button type="button" class="manual-link" @click="showPage('wiring-power-amp')">a power amplifier</button>.
+        A preamplifier needs no load.
       </li>
       <li>
-        <strong>Turn the volume to full before pressing Run</strong> if the reference is taken at the
-        start of the run: the amplifier's own left/right difference is then measured once and taken
-        out of every point, so what is left is the pot's.
+        <strong>Turn the volume to full before you press Run.</strong> Do this if the reference is taken
+        at the start of the run. The run then measures the amplifier's own left/right difference once. It
+        takes that difference out of every point, so what is left is the pot's.
       </li>
-    </ul>
+    </ol>
+
+    <div class="manual-warning">
+      <p>
+        <strong>
+          Never run a valve (tube) amplifier without a load on both outputs. An unloaded output is a
+          hazard to the amplifier, not just a different measurement.
+        </strong>
+      </p>
+    </div>
 
     <h2>Level</h2>
     <p>
-      The tone sets how far down the trace can follow before the floor stops it, and the input range
-      is held for the whole run at whatever full volume needs — so the louder the tone at full volume,
-      the further down the pot can be read. How far is the analyzer's floor at that range: against
-      the simulator a −20 dBV tone stops at about −80 dB, and the
-      <strong>Measurements</strong> tab says where any run stopped. On an amplifier, set a level that
-      gives its rated output at full volume and no more: the reference is taken there, and a stage
-      that is clipping at full volume makes it a reference of the clipping.
+      The tone level decides how far down the trace can follow before the noise floor stops it.
+      The run holds the input range for the whole run at whatever full volume needs. So the louder the
+      tone at full volume, the further down you can read the pot.
     </p>
+    <p>
+      The limit is the analyzer's floor at that range. Against the simulator, a −20 dBV tone stops at
+      about −80 dB. The <strong>Measurements</strong> tab says where any run stopped.
+    </p>
+    <div class="manual-note">
+      <p>
+        On an amplifier, set a level that gives its rated output at full volume, and no more. The
+        reference is taken there. A stage that clips at full volume gives a reference of the clipping.
+      </p>
+    </div>
 
     <p>
-      What the measurement does with all this is on the
+      The
       <button type="button" class="manual-link" @click="showPage('pot-tracking')">Potentiometer tracking</button>
-      page.
+      page explains what the measurement does with all this.
     </p>
   </div>
 </template>

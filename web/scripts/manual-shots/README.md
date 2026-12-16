@@ -1,0 +1,44 @@
+# Capturing the manual's screenshots
+
+Every screenshot in `src/manual/images/` was taken from the running app on the built-in simulator,
+by these scripts, so they can be taken again when the screen changes.
+
+## What you need
+
+- The simulator backend on :8399 (`dotnet run --project src/Tonebench.App -- --no-browser --simulate`) and the
+  Vite dev server on :5173 (`npm run dev`).
+- `playwright-core`, **not** a dependency of the app: `npm install --no-save playwright-core` in this folder's
+  parent (it downloads no browser). The scripts drive the installed Microsoft Edge; the path is in `lib.mjs`.
+- Windows paths for the demo project (`C:/Users/Public/Tonebench demo`) and for Edge. Change them in
+  `lib.mjs` and `seed.mjs` elsewhere.
+
+## How
+
+1. `sh prep.sh` puts the backend in the starting state: external gain 0 dB, no pinned panels, the sidebar pinned, and
+   the demo project "Bench demo" with two saved FFT results.
+2. Run the script that makes the shot you need (`node ui-b.mjs` ...). Captures go to `out/`, as palette PNGs.
+   `node montage.mjs sheet name1 name2` builds one sheet to look at several at once.
+3. Copy the ones you want into `src/manual/images/` and declare their size on the page's `<ManualShot>`.
+   `manualShot.test.ts` checks the declared size, the 1024 px minimum and that every file is shown.
+
+## Rules the pictures follow
+
+- Light theme only. `ui-dark` is the one dark picture, in the user-interface page.
+- At least 1024 px wide: crop a wide region, not a tight one. `lib.mjs` refuses a narrower crop.
+- Taken at 1600x900 (1280x800 for dialogs) with the English locale, so dates read the same on every machine.
+- Nothing personal in a picture: the demo project lives under `C:/Users/Public`.
+
+## Capture scripts per page (`m-*.mjs`)
+
+Every measurement page has its own capture script(s), named `m-<page>*.mjs`, which write to `out/`; the shots on
+the pages are copies of those outputs in `src/manual/images/`. They were written so they can be run again when a
+screen changes.
+
+- `lib.mjs` is shared. `launch()` takes a lock (`.lock`, holding the process id) so only one script drives the
+  simulator at a time; it waits while another script is running and ignores a lock whose process has gone.
+  `launch({ reset: true })` also puts the simulator and the demo project "Bench demo" back in a known state.
+  Always `await browser.close()` so the lock is released.
+- Some scripts import real LTspice files. The originals are in `docs/ltspice` (outside the repository); the scripts
+  expect copies in `C:/Users/Public/Tonebench demo/simulations/` and `amplifier-ac.raw` next to the demo project.
+  `Modelled driver.raw` is written by `m-impedance-makeraw.mjs` from a closed-form solution, not by LTspice.
+- Never press "Replace global calibration" in a capture: it overwrites the stored calibration.

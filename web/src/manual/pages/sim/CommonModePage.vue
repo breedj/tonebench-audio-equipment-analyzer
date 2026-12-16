@@ -21,29 +21,70 @@ const markers: ManualMarker[] = [{ x: SIM_COMMON_MODE.zeroHz, label: 'zero at 1 
     <h1>Balanced input, common mode</h1>
 
     <p>
-      A balanced input with its hot and cold tied together and driven alike: what leaks through is its
-      common-mode gain, {{ SIM_COMMON_MODE.gainDb }} dB at low frequencies and rising 6 dB an octave
-      above {{ SIM_COMMON_MODE.zeroHz / 1000 }} kHz, the way a real input's rejection falls with
-      frequency as the capacitances of its two legs stop matching. It is there for the
-      <button type="button" class="manual-link" @click="showPage('cmrr')">CMRR</button> measurement.
+      This model is a balanced input with its hot and cold wires tied together and driven alike. What
+      leaks through is its common-mode gain. That gain is {{ SIM_COMMON_MODE.gainDb }} dB at low
+      frequencies. It rises 6 dB an octave above {{ SIM_COMMON_MODE.zeroHz / 1000 }} kHz. A real input's
+      rejection falls with frequency the same way, as the capacitances of its two legs stop matching.
     </p>
     <p>
-      The simulator cannot see a cable, so the re-cabling the measurement asks for at its pause is a
-      model switch: run the differential pass on
-      <button type="button" class="manual-link" @click="showPage('sim-straight-wire')">Straight wire</button>,
-      and at the pause pick <strong>Balanced input, common mode</strong>, under
-      <em>Balanced input — for CMRR</em>, before pressing Continue. Like every DUT model it sits on the
-      left input.
+      It is there for the
+      <button type="button" class="manual-link" @click="showPage('cmrr')">CMRR</button>
+      measurement ("Common-mode rejection (CMRR)").
     </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Balanced input</td><td>An input with a hot and a cold wire. It reads the difference between them.</td></tr>
+        <tr><td>Common mode</td><td>A signal that appears on both wires alike. A good balanced input rejects it.</td></tr>
+        <tr><td>Differential</td><td>A signal that appears on the two wires with opposite signs. This is the wanted signal.</td></tr>
+        <tr><td>CMRR</td><td>Common-mode rejection ratio. It is the differential gain divided by the common-mode gain, in dB. Higher is better.</td></tr>
+        <tr><td>Zero, pole</td><td>The two corner frequencies of a first-order filter. Here the zero is at {{ SIM_COMMON_MODE.zeroHz / 1000 }} kHz. The pole is at {{ SIM_COMMON_MODE.poleHz / 1000 }} kHz.</td></tr>
+        <tr><td>Nyquist</td><td>Half the sample rate. It is the highest frequency the analyzer can capture.</td></tr>
+        <tr><td>Prewarped</td><td>Adjusted so a chosen frequency (here 1 kHz) lands exactly where the analog filter puts it.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>How to run it</h2>
+    <p>
+      The simulator cannot see a cable. So the re-cabling the measurement asks for at its pause is a model
+      switch.
+    </p>
+    <ol>
+      <li>Open a <strong>Common-mode rejection (CMRR)</strong> measurement.</li>
+      <li>
+        In the status bar, set <strong>DUT</strong> to
+        <button type="button" class="manual-link" @click="showPage('sim-straight-wire')">Straight wire</button>.
+        Run the differential pass on it.
+      </li>
+      <li>
+        When the run pauses, set <strong>DUT</strong> to <strong>Balanced input, common mode</strong>. It
+        is under <em>Balanced input — for CMRR</em>.
+      </li>
+      <li>Press <strong>Continue</strong>.</li>
+    </ol>
+    <p>Like every DUT model, this one sits on the left input.</p>
 
     <h2>What a run reads</h2>
     <p>
-      The section is first order, a zero at {{ SIM_COMMON_MODE.zeroHz / 1000 }} kHz and a pole at
-      {{ SIM_COMMON_MODE.poleHz / 1000 }} kHz, through a bilinear transform prewarped at the zero. So it
-      is exact at 1 kHz and <strong>steeper than the analog curve near Nyquist</strong>: at 48 kHz the
-      CMRR reads 35.2 dB at 20 kHz where an analog input with the same corner would read 44. At
-      192 kHz the two agree to half a decibel across the audio band. A run measured on the model reads
-      the curve below to the hundredth of a decibel.
+      The model is a first-order section. It has a zero at {{ SIM_COMMON_MODE.zeroHz / 1000 }} kHz. It has
+      a pole at {{ SIM_COMMON_MODE.poleHz / 1000 }} kHz. It goes through a bilinear transform prewarped at
+      the zero.
+    </p>
+    <ul>
+      <li>It is exact at 1 kHz.</li>
+      <li>
+        It is <strong>steeper than the analog curve near Nyquist</strong>. At 48 kHz, the CMRR reads
+        35.2 dB at 20 kHz. An analog input with the same corner would read 44.
+      </li>
+      <li>At 192 kHz, the two agree to half a decibel across the audio band.</li>
+    </ul>
+    <p>
+      A run measured on the model reads the curve below to the hundredth of a decibel. Measured at 50 Hz,
+      1.46 kHz and 20 kHz at 48 kHz, it read 70.0, 65.01 and 35.20 dB.
     </p>
     <ManualChart
       :series="series"
@@ -59,9 +100,10 @@ const markers: ManualMarker[] = [{ x: SIM_COMMON_MODE.zeroHz, label: 'zero at 1 
 
     <div class="manual-note">
       <p>
-        Noise and Hum add to the input after the model, so the common-mode pass reads its residue on
-        top of the simulator's floor. At the default 0 dBV drive the residue is well clear of it and no
-        point is a bound; the run on which the chart above was checked had none.
+        <strong>Noise</strong> and <strong>Hum</strong> add to the input after the model. So the
+        common-mode pass reads its residue on top of the simulator's floor. At the default 0 dBV drive,
+        the residue is well clear of the floor and no point is a bound. The run on which the chart above
+        was checked had none.
       </p>
     </div>
   </div>

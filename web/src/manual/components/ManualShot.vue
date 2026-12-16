@@ -1,55 +1,59 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useAppTheme } from '../../composables/useAppTheme'
-
 /**
- * A screenshot of a control, shown in the theme the reader is in.
+ * A screenshot of the real app, in the light theme.
  *
- * <p>The manual's other figure component is {@link ManualChart}, which draws; this one shows
- * something the app really rendered. It exists because a filter block card is a dozen controls
- * whose arrangement is most of what a reader needs — a drawn approximation of one would have to be
- * kept in step with the real card by hand, and nothing would say when it had drifted.</p>
+ * <p>The manual's other figure components draw ({@link ManualChart}, the wiring diagrams); this one
+ * shows something the app really rendered. A filter block card is a dozen controls whose
+ * arrangement is most of what a reader needs, and a screen of the app is more than anyone could
+ * draw by hand and keep in step with the code.</p>
  *
- * <p><b>Both themes are captured and the right one is chosen here, rather than by a
- * `prefers-color-scheme` media query.</b> The app's theme is a class on `&lt;html&gt;` set by
- * {@link useAppTheme} — Auto follows the OS, but Light and Dark pin it — so a media query would
- * show a dark screenshot to a reader who had deliberately chosen the light theme, on a page where
- * every other figure follows the choice.</p>
+ * <p><b>Light only.</b> Every screenshot is the light theme, whatever theme the reader is in. The
+ * dark theme is shown once, as an example image in the user-interface page, and nowhere else. An
+ * image does not follow the theme, so a pair of them per shot would have doubled the folder for a
+ * difference that is only the colours.</p>
  *
- * <p><b>Both files are in the bundle either way</b>, which is what makes the switch free: the glob
- * is eager, so Vite emits all eighteen as assets whichever one is displayed. They are palette
- * PNGs of a flat-colour UI, ~20 kB each.</p>
+ * <p><b>The picture is wider than the page is.</b> New captures are at least 1024 px wide, so that
+ * the larger view, opened with the expand button every figure in the manual has, is sharp. The page
+ * shows it at the width of the column; `useFigureExpand.ts` does the expanding, so this component
+ * has nothing to do with it.</p>
  *
- * <p><b>The height is given rather than left to the image</b>, so the page does not reflow as the
- * shot loads and so switching theme cannot move the text under it — the light and dark captures of
- * one card are the same size, and the attribute says so.</p>
+ * <p><b>The size is given</b> (`width` and `height`, the file's own), so the page does not reflow
+ * as the picture loads. `manualShot.test.ts` checks both against the file's header. A shot with no
+ * `width` is one of the nine filter-card captures from before this rule, all 412 px wide.</p>
  */
-const props = defineProps<{
-  /** The file stem, e.g. `filter-lowpass` for `filter-lowpass-{light,dark}.png`. */
-  shot: string
-  /** What the picture shows, for a reader who cannot see it. */
-  alt: string
-  /** The capture's own height in CSS pixels; its width is always {@link SHOT_WIDTH}. */
-  height: number
-  caption?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** The file stem, e.g. `ui-overview` for `images/ui-overview.png`. */
+    shot: string
+    /** What the picture shows, for a reader who cannot see it. */
+    alt: string
+    /** The capture's own height in pixels. */
+    height: number
+    /** The capture's own width in pixels. Left out only for the nine 412 px filter-card shots. */
+    width?: number
+    caption?: string
+  }>(),
+  { width: 412, caption: undefined },
+)
 
-/** Every capture is cropped to this width, so one rule sizes them all. */
-const SHOT_WIDTH = 412
-
-// Eager, because the switch has to be instant and both files ship regardless. Vite rewrites each
-// key's value to the emitted asset URL at build time, so this cannot reference a file that is not
-// there -- a missing one is a build failure rather than a broken image at run time.
+// Eager, so a name the folder does not hold is a build failure and not a broken image at run time.
 const files = import.meta.glob('../images/*.png', { eager: true, import: 'default' }) as Record<string, string>
 
-const { isDark } = useAppTheme()
-
-const src = computed(() => files[`../images/${props.shot}-${isDark.value ? 'dark' : 'light'}.png`])
+const src = files[`../images/${props.shot}.png`]
 </script>
 
 <template>
-  <figure class="manual-figure">
-    <img :src="src" :alt="alt" :width="SHOT_WIDTH" :height="height" />
+  <figure class="manual-figure manual-shot">
+    <img :src="src" :alt="alt" :width="width" :height="height" loading="lazy" />
     <figcaption v-if="caption">{{ caption }}</figcaption>
   </figure>
 </template>
+
+<style>
+/* Shown at its own size where the column allows, and scaled down to the column where it does not.
+   The 412 px filter cards are narrower than the column and stay as they are. */
+.manual-shot img {
+  max-width: 100%;
+  height: auto;
+}
+</style>

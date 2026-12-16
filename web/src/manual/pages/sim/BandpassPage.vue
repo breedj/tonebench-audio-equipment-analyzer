@@ -50,21 +50,71 @@ const csdSeries = computed<ManualSeries[]>(() =>
     <h1>Bandpass</h1>
 
     <p>
-      One second-order band-pass at <strong>1 kHz</strong> with a Q of <strong>{{ BANDPASS_Q }}</strong>
-      — {{ bandwidthHz.toFixed(0) }} Hz wide between its −3 dB points, unity at the centre, falling
-      6 dB per octave either side — and nothing else in the path. It is not a picture of a device;
-      it is a <strong>calibration target</strong>, the one model whose every reading you can work out
-      on paper and then check the app against.
+      Bandpass is one second-order band-pass filter. It sits at <strong>1 kHz</strong> with a Q of
+      <strong>{{ BANDPASS_Q }}</strong>. It is {{ bandwidthHz.toFixed(0) }} Hz wide between its
+      −3 dB points. It is unity at the centre. It falls 6 dB per octave either side. Nothing else is
+      in the path.
     </p>
     <p>
-      The number it exists for is its decay. A second-order resonance's envelope falls as
-      <code>e^(−ω₀t / 2Q)</code>, which over one period of its own centre frequency is
-      <code>e^(−π/Q)</code>: <strong>27.29 / Q dB per period</strong>, here
-      <strong>{{ BANDPASS_DB_PER_PERIOD.toFixed(2) }} dB</strong>, at every Q and every frequency.
-      The burst decay must draw that slope. Because a period of 1 kHz is a millisecond, the
-      cumulative spectral decay reads the same figure per millisecond — a coincidence of the choice
-      of 1 kHz, and a convenient one.
+      It is not a picture of a device. It is a <strong>calibration target</strong>. You can work out
+      every reading of this one model on paper, then check the app against it.
     </p>
+
+    <h2>What it is for</h2>
+    <p>
+      The number it exists for is its decay. The envelope of a second-order resonance falls as
+      <code>e^(−ω₀t / 2Q)</code>. Over one period of its own centre frequency, that is
+      <code>e^(−π/Q)</code>. That is <strong>27.29 / Q dB per period</strong>. Here it is
+      <strong>{{ BANDPASS_DB_PER_PERIOD.toFixed(2) }} dB</strong>, at every Q and every frequency.
+    </p>
+    <p>
+      The burst decay must draw that slope. A period of 1 kHz is a millisecond. So the cumulative
+      spectral decay reads the same figure per millisecond. That is a coincidence of the choice of
+      1 kHz, and a convenient one.
+    </p>
+    <div class="manual-note">
+      <p>
+        This is the only number in the app that is checked against arithmetic, not against itself.
+        Any change to the model (a second section, a roll-off, a reflection) would destroy that.
+      </p>
+    </div>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Band-pass</td><td>A filter that passes one band of frequencies and cuts the rest.</td></tr>
+        <tr><td>Second-order</td><td>A filter with one resonance. Its skirts fall 6 dB per octave.</td></tr>
+        <tr><td>Q</td><td>How sharp the resonance is. The bandwidth is the centre frequency divided by Q.</td></tr>
+        <tr><td>Octave</td><td>A doubling of frequency.</td></tr>
+        <tr><td>Skirts</td><td>The sloping sides of the peak.</td></tr>
+        <tr><td>−3 dB points</td><td>The two frequencies where the response is 3 dB below the centre.</td></tr>
+        <tr>
+          <td>Burst decay</td>
+          <td>A decay surface counted in periods of each frequency, not in milliseconds.</td>
+        </tr>
+        <tr>
+          <td>CSD</td>
+          <td>
+            Cumulative spectral decay. A surface of spectra, each cut a little later after the
+            impulse. It shows what keeps ringing.
+          </td>
+        </tr>
+        <tr>
+          <td>Smoothing</td>
+          <td>Averages the trace over a fraction of an octave. It costs height on a sharp peak.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Set it up</h2>
+    <ol>
+      <li>Choose <strong>Simulator</strong> in the <strong>Analyzer</strong> dropdown in the status bar.</li>
+      <li>Choose <strong>Bandpass</strong> in the <strong>DUT</strong> dropdown, in the group <strong>Linear — response, no distortion</strong>.</li>
+      <li>Leave <strong>Noise</strong> ticked. Leave <strong>Hum</strong> unticked.</li>
+    </ol>
 
     <h2>What to expect, in numbers</h2>
     <SettingsTable
@@ -76,21 +126,34 @@ const csdSeries = computed<ManualSeries[]>(() =>
         ['Phase', '+90° well below, 0° at the centre, −90° well above'],
         ['Burst decay', `${BANDPASS_DB_PER_PERIOD.toFixed(2)} dB per period at 1 kHz; the app reads 1.369`],
         ['CSD', `${BANDPASS_DB_PER_PERIOD.toFixed(2)} dB per millisecond along the 1 kHz ridge`],
-        ['THD', '0.000 %; with Harmonics ticked, the generator’s 0.51 % at 1 kHz — elsewhere the fundamental is attenuated and the harmonics are not, so THD climbs steeply either side'],
+        ['THD', '0.000 % with Harmonics unticked. With Harmonics ticked (the default): the generator’s 0.51 % at 1 kHz. Elsewhere the fundamental is attenuated and the harmonics are not, so THD climbs steeply either side.'],
       ]"
     />
 
-    <h2>Measurements</h2>
+    <h2>What to measure with it</h2>
     <ul>
-      <li><a href="#" @click.prevent="showPage('impulse-response')">Impulse response</a> — the burst decay and CSD, checked against arithmetic.</li>
-      <li><a href="#" @click.prevent="showPage('frequency-response')">Frequency response</a> — a peak, and the case for the <em>Peak</em> bandwidth reference.</li>
-      <li><a href="#" @click.prevent="showPage('stepped-response')">Stepped sine response</a> — the same peak, and a reason to raise steps per octave.</li>
-      <li><a href="#" @click.prevent="showPage('fft-spectrum')">FFT analysis</a> — a 1 kHz tone passes untouched; move it to 500 Hz and it comes back 29.6 dB down (with Harmonics ticked, its harmonics 6 dB per octave less attenuated).</li>
+      <li>
+        <a href="#" @click.prevent="showPage('impulse-response')">Impulse response</a> — the burst
+        decay and CSD, checked against arithmetic.
+      </li>
+      <li>
+        <a href="#" @click.prevent="showPage('frequency-response')">Frequency response</a> — a peak,
+        and the case for the <em>Peak</em> bandwidth reference.
+      </li>
+      <li>
+        <a href="#" @click.prevent="showPage('stepped-response')">Stepped sine response</a> — the
+        same peak, and a reason to raise steps per octave.
+      </li>
+      <li>
+        <a href="#" @click.prevent="showPage('fft-spectrum')">FFT analysis</a> — a 1 kHz tone passes
+        untouched. Move it to 500 Hz and it comes back 29.6 dB down. With Harmonics ticked, its
+        harmonics are 6 dB per octave less attenuated.
+      </li>
       <li>
         <a href="#" @click.prevent="showPage('thd-vs-frequency')">THD vs frequency</a> — zero, the
-        filter being linear; with Harmonics ticked, a deep V with its floor at 1 kHz: away from the
-        centre the fundamental is attenuated far more than its harmonics, so the ratio grows. Not
-        distortion; the response acting on the ratio.
+        filter being linear. With Harmonics ticked, you see a deep V with its floor at 1 kHz. Away
+        from the centre, the fundamental is attenuated far more than its harmonics, so the ratio
+        grows. That is not distortion. It is the response acting on the ratio.
       </li>
       <li><a href="#" @click.prevent="showPage('impedance')">Impedance</a> — not applicable.</li>
     </ul>
@@ -98,7 +161,8 @@ const csdSeries = computed<ManualSeries[]>(() =>
     <h2>Frequency response</h2>
     <SettingsTable
       :rows="[
-        ['Set generator by', 'Output voltage, 0 dBV'],
+        ['Set generator by', 'DUT output voltage, 0 dBV'],
+        ['Signal', 'Sweep (chirp)'],
         ['Frequency span (Hz)', '24000'],
         ['Chirp start (Hz)', '2'],
         ['Resolution (Hz)', '1.46'],
@@ -108,6 +172,10 @@ const csdSeries = computed<ManualSeries[]>(() =>
         ['Bandwidth reference', 'Peak'],
       ]"
     />
+    <ol>
+      <li>Choose the settings above.</li>
+      <li>Press <strong>Single</strong> in the measurement bar.</li>
+    </ol>
     <ManualChart
       :series="frSeries"
       :x-min="4"
@@ -135,36 +203,55 @@ const csdSeries = computed<ManualSeries[]>(() =>
       :height="200"
       caption="The same peak between 900 and 1100 Hz: the −3 dB points at exactly 975 and 1025 Hz unsmoothed; through 1/24-octave smoothing the top is 0.34 dB lower and the −3 dB band 57 Hz wide."
     />
+    <p>You should see two lessons.</p>
     <p>
-      This is the model that makes the case for the <strong>Peak</strong> bandwidth reference: there
-      is no passband to take a median over. Under the default passband median the reference lands at
-      −25 dB (the median of the skirts between 200 Hz and 2 kHz) and the "−3 dB band" reads
-      549 Hz – 1.8 kHz, which describes the skirts. Under Peak, the ±1 dB and −3 dB rows are the
-      resonance's own widths — 985 – 1015 Hz and 972 – 1029 Hz through the default smoothing — and
-      the symmetric ±1 dB search is the same as a one-sided one, since nothing in a trace exceeds
-      its own maximum.
+      <strong>This model makes the case for the Peak bandwidth reference.</strong> It has no
+      passband to take a median over.
+    </p>
+    <ul>
+      <li>
+        Under the default passband median, the reference lands at −25 dB. That is the median of the
+        skirts between 200 Hz and 2 kHz. The "−3 dB band" reads 549 Hz – 1.8 kHz. That describes the
+        skirts.
+      </li>
+      <li>
+        Under Peak, the ±1 dB and −3 dB rows are the resonance's own widths: 985 – 1015 Hz and
+        972 – 1029 Hz through the default smoothing.
+      </li>
+      <li>
+        The symmetric ±1 dB search is then the same as a one-sided one. Nothing in a trace exceeds
+        its own maximum.
+      </li>
+    </ul>
+    <p>
+      <strong>It also shows what Smoothing costs on a sharp feature.</strong> The default 1/24 octave
+      is 29 Hz wide at 1 kHz. The peak is {{ bandwidthHz.toFixed(0) }} Hz wide. So the top reads
+      −0.34 dB instead of 0.00. The −3 dB band reads 57 Hz instead of 50. That is the power average
+      of a peak with its own shoulders.
     </p>
     <p>
-      And it is the model that shows what <strong>Smoothing</strong> costs on a sharp feature. The
-      default 1/24 octave is 29 Hz wide at 1 kHz, against a {{ bandwidthHz.toFixed(0) }} Hz peak:
-      the top reads −0.34 dB instead of 0.00 and the −3 dB band 57 Hz instead of 50. That is the
-      power average of a peak with its own shoulders. Set Smoothing to None and both numbers come
-      back exactly; on the marginally stable model, whose peak is 2 Hz wide, the same setting hides
-      10 dB of it.
+      Set Smoothing to None and both numbers come back exactly. On the marginally stable model, whose
+      peak is 2 Hz wide, the same setting hides 10 dB of it.
     </p>
 
     <h2>Impulse response</h2>
     <SettingsTable
       :rows="[
-        ['Set generator by', 'Output voltage, 0 dBV'],
+        ['Set generator by', 'DUT output voltage, 0 dBV'],
+        ['Signal', 'Sweep (chirp). New impulse measurements start on Pink PN, which has no harmonic curves.'],
         ['Frequency span (Hz)', '24000'],
-        ['Divide by', 'Nothing (the generated sweep)'],
+        ['Divide by', 'None (the generated sweep)'],
         ['Gate: Before (ms) / After (ms)', '1 / 20 — long enough to hold the whole ring'],
         ['Gate window', 'Hann'],
-        ['Burst decay', 'Prefer frequency, 30 periods, 8 points per period'],
-        ['Cumulative spectral decay', 'Apodizing window, 2048 samples (43 ms), 0.2 ms rise'],
+        ['Burst decay', 'Time-frequency resolution 1/3 octave (older projects call it Prefer frequency), Max periods 30, Points per period 8'],
+        ['Cumulative spectral decay', 'Analysis: CSD, apodizing window; FFT length 2048 samples (43 ms); Rise time 0.2 ms'],
       ]"
     />
+    <ol>
+      <li>Choose the settings above. The decay settings are in the <strong>Decay</strong> item of the icon rail.</li>
+      <li>Press <strong>Single</strong>.</li>
+      <li>Pick <strong>Impulse response</strong>, then <strong>Burst decay</strong>, then <strong>Cumulative spectral decay</strong> in the chart card's toolbar.</li>
+    </ol>
     <ManualChart
       :series="impulseSeries"
       :x-log="false"
@@ -190,12 +277,10 @@ const csdSeries = computed<ManualSeries[]>(() =>
       caption="Expected burst decay at 1 kHz (Prefer frequency) against a line of exactly 1.36 dB per period: the wavelet opens up over the first three periods, then the two are parallel. The screen's readout for this slope is 1.369."
     />
     <p>
-      The straight part is the number. Read the slope anywhere after the first three periods — the
-      wavelet is four periods wide at half maximum, so the first few points are the analysis opening
-      rather than the filter decaying — and it is {{ BANDPASS_DB_PER_PERIOD.toFixed(2) }} dB per
-      period within a hundredth. Nothing else in the app can be checked this directly, which is why
-      any change to this model (a second section, a roll-off, a reflection) destroys the only number
-      in it that is verified against arithmetic rather than against itself.
+      The straight part is the number. Read the slope anywhere after the first three periods. The
+      wavelet is four periods wide at half maximum. So the first few points are the analysis opening
+      up, not the filter decaying. After that, the slope is
+      {{ BANDPASS_DB_PER_PERIOD.toFixed(2) }} dB per period, within a hundredth.
     </p>
     <ManualChart
       :series="csdSeries"
@@ -209,12 +294,14 @@ const csdSeries = computed<ManualSeries[]>(() =>
       caption="Expected CSD slices at 0, 2, 4, 6, 8 and 10 ms under a 43 ms apodizing window: one ridge at 1 kHz, stepping down 2.7 dB every 2 ms — 1.36 dB per millisecond, the same figure, because a period of 1 kHz is a millisecond."
     />
     <p>
-      The default 5 ms CSD window is too short for this: at 187 Hz per bin the ridge is a broad
-      hump and the slices blur the decay over the window's own length. Lengthen it to 2048 samples
-      and the ridge sharpens to its true width while each slice still steps down the same
-      {{ BANDPASS_DB_PER_PERIOD.toFixed(2) }} dB per millisecond. That trade — resolution against
-      time blur — is the CSD's only real setting, and this model is where you can see both sides of
-      it against a known answer.
+      The default 5 ms CSD window is too short for this. At 187 Hz per bin, the ridge is a broad
+      hump. The slices blur the decay over the window's own length.
+    </p>
+    <p>
+      Lengthen the window to 2048 samples. The ridge sharpens to its true width. Each slice still
+      steps down the same {{ BANDPASS_DB_PER_PERIOD.toFixed(2) }} dB per millisecond. That trade is
+      resolution against time blur. It is the CSD's only real setting. This model lets you see both
+      sides of it against a known answer.
     </p>
   </div>
 </template>

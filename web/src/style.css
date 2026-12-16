@@ -1357,6 +1357,183 @@
   font-size: 12px;
 }
 
+/* A Mermaid diagram (ManualDiagram.vue). Deliberately NOT inside `.manual-figure`: that class sets
+   `fill: none` and a currentColor stroke on every `svg` below it, which is right for a hand-drawn
+   line figure and would empty every box of a Mermaid one, whose colours are written into the SVG. */
+.manual-diagram {
+  margin: 0.5rem 0 1rem;
+  overflow-x: auto;
+}
+.manual-diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.manual-diagram figcaption {
+  font-size: 0.75rem;
+  color: rgb(115 115 115);
+  margin-top: 0.35rem;
+  text-align: center;
+}
+.dark .manual-diagram figcaption {
+  color: rgb(163 163 163);
+}
+.manual-diagram-loading {
+  font-size: 0.75rem;
+  color: rgb(115 115 115);
+  padding: 1rem 0;
+}
+.manual-diagram-failed {
+  border-left: 3px solid rgb(220 38 38);
+  padding: 0.4rem 0.75rem;
+  font-size: 0.8125rem;
+}
+.manual-diagram-failed pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+}
+
+/* Expanding a manual figure (useFigureExpand.ts, ManualFigureViewer.vue). One floating button, owned
+   by the manual dialog, sits at the corner of whichever figure the pointer or the keyboard is on. */
+.manual-prose figure[data-expandable] {
+  position: relative;
+  cursor: zoom-in;
+  border-radius: 0.375rem;
+}
+.manual-prose figure[data-expandable]:focus-visible {
+  outline: 2px solid rgb(59 130 246);
+  outline-offset: 3px;
+}
+.manual-expand-button {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(212 212 212);
+  background: var(--surface-panel);
+  color: rgb(64 64 64);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+  cursor: pointer;
+}
+.manual-expand-button:hover {
+  background: rgb(245 245 245);
+  color: rgb(23 23 23);
+}
+.dark .manual-expand-button {
+  border-color: rgb(82 82 82);
+  color: rgb(212 212 212);
+}
+.dark .manual-expand-button:hover {
+  background: rgb(38 38 38);
+  color: rgb(245 245 245);
+}
+
+/* The larger view. A second modal dialog over the manual's own. */
+.manual-viewer {
+  margin: auto;
+  padding: 0;
+  width: min(96vw, 1500px);
+  max-width: none;
+  max-height: 94vh;
+  border: 1px solid rgb(212 212 212);
+  border-radius: 0.75rem;
+  background: var(--surface-panel);
+  color: rgb(38 38 38);
+}
+.dark .manual-viewer {
+  border-color: rgb(64 64 64);
+  color: rgb(212 212 212);
+}
+.manual-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.manual-viewer::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.manual-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid rgb(229 229 229);
+  flex-shrink: 0;
+}
+.dark .manual-viewer-bar {
+  border-bottom-color: rgb(64 64 64);
+}
+.manual-viewer-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.manual-viewer-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding: 0 0.6rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  color: inherit;
+}
+.manual-viewer-button:hover {
+  background: rgb(245 245 245);
+}
+.dark .manual-viewer-button:hover {
+  background: rgb(38 38 38);
+}
+.manual-viewer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+}
+/* A drawing is vector, so it is drawn at the width of the window and stays sharp. The prose rules
+   that cap a figure at a column's width are overruled here; Mermaid writes its own max-width into
+   the SVG, hence the !important. */
+.manual-viewer-body figure {
+  margin: 0;
+}
+.manual-viewer-body figure svg {
+  display: block;
+  margin: 0 auto;
+  height: auto;
+}
+.manual-viewer-body figure img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.manual-viewer-actual figure img {
+  max-width: none;
+}
+
+/* A formula (ManualMath.vue). A display formula can be wider than a narrow manual column, and
+   scrolling it sideways is better than letting it push the whole dialog wider. */
+.manual-math-block {
+  margin: 0.6rem 0 0.9rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.manual-math-block .katex-display {
+  margin: 0.2rem 0;
+}
+.manual-math .katex {
+  font-size: 1.05em;
+}
+
 /* ---------------------------------------------------------------------------------------------
    THE POLES AND ZEROS / TRANSFER FUNCTION PANELS (Joost's mockup "Poles & zeros · R1 frequency map
    + table", docs/design/Poles zeros/, 2026-12-06).

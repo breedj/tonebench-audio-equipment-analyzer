@@ -46,14 +46,53 @@ const impulseMarkers: ManualMarker[] = [{ x: PROCESSOR_LATENCY_MS, label: `${PRO
     <h1>DSP processor (12 ms)</h1>
 
     <p>
-      A digital processor: a fourth-order Butterworth low-pass at <strong>{{ PROCESSOR_CORNER_HZ / 1000 }} kHz</strong>
-      — maximally flat below it, −3 dB at the corner, falling 24 dB per octave above — and
-      <strong>{{ PROCESSOR_LATENCY_MS }} ms of pure latency</strong>, {{ delaySamples48k }} samples at
-      48 kHz, 2304 at 192 kHz. It is the only model with a delay. Everything else here answers
-      within a sample, so on every other model the frequency-response screen's
-      <em>DUT delay</em> readout is the chirp's arbitrary rotation and nothing more, and the impulse
-      response's peak is always at zero. This one puts the impulse 12 ms in and gives the delay
-      readout a real number to report.
+      This model is a digital processor. It has two parts:
+    </p>
+    <ul>
+      <li>
+        A fourth-order Butterworth low-pass at <strong>{{ PROCESSOR_CORNER_HZ / 1000 }} kHz</strong>.
+        It is maximally flat below the corner. It is −3 dB at the corner. It falls 24 dB per octave above it.
+      </li>
+      <li>
+        <strong>{{ PROCESSOR_LATENCY_MS }} ms of pure latency</strong>. That is {{ delaySamples48k }} samples
+        at 48 kHz and 2304 at 192 kHz.
+      </li>
+    </ul>
+    <p>
+      It is the only model with a pure delay. Every other model answers within a sample. On those models
+      the frequency-response screen's <em>DUT delay</em> readout is only the chirp's arbitrary
+      rotation. The impulse response's peak is always at zero. This model puts the impulse
+      12 ms in. It gives the delay readout a real number to report.
+    </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>DUT</td><td>Device under test. In the simulator it is the model you pick in the status bar.</td></tr>
+        <tr><td>Latency, delay</td><td>The time the signal spends inside the device before it comes out.</td></tr>
+        <tr><td>Low-pass</td><td>A filter that passes low frequencies and cuts high ones.</td></tr>
+        <tr><td>Butterworth</td><td>A filter type that is as flat as possible in the passband.</td></tr>
+        <tr><td>Corner</td><td>The frequency where the response has fallen by 3 dB.</td></tr>
+        <tr><td>Chirp</td><td>A sweep that glides through all the frequencies in one record. The frequency-response screen plays it.</td></tr>
+        <tr><td>Phase</td><td>How far the output wave is shifted against the input, in degrees.</td></tr>
+        <tr><td>Impulse response</td><td>What the DUT outputs for one very short pulse. It shows when and how the signal arrives.</td></tr>
+        <tr><td>Gate</td><td>The window that keeps a stretch of the impulse response and discards the rest.</td></tr>
+        <tr><td>Nyquist</td><td>Half the sample rate. It is the highest frequency the analyzer can capture. The Nyquist <em>view</em> is a different thing: a plot of the response as one complex curve.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Pick the model</h2>
+    <ol>
+      <li>In the status bar, set the analyzer to <strong>Simulator</strong>.</li>
+      <li>Open the <strong>DUT</strong> list. Choose <strong>DSP processor (12 ms)</strong> in the group <em>Linear — response, no distortion</em>.</li>
+      <li>Leave <strong>Noise</strong> ticked. Leave <strong>Hum</strong> unticked.</li>
+    </ol>
+    <p>
+      <strong>Harmonics</strong> starts ticked. It shows only on screens that read distortion.
+      Untick it for a clean 0.000 % THD.
     </p>
 
     <h2>What to expect, in numbers</h2>
@@ -62,33 +101,35 @@ const impulseMarkers: ManualMarker[] = [{ x: PROCESSOR_LATENCY_MS, label: `${PRO
       :rows="[
         ['Gain', '0.00 dB to 15 kHz, −0.13 dB at 18 kHz, −3.01 dB at 20 kHz, −24.7 dB at 22 kHz'],
         ['DUT delay', `${delaySamples48k} samples at a 24 kHz span (${PROCESSOR_LATENCY_MS}.0 ms); 1152 at 48 kHz; 2304 at 96 kHz`],
-        ['Phase, delay removed', 'the filter’s own: 0° through the passband, turning to −180° at the corner'],
-        ['Phase, delay restored', `a slope of ${(360 * PROCESSOR_LATENCY_MS / 1000 * 1000).toFixed(0)}° per kilohertz — 240 turns by 20 kHz`],
+        ['Phase, delay removed', 'The filter’s own: 0° through the passband, turning to −180° at the corner.'],
+        ['Phase, delay restored', `A slope of ${(360 * PROCESSOR_LATENCY_MS / 1000 * 1000).toFixed(0)}° per kilohertz. That is 240 turns by 20 kHz.`],
         ['−3 dB corners', `< start, ${formatHz(bw.threeDbHighHz!)}`],
         ['±1 dB corners', `< start, ${formatHz(bw.oneDbHighHz!)}`],
-        ['Impulse', `a symmetric-looking pulse at t = ${PROCESSOR_LATENCY_MS} ms, ringing briefly at the corner`],
-        ['THD', '0.000 %; with Harmonics ticked, the generator’s 0.51 % until the harmonics reach the corner'],
+        ['Impulse', `A symmetric-looking pulse at t = ${PROCESSOR_LATENCY_MS} ms. It rings briefly at the corner.`],
+        ['THD, Harmonics unticked', '0.000 %'],
+        ['THD, Harmonics ticked (the default)', 'The generator’s 0.51 % until the harmonics reach the corner.'],
       ]"
     />
 
     <h2>Measurements</h2>
     <ul>
-      <li><a href="#" @click.prevent="showPage('frequency-response')">Frequency response</a> — the one to see the delay readout and the <em>Restore removed delay</em> option on.</li>
-      <li><a href="#" @click.prevent="showPage('impulse-response')">Impulse response</a> — an impulse that is not at zero, and what the gate does about it.</li>
-      <li><a href="#" @click.prevent="showPage('stepped-response')">Stepped sine response</a> — the same brick wall, and a phase that wraps 240 times.</li>
-      <li><a href="#" @click.prevent="showPage('thd-vs-frequency')">THD vs frequency</a> — zero; with Harmonics ticked, flat at 0.51 % until 10 kHz, where H2 crosses the corner and D2 disappears; D3 goes at 6.7 kHz.</li>
-      <li><a href="#" @click.prevent="showPage('fft-spectrum')">FFT analysis</a> and <a href="#" @click.prevent="showPage('thd-vs-amplitude')">THD vs amplitude</a> — as the straight wire at 1 kHz; with Harmonics ticked, a 10 kHz tone loses its second harmonic.</li>
-      <li><a href="#" @click.prevent="showPage('impedance')">Impedance</a> — not applicable.</li>
+      <li><button type="button" class="manual-link" @click="showPage('frequency-response')">Frequency response</button>: the one to see the delay readout. It also has the <em>Restore removed delay</em> option.</li>
+      <li><button type="button" class="manual-link" @click="showPage('impulse-response')">Impulse response</button>: an impulse that is not at zero, and what the gate does about it.</li>
+      <li><button type="button" class="manual-link" @click="showPage('stepped-response')">Stepped sine response</button>: the same brick wall, and a phase that wraps 240 times.</li>
+      <li><button type="button" class="manual-link" @click="showPage('thd-vs-frequency')">THD vs frequency</button>: zero with Harmonics unticked. With it ticked, the line is flat at 0.51 % until 10 kHz. There H2 crosses the corner and D2 disappears. D3 goes at 6.7 kHz.</li>
+      <li><button type="button" class="manual-link" @click="showPage('fft-spectrum')">FFT analysis</button> and <button type="button" class="manual-link" @click="showPage('thd-vs-amplitude')">THD vs amplitude</button>: the same as the straight wire at 1 kHz. With Harmonics ticked, a 10 kHz tone loses its second harmonic.</li>
+      <li><button type="button" class="manual-link" @click="showPage('impedance')">Impedance</button>: not applicable.</li>
     </ul>
 
     <h2>Frequency response</h2>
+    <p>Run the chirp measurement with these settings.</p>
     <SettingsTable
       :rows="[
         ['Set generator by', 'Output voltage, 0 dBV'],
         ['Frequency span (Hz)', '24000'],
         ['Chirp start (Hz)', '2'],
         ['Resolution (Hz)', '1.46'],
-        ['Right channel is reference', 'On — the delay is only recovered against a measured reference'],
+        ['Right channel is reference', 'On. The delay is only recovered against a measured reference.'],
         ['Smoothing', '1/24 octave'],
         ['Averages', '1'],
         ['Bandwidth reference', 'Passband median, 200 – 2000 Hz'],
@@ -111,12 +152,15 @@ const impulseMarkers: ManualMarker[] = [{ x: PROCESSOR_LATENCY_MS, label: `${PRO
       caption="Expected Bode plot: flat, then a fourth-order corner at 20 kHz; the phase is the filter's own once the screen has removed the 576-sample delay it recovered from the impulse."
     />
     <p>
-      The progress line above the chart reads <strong>DUT delay {{ delaySamples48k }} samples</strong>
-      (576.8 measured — the fourth-order filter puts its group delay of a fraction of a sample on top
-      of the processor's 576). That figure is real only because the right channel is the reference:
-      both spectra come from one capture, so the chirp's arbitrary rotation cancels and what is left
-      is the DUT. Against the generated sweep the same readout is not shown at all, since it would be
-      a random number between 0 and the record length.
+      The progress line above the chart reads <strong>DUT delay {{ delaySamples48k }} samples</strong>.
+      The measured figure is 576.8. The fourth-order filter adds a group delay of a fraction of a
+      sample to the processor's 576.
+    </p>
+    <p>
+      This figure is real only because the right channel is the reference. Both spectra then come
+      from one capture, so the chirp's arbitrary rotation cancels. What is left is the DUT.
+      Against the generated sweep, the screen does not show the readout at all. It would be a
+      random number between 0 and the record length.
     </p>
     <ManualChart
       :series="rawPhaseSeries"
@@ -130,20 +174,24 @@ const impulseMarkers: ManualMarker[] = [{ x: PROCESSOR_LATENCY_MS, label: `${PRO
       caption="The same phase with the delay left in — what Restore removed delay shows on the Nyquist view, drawn wrapped: 12 ms is 4.3° per hertz, so the trace wraps every 83 Hz and reads as a solid band above a few hundred hertz."
     />
     <p>
-      That second picture is why the delay is removed by default. Twelve milliseconds is 240 full
-      turns across the band; unwrapped it is a straight line to −86 400°, wrapped it is noise, and
-      either way it hides the two hundred degrees the filter itself contributes. On the Nyquist and
-      Nichols views <strong>Restore removed delay</strong> puts it back, and the contour becomes the
-      physical one — a spiral of 240 turns — which is the right picture if the question is about
-      loop stability with this processor inside the loop, and the wrong one for anything else.
+      The second picture is why the screen removes the delay by default. Twelve milliseconds is
+      240 full turns across the band. Unwrapped, it is a straight line down to −86 400°. Wrapped,
+      it looks like noise. Either way it hides the two hundred degrees the filter itself adds.
+    </p>
+    <p>
+      To see the delay, tick <strong>Restore removed delay</strong>. It is in the
+      <strong>Display</strong> item of the icon rail. On the Nyquist and Nichols views the contour
+      then becomes the physical one: a spiral of 240 turns. Use that picture to study loop
+      stability with this processor inside the loop. Do not use it for anything else.
     </p>
 
     <h2>Impulse response</h2>
+    <p>Run the impulse measurement with these settings.</p>
     <SettingsTable
       :rows="[
         ['Set generator by', 'Output voltage, 0 dBV'],
         ['Frequency span (Hz)', '24000'],
-        ['Divide by', 'Right input channel — so the impulse lands at its true delay'],
+        ['Divide by', 'Right input channel, so the impulse lands at its true delay'],
         ['Gate: Before (ms) / After (ms)', '1 / 20'],
         ['Gate window', 'Hann'],
       ]"
@@ -162,13 +210,19 @@ const impulseMarkers: ManualMarker[] = [{ x: PROCESSOR_LATENCY_MS, label: `${PRO
       caption="Expected impulse response, drawn against the sweep's own time axis: nothing for 12 ms, then a 20 kHz-band-limited pulse with the fourth-order filter's short pre- and post-ring."
     />
     <p>
-      The impulse screen puts the <em>peak</em> at t = 0 whatever its delay, so what you see on
-      screen is the pulse at the origin with the gate either side of it, and the 12 ms is reported
-      as the delay rather than drawn as empty space. The gate's <em>Before</em> then keeps what is
-      ahead of the peak — here the filter's own pre-ring, a fraction of a millisecond of it — which
-      is why that field is never zero: a band-limited impulse rings before itself. Divide by
-      <strong>Nothing</strong> instead and the rotation is arbitrary, the peak is found just the
-      same, and the delay is simply unknown; the gated response is identical either way.
+      The impulse screen puts the <em>peak</em> at t = 0, whatever its delay. On screen you see the
+      pulse at the origin with the gate on either side. The screen reports the 12 ms as the delay.
+      It does not draw it as empty space.
+    </p>
+    <p>
+      The gate's <em>Before</em> field keeps what lies ahead of the peak. Here that is the
+      filter's own pre-ring, a fraction of a millisecond. That is why the field is never zero:
+      a band-limited impulse rings before itself.
+    </p>
+    <p>
+      Set <strong>Divide by</strong> to <strong>Nothing</strong> and the rotation is arbitrary.
+      The screen still finds the peak. The delay is then simply unknown. The gated response is
+      identical either way.
     </p>
   </div>
 </template>

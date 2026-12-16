@@ -29,13 +29,54 @@ const deviation = computed<ManualSeries[]>(() => [
     <h1>Tape 3150</h1>
 
     <p>
-      Not a DUT but a <em>source</em>: what the simulator puts on its input in place of its own
-      generator, like the 1 kHz and pink-noise sources under <strong>Source</strong> in the status
-      bar. It is a 3150 Hz wow &amp; flutter test tone at −20 dBV, on both inputs, from a deck that
-      runs slightly fast and does not turn quite steadily. It is there for the
-      <button type="button" class="manual-link" @click="showPage('wow-flutter')">Wow &amp; flutter</button>
-      measurement, whose answer it gives in closed form.
+      This is not a DUT. It is a <em>source</em>. It is what the simulator puts on its input in place of
+      its own generator. The 1 kHz and Pink sources work the same way. It is a 3150 Hz wow &amp; flutter
+      test tone at −20 dBV, on both inputs. It comes from a deck that runs slightly fast and does not turn
+      quite steadily.
     </p>
+    <p>
+      It is there for the
+      <button type="button" class="manual-link" @click="showPage('wow-flutter')">Wow &amp; flutter</button>
+      measurement. The source gives that measurement's answer in closed form.
+    </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Wow</td><td>Slow speed wander of a tape or record. It lies between 0.5 and 6 Hz.</td></tr>
+        <tr><td>Flutter</td><td>Fast speed wander. It lies between 6 and 200 Hz.</td></tr>
+        <tr><td>Speed error</td><td>How far the average speed is from correct. Here the deck runs 0.3 % fast.</td></tr>
+        <tr><td>Weighting</td><td>A filter that makes the figure match how audible the wander is. It is the CCIR 409 curve.</td></tr>
+        <tr><td>2σ (AES6)</td><td>The level that 95 % of the weighted deviation stays under.</td></tr>
+        <tr><td>JIS RMS</td><td>The weighted root-mean-square deviation, as the Japanese standard quotes it.</td></tr>
+        <tr><td>Drift</td><td>Very slow speed change, below 0.2 Hz.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>How to run it</h2>
+    <ol>
+      <li>Open a <strong>Wow &amp; flutter</strong> measurement.</li>
+      <li>
+        In the status bar, set <strong>In</strong> to <strong>Tape 3150</strong>. The <strong>In</strong>
+        box shows only on the FFT analysis and Wow &amp; flutter screens, or while a source is on. Press
+        the <strong>⋯</strong> button to show every simulator knob.
+      </li>
+      <li>
+        Open the <strong>Tone</strong> item on the icon rail (Setup group). <strong>Leave Source on
+        Record.</strong>
+      </li>
+      <li>Press <strong>Run</strong>. Read for at least 30 s.</li>
+    </ol>
+    <div class="manual-note">
+      <p>
+        Play tone switches the generator on. The simulator's input then still carries this source,
+        whatever is played. The source replaces the generator at the input. So Record is the honest
+        setting here.
+      </p>
+    </div>
 
     <h2>The transport</h2>
     <SettingsTable
@@ -47,8 +88,8 @@ const deviation = computed<ManualSeries[]>(() => [
       ]"
     />
     <p>
-      Both depths are of the mean frequency, the standards' reference. The tone's phase is the exact
-      integral of that frequency, so nothing in the source is an approximation, and the run's figures
+      Both depths are of the mean frequency, which is the standards' reference. The tone's phase is the
+      exact integral of that frequency. So nothing in the source is an approximation. The run's figures
       have an answer to be checked against.
     </p>
     <ManualChart
@@ -76,14 +117,22 @@ const deviation = computed<ManualSeries[]>(() => [
         ['Drift', 'About 0.013 %, though the source has none: the wow seen through the skirt of the 0.2 Hz low-pass the drift is read through, (0.2 / 0.556)² of 0.100 %. A real drift reads the same way, with the wow’s share on top.'],
       ]"
     />
+    <p>
+      A 30 s run on the simulator read these figures:</p>
+    <ul>
+      <li>Speed +0.301 %.</li>
+      <li>Weighted 2σ 0.0669 %, weighted RMS 0.0364 % and weighted peak 0.0724 %.</li>
+      <li>Wow 0.0707 % and flutter 0.0354 %.</li>
+      <li>Spectrum lines 0.100 % at 0.559 Hz and 0.050 % at 9.60 Hz.</li>
+    </ul>
+    <p>
+      These match the closed form above.
+    </p>
 
     <div class="manual-note">
       <p>
-        Leave this screen's own Source on <strong>Record</strong>: Play tone switches the generator on,
-        and the simulator's input then carries this source regardless — what replaces the generator at
-        the input is the source, whatever is played. The other knobs still act: Noise and Hum add to
-        the input, and with enough of either the floor shows in the spectrum as a carpet under the two
-        lines.
+        The other knobs still act. <strong>Noise</strong> and <strong>Hum</strong> add to the input. With
+        enough of either, the floor shows in the spectrum as a carpet under the two lines.
       </p>
     </div>
   </div>

@@ -1,0 +1,32 @@
+// The Pass-through page: the generator set to Pass-through, the status bar while it plays, and the screen.
+// The simulator's "In" source stands in for a CD player at the analyzer's input.
+import { launch, shot, openApp, selectMeasurement } from './lib.mjs'
+
+const { browser, page } = await launch({ reset: false })
+await openApp(page)
+await selectMeasurement(page, 'FFT 1 kHz loopback')
+await page.getByRole('button', { name: 'Clear', exact: true }).first().click().catch(() => {})
+await page.waitForTimeout(500)
+await page.keyboard.press('Alt+1')
+await page.waitForTimeout(900)
+await page.getByRole('button', { name: /Sine tones|Pass-through/ }).first().click()
+await page.waitForTimeout(700)
+await page.locator('dialog[open]').getByText('Pass-through', { exact: true }).first().click()
+await page.getByRole('button', { name: 'Apply', exact: true }).click()
+await page.waitForTimeout(900)
+await page.mouse.move(900, 300)
+await shot(page, 'passthrough-generator', { x: 0, y: 56, width: 1100, height: 760 })
+
+const sel = page.locator('select').filter({ has: page.locator('option', { hasText: 'Tape 3150' }) }).first()
+await sel.selectOption({ label: '1 kHz' })
+await page.waitForTimeout(600)
+await page.keyboard.press('Escape')
+await page.waitForTimeout(500)
+await page.getByRole('button', { name: 'Run', exact: true }).first().click()
+await page.waitForTimeout(6000)
+await page.mouse.move(800, 400)
+await shot(page, 'passthrough-screen', { x: 0, y: 0, width: 1600, height: 900 })
+await shot(page, 'passthrough-status', { x: 0, y: 822, width: 1600, height: 78 })
+await page.getByRole('button', { name: 'Stop', exact: true }).first().click()
+await page.waitForTimeout(1500)
+await browser.close()

@@ -48,14 +48,37 @@ const row = (f: number, label: string) =>
     <h1>Fixture: 47 µF</h1>
 
     <p>
-      The {{ R }} Ω fixture with a <strong>{{ C * 1e6 }} µF capacitor</strong> and
-      <strong>{{ esr }} Ω of ESR</strong> across it: |Z| falling 6 dB per octave from
-      {{ zAt(20).ohms.toFixed(0) }} Ω at 20 Hz to under half an ohm at 10 kHz, at a phase heading
-      for −90° and stopping short of it where the ESR takes over. It is the mirror of the
-      <button type="button" class="manual-link" @click="showPage('sim-fixture-rl')">6 Ω + 1 mH fixture</button>, and the test that the phase axis has its <em>sign</em> right: an inductor and a
-      capacitor draw the same 6 dB per octave slope on a log-magnitude plot in opposite directions,
-      and only the phase says which is which.
+      This fixture is a {{ R }} Ω reference resistor. Across it sit a
+      <strong>{{ C * 1e6 }} µF capacitor</strong> and <strong>{{ esr }} Ω of ESR</strong>. Use it to check that the Impedance
+      measurement gets the <em>sign</em> of the phase right.
     </p>
+    <p>
+      Its impedance (|Z|) falls 6 dB per octave. It is {{ zAt(20).ohms.toFixed(0) }} Ω at 20 Hz and under
+      half an ohm at 10 kHz. The phase heads for −90°. It stops short of −90° where the ESR takes over.
+    </p>
+    <p>
+      It is the mirror of the
+      <button type="button" class="manual-link" @click="showPage('sim-fixture-rl')">6 Ω + 1 mH fixture</button>.
+      On a log-magnitude plot, a capacitor and an inductor draw the same 6 dB per octave slope in
+      opposite directions. Only the phase tells you which is which.
+    </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Fixture</td><td>A simulated divider that stands in for a real test fixture. It is not a DUT.</td></tr>
+        <tr><td>|Z|</td><td>Impedance magnitude. It is the opposition to current, in ohms (Ω).</td></tr>
+        <tr><td>ESR</td><td>Equivalent series resistance. It is the small resistance hidden inside every real capacitor.</td></tr>
+        <tr><td>Reactance</td><td>The opposition a capacitor offers to a changing signal. It falls as frequency rises.</td></tr>
+        <tr><td>Phase</td><td>How far the voltage lags or leads the current. A pure capacitor reads −90°.</td></tr>
+        <tr><td>Octave</td><td>A doubling of frequency.</td></tr>
+        <tr><td>Coherence</td><td>A score from 0 to 1 for how well the measurement can be trusted. 1.000 is perfect.</td></tr>
+        <tr><td>Bilinear mapping</td><td>The way the simulator turns an analog circuit into samples. "Not prewarped" means the match drifts near the top of the band.</td></tr>
+      </tbody>
+    </table>
 
     <h2>What to expect, in numbers</h2>
     <SettingsTable
@@ -67,17 +90,33 @@ const row = (f: number, label: string) =>
         row(1000, '1 kHz'),
         row(esrCornerHz, `${formatHz(esrCornerHz)} (ESR corner, −45°)`),
         row(20_000, '20 kHz'),
-        ['Median |Z|', 'about 0.38 Ω — most of the band is below the ESR corner'],
+        ['Median |Z|', 'about 0.38 Ω. Most of the band is below the ESR corner.'],
         ['Coherence', '1.000 across the band'],
       ]"
     />
 
-    <h2>Measurements</h2>
+    <h2>What to measure with it</h2>
     <ul>
-      <li><a href="#" @click.prevent="showPage('impedance')">Impedance</a> — the only measurement a fixture is for; the left input carries the generator untouched on every other screen.</li>
+      <li>
+        <a href="#" @click.prevent="showPage('impedance')">Impedance</a>. This is the only measurement a
+        fixture is for. The fixture sits on the right input, which is the load junction. The left input
+        carries the generator untouched, as the reference.
+      </li>
     </ul>
 
-    <h2>Impedance</h2>
+    <h2>How to run it</h2>
+    <ol>
+      <li>Open an <strong>Impedance</strong> measurement.</li>
+      <li>
+        In the status bar, set <strong>DUT</strong> to <strong>Fixture: 47 µF</strong>. It is under
+        <em>Impedance fixtures — for the impedance screen</em>.
+      </li>
+      <li>
+        Open the <strong>Stimulus</strong>, <strong>Fixture</strong> and <strong>Calibrate</strong> items
+        on the icon rail (Setup group). Enter the settings in the table below.
+      </li>
+      <li>Press <strong>Single</strong> in the measurement bar.</li>
+    </ol>
     <SettingsTable
       :rows="[
         ['Stimulus', 'Chirp sweep'],
@@ -108,23 +147,45 @@ const row = (f: number, label: string) =>
       :height="260"
       caption="Expected impedance: a 6 dB per octave fall at −90° until the ESR corner near 11 kHz, where |Z| flattens onto 0.3 Ω and the phase swings back towards 0°."
     />
+
+    <h2>How to read it</h2>
+    <p>The curve has two regions. Each one teaches something.</p>
+    <ul>
+      <li>
+        <strong>Below the ESR corner</strong>, the fixture is very nearly a pure capacitor. The phase
+        reads −89.9° at 20 Hz. The missing tenth of a degree is the {{ esr }} Ω of ESR against 170 Ω of
+        reactance. The phase drifts to −85° by 1 kHz as the reactance falls towards the ESR.
+      </li>
+      <li>
+        <strong>Above the corner</strong>, the ESR dominates. |Z| settles onto {{ esr }} Ω. The phase
+        climbs back towards 0°.
+      </li>
+    </ul>
     <p>
-      Two regions, and each teaches something. Below the ESR corner the fixture is very nearly a
-      pure capacitor: its phase reads −89.9° at 20 Hz, the missing tenth of a degree being the
-      {{ esr }} Ω of ESR against 170 Ω of reactance, and it drifts to −85° by 1 kHz as the reactance
-      falls towards the ESR. Above the corner the ESR dominates: |Z| settles onto {{ esr }} Ω and the
-      phase climbs back towards 0°. Reading the ESR of a real capacitor is exactly this — the floor
-      the curve flattens onto — and the phase is what confirms it is resistance and not the bottom of
-      the measurement's range. The simulator's own curve departs a little from the analog one at the
-      top of the band, for the reason the RL fixture's page explains: the bilinear mapping is not
-      prewarped, so the capacitance appears to grow towards Nyquist at a 48 kHz rate.
+      This is how you read the ESR of a real capacitor. It is the floor the curve flattens onto. The
+      phase confirms that the floor is resistance, and not the bottom of the measurement's range.
     </p>
+    <div class="manual-note">
+      <p>
+        The simulator's curve departs a little from the analog one at the top of the band. The cause is
+        the same as on the RL fixture's page. The bilinear mapping is not prewarped, so the capacitance
+        seems to grow towards Nyquist at a 48 kHz rate.
+      </p>
+    </div>
+
+    <h2>Try a lower drive level</h2>
     <p>
-      The bottom of the band is where this load makes the measurement work: at 20 Hz the junction
-      carries most of the drive and the channels are close, and at the chirp's 10 Hz start |Z| is
-      340 Ω against {{ R }}. With <strong>Noise</strong> on, that is where the coherence dips first
-      if the drive is lowered — try −40 dBV — and the phase starts to wander off −90°. On a real
-      electrolytic the same corner is where its leakage and dielectric absorption would appear; the
+      The bottom of the band is where this load makes the measurement work. At 20 Hz the junction
+      carries most of the drive and the two channels are close. At the chirp's 10 Hz start, |Z| is
+      340 Ω against {{ R }}.
+    </p>
+    <ol>
+      <li>Make sure <strong>Noise</strong> is ticked in the status bar.</li>
+      <li>Lower <strong>Drive level</strong> to −40 dBV and press <strong>Single</strong>.</li>
+      <li>Watch the bottom of the band. The coherence dips first there, and the phase starts to wander off −90°.</li>
+    </ol>
+    <p>
+      On a real electrolytic, the same corner is where leakage and dielectric absorption would show. The
       simulated capacitor has neither.
     </p>
   </div>

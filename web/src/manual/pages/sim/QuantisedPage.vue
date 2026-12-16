@@ -57,34 +57,80 @@ const loud = computed(() => harmonicsOfSine(quantise, 0.1 * Math.SQRT2, 1000, RA
     <h1>12-bit (undithered)</h1>
 
     <p>
-      A {{ QUANTISER_BITS }}-bit converter with no dither: the signal clipped at
-      ±{{ QUANTISER_FULL_SCALE_VOLTS }} V and then rounded to the nearest step of
-      <strong>{{ (QUANTISER_STEP_VOLTS * 1e6).toFixed(2) }} µV</strong>. Nothing else — no filter, no
-      curve, no memory.
+      This simulated DUT (device under test, the gear you measure) is a {{ QUANTISER_BITS }}-bit
+      converter with no dither. It clips the signal at ±{{ QUANTISER_FULL_SCALE_VOLTS }} V. Then it
+      rounds the result to the nearest step of
+      <strong>{{ (QUANTISER_STEP_VOLTS * 1e6).toFixed(2) }} µV</strong>. Nothing else is in the
+      path: no filter, no curve, no memory.
     </p>
     <p>
-      <strong>It is the one model here whose distortion gets better as the level rises</strong>, and
-      that one sentence is why it is worth having. Quantisation error is bounded by half a step
-      whatever the signal is doing, so it is a fixed quantity <em>in volts</em> — and a fixed
-      quantity under a rising signal is a ratio that falls exactly as fast as the signal climbs. The
-      triode and the clipper get worse with level, the crossover has a hump; this is the straight
-      line those are read against.
+      <strong>It is the one model here whose distortion gets better as the level rises.</strong>
+      That one sentence is why it is worth having. Quantisation error never exceeds half a step,
+      whatever the signal does. So it is a fixed quantity <em>in volts</em>. A fixed quantity under a
+      rising signal is a ratio that falls exactly as fast as the signal climbs. The triode and the
+      clipper get worse with level. The crossover model has a hump. This model is the straight line
+      those are read against.
     </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Quantise</td>
+          <td>Round a signal to the nearest of a fixed set of levels. Each level is a "code".</td>
+        </tr>
+        <tr>
+          <td>Step</td>
+          <td>The gap between two codes. Here it is {{ (QUANTISER_STEP_VOLTS * 1e6).toFixed(2) }} µV.</td>
+        </tr>
+        <tr>
+          <td>Dither</td>
+          <td>
+            A little noise added before rounding. It turns the rounding error into a steady hiss
+            instead of harmonics. This model has none.
+          </td>
+        </tr>
+        <tr>
+          <td>THD</td>
+          <td>
+            Total harmonic distortion. It adds up the extra tones at 2, 3, 4 … times the tone you
+            played.
+          </td>
+        </tr>
+        <tr>
+          <td>Harmonic</td>
+          <td>A tone at exactly 2, 3, 4 … times the tone you played. D3 is the third one.</td>
+        </tr>
+        <tr>
+          <td>RMS</td>
+          <td>Root mean square. The steady voltage that carries the same power as the signal.</td>
+        </tr>
+        <tr><td>dBV</td><td>A level in decibels against 1 volt rms.</td></tr>
+        <tr>
+          <td>Coherent</td>
+          <td>A tone that fits a whole number of cycles in the FFT record. It lands on one bin.</td>
+        </tr>
+        <tr>
+          <td>Noise floor</td>
+          <td>The faint hiss every circuit makes, the analyzer included.</td>
+        </tr>
+      </tbody>
+    </table>
 
     <h2>Why undithered</h2>
     <p>
-      Because with no dither the error is not noise. It is a deterministic function of the signal —
-      round the same sample and you get the same answer — so on a coherent tone it lands as
-      <strong>harmonics</strong> rather than as a floor, and the fewer the codes the louder they
-      are. At the bottom of the default 1 mV–1 V amplitude sweep the tone spans about three steps
-      and the spectrum is a comb; at the top it spans two thousand and what is left is close enough
-      to white to read as a floor.
+      With no dither, the error is not noise. It is a fixed function of the signal. Round the same
+      sample and you get the same answer. So on a coherent tone the error lands as
+      <strong>harmonics</strong> instead of a floor. The fewer the codes, the louder they are. At the bottom of the default 1 mV–1 V amplitude sweep, the tone spans about three steps. The spectrum is a comb. At the top, the tone spans two thousand steps. What is left is close
+      enough to white noise to read as a floor.
     </p>
     <p>
-      That is exactly what dither exists to prevent, and this model is what it looks like without
-      it. The simulator's own noise is added <em>after</em> the DUT, so it dithers nothing — which
-      is why the harmonics survive to be seen rather than being smoothed into a floor the way a real
-      converter's input noise would smooth them.
+      Dither exists to prevent exactly that. This model shows what it looks like without it. The
+      simulator's own noise is added <em>after</em> the DUT, so it dithers nothing. That is why the
+      harmonics survive to be seen. A real converter's input noise would smooth them into a floor.
     </p>
 
     <h2>What to expect, in numbers</h2>
@@ -94,19 +140,24 @@ const loud = computed(() => harmonicsOfSine(quantise, 0.1 * Math.SQRT2, 1000, RA
         ['One step', `${(QUANTISER_STEP_VOLTS * 1e6).toFixed(2)} µV — ${QUANTISER_BITS} bits over ±${QUANTISER_FULL_SCALE_VOLTS} V`],
         ['Half a step', `${halfStepDbv.toFixed(1)} dBV: a tone quieter than this never reaches a code and the output is exactly zero`],
         ['Error', `bounded by half a step at every level, RMS near Δ/√12 = ${((QUANTISER_STEP_VOLTS / Math.sqrt(12)) * 1e6).toFixed(1)} µV`],
-        ['THD at 1 mV RMS', `${quiet.thdPercent.toFixed(1)} % (D3 ${quiet.harmonicsPercent[1]!.toFixed(1)} %) — a handful of codes`],
-        ['THD at 100 mV RMS', `${loud.thdPercent.toFixed(4)} % — forty times more codes, four hundred times less distortion`],
+        ['THD at 1 mV RMS', `${quiet.thdPercent.toFixed(1)} % (D3 ${quiet.harmonicsPercent[1]!.toFixed(1)} %) from the model at 48 kS/s; the app’s sweep read 6.5 % — a handful of codes`],
+        ['THD at 100 mV RMS', `${loud.thdPercent.toFixed(4)} % from the model; the app read 0.0043 % at 99 mV. A hundred times the level, and a thousand times less distortion`],
         ['Full scale', `${QUANTISER_FULL_SCALE_VOLTS} V peak, −3.01 dBV: the same rail the solid-state model clips at, so the two can be compared directly`],
-        ['Gain', '0.00 dB at any ordinary level; up to +0.3 dB at the very bottom, where a few codes can make the fundamental larger than it went in'],
-        ['Harmonics', 'odd only; D2 reads 0.000 %, because rounding is symmetric about zero'],
+        ['Gain', '0.00 dB at any ordinary level; between −0.25 dB and +0.27 dB at the very bottom, where a few codes can make the fundamental larger or smaller than it went in'],
+        ['Harmonics', 'odd only; D2 reads about 0.000 % in the model, because rounding is symmetric about zero (the app read 0.003 % at the bottom, where the noise sits)'],
       ]"
     />
 
     <h2>THD vs amplitude</h2>
+    <p>
+      Pick <strong>12-bit (undithered)</strong> from the <strong>DUT</strong> list in the status bar.
+      Open a THD vs amplitude measurement, set up the <strong>Sweep</strong> item as below, and
+      press <strong>Run sweep</strong>.
+    </p>
     <SettingsTable
       :rows="[
-        ['Start / End (V)', '0.001 / 0.7 — stopping below the rail, or the top of the sweep is clipping rather than quantising'],
-        ['Frequency', '1 kHz'],
+        ['Start (V) / End (V)', '0.001 / 0.7 — stopping below the rail, or the top of the sweep is clipping rather than quantising'],
+        ['Frequency (Hz)', '1000'],
         ['Steps per octave', '5'],
         ['Left / Right', 'Left'],
         ['Averages per point', '4'],
@@ -128,45 +179,68 @@ const loud = computed(() => harmonicsOfSine(quantise, 0.1 * Math.SQRT2, 1000, RA
       caption="Expected THD against drive (black) with the error-to-signal ratio Δ/√12 ÷ V behind it (grey dashed). The trend is one dB down for every dB up; the scatter around it is real and is the signature — an undithered error is deterministic, so what it comes to depends on exactly how that tone's samples land between the codes."
     />
     <p>
-      The <strong>slope</strong> is the reading: one dB of distortion for every dB of level, falling.
-      It is the only curve in this simulator that does that. The <strong>scatter</strong> around it
-      is the second reading and is not noise in the measurement — run the same point twice and it
-      repeats. It is the error being a function of the signal rather than a random variable: a tone
-      whose samples happen to sit near code boundaries rounds differently from one that does not,
-      and at a handful of codes that is worth a decibel or two either way.
+      The chart is computed at 48 kS/s. The app's sweep runs at 192 kS/s, so the scatter differs.
+      The trend is the same. This is what the app read:
+    </p>
+    <SettingsTable
+      :headings="['Drive (V RMS)', 'THD']"
+      :rows="[
+        ['0.00100', '6.55 % (D3 2.76 %); gain +0.265 dB'],
+        ['0.00305', '1.24 %; gain +0.055 dB'],
+        ['0.01069', '0.142 %'],
+                ['0.02468', '0.121 %; the next point up, 0.02837, reads 0.0068 % — that is the scatter'],
+        ['0.0995', '0.0043 %'],
+        ['0.700', '0.0014 %'],
+      ]"
+    />
+    <p>
+      The <strong>slope</strong> is the reading. Distortion falls one dB for every dB of level. It is
+      the only curve in this simulator that does that. The <strong>scatter</strong> around the slope
+      is the second reading. It is not noise in the measurement. Run the same point twice and it
+      repeats. The error is a function of the signal, not a random variable. A tone whose samples
+      sit near code boundaries rounds differently from one that does not. At a handful of codes
+      that is worth a decibel or two either way.
     </p>
     <p>
-      Past 0.707 V RMS the model is clipping as well, and the curve turns up — the same knee the
+      Above 0.707 V RMS the model clips as well, and the curve turns up. The
       <button type="button" class="manual-link" @click="showPage('sim-solid-state')">
         solid-state model
       </button>
-      has, at the same rail. Keep the sweep below it to read the quantisation alone.
+      has the same knee at the same rail. Keep the sweep below 0.707 V to read the quantisation
+      alone.
     </p>
 
     <h2>Silence below half a step</h2>
     <p>
-      A tone smaller than half a step never reaches a code at all, so the output is
-      <strong>exactly zero</strong> — not quiet, zero. That is the idle-channel behaviour of every
-      undithered converter, and the most direct demonstration of why dither exists: add noise half a
-      step tall and the tone reappears, encoded in how often the converter picks one code over the
-      other, at the price of a slightly higher but uncorrelated floor.
+      A tone smaller than half a step never reaches a code. The output is then
+      <strong>exactly zero</strong>. It is not quiet. It is zero. Every undithered converter does
+      this when idle. It is the most direct demonstration of why dither exists. Add noise half a
+      step tall, and the tone reappears. It is then encoded in how often the converter picks one code
+      over the other. The price is a slightly higher floor, which is uncorrelated with the tone.
     </p>
     <p>
-      Half a step here is {{ halfStepDbv.toFixed(1) }} dBV. Put a tone at −85 dBV through it with the
-      simulator's Noise box off and the
-      <button type="button" class="manual-link" @click="showPage('fft-spectrum')">FFT screen</button>
-      shows nothing whatsoever; turn Noise on and the floor comes back but the tone does not.
+      Half a step here is {{ halfStepDbv.toFixed(1) }} dBV. Try this:
     </p>
+    <ol>
+      <li>Pick <strong>12-bit (undithered)</strong> in the <strong>DUT</strong> list.</li>
+      <li>Untick <strong>Noise</strong> in the status bar.</li>
+      <li>
+        On the
+        <button type="button" class="manual-link" @click="showPage('fft-spectrum')">FFT screen</button>,
+        play a tone at −85 dBV. The screen shows nothing at all.
+      </li>
+      <li>Tick <strong>Noise</strong>. The floor comes back, but the tone does not.</li>
+    </ol>
 
     <h2>Measurements</h2>
     <ul>
       <li>
-        <a href="#" @click.prevent="showPage('thd-vs-amplitude')">THD vs amplitude</a> — the one it
-        is for, and the only falling curve in the set.
+        <button type="button" class="manual-link" @click="showPage('thd-vs-amplitude')">THD vs amplitude</button>
+        — the one it is for, and the only falling curve in the set.
       </li>
       <li>
-        <a href="#" @click.prevent="showPage('thd-vs-frequency')">THD vs frequency</a> — flat, which
-        is itself the point: quantisation knows nothing about frequency. Put it beside the
+        <button type="button" class="manual-link" @click="showPage('thd-vs-frequency')">THD vs frequency</button>
+        — flat. That is the point: quantisation knows nothing about frequency. Put it beside the
         <button type="button" class="manual-link" @click="showPage('sim-output-transformer')">
           saturating transformer
         </button>
@@ -174,34 +248,35 @@ const loud = computed(() => harmonicsOfSine(quantise, 0.1 * Math.SQRT2, 1000, RA
         <button type="button" class="manual-link" @click="showPage('sim-slew-limited')">
           slew limiter
         </button>
-        on the same screen for the three shapes that axis can have.
+        on the same screen. You then see the three shapes that axis can have.
       </li>
       <li>
-        <a href="#" @click.prevent="showPage('fft-spectrum')">FFT analysis</a> — a 1 mV tone at
-        1 kHz draws a comb of odd harmonics standing clear of the floor. Raise the level 20 dB and
-        they drop 20 and spread out.
+        <button type="button" class="manual-link" @click="showPage('fft-spectrum')">FFT analysis</button>
+        — a 1 mV tone at 1 kHz draws a comb of odd harmonics. They stand clear of the floor. Raise the level 20 dB, and they drop 20 dB and spread out.
       </li>
       <li>
-        <a href="#" @click.prevent="showPage('oscilloscope')">Oscilloscope</a> — the staircase, if
-        you drive it quietly enough and zoom in: at 1 mV the trace is six or seven flat treads a
-        cycle.
+        <button type="button" class="manual-link" @click="showPage('oscilloscope')">Oscilloscope</button>
+        — the staircase, if you drive it quietly enough and zoom in. At 1 mV the trace is six or
+        seven flat treads a cycle.
       </li>
-      <li><a href="#" @click.prevent="showPage('impedance')">Impedance</a> — not applicable.</li>
+      <li>
+        <button type="button" class="manual-link" @click="showPage('impedance')">Impedance</button>
+        — not applicable.
+      </li>
     </ul>
 
     <h2>What it is not</h2>
     <p>
-      {{ QUANTISER_BITS }} bits is <strong>deliberately poor</strong>. A converter good enough to be
-      realistic — 20 bits, say — would put its own error below the simulator's noise floor and draw
-      a flat line, which demonstrates nothing. This one is chosen so the default 1 mV–1 V sweep
-      spans the whole of what a quantiser does, from a tone three codes wide to one two thousand
-      wide.
+      {{ QUANTISER_BITS }} bits is <strong>deliberately poor</strong>. A realistic converter, say
+      20 bits, would put its own error below the simulator's noise floor. It would draw a flat line,
+      which shows nothing. This one is chosen so the default 1 mV–1 V sweep covers everything a
+      quantiser does. The tone goes from three codes wide to two thousand wide.
     </p>
     <p>
-      It also has <strong>2<sup>N</sup> + 1 codes rather than 2<sup>N</sup></strong>: the steps span
-      ±full scale symmetrically, where a real converter's top code is one step short. One code in
-      four thousand, and taken on purpose — it keeps the transfer curve odd-symmetric, so the
-      clipping at the rails adds no second harmonic of its own and what the spectrum shows is the
+      The model also has <strong>2<sup>N</sup> + 1 codes instead of 2<sup>N</sup></strong>. The
+      steps span ±full scale symmetrically. A real converter's top code is one step short. That is
+      one code in four thousand, and it is deliberate. It keeps the transfer curve odd-symmetric. So
+      the clipping at the rails adds no second harmonic of its own. The spectrum then shows the
       quantisation alone.
     </p>
   </div>

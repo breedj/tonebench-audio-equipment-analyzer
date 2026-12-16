@@ -1,7 +1,25 @@
 <script setup lang="ts">
 import { useManual } from '../useManual'
+import ManualDiagram from '../components/ManualDiagram.vue'
+import ManualShot from '../components/ManualShot.vue'
 
 const { showPage } = useManual()
+
+// What the Project menu does, grouped the way the menu draws its dividers.
+const menuMap = `flowchart TD
+  M["Project menu"] --> F["File: New, Open, Save, Save As, Properties"]
+  M --> W["Work: Run measurements, Report"]
+  M --> T["Transfer: Export, Import"]
+  M --> E["End: Delete, Close"]`
+
+// The choice the Export and Import dialogs offer for each measurement whose name is already taken.
+const nameClash = `flowchart TD
+  A["A ticked measurement has a name the other project already uses"] --> B{"Which choice is set on its row?"}
+  B -->|Keep both| C["Copied under a new name, for example Amp 1 kHz (2)"]
+  B -->|Merge into it| D{"Same kind of measurement?"}
+  D -->|Yes| E["Its results are added. Settings and notes stay as they were"]
+  D -->|No| F["Refused. Choose Keep both or Skip"]
+  B -->|Skip| G["Left out"]`
 </script>
 
 <template>
@@ -9,196 +27,458 @@ const { showPage } = useManual()
     <h1>Projects</h1>
 
     <p>
-      A project is a file. Everything you do for one amplifier, one loudspeaker, one investigation —
-      the measurements you set up, the results you keep, the notes you write — lives in a single
-      <code>.tbench</code> file that you name and place yourself, the way a document does. Copy it,
-      back it up, move it to another machine, keep it next to the schematic: the file is the project.
+      A project is a file. It holds the work for one amplifier, one loudspeaker or one investigation. That
+      means the measurements you set up, the results you keep and the notes you write. All of it lives in a
+      single <code>.tbench</code> file. You name the file and choose where it goes, as you do with a document.
+      Copy it, back it up, move it to another computer, or keep it next to the schematic. The file is the
+      project.
     </p>
     <p>
-      Inside, it is an ordinary SQLite database. Two things deliberately do <em>not</em> live in it,
-      because they describe this bench rather than the work: the impedance fixture calibration and
-      the loopback calibrations of the impulse response. Those stay in the app's own configuration on
-      this machine, so a project file opened elsewhere never quietly corrects that machine's
-      measurements by this one's numbers.
+      Inside, the file is an ordinary SQLite database (a common single-file database format). Two things are
+      <em>not</em> in it, because they describe this bench and not your work. They are the impedance fixture
+      calibration and the loopback calibrations of the impulse response. The app keeps them in its own settings
+      on this computer. A project file opened on another computer therefore never corrects that computer's
+      measurements with this computer's numbers.
     </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Project</td><td>One <code>.tbench</code> file with your measurements, results and notes.</td></tr>
+        <tr>
+          <td>Measurement</td>
+          <td>One entry in the list on the left. It has its own settings. It can have saved results.</td>
+        </tr>
+        <tr><td>Result</td><td>A saved capture or sweep. Results appear in the History tab.</td></tr>
+        <tr>
+          <td>Merge</td>
+          <td>Add the results of one measurement to a measurement of the same name that already exists.</td>
+        </tr>
+        <tr>
+          <td>Checkpoint</td>
+          <td>
+            A final tidy-up that writes all pending changes into the one project file.
+            Export does it for you.
+          </td>
+        </tr>
+        <tr>
+          <td>Network share</td>
+          <td>A folder on another computer that you reach over the network (SMB or NFS).</td>
+        </tr>
+      </tbody>
+    </table>
 
     <h2>The welcome screen</h2>
     <p>
-      The app starts on a welcome screen while no project is open. It lists the ten project files you
-      opened most recently, with the time each was last opened — click one to open it. A file that
-      has since been moved, renamed or deleted is shown greyed out as <strong>file not found</strong>;
-      the ✕ beside an entry removes it from the list and touches nothing on disk, which is your
-      call to make, since a file on a drive that is not plugged in right now is not gone.
+      The app starts on the welcome screen while no project is open.
     </p>
+    <ManualShot
+      shot="ui-welcome"
+      :width="1280"
+      :height="800"
+      alt="The welcome screen: three cards for New project, Open project and Manual, a strip that offers the simple guide, and a list of three recent projects, one marked file not found."
+      caption="The welcome screen with three recent projects. The last one's file is gone."
+    />
+    <ul>
+      <li>
+        <strong>New project…</strong> and <strong>Open project…</strong> do what the Project menu items
+        <strong>New…</strong> and <strong>Open…</strong> do. They are described below.
+      </li>
+      <li><strong>Manual</strong> opens this manual at this page.</li>
+      <li>
+        The strip <strong>New to audio measurement?</strong> has a button <strong>Start the simple guide</strong>.
+        It opens the simple guide, the short plain-language edition of this manual. Start there if you have
+        never measured audio gear.
+      </li>
+      <li>
+        <strong>Recent projects</strong> lists the ten project files you opened most recently. Each row shows when
+        you opened it last. Click a row to open that project.
+      </li>
+      <li>
+        A file that has been moved, renamed or deleted is greyed out and struck through. It says
+        <strong>file not found</strong>.
+      </li>
+      <li>
+        The ✕ beside an entry removes it from the list. It does not touch the file. A file on a drive that is
+        unplugged right now is not gone, so the choice is yours.
+      </li>
+    </ul>
     <p>
-      <strong>New project…</strong> and <strong>Open project…</strong> do what the Project menu's
-      items of the same name do, below. <strong>Manual</strong> opens this manual at this page.
-    </p>
-    <p>
-      <strong>Show welcome page on startup</strong>, ticked by default, is the same setting the
+      <strong>Show welcome page on startup</strong> is ticked by default. It is the same setting as on the General
+      tab of the
       <button type="button" class="manual-link" @click="showPage('settings')">Configuration</button>
-      dialog shows on its General tab. Untick it and the app opens the project that was open last
-      time straight away — unless that file no longer exists, in which case it falls back to the
-      welcome screen. The status bar and the Configuration dialog work on the welcome screen too, so
-      the analyzer can be connected, or a simulator chosen, before any project is open.
+      dialog. Untick it, and the app opens the project that was open last time straight away. If that file no
+      longer exists, the app falls back to the welcome screen.
+    </p>
+    <p>
+      The status bar and the Configuration dialog also work on the welcome screen. You can connect the analyzer,
+      or choose a simulator, before you open any project.
     </p>
 
     <h2>The Project menu</h2>
     <p>
-      The <strong>Project</strong> button at the top left opens a menu; when a project is open its
-      name is shown beside the button, and the browser tab carries it too. Items that need an open
-      project are greyed out while there is none.
+      The <strong>Project</strong> button is at the top left of the header. It opens a menu. While a project is
+      open, its name appears beside the button and in the browser tab. Items that need an open project are grey
+      while there is none. For the other header buttons, see
+      <button type="button" class="manual-link" @click="showPage('user-interface')">The user interface</button>.
     </p>
+    <ManualShot
+      shot="ui-project-menu"
+      :width="1030"
+      :height="480"
+      alt="The Project menu open under the header, listing New, Open, Save, Save As, Properties, Run measurements, Report, Export, Import, Delete and Close."
+      caption="The Project menu. Thin lines separate Report, Export and Delete from the items above them."
+    />
+    <ManualDiagram
+      :chart="menuMap"
+      label="The Project menu in four groups"
+      caption="The menu draws a line above Export… and above Delete. The groups follow those lines."
+    />
+
+    <h3>Every item</h3>
     <ul>
       <li>
-        <strong>New…</strong> asks for a <strong>Name</strong>, an optional
-        <strong>Description</strong> and a <strong>File location</strong>. The location follows the
-        name — the app's projects folder plus the name as a file name — until you edit it or pick one
-        with <strong>Browse…</strong>. The projects folder is <code>Documents\Tonebench Projects</code>
-        on Windows and <code>~/Documents/Tonebench Projects</code> on macOS and Linux, created the
-        first time a project is saved into it. <code>.tbench</code> is added when you leave it off. A name that is already
-        taken in that folder is refused rather than overwritten.
+        <strong>New…</strong> opens the <strong>New project</strong> dialog. See below.
       </li>
       <li>
-        <strong>Open…</strong> opens the file dialog on the projects folder. The buttons along the top
-        jump to Documents, your home folder and each drive; the ↑ goes up one folder; the path box
-        takes a typed or pasted path — <kbd>Enter</kbd> lists a folder, or opens a file. Only
-        <code>.tbench</code> files are listed. Double-click a file, or select it and press
-        <strong>Open</strong>.
+        <strong>Open…</strong> opens the file dialog. See below.
       </li>
       <li>
-        <strong>Save</strong> writes every changed measurement in the project at once — it is
-        enabled only when something is actually unsaved, and <kbd>Ctrl</kbd>+<kbd>S</kbd> does the
-        same. Results are saved the moment you save them; this is about the measurements' settings
-        and notes. See
+        <strong>Save</strong> saves every changed measurement in the project at once. It is grey unless something
+        is unsaved. <kbd>Ctrl</kbd>+<kbd>S</kbd> does the same. Results are saved the moment you save them. Save
+        is about the measurements' settings and notes. See
         <button type="button" class="manual-link" @click="showPage('saving')">Projects, saving and history</button>.
       </li>
       <li>
-        <strong>Save As…</strong> writes the project to a new file and continues in the copy; the
-        original is left exactly as it was. The dialog starts with the current name and description
-        and an empty location. <strong>Include results</strong>, ticked by default, copies the whole
-        file, stored results and all; unticked, the new file holds the measurements and their
-        settings only — a template for a second unit of the same design. Changed measurements are
-        saved first, so what is copied is what is on screen.
+        <strong>Save As…</strong> writes the project to a new file and carries on in the copy. The original stays
+        exactly as it was. See below.
       </li>
       <li>
-        <strong>Properties…</strong> renames the project or edits its description. The name is what
-        the welcome screen, the browser tab and a project report's title page show; the file's name
-        does not change.
+        <strong>Properties…</strong> renames the project or edits its description. The welcome screen, the browser
+        tab and the title page of a project report show the name. The name of the file does not change.
       </li>
       <li>
-        <strong>Report…</strong> makes the PDF report of the whole project — see
+        <strong>Run measurements…</strong> opens the run list. The run list runs a selection of this project's
+        measurements one after another and saves each result. See
+        <button type="button" class="manual-link" @click="showPage('run-list')">Run list</button>.
+      </li>
+      <li>
+        <strong>Report…</strong> makes the PDF report of the whole project. See
         <button type="button" class="manual-link" @click="showPage('saving')">Projects, saving and history</button>.
       </li>
       <li>
-        <strong>Export…</strong> writes measurements and their saved results into another project
-        file, to send or copy somewhere else — see <strong>Sending measurements to someone</strong>
-        below.
+        <strong>Export…</strong> writes measurements and their saved results into another project file. Use it to
+        send or copy them. See <strong>Sending measurements to someone</strong> below.
       </li>
       <li>
-        <strong>Import…</strong> reads another project file and copies measurements out of it into
-        this one.
+        <strong>Import…</strong> reads another project file. It copies measurements from that file into this
+        project.
       </li>
       <li>
-        <strong>Delete</strong> closes the project and deletes its file, after a confirmation that
-        names the file. Every measurement and result in it goes with it, including anything in its
-        trash — the trash lives inside the project file, so deleting the file is not the same as
-        deleting a measurement, and this one cannot be undone.
+        <strong>Delete</strong> closes the project and deletes its file. A confirmation names the file first.
+        Every measurement and result in it goes too, including anything in its trash. The trash lives inside the
+        project file, so deleting the file is not the same as deleting one measurement.
+        <strong>Delete cannot be undone. The file does not go to a recycle bin.</strong>
       </li>
       <li>
         <strong>Close</strong> closes the project and returns to the welcome screen.
       </li>
     </ul>
     <p>
-      Opening, creating, closing and deleting all ask first when the open measurement has unsaved
-      changes, and all stop a running measurement. While a sweep or an acquisition is running they
-      are refused with a message — stop it, then try again.
+      A menu item is also grey while the app is busy with a project request. Wait a moment and try again.
+    </p>
+
+    <h3>Using the menu from the keyboard</h3>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Key</th><th>What it does</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Tab to the Project button, then <kbd>↓</kbd></td>
+          <td>Opens the menu on its first item that you can use.</td>
+        </tr>
+        <tr><td><kbd>↑</kbd> on the Project button</td><td>Opens the menu on its last usable item.</td></tr>
+        <tr>
+          <td><kbd>↓</kbd> and <kbd>↑</kbd> in the menu</td>
+          <td>Move to the next or previous item. Grey items are skipped. The list wraps round at the ends.</td>
+        </tr>
+        <tr><td><kbd>Home</kbd> and <kbd>End</kbd></td><td>Jump to the first or last usable item.</td></tr>
+        <tr><td><kbd>Enter</kbd> or <kbd>Space</kbd></td><td>Runs the highlighted item.</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Closes the menu and puts focus back on the Project button.</td></tr>
+        <tr>
+          <td><kbd>Tab</kbd>, or a click anywhere else</td>
+          <td>Closes the menu.</td>
+        </tr>
+        <tr>
+          <td><kbd>Ctrl</kbd>+<kbd>S</kbd></td>
+          <td>
+            Runs <strong>Save</strong> from anywhere in the app. It works only when a project is open and
+            something is unsaved.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="manual-note">
+      <p>
+        <kbd>Ctrl</kbd>+<kbd>N</kbd> and <kbd>Ctrl</kbd>+<kbd>O</kbd> do nothing in the app. Your browser owns
+        those keys, and a page can only sometimes take them over. Use the menu instead.
+      </p>
+    </div>
+
+    <h3>New…</h3>
+    <p>The <strong>New project</strong> dialog has three fields.</p>
+    <ul>
+      <li><strong>Name</strong> is required.</li>
+      <li><strong>Description</strong> is optional.</li>
+      <li>
+        <strong>File location</strong> is where the file goes. It follows the name until you edit it or press
+        <strong>Browse…</strong>. The app builds it from its projects folder, then the name as a file name.
+      </li>
+    </ul>
+    <p>
+      The projects folder is <code>Documents\Tonebench Projects</code> on Windows. On macOS and Linux it is
+      <code>~/Documents/Tonebench Projects</code>. The app creates the folder the first time a project is saved
+      into it.
+    </p>
+    <p>
+      The app adds <code>.tbench</code> if you leave it off. It refuses a name that is already taken in that
+      folder. It does not overwrite. The <strong>Create</strong> button stays grey until the dialog has a name and
+      an absolute path (one that starts at a drive or at <code>/</code>). A line beside the buttons says what is
+      missing.
+    </p>
+
+    <h3>Open…</h3>
+    <p>
+      <strong>Open…</strong> shows the file dialog, titled <strong>Open project</strong>. It starts in the folder
+      you used for projects last time. The first time, that is the projects folder.
+    </p>
+    <ol>
+      <li>
+        Use the buttons along the top to jump to a place. On Windows they are <strong>Tonebench Projects</strong>,
+        <strong>Documents</strong>, <strong>Home</strong> and each drive. On Linux and macOS you also get
+        <strong>/</strong>.
+      </li>
+      <li>Press <strong>↑</strong> to go up one folder.</li>
+      <li>
+        Or type or paste a path in the path box. Press <kbd>Enter</kbd>. A folder path lists that folder. A file
+        path opens that file.
+      </li>
+      <li>
+        Double-click a project file, or select it and press <strong>Open</strong>.
+      </li>
+    </ol>
+    <p>The list shows project files only.</p>
+
+    <h3>Save As…</h3>
+    <p>
+      The dialog is titled <strong>Save project as…</strong>. It starts with the current name and description. The
+      location starts empty on purpose, because you choose where the copy goes. It cannot be the file you have
+      open. The app saves changed measurements first, so the copy is what you see on screen.
+    </p>
+    <p>
+      <strong>Include results</strong> is ticked by default. Ticked, the app copies the whole file, stored results
+      and all. Unticked, the new file holds the measurements and their settings only. That makes a good template
+      for a second unit of the same design.
+    </p>
+
+    <h3>Properties…</h3>
+    <p>
+      The dialog is titled <strong>Project properties</strong>. It has a <strong>Name</strong> and a
+      <strong>Description</strong> and no file location.
+    </p>
+
+    <h3>When a measurement is running</h3>
+    <p>
+      New, Open and Close ask first when the open measurement has unsaved changes. Save As saves them first.
+      Delete always asks you to confirm. Each of them also tells a running measurement to stop.
+    </p>
+    <p>
+      <strong>You cannot open, create, close or delete a project while a sweep or an acquisition is running. The
+      app refuses with a message. Stop the measurement, then try again.</strong>
     </p>
 
     <h2>Sending measurements to someone</h2>
     <p>
-      <strong>Export…</strong> takes the measurements you tick — all of their saved results, some of
-      them, or none at all — and writes them into another project file. The file it writes is an
-      ordinary <code>.tbench</code> project, so whoever receives it can either open it from their own
-      Project menu or import from it into a project they already have. There is no separate transfer
-      format to explain, and nothing is left behind beside the file: it is checkpointed on the way
-      out, so the one file is complete and safe to attach to an e-mail.
+      <strong>Export…</strong> takes the measurements you tick. You can send all of their saved results, some of
+      them, or none. It writes them into another project file. That file is an ordinary <code>.tbench</code>
+      project. The person who gets it can open it from their own Project menu. They can also import from it into a
+      project they already have. There is no separate transfer format to learn.
     </p>
     <p>
-      The destination can be a new file or one that already exists. A new one asks for a project name
-      and description, filled in from the project you are exporting from. An existing one is
-      <em>appended to</em> and keeps its own name and description, so one file can collect
-      measurements from several sessions. Each row shows roughly how large it is, and the footer the
-      total — worth a glance before mailing it, since a measurement holding simulation samples can
-      run to hundreds of megabytes.
+      Nothing is left beside the file. The app checkpoints it on the way out, so the one file is complete. It is
+      safe to attach to an e-mail.
+    </p>
+
+    <h3>Export…</h3>
+    <p>The dialog is titled <strong>Export measurements</strong>.</p>
+    <ol>
+      <li>
+        Press <strong>Choose file…</strong> and pick the destination. Later the button reads
+        <strong>Change…</strong>.
+      </li>
+      <li>
+        Tick the measurements to send. Each row shows how large it is. The footer shows the total.
+        <strong>Select all</strong> and <strong>None</strong> tick or clear everything.
+      </li>
+      <li>
+        Under a measurement, tick the saved results to send. Tick none, and the measurement takes its settings and
+        notes alone. That is the same as <strong>Save As…</strong> without results, for one measurement.
+      </li>
+      <li>Press <strong>Export</strong>. A message says what was copied. Press <strong>Close</strong>.</li>
+    </ol>
+    <p>
+      The destination can be a new file or a file that already exists.
+    </p>
+    <ul>
+      <li>
+        A <strong>new</strong> file asks for a project name and a description. They are filled in from the project
+        you export from. The dialog says that a new project file will be created.
+      </li>
+      <li>
+        An <strong>existing</strong> file is <em>appended to</em>. It keeps its own name and description. One file
+        can collect measurements from several sessions this way. The dialog says how many measurements it already
+        holds.
+      </li>
+    </ul>
+    <p>
+      <strong>Check the total before you mail the file.</strong> A measurement that holds simulation samples can run
+      to hundreds of megabytes. Above 100 MB the dialog warns you. The copy can take a minute. The window will not
+      respond while it runs.
     </p>
     <p>
-      A measurement ticked with none of its results takes its settings and notes alone, which is the
-      same thing <strong>Save As…</strong> without results does for a whole project.
+      A measurement from a newer version of Tonebench has a kind this build does not know. Its row says so, and
+      you cannot tick it.
+    </p>
+
+    <h3>Import…</h3>
+    <p>
+      <strong>Import…</strong> goes the other way. The dialog is titled <strong>Import measurements</strong>. Press
+      <strong>Choose file…</strong> and pick a project file. The dialog lists what is inside without opening it as
+      your project. Tick what you want, then press <strong>Import</strong>. The imported measurements appear in the
+      sidebar, with their results in History. Nothing that was already there changes.
     </p>
     <p>
-      <strong>Import…</strong> is the other direction: pick a file, and it lists what is inside
-      without opening it. The file is only read, never written — including one that arrived read-only
-      or straight out of a running app, which the app reads through a copy of itself rather than
-      modifying. A file written by an older version is brought up to date in that copy, so the one
-      you were sent is left exactly as it arrived. A file written by a <em>newer</em> version is
-      refused, naming both versions: there could be measurements in it this build does not
-      understand.
+      The app only reads the file. It never writes to it. This holds for a read-only file and for a file taken
+      straight out of a running app. The app reads such a file through a copy of itself. A file written by an
+      older version is brought up to date in that copy. The file you were sent stays exactly as it arrived.
     </p>
     <p>
-      Where an incoming measurement has a name this project already uses, that row offers a choice.
-      <strong>Keep both</strong>, the default, brings it in under a suffixed name — “Amp 1 kHz (2)” —
-      so nothing already here is touched. <strong>Merge into it</strong> puts the incoming results
-      under the measurement of that name you already have, which is what you want when it is the same
-      test from another bench; the measurement's own settings and notes stay yours, only results are
-      added. <strong>Skip</strong> leaves it out. The choice is per measurement, because the answer
-      genuinely differs: two benches' versions of one test want merging, and two unrelated
-      measurements that happen to share a name very much do not. A merge is refused when the two are
-      different kinds of measurement.
+      <strong>A file written by a newer version is refused.</strong> The message names both versions. That file
+      could hold measurements this build does not understand.
     </p>
     <p>
-      Two things do not travel with a measurement, because they describe the bench rather than the
-      measurement. An impulse-response measurement's <strong>loopback calibration</strong> lives in
-      this app's own settings, not in the project file, so an imported one has none selected and says
-      so; its stored results are unaffected, having been corrected before they were saved. A
-      <strong>user noise-weighting</strong> curve is referenced by slot, so a measurement set up for
-      “User 1” will use whatever is in that slot here.
+      Neither Export nor Import switches you to another file. Both leave the open project open. This differs from
+      <strong>Save As…</strong>. <strong>The app refuses both while a measurement is running.</strong>
+    </p>
+
+    <h3>When a name is already taken</h3>
+    <p>
+      Sometimes an incoming measurement has a name that the other project already uses. Its row then shows
+      <strong>name already here</strong> and three choices. The choice is per measurement. Two benches' versions of
+      one test want merging. Two unrelated measurements that happen to share a name do not.
+    </p>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Choice</th><th>What happens</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Keep both</strong> (the default)</td>
+          <td>
+            The measurement comes in under a suffixed name, such as “Amp 1 kHz (2)”. Nothing already there is
+            touched.
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Merge into it</strong></td>
+          <td>
+            The incoming results go under the measurement of that name that you already have. Use this when it is
+            the same test from another bench. The measurement's own settings and notes stay as they were. Only
+            results are added.
+          </td>
+        </tr>
+        <tr><td><strong>Skip</strong></td><td>The app leaves the measurement out.</td></tr>
+      </tbody>
+    </table>
+    <p>
+      <strong>A merge is refused when the two measurements are different kinds.</strong> The row says
+      <em>cannot merge</em> and names the other kind. Choose Keep both or Skip instead.
     </p>
     <p>
-      Both are refused while a measurement is running, and both leave the open project open — unlike
-      <strong>Save As…</strong>, neither switches you to another file.
+      The Export and Import buttons stay grey, and a line in the footer says why. They wait until you choose a
+      file and tick a measurement. They also wait while a merge is refused, or while every ticked measurement is
+      set to Skip.
     </p>
+    <ManualDiagram
+      :chart="nameClash"
+      label="The name-clash choices"
+      caption="What happens to one ticked measurement whose name the other project already uses."
+    />
+
+    <h3>What does not travel with a measurement</h3>
+    <p>Two things describe the bench and not the measurement, so they stay behind.</p>
+    <ul>
+      <li>
+        An impulse-response measurement's <strong>loopback calibration</strong> lives in this app's own settings,
+        not in the project file. An imported measurement has none selected, and the dialog says so. Pick one before
+        you run it again. Its stored results are not affected. They were corrected before they were saved.
+      </li>
+      <li>
+        A <strong>user noise-weighting</strong> curve is referenced by slot. A measurement set up for “User 1” uses
+        whatever is in that slot on this computer.
+      </li>
+    </ul>
 
     <h2>What can be opened</h2>
     <p>
-      A file made by <strong>New…</strong> or <strong>Save As…</strong>, on any machine. A file
-      written by an older version of the app is brought up to date when it is opened, which means
-      opening is a write: a read-only file, or one on a read-only medium, fails with a message saying
-      so. A file that is not one of this app's databases is refused without being touched.
+      You can open any file made by <strong>New…</strong> or <strong>Save As…</strong>, on any computer.
+    </p>
+    <ul>
+      <li>
+        A file written by an older version of the app is brought up to date when you open it. So opening is a
+        write. A read-only file, or a file on a read-only disc, fails with a message that says so.
+      </li>
+      <li>
+        A file that is not one of this app's databases is refused. The app does not touch it.
+      </li>
+    </ul>
+    <p>
+      Project files written before the app was renamed end in <code>.qa403</code> and not <code>.tbench</code>. The
+      Open dialog lists both, and both open normally. The app recognises a project file by what is inside it, not
+      by its name. Saving keeps a file's own extension, so an existing <code>.qa403</code> project stays as it is.
+      Use <strong>Save As…</strong> if you want the new extension.
     </p>
     <p>
-      Project files written before the app was renamed end in <code>.qa403</code> rather than
-      <code>.tbench</code>. Both are listed by the Open dialog and both open normally: a project file
-      is recognised by what is inside it, not by what it is called. Saving keeps a file's own
-      extension, so an existing <code>.qa403</code> project stays where and what it is; use
-      <strong>Save As…</strong> if you would rather have the new one.
+      Before projects were one file each, every project lived together in one database. It was called
+      <code>qa403.db</code>. It sits in <code>%LOCALAPPDATA%\Qa403</code> on Windows and in
+      <code>~/.local/share/Qa403</code> on Linux. That is the folder the app used under its old name. The app
+      leaves the file where it is.
     </p>
-    <p>
-      Before projects were one file each, every project lived together in one database,
-      <code>qa403.db</code> under <code>%LOCALAPPDATA%\Qa403</code> (<code>~/.local/share/Qa403</code>
-      on Linux — the folder the app used under its old name). That file is left where it is. When it
-      holds a single project it opens like any other — type its path into the Open dialog's path box,
-      since the list shows project files rather than databases — and from then on it is simply a
-      project file with an old name. When it holds several, it is refused with a message naming them,
-      because a project file holds one.
-    </p>
+    <ul>
+      <li>
+        If it holds a single project, it opens like any other. Type its path into the Open dialog's path box,
+        because the list shows project files and not databases. From then on it is a project file with an old
+        name.
+      </li>
+      <li>
+        If it holds several projects, the app refuses it with a message that names them. A project file holds one
+        project.
+      </li>
+    </ul>
 
     <h2>Where to keep the files</h2>
-    <p>
-      On a local disk. A project file is written in SQLite's write-ahead mode, which needs the shared
-      memory that network file systems (SMB shares, NFS) do not provide reliably; a file kept on a
-      share can be corrupted by an ordinary save. Work on a local copy and copy it to the share
-      afterwards, or let a sync client do that. One app at a time per file, for the same reason.
-    </p>
+    <div class="manual-warning">
+      <p>
+        <strong>Keep project files on a local disk, never on a network share.</strong> The app writes a project
+        file in SQLite's write-ahead mode. That mode needs shared memory, which network file systems (SMB shares,
+        NFS) do not provide reliably. <strong>An ordinary save to a share can corrupt the file.</strong> Work on a
+        local copy. Copy it to the share afterwards, or let a sync program do that. Open the file in only one app
+        at a time, for the same reason.
+      </p>
+    </div>
   </div>
 </template>

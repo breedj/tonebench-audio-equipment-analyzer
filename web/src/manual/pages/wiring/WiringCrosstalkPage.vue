@@ -10,84 +10,138 @@ const { showPage } = useManual()
     <h1>Wiring: crosstalk</h1>
 
     <p>
-      One channel is driven — the <em>aggressor</em> — and the other is fed nothing and measured for
-      whatever leaks into it — the <em>victim</em>. Both channels of the analyzer are in use at once,
-      both amplifier outputs are loaded, and the victim's input is shorted, because an open input
-      picks the aggressor out of the air and reads as crosstalk the amplifier does not have.
+      Crosstalk is the signal that leaks from one channel into the other. This page shows how to
+      cable it.
+    </p>
+    <p>
+      You drive one channel. This channel is the <em>aggressor</em>. You feed nothing to the other
+      channel, and you measure what leaks into it. This channel is the <em>victim</em>.
+    </p>
+    <p>
+      Both channels of the analyzer are in use at the same time. Both amplifier outputs have a
+      load. The victim's input is shorted. An open input picks up the aggressor through the air.
+      That reads as crosstalk the amplifier does not have.
     </p>
 
     <CrosstalkScene />
 
-    <ul>
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Aggressor</td><td>The channel you drive with the generator.</td></tr>
+        <tr><td>Victim</td><td>The channel you leave undriven. You measure the leak into it.</td></tr>
+        <tr><td>Shorting plug</td><td>A BNC plug with the centre pin joined to the shell. It makes a short circuit.</td></tr>
+        <tr>
+          <td>Noise floor</td>
+          <td>The faint hiss every circuit makes, the analyzer included. It limits the lowest crosstalk you can see.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>The cabling</h2>
+    <ol>
       <li>
-        <strong>OUT L+ to the amplifier's left input</strong> for a left-to-right measurement. Only
-        the driven generator channel plays; the other output stays silent.
+        <strong>Connect OUT L+ to the amplifier's left input</strong> for a left-to-right
+        measurement. Only the driven generator channel plays. The other output stays silent.
       </li>
       <li>
-        <strong>Short the victim's input.</strong> A shorting plug at the amplifier's right input,
-        not at the analyzer — it is the amplifier's input that must see a low source impedance. This
-        is the condition every published crosstalk figure assumes.
+        <strong>Short the victim's input.</strong> Put a shorting plug at the amplifier's right
+        input, not at the analyzer. The amplifier's input must see a low source impedance (a low
+        resistance feeding it). Every published crosstalk figure assumes this.
       </li>
       <li>
-        <strong>Both amplifier outputs to the matching analyzer inputs</strong>: left output to
-        IN L+, right output to IN R+. Both are read from one capture, and the point is the
-        difference between them.
+        <strong>Connect both amplifier outputs to the matching analyzer inputs.</strong> Connect the
+        left output to IN L+. Connect the right output to IN R+. The analyzer reads both from one
+        capture. The result is the difference between them.
       </li>
       <li>
-        <strong>Load both outputs</strong>, not just the driven one. An unloaded output behaves
-        differently, and on a valve amplifier an unloaded output is a hazard.
+        <strong>Fit a load on both amplifier outputs</strong>, not only the driven one. An unloaded
+        output behaves differently.
       </li>
-      <li><strong>Shorting plugs on IN L− and IN R−.</strong></li>
-    </ul>
+      <li><strong>Fit shorting plugs on IN L− and IN R−.</strong></li>
+    </ol>
+
+    <div class="manual-warning">
+      <p>
+        <strong>
+          Always load both outputs. On a valve (tube) amplifier, an unloaded output is a hazard. The
+          output transformer needs a load to work safely.
+        </strong>
+      </p>
+    </div>
 
     <h2>This app does not cross the return cables</h2>
     <p>
       <strong>The measurement pairs each generator output with the input of the same name.</strong>
-      <em>Left → right</em> drives OUT L, reads IN L as the aggressor and IN R as the victim.
-      Amplifier left output to analyzer left input, right to right — straight through, exactly as
-      drawn.
+      <em>Left → right</em> drives OUT L. It reads IN L as the aggressor and IN R as the victim.
+      Connect the amplifier's left output to the analyzer's left input, and right to right. Run
+      them straight through, exactly as drawn.
     </p>
     <p>
-      That is worth stating because the QuantAsylum tutorial's own crosstalk procedure crosses them:
-      its automated test wants the amplifier's left output on the analyzer's <em>right</em> input.
-      Follow the tutorial's cabling here and you will get a plausible-looking curve of the wrong
-      thing.
+      This is worth stating because the QuantAsylum tutorial crosses them. Its automated test wants
+      the amplifier's left output on the analyzer's <em>right</em> input.
     </p>
+    <div class="manual-warning">
+      <p>
+        <strong>
+          Do not follow the tutorial's crossed cabling here. You will get a plausible-looking curve
+          of the wrong thing.
+        </strong>
+      </p>
+    </div>
 
     <h3>To measure the other direction</h3>
+    <ol>
+      <li><strong>Move the drive cable to OUT R+.</strong></li>
+      <li><strong>Move the shorting plug to the amplifier's left input.</strong></li>
+      <li>Leave the two return cables where they are.</li>
+      <li>
+        Select <em>Right → left</em>. Or pick <strong>Both</strong>. <strong>Both</strong> runs the
+        two passes back to back, once the cabling is right for each.
+      </li>
+    </ol>
+    <div class="manual-warning">
+      <p>
+        <strong>
+          Move the BNC cable, not only the direction setting. With one BNC-to-RCA cable you may be tempted to move that cable to the other amplifier input.
+          Do not leave the BNC on OUT L.
+          Then <em>Right → left</em> drives an output with nothing on it. And
+          <em>Left → right</em> calls the victim the aggressor and reports <em>positive</em>
+          crosstalk.
+        </strong>
+      </p>
+    </div>
     <p>
-      <strong>Move the drive cable to OUT R+</strong> and move the shorting plug to the amplifier's
-      left input. Leave the two return cables where they are and select
-      <em>Right → left</em> — or pick <strong>Both</strong>, which runs the two passes back to back
-      once the cabling is right for each.
-    </p>
-    <p>
-      The tempting mistake, with one BNC-to-RCA cable on the bench, is to move that cable to the
-      other amplifier input and leave the BNC on OUT L. Then <em>Right → left</em> drives an output
-      with nothing on it, and <em>Left → right</em> calls the victim the aggressor and reports
-      <em>positive</em> crosstalk. Move the BNC, not the direction setting.
-    </p>
-    <p>
-      A quick way to confirm which analyzer input is on what before driving anything: with the
-      generator off, an amplifier output carries mains hum tens of decibels above the analyzer's own
-      floor, while a loopback to a silent output sits right down at that floor.
+      You can check which analyzer input is on what before you drive anything. Turn the generator
+      off. An amplifier output carries mains hum tens of decibels above the analyzer's own floor.
+      (Mains hum is the low buzz from the power supply.) A loopback to a silent output sits right down at
+      that floor.
     </p>
 
     <h2>Levels and the floor</h2>
     <p>
-      One input range serves both inputs and it is set from the <em>aggressor</em>, so the victim
-      sits far down that range and the reading's floor is the analyzer's own at that setting. At
-      −20 dBV of drive with 5 dB of headroom, about −110 dB is the best a loopback can show; on this
-      bench a
-      <button type="button" class="manual-link" @click="showPage('wiring-loopback')">loopback</button>
-      run measured −100 dB at 20 kHz, which is the real floor under any amplifier result.
+      One input range serves both inputs. The app sets it from the <em>aggressor</em>. So the
+      victim sits far down that range. The reading's floor is the analyzer's own floor at that
+      setting.
     </p>
     <p>
-      Drive at about the power the figure is quoted at — 1 W into 8 Ω is the usual choice, and it is
-      not critical. At the bottom of the band the victim's <em>own</em> hum often sets the floor
-      rather than the coupling: on a real amplifier whose right channel hummed 13 dB harder than its
-      left, the two directions agreed within 1.5 dB everywhere except 19 Hz, where the noisier
-      channel as victim read 12 dB better than it should have.
+      At −20 dBV of drive with 5 dB of headroom, about −110 dB is the best a loopback can show. On
+      this bench a
+      <button type="button" class="manual-link" @click="showPage('wiring-loopback')">loopback</button>
+      run measured −100 dB at 20 kHz. That is the real floor under any amplifier result.
+    </p>
+    <p>
+      Drive at about the power the figure is quoted at. 1 W into 8 Ω is the usual choice. It is not
+      critical.
+    </p>
+    <p>
+      At the bottom of the band, the victim's <em>own</em> hum often sets the floor. The coupling
+      does not set it. One real amplifier's right channel hummed 13 dB harder than its left. The two
+      directions agreed within 1.5 dB everywhere except 19 Hz. At 19 Hz, the noisier channel as
+      victim read 12 dB better than it should have.
     </p>
 
     <p>

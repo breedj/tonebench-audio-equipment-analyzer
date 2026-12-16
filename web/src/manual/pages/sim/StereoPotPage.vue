@@ -50,28 +50,67 @@ const curveAt = (db: number) =>
     <h1>Stereo pot (turns itself)</h1>
 
     <p>
-      A dual-gang volume control that turns <strong>itself</strong>. The real
-      <button type="button" class="manual-link" @click="showPage('pot-tracking')">potentiometer tracking</button>
-      measurement is made while a hand turns the shaft, and the simulator has no hand: so the shaft
-      follows a fixed schedule, every point of which is known, and the two gangs differ by a known
-      law. It is the one model that sits on <em>both</em> inputs — every other one sits on the left so
-      that a ratio of the two can divide it out, and here the ratio of the two is the measurement.
+      This is a dual-gang volume control that turns <strong>itself</strong>. It is there for the
+      <button type="button" class="manual-link" @click="showPage('pot-tracking')">Potentiometer tracking</button>
+      measurement. On a real bench, a hand turns the shaft while you measure. The simulator has no hand.
+      So the shaft follows a fixed schedule, and every point of it is known. The two gangs (the two
+      halves of the control, one per channel) differ by a known law.
     </p>
     <p>
-      Pick it in the status bar as <strong>Stereo pot (turns itself)</strong>, under
-      <em>Stereo — both channels at once</em>. It does nothing for any other measurement but
-      attenuate both channels, which on most screens just looks like a DUT that keeps going quiet.
+      It is the one model that sits on <em>both</em> inputs. Every other DUT model sits on the left input
+      alone. That lets a ratio of the two channels divide it out. Here the ratio of the two is the
+      measurement.
+    </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Gang</td><td>One of the two tracks of a dual pot. One track serves the left channel and one the right.</td></tr>
+        <tr><td>Tracking error</td><td>How far the left and right gangs differ, in dB, at one shaft position.</td></tr>
+        <tr><td>Attenuation</td><td>How far the level is turned down from full volume, in dB.</td></tr>
+        <tr><td>End stop</td><td>The lowest point of the shaft's travel. Here it is {{ SIM_POT.endStopDb }} dB.</td></tr>
+        <tr><td>Reference</td><td>The level that counts as 0 dB. It removes the mismatch of the amplifier and the analyzer.</td></tr>
+        <tr><td>Floor margin</td><td>How far above its noise floor a channel must be for a record to count. The default is 30 dB.</td></tr>
+        <tr><td>Tolerance</td><td>The most the tracking error may be, in dB, for the pot to pass.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>How to run it</h2>
+    <ol>
+      <li>Open a <strong>Potentiometer tracking</strong> measurement.</li>
+      <li>
+        In the status bar, set <strong>DUT</strong> to <strong>Stereo pot (turns itself)</strong>. It is
+        under <em>Stereo — both channels at once</em>.
+      </li>
+      <li>
+        Open the <strong>Tracking</strong> item on the icon rail (Setup group). The default tone is
+        −20 dBV. Under <strong>Reference</strong>, leave <strong>Measured from</strong> on
+        <strong>At Run</strong>.
+      </li>
+      <li>Press <strong>Run</strong>. Do not touch the shaft. The model turns itself.</li>
+      <li>Press <strong>Stop</strong> after one cycle, which is {{ SIM_POT_PERIOD_SECONDS }} s.</li>
+      <li>Read the curve and open the <strong>Measurements</strong> tab in the results drawer.</li>
+    </ol>
+    <p>
+      <strong>Pick this model only for this measurement.</strong> On any other screen it just attenuates
+      both channels. That looks like a DUT that keeps going quiet.
     </p>
 
     <h2>The schedule</h2>
     <p>
-      Every acquisition starts at full volume and rests there for {{ SIM_POT.holdTopSeconds }} s —
-      long enough for a run to take its reference — then turns down at {{ SIM_POT.rateDbPerSecond }} dB
-      a second to the end stop at {{ SIM_POT.endStopDb }} dB, rests {{ SIM_POT.holdBottomSeconds }} s
-      and comes back up the same way: {{ SIM_POT_STROKE_SECONDS }} s a stroke and
-      {{ SIM_POT_PERIOD_SECONDS }} s a cycle. The clock is the stream's own, so pressing Run starts the
-      schedule again from the top.
+      Every acquisition starts at full volume. The pot rests there for {{ SIM_POT.holdTopSeconds }} s,
+      which is long enough for a run to take its reference. Then it turns down at
+      {{ SIM_POT.rateDbPerSecond }} dB a second to the end stop at {{ SIM_POT.endStopDb }} dB. It rests
+      there for {{ SIM_POT.holdBottomSeconds }} s and comes back up the same way.
     </p>
+    <ul>
+      <li>One stroke takes {{ SIM_POT_STROKE_SECONDS }} s.</li>
+      <li>One cycle takes {{ SIM_POT_PERIOD_SECONDS }} s.</li>
+    </ul>
+    <p>The clock is the stream's own. Pressing Run starts the schedule again from the top.</p>
     <ManualChart
       :series="schedule"
       :x-min="0"
@@ -86,12 +125,18 @@ const curveAt = (db: number) =>
 
     <h2>The law</h2>
     <p>
-      The right gang is the left gang plus a constant {{ SIM_POT.mismatchDb }} dB — standing in for
-      the amplifier and the analyzer around a real pot, whose channels are never exactly equal — less
-      a tracking error that grows as the cube of the depth: under 0.1 dB to −23 dB,
-      {{ errorAt(-50) }} dB at −50 dB and {{ errorAt(-96) }} dB at the end stop. The shape of a
-      carbon track whose two halves were laid down a little differently, and deliberately bad enough
-      that the default tolerance of ±1 dB down to −60 dB reads <strong>Fail</strong>.
+      The right gang is the left gang plus a constant {{ SIM_POT.mismatchDb }} dB, less a tracking error.
+      The constant stands in for the amplifier and the analyzer around a real pot. Their channels are
+      never exactly equal.
+    </p>
+    <p>
+      The tracking error grows as the cube of the depth. It is under 0.1 dB down to −23 dB. It is
+      {{ errorAt(-50) }} dB at −50 dB and {{ errorAt(-96) }} dB at the end stop. This is the shape of a
+      carbon track whose two halves were laid down a little differently.
+    </p>
+    <p>
+      It is deliberately bad enough that the default tolerance of ±1 dB down to −60 dB reads
+      <strong>Fail</strong>. You set the tolerance in the <strong>Tolerance</strong> item (View group).
     </p>
     <ManualChart
       :series="curves"
@@ -106,11 +151,13 @@ const curveAt = (db: number) =>
       caption="What a run should draw. With a reference the constant mismatch is gone and the curve starts at 0 dB; without one the whole curve sits 0.3 dB lower."
     />
     <p>
-      The curve is drawn against the <em>mean</em> of the two gangs' attenuations, which is what the
-      measurement puts on its axis — there is no shaft sensor, so the attenuation is all it knows.
-      Against the default −20 dBV tone the simulator's own noise floor stops the trace at about
-      <strong>−80 dB</strong> (−79.5 and −82.5 dB in two runs). Below that, one channel is within 30 dB
-      of its floor, and the records are counted but kept off the curve: the floor margin doing its job.
+      The curve is drawn against the <em>mean</em> of the two gangs' attenuations. That is what the
+      measurement puts on its axis. There is no shaft sensor, so the attenuation is all it knows.
+    </p>
+    <p>
+      Against the default −20 dBV tone, the simulator's own noise floor stops the trace at about
+      <strong>−80 dB</strong>. Two runs stopped at −79.5 and −82.5 dB. Below that, one channel is within 30 dB of
+      its floor. The records are counted but kept off the curve. That is the floor margin doing its job.
     </p>
 
     <h2>Measured against it</h2>
@@ -127,18 +174,25 @@ const curveAt = (db: number) =>
       ]"
     />
     <p>
-      The curve's figures are a little under the law's at the same number — {{ curveAt(-60) }} dB at
-      −60 dB against {{ errorAt(-60) }} — because the axis is the mean of the two gangs, and where the
-      curve reads −60 dB the left gang is still at about −59.2. Set <strong>Reference</strong> to <strong>None</strong> and the same run
-      reads every figure 0.30 dB lower; that difference is the whole case for taking a reference.
+      The curve's figures are a little under the law's at the same number. The curve reads
+      {{ curveAt(-60) }} dB at −60 dB, against {{ errorAt(-60) }} for the law. The reason is the axis. It
+      is the mean of the two gangs. Where the curve reads −60 dB, the left gang is still at about −59.2.
+    </p>
+    <p>
+      Now set <strong>Measured from</strong> to <strong>None</strong> and run again. Every figure reads
+      0.30 dB lower. That difference is the whole case for taking a reference.
     </p>
 
     <div class="manual-note">
       <p>
-        Not unity gain, by definition — a volume control's job is to attenuate — and so the second
-        exception to the simulator's unity-gain rule after the impedance fixtures, and safe for the
-        same reason: it only ever attenuates, so it cannot clip the input. The other knobs still act
-        on top of it, so turning <strong>Noise</strong> up or down moves where the trace stops.
+        This model is not unity gain. A volume control's job is to attenuate. It is the third exception
+        to the simulator's "left input only, unity gain" rule. The impedance fixtures and Phono RIAA
+        are the other two. It is safe for the same reason: it only ever attenuates, so it cannot clip the input.
+      </p>
+      <p>
+        The other knobs still act on top of it. Turning <strong>Noise</strong> up or down moves where the
+        trace stops. <strong>Crosstalk</strong> also shows on this screen, because it moves the
+        left-minus-right difference most where the two gangs differ most.
       </p>
     </div>
   </div>

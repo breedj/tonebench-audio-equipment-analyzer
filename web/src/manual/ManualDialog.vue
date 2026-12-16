@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   MANUAL_EDITIONS,
   MANUAL_EDITION_TONES,
@@ -12,6 +12,8 @@ import {
   type ManualGroup,
 } from './pages'
 import { useManual } from './useManual'
+import { useFigureExpand } from './useFigureExpand'
+import ManualFigureViewer from './components/ManualFigureViewer.vue'
 import PanelIcon from '../components/PanelIcon.vue'
 
 // Its own <dialog> rather than Modal.vue: the manual needs a two-column layout and far more width
@@ -25,6 +27,11 @@ const dialogRef = ref<HTMLDialogElement | null>(null)
 const contentRef = ref<HTMLElement | null>(null)
 
 const page = computed(() => manualPageById(pageId.value))
+
+// Every figure on every page can be opened larger: a screenshot, a chart, a schematic, a flowchart.
+// Done here, from the DOM, rather than by each figure component, so no page has to ask for it.
+const figures = useFigureExpand(contentRef)
+onMounted(figures.start)
 
 // The two manuals are two books, so the sidebar, the contents and the ← → links all stay inside one
 // edition; without that, "next" off the last page of the guide walks into the full manual's Basics.
@@ -63,6 +70,7 @@ watch(
 // already selected: with only pageId watched, nothing changes and the manual comes back scrolled
 // to wherever it was left, which reads as the wrong page having opened.
 watch([open, pageId], async ([isOpen]) => {
+  figures.reset()
   if (!isOpen) return
   await nextTick()
   contentRef.value?.scrollTo({ top: 0 })
@@ -218,7 +226,30 @@ function onCancel(e: Event) {
           </template>
         </nav>
 
-        <div ref="contentRef" class="min-w-0 flex-1 overflow-y-auto">
+        <div
+          ref="contentRef"
+          class="relative min-w-0 flex-1 overflow-y-auto"
+          @pointerover="figures.onPointerOver"
+          @pointerleave="figures.hideSoon"
+          @focusin="figures.onFocusIn"
+          @keydown="figures.onKeyDown"
+          @click="figures.onClick"
+        >
+          <!-- The one expand button, moved to whichever figure the pointer or the keyboard is on. It
+               lives here, outside every page's markup, so Vue never meets a node it did not make. -->
+          <button
+            v-if="figures.hovered.value"
+            type="button"
+            class="manual-expand-button"
+            :style="{ top: figures.buttonBox.value.top + 'px', left: figures.buttonBox.value.left + 'px' }"
+            aria-label="Open this figure larger"
+            title="Open this figure larger"
+            @click="figures.openHovered"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+            </svg>
+          </button>
           <!-- The contents page. Outside `.manual-prose` on purpose: its rules set the type for a
                chapter, and this page is a set of cards rather than prose. The index beside it
                carries the same links but has no room for the one-line summaries, and is hidden on a
@@ -371,6 +402,13 @@ function onCancel(e: Event) {
       </div>
     </div>
   </dialog>
+  <ManualFigureViewer
+    :open="figures.viewerOpen.value"
+    :html="figures.viewerHtml.value"
+    :label="figures.viewerLabel.value"
+    :is-image="figures.viewerIsImage.value"
+    @close="figures.closeViewer"
+  />
 </template>
 <style>
 /* Unscoped on purpose: the page bodies are separate components, so a scoped rule would not reach
@@ -404,8 +442,32 @@ function onCancel(e: Event) {
   margin-bottom: 0.35rem;
   color: rgb(23 23 23);
 }
+/* Tailwind's preflight strips every heading to plain text, so the two levels below h3 need a look
+   of their own or a sub-subsection reads as a stray sentence. h4 is a bold italic line; h5 is a
+   bold line in a quieter grey, so the levels below h3 stay distinct from each other. */
+.manual-prose h4 {
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-style: italic;
+  margin-top: 1rem;
+  margin-bottom: 0.3rem;
+  color: rgb(38 38 38);
+}
+.manual-prose h5 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin-top: 0.85rem;
+  margin-bottom: 0.25rem;
+  color: rgb(82 82 82);
+}
 .dark .manual-prose :is(h1, h2, h3) {
   color: rgb(245 245 245);
+}
+.dark .manual-prose h4 {
+  color: rgb(229 229 229);
+}
+.dark .manual-prose h5 {
+  color: rgb(163 163 163);
 }
 .manual-prose p {
   margin-bottom: 0.75rem;
@@ -494,6 +556,32 @@ function onCancel(e: Event) {
 }
 .manual-prose .manual-note p:last-child {
   margin-bottom: 0;
+}
+/* A warning, as distinct from a note: something that spoils a measurement, loses data or can harm
+   the equipment. Red where a note is amber, so the two are not read as one kind of aside. */
+.manual-prose .manual-warning {
+  border-left: 3px solid rgb(220 38 38);
+  background: rgb(254 242 242);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0 0.25rem 0.25rem 0;
+  margin-bottom: 0.9rem;
+}
+.dark .manual-prose .manual-warning {
+  background: rgb(69 10 10 / 0.4);
+  border-left-color: rgb(248 113 113);
+}
+.manual-prose .manual-warning p:last-child {
+  margin-bottom: 0;
+}
+/* The Advanced section at the foot of a measurement's chapter. A ruled-off heading, so a beginner
+   can see where the plain-English part ends and the maths begins. */
+.manual-prose .manual-advanced {
+  margin-top: 2.25rem;
+  padding-top: 0.25rem;
+  border-top: 2px solid rgb(229 229 229);
+}
+.dark .manual-prose .manual-advanced {
+  border-top-color: rgb(64 64 64);
 }
 /* Not scoped to `.manual-prose`: the contents page is cards rather than prose and still links. */
 .manual-link {

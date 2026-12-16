@@ -45,22 +45,48 @@ const dividerDb = 20 * Math.log10(shortOhms / (R + shortOhms))
     <h1>Fixture: short and open</h1>
 
     <p>
-      The two calibration standards. <strong>Fixture: short (leads)</strong> is the {{ R }} Ω
-      fixture with its leads shorted together: <strong>{{ shortOhms }} Ω and {{ shortHenry * 1e6 }} µH</strong>,
-      which is what a real pair of test leads measured on the bench. <strong>Fixture: open</strong>
-      is the same fixture with nothing across it but <strong>{{ strayFarad * 1e12 }} pF</strong> of
-      stray capacitance. Together they let the impedance screen's whole calibration flow be walked
-      through on the simulator: capture the open, capture the short, then measure a load with
+      These are the two calibration standards of the Impedance measurement. Use them to walk through the
+      whole calibration flow on the simulator.
+    </p>
+    <ul>
+      <li>
+        <strong>Fixture: short (leads)</strong> is the {{ R }} Ω fixture with its leads shorted together.
+        It is <strong>{{ shortOhms }} Ω and {{ shortHenry * 1e6 }} µH</strong>. These are the figures a
+        real pair of test leads measured on the bench.
+      </li>
+      <li>
+        <strong>Fixture: open</strong> is the same fixture with nothing across it but
+        <strong>{{ strayFarad * 1e12 }} pF</strong> of stray capacitance.
+      </li>
+    </ul>
+    <p>
+      The flow has three steps. Capture the open. Capture the short. Then measure a load with
       <em>Subtract for the leads</em> set to <em>Measured short</em>.
     </p>
     <p>
       A <button type="button" class="manual-link" @click="showPage('sim-straight-wire')">Straight wire</button>
-      is also an open — nothing across the terminals — and works as the open standard. The explicit
-      open exists because a straight wire's divider ratio is <em>exactly</em> one, and
-      <code>Z = R·H/(1−H)</code> of exactly one is a division by zero on a noise-free run. 100 pF
-      puts the ratio 0.07° off unity at 20 kHz, which reads as open on every plot and is finite
-      everywhere.
+      is also an open. Nothing is across the terminals, so it works as the open standard. The explicit
+      open exists for a reason. A straight wire's divider ratio is <em>exactly</em> one. And
+      <code>Z = R·H/(1−H)</code> of exactly one is a division by zero on a noise-free run. 100 pF puts the
+      ratio 0.07° off unity at 20 kHz. That reads as open on every plot and is finite everywhere.
     </p>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Standard</td><td>A known reference you measure first, so the app can correct later measurements.</td></tr>
+        <tr><td>Short</td><td>The fixture terminals joined by the test leads. It shows what the leads add.</td></tr>
+        <tr><td>Open</td><td>The fixture terminals with nothing connected. It shows how the two channels disagree.</td></tr>
+        <tr><td>Leads</td><td>The cables between the fixture and the DUT. They add a little resistance and inductance.</td></tr>
+        <tr><td>Stray capacitance</td><td>Capacitance nobody added on purpose. Here it is 100 pF.</td></tr>
+        <tr><td>Phase</td><td>How far the voltage leads or lags the current, in degrees.</td></tr>
+        <tr><td>Coherence</td><td>A score from 0 to 1 for how well the measurement can be trusted.</td></tr>
+        <tr><td>Bilinear warping</td><td>A small error near the top of the band. It comes from how the simulator turns analog parts into samples.</td></tr>
+      </tbody>
+    </table>
 
     <h2>What to expect, in numbers</h2>
     <SettingsTable
@@ -76,12 +102,21 @@ const dividerDb = 20 * Math.log10(shortOhms / (R + shortOhms))
       ]"
     />
 
-    <h2>Measurements</h2>
+    <h2>What to measure with it</h2>
     <ul>
-      <li><a href="#" @click.prevent="showPage('impedance')">Impedance</a> — the calibration steps, and a measurement of the leads themselves.</li>
+      <li>
+        <a href="#" @click.prevent="showPage('impedance')">Impedance</a>. Use it for the calibration steps,
+        and to measure the leads themselves. The fixtures sit on the right input. The left input carries
+        the generator, as the reference.
+      </li>
     </ul>
 
     <h2>The short</h2>
+    <p>
+      In the status bar, set <strong>DUT</strong> to <strong>Fixture: short (leads)</strong>. It is under
+      <em>Impedance fixtures — for the impedance screen</em>. Then open the Impedance settings on the icon
+      rail (Setup group) and enter the values below.
+    </p>
     <SettingsTable
       :rows="[
         ['DUT', 'Fixture: short (leads)'],
@@ -112,16 +147,27 @@ const dividerDb = 20 * Math.log10(shortOhms / (R + shortOhms))
       caption="Expected impedance of the shorted leads, measured as a load: 0.120 Ω flat, with the 0.6 µH lifting it and turning the phase upward from about 5 kHz."
     />
     <p>
-      A shorted fixture is the worst case the measurement has. The junction sits at the lead
-      impedance over the reference resistor — {{ dividerDb.toFixed(0) }} dB down on the generator —
-      and the one shared input range is set by the loud channel, so the drive level is the only
-      lever left. That is why the calibration has its own <strong>Calibration drive level</strong>,
-      0 dBV by default and louder than the measurement's: measured on a real fixture, the same leads
-      read 0.207 Ω at −22.5° with coherence 0.80 at −20 dBV and a flat 0.127 Ω at +0.8° with
-      coherence 0.998 at 0 dBV. Try it here: measure this fixture at −20 dBV with
-      <strong>Noise</strong> on, then at 0 dBV, and watch the bottom of the band settle. Raising the
-      drive costs no accuracy, since a lead set is linear and presents the same impedance at any
-      level — the reason the two levels are separate controls rather than one.
+      A shorted fixture is the worst case the measurement has. The junction sits at the lead impedance
+      over the reference resistor. That is {{ dividerDb.toFixed(0) }} dB down on the generator. The one
+      shared input range is set by the loud channel. So the drive level is the only lever left.
+    </p>
+    <p>
+      That is why the calibration has its own <strong>Calibration drive level</strong>. It is 0 dBV by
+      default, louder than the measurement's. Measured on a real fixture, the same leads gave two results:
+    </p>
+    <ul>
+      <li>At −20 dBV: 0.207 Ω at −22.5°, with coherence 0.80.</li>
+      <li>At 0 dBV: a flat 0.127 Ω at +0.8°, with coherence 0.998.</li>
+    </ul>
+    <p>To see it here:</p>
+    <ol>
+      <li>Make sure <strong>Noise</strong> is ticked in the status bar.</li>
+      <li>Measure this fixture at −20 dBV.</li>
+      <li>Measure it again at 0 dBV. Watch the bottom of the band settle.</li>
+    </ol>
+    <p>
+      Raising the drive costs no accuracy. A lead set is linear and presents the same impedance at any
+      level. That is why the two levels are separate controls, not one.
     </p>
 
     <h2>The open</h2>
@@ -138,27 +184,46 @@ const dividerDb = 20 * Math.log10(shortOhms / (R + shortOhms))
       caption="What 100 pF across 100 Ω would read with no noise at all: 1/(2πfC), from 160 MΩ at 10 Hz to 28 kΩ at 22 kHz. With the simulator's noise on, the app reads a noisy version of this — tens of megohms at the bottom, 88 kΩ at the top, phase drifting between −40° and −70° — which is the correct picture of nothing."
     />
     <p>
-      There is no useful number in an open's own impedance, and that is fine: the open standard is
-      not measured for its value but captured so that whatever the analyzer's two channels disagree
-      about with nothing connected — a gain mismatch, a phase offset, the leads' capacitance — can be
-      divided out of every later measurement. On the simulator the two channels agree exactly, so
-      the captured open is a straight line at unity and applying it changes nothing measurable.
+      An open's own impedance has no useful number, and that is fine. You do not capture the open for its
+      value. You capture it so the app can divide out what the two channels disagree about with nothing
+      connected. That covers a gain mismatch, a phase offset and the leads' capacitance. The app then
+      removes it from every later measurement.
+    </p>
+    <p>
+      On the simulator the two channels agree exactly. The captured open is a straight line at unity, and
+      applying it changes nothing you can measure.
     </p>
 
     <h2>The calibration flow, end to end</h2>
-    <ol>
-      <li>Select <strong>Fixture: open</strong> in the status bar. In the Calibration section press <strong>Measure</strong> beside <em>Open</em>; it captures at the calibration drive level and reports <em>captured</em>.</li>
-      <li>Select <strong>Fixture: short (leads)</strong>. Press <strong>Measure</strong> beside <em>Short</em>.</li>
-      <li>Select <strong>Fixture: 8 Ω</strong>, set <em>Subtract for the leads</em> to <em>Measured short</em>, and press Single. It reads <strong>7.88 Ω</strong>.</li>
-    </ol>
     <p>
-      That last figure is right and looks wrong, which is the point of doing it once on the
-      simulator: the short standard says the leads are 0.12 Ω, so 0.12 Ω is subtracted from the
-      load — but the simulated loads are ideal and have no leads, so the subtraction takes off
-      resistance that was never there. On a real fixture the same step is what turns 8.12 Ω into
-      8.00. Set <em>Subtract for the leads</em> back to <em>Nothing</em> and the 8 Ω fixture reads 8.000 Ω
-      again; or enter the leads by hand as <em>Fixed value</em>, 0.12 Ω and 0.0006 mH, and get the
-      same 7.88 Ω, which confirms the two paths agree.
+      Open the <strong>Calibrate</strong> item on the icon rail (Setup group). The Open and Short rows
+      show only while <strong>Use the global calibration</strong> is unticked.
     </p>
+    <ol>
+      <li>
+        In the status bar, set <strong>DUT</strong> to <strong>Fixture: open</strong>. In the
+        Calibration section, press <strong>Measure</strong> beside <em>Open</em>. It captures at the
+        calibration drive level and then reports <em>captured</em>.
+      </li>
+      <li>
+        Set <strong>DUT</strong> to <strong>Fixture: short (leads)</strong>. Press <strong>Measure</strong>
+        beside <em>Short</em>.
+      </li>
+      <li>
+        Set <strong>DUT</strong> to <strong>Fixture: 8 Ω</strong>. Set <em>Subtract for the leads</em> to
+        <em>Measured short</em>. Press <strong>Single</strong>. It reads <strong>7.88 Ω</strong>.
+      </li>
+    </ol>
+    <p>That last figure is right and looks wrong. That is the point of doing it once on the simulator.</p>
+    <ul>
+      <li>The short standard says the leads are 0.12 Ω, so 0.12 Ω is subtracted from the load.</li>
+      <li>The simulated loads are ideal and have no leads. The subtraction takes off resistance that was never there.</li>
+      <li>On a real fixture, the same step turns 8.12 Ω into 8.00.</li>
+    </ul>
+    <p>You can check both paths agree:</p>
+    <ul>
+      <li>Set <em>Subtract for the leads</em> back to <em>Nothing</em>. The 8 Ω fixture reads 8.000 Ω again.</li>
+      <li>Or set <em>Fixed value</em> and enter the leads by hand: <em>Resistance (Ω)</em> 0.12 and <em>Inductance (mH)</em> 0.0006. You get the same 7.88 Ω.</li>
+    </ul>
   </div>
 </template>

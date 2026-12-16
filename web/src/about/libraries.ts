@@ -196,6 +196,22 @@ const SHIPPED: Library[] = [
     package: { manifest: 'npm', id: '@vue-flow/background' },
   },
   {
+    name: 'KaTeX',
+    version: '0.19.1',
+    url: 'https://katex.org/',
+    licence: 'MIT',
+    role: 'Typesets the formulas in the manual’s Advanced sections. It draws the formulas on this machine, so the manual still reads offline.',
+    package: { manifest: 'npm', id: 'katex' },
+  },
+  {
+    name: 'Mermaid',
+    version: '12.4.1',
+    url: 'https://mermaid.js.org/',
+    licence: 'MIT',
+    role: 'Draws the flowcharts and diagrams in the manual. It loads only when a page with a diagram is opened.',
+    package: { manifest: 'npm', id: 'mermaid' },
+  },
+  {
     name: 'three.js',
     version: '0.187.0',
     url: 'https://threejs.org/',

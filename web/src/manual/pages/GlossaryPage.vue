@@ -38,11 +38,12 @@ function seeAlso(entry: GlossaryEntry) {
     <h1>Glossary</h1>
 
     <p>
-      The terms the screens, the panels and the rest of this manual use, in one place. Definitions
-      are written for this analyzer: where a term has more than one convention behind it — which
-      level a distortion figure is divided by, which reference a bandwidth corner is measured down
-      from — the entry says which one you are looking at, since that is usually the difference
-      between two numbers that disagree.
+      The terms that the screens, the panels and the rest of this manual use, in one place. Each
+      definition is written for this analyzer. Some terms have more than one convention behind them. One
+      example is the level that a distortion figure is divided by. Another is the reference that a
+      bandwidth corner is measured down from. For these, the entry says which convention you are looking
+      at. That is usually the difference between two numbers that disagree. Press a letter to jump to it,
+      or type in the search box.
     </p>
 
     <div class="glossary-search">
@@ -71,7 +72,7 @@ function seeAlso(entry: GlossaryEntry) {
 
     <p v-if="groups.length === 0">
       Nothing here matches <strong>{{ query }}</strong
-      >. Every word you type has to appear in an entry, so try one word rather than a phrase.
+      >. Every word you type has to appear in an entry. Try one word instead of a phrase.
     </p>
 
     <template v-for="group in groups" :key="group.letter">

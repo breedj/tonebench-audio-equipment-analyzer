@@ -45,22 +45,43 @@ const halfPowerHigh = f0 * (1 + 1 / (2 * q))
     <h1>Fixture: loudspeaker</h1>
 
     <p>
-      The {{ R }} Ω fixture with a loudspeaker driver across it: <strong>{{ re }} Ω</strong> of
-      voice-coil resistance in series with a motional resonance at <strong>{{ f0 }} Hz</strong>
-      that lifts the impedance to <strong>{{ peak }} Ω</strong> at its peak, Q {{ q }}. It is the
-      shape an impedance sweep is normally run to see, and it is still exactly predictable: the
-      voice coil in series with a parallel RLC makes the divider one second-order section, so the
-      peak really is <code>Re + Rres</code> at resonance and <code>Re</code> at DC, with nothing else
-      in the path to comb it.
+      This fixture is the {{ R }} Ω reference resistor with a loudspeaker driver across it. The driver
+      has <strong>{{ re }} Ω</strong> of voice-coil resistance. In series with it is a motional
+      resonance at <strong>{{ f0 }} Hz</strong>. The resonance lifts the impedance to <strong>{{ peak }} Ω</strong>
+      at its peak, with a Q of {{ q }}.
     </p>
     <p>
-      Deliberately <em>without</em> the voice coil's own inductance. A real driver's |Z| rises again
-      above a few kilohertz as <code>Re + jωLe</code>; adding that here would make the impedance a
-      ratio of cubics, which needs a factorisation and would cost the one property that makes this
-      fixture checkable — that the peak is a number you can write down. So above resonance this
-      driver settles onto {{ re }} Ω and stays there, which no real one does. The
-      <button type="button" class="manual-link" @click="showPage('sim-fixture-rl')">6 Ω + 1 mH fixture</button> is the rising part on its own.
+      This is the shape an impedance sweep is normally run to see. It is still exactly predictable. The
+      voice coil in series with a parallel RLC makes the divider one second-order section. So the peak is
+      <code>Re + Rres</code> at resonance. At DC it is <code>Re</code>. Nothing else in the path combs it.
     </p>
+    <div class="manual-note">
+      <p>
+        The model is deliberately <em>without</em> the voice coil's own inductance. A real driver's |Z| rises
+        again above a few kilohertz as <code>Re + jωLe</code>. Adding that here would make the impedance
+        a ratio of cubics. That would cost the one property that makes this fixture checkable: the peak
+        is a number you can write down. So above resonance this driver settles onto {{ re }} Ω and stays
+        there. No real driver does. The
+        <button type="button" class="manual-link" @click="showPage('sim-fixture-rl')">6 Ω + 1 mH fixture</button>
+        is the rising part on its own.
+      </p>
+    </div>
+
+    <h2>Words used on this page</h2>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Word</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Fixture</td><td>A simulated divider that stands in for a real test fixture. It is not a DUT.</td></tr>
+        <tr><td>Re</td><td>The DC resistance of the voice coil.</td></tr>
+        <tr><td>fs</td><td>Resonance frequency of the driver. It is where |Z| peaks.</td></tr>
+        <tr><td>Q</td><td>How sharp the resonance is. A higher Q means a narrower, taller peak.</td></tr>
+        <tr><td>Half-power points</td><td>The two frequencies either side of fs where |Z| has fallen by √2 from the peak.</td></tr>
+        <tr><td>Phase</td><td>How far the voltage leads or lags the current. Positive is inductive. Negative is capacitive.</td></tr>
+        <tr><td>Coherence</td><td>A score from 0 to 1 for how well the measurement can be trusted. 1.000 is perfect.</td></tr>
+      </tbody>
+    </table>
 
     <h2>What to expect, in numbers</h2>
     <SettingsTable
@@ -79,13 +100,35 @@ const halfPowerHigh = f0 * (1 + 1 / (2 * q))
       ]"
     />
 
-    <h2>Measurements</h2>
+    <h2>What to measure with it</h2>
     <ul>
-      <li><a href="#" @click.prevent="showPage('impedance')">Impedance</a> — the only measurement a fixture is for; the left input carries the generator untouched on every other screen.</li>
-      <li>For the same driver's <em>acoustic</em> side — the response and decay of a loudspeaker — use the <button type="button" class="manual-link" @click="showPage('sim-loudspeaker')">Loudspeaker</button> DUT model instead; the two are unrelated circuits that share a name.</li>
+      <li>
+        <a href="#" @click.prevent="showPage('impedance')">Impedance</a>. This is the only measurement a
+        fixture is for. The fixture sits on the right input. The left input carries the generator
+        untouched, as the reference.
+      </li>
+      <li>
+        For the same driver's <em>acoustic</em> side (its response and decay), use the
+        <button type="button" class="manual-link" @click="showPage('sim-loudspeaker')">Loudspeaker</button>
+        DUT model instead. The two are unrelated circuits that share a name.
+      </li>
     </ul>
 
-    <h2>Impedance</h2>
+    <h2>How to run it</h2>
+    <ol>
+      <li>Open an <strong>Impedance</strong> measurement.</li>
+      <li>
+        In the status bar, set <strong>DUT</strong> to <strong>Fixture: loudspeaker</strong>. It is under
+        <em>Impedance fixtures — for the impedance screen</em>.
+      </li>
+      <li>
+        Open the <strong>Stimulus</strong>, <strong>Fixture</strong> and <strong>Calibrate</strong> items
+        on the icon rail (Setup group). Enter the settings in the table below.
+      </li>
+      <li>Open the <strong>Range</strong> item (View group). Set the frequency axis to 10 Hz – 24 kHz.</li>
+      <li>Press <strong>Single</strong> in the measurement bar.</li>
+      <li>Press <strong>Autofit</strong> on the chart toolbar to fit the ohms axis.</li>
+    </ol>
     <SettingsTable
       :rows="[
         ['Stimulus', 'Chirp sweep'],
@@ -117,36 +160,41 @@ const halfPowerHigh = f0 * (1 + 1 / (2 * q))
       :height="280"
       caption="Expected impedance: the classic driver curve — 6.4 Ω of voice coil, a 60 Ω peak at 45 Hz with the phase swinging from +52° to −52° through it, and (unlike a real driver) a flat 6.4 Ω all the way to the top of the band."
     />
+
+    <h2>How to read the phase</h2>
+    <p>The phase is the part of this curve worth understanding.</p>
+    <ul>
+      <li>Below resonance, the motional impedance is inductive (the cone is mass-controlled). The phase is positive.</li>
+      <li>At {{ f0 }} Hz, the phase passes through zero. The impedance is real and at its maximum.</li>
+      <li>Above resonance, compliance takes over and the phase goes negative.</li>
+      <li>Further up, the voice-coil resistance wins and the phase returns to zero.</li>
+    </ul>
     <p>
-      The phase is the part of this curve worth understanding. Below resonance the motional
-      impedance is inductive (the cone is mass-controlled), so the phase is positive; at
-      {{ f0 }} Hz it passes through zero with the impedance real and at its maximum; above,
-      compliance takes over and the phase goes negative, before the voice-coil resistance wins and
-      it returns to zero. That zero crossing <em>at the peak</em> is the definition of fs, and the
-      two half-power points either side, {{ halfPowerLow.toFixed(0) }} and {{ halfPowerHigh.toFixed(0) }} Hz,
-      give the Q: fs divided by their spacing, {{ q }}.
+      The zero crossing <em>at the peak</em> is the definition of fs. The two half-power points either
+      side are {{ halfPowerLow.toFixed(0) }} and {{ halfPowerHigh.toFixed(0) }} Hz. Divide fs by their
+      spacing to get the Q: {{ q }}.
     </p>
-    <p>
-      Three things worth trying on it:
-    </p>
+
+    <h2>Three things to try</h2>
     <ul>
       <li>
-        <strong>Nyquist view.</strong> A series resistance plus a parallel resonance is a
-        <em>circle</em> in the impedance plane, sitting on the real axis between {{ re }} and
-        {{ peak }} Ω. The chirp draws it at once; the stepped sine draws it point by point, and the
-        points crowd where the phase changes slowest.
+        <strong>Complex plane view.</strong> A series resistance plus a parallel resonance draws a
+        <em>circle</em> in the impedance plane. The circle sits on the real axis between {{ re }} and
+        {{ peak }} Ω. In the <strong>Display</strong> item, set <strong>Chart</strong> to
+        <strong>Complex plane (R vs X)</strong>. The chirp draws the circle at once. The stepped sine
+        draws it point by point, and the points crowd where the phase changes slowest.
       </li>
       <li>
-        <strong>Drive level.</strong> This is the fixture that argues for measuring gently: a real
-        driver's compliance depends on excursion, so its fs and Q drift with drive. The simulated one
-        is linear and reads the same at −40 dBV as at 0 — the difference between the two runs on a
-        real driver is the nonlinearity, and on the simulator it is exactly nothing.
+        <strong>Drive level.</strong> This is the fixture that argues for measuring gently. A real
+        driver's compliance depends on excursion, so its fs and Q drift with drive. The simulated driver
+        is linear. It reads the same at −40 dBV as at 0. On a real driver, the difference between the two
+        runs is the nonlinearity. On the simulator, the difference is exactly nothing.
       </li>
       <li>
-        <strong>Stepped sine at 12 steps per octave</strong>, 20 – 200 Hz. Five points per octave
-        put only two or three points on a Q-{{ q }} peak and can miss its top by an ohm; twelve draw
-        it properly, in about the same time as the whole default sweep since the range is narrow.
-        The chirp's 1.46 Hz bins had it all along — which is the chirp's argument.
+        <strong>Stepped sine at 12 steps per octave</strong>, 20 – 200 Hz. Five points per octave put
+        only two or three points on a Q-{{ q }} peak. They can miss its top by an ohm. Twelve draw it
+        properly, in about the same time as the whole default sweep, because the range is narrow. The
+        chirp's 1.46 Hz bins had the peak all along. That is the chirp's argument.
       </li>
     </ul>
   </div>

@@ -172,6 +172,14 @@ const GUIDE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/guide/GuideScreenPage.vue')),
   },
   {
+    id: 'guide-interface',
+    title: 'Panels, tabs and windows',
+    summary: 'The top bar, the list of measurements, the column of icons, the tabs under the chart and the bar along the bottom.',
+    group: 'Start here',
+    counterpart: 'user-interface',
+    component: manualPage(() => import('./pages/guide/GuideInterfacePage.vue')),
+  },
+  {
     id: 'guide-decibels',
     title: 'Decibels and volts',
     summary: 'What dB, dBV and a minus sign in front of a level actually tell you — with a table instead of a formula.',
@@ -266,6 +274,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     summary: 'The device, projects, measurements, and the Run/Stop model.',
     group: 'Basics',
     component: manualPage(() => import('./pages/GettingStartedPage.vue')),
+  },
+  {
+    id: 'user-interface',
+    title: 'The screen: header, panels, drawer and status bar',
+    summary: 'How the window works: the menus, the icon rail and its panels, pinning, the chart card, the results drawer and the status bar.',
+    group: 'Basics',
+    component: manualPage(() => import('./pages/UserInterfacePage.vue')),
   },
   {
     id: 'projects',

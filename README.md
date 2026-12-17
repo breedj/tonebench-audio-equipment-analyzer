@@ -145,8 +145,8 @@ their own heading, to be overlaid, re-analysed, exported and reported on like an
 ## The manual
 
 The app carries its own manual, opened from the book button in the header, in two editions over the
-same contents: a **Simple guide** (17 pages, plain language and no formulas — what to plug in, what
-to press, what the numbers mean) and the **Full manual** (81 pages: every screen, control and
+same contents: a **Simple guide** (18 pages, plain language and no formulas — what to plug in, what
+to press, what the numbers mean) and the **Full manual** (82 pages: every screen, control and
 convention, the wiring diagrams, the simulator's DUT models and the measured figures behind them).
 Each measurement screen also has a **?** button that opens straight at its own page.
 

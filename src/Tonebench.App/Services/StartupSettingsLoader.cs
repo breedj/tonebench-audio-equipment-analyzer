@@ -129,6 +129,11 @@ public static class StartupSettingsLoader
         // reads them on its worker thread. A damaged document leaves its slot empty and is logged.
         await services.GetRequiredService<UserWeightingService>().LoadAllAsync(ct);
 
+        // The microphone assignment, for the same reason: the pipeline reads each input's correction
+        // on its worker thread. Like the weighting tables it never throws -- a damaged document
+        // leaves the bench with no microphone and is logged.
+        await services.GetRequiredService<MicrophoneLibraryService>().LoadAsync(ct);
+
         // The output connection. Read before the session resolves so the last step below can hand
         // it over with the external gain; the session applies it to every device it builds.
         var outputConnection = await ConfigEndpoints.ReadOutputConnectionAsync(config, ct);

@@ -134,6 +134,13 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(FilterLibraryConfig))]
 [JsonSerializable(typeof(NamedFilterChain))]
 [JsonSerializable(typeof(FilterLibraryResponse))]
+[JsonSerializable(typeof(MicrophoneLibraryConfig))]
+[JsonSerializable(typeof(MicrophoneEntry))]
+[JsonSerializable(typeof(MicrophoneInputsConfig))]
+[JsonSerializable(typeof(Services.MicrophoneLibraryResponse))]
+[JsonSerializable(typeof(Endpoints.MicrophoneImportRequest))]
+[JsonSerializable(typeof(Endpoints.MicrophoneUpdateRequest))]
+[JsonSerializable(typeof(Endpoints.MicrophoneInputsRequest))]
 // Bound as the body of PUT /api/filters/library/{name}. Without it a published build cannot build
 // its route table at all — RequestBodyRegistrationTests is the audit that says so by name.
 [JsonSerializable(typeof(FilterChainRequest))]

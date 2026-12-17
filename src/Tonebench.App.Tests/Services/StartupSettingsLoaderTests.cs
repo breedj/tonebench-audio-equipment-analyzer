@@ -123,6 +123,8 @@ public sealed class StartupSettingsLoaderTests : IDisposable
         services.AddSingleton<LoadKindSetting>();
         services.AddSingleton<UserWeightingSetting>();
         services.AddSingleton<UserWeightingService>();
+        services.AddSingleton<MicrophoneSetting>();
+        services.AddSingleton<MicrophoneLibraryService>();
         services.AddSingleton<DiagnosticRecorder>();
 
         // The loader reads the stream recorder's setting into it, before the session resolves --

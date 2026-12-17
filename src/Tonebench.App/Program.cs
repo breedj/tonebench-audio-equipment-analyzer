@@ -241,6 +241,8 @@ try
     builder.Services.AddSingleton<IssueReportService>();
     builder.Services.AddSingleton<UserWeightingSetting>();
     builder.Services.AddSingleton<UserWeightingService>();
+    builder.Services.AddSingleton<MicrophoneSetting>();
+    builder.Services.AddSingleton<MicrophoneLibraryService>();
     builder.Services.AddSingleton<DeviceSessionService>();
     builder.Services.AddSingleton<ThdSweepRunner>();
     builder.Services.AddSingleton<ThdLevelSequence>();
@@ -426,6 +428,7 @@ try
     app.MapDeviceEndpoints();
     app.MapGeneratorEndpoints();
     app.MapFiltersEndpoints();
+    app.MapMicrophoneEndpoints();
     app.MapAcquisitionEndpoints();
     app.MapDiagnosticsEndpoints();
     app.MapSweepEndpoints();

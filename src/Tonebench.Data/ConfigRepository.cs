@@ -957,6 +957,170 @@ public sealed record FilterLibraryConfig(IReadOnlyList<NamedFilterChain> Entries
 }
 
 /// <summary>
+/// One microphone on this bench: a name, the rows of its calibration file, and what is known of
+/// its sensitivity.
+///
+/// <para><b>The rows are stored, not the path</b>, for <see cref="UserWeightingTable"/>'s reason:
+/// the file is the user's and may move. <see cref="SourcePath"/> is where it was read from, kept so
+/// the library can say so, and is never read again.</para>
+///
+/// <para><see cref="SensitivityMvPerPa"/> is the figure the app uses for a dB SPL reading: a
+/// property of the microphone, meaningful against this app's own volt calibration. It is the one
+/// field the user types, and it starts as whatever the file wrote in mV/Pa, if anything.
+/// <see cref="FileSensitivityDbfs"/> and <see cref="FileSensFactorDb"/> are what the file said in
+/// REW's two other spellings, kept only to be shown: a dBFS figure is a reading on whatever
+/// interface and gain it was taken with, and a USB microphone's factor means something only to
+/// software that knows that microphone's input-volume law.</para>
+/// </summary>
+public sealed record MicrophoneEntry(
+    string Name,
+    IReadOnlyList<Tonebench.Dsp.MicCalPoint> Points,
+    double? SensitivityMvPerPa = null,
+    string? Serial = null,
+    string? Notes = null,
+    string? SourcePath = null,
+    DateTimeOffset ImportedUtc = default,
+    double? FileSensitivityDbfs = null,
+    double? FileSensFactorDb = null)
+{
+    public const int MaxNameLength = 80;
+
+    public const int MaxNotesLength = 2000;
+
+    /// <summary>
+    /// The widest sensitivity accepted, in mV/Pa. Measurement microphones run from about 1 to about
+    /// 100 mV/Pa; a figure a thousand times outside that is a unit typed wrong (V/Pa, or µV/Pa) and
+    /// would put every dB SPL reading 60 dB out.
+    /// </summary>
+    public const double MinSensitivityMvPerPa = 0.01;
+
+    public const double MaxSensitivityMvPerPa = 10_000.0;
+
+    /// <summary>
+    /// A name, at least two rows, every value finite, frequencies positive and strictly ascending,
+    /// phase on every row or none, and a sensitivity in range or absent. The parser enforces all of
+    /// it on the way in; this is the floor for a document that did not come from there.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Name) || Name.Length > MaxNameLength)
+                return false;
+            if (Notes is { Length: > MaxNotesLength })
+                return false;
+            if (SensitivityMvPerPa is { } mv && !IsSensitivityInRange(mv))
+                return false;
+            if (Points is not { Count: >= 2 })
+                return false;
+            int withPhase = 0;
+            for (int i = 0; i < Points.Count; i++)
+            {
+                var p = Points[i];
+                if (!double.IsFinite(p.FreqHz) || !(p.FreqHz > 0.0) || !double.IsFinite(p.GainDb))
+                    return false;
+                if (p.PhaseDeg is { } phase)
+                {
+                    if (!double.IsFinite(phase))
+                        return false;
+                    withPhase++;
+                }
+                if (i > 0 && !(p.FreqHz > Points[i - 1].FreqHz))
+                    return false;
+            }
+            return withPhase == 0 || withPhase == Points.Count;
+        }
+    }
+
+    public static bool IsSensitivityInRange(double mvPerPa) =>
+        double.IsFinite(mvPerPa) && mvPerPa >= MinSensitivityMvPerPa && mvPerPa <= MaxSensitivityMvPerPa;
+
+    /// <summary>Whether this is the entry called <paramref name="name"/>, case ignored like the filter library.</summary>
+    public bool Matches(string? name) => string.Equals(Name, name?.Trim(), StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// The microphones this bench owns, by name.
+///
+/// <para><b>Per bench rather than per project</b>: a microphone is hardware on the bench. A
+/// measurement records the <i>name</i> of the microphone it was taken through and the sensitivity
+/// it used, as provenance — never the rows and never an id — so nothing re-resolves an entry
+/// later, and deleting or renaming one costs a stored measurement nothing. That is
+/// <c>impulse_result.reference_name</c>'s arrangement, and it avoids both documented faults of
+/// <c>ImpulseResponseParameters.ReferenceCalibrationId</c>.</para>
+///
+/// <para><b>Reaching <see cref="MaxEntries"/> refuses an import rather than evicting</b>, the
+/// filter library's rule: a calibration file is somebody's paid-for data, not a figure that is cheap
+/// to measure again.</para>
+/// </summary>
+public sealed record MicrophoneLibraryConfig(IReadOnlyList<MicrophoneEntry> Entries)
+{
+    public static MicrophoneLibraryConfig Default { get; } = new([]);
+
+    public const int MaxEntries = 50;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsFull => (Entries?.Count ?? 0) >= MaxEntries;
+
+    /// <summary>The entry of that name, or null.</summary>
+    public MicrophoneEntry? For(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? null : Entries?.FirstOrDefault(e => e.Matches(name));
+
+    /// <summary>
+    /// This library with <paramref name="entry"/> in it. An entry of the same name is replaced
+    /// <b>where it stands</b> rather than moved to the front, so editing a sensitivity does not
+    /// reorder the list under the reader; a new name goes on the end.
+    /// </summary>
+    public MicrophoneLibraryConfig With(MicrophoneEntry entry)
+    {
+        var entries = (Entries ?? []).ToList();
+        int index = entries.FindIndex(e => e.Matches(entry.Name));
+        if (index >= 0)
+            entries[index] = entry;
+        else
+            entries.Add(entry);
+        return new MicrophoneLibraryConfig(entries);
+    }
+
+    /// <summary>
+    /// This library with the entry called <paramref name="oldName"/> replaced by
+    /// <paramref name="entry"/> in the same place — a rename keeps the order too.
+    /// </summary>
+    public MicrophoneLibraryConfig Replacing(string oldName, MicrophoneEntry entry)
+    {
+        var entries = (Entries ?? []).ToList();
+        int index = entries.FindIndex(e => e.Matches(oldName));
+        if (index >= 0)
+            entries[index] = entry;
+        else
+            entries.Add(entry);
+        return new MicrophoneLibraryConfig(entries);
+    }
+
+    /// <summary>This library without the entry of that name. Absent is not an error — the caller reports that.</summary>
+    public MicrophoneLibraryConfig Without(string name) =>
+        new((Entries ?? []).Where(e => !e.Matches(name)).ToList());
+}
+
+/// <summary>
+/// Which microphone is on which input, by name, and whether the correction is on.
+///
+/// <para><see cref="Enabled"/> is the Configuration ▸ Acquisition switch, and it is what keeps the
+/// status bar and the pipeline exactly as they were on a bench that has no microphone. Turning it
+/// off keeps the assignment, so turning it on again puts back what was there; with it off, nothing
+/// is corrected whatever the two names say.</para>
+///
+/// <para>An assignment naming a microphone the library no longer holds reads as no microphone on
+/// that input. The library's own routes keep the two documents in step on a rename or a delete, so
+/// that state is reachable only by editing the database by hand.</para>
+/// </summary>
+public sealed record MicrophoneInputsConfig(bool Enabled = false, string? Left = null, string? Right = null)
+{
+    public static MicrophoneInputsConfig Default { get; } = new();
+}
+
+/// <summary>
 /// Which elements a PDF report of a measurement includes, remembered per measurement kind — the
 /// vocabulary (<c>chart</c>, <c>description</c>, <c>settings</c>, <c>measurements</c>, ...) is the
 /// client's, and it only ever uses what it recognises, so the server stores the strings and checks
@@ -1224,6 +1388,12 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
 
     /// <summary>The named filter chains this bench has saved. One document, see <see cref="FilterLibraryConfig"/>.</summary>
     public const string FilterLibraryKey = "filters.library";
+
+    /// <summary>The bench's microphones and their calibration files. One document, see <see cref="MicrophoneLibraryConfig"/>.</summary>
+    public const string MicrophoneLibraryKey = "microphone.library";
+
+    /// <summary>Which microphone is on which input, and whether the correction is on at all. See <see cref="MicrophoneInputsConfig"/>.</summary>
+    public const string MicrophoneInputsKey = "microphone.inputs";
 
     /// <summary>A user weighting table's key, one document per slot (1 or 2) — see <see cref="UserWeightingTable"/>.</summary>
     public static string UserWeightingKey(int slot)

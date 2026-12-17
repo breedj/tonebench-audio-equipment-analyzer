@@ -89,6 +89,24 @@ export function useMicrophones() {
 
   const full = computed(() => entries.value.length >= maxEntries.value)
 
+  /**
+   * Re-reads the library when the polled device status names a switch or an assignment this copy
+   * does not hold — a page just loaded, or another window wrote it. The dB SPL axis reads each
+   * input's sensitivity from here, so without this a reload would draw no sound pressure at all
+   * until somebody opened the popover. A read already in flight is not doubled.
+   */
+  async function followStatus(status: { enabled: boolean; left: string | null; right: string | null }): Promise<void> {
+    if (busy.value) return
+    const held = inputs.value
+    const same =
+      loaded.value &&
+      held.enabled === status.enabled &&
+      (held.left ?? null)?.toLowerCase() === (status.left ?? null)?.toLowerCase() &&
+      (held.right ?? null)?.toLowerCase() === (status.right ?? null)?.toLowerCase()
+    if (same || (!status.enabled && !loaded.value)) return
+    await load()
+  }
+
   return {
     entries,
     unreadableNames,
@@ -107,5 +125,6 @@ export function useMicrophones() {
     assign,
     setEnabled,
     find,
+    followStatus,
   }
 }

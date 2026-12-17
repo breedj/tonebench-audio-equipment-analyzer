@@ -15,9 +15,15 @@
  * this axis it reads −20 − 10·log10(ENBW) — lower on a wider bin — which is the same convention
  * every analyzer with a dBV/√Hz axis uses. The noise floor, on the other hand, sits still when the
  * FFT size changes, which is the point of the unit.
+ *
+ * dB SPL is the fourth, and the one that is **per channel**: a level in dBV plus what the channel's
+ * microphone sensitivity makes of a volt (`microphone/spl.ts`). It is a level, not a density, and a
+ * channel with no sensitivity has none — it is drawn as absent, which is the honest answer for the
+ * usual acoustic bench, a microphone on the left and an electrical reference on the right.
  */
+import { splOffsetDb } from './microphone/spl'
 
-export const SPECTRUM_UNITS = ['dBV', 'dBVPerRootHz', 'dBVPerRootHzInput'] as const
+export const SPECTRUM_UNITS = ['dBV', 'dBVPerRootHz', 'dBVPerRootHzInput', 'dBSPL'] as const
 export type SpectrumUnit = (typeof SPECTRUM_UNITS)[number]
 
 export const DEFAULT_SPECTRUM_UNIT: SpectrumUnit = 'dBV'
@@ -26,7 +32,17 @@ export const SPECTRUM_UNIT_OPTIONS: { value: SpectrumUnit; label: string }[] = [
   { value: 'dBV', label: 'dBV' },
   { value: 'dBVPerRootHz', label: 'dBV/√Hz' },
   { value: 'dBVPerRootHzInput', label: 'dBV/√Hz (input-referred)' },
+  { value: 'dBSPL', label: 'dB SPL' },
 ]
+
+/**
+ * The units a dropdown offers: dB SPL only while microphone correction is on — without it no trace
+ * has a sensitivity, and a choice that can only draw nothing is not a choice — or while it is the
+ * unit in force, so a measurement stored in it does not open on a blank select.
+ */
+export function spectrumUnitOptions(splAvailable: boolean, current: SpectrumUnit): { value: SpectrumUnit; label: string }[] {
+  return SPECTRUM_UNIT_OPTIONS.filter((o) => o.value !== 'dBSPL' || splAvailable || current === 'dBSPL')
+}
 
 /** A stored `chartUnit` string, or anything else, as a unit — unknown values are dBV. */
 export function parseSpectrumUnit(value: string | null | undefined): SpectrumUnit {
@@ -36,10 +52,17 @@ export function parseSpectrumUnit(value: string | null | undefined): SpectrumUni
 /**
  * The offset to add to a dBV value for `unit`, or null when the conversion needs an ENBW the frame
  * does not carry (a spectrum frame that arrived before any noise frame, a stored channel without
- * one). dBV needs nothing and is never null.
+ * one), or — under dB SPL — a microphone sensitivity the channel does not have. dBV needs nothing
+ * and is never null.
  */
-export function unitOffsetDb(unit: SpectrumUnit, enbwHz: number | undefined, dutGainDb: number): number | null {
+export function unitOffsetDb(
+  unit: SpectrumUnit,
+  enbwHz: number | undefined,
+  dutGainDb: number,
+  sensitivityMvPerPa: number | null = null,
+): number | null {
   if (unit === 'dBV') return 0
+  if (unit === 'dBSPL') return splOffsetDb(sensitivityMvPerPa)
   if (enbwHz === undefined || !(enbwHz > 0)) return null
   const density = -10 * Math.log10(enbwHz)
   return unit === 'dBVPerRootHzInput' ? density - (Number.isFinite(dutGainDb) ? dutGainDb : 0) : density
@@ -54,12 +77,14 @@ export function unitAxisLabel(unit: SpectrumUnit): string {
       return 'Density (dBV/√Hz)'
     case 'dBVPerRootHzInput':
       return 'Input-referred density (dBV/√Hz)'
+    case 'dBSPL':
+      return 'Sound pressure (dB SPL)'
   }
 }
 
 /** The suffix a cursor readout or export title uses. */
 export function unitSuffix(unit: SpectrumUnit): string {
-  return unit === 'dBV' ? 'dBV' : 'dBV/√Hz'
+  return unit === 'dBV' ? 'dBV' : unit === 'dBSPL' ? 'dB SPL' : 'dBV/√Hz'
 }
 
 /**

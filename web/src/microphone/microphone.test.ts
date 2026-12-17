@@ -114,6 +114,11 @@ describe('the curve figure', () => {
     expect(figureSpanDb(pts([20, 13], [20000, 0]))).toBe(18)
   })
 
+  it('sizes the window from the rows it draws, not from rows off the axis', () => {
+    // 16 dB down at 5 Hz is below the 10 Hz axis: it would squash the drawn curve into ±18 dB.
+    expect(figureSpanDb(pts([5, -16], [20, -1.5], [20000, 2]))).toBe(6)
+  })
+
   it('places 1 kHz on the log axis, and draws nothing from one row', () => {
     const fig = micCurveFigure(pts([1000, 0]), 100 + 4, 40, 2)
     const expected = 2 + ((3 - Math.log10(FIGURE_LO_HZ)) / (Math.log10(FIGURE_HI_HZ) - Math.log10(FIGURE_LO_HZ))) * 100

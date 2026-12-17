@@ -2,7 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { axisDraftsOf, parseAxisDrafts, type AxisWindow } from '../charts/setAxis'
 import { useChartDisplay } from '../composables/useChartDisplay'
-import { SPECTRUM_UNIT_OPTIONS, unitSuffix } from '../spectrumUnits'
+import { unitSuffix, spectrumUnitOptions } from '../spectrumUnits'
+import { useMicrophones } from '../microphone/useMicrophones'
 
 /**
  * The body of the FFT chart toolbar's **Set axis** popover (HANDOVER.md §2.5): the level unit and
@@ -34,6 +35,9 @@ watch([yTop, yBottom], ([top, bottom]) => {
 })
 
 const parsed = computed(() => parseAxisDrafts(drafts.value))
+// dB SPL is offered only while microphone correction is on (or is the unit already in force).
+const microphoneInputs = useMicrophones().inputs
+const unitOptions = computed(() => spectrumUnitOptions(microphoneInputs.value.enabled, spectrumUnit.value))
 const suffix = computed(() => unitSuffix(spectrumUnit.value))
 
 function onUnitPicked(event: Event) {
@@ -87,10 +91,10 @@ const CHIP =
           <select
             :value="spectrumUnit"
             class="h-8 rounded-[7px] border border-slate-300 px-1 text-[12px] dark:border-neutral-700"
-            title="dBV per bin, or a noise density in dBV/√Hz, optionally referred to the DUT's input. Changing it refits the level window. The DUT gain it divides by is in the rail's Level panel."
+            title="dBV per bin, or a noise density in dBV/√Hz, optionally referred to the DUT's input, or dB SPL from each input's microphone sensitivity. Changing it refits the level window. The DUT gain it divides by is in the rail's Level panel."
             @change="onUnitPicked"
           >
-            <option v-for="u in SPECTRUM_UNIT_OPTIONS" :key="u.value" :value="u.value">{{ u.label }}</option>
+            <option v-for="u in unitOptions" :key="u.value" :value="u.value">{{ u.label }}</option>
           </select>
         </label>
         <label class="flex flex-col gap-[3px] text-[11.5px] text-slate-500 dark:text-neutral-400">

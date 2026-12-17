@@ -28,10 +28,17 @@ export interface CurveFigure {
   kiloHertzX: number
 }
 
-/** The window: ±6 dB, or the next 6 dB step that holds the file's largest excursion. */
+/**
+ * The window: ±6 dB, or the next 6 dB step that holds the largest excursion *on the axis*. Rows
+ * outside 10 Hz – 40 kHz are not drawn, so they must not size the window either: a file starting at
+ * 5 Hz, 16 dB down there, would otherwise squash the curve that is drawn into ±18 dB.
+ */
 export function figureSpanDb(points: readonly MicCalPoint[]): number {
   let worst = 0
-  for (const p of points) worst = Math.max(worst, Math.abs(p.gainDb))
+  for (const p of points) {
+    if (p.freqHz < FIGURE_LO_HZ || p.freqHz > FIGURE_HI_HZ) continue
+    worst = Math.max(worst, Math.abs(p.gainDb))
+  }
   return Math.max(MIN_SPAN_DB, Math.ceil(worst / MIN_SPAN_DB) * MIN_SPAN_DB)
 }
 

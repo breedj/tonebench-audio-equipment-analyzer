@@ -926,8 +926,8 @@ public sealed class MeasurementSaveService(
         parameters = parameters with
         {
             Microphones = MicrophoneProvenance.Of(
-                snapshots.FirstOrDefault(s => ChannelIndex(s.Channel) == 0)?.Microphone,
-                snapshots.FirstOrDefault(s => ChannelIndex(s.Channel) == 1)?.Microphone),
+                CapturedMicrophone(snapshots.FirstOrDefault(s => ChannelIndex(s.Channel) == 0)?.Microphone, 0),
+                CapturedMicrophone(snapshots.FirstOrDefault(s => ChannelIndex(s.Channel) == 1)?.Microphone, 1)),
         };
 
         if (snapshots[0].Noise is { } snapshotNoise)
@@ -2519,6 +2519,26 @@ public sealed class MeasurementSaveService(
     /// run and the save -- the compromise the external gain already makes. The FFT capture reads its
     /// snapshot's stamp instead and has no such gap.
     /// </summary>
+    /// <summary>
+    /// The microphone an FFT capture was corrected through, with the sensitivity the library holds
+    /// for it now. The capture's stamp decides <i>which</i> microphone -- its curve is in the stored
+    /// spectrum -- but the sensitivity is a declared scalar applied nowhere in the pipeline, so an
+    /// edit to it alone changes no correction, re-analyses nothing and leaves the stamp holding the
+    /// old figure. The dB SPL axis converts the live trace with the library's figure, so a save that
+    /// recorded the stamp's would draw 6 dB away from the screen it was saved from after the
+    /// sensitivity was doubled -- measured. Same name in force on that input: today's sensitivity.
+    /// Anything else (reassigned since, switched off): the stamp as it was.
+    /// </summary>
+    private MicrophoneEntry? CapturedMicrophone(MicrophoneEntry? stamped, int channel)
+    {
+        if (stamped is null)
+            return null;
+        var now = microphones?.ActiveEntryFor(channel);
+        return now is not null && string.Equals(now.Name, stamped.Name, StringComparison.OrdinalIgnoreCase)
+            ? stamped with { SensitivityMvPerPa = now.SensitivityMvPerPa }
+            : stamped;
+    }
+
     private MicrophoneProvenance? MicrophonesStamp =>
         MicrophoneProvenance.Of(microphones?.ActiveEntryFor(0), microphones?.ActiveEntryFor(1));
 

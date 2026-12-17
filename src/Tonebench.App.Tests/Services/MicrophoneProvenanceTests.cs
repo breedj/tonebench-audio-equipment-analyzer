@@ -160,6 +160,23 @@ public class MicrophoneProvenanceTests
             Assert.Equal(new MicrophoneUsed("Desk UMIK", 11.9), parameters.Microphones?.Left);
             Assert.Null(parameters.Microphones?.Right);
 
+            // The sensitivity is a declared scalar applied nowhere in the pipeline: edited on the
+            // same microphone after the capture, it changes no correction and re-analyses nothing,
+            // and the dB SPL axis converts the screen with the edited figure -- so the save records
+            // that one. The 2026-12-17 check stored 12.6 beside a screen drawn at 25.2, 6 dB apart.
+            microphones.Set(enabled: true, mic with { SensitivityMvPerPa = 23.8 }, null);
+            long edited = await saveService.SaveAsync(typeId, "edited sensitivity", null, null, CancellationToken.None);
+            var editedParameters = JsonSerializer.Deserialize<FftSpectrumParameters>(
+                (await measurements.GetResultAsync(edited, CancellationToken.None))!.ParamsJson, options)!;
+            Assert.Equal(new MicrophoneUsed("Desk UMIK", 23.8), editedParameters.Microphones?.Left);
+
+            // A different microphone in force now is not the one in the trace: the stamp stands.
+            microphones.Set(enabled: true, mic with { Name = "Other mic", SensitivityMvPerPa = 50.0 }, null);
+            long swapped = await saveService.SaveAsync(typeId, "other microphone", null, null, CancellationToken.None);
+            var swappedParameters = JsonSerializer.Deserialize<FftSpectrumParameters>(
+                (await measurements.GetResultAsync(swapped, CancellationToken.None))!.ParamsJson, options)!;
+            Assert.Equal(new MicrophoneUsed("Desk UMIK", 11.9), swappedParameters.Microphones?.Left);
+
             // And a type's own params_json is a template, never a record of a run.
             var template = JsonSerializer.Deserialize<FftSpectrumParameters>(
                 saveService.BuildCurrentParametersJson(staged), options)!;

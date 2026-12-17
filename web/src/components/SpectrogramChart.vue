@@ -6,6 +6,7 @@ import { STREAM_FLAG_ZOOMED, columnFreqHz, columnMax, type SpectrumFrame } from 
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
 import { useChartDisplay } from '../composables/useChartDisplay'
 import { unitOffsetDb, unitSuffix } from '../spectrumUnits'
+import { liveSensitivityMvPerPa } from '../microphone/splReference'
 import { useAppTheme } from '../composables/useAppTheme'
 // Shared with SpectrumChart.vue — the two charts sit on one x span and must label it identically.
 import { freqAxis } from '../freqAxis'
@@ -435,7 +436,7 @@ function pushRow(frame: SpectrumFrame) {
   // Rows are stored in the chart's unit (see spectrumUnits.ts), converted at ingest: the history
   // is one picture, and App.vue clears it when the unit changes. A frame that cannot be converted
   // yet (no ENBW under a density unit) is not a row.
-  const offset = unitOffsetDb(spectrumUnit.value, frame.enbwHz, dutGainDb.value)
+  const offset = unitOffsetDb(spectrumUnit.value, frame.enbwHz, dutGainDb.value, liveSensitivityMvPerPa(frame.header.channel))
   if (offset === null) return
   const n = frame.header.nPoints
   const freqs = new Float32Array(n)

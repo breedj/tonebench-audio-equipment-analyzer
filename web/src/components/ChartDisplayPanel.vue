@@ -3,7 +3,8 @@ import { computed, watch } from 'vue'
 import type { DeviceRanges } from '../api/client'
 import { useChartDisplay } from '../composables/useChartDisplay'
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
-import { SPECTRUM_UNIT_OPTIONS } from '../spectrumUnits'
+import { spectrumUnitOptions } from '../spectrumUnits'
+import { useMicrophones } from '../microphone/useMicrophones'
 import type { SegmentedOption } from '../panels/segmented'
 import type { HarmonicMarkerUnit } from '../spectrumUnits'
 import {
@@ -125,6 +126,9 @@ const HARMONIC_MARKER_UNIT_OPTIONS: SegmentedOption<HarmonicMarkerUnit>[] = [
   { value: 'dBV', label: 'dBV', title: "Each harmonic's own absolute level, for reading it against the noise floor beside it. Needs a fundamental to be measured." },
 ]
 
+// dB SPL is offered only while microphone correction is on (or is the unit already in force).
+const microphoneInputs = useMicrophones().inputs
+const unitOptions = computed(() => spectrumUnitOptions(microphoneInputs.value.enabled, spectrumUnit.value))
 const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' || dutGainDb.value !== 0)
 </script>
 
@@ -133,14 +137,14 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
        by the rail item host they sit in. -->
   <div class="contents">
     <CollapsibleSection v-if="section === 'level'" title="Level range" size="xs">
-      <label class="tb-field" title="dBV per bin, or a noise density in dBV/√Hz (the bin's power spread over the window's noise bandwidth), optionally referred to the DUT's input by its gain. Picking the input-referred unit reveals the DUT gain field below, which also divides the Noise in nV/√Hz tile. See the manual's FFT analysis page.">
+      <label class="tb-field" title="dBV per bin, or a noise density in dBV/√Hz (the bin's power spread over the window's noise bandwidth), optionally referred to the DUT's input by its gain, or — with microphone correction on — sound pressure in dB SPL from each input's microphone sensitivity. Picking the input-referred unit reveals the DUT gain field below, which also divides the Noise in nV/√Hz tile. See the manual's FFT analysis page.">
         Units
         <select
           v-model="spectrumUnit"
           class="rounded border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700"
           @change="onUnitChange"
         >
-          <option v-for="u in SPECTRUM_UNIT_OPTIONS" :key="u.value" :value="u.value">{{ u.label }}</option>
+          <option v-for="u in unitOptions" :key="u.value" :value="u.value">{{ u.label }}</option>
         </select>
       </label>
       <label

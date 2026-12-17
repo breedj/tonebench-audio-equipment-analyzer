@@ -41,8 +41,10 @@ import { resampleColumnMax } from '../measurements/resample'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_LIVE_COLOR, fftOverlayColor, soleBandOverlay, spectrumAxisOverlay } from '../measurements/spectrumOverlayColors'
 import { overviewSpan, spanFrom } from '../measurements/overviewSpan'
-import { api, type MeasurementChannel, type WeightingCurveResponse } from '../api/client'
+import { api, type MeasurementChannel, type MeasurementDetail, type WeightingCurveResponse } from '../api/client'
 import { harmonicMarkerLabel, unitAxisLabel, unitOffsetDb, unitSuffix } from '../spectrumUnits'
+import { liveSensitivityMvPerPa, storedSensitivityMvPerPa } from '../microphone/splReference'
+import { splMissingNote } from '../microphone/spl'
 import { useUserWeighting } from '../composables/useUserWeighting'
 import { exportGridTheme } from '../charts/palette'
 import type { AnnotationStyle } from '../measurements/chartAnnotations'
@@ -272,13 +274,16 @@ function weightingCurvePlugin(): uPlot.Plugin {
 // The chart's unit is a per-frame constant added to every dBV value at draw time — see
 // spectrumUnits.ts. A live frame carries its tick's ENBW (stamped from the noise frame); a stored
 // channel carries its own, so an overlay recorded with a different window converts correctly.
-// Null means the value cannot be converted (no ENBW yet under a density unit): that frame is
-// skipped for the tick rather than drawn in the wrong unit.
+// Null means the value cannot be converted (no ENBW yet under a density unit, no microphone
+// sensitivity on that channel under dB SPL): that frame is skipped rather than drawn in the wrong
+// unit. Under dB SPL a live frame converts with the microphone in force on its input and a stored
+// channel with the sensitivity its result recorded -- see microphone/splReference.ts for why those
+// are different answers.
 function frameOffset(frame: SpectrumFrame): number | null {
-  return unitOffsetDb(spectrumUnit.value, frame.enbwHz, dutGainDb.value)
+  return unitOffsetDb(spectrumUnit.value, frame.enbwHz, dutGainDb.value, liveSensitivityMvPerPa(frame.header.channel))
 }
-function channelOffset(channel: MeasurementChannel): number | null {
-  return unitOffsetDb(spectrumUnit.value, channel.enbwHz, dutGainDb.value)
+function channelOffset(channel: MeasurementChannel, detail: MeasurementDetail): number | null {
+  return unitOffsetDb(spectrumUnit.value, channel.enbwHz, dutGainDb.value, storedSensitivityMvPerPa(detail, channel.channel))
 }
 const channelEnabled = display.channelEnabled ?? channelEnabledOnScreen
 function channelVisible(ch: number): boolean {
@@ -501,7 +506,7 @@ function minMaxBandPlugin(
             for (let ch = 0; ch < CHANNEL_LABELS.length; ch++) {
               const channel = channelByIndex(banded.detail, ch)
               if (!channel) continue
-              const offset = channelOffset(channel)
+              const offset = channelOffset(channel, banded.detail)
               if (offset === null) continue
 
               const path = new Path2D()
@@ -612,14 +617,37 @@ function drawMultitoneMarkers(u: uPlot, theme: Theme) {
  * as computeFrame skips a frame it cannot convert rather than drawing it in the wrong unit.
  */
 function annotationLevelOffsetDb(): number | null {
+  if (spectrumUnit.value === 'dBSPL') return annotationSplOffsetDb()
   const live = props.spectrum[0] ?? props.spectrum[1]
   if (live) return frameOffset(live)
   for (const overlay of props.overlays) {
     if (!overlay.visible) continue
     const channel = overlay.detail.channelsData[0]
-    if (channel) return channelOffset(channel)
+    if (channel) return channelOffset(channel, overlay.detail)
   }
   return unitOffsetDb(spectrumUnit.value, undefined, dutGainDb.value)
+}
+
+/**
+ * Under dB SPL the offset is per channel, and a note has none of its own to convert by — so notes are
+ * read against *the* microphone: the one channel that has a sensitivity, or both where they share
+ * one. Where the two inputs carry microphones of different sensitivity there is no single answer,
+ * and the notes are not drawn (never drawn at the wrong height). Taken from what is on the chart,
+ * in the same order as every other unit: the live frames, else the first shown stored result, else
+ * the microphones in force now.
+ */
+function annotationSplOffsetDb(): number | null {
+  let offsets: (number | null)[]
+  if (props.spectrum[0] || props.spectrum[1]) {
+    offsets = [0, 1].map((ch) => (props.spectrum[ch] ? frameOffset(props.spectrum[ch]!) : null))
+  } else {
+    const overlay = props.overlays.find((o) => o.visible && o.detail.channelsData.length > 0)
+    offsets = overlay
+      ? overlay.detail.channelsData.map((c) => channelOffset(c, overlay.detail))
+      : [0, 1].map((ch) => unitOffsetDb('dBSPL', undefined, 0, liveSensitivityMvPerPa(ch)))
+  }
+  const distinct = [...new Set(offsets.filter((db): db is number => db !== null).map((db) => db.toFixed(6)))]
+  return distinct.length === 1 ? Number(distinct[0]) : null
 }
 
 /**
@@ -1133,9 +1161,17 @@ function axisHz(hz: number): string {
 }
 
 /** The legend row's grey meta: the unit and the frequency window the panel asks for. */
-const legendMeta = computed(
-  () => `${unitSuffix(spectrumUnit.value)} · ${axisHz(xFrom.value)} – ${axisHz(xTo.value)}`,
-)
+const legendMeta = computed(() => {
+  const base = `${unitSuffix(spectrumUnit.value)} · ${axisHz(xFrom.value)} – ${axisHz(xTo.value)}`
+  if (spectrumUnit.value !== 'dBSPL') return base
+  // Under dB SPL a live channel with no microphone sensitivity is not drawn; say so here, where the
+  // unit is, or the missing trace reads as a dead input.
+  const missing = splMissingNote(
+    [liveSensitivityMvPerPa(0), liveSensitivityMvPerPa(1)],
+    [0, 1].map((ch) => Boolean(props.spectrum[ch]) && channelVisible(ch)),
+  )
+  return missing ? `${base} · ${missing}` : base
+})
 const legendCursor = computed(() =>
   cursorReadout.value
     ? `${cursorReadout.value.freqHz.toFixed(1)} Hz · ${cursorReadout.value.dbv.toFixed(1)} ${unitSuffix(spectrumUnit.value)}`
@@ -1217,7 +1253,7 @@ function computeYExtent(): { min: number; max: number } | null {
     for (const ch of [0, 1]) {
       const channel = channelByIndex(overlay.detail, ch)
       if (!channel) continue
-      const offset = channelOffset(channel)
+      const offset = channelOffset(channel, overlay.detail)
       if (offset === null) continue
       for (const c of channel.columns) consider(c.maxDbv + offset)
     }
@@ -1258,7 +1294,7 @@ const outOfRange = computed(() => {
     for (const ch of [0, 1]) {
       const channel = channelByIndex(overlay.detail, ch)
       if (!channel) continue
-      const offset = channelOffset(channel)
+      const offset = channelOffset(channel, overlay.detail)
       if (offset === null) continue
       for (const c of channel.columns) consider(c.freqHz, c.minDbv + offset, c.maxDbv + offset)
     }
@@ -1427,8 +1463,8 @@ function computeFrame(): FrameData | null {
   const overlayData = props.overlays.flatMap((overlay) => {
     const chL = channelByIndex(overlay.detail, 0)
     const chR = channelByIndex(overlay.detail, 1)
-    const offL = chL ? channelOffset(chL) : null
-    const offR = chR ? channelOffset(chR) : null
+    const offL = chL ? channelOffset(chL, overlay.detail) : null
+    const offR = chR ? channelOffset(chR, overlay.detail) : null
     return [
       // Max per column, not interpolation: a one-bin harmonic between two live columns otherwise
       // reads the noise either side of it -- see resampleColumnMax.
@@ -1584,6 +1620,9 @@ watch(() => props.spectrum, update)
 // re-runs when one of those reads changes, and then the chart has to redraw.
 watch(() => props.overlays.map((o) => [o.id, o.visible, o.detail]), update)
 watch(visibleL, update)
+// Under dB SPL a microphone's sensitivity is part of every live offset, and editing it in the
+// library moves no correction -- so the server sends nothing new and only this can redraw.
+watch(() => [liveSensitivityMvPerPa(0), liveSensitivityMvPerPa(1)], update)
 watch(visibleR, update)
 watch(showMinMax, update)
 watch(showPeakHold, update)

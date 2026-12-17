@@ -165,6 +165,8 @@ import MetricPickerDialog from './components/MetricPickerDialog.vue'
 import ConfigDialog from './components/ConfigDialog.vue'
 import ProgrammableLoadDialog from './components/ProgrammableLoadDialog.vue'
 import MicrophoneDialog from './components/MicrophoneDialog.vue'
+import { liveSensitivityMvPerPa } from './microphone/splReference'
+import { useMicrophones } from './microphone/useMicrophones'
 import Qa40xDialog from './components/Qa40xDialog.vue'
 import DeviceSettingsDialog from './components/DeviceSettingsDialog.vue'
 import { useProgrammableLoad } from './composables/useProgrammableLoad'
@@ -591,9 +593,19 @@ const weightingAnnunciator = computed(() =>
   weightingLabel(spectrumConfig.value?.weighting ?? null, userWeighting.user1.value?.name, userWeighting.user2.value?.name),
 )
 
+// The microphone library follows the polled status, so each input's sensitivity -- what the dB SPL
+// axis converts by -- is known after a page load and after another window's change.
+const microphoneLibrary = useMicrophones()
+watch(
+  () => [status.value?.microphonesEnabled ?? false, status.value?.microphoneLeft ?? null, status.value?.microphoneRight ?? null] as const,
+  ([enabled, left, right]) => void microphoneLibrary.followStatus({ enabled, left, right }),
+  { immediate: true },
+)
+
 // A weighting or unit change redraws every level on the chart, so the histories the chart keeps --
 // the peak-hold maps and the spectrogram's rows -- would mix two scales. Clear them. The DUT gain only
-// matters while the input-referred unit is selected.
+// matters while the input-referred unit is selected. A microphone change is one too: it changes the
+// correction every level carries, and under dB SPL its sensitivity moves the whole axis.
 watch(
   () => [
     spectrumConfig.value?.weighting?.standard,
@@ -601,6 +613,11 @@ watch(
     spectrumConfig.value?.weighting?.user2,
     chartSpectrumUnit.value,
     chartSpectrumUnit.value === 'dBVPerRootHzInput' ? chartDutGainDb.value : 0,
+    status.value?.microphonesEnabled ?? false,
+    status.value?.microphoneLeft ?? null,
+    status.value?.microphoneRight ?? null,
+    chartSpectrumUnit.value === 'dBSPL' ? liveSensitivityMvPerPa(0) : null,
+    chartSpectrumUnit.value === 'dBSPL' ? liveSensitivityMvPerPa(1) : null,
   ],
   (next, previous) => {
     if (previous === undefined || next.every((v, i) => v === previous[i])) return

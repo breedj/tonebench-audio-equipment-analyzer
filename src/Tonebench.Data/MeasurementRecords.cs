@@ -165,7 +165,7 @@ public sealed record FftSpectrumParameters(
     /// with the result that used it. Null means 0 dB.
     /// </summary>
     double? DutGainDb = null,
-    /// <summary>The chart's level unit: <c>dBV</c>, <c>dBVPerRootHz</c> or <c>dBVPerRootHzInput</c> (see the client's SpectrumUnit). Null means dBV.</summary>
+    /// <summary>The chart's level unit: <c>dBV</c>, <c>dBVPerRootHz</c>, <c>dBVPerRootHzInput</c> or <c>dBSPL</c> (see the client's SpectrumUnit). Null means dBV.</summary>
     string? ChartUnit = null,
     /// <summary>Whether the chart draws the weighting curve in effect as a dashed overlay. Null means off.</summary>
     bool? ChartShowWeightingCurve = null,

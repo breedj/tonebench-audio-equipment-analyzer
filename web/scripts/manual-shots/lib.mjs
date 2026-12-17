@@ -70,7 +70,7 @@ export async function api(method, path, body) {
 /**
  * Puts the simulator and the app's stored layout back where every capture starts: Straight wire, noise on,
  * hum off, harmonic stack on, no crosstalk, no output stage, open load, no external source, external gain 0,
- * no pinned panels, sidebar pinned, autosave on; and a fresh "Bench demo" project holding four empty
+ * no microphones, no pinned panels, sidebar pinned, autosave on; and a fresh "Bench demo" project holding four empty
  * measurements (FFT 1 kHz loopback, THD vs frequency, Frequency response, Scope 1 kHz).
  * Returns the ids of those measurements by name.
  */
@@ -83,6 +83,11 @@ export async function resetBench() {
   await api('PUT', '/api/config/rail-pins', { kinds: {} })
   await api('PUT', '/api/config/ui-layout', { sidebarPinned: true })
   try { await api('POST', '/api/device/ranging', { mode: 'Auto' }) } catch {}
+  // No microphone correction and an empty library: a capture never inherits a microphone.
+  await api('PUT', '/api/microphones/inputs', { enabled: false, left: null, right: null }).catch(() => {})
+  for (const m of (await api('GET', '/api/microphones').catch(() => null))?.entries ?? []) {
+    await api('DELETE', `/api/microphones?name=${encodeURIComponent(m.name)}`).catch(() => {})
+  }
   await api('POST', '/api/project/close').catch(() => {})
   for (const r of await api('GET', '/api/projects/recent').catch(() => [])) await api('POST', '/api/projects/recent/remove', { path: r.path }).catch(() => {})
   mkdirSync(DEMO_DIR, { recursive: true })

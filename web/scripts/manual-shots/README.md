@@ -52,3 +52,10 @@ to stop moving and crops to the viewport it was launched with: a tall panel need
 `m-tab-pot` and `LIMIT_ONLY=1` on `m-tab-output-impedance` are for looking and for one state only. Kill nothing
 half way: a run left waiting in the app keeps the demo project open and the next `launch({ reset: true })`
 fails with EPERM until it is cancelled (`POST /api/<kind>/cancel`).
+
+## The microphone page (`ui-microphone.mjs`)
+
+Imports the two example files from `testbench/microphone/`, assigns the first to the left input, and takes the Mic
+chip with its popover open (`ui-microphone-chip`) and the library dialog (`ui-microphone-dialog`). It deletes both
+microphones again at the end, and `resetBench` also clears the library and switches correction off, so no capture
+inherits a microphone. Run it from PowerShell if a sandbox refuses the Bash tool a connection to :8399.

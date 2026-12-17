@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MicrophoneScene from '../../wiring/scenes/MicrophoneScene.vue'
+import ManualShot from '../components/ManualShot.vue'
 import { useManual } from '../useManual'
 
 /**
@@ -63,6 +64,20 @@ const { showPage } = useManual()
       <strong>cyan</strong> with a microphone on both inputs, and <strong>amber</strong> with a
       microphone on one input only (see <a href="#one-input">one microphone, two inputs</a> below).
     </p>
+    <ManualShot
+      shot="ui-microphone-chip"
+      :width="1600"
+      :height="423"
+      alt="The status bar with the amber Mic chip reading L Example mic, R none, and its popover open above it: a Left input dropdown set to Example mic with its sensitivity of 12.6 mV/Pa under it, a Right input dropdown set to None, and Manage microphones at the foot."
+      caption="The Mic chip and its popover: a microphone on the left input, the right left for the electrical reference."
+    />
+    <ManualShot
+      shot="ui-microphone-dialog"
+      :width="1030"
+      :height="534"
+      alt="The Microphones dialog: an Import a calibration file card with a Choose file button, and two microphones, each with a small drawing of its curve, its frequency range and gain span, its sensitivity and serial number, and Edit and Delete buttons."
+      caption="The microphone library. Each curve is the microphone's own response; Tonebench applies its mirror image."
+    />
 
     <h2>The calibration file</h2>
     <p>

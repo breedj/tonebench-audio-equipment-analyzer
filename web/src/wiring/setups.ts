@@ -18,6 +18,7 @@ export type WiringSetupId =
   | 'line-level-ref'
   | 'power-amp'
   | 'power-amp-ref'
+  | 'microphone'
   | 'stereo'
   | 'impedance-fixture'
   | 'output-impedance'
@@ -40,6 +41,7 @@ export const WIRING_SETUPS: readonly WiringSetup[] = [
   { id: 'line-level-ref', label: 'Line-level DUT, right input as reference', drawn: true },
   { id: 'power-amp', label: 'Power amplifier with load', drawn: true },
   { id: 'power-amp-ref', label: 'Power amplifier, right input as reference', drawn: true },
+  { id: 'microphone', label: 'Loudspeaker and microphone, right input as reference', drawn: true },
   { id: 'stereo', label: 'Both channels, both outputs loaded', drawn: true },
   { id: 'impedance-fixture', label: 'Impedance fixture', drawn: true },
   { id: 'output-impedance', label: 'Output impedance: two loads, looped reference', drawn: true },
@@ -80,6 +82,8 @@ export function wiringInstruction(id: WiringSetupId, bench: Bench): string {
       return `OUT L drives the amplifier; IN L is taken from its output terminals, with the load fitted beyond the tap. Fit the load before switching on.${plug('the three unused inputs')}`
     case 'power-amp-ref':
       return `OUT L drives the amplifier through a T-piece whose other leg goes to IN R as the reference; IN L is taken from its loaded output terminals.${plug('both − inputs')}`
+    case 'microphone':
+      return `OUT L drives the amplifier through a T-piece whose other leg goes to IN R as the reference; the amplifier drives the loudspeaker, and the microphone's preamplifier returns to IN L. Assign the microphone to the left input only.${plug('both − inputs')}`
     case 'stereo':
       return `OUT L drives the left input; the left output returns to IN L and the right output to IN R, straight through. Load both outputs; short the idle input.${plug('both − inputs')}`
     case 'impedance-fixture':

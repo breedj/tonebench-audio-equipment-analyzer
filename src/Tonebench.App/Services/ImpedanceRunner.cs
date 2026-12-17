@@ -54,7 +54,8 @@ public sealed class ImpedanceRunner(
     DeviceSessionService session,
     SpectrumPipeline pipeline,
     SpectrumBroadcastHub hub,
-    ILogger<ImpedanceRunner> logger) : IMeasurementRun
+    ILogger<ImpedanceRunner> logger,
+    MicrophoneSetting? microphones = null) : IMeasurementRun
 {
     /// <summary>Columns sent to the chart per trace, matching the frequency response's.</summary>
     public const int DisplayColumns = 1600;
@@ -89,6 +90,15 @@ public sealed class ImpedanceRunner(
     private double _referenceOhms;
     private bool _rightChannelIsReference;
     private ImpedanceCalTarget _calTarget;
+
+    /// <summary>
+    /// What the microphone correction does to this run, if anything -- see MicrophoneWarnings. A
+    /// standard captured through one is the worse case, since every later measurement inherits it.
+    /// </summary>
+    private string? MicrophoneWarning(ImpedanceRequest request) =>
+        request.CalTarget == ImpedanceCalTarget.None
+            ? MicrophoneWarnings.Mismatched(microphones, "the impedance", "the ratio of the two inputs")
+            : MicrophoneWarnings.FixtureStandard(microphones);
     private ImpedanceStimulus _stimulus;
     private int? _pointsMeasured;
     private int? _pointCount;
@@ -238,7 +248,8 @@ public sealed class ImpedanceRunner(
                 _medianOhms = null;
                 _driveCurrentAmps = null;
                 // The raised start joins the standing line, which every later write begins with.
-                _standingWarning = ResponseCaptureSupport.JoinWarnings(floorWarning, StoredStandardWarning(request));
+                _standingWarning = ResponseCaptureSupport.JoinWarnings(
+                    ResponseCaptureSupport.JoinWarnings(floorWarning, StoredStandardWarning(request)), MicrophoneWarning(request));
                 _warning = _standingWarning;
                 _warningBroadcast.Reset();
                 _error = null;

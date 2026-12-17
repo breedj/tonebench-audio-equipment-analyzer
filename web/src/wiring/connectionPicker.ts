@@ -65,6 +65,7 @@ const SECTION_OF: Record<WiringSetupId, ConnectionSectionId> = {
   'line-level-ref': 'line',
   'power-amp': 'power',
   'power-amp-ref': 'power',
+  'microphone': 'power',
   'stereo': 'power',
   'output-impedance': 'power',
   'impedance-fixture': 'fixtures',
@@ -87,6 +88,8 @@ const DESCRIPTIONS: Record<WiringSetupId, string> = {
   'power-amp':
     'The amplifier drives a load resistor; the left input reads across it. Power figures use the load value. Fit the load before switching on.',
   'power-amp-ref': 'Into a load, with the generator looped into the right input as the reference.',
+  'microphone':
+    'The amplifier drives a loudspeaker; a measurement microphone returns to the left input, the generator to the right as the reference. Put the microphone on the left input only.',
   'stereo':
     'Both outputs of a stereo device loaded, each returned to its own input: left to IN L, right to IN R. The crosstalk wiring.',
   'output-impedance':

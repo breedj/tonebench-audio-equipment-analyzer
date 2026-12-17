@@ -1303,6 +1303,18 @@ const mathFlow = `flowchart TD
       </li>
     </ul>
 
+    <h2>With a microphone</h2>
+    <p>
+      For a loudspeaker, put a measurement microphone on the left input and the generator's own output on
+      the right as the reference. With microphone correction on and the microphone assigned to the left
+      input, its calibration file is taken out of the Left curve and the Gain, so the curve is the
+      loudspeaker's and not the microphone's. With its sensitivity typed in, <strong>Display ▸ Level
+      unit</strong> offers <strong>dB SPL</strong> on the <strong>FR (dBV)</strong> view. Read the
+      <strong>Left</strong> curve there: the Gain is a ratio and has no sound pressure, so dB SPL is not
+      offered on the Gain view. See
+      <button type="button" class="manual-link" @click="showPage('microphones')">Measurement microphones</button>.
+    </p>
+
     <h2>The Measurements tab</h2>
     <p>
       Open the drawer's <strong>Measurements</strong> tab. Across the top, one sentence says what the

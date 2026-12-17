@@ -140,6 +140,21 @@ export function thumbShapes(id: WiringSetupId | 'auto', tint: string): ThumbShap
         wire('M44 8 V26 H13', LEFT),
         ...(id === 'power-amp-ref' ? [reference()] : []),
       ]
+    case 'microphone':
+      // The amplifier drives a loudspeaker; a microphone in front of it returns to the left input;
+      // the generator is teed into the right as the reference.
+      return [
+        ...analyzer(),
+        wire('M13 8 H24', OUT),
+        triangle('M24 2 L24 14 L32.4 8Z', tint),
+        lead('M32.4 8 H50'),
+        box(50, 4, 4, 8, 0.5, '#ffffff'),
+        triangle('M54 4 L60 0.5 L60 15.5 L54 12Z', tint),
+        thin('M57 19 L57 22', 1.2),
+        dot(57, 25, 3, '#ffffff', INK),
+        wire('M54 26 H13', LEFT),
+        reference(),
+      ]
     case 'stereo':
       return [
         ...analyzer(),

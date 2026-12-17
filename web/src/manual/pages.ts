@@ -831,6 +831,14 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/PassthroughPage.vue')),
   },
   {
+    id: 'microphones',
+    title: 'Measurement microphones',
+    summary:
+      'Calibration files, sensitivity and dB SPL: what is corrected and what is not, and the three measurements a microphone on one input spoils.',
+    group: 'Reference',
+    component: manualPage(() => import('./pages/MicrophonePage.vue')),
+  },
+  {
     id: 'programmable-load',
     title: 'The programmable load',
     summary:

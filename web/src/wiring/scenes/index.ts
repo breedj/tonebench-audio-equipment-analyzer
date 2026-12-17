@@ -12,6 +12,7 @@ import CrosstalkScene from './CrosstalkScene.vue'
 import ImpedanceFixtureScene from './ImpedanceFixtureScene.vue'
 import LineLevelScene from './LineLevelScene.vue'
 import LoopbackScene from './LoopbackScene.vue'
+import MicrophoneScene from './MicrophoneScene.vue'
 import OutputImpedanceScene from './OutputImpedanceScene.vue'
 import PowerAmpReferenceScene from './PowerAmpReferenceScene.vue'
 import PowerAmpScene from './PowerAmpScene.vue'
@@ -25,6 +26,7 @@ export const SETUP_SCENES: Record<Exclude<WiringSetupId, 'custom'>, Component> =
   'line-level-ref': ReferenceTeeScene,
   'power-amp': PowerAmpScene,
   'power-amp-ref': PowerAmpReferenceScene,
+  'microphone': MicrophoneScene,
   'stereo': CrosstalkScene,
   'impedance-fixture': ImpedanceFixtureScene,
   'output-impedance': OutputImpedanceScene,

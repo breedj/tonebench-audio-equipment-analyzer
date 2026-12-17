@@ -34,7 +34,8 @@ public sealed class CrosstalkRunner(
     DeviceSessionService session,
     SpectrumPipeline pipeline,
     SpectrumBroadcastHub hub,
-    ILogger<CrosstalkRunner> logger) : IMeasurementRun
+    ILogger<CrosstalkRunner> logger,
+    MicrophoneSetting? microphones = null) : IMeasurementRun
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _stateLock = new();
@@ -198,8 +199,10 @@ public sealed class CrosstalkRunner(
                 _fftSize = steps[0].FftSize;
                 _binHz = request.EffectiveSampleRateHz / steps[0].FftSize;
                 _error = null;
-                _warning = null;
-                _runNotes = null;
+                // Crosstalk is one input's level less the other's: a microphone correction on one
+                // and not the other goes straight into it (MicrophoneWarnings).
+                _runNotes = MicrophoneWarnings.Mismatched(microphones, "crosstalk", "one input's level less the other's");
+                _warning = _runNotes;
                 _warningBroadcast.Reset();
                 _inputRangeDbv = null;
                 _floored = [];

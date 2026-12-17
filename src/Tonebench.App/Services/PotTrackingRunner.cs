@@ -49,7 +49,8 @@ public sealed record PotTrackingRunRecord(
 public sealed class PotTrackingRunner(
     DeviceSessionService session,
     SpectrumPipeline pipeline,
-    ILogger<PotTrackingRunner> logger) : IMeasurementRun
+    ILogger<PotTrackingRunner> logger,
+    MicrophoneSetting? microphones = null) : IMeasurementRun
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _stateLock = new();
@@ -205,7 +206,12 @@ public sealed class PotTrackingRunner(
             {
                 _phase = FrequencyResponsePhase.DeterminingRange;
                 _error = null;
-                _warning = null;
+                // Without a reference the tracking error is left less right, so a microphone
+                // correction that differs between the inputs is in it. A reference taken through the
+                // same corrections cancels them at the run's one tone, so only None is warned about.
+                _warning = request.ReferenceMode == PotTrackingReferenceMode.None
+                    ? MicrophoneWarnings.Mismatched(microphones, "the tracking error", "the left input's level less the right's")
+                    : null;
                 _lastRequest = request;
                 _reference = null;
                 _samples = [];

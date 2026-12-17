@@ -1212,6 +1212,13 @@ const maths = `flowchart TD
       48 kHz. At 192 kHz it is a third of that. So a long reverberation measured at a high rate can be
       longer than its stored record supports. Its fits are then dashes.
     </p>
+    <p>
+      For a room or a loudspeaker the impulse is measured with a microphone. Assign it under
+      <strong>Mic</strong> on the status bar and its calibration file is taken out of the response, in
+      level and, where the file has a phase column, in time too. So the step response, the energy decay
+      and both decay surfaces are the loudspeaker's and not the microphone's. See
+      <button type="button" class="manual-link" @click="showPage('microphones')">Measurement microphones</button>.
+    </p>
 
     <h2>How a DUT stops</h2>
     <p>

@@ -359,7 +359,17 @@ public sealed class ImpulseResponseRunner(
     /// </summary>
     /// <exception cref="InvalidOperationException">A run is already going, or no device is connected.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The request is not measurable.</exception>
-    public async Task<ImpulseResponseStarted> StartAsync(ImpulseResponseRequest request, CancellationToken ct)
+    public Task<ImpulseResponseStarted> StartAsync(ImpulseResponseRequest request, CancellationToken ct) =>
+        StartCoreAsync(request, loopbackReference: false, ct);
+
+    /// <summary>
+    /// <see cref="StartAsync"/>, and whether this run is a loopback reference capture. A reference
+    /// is a measurement of the <i>analyzer</i>, which every later impulse measurement is divided by,
+    /// so it is taken without the microphone correction: captured through one, it would carry the
+    /// microphone's curve and cancel the correction on every measurement corrected with it.
+    /// </summary>
+    private async Task<ImpulseResponseStarted> StartCoreAsync(
+        ImpulseResponseRequest request, bool loopbackReference, CancellationToken ct)
     {
         // The bench's generator ceiling, before Validate() reads it -- see GeneratorCeiling.
         request = request with { MaxGeneratorDbv = session.MaxGeneratorDbv };
@@ -457,7 +467,7 @@ public sealed class ImpulseResponseRunner(
 
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _cts = cts;
-            _runTask = Task.Run(() => RunAsync(request, loopback, cts.Token), CancellationToken.None);
+            _runTask = Task.Run(() => RunAsync(request, loopback, loopbackReference, cts.Token), CancellationToken.None);
 
             return new ImpulseResponseStarted(
                 request.SampleRateHz, request.FftSize, request.BinHz, request.AverageCount,
@@ -744,7 +754,7 @@ public sealed class ImpulseResponseRunner(
         bool started = false;
         try
         {
-            await StartAsync(measurement, ct);
+            await StartCoreAsync(measurement, loopbackReference: true, ct);
             started = true;
 
             var runTask = _runTask;
@@ -833,7 +843,8 @@ public sealed class ImpulseResponseRunner(
         }
     }
 
-    private async Task RunAsync(ImpulseResponseRequest request, LoopbackReference? loopback, CancellationToken ct)
+    private async Task RunAsync(
+        ImpulseResponseRequest request, LoopbackReference? loopback, bool loopbackReference, CancellationToken ct)
     {
         var acquisition = request.AsAcquisition();
         var savedOptions = pipeline.Options;
@@ -858,7 +869,7 @@ public sealed class ImpulseResponseRunner(
                 request.LevelUnit, request.LevelMode, request.ReferenceMode,
                 request.GatePreMs, request.GatePostMs, request.GateResolutionHz);
 
-            pipeline.Options = BuildOptions(savedOptions, request);
+            pipeline.Options = BuildOptions(savedOptions, request, loopbackReference);
 
             if (!session.Acquiring)
             {
@@ -1379,9 +1390,13 @@ public sealed class ImpulseResponseRunner(
     /// <c>FrequencyResponseRunner.BuildOptions</c> rather than a shared one: it is identical today
     /// and must be free to stop being so without acquiring a boolean that reads as a mode switch.
     /// </summary>
-    private static SpectrumPipelineOptions BuildOptions(SpectrumPipelineOptions current, ImpulseResponseRequest request) =>
+    private static SpectrumPipelineOptions BuildOptions(
+        SpectrumPipelineOptions current, ImpulseResponseRequest request, bool loopbackReference) =>
         current with
         {
+            // A loopback reference measures the analyzer, never a microphone -- see StartCoreAsync.
+            IgnoreMicrophone = loopbackReference,
+
             FftSize = request.FftSize,
 
             // Exact for a stimulus that is periodic in the record; anything else is wrong here.

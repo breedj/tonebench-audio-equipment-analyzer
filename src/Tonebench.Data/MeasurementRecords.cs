@@ -6,6 +6,36 @@ using System.Text.Json;
 namespace Tonebench.Data;
 
 /// <summary>
+/// One input's microphone as a measurement records it: the name it had in the bench's library and
+/// the sensitivity that was in force, if any. Provenance only — nothing reads this back to find a
+/// microphone, and applying a stored measurement never assigns one.
+/// </summary>
+public sealed record MicrophoneUsed(string Name, double? SensitivityMvPerPa = null);
+
+/// <summary>
+/// The microphone in force on each input when a measurement was taken.
+///
+/// <para><b>Names and sensitivities, never the calibration rows and never an id</b>: the stored
+/// spectrum or curve is already corrected, so nothing needs the rows to read it back, and a
+/// microphone belongs to the bench that owns it — a curve copied into a project would be the wrong
+/// curve on another bench. That is <c>impulse_result.reference_name</c>'s arrangement, and it
+/// avoids both documented faults of <c>ImpulseResponseParameters.ReferenceCalibrationId</c>.</para>
+///
+/// <para>Null on a measurement taken with no microphone in force, which is also what every row
+/// written before 2026-12-17 reads as.</para>
+/// </summary>
+public sealed record MicrophoneProvenance(MicrophoneUsed? Left = null, MicrophoneUsed? Right = null)
+{
+    /// <summary>The provenance of these two entries, or null when neither input had a microphone.</summary>
+    public static MicrophoneProvenance? Of(MicrophoneEntry? left, MicrophoneEntry? right) =>
+        left is null && right is null
+            ? null
+            : new MicrophoneProvenance(
+                left is null ? null : new MicrophoneUsed(left.Name, left.SensitivityMvPerPa),
+                right is null ? null : new MicrophoneUsed(right.Name, right.SensitivityMvPerPa));
+}
+
+/// <summary>
 /// Configured (on <c>measurement_type</c>) or as-run (on <c>measurement_result</c>) parameters for
 /// the 'FFTSpectrum' measurement kind. Serialised to <c>params_json</c> on both rows -- the type
 /// holds what is configured and re-appliable to the live app, the result snapshots what actually
@@ -247,7 +277,9 @@ public sealed record FftSpectrumParameters(
     /// existed means and what every row a runner writes means — a measurement never plays one, the
     /// kind being refused while a run owns the session.</para>
     /// </summary>
-    ChannelFilterSpec? PassthroughFilter = null)
+    ChannelFilterSpec? PassthroughFilter = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>
     /// Set only on a result imported from a circuit simulation -- see migration 014. Null means a
@@ -695,7 +727,9 @@ public sealed record ThdVsFrequencyParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>
     /// Present when this sweep was imported from a <c>.step</c>ped transient run rather than
@@ -936,7 +970,9 @@ public sealed record ThdVsAmplitudeParameters(
     /// </summary>
     double? StopFromLevel = null,
     /// <summary>Seconds of silence before each point after the first. Null on a row written before 2026-12-04, i.e. none.</summary>
-    double? RestSeconds = null)
+    double? RestSeconds = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>
     /// Present when this sweep was imported from a <c>.step</c>ped transient run rather than
@@ -1100,7 +1136,9 @@ public sealed record ImdVsAmplitudeParameters(
     /// </summary>
     double? StopFromLevel = null,
     /// <summary>Seconds of silence before each point after the first. Null on a row written before 2026-12-04, i.e. none.</summary>
-    double? RestSeconds = null);
+    double? RestSeconds = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null);
 
 /// <summary>Which normalisation produced a stored trace -- 'amplitude' | 'psd' in <c>spectrum.norm</c>.</summary>
 public enum SpectrumNorm
@@ -1538,7 +1576,9 @@ public sealed record CrosstalkParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>
     /// The sample rate the run actually used. Under adaptive resolution that is not
@@ -1894,7 +1934,9 @@ public sealed record OscilloscopeParameters(
     /// captured record — which is also what a type's own document carries, this being written on a
     /// result alone.
     /// </summary>
-    ScopeSimulationParameters? Simulation = null);
+    ScopeSimulationParameters? Simulation = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null);
 
 /// <summary>
 /// How an LTspice or QSpice transient run became a stored oscilloscope waveform. Provenance only:
@@ -2009,7 +2051,9 @@ public sealed record OutputImpedanceParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>
     /// The sample rate the run actually used. Under adaptive resolution that is not
@@ -2250,7 +2294,9 @@ public sealed record ImpedanceParameters(
     /// measurement. The CSV writes it as its own header line and a report prints it beside the
     /// readings.</para>
     /// </summary>
-    string? Warning = null)
+    string? Warning = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>
     /// The smallest and the largest FFT a <b>stepped</b> run's points were analysed at: equal in
@@ -2638,7 +2684,9 @@ public sealed record FrequencyResponseParameters(
     /// measurement. The CSV writes it as its own header line and a report prints it beside the
     /// readings.</para>
     /// </summary>
-    string? Warning = null)
+    string? Warning = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>
     /// Set only on a result imported from a simulator's <c>.ac</c> run — the frequency-domain
@@ -2955,7 +3003,9 @@ public sealed record SteppedResponseParameters(
     /// <para>Null on a measurement <i>type</i>'s own params, where the working set is written
     /// under the same key by the client (<c>buildTypeParamsJson</c>) and never through here.</para>
     /// </remarks>
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>
     /// The sample rate the run actually used. Under adaptive resolution that is not
@@ -3378,7 +3428,9 @@ public sealed record ImpulseResponseParameters(
     /// The run's warning line as it stood when the result was saved -- see
     /// <see cref="ImpedanceParameters.Warning"/>.
     /// </summary>
-    string? Warning = null);
+    string? Warning = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null);
 
 /// <summary>
 /// The values <c>measurement_result.source</c> takes. Null in the database means a measured run --
@@ -3489,7 +3541,9 @@ public sealed record PotTrackingParameters(
     /// analyzer that has no − outputs.
     /// </summary>
     bool? OutputBalanced = null,
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>The tone as played, snapped onto a bin.</summary>
     public double? EffectiveFrequencyHz { get; init; }
@@ -3577,7 +3631,9 @@ public sealed record MonitorParameters(
     int? ProgrammableLoadOhms = null,
     /// <summary>Provenance only, as on <see cref="PotTrackingParameters.OutputBalanced"/>.</summary>
     bool? OutputBalanced = null,
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>The tone as played, snapped onto a bin; null when the generator was off.</summary>
     public double? EffectiveFrequencyHz { get; init; }
@@ -3724,7 +3780,9 @@ public sealed record InputNoiseParameters(
     int? ProgrammableLoadOhms = null,
     /// <summary>Provenance only, as on <see cref="PotTrackingParameters.OutputBalanced"/>.</summary>
     bool? OutputBalanced = null,
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     public double? EffectiveSampleRateHz { get; init; }
 
@@ -3838,7 +3896,9 @@ public sealed record WowFlutterParameters(
     string? ProgrammableLoadKind = null,
     int? ProgrammableLoadOhms = null,
     bool? OutputBalanced = null,
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     /// <summary>The rate the stored deviation signal is on.</summary>
     public double? DeviationRateHz { get; init; }
@@ -3889,7 +3949,9 @@ public sealed record CmrrParameters(
     int? ProgrammableLoadOhms = null,
     /// <summary>Provenance, as on the other kinds -- and here also what decided <see cref="CommonModeDriveDbv"/>.</summary>
     bool? OutputBalanced = null,
-    IReadOnlyList<JsonElement>? ChartAnnotations = null)
+    IReadOnlyList<JsonElement>? ChartAnnotations = null,
+    /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
+    MicrophoneProvenance? Microphones = null)
 {
     public double? EffectiveSampleRateHz { get; init; }
 

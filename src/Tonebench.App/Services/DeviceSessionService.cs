@@ -22,7 +22,8 @@ public sealed class DeviceSessionService(
     SoundCardSetting? soundCard = null, StreamRecorder? streamRecorder = null,
     AutoRangeStepDownDelaySetting? stepDownDelay = null, SplitDeviceSetting? split = null,
     ScopeTriggerEngine? scopeEngine = null, CurrentProjectFile? projectFile = null,
-    StimulusPreparation? preparation = null, FlutterEngine? flutterEngine = null)
+    StimulusPreparation? preparation = null, FlutterEngine? flutterEngine = null,
+    MicrophoneSetting? microphones = null)
     : IDisposable, IMeasurementRun
 {
     /// <summary>
@@ -928,7 +929,9 @@ public sealed class DeviceSessionService(
             CaptureDelayMs: captureDelay.Ms,
             GeneratorLeft: DiagnosticRecorder.Describe(_generatorConfig.Left),
             GeneratorRight: DiagnosticRecorder.Describe(_generatorConfig.Right),
-            OutputBalanced: OutputBalancedStamp));
+            OutputBalanced: OutputBalancedStamp,
+            MicrophoneLeft: microphones?.ActiveEntryFor(0)?.Name,
+            MicrophoneRight: microphones?.ActiveEntryFor(1)?.Name));
     }
 
     /// <summary>

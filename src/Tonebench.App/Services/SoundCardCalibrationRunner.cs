@@ -148,6 +148,9 @@ public sealed class SoundCardCalibrationRunner(
                 ProcessLeft = true,
                 ProcessRight = true,
                 FftSize = CalibrationFftSize,
+                // A calibration of the card itself: the level read here is the card's, and
+                // a microphone's correction at the test tone would put it out by that gain.
+                IgnoreMicrophone = true,
             };
 
             await StartAcquisitionIfNeededAsync(ct);
@@ -288,6 +291,9 @@ public sealed class SoundCardCalibrationRunner(
                 ProcessLeft = true,
                 ProcessRight = true,
                 FftSize = CalibrationFftSize,
+                // A calibration of the card itself: the level read here is the card's, and
+                // a microphone's correction at the test tone would put it out by that gain.
+                IgnoreMicrophone = true,
             };
 
             double toneDbv = ToneDbvFor(dbFs);
@@ -390,6 +396,9 @@ public sealed class SoundCardCalibrationRunner(
                 ProcessLeft = true,
                 ProcessRight = true,
                 FftSize = CalibrationFftSize,
+                // A calibration of the card itself: the level read here is the card's, and
+                // a microphone's correction at the test tone would put it out by that gain.
+                IgnoreMicrophone = true,
             };
 
             var tone = new ChannelGeneratorConfig(Enabled: true, Tones: [new GeneratorTone(ToneHz, toneDbv)])
@@ -493,6 +502,9 @@ public sealed class SoundCardCalibrationRunner(
                 ProcessLeft = true,
                 ProcessRight = true,
                 FftSize = CalibrationFftSize,
+                // A calibration of the card itself: the level read here is the card's, and
+                // a microphone's correction at the test tone would put it out by that gain.
+                IgnoreMicrophone = true,
             };
 
             var off = new GeneratorConfig(ChannelGeneratorConfig.Off, ChannelGeneratorConfig.Off);

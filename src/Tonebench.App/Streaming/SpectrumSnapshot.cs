@@ -131,7 +131,13 @@ public sealed record SpectrumSnapshot(
     /// <see cref="SpectrumPipeline.RetainedInputOverRange"/>. False where there is no <see cref="Capture"/>
     /// to say what the range was.
     /// </summary>
-    bool InputOverRange = false);
+    bool InputOverRange = false,
+    /// <summary>
+    /// The microphone whose correction is in this trace, null for none -- recorded on the snapshot
+    /// rather than read from the assignment at save time, for <see cref="Weighting"/>'s reason: a
+    /// microphone changed while stopped must not relabel a trace taken through another.
+    /// </summary>
+    Tonebench.Data.MicrophoneEntry? Microphone = null);
 
 /// <summary>
 /// The session's state at the moment a trace was retained, for a save to record.

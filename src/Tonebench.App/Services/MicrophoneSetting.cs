@@ -65,6 +65,21 @@ public sealed class MicrophoneSetting
     }
 
     /// <summary>
+    /// What is in force on <paramref name="channel"/>, read in one go so the entry, its correction
+    /// and the version they belong to cannot come from two different assignments. Null when the
+    /// switch is off or nothing is assigned.
+    /// </summary>
+    public (MicrophoneEntry Entry, MicrophoneCorrection Correction, int Version)? InForce(int channel)
+    {
+        lock (_lock)
+        {
+            if (!_enabled || channel is not (0 or 1) || _entries[channel] is not { } entry || _corrections[channel] is not { } correction)
+                return null;
+            return (entry, correction, _version);
+        }
+    }
+
+    /// <summary>
     /// Replaces the whole assignment. The corrections are built before the lock is taken, so a
     /// reader never waits on the arithmetic; an entry that cannot be built is refused by
     /// <see cref="MicrophoneCorrection"/>'s own exception, before anything is changed.
@@ -75,12 +90,22 @@ public sealed class MicrophoneSetting
         var rightCorrection = right is null ? null : new MicrophoneCorrection(right.Points);
         lock (_lock)
         {
+            // The version moves only when a correction in force changes, so the pipeline does not
+            // rebuild its tables -- a few tens of milliseconds at a long FFT -- because somebody
+            // edited a note or a sensitivity. Compared by value: every write reads fresh entries.
+            bool changed = enabled != _enabled
+                || !SameRows(enabled ? left : null, _enabled ? _entries[0] : null)
+                || !SameRows(enabled ? right : null, _enabled ? _entries[1] : null);
             _enabled = enabled;
             _entries[0] = left;
             _entries[1] = right;
             _corrections[0] = leftCorrection;
             _corrections[1] = rightCorrection;
-            Interlocked.Increment(ref _version);
+            if (changed)
+                Interlocked.Increment(ref _version);
         }
     }
+
+    private static bool SameRows(MicrophoneEntry? a, MicrophoneEntry? b) =>
+        a is null || b is null ? a is null && b is null : a.Points.SequenceEqual(b.Points);
 }

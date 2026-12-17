@@ -43,7 +43,10 @@ public sealed class MeasurementSaveService(
     MonitorRunner? monitorRunner = null,
     InputNoiseRunner? inputNoiseRunner = null,
     CmrrRunner? cmrrRunner = null,
-    WowFlutterRunner? wowFlutterRunner = null)
+    WowFlutterRunner? wowFlutterRunner = null,
+    // The microphone in force on each input, recorded as provenance. Optional and last for the
+    // runners' reason above; null reads as no microphone, which is what every test bench has.
+    MicrophoneSetting? microphones = null)
 {
     // Reuses the app's own HTTP JSON options (JsonStringEnumConverter etc, configured once in
     // Program.cs) rather than a second, independently-drifting JsonSerializerOptions instance —
@@ -917,6 +920,16 @@ public sealed class MeasurementSaveService(
         // while acquisition was stopped must not relabel them. The snapshot's flag is what was
         // *done*, so a measurement that asked for a notch this record was too short to resolve
         // records false here rather than claiming one.
+        // And the microphones, from the same place for the same reason: the trace was corrected
+        // through the ones stamped on it, and an assignment changed while stopped re-analyses the
+        // trace and re-stamps it with the new one, so the two cannot disagree.
+        parameters = parameters with
+        {
+            Microphones = MicrophoneProvenance.Of(
+                snapshots.FirstOrDefault(s => ChannelIndex(s.Channel) == 0)?.Microphone,
+                snapshots.FirstOrDefault(s => ChannelIndex(s.Channel) == 1)?.Microphone),
+        };
+
         if (snapshots[0].Noise is { } snapshotNoise)
             parameters = parameters with
             {
@@ -1082,7 +1095,7 @@ public sealed class MeasurementSaveService(
                     request.FftSize, request.Window, request.AverageCount, request.SampleRateHz,
                     request.MeasureNoiseFloor,
                     CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                     StopThdPercent: request.StopThdPercent,
                     MeasurementLoFreqHz: request.MeasurementLoFreqHz,
@@ -1104,7 +1117,7 @@ public sealed class MeasurementSaveService(
                     request.MeasureNoiseFloor, status.GeneratorAmpDbv,
                     request.AdaptiveResolution, request.ThdMethod.ToString(),
                     CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                     MeasurementLoFreqHz: request.MeasurementLoFreqHz,
                     MeasurementHiFreqHz: request.MeasurementHiFreqHz,
@@ -1178,7 +1191,7 @@ public sealed class MeasurementSaveService(
                 request.FftSize, ImdSweepRequest.Window, request.AverageCount, request.SampleRateHz,
                 request.MeasureNoiseFloor, request.MaxProductFreqHz,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 StopImdPercent: request.StopImdPercent,
                 MeasurementLoFreqHz: request.MeasurementLoFreqHz,
@@ -1313,7 +1326,7 @@ public sealed class MeasurementSaveService(
                 Stimulus: request.Stimulus.ToString(),
                 NoiseCutoffHz: request.UsesNoise ? request.NoiseCutoffHz : null,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations,
                 // 0 means the run was not corrected, which is a null here rather than a zero:
@@ -1389,7 +1402,7 @@ public sealed class MeasurementSaveService(
                 request.CarrierHz, request.Source.ToString(), request.LevelValue, request.LevelUnit.ToString(),
                 request.ReadLeft, request.ReadRight, request.DurationS, request.SampleRateHz,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
                 OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
@@ -1478,7 +1491,7 @@ public sealed class MeasurementSaveService(
                 Generator: request.Generator,
                 GeneratorFilter: request.GeneratorFilter,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb,
                 ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp,
                 ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
@@ -1567,7 +1580,7 @@ public sealed class MeasurementSaveService(
                 GeneratorAmpDbvLeftToRight: levels.TryGetValue(FrequencyResponseTraceKind.CrosstalkLeftToRight, out double l2r) ? l2r : null,
                 GeneratorAmpDbvRightToLeft: levels.TryGetValue(FrequencyResponseTraceKind.CrosstalkRightToLeft, out double r2l) ? r2l : null,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
@@ -1620,7 +1633,7 @@ public sealed class MeasurementSaveService(
                 request.GenerateLeft, request.GenerateRight, request.IntervalS, request.DurationS,
                 request.FftSize, request.SampleRateHz, request.AverageCount,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
@@ -1669,7 +1682,7 @@ public sealed class MeasurementSaveService(
                 request.AdaptiveResolution, request.NoiseFftSize, request.NoiseAverageCount, request.BandLowHz, request.BandHighHz,
                 request.ExcludeMains, request.NominalInputMv, request.MeasureAnalyzerFloor,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
@@ -1719,7 +1732,7 @@ public sealed class MeasurementSaveService(
                 request.MeasureLeft, request.MeasureRight, request.FftSize, request.AverageCount, request.SampleRateHz,
                 request.AdaptiveResolution,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp,
                 // The run's own reading of the connection, not the session's now: it decided the drive.
                 OutputBalanced: session.OutputBalancedStamp is null ? null : run.OutputBalanced,
@@ -1763,7 +1776,7 @@ public sealed class MeasurementSaveService(
                 request.StoredReference?.LeftGainDb, request.StoredReference?.RightGainDb,
                 request.FloorMarginDb, request.BinWidthDb, request.ToleranceDb, request.ToleranceDownToDb,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
@@ -1821,7 +1834,7 @@ public sealed class MeasurementSaveService(
                 GeneratorAmpDbv: status.GeneratorAmpDbv,
                 InputRangeDbv: status.InputRangeDbv,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
@@ -1890,7 +1903,7 @@ public sealed class MeasurementSaveService(
                 BandwidthReferenceLowHz: request.BandwidthReferenceLowHz,
                 BandwidthReferenceHighHz: request.BandwidthReferenceHighHz,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations)
             {
@@ -1959,7 +1972,7 @@ public sealed class MeasurementSaveService(
                 Stimulus: request.Stimulus.ToString(),
                 NoiseCutoffHz: request.Stimulus == ResponseStimulus.Chirp ? null : request.NoiseCutoffHz,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations,
                 // Null rather than 0 where the two ends share a clock, so a stored result reads
@@ -2086,7 +2099,7 @@ public sealed class MeasurementSaveService(
                 StepsPerOctave: request.StepsPerOctave,
                 AdaptiveResolution: request.AdaptiveResolution,
                 CaptureDelayMs: session.LastAppliedCaptureDelayMs,
-                ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
+                Microphones: MicrophonesStamp, ExternalGainLeftDb: session.ExternalGainLeftDb, ExternalGainRightDb: session.ExternalGainRightDb,
                 ProgrammableLoadKind: LoadKindStamp, ProgrammableLoadOhms: LoadOhmsStamp, OutputBalanced: session.OutputBalancedStamp,
                 ChartAnnotations: annotations,
                 GeneratorSampleRateHz: request.GeneratorSampleRateHz == 0 ? null : request.GeneratorSampleRateHz,
@@ -2498,6 +2511,16 @@ public sealed class MeasurementSaveService(
     }
 
     private string? LoadKindStamp => LoadStamp().Kind;
+
+    /// <summary>
+    /// The microphones in force now, for a runner's result. Read at save time, like the external
+    /// gain beside it: the assignment is refused while a run is going, so what is in force when a
+    /// result is saved is what it was measured through unless it was changed between the end of the
+    /// run and the save -- the compromise the external gain already makes. The FFT capture reads its
+    /// snapshot's stamp instead and has no such gap.
+    /// </summary>
+    private MicrophoneProvenance? MicrophonesStamp =>
+        MicrophoneProvenance.Of(microphones?.ActiveEntryFor(0), microphones?.ActiveEntryFor(1));
 
     private int? LoadOhmsStamp => LoadStamp().Ohms;
 

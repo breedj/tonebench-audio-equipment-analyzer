@@ -31,8 +31,10 @@ public static class MicrophoneEndpoints
             DeviceSessionService session,
             IEnumerable<IMeasurementRun> runs,
             RunListHold hold,
+            MicrophoneSetting microphones,
+            Streaming.SpectrumPipeline pipeline,
             CancellationToken ct) =>
-            await Answer(() => library.ImportAsync(
+            await Answer(microphones, pipeline, () => library.ImportAsync(
                 request.Path, request.Name, request.Replace ?? false, RunActive(session, runs, hold), ct)));
 
         group.MapPut("/", async (
@@ -42,8 +44,10 @@ public static class MicrophoneEndpoints
             DeviceSessionService session,
             IEnumerable<IMeasurementRun> runs,
             RunListHold hold,
+            MicrophoneSetting microphones,
+            Streaming.SpectrumPipeline pipeline,
             CancellationToken ct) =>
-            await Answer(() => library.UpdateAsync(
+            await Answer(microphones, pipeline, () => library.UpdateAsync(
                 name, request.Name, request.SensitivityMvPerPa, request.Serial, request.Notes,
                 RunActive(session, runs, hold), ct)));
 
@@ -53,8 +57,10 @@ public static class MicrophoneEndpoints
             DeviceSessionService session,
             IEnumerable<IMeasurementRun> runs,
             RunListHold hold,
+            MicrophoneSetting microphones,
+            Streaming.SpectrumPipeline pipeline,
             CancellationToken ct) =>
-            await Answer(() => library.DeleteAsync(name, RunActive(session, runs, hold), ct)));
+            await Answer(microphones, pipeline, () => library.DeleteAsync(name, RunActive(session, runs, hold), ct)));
 
         group.MapPut("/inputs", async (
             MicrophoneInputsRequest request,
@@ -62,19 +68,32 @@ public static class MicrophoneEndpoints
             DeviceSessionService session,
             IEnumerable<IMeasurementRun> runs,
             RunListHold hold,
+            MicrophoneSetting microphones,
+            Streaming.SpectrumPipeline pipeline,
             CancellationToken ct) =>
-            await Answer(() => library.SetInputsAsync(
+            await Answer(microphones, pipeline, () => library.SetInputsAsync(
                 request.Enabled, request.Left, request.Right, RunActive(session, runs, hold), ct)));
     }
 
     private static bool RunActive(DeviceSessionService session, IEnumerable<IMeasurementRun> runs, RunListHold hold) =>
         MeasurementRunGuard.AnotherRunIsActive(session, runs) || hold.Active;
 
-    private static async Task<IResult> Answer(Func<Task<MicrophoneLibraryResponse>> action)
+    /// <summary>
+    /// Runs one library action and answers it. When the action changed a correction in force, a
+    /// stopped capture is analysed again so the screen and the saved result cannot disagree with
+    /// the assignment; while acquiring that is a no-op, the next tick taking the new correction up
+    /// by itself -- it is applied after the averagers, so nothing is blended.
+    /// </summary>
+    private static async Task<IResult> Answer(
+        MicrophoneSetting microphones, Streaming.SpectrumPipeline pipeline, Func<Task<MicrophoneLibraryResponse>> action)
     {
         try
         {
-            return Results.Ok(await action());
+            int before = microphones.Version;
+            var answer = await action();
+            if (microphones.Version != before)
+                pipeline.ReanalyseRetained();
+            return Results.Ok(answer);
         }
         catch (MicrophoneLibraryRefusal refusal)
         {

@@ -283,6 +283,24 @@ public sealed record SpectrumPipelineOptions
     public WeightingSpec Weighting { get; init; } = WeightingSpec.None;
 
     /// <summary>
+    /// Leave the microphone correction out of this run. False — the default, and the right answer
+    /// for every measurement — corrects each input by the microphone assigned to it
+    /// (<see cref="Services.MicrophoneSetting"/>).
+    ///
+    /// <para><b>Set only by the calibrations of the analyzer itself</b>: the impulse screen's
+    /// loopback reference, which every later impulse measurement is divided by, so a microphone
+    /// captured into it would cancel the correction on every one of them; and the sound card's
+    /// input calibration, which reads a known level and would come out wrong by the microphone's
+    /// gain at its test tone. <c>RunnerMicrophoneTests</c> fails on any other site.</para>
+    ///
+    /// <para><b>Worded so that false is safe</b>: this record is in the JSON context, and the
+    /// source-generated resolver leaves an unset <c>init</c> member at its type's default rather
+    /// than at its initialiser, so a flag that had to default to true would read false from any
+    /// document that does not mention it.</para>
+    /// </summary>
+    public bool IgnoreMicrophone { get; init; }
+
+    /// <summary>
     /// Whether the mains line and its harmonics are left out of the noise integrals, and which
     /// frequency they sit at. Null — the default — leaves every bin in, which is a standard THD+N
     /// and a standard SNR.

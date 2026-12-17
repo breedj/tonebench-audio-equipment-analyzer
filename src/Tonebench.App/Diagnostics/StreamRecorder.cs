@@ -39,6 +39,12 @@ namespace Tonebench.App.Diagnostics;
 /// way -- the differential voltage on a balanced output -- so this is what says which. Null where the
 /// analyzer has no − outputs.
 /// </param>
+/// <param name="MicrophoneLeft">
+/// The microphone assigned to the left input, null for none. The file holds what the analyzer
+/// digitized, which no microphone correction reaches, so a recording made through one has to say
+/// which -- the external gain's reason. The name only: the curve belongs to the bench's library.
+/// </param>
+/// <param name="MicrophoneRight">Likewise.</param>
 public sealed record StreamRecordingContext(
     double SampleRateHz,
     double StimulusSampleRateHz,
@@ -54,7 +60,9 @@ public sealed record StreamRecordingContext(
     double CaptureDelayMs,
     string GeneratorLeft,
     string GeneratorRight,
-    bool? OutputBalanced = null);
+    bool? OutputBalanced = null,
+    string? MicrophoneLeft = null,
+    string? MicrophoneRight = null);
 
 /// <summary>What the Diagnostics panel shows, and what <c>GET /api/config/stream-recording</c> returns.</summary>
 public sealed record StreamRecordingStatus(
@@ -698,6 +706,10 @@ public sealed class StreamRecorder : IStimulusTap
                 json.WriteBoolean("outputBalanced", balanced);
             json.WriteNumber("externalGainLeftDb", context.ExternalGainLeftDb);
             json.WriteNumber("externalGainRightDb", context.ExternalGainRightDb);
+            if (context.MicrophoneLeft is { } micLeft)
+                json.WriteString("microphoneLeft", micLeft);
+            if (context.MicrophoneRight is { } micRight)
+                json.WriteString("microphoneRight", micRight);
             json.WriteNumber("captureDelayMs", context.CaptureDelayMs);
             json.WriteString("generatorLeft", context.GeneratorLeft);
             json.WriteString("generatorRight", context.GeneratorRight);

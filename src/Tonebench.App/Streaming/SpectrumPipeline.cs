@@ -32,7 +32,7 @@ namespace Tonebench.App.Streaming;
 public sealed class SpectrumPipeline(
     SpectrumBroadcastHub hub, ILogger<SpectrumPipeline> logger, DiagnosticRecorder? diagnostics = null,
     UserWeightingSetting? userWeighting = null, ExternalGainSetting? externalGain = null,
-    CurrentProjectFile? projectFile = null)
+    CurrentProjectFile? projectFile = null, MicrophoneSetting? microphones = null)
 {
     private const int MaxChannels = 2;
 
@@ -42,6 +42,15 @@ public sealed class SpectrumPipeline(
     // Touched only on the worker thread.
     private (WeightingSpec Spec, int UserVersion, int SpecLen, double BinSizeHz)? _weightingKey;
     private double[]? _weightingPowerGain;
+
+    // Each input's microphone correction, per bin, built once per (assignment version, FFT size,
+    // bin size) -- the same reasoning as the weighting table above, one slot per channel because
+    // each input carries its own microphone. The complex table corrects the retained DFT the
+    // response runners read; the power table, its magnitude squared, corrects everything else.
+    // Touched only on the worker thread.
+    private readonly (int Version, int SpecLen, double BinSizeHz)?[] _microphoneKey = new (int, int, double)?[MaxChannels];
+    private readonly Complex[]?[] _microphoneCorrection = new Complex[]?[MaxChannels];
+    private readonly double[]?[] _microphonePowerGain = new double[]?[MaxChannels];
 
     private readonly IFftBackend _fft = new FftFlatBackend();
     private readonly SpectrumAverager[] _ampAveragers = [new(), new()];
@@ -548,7 +557,7 @@ public sealed class SpectrumPipeline(
                     retained.Window, retained.Sums, dbv, retained.Meters, retained.PreviewFft, retained.PreviewScope,
                     retained.Complex, retained.Noise, retained.Weighting,
                     retained.Averaging, retained.AverageCount, retained.AveragesTaken, retained.Capture,
-                    IsInputOverRange(retained)));
+                    IsInputOverRange(retained), retained.Microphone));
             }
 
             return result?.ToArray() ?? [];
@@ -792,6 +801,12 @@ public sealed class SpectrumPipeline(
                 double[]? capturedGain = PowerGainsFor(retained.Weighting, specLen, binSizeHz);
                 double[]? currentGain = PowerGainsFor(options.Weighting, specLen, binSizeHz);
 
+                // The microphone the trace was corrected through, and the one in force now. Built
+                // from the captured *entry*, so what is divided out is exactly what was applied.
+                var capturedMicrophone = MicrophoneTablesFor(retained.Microphone, specLen, binSizeHz);
+                var currentEntry = options.IgnoreMicrophone ? null : microphones?.InForce(ch)?.Entry;
+                var currentMicrophone = MicrophoneTablesFor(currentEntry, specLen, binSizeHz);
+
                 double[] raw = ArrayPool<double>.Shared.Rent(specLen);
                 double[] psdBuf = ArrayPool<double>.Shared.Rent(specLen);
                 double[] psdWeightedBuf = ArrayPool<double>.Shared.Rent(specLen);
@@ -802,6 +817,36 @@ public sealed class SpectrumPipeline(
                         rawSpan[i] = capturedGain is null ? ampPower[i]
                             : capturedGain[i] > 0.0 ? ampPower[i] / capturedGain[i]
                             : 0.0;
+
+                    // Off with the microphone that was applied and on with the current one. Neither
+                    // table is ever zero (a correction is a finite number of decibels), so unlike the
+                    // weighting nothing is lost dividing out. "raw" is then the corrected but
+                    // unweighted trace, which is what the PSD below has to be built from.
+                    if (capturedMicrophone is not null || currentMicrophone is not null)
+                    {
+                        for (int i = 0; i < specLen; i++)
+                        {
+                            double value = rawSpan[i];
+                            if (capturedMicrophone is { } before)
+                                value /= before.PowerGain[i];
+                            if (currentMicrophone is { } after)
+                                value *= after.PowerGain[i];
+                            rawSpan[i] = value;
+                        }
+
+                        if (retained.Complex is { } dft && dft.Length == specLen)
+                        {
+                            for (int k = 0; k < specLen; k++)
+                            {
+                                var value = dft[k];
+                                if (capturedMicrophone is { } before)
+                                    value /= before.Correction[k];
+                                if (currentMicrophone is { } after)
+                                    value *= after.Correction[k];
+                                dft[k] = value;
+                            }
+                        }
+                    }
 
                     // The stored trace is the weighted one, as a tick's is -- the display, Save and
                     // the sweep preview all read it expecting that.
@@ -824,6 +869,7 @@ public sealed class SpectrumPipeline(
                     retained.Meters = meters;
                     retained.Noise = noise;
                     retained.Weighting = options.Weighting;
+                    retained.Microphone = currentEntry;
                     any = true;
                 }
                 finally
@@ -856,6 +902,21 @@ public sealed class SpectrumPipeline(
         var gains = new double[specLen];
         WeightingTable.FillPowerGains(curve, binSizeHz, gains);
         return gains;
+    }
+
+    /// <summary>
+    /// The correction tables for <paramref name="entry"/> in buffers of their own, or null for no
+    /// microphone -- <see cref="PowerGainsFor"/>'s arrangement and for its reason: a re-analysis needs
+    /// two microphones' tables at once, and the per-channel cache holds one.
+    /// </summary>
+    private static AppliedMicrophone? MicrophoneTablesFor(MicrophoneEntry? entry, int specLen, double binSizeHz)
+    {
+        if (entry is null)
+            return null;
+        var correction = new Complex[specLen];
+        var powerGain = new double[specLen];
+        FillMicrophoneTables(new MicrophoneCorrection(entry.Points), binSizeHz, correction, powerGain);
+        return new AppliedMicrophone(entry, correction, powerGain);
     }
 
     private void SendRetained(Guid? clientId, SpectrumViewport? viewport, bool withFigures)
@@ -1586,6 +1647,26 @@ public sealed class SpectrumPipeline(
 
             Span<double> psdValues = psdBuf.AsSpan(0, specLen);
             _psdAveragers[channelIndex].Update(psdValues, options.Averaging, options.AverageCount);
+
+            // The microphone correction, applied after the averagers for the weighting's reason
+            // below -- both are per-bin linear, so they commute, and keeping the averagers' history
+            // uncorrected means a change of microphone lands on the next tick without ever blending
+            // two corrections in one average. Unlike the weighting it goes onto both arrays IN
+            // PLACE, because a calibration changes every reading -- the fundamental's own level
+            // included -- where a weighting changes only what "noise" means. Peak and total RMS
+            // are taken off the time-domain record and stay uncorrected: a per-bin correction has
+            // no time-domain equivalent short of a filter, which this is not.
+            var microphone = ResolveMicrophone(options, channelIndex, specLen, binSizeHz);
+            if (microphone is { } applied)
+            {
+                for (int i = 0; i < specLen; i++)
+                {
+                    double gain = applied.PowerGain[i];
+                    ampPower[i] *= gain;
+                    psdValues[i] *= gain;
+                }
+            }
+
             var psd = PsdSpectrum.FromValues(psdValues, _sampleRateHz, binSizeHz, window.Sums);
 
             // Weighting, applied *after* the averagers. Both are per-bin linear so they commute,
@@ -1673,6 +1754,15 @@ public sealed class SpectrumPipeline(
             // the *windowed* signal, so a caller doing anything with the phase wants
             // WindowType.Rectangular -- which is also the correct window for a stimulus that is
             // exactly periodic in the record. See FrequencyResponseRunner.
+            // The same correction onto the DFT the response runners divide, which carries phase where
+            // the calibration file does. Here and not straight after the transform: the amplitude
+            // and the PSD above were computed from this buffer and have had their correction already.
+            if (options.RetainComplexSpectrum && microphone is { } onDft)
+            {
+                for (int k = 0; k < specLen; k++)
+                    specSpan[k] *= onDft.Correction[k];
+            }
+
             var retainedComplex = options.RetainComplexSpectrum
                 ? specSpan
                 : ReadOnlySpan<Complex>.Empty;
@@ -1681,7 +1771,7 @@ public sealed class SpectrumPipeline(
                 channelIndex, ampPower, binSizeHz, n, options.Window, window.Sums, meters, noise, options.Weighting,
                 seq, previewFft, previewScope, retainedComplex,
                 peakDbv, totalRmsDbv, averagesTaken, (float)(externalGain?.GainDb(channelIndex) ?? 0.0),
-                options.Averaging, options.AverageCount);
+                options.Averaging, options.AverageCount, microphone?.Entry);
 
             // Only now, once the trace this signal refers to is actually retained. `held` is the
             // "your capture is ready" flag SingleShotComplete exposes, and ThdSweepRunner reads
@@ -1751,6 +1841,47 @@ public sealed class SpectrumPipeline(
             ArrayPool<double>.Shared.Return(psdWeightedBuf);
         }
     }
+
+    /// <summary>
+    /// The microphone correction in force on <paramref name="channelIndex"/>, or null for none:
+    /// the switch off, nothing assigned, or a run that asked for <see cref="SpectrumPipelineOptions.IgnoreMicrophone"/>.
+    /// The tables are rebuilt only when the assignment's version, the FFT size or the bin size moves;
+    /// the entry is read fresh every tick, so a rename or a new sensitivity reaches the stamp at once.
+    /// </summary>
+    private AppliedMicrophone? ResolveMicrophone(
+        SpectrumPipelineOptions options, int channelIndex, int specLen, double binSizeHz)
+    {
+        if (options.IgnoreMicrophone || microphones?.InForce(channelIndex) is not { } inForce)
+            return null;
+
+        var key = (inForce.Version, specLen, binSizeHz);
+        if (_microphoneKey[channelIndex] != key
+            || _microphoneCorrection[channelIndex] is not { } correction
+            || _microphonePowerGain[channelIndex] is not { } powerGain)
+        {
+            correction = new Complex[specLen];
+            powerGain = new double[specLen];
+            FillMicrophoneTables(inForce.Correction, binSizeHz, correction, powerGain);
+            _microphoneCorrection[channelIndex] = correction;
+            _microphonePowerGain[channelIndex] = powerGain;
+            _microphoneKey[channelIndex] = key;
+        }
+
+        return new AppliedMicrophone(inForce.Entry, correction, powerGain);
+    }
+
+    private static void FillMicrophoneTables(MicrophoneCorrection curve, double binSizeHz, Span<Complex> correction, Span<double> powerGain)
+    {
+        curve.FillCorrection(binSizeHz, correction);
+        for (int k = 0; k < correction.Length; k++)
+        {
+            var c = correction[k];
+            powerGain[k] = (c.Real * c.Real) + (c.Imaginary * c.Imaginary);
+        }
+    }
+
+    /// <summary>One channel's microphone, and its correction as a complex table and as a power gain.</summary>
+    private readonly record struct AppliedMicrophone(MicrophoneEntry Entry, Complex[] Correction, double[] PowerGain);
 
     /// <summary>
     /// The per-bin power gain for the weighting in effect, or empty when nothing weighs anything
@@ -2152,11 +2283,12 @@ public sealed class SpectrumPipeline(
         SweepPreviewSeries? previewFft, SweepPreviewSeries? previewScope,
         ReadOnlySpan<Complex> complexSpectrum,
         float peakDbv, float totalRmsDbv, int averagesTaken, float externalGainDb,
-        AveragingMode averaging, int averageCount)
+        AveragingMode averaging, int averageCount, MicrophoneEntry? microphone)
     {
         lock (_retainedLock)
         {
             var retained = _retained[channelIndex];
+            retained.Microphone = microphone;
             retained.Averaging = averaging;
             retained.AverageCount = averageCount;
             retained.Capture = CaptureContextProvider?.Invoke();
@@ -2353,6 +2485,13 @@ public sealed class SpectrumPipeline(
         public SweepPreviewSeries? PreviewFft;
         public SweepPreviewSeries? PreviewScope;
         public Complex[]? Complex;
+
+        /// <summary>
+        /// The microphone whose correction is in this trace, null for none. The entry itself rather
+        /// than its name, so a re-analysis divides out exactly what was applied even if the library
+        /// has been re-imported since -- the compromise the weighting has to make, avoided.
+        /// </summary>
+        public MicrophoneEntry? Microphone;
     }
 
 }

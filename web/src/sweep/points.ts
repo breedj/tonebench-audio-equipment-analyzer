@@ -449,7 +449,7 @@ export function mergePreviewSeries(left: SweepPreviewSeries | null, right: Sweep
 // ---------------------------------------------------------------------------
 
 /** The sweep chart's traces, in its own order. */
-export type SweepTraceKey = 'magnitude' | 'thd' | 'thdn' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6plus' | 'noise' | 'snr' | 'sinad'
+export type SweepTraceKey = 'magnitude' | 'thd' | 'thdn' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6plus' | 'noise' | 'snr' | 'sinad' | 'linearity'
 
 /**
  * One point's value for a trace, under the method the point's run used. NaN where the point has
@@ -462,7 +462,7 @@ export type SweepTraceKey = 'magnitude' | 'thd' | 'thdn' | 'd2' | 'd3' | 'd4' | 
  * under either method (the fundamental is the fundamental, and the residual is referenced to it at
  * the stimulus frequency either way).
  */
-export function sweepTraceValue(point: ThdSweepPoint, key: SweepTraceKey, method: ThdMethodName): number {
+export function sweepTraceValue(point: ThdSweepPoint, key: SweepTraceKey, method: ThdMethodName, gainReferenceDb = Number.NaN): number {
   const normalized = method === 'FrequencyNormalized'
   switch (key) {
     case 'magnitude':
@@ -498,6 +498,10 @@ export function sweepTraceValue(point: ThdSweepPoint, key: SweepTraceKey, method
       // In dB and counting upward -- the one trace that is not a percentage. Drawn only on the
       // SINAD axis, which is its own (ThdSweepChart's toY passes it straight through).
       return sinadDb(point.thdNPercent)
+    case 'linearity':
+      // The gain against its run's own reference (sweep/linearity.ts), which only a caller holding
+      // the whole run can know -- without it the figure is a gap, never the bare gain.
+      return point.gainDb - gainReferenceDb
   }
 }
 
@@ -532,6 +536,7 @@ export function sweepTraceLabel(key: SweepTraceKey, method: ThdMethodName, famil
     thdn: 'THD+N',
     snr: 'SNR',
     sinad: 'SINAD',
+    linearity: 'Gain dev.',
   }
   // The IMD sweep draws its figures through the same trace slots (see imd/points.ts), so only
   // the names differ: the total and the orders, never the magnitude or the noise.
@@ -548,7 +553,9 @@ export function sweepTraceLabel(key: SweepTraceKey, method: ThdMethodName, famil
   if (method !== 'FrequencyNormalized' || family === 'imd') return label
   // THD+N and SNR keep their names for the reason Magnitude and Noise do: they are integrated over
   // the band rather than referenced to one harmonic, so there is no normalized counterpart.
-  return key === 'magnitude' || key === 'noise' || key === 'thdn' || key === 'snr' || key === 'sinad' ? label : `n${label}`
+  return key === 'magnitude' || key === 'noise' || key === 'thdn' || key === 'snr' || key === 'sinad' || key === 'linearity'
+    ? label
+    : `n${label}`
 }
 
 /**

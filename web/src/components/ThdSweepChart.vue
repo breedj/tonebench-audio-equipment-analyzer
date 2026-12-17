@@ -53,6 +53,7 @@ import { SWEEP_TRACE_COLORS } from '../sweep/traceColors'
 import { imdHighestOrder, sweepLoadOhmsFromParams, sweepMetricColumnColors, sweepMetricColumns, sweepMetricRow, sweepReadoutLines, type SweepUnit } from '../sweep/readings'
 import { isSuspect, suspectSentence } from '../sweep/suspect'
 import {
+  dbvToVolt,
   decadeOrFallbackSplits,
   freqMinorGridAxis,
   logMinorGridAxis,
@@ -69,6 +70,17 @@ import { sweepOverlayScreen } from '../measurements/overlayScope'
 import { useZoomBounds } from '../composables/useZoomBounds'
 import type { ThdMethodName, ThdSweepPoint } from '../api/client'
 import { exportGridStroke, exportGridTheme } from '../charts/palette'
+import {
+  findMaxOutput,
+  formatMaxOutputInput,
+  formatMaxOutputPower,
+  formatMaxOutputVolt,
+  maxOutputCriterionLabel,
+  maxOutputSentence,
+  type MaxOutputResult,
+  type MaxOutputSpec,
+} from '../sweep/maxOutput'
+import { gainDeviations, gainReferenceDb } from '../sweep/linearity'
 
 /**
  * The sweep result chart, for both sweep axes.
@@ -144,8 +156,11 @@ const props = withDefaults(defineProps<{
   showSnr: boolean
   showLeft: boolean
   showRight: boolean
-  /** `sinad` draws SINAD alone on a linear axis of its own, counting upward -- see sweep/readings.ts. */
-  unit: 'percent' | 'db' | 'sinad'
+  /**
+   * `sinad` draws SINAD alone on a linear axis of its own, counting upward, and `linearity` the gain's
+   * deviation from its run's own reference -- see sweep/readings.ts.
+   */
+  unit: SweepUnit
   thickLines: boolean
   showDataPoints: boolean
   /**
@@ -166,6 +181,11 @@ const props = withDefaults(defineProps<{
    */
   ySinadTopDb?: number
   ySinadBottomDb?: number
+  /** The gain-linearity axis' window, in dB of deviation -- a fourth pair, the THD-vs-amplitude screen's alone. */
+  yLinearityTopDb?: number
+  yLinearityBottomDb?: number
+  /** Whether the unit switch offers Gain dev. -- the THD-vs-amplitude screen only. */
+  linearityOffered?: boolean
   /** X bounds, in whatever unit `xAxis` is in — hertz, volts or watts. */
   xFrom: number
   xTo: number
@@ -216,11 +236,21 @@ const props = withDefaults(defineProps<{
    * Absent on the report's headless render, which has no cursor and draws no line.
    */
   pinnedX?: number | null
-}>(), { annotationNumbers: true, ySinadTopDb: 120, ySinadBottomDb: 0, runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runSettings: null, autofitOnDone: false })
+  /**
+   * The maximum-output reading's threshold (sweep/maxOutput.ts), or null where it is not read: a
+   * frequency sweep, the IMD sweep, or the reading switched off. Applied to every run on the chart,
+   * a stored one included -- it is a judgement of points already taken, not a measurement.
+   */
+  maxOutput?: MaxOutputSpec | null
+  /** Whether the maximum output is marked and quoted -- the Display panel's switch, which the View menu also flips. */
+  showMaxOutput?: boolean
+}>(), { annotationNumbers: true, maxOutput: null, showMaxOutput: true, ySinadTopDb: 120, ySinadBottomDb: 0, yLinearityTopDb: 1, yLinearityBottomDb: -3, linearityOffered: false, runTone: 'idle', runLabel: 'Idle', runDone: 0, runTotal: 0, runDetail: null, runSettings: null, autofitOnDone: false })
 
 const family = computed(() => props.traceFamily ?? 'thd')
 /** The chart's heading, which the PNG export repeats. SINAD is not a distortion figure, so it says so. */
-const chartTitle = computed(() => `${props.unit === 'sinad' ? 'SINAD' : 'Distortion'} vs ${sweepXLabel(props.xAxis).toLowerCase()}`)
+const chartTitle = computed(
+  () => `${props.unit === 'sinad' ? 'SINAD' : props.unit === 'linearity' ? 'Gain linearity' : 'Distortion'} vs ${sweepXLabel(props.xAxis).toLowerCase()}`,
+)
 
 /** An overlay's own family, off its stored kind — a stored IMD sweep reads IM2 whichever screen draws it. */
 function familyOf(overlay: OverlayEntry): SweepTraceFamily {
@@ -278,10 +308,11 @@ const emit = defineEmits<{
   'update:thickLines': [on: boolean]
   'update:showDataPoints': [on: boolean]
   'update:autofitOnDone': [on: boolean]
+  'update:showMaxOutput': [on: boolean]
 }>()
 
 /** One of the boolean switches the card's chips and View menu flip -- emitted, the screen owning the ref. */
-type CardToggle = TraceToggle | 'showLeft' | 'showRight' | 'thickLines' | 'showDataPoints' | 'autofitOnDone'
+type CardToggle = TraceToggle | 'showLeft' | 'showRight' | 'thickLines' | 'showDataPoints' | 'autofitOnDone' | 'showMaxOutput'
 function setToggle(key: CardToggle, on: boolean) {
   ;(emit as unknown as (event: string, value: boolean) => void)(`update:${key}`, on)
 }
@@ -355,6 +386,8 @@ const TRACES = [
   // Drawn on the SINAD axis and nowhere else, and there alone: its toggle is the unit, so `show`
   // names THD+N only to satisfy the table's shape -- activeTraces never reads it for this row.
   { key: 'sinad', label: 'SINAD', width: 1, color: SWEEP_TRACE_COLORS.sinad, show: 'showThdN' },
+  // The gain's deviation, on the linearity axis alone for SINAD's reason; `show` is again only shape.
+  { key: 'linearity', label: 'Gain dev.', width: 1, color: SWEEP_TRACE_COLORS.linearity, show: 'showMagnitude' },
 ] as const
 
 type TraceKey = (typeof TRACES)[number]['key'] & SweepTraceKey
@@ -493,11 +526,26 @@ const activeChannels = computed(() => {
   return channels
 })
 
+/** The traces that are their own axis, drawn alone when that axis is the unit and never otherwise. */
+const SOLE_TRACES: readonly string[] = ['sinad', 'linearity']
+
 const activeTraces = computed(() =>
-  props.unit === 'sinad'
-    ? TRACES.filter((t) => t.key === 'sinad')
-    : TRACES.filter((t) => t.key !== 'sinad' && props[t.show as TraceToggle] && (!('dbOnly' in t) || props.unit === 'db')),
+  props.unit === 'sinad' || props.unit === 'linearity'
+    ? TRACES.filter((t) => t.key === props.unit)
+    : TRACES.filter((t) => !SOLE_TRACES.includes(t.key) && props[t.show as TraceToggle] && (!('dbOnly' in t) || props.unit === 'db')),
 )
+
+/**
+ * Every drawn point's gain deviation (sweep/linearity.ts), each run measured from its own
+ * reference -- the live sweep's and each stored run's -- so the runs are compared by shape. Keyed by
+ * the point objects toY is handed, which are these same reactive proxies.
+ */
+const gainDeviationByPoint = computed(() => {
+  const map = new Map<ThdSweepPoint, number>()
+  gainDeviations(points.value, map)
+  for (const overlay of activeOverlays.value) gainDeviations(overlay.sweepPoints ?? [], map)
+  return map
+})
 
 /**
  * The overlays actually drawable here: visible, carrying stored sweep points, and of this screen's
@@ -588,6 +636,12 @@ function valueOf(point: ThdSweepPoint, key: TraceKey, method: ThdMethodName): nu
  * whole scale to the -infinity floor and flatten every real trace against the top.
  */
 function toY(point: ThdSweepPoint, key: TraceKey, method: ThdMethodName): number | null {
+  // First, and not through valueOf: the deviation needs its run's reference, which valueOf has not
+  // got and so answers NaN -- read there, the whole trace was a gap.
+  if (key === 'linearity') {
+    const deviation = gainDeviationByPoint.value.get(point)
+    return deviation !== undefined && Number.isFinite(deviation) ? deviation : null
+  }
   const value = valueOf(point, key, method)
   if (!Number.isFinite(value)) return null
 
@@ -610,6 +664,7 @@ function toY(point: ThdSweepPoint, key: TraceKey, method: ThdMethodName): number
 /** The y window in axis units, always [bottom, top]. */
 function yRange(): [number, number] {
   if (props.unit === 'sinad') return [props.ySinadBottomDb, props.ySinadTopDb]
+  if (props.unit === 'linearity') return [props.yLinearityBottomDb, props.yLinearityTopDb]
   return props.unit === 'db' ? [props.yBottomDb, props.yTopDb] : [props.yMinPercent, props.yMaxPercent]
 }
 
@@ -744,6 +799,199 @@ function pinnedCursorPlugin(theme: Theme): uPlot.Plugin {
   }
 }
 
+/** The threshold in force: the screen's, while the reading is switched on. */
+const maxOutputSpec = computed<MaxOutputSpec | null>(() => (props.showMaxOutput ? props.maxOutput : null))
+
+/** One channel of one run's maximum output, with what the marker and the table need to name it. */
+interface MaxOutputEntry {
+  key: string
+  /** The run's name, or null for the live sweep. */
+  name: string | null
+  /** 0 for the live sweep, else the overlay's run index -- what styles the marker as that run's. */
+  runIdx: number
+  channel: number
+  result: MaxOutputResult | null
+  /** The run's gain reference on this channel (sweep/linearity.ts): where the marker sits on the linearity axis. */
+  referenceDb: number
+}
+
+/**
+ * Every run's maximum output, per channel it measured, the live sweep first -- read with the one
+ * threshold the open measurement holds, so a stored run is judged against the same figure as the live
+ * one and the two can be compared. Empty where the reading is not offered.
+ */
+const maxOutputEntries = computed<MaxOutputEntry[]>(() => {
+  const spec = maxOutputSpec.value
+  if (!spec || props.xAxis === 'frequency') return []
+  const entries: MaxOutputEntry[] = []
+  const add = (key: string, name: string | null, runIdx: number, runPoints: ThdSweepPoint[], method: ThdMethodName) => {
+    for (const channel of [0, 1]) {
+      if (!runPoints.some((p) => p.channel === channel)) continue
+      entries.push({
+        key: `${key}-${channel}`,
+        name,
+        runIdx,
+        channel,
+        result: findMaxOutput(runPoints, channel, spec, method),
+        referenceDb: gainReferenceDb(runPoints, channel),
+      })
+    }
+  }
+  if (liveDrawn.value) add('live', null, 0, points.value, thdMethod.value)
+  activeOverlays.value.forEach((overlay, i) =>
+    add(`o${overlay.id}`, overlay.detail.name, overlayRun(i), overlay.sweepPoints ?? [], methodOf(overlay)),
+  )
+  return entries
+})
+
+/** Where a crossing sits on the x axis on screen -- the same three quantities `sweepXValue` reads off a point. */
+function maxOutputX(result: MaxOutputResult): number {
+  if (result.state === 'neverBelow') return Number.NaN
+  switch (props.xAxis) {
+    case 'outputWatt':
+      return result.powerWatt
+    case 'outputVolt':
+      return dbvToVolt(result.outputDbv)
+    case 'inputVolt':
+      return dbvToVolt(result.generatorDbv)
+    case 'frequency':
+      return Number.NaN
+  }
+}
+
+/**
+ * Where the threshold sits on the y axis the chart is on, at a crossing: the threshold itself in
+ * percent, gain-compensated in dB exactly as every distortion trace is (sweepDistortionDb), turned
+ * over on the SINAD axis -- and on the linearity axis the gain's deviation there, which is how much
+ * the DUT had compressed by its maximum output.
+ */
+function maxOutputY(result: MaxOutputResult, spec: MaxOutputSpec, referenceDb: number): number {
+  if (result.state !== 'reached') return Number.NaN
+  switch (props.unit) {
+    case 'linearity':
+      return result.gainDb - referenceDb
+    case 'percent':
+      return spec.percent
+    case 'db':
+      return sweepDistortionDb(spec.percent, result.gainDb)
+    case 'sinad':
+      return -percentToDb(spec.percent)
+  }
+}
+
+/**
+ * A diamond at each run's maximum output, on the threshold, in its channel's ink: filled for the live
+ * sweep with its power written beside it and a dotted drop to the axis, hollow for a stored run so the
+ * two can be told apart without a legend. Only a crossing is marked -- a lower bound has no place on
+ * the threshold, and is quoted in the toolbar and the Live sweep tab instead. Drawn on the export too,
+ * the figure being the point of a printed level sweep.
+ */
+function maxOutputPlugin(theme: Theme, dark: boolean): uPlot.Plugin {
+  return {
+    hooks: {
+      draw: [
+        (u) => {
+          const spec = maxOutputSpec.value
+          if (!spec) return
+          const ctx = u.ctx
+          const ratio = u.bbox.width / Math.max(1, u.over.clientWidth || u.bbox.width)
+          const left = u.bbox.left
+          const right = left + u.bbox.width
+          const top = u.bbox.top
+          const bottom = top + u.bbox.height
+          ctx.save()
+          for (const entry of maxOutputEntries.value) {
+            if (!activeChannels.value.includes(entry.channel) || entry.result?.state !== 'reached') continue
+            const xv = maxOutputX(entry.result)
+            const yv = maxOutputY(entry.result, spec, entry.referenceDb)
+            if (!(xv > 0) || !Number.isFinite(yv)) continue
+            const x = u.valToPos(xv, 'x', true)
+            const y = u.valToPos(yv, 'y', true)
+            if (!(x >= left && x <= right && y >= top && y <= bottom)) continue
+
+            const ink = CHANNEL_COLOR[entry.channel] ?? CHANNEL_COLOR[0]
+            const live = entry.runIdx === 0 && entry.name === null
+            if (live) {
+              ctx.setLineDash([2 * ratio, 3 * ratio])
+              ctx.strokeStyle = ink
+              ctx.globalAlpha = 0.6
+              ctx.lineWidth = theme.gridWidth * ratio
+              ctx.beginPath()
+              ctx.moveTo(x, y)
+              ctx.lineTo(x, bottom)
+              ctx.stroke()
+              ctx.globalAlpha = 1
+              ctx.setLineDash([])
+            }
+
+            const r = 6 * ratio
+            ctx.beginPath()
+            ctx.moveTo(x, y - r)
+            ctx.lineTo(x + r, y)
+            ctx.lineTo(x, y + r)
+            ctx.lineTo(x - r, y)
+            ctx.closePath()
+            ctx.lineWidth = 2 * ratio
+            ctx.strokeStyle = ink
+            ctx.fillStyle = live ? ink : dark ? '#171717' : '#ffffff'
+            ctx.fill()
+            ctx.stroke()
+
+            if (live) {
+              const text = `max ${formatMaxOutputPower(entry.result)}`
+              ctx.font = `600 ${11 * ratio}px system-ui, sans-serif`
+              ctx.fillStyle = ink
+              const width = ctx.measureText(text).width
+              // Right of the marker, or left of it where that would run off the plot.
+              const tx = x + r + 4 * ratio + width <= right ? x + r + 4 * ratio : x - r - 4 * ratio - width
+              ctx.textBaseline = 'bottom'
+              ctx.fillText(text, tx, y - 2 * ratio)
+            }
+          }
+          ctx.restore()
+        },
+      ],
+    },
+  }
+}
+
+/** The live sweep's maximum output as toolbar chips, one per channel drawn. */
+const maxOutputChips = computed(() => {
+  const spec = maxOutputSpec.value
+  if (!spec) return []
+  const live = maxOutputEntries.value.filter((e) => e.name === null && activeChannels.value.includes(e.channel))
+  const both = live.length > 1
+  return live.map((e) => ({
+    key: e.key,
+    channel: both ? (e.channel === 0 ? 'L' : 'R') : null,
+    value: formatMaxOutputPower(e.result),
+    at: maxOutputCriterionLabel(spec),
+    title: `Maximum output${both ? ` (${e.channel === 0 ? 'left' : 'right'})` : ''} at ${maxOutputCriterionLabel(spec)}: ${maxOutputSentence(e.result, spec)}`,
+    color: sweepTraceColor(spec.criterion, isDark.value),
+  }))
+})
+
+/** The Live sweep tab's maximum-output table: every run on the chart, a row per channel. */
+const maxOutputRows = computed(() =>
+  maxOutputEntries.value.map((e) => ({
+    key: e.key,
+    run: e.name ?? 'Live sweep',
+    channel: e.channel === 0 ? 'Left' : 'Right',
+    colorClass: e.channel === 0 ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400',
+    power: formatMaxOutputPower(e.result),
+    volt: formatMaxOutputVolt(e.result),
+    input: formatMaxOutputInput(e.result),
+    note: maxOutputSpec.value ? maxOutputSentence(e.result, maxOutputSpec.value) : '',
+    flagged: e.result?.state !== 'reached' || e.result.suspect,
+  })),
+)
+
+// The marker reads the threshold at draw time, so a change of threshold needs a repaint only.
+watch(
+  () => [maxOutputSpec.value?.criterion, maxOutputSpec.value?.percent],
+  () => plot?.redraw(false),
+)
+
 /**
  * @param dark Which theme to build with — see themeFor.
  * @param interactive False for the export's offscreen plot: no cursor, and none of the hooks that
@@ -857,7 +1105,13 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
         ...axisLabel(
           true,
           interactive,
-          props.unit === 'percent' ? 'Distortion (%)' : props.unit === 'sinad' ? 'SINAD (dB)' : 'Distortion (dB V/V)',
+          props.unit === 'percent'
+            ? 'Distortion (%)'
+            : props.unit === 'sinad'
+              ? 'SINAD (dB)'
+              : props.unit === 'linearity'
+                ? 'Gain deviation (dB)'
+                : 'Distortion (dB V/V)',
         ),
         ...(decadeGridY
           ? {
@@ -882,7 +1136,7 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
     ],
     series,
     // Last: whatever draws after the annotations paints over their labels.
-    plugins: [pinnedCursorPlugin(theme), suspectPointsPlugin(), annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(dark), interactive)],
+    plugins: [pinnedCursorPlugin(theme), suspectPointsPlugin(), maxOutputPlugin(theme, dark), annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(dark), interactive)],
     cursor: interactive
       ? {
           points: { show: false },
@@ -1084,7 +1338,9 @@ const runFraction = computed(() => progressFraction(props.runTone, props.runDone
 
 /** THD / THD+N / SINAD at the selected point -- sweep/readoutChips.ts. */
 const readoutChips = computed(() =>
-  sweepReadoutChips(props.selectedLeft, props.selectedRight, thdMethod.value, family.value, props.unit, props.xAxis),
+  sweepReadoutChips(props.selectedLeft, props.selectedRight, thdMethod.value, family.value, props.unit, props.xAxis, (point) =>
+    gainDeviationByPoint.value.get(point) ?? Number.NaN,
+  ),
 )
 
 /** The toolbar's view switch: SINAD only where a point carries THD+N, i.e. not on the IMD screen. */
@@ -1092,8 +1348,15 @@ const UNIT_OPTIONS: { value: SweepUnit; label: string; title: string }[] = [
   { value: 'percent', label: '%', title: 'Distortion as a percentage of the fundamental, on a log axis.' },
   { value: 'db', label: 'dB', title: 'Distortion in dB below the fundamental. Magnitude can be drawn on this axis.' },
   { value: 'sinad', label: 'SINAD', title: 'SINAD in dB, counting upward: signal over noise and distortion, i.e. THD+N turned over. Drawn alone on its own axis.' },
+  {
+    value: 'linearity',
+    label: 'Gain dev.',
+    title: "Gain linearity: the gain's deviation in dB from the DUT's small-signal gain, the gain most of the run agrees on. Drawn alone on its own axis.",
+  },
 ]
-const unitOptions = computed(() => (family.value === 'imd' ? UNIT_OPTIONS.slice(0, 2) : UNIT_OPTIONS))
+const unitOptions = computed(() =>
+  family.value === 'imd' ? UNIT_OPTIONS.slice(0, 2) : props.linearityOffered ? UNIT_OPTIONS : UNIT_OPTIONS.slice(0, 3),
+)
 
 /**
  * The legend row's trace chips: the display panel's Graph data list, in its order and under the
@@ -1103,7 +1366,7 @@ const unitOptions = computed(() => (family.value === 'imd' ? UNIT_OPTIONS.slice(
 const legendTraces = computed(() =>
   TRACES.filter(
     (t) =>
-      t.key !== 'sinad' &&
+      !SOLE_TRACES.includes(t.key) &&
       (t.key !== 'magnitude' || props.unit === 'db') &&
       (family.value !== 'imd' || (t.key !== 'thdn' && t.key !== 'snr')),
   ).map((t) => ({
@@ -1115,6 +1378,7 @@ const legendTraces = computed(() =>
   })),
 )
 const sinadSwatch = computed(() => sweepTraceColor('sinad', isDark.value))
+const linearitySwatch = computed(() => sweepTraceColor('linearity', isDark.value))
 
 /**
  * One chip per stored result of this screen that is loaded, drawn or not, with the dash its run is
@@ -1148,7 +1412,9 @@ function seedSetAxis() {
       ? { yMin: props.yMinPercent, yMax: props.yMaxPercent }
       : props.unit === 'sinad'
         ? { yMin: props.ySinadBottomDb, yMax: props.ySinadTopDb }
-        : { yMin: props.yBottomDb, yMax: props.yTopDb }
+        : props.unit === 'linearity'
+          ? { yMin: props.yLinearityBottomDb, yMax: props.yLinearityTopDb }
+          : { yMin: props.yBottomDb, yMax: props.yTopDb }
   setAxisSeed.value = currentWindow() ?? { xMin: props.xFrom, xMax: props.xTo, ...y }
 }
 
@@ -1186,6 +1452,8 @@ function signature(): string {
     props.yBottomDb,
     props.ySinadTopDb,
     props.ySinadBottomDb,
+    props.yLinearityTopDb,
+    props.yLinearityBottomDb,
     // The whole x grid is rebuilt from a different quantity, so switching axis is a data change as
     // much as an axis one -- and the axis config itself is baked in at construction.
     props.xAxis,
@@ -1209,7 +1477,7 @@ function xWindowKey(): string {
   return `${props.xAxis}|${props.xFrom}|${props.xTo}`
 }
 function yWindowKey(): string {
-  return `${props.unit}|${props.yMinPercent}|${props.yMaxPercent}|${props.yBottomDb}|${props.yTopDb}|${props.ySinadBottomDb}|${props.ySinadTopDb}`
+  return `${props.unit}|${props.yMinPercent}|${props.yMaxPercent}|${props.yBottomDb}|${props.yTopDb}|${props.ySinadBottomDb}|${props.ySinadTopDb}|${props.yLinearityBottomDb}|${props.yLinearityTopDb}`
 }
 let plotXWindowKey = ''
 let plotYWindowKey = ''
@@ -1301,7 +1569,10 @@ const ANNOTATION_AXES = computed<UplotAnnotationAxes>(() => ({
             toDisplay: (percent) => -percentToDb(percent),
             fromDisplay: (db) => 100 * Math.pow(10, -db / 20),
           }
-        : { quantity: 'pct' },
+        : props.unit === 'linearity'
+          ? // A different quantity altogether: a note set here is a deviation, and is drawn on this axis only.
+            { quantity: 'deviationDb' }
+          : { quantity: 'pct' },
 }))
 
 const annotationOverlay = useAnnotationOverlay({
@@ -1623,6 +1894,25 @@ onBeforeUnmount(() => {
           <span v-if="readoutChips.length === 0" class="py-1.5 text-[12px] text-neutral-400 dark:text-neutral-500">
             THD, THD+N and SINAD at the selected point appear here.
           </span>
+          <!-- The run's maximum output, which is the whole sweep's figure rather than the selected
+               point's, so it sits after the point's chips with a rule between. -->
+          <template v-if="maxOutputChips.length > 0">
+            <span class="mx-0.5 h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
+            <span
+              v-for="chip in maxOutputChips"
+              :key="chip.key"
+              class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-l-[3px] border-neutral-200 px-2 dark:border-neutral-700"
+              :style="{ borderLeftColor: chip.color }"
+              :title="chip.title"
+              data-sweep-max-output
+            >
+              <span class="text-[11px] font-semibold text-neutral-600 dark:text-neutral-300">
+                <span v-if="chip.channel" :style="{ color: CHANNEL_COLOR[chip.channel === 'L' ? 0 : 1] }">{{ chip.channel }} </span>Max
+              </span>
+              <span class="font-mono text-[13.5px] font-semibold text-neutral-900 dark:text-neutral-100">{{ chip.value }}</span>
+              <span class="font-mono text-[11px] text-neutral-400">@ {{ chip.at }}</span>
+            </span>
+          </template>
         </div>
 
         <div class="flex h-[30px] shrink-0 items-center gap-1.5">
@@ -1718,6 +2008,13 @@ onBeforeUnmount(() => {
               <ToggleSwitch :model-value="props.showDataPoints" @update:model-value="setToggle('showDataPoints', $event)">Show data points</ToggleSwitch>
               <div class="mx-1 my-1.5 h-px bg-neutral-100 dark:bg-neutral-800" aria-hidden="true"></div>
               <ToggleSwitch :model-value="props.autofitOnDone" @update:model-value="setToggle('autofitOnDone', $event)">Autofit when measurement done</ToggleSwitch>
+              <!-- Only where the reading exists: a level sweep of THD. The threshold is the Display panel's. -->
+              <template v-if="props.maxOutput">
+                <div class="mx-1 my-1.5 h-px bg-neutral-100 dark:bg-neutral-800" aria-hidden="true"></div>
+                <ToggleSwitch :model-value="props.showMaxOutput" @update:model-value="setToggle('showMaxOutput', $event)">
+                  Maximum output at {{ maxOutputCriterionLabel(props.maxOutput) }}
+                </ToggleSwitch>
+              </template>
             </div>
           </ToolbarPopover>
 
@@ -1756,6 +2053,14 @@ onBeforeUnmount(() => {
         >
           <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: sinadSwatch }" aria-hidden="true"></span>
           SINAD
+        </span>
+        <span
+          v-else-if="props.unit === 'linearity'"
+          :class="[CHIP, CHIP_ON]"
+          title="The gain-linearity axis draws the gain's deviation alone; switch the units back to % or dB to choose the distortion traces."
+        >
+          <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: linearitySwatch }" aria-hidden="true"></span>
+          Gain dev.
         </span>
         <template v-else>
           <button
@@ -1910,6 +2215,37 @@ onBeforeUnmount(() => {
       narrow window, where this is taller rather than wider.
     -->
     <Teleport v-if="!props.readingsTo || readingsHost" :to="readingsHost ?? 'body'" :disabled="!props.readingsTo">
+    <!-- The maximum output of every run on the chart, above the selected point's readings: it is
+         the whole sweep's figure, and the comparison between runs is what it is most often read for. -->
+    <div v-if="maxOutputRows.length > 0 && maxOutputSpec" class="mb-3 overflow-x-auto" data-sweep-max-output-table>
+      <table class="min-w-full text-[11px]">
+        <thead>
+          <tr class="text-neutral-400 dark:text-neutral-500">
+            <th class="py-0.5 pr-2 text-left font-semibold text-neutral-600 dark:text-neutral-300" colspan="2">
+              Maximum output at {{ maxOutputCriterionLabel(maxOutputSpec) }}
+            </th>
+            <th class="py-0.5 pr-2 text-left font-normal">Power</th>
+            <th class="py-0.5 pr-2 text-left font-normal">Output</th>
+            <th class="py-0.5 pr-2 text-left font-normal" title="The generator level that produced it -- the input sensitivity for this output.">Drive</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in maxOutputRows" :key="row.key" class="border-t border-neutral-100 dark:border-neutral-800" :title="row.note">
+            <td class="max-w-[160px] truncate py-0.5 pr-2 text-neutral-500 dark:text-neutral-400">{{ row.run }}</td>
+            <td class="py-0.5 pr-2 whitespace-nowrap" :class="row.colorClass">
+              <span class="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle"></span>{{ row.channel
+              }}<span v-if="row.flagged" class="ml-0.5 text-amber-600 dark:text-amber-400">*</span>
+            </td>
+            <td class="py-0.5 pr-2 font-mono font-semibold text-neutral-900 dark:text-neutral-100">{{ row.power }}</td>
+            <td class="py-0.5 pr-2 font-mono text-neutral-800 dark:text-neutral-100">{{ row.volt }}</td>
+            <td class="py-0.5 pr-2 font-mono text-neutral-800 dark:text-neutral-100">{{ row.input }}</td>
+          </tr>
+          <tr v-for="row in maxOutputRows.filter((r) => r.flagged)" :key="`${row.key}-note`">
+            <td colspan="5" class="pb-0.5 text-amber-600 dark:text-amber-400">* {{ row.run }}, {{ row.channel.toLowerCase() }}: {{ row.note }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <div
       v-if="metricGroups.length"
       class="overflow-x-auto"

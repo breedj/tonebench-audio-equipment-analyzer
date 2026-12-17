@@ -64,19 +64,21 @@ describe('the SINAD axis is wired through every place a display field has to rea
 
   it('draws SINAD alone on its axis and never on the other two', () => {
     const chart = read('components', 'ThdSweepChart.vue')
-    expect(chart).toContain("? TRACES.filter((t) => t.key === 'sinad')")
-    expect(chart).toContain("TRACES.filter((t) => t.key !== 'sinad' &&")
+    // SINAD and the gain-linearity axis are both drawn alone, through one list of such traces.
+    expect(chart).toContain("const SOLE_TRACES: readonly string[] = ['sinad', 'linearity']")
+    expect(chart).toContain("? TRACES.filter((t) => t.key === props.unit)")
+    expect(chart).toContain('TRACES.filter((t) => !SOLE_TRACES.includes(t.key) &&')
     expect(chart).toContain("'SINAD (dB)'")
     // The heading too, which the PNG export repeats: SINAD is not a distortion figure.
-    expect(chart).toContain("props.unit === 'sinad' ? 'SINAD' : 'Distortion'")
+    expect(chart).toContain("props.unit === 'sinad' ? 'SINAD' : props.unit === 'linearity' ? 'Gain linearity' : 'Distortion'")
     expect(chart).toContain('title: chartTitle.value')
   })
 
   it('is offered on the THD screens only, an IMD point carrying no THD+N', () => {
     const panel = read('components', 'SweepDisplayPanel.vue')
-    const start = panel.indexOf('v-model="unit"')
-    const toggle = panel.slice(start, panel.indexOf('/>', start))
-    expect(toggle).toContain('bandFigures')
-    expect(toggle).toContain("value: 'sinad'")
+    expect(panel).toContain('<SegmentedToggle v-model="unit" group-label="Units" :options="unitOptions" />')
+    const start = panel.indexOf('const unitOptions')
+    const options = panel.slice(start, panel.indexOf('])', start))
+    expect(options).toMatch(/bandFigures\.value\s*\? \[\s*\{\s*value: 'sinad'/)
   })
 })

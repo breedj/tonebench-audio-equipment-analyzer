@@ -41,10 +41,12 @@ export function parseSweepAxisDrafts(drafts: SweepAxisDrafts, yIsPercent: boolea
 /**
  * A window written back into the boxes, rounded to what anybody would type: three significant
  * figures on the log axes, a tenth of a decibel on a dB one — a zoom's window is a drag, and
- * 0.0001437218 % is not a figure to edit.
+ * 0.0001437218 % is not a figure to edit. `fineDb` keeps a hundredth instead, for the gain-linearity
+ * axis, whose whole window can be a few tenths of a decibel.
  */
-export function sweepAxisDraftsOf(window: ZoomWindow, yIsPercent: boolean): SweepAxisDrafts {
-  const y = (v: number) => (yIsPercent ? significant(v) : String(Math.round(v * 10) / 10))
+export function sweepAxisDraftsOf(window: ZoomWindow, yIsPercent: boolean, fineDb = false): SweepAxisDrafts {
+  const scale = fineDb ? 100 : 10
+  const y = (v: number) => (yIsPercent ? significant(v) : String(Math.round(v * scale) / scale))
   return { top: y(window.yMax), bottom: y(window.yMin), from: significant(window.xMin), to: significant(window.xMax) }
 }
 

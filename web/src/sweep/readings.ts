@@ -13,9 +13,11 @@ import type { SweepTraceColorKey } from './traceColors'
 /**
  * The display panel's Unit choice. `sinad` is an axis rather than a unit for every trace: the chart
  * draws SINAD alone, in positive dB, and the table -- which has a SINAD column in every unit --
- * writes the distortion columns in percent under it.
+ * writes the distortion columns in percent under it. `linearity` is the same kind of axis: the gain's
+ * deviation from its own reference alone (sweep/linearity.ts), offered on the THD-vs-amplitude
+ * screen only, with the table again in percent.
  */
-export type SweepUnit = 'percent' | 'db' | 'sinad'
+export type SweepUnit = 'percent' | 'db' | 'sinad' | 'linearity'
 
 /**
  * A distortion/noise percentage as the metrics pane's active unit wants it — through the same
@@ -27,8 +29,8 @@ export type SweepUnit = 'percent' | 'db' | 'sinad'
  * "0%", not a hole in the table.
  */
 export function formatDistortion(percent: number, unit: SweepUnit, gainDb: number): string {
-  // The SINAD axis draws no distortion trace, so the columns fall back to the plain ratio.
-  if (unit === 'sinad') return formatDistortion(percent, 'percent', gainDb)
+  // The SINAD and linearity axes draw no distortion trace, so the columns fall back to the plain ratio.
+  if (unit === 'sinad' || unit === 'linearity') return formatDistortion(percent, 'percent', gainDb)
   if (!Number.isFinite(percent)) return '—'
   // A zero has no decibel figure. percentToDb clamps it to EPSILON to keep the chart's arithmetic
   // finite, which printed about -313 dB plus the gain -- a number, and a wildly wrong one -- where

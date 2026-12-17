@@ -96,6 +96,13 @@ describe('formatSweepX', () => {
     expect(formatSweepX(2, 'inputVolt')).toBe('2 V')
   })
 
+  it('picks the prefix on the value it prints, so a hair under a decade is not "1.00e+3 mV"', () => {
+    expect(formatSweepX(0.99999, 'inputVolt')).toBe('1 V')
+    expect(formatSweepX(0.0009999, 'outputWatt')).toBe('1 mW')
+    expect(formatSweepX(999.9, 'outputWatt')).toBe('1 kW')
+    expect(formatSweepX(0.9984, 'outputVolt')).toBe('998 mV')
+  })
+
   it('has no reading for a value the log axis cannot place', () => {
     expect(formatSweepX(0, 'outputVolt')).toBe('—')
     expect(formatSweepX(Number.NaN, 'frequency')).toBe('—')

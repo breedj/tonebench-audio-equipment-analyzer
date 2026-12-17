@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   snapSweepAxisWindow,
+  sweepDisplayFromParams,
   SWEEP_Y_MAX_PERCENT_OPTIONS,
   SWEEP_Y_MIN_PERCENT_OPTIONS,
 } from './display'
@@ -33,6 +34,18 @@ describe('snapSweepAxisWindow', () => {
     const panel = readFileSync(resolve(import.meta.dirname, '..', 'components', 'SweepDisplayPanel.vue'), 'utf8')
     expect(panel).toContain('const Y_MAX_OPTIONS = SWEEP_Y_MAX_PERCENT_OPTIONS')
     expect(panel).toContain('const X_TO_OPTIONS = SWEEP_X_TO_HZ_OPTIONS')
+  })
+})
+
+describe('the maximum-output display fields', () => {
+  it('restores the threshold and the switch, and opens a type that never stored them on 1 % THD+N, shown', () => {
+    const stored = sweepDisplayFromParams(JSON.stringify({ chartShowMaxOutput: false, chartMaxOutputCriterion: 'thd', chartMaxOutputPercent: 5 }))
+    expect(stored.showMaxOutput).toBe(false)
+    expect(stored.maxOutput).toEqual({ criterion: 'thd', percent: 5 })
+
+    const older = sweepDisplayFromParams(JSON.stringify({ chartUnit: 'db' }))
+    expect(older.showMaxOutput).toBe(true)
+    expect(older.maxOutput).toEqual({ criterion: 'thdn', percent: 1 })
   })
 })
 

@@ -42,6 +42,14 @@ import SegmentedToggle from './SegmentedToggle.vue'
 import { useAppTheme } from '../composables/useAppTheme'
 import { sweepTraceColor, type SweepTraceColorKey } from '../sweep/traceColors'
 import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
+import { gainDeviations } from '../sweep/linearity'
+import type { SweepUnit } from '../sweep/readings'
+import {
+  DEFAULT_MAX_OUTPUT_SPEC,
+  MAX_OUTPUT_PERCENT_MAX,
+  MAX_OUTPUT_PERCENT_MIN,
+  type MaxOutputCriterion,
+} from '../sweep/maxOutput'
 
 const props = defineProps<{
   /** Which sweep this panel serves — decides the trace checkbox names (THD/D2.. or IMD/IM2..) and which store Autofit reads. Defaults to the THD family. */
@@ -54,6 +62,16 @@ const props = defineProps<{
    * measurement done", or one finished sweep would fit the axes once per instance.
    */
   section?: 'level' | 'xaxis' | 'display'
+  /**
+   * Whether this screen reads a maximum output (sweep/maxOutput.ts) -- the THD-vs-amplitude screen's
+   * alone: a frequency sweep has no level to rise through a threshold, and an IMD point has no THD+N.
+   */
+  maxOutputOffered?: boolean
+  /**
+   * Whether the unit switch offers Gain dev., the gain's deviation from its run's own reference
+   * (sweep/linearity.ts) -- the THD-vs-amplitude screen's alone, the axis being a level.
+   */
+  linearityOffered?: boolean
 }>()
 
 /** Whether this instance draws `name` -- every section when no section was asked for. */
@@ -71,7 +89,7 @@ const bandFigures = computed(() => family.value !== 'imd')
 /** The checkbox names: THD/D2… or IMD/IM2…, never the normalized "n" prefix — the checkbox is the trace, whichever way the run is read. */
 const t = (key: SweepTraceKey) => sweepTraceLabel(key, 'Conventional', family.value)
 
-const unit = defineModel<'percent' | 'db' | 'sinad'>('unit', { required: true })
+const unit = defineModel<SweepUnit>('unit', { required: true })
 const showMagnitude = defineModel<boolean>('showMagnitude', { required: true })
 const showThd = defineModel<boolean>('showThd', { required: true })
 const showD2 = defineModel<boolean>('showD2', { required: true })
@@ -87,6 +105,25 @@ const showRight = defineModel<boolean>('showRight', { required: true })
 const thickLines = defineModel<boolean>('thickLines', { required: true })
 const showDataPoints = defineModel<boolean>('showDataPoints', { required: true })
 const autofitOnDone = defineModel<boolean>('autofitOnDone', { required: true })
+/** The maximum-output reading: shown on the chart or not, and the threshold it is read at. Only bound where `maxOutputOffered`. */
+const showMaxOutput = defineModel<boolean>('showMaxOutput', { default: true })
+const maxOutputCriterion = defineModel<MaxOutputCriterion>('maxOutputCriterion', { default: DEFAULT_MAX_OUTPUT_SPEC.criterion })
+const maxOutputPercent = defineModel<number>('maxOutputPercent', { default: DEFAULT_MAX_OUTPUT_SPEC.percent })
+
+/**
+ * The threshold box, clamped on commit -- `:value` + `@change` for the reasons `commitDb` gives, and
+ * no `min` attribute, a step grid being anchored on it (CLAUDE.md, the number-input rule).
+ */
+function onMaxOutputPercentChange(event: Event) {
+  const el = event.target as HTMLInputElement
+  const typed = Number(el.value)
+  const next =
+    Number.isFinite(typed) && typed > 0
+      ? Math.min(MAX_OUTPUT_PERCENT_MAX, Math.max(MAX_OUTPUT_PERCENT_MIN, typed))
+      : maxOutputPercent.value
+  el.value = String(next)
+  maxOutputPercent.value = next
+}
 
 /**
  * Axis bounds. Fixed lists rather than free-text inputs, matching the previous app's graph
@@ -106,6 +143,9 @@ const yBottomDb = defineModel<number>('yBottomDb', { required: true })
  */
 const ySinadTopDb = defineModel<number>('ySinadTopDb', { default: 120 })
 const ySinadBottomDb = defineModel<number>('ySinadBottomDb', { default: 0 })
+/** The gain-linearity axis' window -- a fourth pair, bound only where `linearityOffered`. */
+const yLinearityTopDb = defineModel<number>('yLinearityTopDb', { default: 1 })
+const yLinearityBottomDb = defineModel<number>('yLinearityBottomDb', { default: -3 })
 /** X bounds, in whatever unit `xAxis` is in — hertz, volts or watts. */
 const xFrom = defineModel<number>('xFrom', { required: true })
 const xTo = defineModel<number>('xTo', { required: true })
@@ -189,6 +229,69 @@ function onTopSinadChange(event: Event) {
 
 function onBottomSinadChange(event: Event) {
   ySinadBottomDb.value = commitDb(event, ySinadBottomDb.value, SINAD_MIN, ySinadTopDb.value - DB_MIN_SPAN)
+}
+
+/**
+ * The linearity window's bounds, in dB of deviation. A tenth of a dB is the figure being read, so the
+ * step is a tenth and the narrowest window two of them; ±30 dB is past any DUT still worth reading
+ * against its own small-signal gain.
+ */
+const LINEARITY_MIN = -30
+const LINEARITY_MAX = 30
+const LINEARITY_STEP = 0.1
+const LINEARITY_MIN_SPAN = 0.2
+/** Autofit's rung: a whole half-dB, so a fitted window reads as round figures. */
+const LINEARITY_FIT_STEP = 0.5
+const LINEARITY_FIT_MARGIN = 0.25
+
+function onTopLinearityChange(event: Event) {
+  yLinearityTopDb.value = commitDb(event, yLinearityTopDb.value, yLinearityBottomDb.value + LINEARITY_MIN_SPAN, LINEARITY_MAX)
+}
+
+function onBottomLinearityChange(event: Event) {
+  yLinearityBottomDb.value = commitDb(event, yLinearityBottomDb.value, LINEARITY_MIN, yLinearityTopDb.value - LINEARITY_MIN_SPAN)
+}
+
+/**
+ * The Units switch: SINAD on the THD screens only (an IMD point carries no THD+N), Gain dev. on the
+ * THD-vs-amplitude screen only.
+ */
+const unitOptions = computed<{ value: SweepUnit; label: string; title?: string }[]>(() => [
+  { value: 'percent', label: '%' },
+  { value: 'db', label: 'dB' },
+  ...(bandFigures.value
+    ? [
+        {
+          value: 'sinad' as const,
+          label: 'SINAD',
+          title: 'SINAD in dB, counting upward: signal over noise and distortion, i.e. THD+N turned over. Drawn alone on its own axis.',
+        },
+      ]
+    : []),
+  ...(bandFigures.value && props.linearityOffered
+    ? [
+        {
+          value: 'linearity' as const,
+          label: 'Gain dev.',
+          title: "Gain linearity: the gain's deviation in dB from the DUT's small-signal gain, the gain most of the run agrees on. Drawn alone on its own axis.",
+        },
+      ]
+    : []),
+])
+
+/** The deviations on screen, each run against its own reference, for every channel drawn. */
+function computeLinearityExtent(): { min: number; max: number } | null {
+  const channels = activeChannels()
+  let min = Infinity
+  let max = -Infinity
+  for (const run of activeRuns()) {
+    for (const [point, deviation] of gainDeviations(run.points)) {
+      if (!channels.includes(point.channel) || !Number.isFinite(deviation)) continue
+      if (deviation > max) max = deviation
+      if (deviation < min) min = deviation
+    }
+  }
+  return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : null
 }
 
 /**
@@ -310,6 +413,18 @@ function computeDistortionExtent(): { min: number; max: number } | null {
 }
 
 function requestAutofitDistortion() {
+  if (unit.value === 'linearity') {
+    const fit = computeLinearityExtent()
+    if (!fit) return
+    // Outward to the half-dB, with 0 dB -- the reference -- always inside the window and a quarter dB
+    // of room past either end: a plateau fitted exactly to the top edge is drawn on the frame and
+    // cannot be seen (found on the simulator's compressor, whose plateau is the window's top).
+    const top = Math.min(LINEARITY_MAX, Math.ceil((Math.max(0, fit.max) + LINEARITY_FIT_MARGIN) / LINEARITY_FIT_STEP) * LINEARITY_FIT_STEP)
+    const bottom = Math.max(LINEARITY_MIN, Math.floor((Math.min(0, fit.min) - LINEARITY_FIT_MARGIN) / LINEARITY_FIT_STEP) * LINEARITY_FIT_STEP)
+    yLinearityTopDb.value = top > bottom ? top : bottom + LINEARITY_FIT_STEP
+    yLinearityBottomDb.value = bottom
+    return
+  }
   const extent = computeDistortionExtent()
   if (!extent) return
 
@@ -463,11 +578,23 @@ function swatch(key: SweepTraceColorKey): string {
 
   <CollapsibleSection
     v-if="shows('level')"
-    :title="unit === 'db' ? 'dB range' : unit === 'sinad' ? 'SINAD range' : 'Distortion range'"
+    :title="unit === 'db' ? 'dB range' : unit === 'sinad' ? 'SINAD range' : unit === 'linearity' ? 'Gain deviation range' : 'Distortion range'"
     panel-id="distortion-range"
-    :suffix="unit === 'percent' ? '(%)' : unit === 'sinad' ? '(dB)' : undefined"
+    :suffix="unit === 'percent' ? '(%)' : unit === 'sinad' || unit === 'linearity' ? '(dB)' : undefined"
   >
-    <template v-if="unit === 'sinad'">
+    <template v-if="unit === 'linearity'">
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field">
+          Top
+          <input :value="yLinearityTopDb" type="number" :step="LINEARITY_STEP" class="tb-input" @change="onTopLinearityChange" />
+        </label>
+        <label class="tb-field">
+          Bottom
+          <input :value="yLinearityBottomDb" type="number" :step="LINEARITY_STEP" class="tb-input" @change="onBottomLinearityChange" />
+        </label>
+      </div>
+    </template>
+    <template v-else-if="unit === 'sinad'">
       <div class="grid grid-cols-2 gap-2.5">
         <label class="tb-field">
           Top
@@ -584,22 +711,7 @@ function swatch(key: SweepTraceColorKey): string {
     <!-- SINAD is a third choice on the THD screens only: it is THD+N turned over, and an IMD point
          carries no THD+N. It is an axis rather than a unit for the traces -- SINAD alone, counting
          upward -- which is why the trace list below steps aside under it. -->
-    <SegmentedToggle
-      v-model="unit"
-      group-label="Units"
-      :options="
-        bandFigures
-          ? [
-              { value: 'percent', label: '%' },
-              { value: 'db', label: 'dB' },
-              { value: 'sinad', label: 'SINAD', title: 'SINAD in dB, counting upward: signal over noise and distortion, i.e. THD+N turned over. Drawn alone on its own axis.' },
-            ]
-          : [
-              { value: 'percent', label: '%' },
-              { value: 'db', label: 'dB' },
-            ]
-      "
-    />
+    <SegmentedToggle v-model="unit" group-label="Units" :options="unitOptions" />
 
     <label class="tb-check-row">
       <input v-model="autofitOnDone" type="checkbox" class="tb-check" /> Autofit when measurement done
@@ -625,6 +737,14 @@ function swatch(key: SweepTraceColorKey): string {
     >
       <span class="flex-1">SINAD</span>
       <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ background: swatch('sinad') }"></span>
+    </div>
+    <div
+      v-else-if="unit === 'linearity'"
+      class="tb-check-row"
+      title="Each point's gain less the DUT's small-signal gain: the median of the largest group of points whose gains agree within 0.1 dB, per run and channel. A compressing DUT falls away below 0 dB at the knee. Switch the unit back to see the distortion traces."
+    >
+      <span class="flex-1">Gain deviation</span>
+      <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ background: swatch('linearity') }"></span>
     </div>
     <template v-else>
     <!-- Each row carries the colour its line is drawn in, from sweep/traceColors.ts — the one thing
@@ -694,6 +814,39 @@ function swatch(key: SweepTraceColorKey): string {
       <span class="flex-1">SNR</span>
       <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ background: swatch('snr') }"></span>
     </label>
+    </template>
+
+    <!-- Read off the points already taken, so it re-reads every run on the chart as it is changed,
+         a stored one included. -->
+    <template v-if="maxOutputOffered">
+      <span class="tb-group pt-1">Maximum output</span>
+      <label
+        class="tb-check-row"
+        title="Marks where each run's distortion first rises through the threshold below, interpolated between the two points either side, and quotes the output power, voltage and drive there in the toolbar and the Live sweep tab."
+      >
+        <input v-model="showMaxOutput" type="checkbox" class="tb-check" />
+        Show maximum output
+      </label>
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="tb-field" title="The distortion the maximum output is quoted at, in percent. 1 % is the commonest rating; tube amplifiers are often quoted at 5 % or 10 %.">
+          At (%)
+          <input
+            :value="maxOutputPercent"
+            type="number"
+            step="any"
+            class="tb-input"
+            :disabled="!showMaxOutput"
+            @change="onMaxOutputPercentChange"
+          />
+        </label>
+        <label class="tb-field" title="THD+N is what most datasheets quote; THD leaves the noise out, which matters only at low levels.">
+          Of
+          <select v-model="maxOutputCriterion" class="tb-input" :disabled="!showMaxOutput">
+            <option value="thdn">THD+N</option>
+            <option value="thd">THD</option>
+          </select>
+        </label>
+      </div>
     </template>
 
     <span class="tb-group pt-1">Style</span>

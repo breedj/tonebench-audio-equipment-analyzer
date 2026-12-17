@@ -244,6 +244,32 @@ describe('sweepMeasurementSections', () => {
     expect(sections[1].headers![2]).toBe('IMD')
   })
 
+  it('adds the maximum output on a THD level sweep, read at the threshold the screen shows', () => {
+    // 0.1 % THD+N at -20 dBV and 10 % at -10 dBV, 20 dB of gain into 8 Ω: 1 % falls half way, at
+    // -15 dBV of drive and 5 dBV out -- 1.78 V, 395 mW.
+    const level = (generatorDbv: number, thdNPercent: number, channel = 0) => {
+      const volt = Math.pow(10, (generatorDbv + 20) / 20)
+      return point({ channel, generatorDbv, fundamentalDbv: generatorDbv + 20, gainDb: 20, powerWatt: (volt * volt) / 8, thdNPercent })
+    }
+    const amplitude: SweepReportData = { ...data, points: [level(-20, 0.1), level(-10, 10), level(-20, 2, 1), level(-10, 3, 1)] }
+    const sections = sweepMeasurementSections(amplitude, THD_VS_AMPLITUDE_KIND, 8)
+    const figure = (i: number, label: string) => sections[i].figures!.find((f) => f.label === label)
+    expect(figure(0, 'Max output at 1 % THD+N')).toEqual({ label: 'Max output at 1 % THD+N', value: '395 mW', sub: '1.78 V out, 178 mV drive' })
+    // Gain linearity's figure beside it: this DUT holds its 20 dB all the way, so no change.
+    expect(figure(0, 'Gain change at max output')).toMatchObject({ value: '0.00 dB' })
+    // The right channel never got clean enough: a dash, and the reason where paper has no tooltip,
+    // and no gain change, there being no output to read it at.
+    expect(figure(2, 'Max output at 1 % THD+N')).toMatchObject({ value: '—' })
+    expect(figure(2, 'Max output at 1 % THD+N')!.sub).toContain('never got below')
+    expect(figure(2, 'Gain change at max output')).toBeUndefined()
+
+    // Switched off, and on the other two screens, there is no such card.
+    const off = { ...amplitude, display: { ...defaultSweepDisplay(), showMaxOutput: false } }
+    expect(sweepMeasurementSections(off, THD_VS_AMPLITUDE_KIND, 8)[0].figures!.some((f) => f.label.startsWith('Max output'))).toBe(false)
+    expect(sweepMeasurementSections(amplitude, THD_VS_FREQUENCY_KIND, 8)[0].figures!.some((f) => f.label.startsWith('Max output'))).toBe(false)
+    expect(sweepMeasurementSections(amplitude, IMD_VS_AMPLITUDE_KIND, 8)[0].figures!.some((f) => f.label.startsWith('Max output'))).toBe(false)
+  })
+
   it('says so when nothing was measured', () => {
     expect(sweepMeasurementSections({ ...data, points: [] }, THD_VS_FREQUENCY_KIND, 8)).toEqual([
       { kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' },

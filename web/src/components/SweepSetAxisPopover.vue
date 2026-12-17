@@ -20,12 +20,12 @@ const emit = defineEmits<{ apply: [window: ZoomWindow]; autofit: []; close: [] }
 
 const yIsPercent = computed(() => props.unit === 'percent')
 const xIsFrequency = computed(() => props.xAxis === 'frequency')
-const drafts = ref(sweepAxisDraftsOf(props.seed, props.unit === 'percent'))
+const drafts = ref(sweepAxisDraftsOf(props.seed, props.unit === 'percent', props.unit === 'linearity'))
 const topInput = ref<HTMLInputElement | null>(null)
 void nextTick(() => topInput.value?.select())
 
 const parsed = computed(() => parseSweepAxisDrafts(drafts.value, yIsPercent.value, xIsFrequency.value))
-const yName = computed(() => (props.unit === 'sinad' ? 'SINAD' : 'Distortion'))
+const yName = computed(() => (props.unit === 'sinad' ? 'SINAD' : props.unit === 'linearity' ? 'Gain deviation' : 'Distortion'))
 const ySuffix = computed(() => (props.unit === 'percent' ? '%' : 'dB'))
 const xSuffix = computed(() => sweepXUnit(props.xAxis))
 

@@ -2,6 +2,8 @@ import { parseAnnotations, type ChartAnnotation } from '../measurements/chartAnn
 import type { ThdVsAmplitudeParameters, ThdVsFrequencyParameters } from '../api/client'
 import { isAmplitudeSweepKind } from '../measurements/kinds'
 import type { SweepXAxis } from './xAxis'
+import { DEFAULT_MAX_OUTPUT_SPEC, maxOutputSpecFromStored, type MaxOutputSpec } from './maxOutput'
+import type { SweepUnit } from './readings'
 
 /**
  * The THD sweep chart's display state — every prop `ThdSweepChart` takes that is a preference
@@ -10,8 +12,11 @@ import type { SweepXAxis } from './xAxis'
  * to render the same chart headless, and both go through `sweepDisplayFromParams`.
  */
 export interface SweepDisplay {
-  /** `sinad` draws SINAD alone, in positive dB, on its own window -- see sweep/readings.ts's SweepUnit. */
-  unit: 'percent' | 'db' | 'sinad'
+  /**
+   * `sinad` draws SINAD alone, in positive dB, on its own window, and `linearity` the gain's
+   * deviation on another -- see sweep/readings.ts's SweepUnit.
+   */
+  unit: SweepUnit
   showNoiseFloor: boolean
   showMagnitude: boolean
   showThd: boolean
@@ -37,6 +42,12 @@ export interface SweepDisplay {
    */
   ySinadTopDb: number
   ySinadBottomDb: number
+  /**
+   * The gain-linearity axis' window, in dB of deviation (sweep/linearity.ts) -- a fourth pair, a
+   * window of a few tenths of a dB being meaningless on any of the other three. THD-vs-amplitude only.
+   */
+  yLinearityTopDb: number
+  yLinearityBottomDb: number
   /** The frequency sweep's x window, in hertz. */
   xFromHz: number
   xToHz: number
@@ -48,12 +59,21 @@ export interface SweepDisplay {
    * render can print a table per picture. See measurements/chartAnnotations.ts.
    */
   annotations: ChartAnnotation[]
+  /**
+   * The maximum-output reading (sweep/maxOutput.ts) -- the THD-vs-amplitude screen's alone, ignored
+   * on the other two. Whether the chart marks it, and the threshold it is read at.
+   */
+  showMaxOutput: boolean
+  maxOutput: MaxOutputSpec
 }
 
 /** What a fresh sweep measurement shows before anything is stored — the literals App.vue starts from. */
 export function defaultSweepDisplay(): SweepDisplay {
   return {
     annotations: [],
+    // On: a new reading is worth seeing, and a type stored before it existed reads absent as on too.
+    showMaxOutput: true,
+    maxOutput: { ...DEFAULT_MAX_OUTPUT_SPEC },
     unit: 'percent',
     showNoiseFloor: false,
     showMagnitude: false,
@@ -78,6 +98,10 @@ export function defaultSweepDisplay(): SweepDisplay {
     yBottomDb: -160,
     ySinadTopDb: 120,
     ySinadBottomDb: 0,
+    // Room for a compressing knee below and a little expansion above, at a scale where a tenth of a
+    // dB is visible.
+    yLinearityTopDb: 1,
+    yLinearityBottomDb: -3,
     xFromHz: 10,
     xToHz: 20000,
     amplitudeXAxis: 'outputVolt',
@@ -116,7 +140,8 @@ export function sweepDisplayFromParams(paramsJson: string | null | undefined, ba
   const bounds = (display.amplitudeBounds[display.amplitudeXAxis] ??= { from: 0.001, to: 10 })
   if (typeof stored.chartXFrom === 'number' && stored.chartXFrom > 0) bounds.from = stored.chartXFrom
   if (typeof stored.chartXTo === 'number' && stored.chartXTo > 0) bounds.to = stored.chartXTo
-  if (stored.chartUnit === 'percent' || stored.chartUnit === 'db' || stored.chartUnit === 'sinad') display.unit = stored.chartUnit
+  if (stored.chartUnit === 'percent' || stored.chartUnit === 'db' || stored.chartUnit === 'sinad' || stored.chartUnit === 'linearity')
+    display.unit = stored.chartUnit
   if (typeof stored.chartShowNoiseFloor === 'boolean') display.showNoiseFloor = stored.chartShowNoiseFloor
   if (typeof stored.chartShowMagnitude === 'boolean') display.showMagnitude = stored.chartShowMagnitude
   if (typeof stored.chartShowThd === 'boolean') display.showThd = stored.chartShowThd
@@ -139,6 +164,10 @@ export function sweepDisplayFromParams(paramsJson: string | null | undefined, ba
   if (typeof stored.chartYBottomDb === 'number') display.yBottomDb = stored.chartYBottomDb
   if (typeof stored.chartSinadTopDb === 'number') display.ySinadTopDb = stored.chartSinadTopDb
   if (typeof stored.chartSinadBottomDb === 'number') display.ySinadBottomDb = stored.chartSinadBottomDb
+  if (typeof stored.chartLinearityTopDb === 'number') display.yLinearityTopDb = stored.chartLinearityTopDb
+  if (typeof stored.chartLinearityBottomDb === 'number') display.yLinearityBottomDb = stored.chartLinearityBottomDb
+  if (typeof stored.chartShowMaxOutput === 'boolean') display.showMaxOutput = stored.chartShowMaxOutput
+  display.maxOutput = maxOutputSpecFromStored(stored, base.maxOutput)
 
   display.annotations = parseAnnotations(
     (stored as { chartAnnotations?: unknown }).chartAnnotations,

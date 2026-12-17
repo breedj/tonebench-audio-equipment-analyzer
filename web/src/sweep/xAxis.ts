@@ -82,7 +82,10 @@ function siParts(value: number): { value: string; prefix: string } {
   if (!Number.isFinite(value)) return { value: '', prefix: '' }
   if (value === 0) return { value: '0', prefix: '' }
 
-  const abs = Math.abs(value)
+  // The prefix is chosen on the value as it will be printed, three figures: chosen on the raw value,
+  // 0.99999 V took the milli prefix and printed as "1.00e+3 mV" (found 2026-12-17 on a level sweep
+  // whose top point was a hair under its 1 V end).
+  const abs = Number(Math.abs(value).toPrecision(3))
   if (abs < 1e-6) return { value: trim((value * 1e9).toPrecision(3)), prefix: 'n' }
   if (abs < 1e-3) return { value: trim((value * 1e6).toPrecision(3)), prefix: 'µ' }
   if (abs < 1) return { value: trim((value * 1e3).toPrecision(3)), prefix: 'm' }

@@ -5470,7 +5470,7 @@ export interface ThdVsFrequencyParameters extends ThdSweepStartRequest {
   /** The generator amplitude a run actually used — probed for the output-referred level modes, so only known after the fact. 0 on a configured type that has not been run. */
   generatorAmpDbv: number
   /** The sweep chart's axis bounds, per-trace visibility and line-style toggles — null for a type saved before the feature existed, or never customized. See SweepDisplayPanel.vue. */
-  chartUnit?: 'percent' | 'db' | 'sinad' | null
+  chartUnit?: 'percent' | 'db' | 'sinad' | 'linearity' | null
   chartShowNoiseFloor?: boolean | null
   chartShowMagnitude?: boolean | null
   chartShowThd?: boolean | null
@@ -5575,7 +5575,7 @@ export interface ThdVsAmplitudeParameters extends StoredOutputLevelRange {
   measurementHiFreqHz?: number | null
   /** Which quantity the x axis plots. Absent on a type saved before the field existed. */
   chartXAxis?: SweepXAxisName | null
-  chartUnit?: 'percent' | 'db' | 'sinad' | null
+  chartUnit?: 'percent' | 'db' | 'sinad' | 'linearity' | null
   chartShowNoiseFloor?: boolean | null
   chartShowMagnitude?: boolean | null
   chartShowThd?: boolean | null
@@ -5608,6 +5608,13 @@ export interface ThdVsAmplitudeParameters extends StoredOutputLevelRange {
   /** The rail previews' Fit all toggles — see ThdVsFrequencyParameters.chartFitPreviewSpectrum. */
   chartFitPreviewSpectrum?: boolean | null
   chartFitPreviewScope?: boolean | null
+  /** The maximum-output reading's threshold and whether the chart marks it -- sweep/maxOutput.ts. Absent: 1 % THD+N, shown. */
+  chartMaxOutputCriterion?: 'thdn' | 'thd' | null
+  chartMaxOutputPercent?: number | null
+  chartShowMaxOutput?: boolean | null
+  /** The gain-linearity axis' window, in dB of deviation -- sweep/display.ts. */
+  chartLinearityTopDb?: number | null
+  chartLinearityBottomDb?: number | null
 }
 
 /** The three x-axis choices a THD-vs-amplitude chart offers. Mirrors the old app's E_X_AxisType. */

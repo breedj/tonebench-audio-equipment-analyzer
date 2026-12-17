@@ -282,10 +282,20 @@ const searchFlow = `flowchart TD
                 <strong>THD</strong>, <strong>THD+N</strong> and <strong>SINAD</strong> at the selected
                 point. Each ends with where it sits on the x axis, for example <code>@ 1.91 V</code>.
               </li>
-              <li>The <strong>%</strong> / <strong>dB</strong> / <strong>SINAD</strong> switch.</li>
+              <li>
+                <strong>Max</strong>, the maximum output of the sweep, for example
+                <code>Max 395 mW @ 1 % THD+N</code>. See "Maximum output" below.
+              </li>
+              <li>
+                The <strong>%</strong> / <strong>dB</strong> / <strong>SINAD</strong> /
+                <strong>Gain dev.</strong> switch.
+              </li>
               <li><strong>Autofit</strong> and <strong>Set axis</strong>.</li>
               <li>The zoom buttons.</li>
-              <li><strong>View</strong>, with thick lines, data points and Autofit when measurement done.</li>
+              <li>
+                <strong>View</strong>, with thick lines, data points, Autofit when measurement done and the
+                maximum output switch.
+              </li>
               <li>Full screen.</li>
             </ul>
           </td>
@@ -686,6 +696,98 @@ const searchFlow = `flowchart TD
       That is the difference between a real clipping measurement and a number that merely got large.
     </p>
 
+    <h3>Maximum output</h3>
+    <p>
+      The sweep reads the highest output the DUT gives before its distortion passes a limit you set. That is
+      the figure an amplifier's power rating means, for example <em>8 W at 1 % THD+N</em>. You do not have
+      to read it off the chart by eye.
+    </p>
+    <ul>
+      <li>
+        It is shown in three places: the <strong>Max</strong> chip on the chart's second row, a diamond on
+        the chart where the trace crosses the limit, and a table at the top of the
+        <strong>Live sweep</strong> tab.
+      </li>
+      <li>
+        The table has a row for each channel of each run on the chart, stored results included. Each row
+        gives the <strong>Power</strong> into the load, the <strong>Output</strong> voltage and the
+        <strong>Drive</strong>: the generator level that produced it, which is the input sensitivity for
+        that output.
+      </li>
+      <li>
+        The diamond is filled for the live sweep, with the power written beside it and a dotted line down to
+        the axis. A stored run's diamond is hollow.
+      </li>
+      <li>
+        The point is worked out between the two measured points either side of the limit. Fewer steps per
+        octave still give a figure, but a less exact one.
+      </li>
+    </ul>
+    <p>Three things can happen:</p>
+    <table>
+      <tbody>
+        <tr>
+          <td>A figure</td>
+          <td>The trace crossed the limit. This is the maximum output.</td>
+        </tr>
+        <tr>
+          <td>A figure after <code>≥</code></td>
+          <td>
+            The sweep ended before the limit was reached, for example <code>≥ 1.25 W</code>. The DUT can give
+            at least this much. Raise the sweep's end level to find the real figure.
+          </td>
+        </tr>
+        <tr>
+          <td><code>—</code></td>
+          <td>
+            The distortion never got below the limit, so there is nothing to read. Usually the limit is lower
+            than the noise: at low level THD+N is the analyzer's noise, not the DUT's distortion.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      The search starts at the cleanest point and looks upward from there. So the high THD+N at the bottom of
+      a sweep, which is only noise, is never taken for the limit. An amber <code>*</code> on a row means the
+      figure is a lower bound, or that a point either side of it was flagged.
+    </p>
+
+    <h3>Gain linearity</h3>
+    <p>
+      <strong>Gain dev.</strong> on the units switch draws how far the DUT's gain moves as the level
+      rises, in dB. It is the <strong>Magnitude</strong> trace measured from a reference, on an axis of its
+      own, so that a change of a tenth of a dB is easy to see.
+    </p>
+    <ul>
+      <li>
+        <strong>0 dB is the DUT's small-signal gain</strong>: the gain most of the sweep agrees on. In
+        detail, it is the middle value of the largest group of points whose gains are within 0.1 dB of
+        each other. That is the flat stretch between the noisy bottom of the sweep and the knee.
+      </li>
+      <li>
+        Each channel and each stored run is measured from its own reference. So two runs are compared by
+        their shape, not by their gain. The <strong>Magnitude</strong> trace on the dB axis still shows the
+        gain itself.
+      </li>
+      <li>
+        A DUT that compresses drops below 0 dB at the knee. A compressor drops at its threshold. A
+        converter with a low-level error moves away from 0 dB at the bottom of the sweep.
+      </li>
+      <li>
+        The maximum output diamond sits on this trace too. Its height is how much the gain had fallen
+        when the distortion reached the limit. A report prints this figure as
+        <strong>Gain change at max output</strong>.
+      </li>
+      <li>
+        The chip on the chart's second row reads the deviation at the selected point, for example
+        <code>Gain dev. -0.87 dB @ 2.83 V</code>.
+      </li>
+      <li>
+        The readings table stays in percent on this axis, as it does on SINAD. Nothing extra is measured:
+        the figure comes from the gain each point already has.
+      </li>
+    </ul>
+
     <h3>The Readouts tab</h3>
     <ul>
       <li>
@@ -725,10 +827,13 @@ const searchFlow = `flowchart TD
         <tr>
           <td>Units</td>
           <td>
-            <strong>%</strong>, <strong>dB</strong> or <strong>SINAD</strong>. It is the same switch as on the
-            chart's second row. See
+            <strong>%</strong>, <strong>dB</strong>, <strong>SINAD</strong> or <strong>Gain dev.</strong> It is
+            the same switch as on the chart's second row. See
             <button type="button" class="manual-link" @click="showPage('thd-vs-frequency')">THD vs frequency</button>
-            for what each one means.
+            for the first three, and "Gain linearity" above for the fourth, which only this screen has. Under
+            <strong>Gain dev.</strong> the Level item's range is a window in dB of deviation, +1 to −3 dB for a
+            new measurement, set in tenths of a dB. <strong>Autofit</strong> fits it to the half-dB, with a little room at
+            each end, and always keeps 0 dB inside it.
           </td>
         </tr>
         <tr>
@@ -755,6 +860,20 @@ const searchFlow = `flowchart TD
                 each level. On this screen it shows compression: the gain falls past the knee.
               </li>
               <li>Under SINAD the list shows the one row SINAD.</li>
+            </ul>
+          </td>
+        </tr>
+        <tr>
+          <td>Maximum output</td>
+          <td>
+            <ul>
+              <li><strong>Show maximum output</strong>: on by default.</li>
+              <li><strong>At (%)</strong>: the limit, 1 % by default. Any figure from 0.001 to 100.</li>
+              <li>
+                <strong>Of</strong>: <strong>THD+N</strong> (the default, and what most power ratings use) or
+                <strong>THD</strong>. THD leaves the noise out, so it reaches a low limit at a lower level.
+              </li>
+              <li>See "Maximum output" above. It is saved with the measurement and printed in a report.</li>
             </ul>
           </td>
         </tr>
@@ -858,7 +977,8 @@ const searchFlow = `flowchart TD
     <ul>
       <li>
         <strong>A flat floor, then a wall.</strong> Distortion is tiny until the knee. Then it climbs within a
-        fraction of a volt. This is clipping. Read the rated power where the trace crosses 1 %. The waveform
+        fraction of a volt. This is clipping. The rated power is where the trace crosses 1 %, which the
+        <strong>Max</strong> chip reads for you. The waveform
         preview at the knee shows the flat tops. See
         <button type="button" class="manual-link" @click="showPage('sim-solid-state')">Solid state</button>.
       </li>
@@ -879,8 +999,8 @@ const searchFlow = `flowchart TD
         where the THD+N trace meets the <strong>Noise floor</strong>.
       </li>
       <li>
-        <strong>Gain that falls past the knee.</strong> Turn on <strong>Magnitude</strong> in dB. A DUT that
-        compresses loses gain where it clips.
+        <strong>Gain that falls past the knee.</strong> Switch the units to <strong>Gain dev.</strong>, or turn
+        on <strong>Magnitude</strong> in dB. A DUT that compresses loses gain where it clips.
       </li>
       <li>
         <strong>A gain that is flat and then bends.</strong> A compressor holds its gain up to a threshold. Above

@@ -3,6 +3,7 @@ import { sinadDb, sweepTraceLabel, sweepTraceValue, type SweepTraceFamily } from
 import { formatDistortion, type SweepUnit } from './readings'
 import { formatSweepX, sweepXValue, type SweepXAxis } from './xAxis'
 import type { SweepTraceColorKey } from './traceColors'
+import { formatGainDeviation } from './linearity'
 
 /**
  * The sweep chart toolbar's readout chips (HANDOVER.md §3.5: "THD / THD+N / SINAD" on the toolbar):
@@ -34,6 +35,8 @@ export function sweepReadoutChips(
   family: SweepTraceFamily,
   unit: SweepUnit,
   xAxis: SweepXAxis,
+  /** The point's gain deviation (sweep/linearity.ts), which needs its run's reference -- read on the linearity axis only. */
+  gainDeviationDb?: (point: ThdSweepPoint) => number,
 ): SweepReadoutChip[] {
   const both = left !== null && right !== null
   const chips: SweepReadoutChip[] = []
@@ -61,6 +64,18 @@ export function sweepReadoutChips(
       at,
       color: 'thdn',
     })
+    // On the linearity axis the figure being read is the gain's, so it leads.
+    if (unit === 'linearity' && gainDeviationDb) {
+      // After THD and before THD+N, both already pushed for this channel.
+      chips.splice(chips.length - 1, 0, {
+        key: `${tag}-linearity`,
+        label: 'Gain dev.',
+        channel,
+        value: formatGainDeviation(gainDeviationDb(point)),
+        at,
+        color: 'linearity',
+      })
+    }
     const sinad = sinadDb(point.thdNPercent)
     chips.push({
       key: `${tag}-sinad`,

@@ -11,7 +11,17 @@ import type {
   ThdVsFrequencyParameters,
 } from '../../api/client'
 import { IMD_PRESETS } from '../../imd/presets'
-import { isAmplitudeSweepKind, isImdSweepKind } from '../../measurements/kinds'
+import { isAmplitudeSweepKind, isImdSweepKind, THD_VS_AMPLITUDE_KIND } from '../../measurements/kinds'
+import {
+  findMaxOutput,
+  formatMaxOutputInput,
+  formatMaxOutputPower,
+  formatMaxOutputVolt,
+  maxOutputCriterionLabel,
+  maxOutputSentence,
+  type MaxOutputSpec,
+} from '../../sweep/maxOutput'
+import { formatGainDeviation, gainReferenceDb } from '../../sweep/linearity'
 import { formatHz } from '../../response/format'
 import { sweepChartWindow } from '../../sweep/display'
 import { formatDistortion, imdHighestOrder, sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepSummary, type SweepUnit } from '../../sweep/readings'
@@ -323,8 +333,14 @@ export function sweepMeasurementSections(data: SweepReportData, kind: string, lo
     if (points.length === 0) continue
     const label = CHANNEL_LABELS[channel]
     const highestOrder = imdHighestOrder(points)
+    // The THD-vs-amplitude screen's maximum output, read at the threshold the screen shows.
+    const maxOutput = kind === THD_VS_AMPLITUDE_KIND && data.display.showMaxOutput ? data.display.maxOutput : null
     sections.push(
-      { kind: 'figures', title: `Measurements — ${label.toLowerCase()} channel`, figures: summaryFigures(points, data.method, data.family, xAxis, unit) },
+      {
+        kind: 'figures',
+        title: `Measurements — ${label.toLowerCase()} channel`,
+        figures: [...summaryFigures(points, data.method, data.family, xAxis, unit), ...maxOutputFigures(points, channel, data.method, maxOutput)],
+      },
       {
         kind: 'table',
         headers: sweepMetricColumns(data.method, data.family, xAxis, highestOrder),
@@ -370,6 +386,28 @@ function summaryFigures(points: ThdSweepPoint[], method: SweepReportData['method
       label: 'Swept',
       value: `${formatSweepX(sweepXValue(first, xAxis), xAxis)} – ${formatSweepX(sweepXValue(last, xAxis), xAxis)}`,
     })
+  }
+  return figures
+}
+
+/**
+ * The maximum output as a card: the power large, the voltage and the drive under it, or the reason
+ * there is no figure -- paper having no tooltip, the sentence is the card's qualifier.
+ */
+function maxOutputFigures(points: ThdSweepPoint[], channel: number, method: SweepReportData['method'], spec: MaxOutputSpec | null): ReportFigure[] {
+  if (!spec) return []
+  const result = findMaxOutput(points, channel, spec, method)
+  const label = `Max output at ${maxOutputCriterionLabel(spec)}`
+  if (!result || result.state === 'neverBelow') return [{ label, value: '—', sub: maxOutputSentence(result, spec) }]
+  const qualifier = result.state === 'notReached' ? ' — threshold not reached' : result.suspect ? ' — a bracketing point was flagged' : ''
+  const figures: ReportFigure[] = [
+    { label, value: formatMaxOutputPower(result), sub: `${formatMaxOutputVolt(result)} out, ${formatMaxOutputInput(result)} drive${qualifier}` },
+  ]
+  // How far the gain had fallen by then, against the DUT's small-signal gain (sweep/linearity.ts):
+  // the gain-linearity view's figure, quoted where a rating is read.
+  const compression = result.gainDb - gainReferenceDb(points, channel)
+  if (Number.isFinite(compression)) {
+    figures.push({ label: 'Gain change at max output', value: formatGainDeviation(compression), sub: 'against the small-signal gain' })
   }
   return figures
 }

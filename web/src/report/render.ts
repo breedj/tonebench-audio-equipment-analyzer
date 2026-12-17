@@ -34,6 +34,7 @@ import { SWEEP_POINTS_KEY } from '../composables/useSweep'
 import { BURST_FREQUENCY_COLUMNS, DECAY_DISPLAY_COLUMNS } from '../measurements/decay'
 import { responseChartFlags } from '../response/display'
 import { sweepChartWindow } from '../sweep/display'
+import { THD_VS_AMPLITUDE_KIND } from '../measurements/kinds'
 import { sweepEndFreqHzFromParams } from '../sweep/points'
 import { sweepXLabel } from '../sweep/xAxis'
 import type { FrequencyResponseParameters } from '../api/client'
@@ -351,6 +352,9 @@ export async function renderView(
           yBottomDb: display.yBottomDb,
           ySinadTopDb: display.ySinadTopDb,
           ySinadBottomDb: display.ySinadBottomDb,
+          yLinearityTopDb: display.yLinearityTopDb,
+          yLinearityBottomDb: display.yLinearityBottomDb,
+          linearityOffered: primary.kind === THD_VS_AMPLITUDE_KIND,
           xFrom: window.xFrom,
           xTo: window.xTo,
           xAxis: window.xAxis,
@@ -361,6 +365,9 @@ export async function renderView(
           selectedRight: null,
           overlaySelections: [],
           traceFamily: data.family,
+          // The THD-vs-amplitude chart's alone, as on screen.
+          maxOutput: primary.kind === THD_VS_AMPLITUDE_KIND ? display.maxOutput : null,
+          showMaxOutput: display.showMaxOutput,
         },
         options,
         [provision],

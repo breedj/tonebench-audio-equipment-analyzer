@@ -972,7 +972,23 @@ public sealed record ThdVsAmplitudeParameters(
     /// <summary>Seconds of silence before each point after the first. Null on a row written before 2026-12-04, i.e. none.</summary>
     double? RestSeconds = null,
     /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
-    MicrophoneProvenance? Microphones = null)
+    MicrophoneProvenance? Microphones = null,
+    /// <summary>
+    /// The maximum-output reading (web/src/sweep/maxOutput.ts): the distortion it is quoted at, read
+    /// against <c>"thdn"</c> or <c>"thd"</c>, and whether the chart marks it. A judgement applied to
+    /// the points the sweep already took, client-side -- display only, never read here. Null on a
+    /// row written before 2026-12-17, which reads as 1 % THD+N, shown.
+    /// </summary>
+    string? ChartMaxOutputCriterion = null,
+    double? ChartMaxOutputPercent = null,
+    bool? ChartShowMaxOutput = null,
+    /// <summary>
+    /// The gain-linearity axis' window, in dB of deviation from the gain at the run's cleanest point
+    /// (web/src/sweep/linearity.ts), drawn when <c>ChartUnit</c> is <c>"linearity"</c>. Display only;
+    /// null on a row written before 2026-12-17, which reads as +1 / −3 dB.
+    /// </summary>
+    double? ChartLinearityTopDb = null,
+    double? ChartLinearityBottomDb = null)
 {
     /// <summary>
     /// Present when this sweep was imported from a <c>.step</c>ped transient run rather than

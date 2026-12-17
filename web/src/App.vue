@@ -298,6 +298,8 @@ import {
 } from './response/display'
 import { deviationReadings, targetActive, type ResponseTargetSettings } from './response/target'
 import { snapSweepAxisWindow, sweepDisplayFromParams, type SweepDisplay } from './sweep/display'
+import { DEFAULT_MAX_OUTPUT_SPEC, type MaxOutputCriterion, type MaxOutputSpec } from './sweep/maxOutput'
+import type { SweepUnit } from './sweep/readings'
 import { impedanceDisplayFromParams, type ImpedanceDisplay } from './impedance/display'
 import { crosstalkDisplayFromParams, crosstalkDisplayToParams, DEFAULT_CROSSTALK_DISPLAY, type CrosstalkDisplay } from './crosstalk/display'
 import {
@@ -1991,7 +1993,7 @@ const sweepOverlaySelections = computed(() =>
 
 // Chart display preferences. Local view state, persisted into the measurement type's params_json
 // alongside the sweep's own run settings — see applyStoredSweepDisplay/buildTypeParamsJson below.
-const sweepUnit = ref<'percent' | 'db' | 'sinad'>('percent')
+const sweepUnit = ref<SweepUnit>('percent')
 const sweepShowNoiseFloor = ref(false)
 
 // Per-trace visibility. THD/D2/D3 on by default; D4/D5/D6+ and noise floor start off, per Joost.
@@ -2009,6 +2011,16 @@ const sweepShowLeft = ref(true)
 const sweepShowRight = ref(false)
 const sweepThickLines = ref(true)
 const sweepShowDataPoints = ref(false)
+// The maximum-output reading (sweep/maxOutput.ts): the THD-vs-amplitude screen's alone.
+const sweepShowMaxOutput = ref(true)
+const sweepMaxOutputCriterion = ref<MaxOutputCriterion>(DEFAULT_MAX_OUTPUT_SPEC.criterion)
+const sweepMaxOutputPercent = ref(DEFAULT_MAX_OUTPUT_SPEC.percent)
+/** The open measurement is a THD-vs-amplitude sweep, the one screen the maximum output is read on. */
+const isThdAmplitudeSweep = computed(() => currentType.value?.kind === THD_VS_AMPLITUDE_KIND)
+/** The threshold the chart reads the maximum output at, or null on a screen that does not read one. */
+const sweepMaxOutputSpec = computed<MaxOutputSpec | null>(() =>
+  isThdAmplitudeSweep.value ? { criterion: sweepMaxOutputCriterion.value, percent: sweepMaxOutputPercent.value } : null,
+)
 
 // Axis bounds, in percent for y and Hz for x. 10% down to 0.00001% covers everything from a
 // clipping tube stage to the analyzer's own residual without touching the dropdowns.
@@ -2083,6 +2095,9 @@ const sweepYBottomDb = ref(-160)
 // And the SINAD axis its own again: it counts upward, from a different reference -- sweep/display.ts.
 const sweepYSinadTopDb = ref(120)
 const sweepYSinadBottomDb = ref(0)
+// The gain-linearity axis' window (sweep/display.ts) -- the THD-vs-amplitude screen's alone.
+const sweepYLinearityTopDb = ref(1)
+const sweepYLinearityBottomDb = ref(-3)
 
 // Off by default so nothing changes for a type saved before this existed. Shared by both sweep
 // kinds, same as every other ref on this screen.
@@ -2100,8 +2115,9 @@ watch(
     sweepShowD4, sweepShowD5, sweepShowD6Plus, sweepShowThdN, sweepShowSnr,
     sweepShowLeft, sweepShowRight, sweepThickLines,
     sweepShowDataPoints, sweepYMaxPercent, sweepYMinPercent, sweepXFromHz, sweepXToHz, sweepYTopDb,
-    sweepYBottomDb, sweepYSinadTopDb, sweepYSinadBottomDb, sweepAutofitOnDone, sweepAmplitudeXAxis, sweepAmplitudeBounds,
+    sweepYBottomDb, sweepYSinadTopDb, sweepYSinadBottomDb, sweepYLinearityTopDb, sweepYLinearityBottomDb, sweepAutofitOnDone, sweepAmplitudeXAxis, sweepAmplitudeBounds,
     sweepFitPreviewSpectrum, sweepFitPreviewScope,
+    sweepShowMaxOutput, sweepMaxOutputCriterion, sweepMaxOutputPercent,
   ],
   () => {
     if (!sweepDisplayRestoring) markDirty()
@@ -2146,10 +2162,14 @@ function currentSweepDisplay(): SweepDisplay {
     yBottomDb: sweepYBottomDb.value,
     ySinadTopDb: sweepYSinadTopDb.value,
     ySinadBottomDb: sweepYSinadBottomDb.value,
+    yLinearityTopDb: sweepYLinearityTopDb.value,
+    yLinearityBottomDb: sweepYLinearityBottomDb.value,
     xFromHz: sweepXFromHz.value,
     xToHz: sweepXToHz.value,
     amplitudeXAxis: sweepAmplitudeXAxis.value,
     amplitudeBounds: Object.fromEntries(Object.entries(sweepAmplitudeBounds).map(([k, v]) => [k, { ...v }])),
+    showMaxOutput: sweepShowMaxOutput.value,
+    maxOutput: { criterion: sweepMaxOutputCriterion.value, percent: sweepMaxOutputPercent.value },
   }
 }
 
@@ -2200,6 +2220,11 @@ function applyStoredSweepDisplay(paramsJson: string) {
   sweepYBottomDb.value = display.yBottomDb
   sweepYSinadTopDb.value = display.ySinadTopDb
   sweepYSinadBottomDb.value = display.ySinadBottomDb
+  sweepYLinearityTopDb.value = display.yLinearityTopDb
+  sweepYLinearityBottomDb.value = display.yLinearityBottomDb
+  sweepShowMaxOutput.value = display.showMaxOutput
+  sweepMaxOutputCriterion.value = display.maxOutput.criterion
+  sweepMaxOutputPercent.value = display.maxOutput.percent
   // Absent reads as the app's own default, like every field above — never as whatever the last
   // measurement left on screen. The sweep kinds state `false` in a new type's params_json anyway.
   sweepAutofitOnDone.value = stored.chartAutofitOnDone === true
@@ -7763,6 +7788,16 @@ function buildTypeParamsJsonCore(): string | undefined {
     chartAutofitOnDone: sweepAutofitOnDone.value,
     chartFitPreviewSpectrum: sweepFitPreviewSpectrum.value,
     chartFitPreviewScope: sweepFitPreviewScope.value,
+    // ThdVsAmplitudeParameters' alone: the other two records do not declare them.
+    ...(isThdAmplitudeSweep.value
+      ? {
+          chartShowMaxOutput: sweepShowMaxOutput.value,
+          chartMaxOutputCriterion: sweepMaxOutputCriterion.value,
+          chartMaxOutputPercent: sweepMaxOutputPercent.value,
+          chartLinearityTopDb: sweepYLinearityTopDb.value,
+          chartLinearityBottomDb: sweepYLinearityBottomDb.value,
+        }
+      : {}),
   }
   return JSON.stringify(withDisplay)
 }
@@ -7915,7 +7950,9 @@ function onSweepAxisWindow(w: import('./charts/zoomHistory').ZoomWindow) {
     ? { top: sweepYMaxPercent, bottom: sweepYMinPercent }
     : sweepUnit.value === 'sinad'
       ? { top: sweepYSinadTopDb, bottom: sweepYSinadBottomDb }
-      : { top: sweepYTopDb, bottom: sweepYBottomDb }
+      : sweepUnit.value === 'linearity'
+        ? { top: sweepYLinearityTopDb, bottom: sweepYLinearityBottomDb }
+        : { top: sweepYTopDb, bottom: sweepYBottomDb }
   // The percent pair is a dropdown and snaps outward to a value its list offers (written raw it
   // rendered as a blank select); the frequency pair is typed and is rounded out to whole hertz.
   setAxisWindow(snapSweepAxisWindow(w, !isAmplitudeSweep.value, percent), { from: sweepXFrom, to: sweepXTo }, y)
@@ -11588,10 +11625,17 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:y-bottom-db="sweepYBottomDb"
                   v-model:y-sinad-top-db="sweepYSinadTopDb"
                   v-model:y-sinad-bottom-db="sweepYSinadBottomDb"
+                  v-model:y-linearity-top-db="sweepYLinearityTopDb"
+                  v-model:y-linearity-bottom-db="sweepYLinearityBottomDb"
+                  :linearity-offered="isThdAmplitudeSweep"
                   v-model:x-from="sweepXFrom"
                   v-model:x-to="sweepXTo"
                   v-model:x-axis="sweepChartXAxis"
                   v-model:autofit-on-done="sweepAutofitOnDone"
+                  :max-output-offered="isThdAmplitudeSweep"
+                  v-model:show-max-output="sweepShowMaxOutput"
+                  v-model:max-output-criterion="sweepMaxOutputCriterion"
+                  v-model:max-output-percent="sweepMaxOutputPercent"
                 />
               </template>
 
@@ -11639,6 +11683,9 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :y-bottom-db="sweepYBottomDb"
                   :y-sinad-top-db="sweepYSinadTopDb"
                   :y-sinad-bottom-db="sweepYSinadBottomDb"
+                  :y-linearity-top-db="sweepYLinearityTopDb"
+                  :y-linearity-bottom-db="sweepYLinearityBottomDb"
+                  :linearity-offered="isThdAmplitudeSweep"
                   :x-from="sweepXFrom"
                   @axis-window="onSweepAxisWindow"
                   :x-to="sweepXTo"
@@ -11650,6 +11697,8 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :pinned-x="pinnedSweepX"
                   :overlay-selections="sweepOverlaySelections"
                   :trace-family="sweepTraceFamily"
+                  :max-output="sweepMaxOutputSpec"
+                  v-model:show-max-output="sweepShowMaxOutput"
                   @cursor-x="onSweepCursorX"
                   @cursor-pin="onSweepCursorPin"
                 />

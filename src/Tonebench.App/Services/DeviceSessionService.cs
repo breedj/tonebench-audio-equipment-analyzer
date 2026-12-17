@@ -1759,7 +1759,10 @@ public sealed class DeviceSessionService(
                 PassthroughLatencyMs: StimulusLatencyMs,
             OutputBalanced: OutputBalanced,
             SupportsBalancedOutput: SupportsBalancedOutput,
-            MaxGeneratorDbv: MaxGeneratorDbv);
+            MaxGeneratorDbv: MaxGeneratorDbv,
+            MicrophonesEnabled: microphones?.Enabled ?? false,
+            MicrophoneLeft: microphones?.EntryFor(0)?.Name,
+            MicrophoneRight: microphones?.EntryFor(1)?.Name);
 
         return new DeviceStatusResponse(
             true, info.ProductName, info.SerialNumber, info.FirmwareVersion, info.IsSimulated,
@@ -1792,7 +1795,10 @@ public sealed class DeviceSessionService(
             PassthroughLatencyMs: StimulusLatencyMs,
             OutputBalanced: OutputBalanced,
             SupportsBalancedOutput: SupportsBalancedOutput,
-            MaxGeneratorDbv: MaxGeneratorDbv);
+            MaxGeneratorDbv: MaxGeneratorDbv,
+            MicrophonesEnabled: microphones?.Enabled ?? false,
+            MicrophoneLeft: microphones?.EntryFor(0)?.Name,
+            MicrophoneRight: microphones?.EntryFor(1)?.Name);
     }
 
     /// <summary>

@@ -18,6 +18,7 @@ import { useDiagnostics } from '../composables/useDiagnostics'
 import { commitNumber } from '../config/numberField'
 import { useImpedanceFixture } from '../composables/useImpedanceFixture'
 import { useProgrammableLoad } from '../composables/useProgrammableLoad'
+import { useMicrophones } from '../microphone/useMicrophones'
 import { useStartupConfig } from '../composables/useStartupConfig'
 import { useUpdateCheck } from '../composables/useUpdateCheck'
 import { DATE_TIME_FORMATS, formatDateTime, type DateTimeFormatId } from '../dateTime'
@@ -121,6 +122,10 @@ const TAB_LOOKS: Record<ConfigTab, { icon: PanelIconName; tone: MeasurementKindT
 }
 const activeTab = ref<ConfigTab>('General')
 
+// Above the open watcher below, which is immediate and loads it: a const declared further down is
+// still in its temporal dead zone when that first pass runs.
+const microphones = useMicrophones()
+
 // Fetched when the dialog opens rather than on mount: it is a round trip for something most
 // sessions never look at, and reopening picks up a calibration stored from a measurement meanwhile.
 watch(
@@ -128,6 +133,7 @@ watch(
   (open) => {
     if (!open) return
     void loadFixture(true)
+    void microphones.load()
     // The record counters and the last recording move while the dialog is shut, and a stale
     // "0 records observed" reads as a diagnostic that is not working.
     void refreshDiagnostics()
@@ -142,6 +148,17 @@ watch(
  */
 const { status: loadStatus, error: loadError, setKind: setLoadKind } = useProgrammableLoad()
 const loadKind = computed(() => loadStatus.value?.kind ?? 'None')
+
+/**
+ * Microphone correction's switch, and the gate for the whole feature on screen: off -- the default
+ * -- there is no microphone chip on the status bar. The assignment survives it being turned off, so
+ * a bench that measures a loudspeaker now and then flips one box rather than re-choosing microphones.
+ * Read from the server's answer like the load's kind, so a refused switch snaps back. The store is
+ * declared above the open watcher, which is immediate and reads it.
+ */
+function onMicrophonesToggle(event: Event) {
+  void microphones.setEnabled((event.target as HTMLInputElement).checked)
+}
 
 function onLoadKindChange(event: Event) {
   void setLoadKind((event.target as HTMLSelectElement).value as ProgrammableLoadKindName).catch(() => {
@@ -636,6 +653,25 @@ async function clearStoredCalibration() {
             </select>
           </label>
           <p v-if="loadError" class="text-xs text-red-600 dark:text-red-400">{{ loadError }}</p>
+
+          <!--
+            Microphone correction: the switch for the bar's microphone chip and for every correction
+            it stands for. Off by default -- most benches measure amplifiers -- and nothing about
+            microphones appears anywhere until it is on.
+          -->
+          <label
+            class="flex items-center gap-2"
+            title="Correct each input by the calibration file of the microphone assigned to it, for acoustic measurements. Turning this on puts a microphone chip on the status bar, where the microphone on each input is chosen and the library is kept."
+          >
+            <input
+              type="checkbox"
+              :checked="microphones.inputs.value.enabled"
+              :disabled="microphones.busy.value || !microphones.loaded.value"
+              @change="onMicrophonesToggle"
+            />
+            Microphone correction
+          </label>
+          <p v-if="microphones.error.value" class="text-xs text-red-600 dark:text-red-400">{{ microphones.error.value }}</p>
 
           <!-- Said rather than left to be hunted for: both of these were on this tab until
                2026-10-05, and someone who knew where they were will come back here first. -->

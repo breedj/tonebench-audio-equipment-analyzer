@@ -7,7 +7,7 @@ import {
   fileNameOf,
   isRooted,
   joinPath,
-  OPENABLE_PROJECT_EXTENSIONS,
+  listedExtensions as listedExtensionsOf,
   parentPath,
   PROJECT_EXTENSION,
 } from '../projects/projectFile'
@@ -58,10 +58,8 @@ const selectedFile = ref<string | null>(null)
 
 const title = computed(() => props.title ?? (props.mode === 'open' ? 'Open project' : 'Save project file'))
 const extension = computed(() => props.extension ?? PROJECT_EXTENSION)
-/** Explicit prop: that one alone. Otherwise every extension a project file may carry. */
-const listedExtensions = computed(() =>
-  props.extension ? [props.extension] : OPENABLE_PROJECT_EXTENSIONS,
-)
+/** What is listed and what a typed path may end in -- see `listedExtensions` for the comma lists. */
+const listedExtensions = computed(() => listedExtensionsOf(props.extension))
 const endsWithListed = (path: string) => {
   const lower = path.toLowerCase()
   return listedExtensions.value.some((e) => lower.endsWith(e))

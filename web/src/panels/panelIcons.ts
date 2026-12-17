@@ -117,6 +117,8 @@ const GLYPHS = {
   signalIn: { paths: ['M3 12h4M17 12h4M5 9l-3 3 3 3', 'M7 12c1.5-5 3-5 5 0s3.5 5 5 0'] },
   /** A measured component read off a curve: a capacitor-and-coil pair. */
   component: { paths: ['M3 12h4M7 7v10M11 7v10M11 12h2M13 9a3 3 0 0 1 0 6M16 9a3 3 0 0 1 0 6M19 12h2'] },
+  /** A microphone: the capsule in its yoke, on a stem -- the library of measurement microphones. */
+  microphone: { paths: ['M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z', 'M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8'] },
   /** A plug: how the analyzer is connected to the thing under test. */
   plug: { paths: ['M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'] },
 } satisfies Record<string, PanelGlyph>

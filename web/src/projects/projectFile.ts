@@ -19,6 +19,20 @@ export const LEGACY_PROJECT_EXTENSION = '.qa403'
 export const OPENABLE_PROJECT_EXTENSIONS = [PROJECT_EXTENSION, LEGACY_PROJECT_EXTENSION]
 
 /**
+ * The extensions a file dialog lists and accepts as a typed path: those named, or every one a
+ * project file may carry when none is. A dialog may name a family, comma-separated (`.raw,.qraw`,
+ * `.cal,.txt,.frd`), as the browse endpoint already accepts -- read as one string, the typed-path
+ * check never matched and a path to a file was then browsed as a folder.
+ */
+export function listedExtensions(extension: string | null | undefined): string[] {
+  if (!extension) return OPENABLE_PROJECT_EXTENSIONS
+  return extension
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => e !== '')
+}
+
+/**
  * A project name as a file name, valid on every platform at once — the same rule as
  * ProjectPaths.SanitizeFileName: the fixed Windows set of forbidden characters, control characters
  * dropped, whitespace runs collapsed, leading/trailing dots and spaces stripped, "Project" for nothing.

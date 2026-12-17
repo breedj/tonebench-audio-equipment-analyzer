@@ -177,6 +177,36 @@ public class MicrophoneProvenanceTests
         }
     }
 
+    /// <summary>
+    /// The status bar's chip reads the polled device status, never the library document, so the
+    /// assignment has to ride on it -- including the switch, which is what decides whether the chip
+    /// is drawn at all.
+    /// </summary>
+    [Fact]
+    public void TheDeviceStatus_CarriesTheSwitchAndEachInputsMicrophone()
+    {
+        var mic = new MicrophoneEntry("UMIK-1", [new MicCalPoint(20, 0, null), new MicCalPoint(20000, 0, null)]);
+        var microphones = new MicrophoneSetting();
+        var pipeline = new SpectrumPipeline(new SpectrumBroadcastHub(), NullLogger<SpectrumPipeline>.Instance);
+        using var session = new DeviceSessionService(
+            AnalyzerDeviceFactory.Pinned(new SimulatedDevice(randomSeed: 1)), pipeline, new CaptureDelaySetting(),
+            NullLogger<DeviceSessionService>.Instance, microphones: microphones);
+
+        var off = session.GetStatus();
+        Assert.False(off.MicrophonesEnabled);
+        Assert.Null(off.MicrophoneLeft);
+
+        microphones.Set(enabled: true, null, mic);
+        var on = session.GetStatus();
+        Assert.True(on.MicrophonesEnabled);
+        Assert.Null(on.MicrophoneLeft);
+        Assert.Equal("UMIK-1", on.MicrophoneRight);
+
+        // Switched off, the assignment is kept and still reported: the chip is hidden by the switch.
+        microphones.Set(enabled: false, null, mic);
+        Assert.Equal("UMIK-1", session.GetStatus().MicrophoneRight);
+    }
+
     private static string AppSourceDirectory()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

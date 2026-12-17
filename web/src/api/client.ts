@@ -190,6 +190,12 @@ export interface DeviceStatus {
    * balanced output. Null with no output ladder. What every panel's level ceiling is.
    */
   maxGeneratorDbv?: number | null
+  /** Microphone correction switched on (Configuration ▸ Acquisition). No chip is drawn while it is off. */
+  microphonesEnabled?: boolean
+  /** The microphone assigned to the left input, null for none. */
+  microphoneLeft?: string | null
+  /** Likewise for the right input. */
+  microphoneRight?: string | null
   soundCardInputDevice: string | null
   soundCardOutputDevice: string | null
   /**
@@ -4157,6 +4163,50 @@ export interface FilterLibrary {
   documentUnreadable?: boolean
 }
 
+/** One row of a microphone calibration file: the microphone's own response there. Mirrors `MicCalPoint`. */
+export interface MicCalPoint {
+  freqHz: number
+  /** The microphone's gain in dB, as the file gives it; the correction applied is its negation. */
+  gainDb: number
+  /** Degrees, null on a magnitude-only file. */
+  phaseDeg?: number | null
+}
+
+/** One microphone in the bench's library. Mirrors `MicrophoneEntry`. */
+export interface MicrophoneEntry {
+  name: string
+  points: MicCalPoint[]
+  /** Typed by the user. Null until somebody does: a calibration file rarely says it in volts. */
+  sensitivityMvPerPa?: number | null
+  serial?: string | null
+  notes?: string | null
+  /** Where it was imported from, as provenance only — nothing reads the file again. */
+  sourcePath?: string | null
+  importedUtc?: string | null
+  /** The file's `Sensitivity … dBFS` line: shown as a hint, never used, being a property of the interface gain it was taken at. */
+  fileSensitivityDbfs?: number | null
+  /** The file's `Sens Factor =…dB` (a USB microphone's), likewise a hint only. */
+  fileSensFactorDb?: number | null
+}
+
+/** The switch and which microphone is on each input. Mirrors `MicrophoneInputsConfig`. */
+export interface MicrophoneInputs {
+  enabled: boolean
+  left?: string | null
+  right?: string | null
+}
+
+/** Every microphone route's answer: the whole library and the assignment. Mirrors `MicrophoneLibraryResponse`. */
+export interface MicrophoneLibrary {
+  entries: MicrophoneEntry[]
+  /** Entries kept in the document but unreadable by this build, by name. */
+  unreadableNames: string[]
+  /** The library document itself would not parse. */
+  unparseable: boolean
+  inputs: MicrophoneInputs
+  maxEntries: number
+}
+
 /**
  * The Acquisition/Generator panels' current staged (possibly not-yet-applied-to-the-device)
  * values — sent along with a save so params_json reflects what's on screen rather than whatever
@@ -5974,6 +6024,45 @@ export const api = {
   /** Deletes the entry of that name (404 if there is none). Answers the whole library back. */
   deleteFilterChain: (name: string) =>
     request<FilterLibrary>(`/filters/library/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+
+  /**
+   * The bench's microphones and which one is on each input. Every microphone call answers this
+   * whole document back. The name travels in the query string rather than the path because a
+   * microphone is routinely named after its serial, "UMIK-1 S/N 7104208", and a slash in a path
+   * segment is a different route.
+   */
+  getMicrophones: () => request<MicrophoneLibrary>('/microphones'),
+
+  /**
+   * Reads a calibration file on this machine into the library. 409 when the name is taken and
+   * `replace` is not set; 400 with the file's own line number for a file that will not parse.
+   */
+  importMicrophone: (path: string, name?: string | null, replace = false) =>
+    request<MicrophoneLibrary>('/microphones/import', {
+      method: 'POST',
+      body: JSON.stringify({ path, name: name || null, replace }),
+    }),
+
+  /** Replaces the edited fields of one entry — a null clears it. A rename keeps it on its input. */
+  updateMicrophone: (
+    name: string,
+    edit: { name: string; sensitivityMvPerPa: number | null; serial: string | null; notes: string | null },
+  ) =>
+    request<MicrophoneLibrary>(`/microphones?name=${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      body: JSON.stringify(edit),
+    }),
+
+  /** Deletes an entry, and takes it off any input it was on. */
+  deleteMicrophone: (name: string) =>
+    request<MicrophoneLibrary>(`/microphones?name=${encodeURIComponent(name)}`, { method: 'DELETE' }),
+
+  /** The switch and the two assignments, as one write. Refused (409) while a measurement runs. */
+  setMicrophoneInputs: (inputs: MicrophoneInputs) =>
+    request<MicrophoneLibrary>('/microphones/inputs', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled: inputs.enabled, left: inputs.left ?? null, right: inputs.right ?? null }),
+    }),
 
   getDeviceRanges: () => request<DeviceRanges>('/device/ranges'),
 

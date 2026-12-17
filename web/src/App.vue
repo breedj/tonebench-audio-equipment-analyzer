@@ -164,6 +164,7 @@ import SaveAsDialog from './components/SaveAsDialog.vue'
 import MetricPickerDialog from './components/MetricPickerDialog.vue'
 import ConfigDialog from './components/ConfigDialog.vue'
 import ProgrammableLoadDialog from './components/ProgrammableLoadDialog.vue'
+import MicrophoneDialog from './components/MicrophoneDialog.vue'
 import Qa40xDialog from './components/Qa40xDialog.vue'
 import DeviceSettingsDialog from './components/DeviceSettingsDialog.vue'
 import { useProgrammableLoad } from './composables/useProgrammableLoad'
@@ -1050,6 +1051,8 @@ const configDialogOpen = ref(false)
 const deviceDialogOpen = ref(false)
 const qa40xDialogOpen = ref(false)
 const loadDialogOpen = ref(false)
+/** The microphone library, opened from the status bar's microphone chip. */
+const microphoneDialogOpen = ref(false)
 const aboutDialogOpen = ref(false)
 const issueReportDialogOpen = ref(false)
 const calculatorsDialogOpen = ref(false)
@@ -5113,6 +5116,12 @@ function openConfigurationFromQa40x() {
  */
 function openConfigurationFromLoad() {
   loadDialogOpen.value = false
+  configDialogOpen.value = true
+}
+
+/** The microphone library's link to Configuration, where correction is switched on. One dialog at a time. */
+function openConfigurationFromMicrophones() {
+  microphoneDialogOpen.value = false
   configDialogOpen.value = true
 }
 
@@ -11888,6 +11897,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
       @open-devices="deviceDialogOpen = true"
       @open-qa40x="qa40xDialogOpen = true"
       @open-load="loadDialogOpen = true"
+      @open-microphones="microphoneDialogOpen = true"
       @set-external-gain="setExternalGain"
       @set-output-connection="setOutputConnection"
       @set-output-range="setOutputRangeManually"
@@ -12061,6 +12071,12 @@ onBeforeUnmount(() => stopLoadPolling?.())
       :runner-active="runnerActive"
       @close="loadDialogOpen = false"
       @configuration="openConfigurationFromLoad"
+    />
+    <MicrophoneDialog
+      :open="microphoneDialogOpen"
+      :runner-active="runnerActive"
+      @close="microphoneDialogOpen = false"
+      @configuration="openConfigurationFromMicrophones"
     />
     <AboutDialog :open="aboutDialogOpen" @close="aboutDialogOpen = false" />
     <ManualDialog />

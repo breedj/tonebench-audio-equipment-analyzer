@@ -4,6 +4,8 @@ import {
   fileNameOf,
   isRooted,
   joinPath,
+  listedExtensions,
+  OPENABLE_PROJECT_EXTENSIONS,
   parentPath,
   sanitizeFileName,
   suggestLocation,
@@ -82,5 +84,17 @@ describe('suggestLocation', () => {
     expect(suggestLocation('GM70: amp', 'C:\\Users\\j\\Documents\\Tonebench Projects', '\\'))
       .toBe('C:\\Users\\j\\Documents\\Tonebench Projects\\GM70 amp.tbench')
     expect(suggestLocation('', '/home/j/Tonebench Projects', '/')).toBe('/home/j/Tonebench Projects/Project.tbench')
+  })
+})
+
+describe('listedExtensions', () => {
+  it('lists every project extension when a dialog names none', () => {
+    expect(listedExtensions(undefined)).toEqual(OPENABLE_PROJECT_EXTENSIONS)
+  })
+
+  it('splits a comma-separated family, so a typed path to any member is a file', () => {
+    expect(listedExtensions('.raw,.qraw')).toEqual(['.raw', '.qraw'])
+    expect(listedExtensions(' .cal, .TXT ,.frd,')).toEqual(['.cal', '.txt', '.frd'])
+    expect(listedExtensions('.wav')).toEqual(['.wav'])
   })
 })

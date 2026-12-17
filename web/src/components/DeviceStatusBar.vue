@@ -15,6 +15,8 @@ import { DISTORTING_DUTS } from '../simulator/hints'
 import { allSimulatorKnobsVisible, visibleSimulatorKnobs } from '../simulator/knobs'
 import { formatGain, type GainUnit } from '../soundcard/gainUnits'
 import ExternalGainPopover from './ExternalGainPopover.vue'
+import MicrophonePopover from './MicrophonePopover.vue'
+import { microphoneChip } from '../microphone/readout'
 import OutputConnectionPopover from './OutputConnectionPopover.vue'
 import { outputConnectionLabel } from '../device/outputConnection'
 
@@ -315,6 +317,7 @@ const emit = defineEmits<{
   openDevices: []
   openQa40x: []
   openLoad: []
+  openMicrophones: []
   setExternalGain: [gain: { leftDb: number; rightDb: number; unit: GainUnit }]
   setOutputConnection: [balanced: boolean]
   setOutputRange: [dbv: number]
@@ -785,6 +788,27 @@ const gainBenchLabel = computed(() => (isSoundCard.value ? 'Sound card' : 'QA40x
 const gainOpen = ref(false)
 
 /**
+ * The microphone chip: which microphone corrects each input. Drawn only once microphone correction
+ * is switched on in Configuration ▸ Acquisition, so a bench that has never used one sees the bar it
+ * always had. Its rules -- the one-sided tone and the tooltip naming what that corrupts -- are in
+ * `microphone/readout.ts`, where they can be tested.
+ */
+const mic = computed(() => microphoneChip(props.status))
+const micOpen = ref(false)
+const micAnchor = ref<HTMLElement | null>(null)
+
+const MIC_TONE_CLASS = {
+  none: 'border-neutral-200 bg-[var(--surface-control)] text-neutral-900 dark:border-neutral-700 dark:text-neutral-100',
+  assigned: 'border-cyan-400 bg-cyan-50 text-cyan-900 dark:border-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-100',
+  oneSided: 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-200',
+} as const
+
+function openMicrophoneLibrary() {
+  micOpen.value = false
+  emit('openMicrophones')
+}
+
+/**
  * The badge, the pencil and the panel together — what counts as "inside" for the press below.
  *
  * <p>All three share one element deliberately. Were the guard the panel alone, a press on the badge
@@ -803,6 +827,7 @@ const gainAnchor = ref<HTMLElement | null>(null)
  */
 function onDocumentPointerDown(event: PointerEvent) {
   if (connectionOpen.value && !connectionAnchor.value?.contains(event.target as Node)) connectionOpen.value = false
+  if (micOpen.value && !micAnchor.value?.contains(event.target as Node)) micOpen.value = false
   if (!gainOpen.value) return
   if (!gainAnchor.value?.contains(event.target as Node)) gainOpen.value = false
 }
@@ -1450,6 +1475,44 @@ function applyGain(gain: { leftDb: number; rightDb: number; unit: GainUnit }) {
           @apply="applyGain"
           @close="gainOpen = false"
         />
+      </div>
+    </span>
+
+    <!--
+      The microphone chip, beside the external gain because both say what sits in front of the
+      inputs. One button, the names inside it, like the gain badge: cyan with a microphone on both
+      inputs, amber with one on only one -- right for a microphone against an electrical reference,
+      wrong for anything that compares the two inputs, so it is said rather than refused.
+    -->
+    <span v-if="mic.show" ref="micAnchor" class="relative flex items-center gap-1.5">
+      <span :class="BAR_LABEL">Mic</span>
+      <button
+        type="button"
+        class="flex h-7 items-center gap-[7px] rounded-md border py-0 pl-2 pr-2 font-mono"
+        :class="MIC_TONE_CLASS[mic.tone]"
+        :aria-expanded="micOpen"
+        aria-label="Microphones"
+        :title="mic.title"
+        @click="micOpen = !micOpen"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          class="h-[13px] w-[13px] shrink-0"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" />
+        </svg>
+        L {{ mic.left }} · R {{ mic.right }}
+      </button>
+
+      <div v-if="micOpen" class="absolute bottom-full right-0 z-30 mb-2">
+        <MicrophonePopover :disabled="rangesLocked" @manage="openMicrophoneLibrary" @close="micOpen = false" />
       </div>
     </span>
 

@@ -553,7 +553,19 @@ public sealed record DeviceStatusResponse(
     /// The highest generator level this bench can play, in dBV -- the top output range, 6.02 dB higher
     /// on a balanced output. Null where there is no output ladder. What the panels validate levels against.
     /// </summary>
-    double? MaxGeneratorDbv = null);
+    double? MaxGeneratorDbv = null,
+    /// <summary>
+    /// Whether microphone correction is switched on (Configuration ▸ Acquisition). The bar draws no
+    /// microphone chip while it is off, which is most benches.
+    /// </summary>
+    bool MicrophonesEnabled = false,
+    /// <summary>
+    /// The microphone assigned to the left input, null for none. The assignment rather than what is
+    /// in force: with the switch off the bar is not drawn at all, and with it on the two are the same.
+    /// </summary>
+    string? MicrophoneLeft = null,
+    /// <summary>Likewise for the right input.</summary>
+    string? MicrophoneRight = null);
 
 /// <summary>
 /// Wire shape of <see cref="Tonebench.Device.DeviceTelemetry"/>: the figures QuantAsylum's own software

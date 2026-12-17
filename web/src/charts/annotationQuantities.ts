@@ -164,6 +164,7 @@ const QUANTITIES: Readonly<Record<string, AnnotationQuantity>> = Object.freeze({
   hz: HZ,
   // --- levels. All linear: a dB difference is what an offset means, and dB can be negative.
   dbv: fixed('Level', 'dBV', 1, LINEAR_SPACE),
+  dbspl: fixed('Sound pressure', 'dB SPL', 1, LINEAR_SPACE),
   db: fixed('Gain', 'dB', 1, LINEAR_SPACE),
   dbc: fixed('Level', 'dBc', 1, LINEAR_SPACE),
   deg: fixed('Phase', '°', 1, LINEAR_SPACE),

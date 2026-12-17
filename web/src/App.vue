@@ -166,6 +166,7 @@ import ConfigDialog from './components/ConfigDialog.vue'
 import ProgrammableLoadDialog from './components/ProgrammableLoadDialog.vue'
 import MicrophoneDialog from './components/MicrophoneDialog.vue'
 import { liveSensitivityMvPerPa } from './microphone/splReference'
+import { responseSplMissingNote, type ResponseLevelUnit } from './response/splTrace'
 import { useMicrophones } from './microphone/useMicrophones'
 import Qa40xDialog from './components/Qa40xDialog.vue'
 import DeviceSettingsDialog from './components/DeviceSettingsDialog.vue'
@@ -2295,6 +2296,8 @@ const responseYBottomDb = ref(-10)
 // load behaves exactly as before the two were split.
 const responseYTopDbv = ref(10)
 const responseYBottomDbv = ref(-10)
+/** The FR view's level unit, dBV or dB SPL -- response/splTrace.ts. The window above is in it. */
+const responseLevelUnit = ref<ResponseLevelUnit>('dBV')
 const responseXFromHz = ref(10)
 const responseXToHz = ref(100000)
 // Independent of the dB window because unwrapped phase can run past +/-180 deg on a DUT with real
@@ -2445,11 +2448,25 @@ const responseProjectionHint = computed(() =>
 const responseDeviationShowing = computed(
   () => activeResponseProjection.value === 'Bode' && targetActive(responseTarget.value) && responseTarget.value.mode === 'Deviation',
 )
+/**
+ * Under dB SPL on the FR view, which ticked input the chart cannot draw: one with no microphone
+ * sensitivity. The right input is not offered at all while it is the reference.
+ */
+const responseLevelNote = computed(() =>
+  responseView.value === 'Dbv' && responseLevelUnit.value === 'dBSPL'
+    ? responseSplMissingNote(
+        { left: responseShowLeft.value, right: responseShowRight.value && !responseRightChannelIsReference.value },
+        [liveSensitivityMvPerPa(0), liveSensitivityMvPerPa(1)],
+      )
+    : null,
+)
 const responseSetAxisLevel = computed(() =>
   responseDeviationShowing.value
     ? { name: 'Deviation', unit: 'dB', top: responseTarget.value.topDb, bottom: responseTarget.value.bottomDb }
     : responseView.value === 'Dbv'
-      ? { name: 'Level', unit: 'dBV', top: responseYTopDbv.value, bottom: responseYBottomDbv.value }
+      ? responseLevelUnit.value === 'dBSPL'
+        ? { name: 'Sound pressure', unit: 'dB SPL', top: responseYTopDbv.value, bottom: responseYBottomDbv.value }
+        : { name: 'Level', unit: 'dBV', top: responseYTopDbv.value, bottom: responseYBottomDbv.value }
       : { name: 'Gain', unit: 'dB', top: responseYTopDb.value, bottom: responseYBottomDb.value },
 )
 /**
@@ -2531,6 +2548,7 @@ function currentResponseDisplay(): ResponseDisplay {
     yBottomDb: responseYBottomDb.value,
     yTopDbv: responseYTopDbv.value,
     yBottomDbv: responseYBottomDbv.value,
+    levelUnit: responseLevelUnit.value,
     xFromHz: responseXFromHz.value,
     xToHz: responseXToHz.value,
     phaseTopDeg: responsePhaseTopDeg.value,
@@ -2598,6 +2616,7 @@ function applyStoredResponseDisplay(paramsJson: string) {
   responseYBottomDb.value = display.yBottomDb
   responseYTopDbv.value = display.yTopDbv
   responseYBottomDbv.value = display.yBottomDbv
+  responseLevelUnit.value = display.levelUnit
   responseXFromHz.value = display.xFromHz
   responseXToHz.value = display.xToHz
   responsePhaseTopDeg.value = display.phaseTopDeg
@@ -2655,7 +2674,7 @@ watch(
   [
     responseView, responseShowLeft, responseShowRight, responseShowPhase, responseShowCoherence,
     responseShowOneDb, responseShowThreeDb, responseThickLines, responseShowDataPoints,
-    responseYTopDb, responseYBottomDb, responseYTopDbv, responseYBottomDbv, responseXFromHz, responseXToHz,
+    responseYTopDb, responseYBottomDb, responseYTopDbv, responseYBottomDbv, responseLevelUnit, responseXFromHz, responseXToHz,
     responsePhaseTopDeg, responsePhaseBottomDeg, responseAutofitOnDone,
     responseDelayView, responseDelayTopUs, responseDelayBottomUs,
     responseProjection, responseNyquistRadius, responseNyquistRadiusFloorDb,
@@ -7696,6 +7715,7 @@ function buildTypeParamsJsonCore(): string | undefined {
       chartYBottomDb: responseYBottomDb.value,
       chartYTopDbv: responseYTopDbv.value,
       chartYBottomDbv: responseYBottomDbv.value,
+      chartLevelUnit: responseLevelUnit.value,
       chartXFromHz: responseXFromHz.value,
       chartXToHz: responseXToHz.value,
       chartPhaseTopDeg: responsePhaseTopDeg.value,
@@ -9812,6 +9832,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   v-model:y-bottom-db="responseYBottomDb"
                   v-model:y-top-dbv="responseYTopDbv"
                   v-model:y-bottom-dbv="responseYBottomDbv"
+                  v-model:level-unit="responseLevelUnit"
                   v-model:x-from-hz="responseXFromHz"
                   v-model:x-to-hz="responseXToHz"
                   v-model:delay-view="responseDelayView"
@@ -9852,6 +9873,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :y-bottom-db="responseYBottomDb"
                   :y-top-dbv="responseYTopDbv"
                   :y-bottom-dbv="responseYBottomDbv"
+                  :level-unit="responseLevelUnit"
                   :x-from-hz="responseXFromHz"
                   @axis-window="onResponseAxisWindow"
                   :x-to-hz="responseXToHz"
@@ -9872,6 +9894,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                        chart so its expand and its height fit take them in; the slot hands up its zoom. -->
                   <template #chrome="z">
                     <ResponseChartChrome
+                      :level-note="responseLevelNote"
                       :run-tone="responseTone"
                       :run-label="responseStatusHeadline"
                       :run-done="responseDone"
@@ -9942,6 +9965,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                        chart so its expand and its height fit take them in; the slot hands up its zoom. -->
                   <template #chrome="z">
                     <ResponseChartChrome
+                      :level-note="responseLevelNote"
                       :run-tone="responseTone"
                       :run-label="responseStatusHeadline"
                       :run-done="responseDone"
@@ -10024,6 +10048,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                        chart so its expand and its height fit take them in; the slot hands up its zoom. -->
                   <template #chrome="z">
                     <ResponseChartChrome
+                      :level-note="responseLevelNote"
                       :run-tone="responseTone"
                       :run-label="responseStatusHeadline"
                       :run-done="responseDone"

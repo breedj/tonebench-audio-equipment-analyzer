@@ -27,6 +27,10 @@ import { seedNicholsGain, seedPoleZeroWindow, type ResponseAutoWindow } from '..
 import AnnotationsPanel from './AnnotationsPanel.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
+import { parseResponseLevelUnit, type ResponseLevelUnit } from '../response/splTrace'
+import { splOffsetDb } from '../microphone/spl'
+import { liveSensitivityMvPerPa } from '../microphone/splReference'
+import { useMicrophones } from '../microphone/useMicrophones'
 import { vFrequency } from '../directives/frequency'
 import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
 import {
@@ -112,6 +116,39 @@ const autofitOnDone = defineModel<boolean>('autofitOnDone', { required: true })
  * whole — `patchTarget` — so a field edit goes out as one emit and comes back as one prop.
  */
 const target = defineModel<ResponseTargetSettings>('target', { required: true })
+/** The FR view's level unit -- see response/splTrace.ts. The window above is in it. */
+const levelUnit = defineModel<ResponseLevelUnit>('levelUnit', { default: 'dBV' })
+
+/** dB SPL is offered while microphone correction is on, or while it is already in force. */
+const microphoneInputs = useMicrophones().inputs
+const splOffered = computed(() => microphoneInputs.value.enabled || levelUnit.value === 'dBSPL')
+
+/**
+ * The microphone's offset, to carry the level window across a unit switch: the first input that
+ * has a sensitivity. Moving the window by it keeps the curve where it was on screen, where leaving
+ * it would put a curve 90-odd dB above a dBV window. Null with no sensitivity anywhere, and then
+ * the window is left alone -- nothing would be drawn in dB SPL to keep in view.
+ */
+function splWindowOffset(): number | null {
+  return splOffsetDb(liveSensitivityMvPerPa(0)) ?? splOffsetDb(liveSensitivityMvPerPa(1))
+}
+
+/**
+ * The switch's own handler, never a watcher: a watcher also fires when a measurement stored in
+ * dB SPL is opened, and would move a window that is already in dB SPL. And it runs in the one
+ * instance whose switch was pressed, where a watcher would run once per mounted rail item.
+ */
+function onLevelUnitPicked(picked: string) {
+  const next = parseResponseLevelUnit(picked)
+  if (next === levelUnit.value) return
+  const offset = splWindowOffset()
+  if (offset !== null) {
+    const delta = next === 'dBSPL' ? offset : -offset
+    yTopDbv.value = Math.round((yTopDbv.value + delta) * 10) / 10
+    yBottomDbv.value = Math.round((yBottomDbv.value + delta) * 10) / 10
+  }
+  levelUnit.value = next
+}
 
 const { traces, averageCount, phaseKind, rightChannelIsReference, phaseAvailable, running, latencySamples } =
   useFrequencyResponse()
@@ -640,7 +677,7 @@ watch(running, (isRunning, wasRunning) => {
 
   <CollapsibleSection
     v-if="shows('range') && bodeShowing && !deviationShowing"
-    :title="view === 'Dbv' ? 'dBV range' : 'Gain range'"
+    :title="view === 'Dbv' ? (levelUnit === 'dBSPL' ? 'dB SPL range' : 'dBV range') : 'Gain range'"
     panel-id="level-range"
     size="xs"
   >
@@ -902,6 +939,22 @@ watch(running, (isRunning, wasRunning) => {
           { value: 'Gain', label: 'Gain (dB)' },
         ]"
       />
+      <template v-if="view === 'Dbv' && splOffered">
+        <span class="tb-group">Level unit</span>
+        <SegmentedToggle
+          :model-value="levelUnit"
+          group-label="Level unit"
+          @update:model-value="onLevelUnitPicked"
+          :options="[
+            { value: 'dBV', label: 'dBV', title: 'Each input\'s own level, in the analyzer\'s volts.' },
+            {
+              value: 'dBSPL',
+              label: 'dB SPL',
+              title: 'Each input\'s level as sound pressure, from the sensitivity of the microphone on it. An input with no microphone sensitivity is not drawn. The Gain view has no dB SPL: a gain is a ratio.',
+            },
+          ]"
+        />
+      </template>
     </template>
 
     <label class="tb-check-row">

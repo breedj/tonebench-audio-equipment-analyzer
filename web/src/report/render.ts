@@ -226,7 +226,9 @@ export async function renderView(
             ? `Deviation from ${targetLabel(display.target)} against frequency`
             : display.view === 'Gain'
               ? 'Gain against frequency'
-              : 'Input level against frequency',
+              : display.levelUnit === 'dBSPL'
+                ? 'Sound pressure against frequency'
+                : 'Input level against frequency',
         }
       }
       if (view === 'Nyquist' || view === 'Nichols' || view === 'PoleZero') {

@@ -14,6 +14,7 @@ import { isSteppedResponseKind } from '../measurements/kinds'
 import { PALETTE_NAMES } from '../measurements/decay'
 import { isDelayView } from './delayAxis'
 import { DEFAULT_RESPONSE_TARGET, targetSettingsFromStored, type ResponseTargetSettings } from './target'
+import { parseResponseLevelUnit, type ResponseLevelUnit } from './splTrace'
 
 /**
  * The Bode chart's display state — every prop `FrequencyResponseChart` takes that is a preference
@@ -34,9 +35,15 @@ export interface ResponseDisplay {
   /** The Gain (dB) view's own y window. */
   yTopDb: number
   yBottomDb: number
-  /** The FR (dBV) view's own y window. */
+  /** The FR (dBV) view's own y window, in whichever of its two units `levelUnit` says. */
   yTopDbv: number
   yBottomDbv: number
+  /**
+   * The FR view's level unit: dBV, or dB SPL from each input's microphone sensitivity (see
+   * splTrace.ts). The Gain view has none, a gain being a ratio. Stored as `chartLevelUnit`, a
+   * client-only field like `chartTarget`; the window above is in this unit.
+   */
+  levelUnit: ResponseLevelUnit
   xFromHz: number
   xToHz: number
   phaseTopDeg: number
@@ -121,6 +128,7 @@ export const DEFAULT_RESPONSE_DISPLAY: Readonly<ResponseDisplay> = Object.freeze
   yBottomDb: -10,
   yTopDbv: 10,
   yBottomDbv: -10,
+  levelUnit: 'dBV',
   xFromHz: 10,
   xToHz: 100000,
   phaseTopDeg: 180,
@@ -195,6 +203,7 @@ export function responseDisplayFromParams(
   if (typeof stored.chartYBottomDb === 'number') display.yBottomDb = stored.chartYBottomDb
   if (typeof stored.chartYTopDbv === 'number') display.yTopDbv = stored.chartYTopDbv
   if (typeof stored.chartYBottomDbv === 'number') display.yBottomDbv = stored.chartYBottomDbv
+  display.levelUnit = parseResponseLevelUnit((stored as { chartLevelUnit?: unknown }).chartLevelUnit)
   if (typeof stored.chartXFromHz === 'number' && stored.chartXFromHz > 0) display.xFromHz = stored.chartXFromHz
   if (typeof stored.chartXToHz === 'number' && stored.chartXToHz > 0) display.xToHz = stored.chartXToHz
   if (typeof stored.chartPhaseTopDeg === 'number') display.phaseTopDeg = stored.chartPhaseTopDeg

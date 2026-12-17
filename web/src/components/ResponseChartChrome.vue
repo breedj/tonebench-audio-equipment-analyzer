@@ -68,6 +68,12 @@ const props = withDefaults(
     xToHz: number
     /** The Bode value axis's name, unit and window — what Set axis types under Bode. */
     level: { name: string; unit: string; top: number; bottom: number }
+    /**
+     * Under dB SPL, which ticked input is not drawn and why (response/splTrace.ts's
+     * `responseSplMissingNote`); null otherwise. An absent curve with nothing to say why reads as a
+     * dead input.
+     */
+    levelNote?: string | null
     allowCoherence: boolean
     phaseAvailable: boolean
     rightIsReference: boolean
@@ -202,7 +208,7 @@ const historyChips = computed(() => {
 const legendMeta = computed(() => {
   switch (props.activeProjection) {
     case 'Bode':
-      return 'Click to pin · drag to zoom'
+      return props.levelNote ? `${props.levelNote} · click to pin` : 'Click to pin · drag to zoom'
     case 'Nyquist':
       return `${nyquistRadius.value === 'Linear' ? 'Linear radius' : 'dB radius'} · |G| rings in dB`
     case 'Nichols':

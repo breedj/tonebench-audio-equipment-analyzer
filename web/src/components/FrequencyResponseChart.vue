@@ -70,6 +70,8 @@ import {
 } from '../response/phaseCurve'
 import { measuredColumns, mergeGrids } from '../charts/chartGrid'
 import { responseLatencySamplesFromParams } from '../response/display'
+import { traceInUnit, inputChannelOf, type ResponseLevelUnit } from '../response/splTrace'
+import { liveSensitivityMvPerPa, storedSensitivityMvPerPa } from '../microphone/splReference'
 import { useZoomHistory, type ZoomWindow } from '../charts/zoomHistory'
 import {
   deviationTrace,
@@ -121,9 +123,15 @@ const props = withDefaults(defineProps<{
   /** The Gain (dB) view's own y window — independent of yTopDbv/yBottomDbv below so switching views never clobbers the other one's range. */
   yTopDb: number
   yBottomDb: number
-  /** The FR (dBV) view's own y window. */
+  /** The FR (dBV) view's own y window, in `levelUnit`. */
   yTopDbv: number
   yBottomDbv: number
+  /**
+   * The FR view's level unit — dBV, or dB SPL from each input's microphone sensitivity (see
+   * response/splTrace.ts). Ignored on the Gain and Crosstalk views, a gain being a ratio. Optional so
+   * the impulse and crosstalk screens, which never show the FR view, need not say so.
+   */
+  levelUnit?: ResponseLevelUnit
   xFromHz: number
   xToHz: number
   /** What phase this run measured — decides which curve carries it and what it is called. See ResponsePhaseKind. */
@@ -335,9 +343,27 @@ const rawGainTrace = computed(() => props.traces.find((t) => t.kind === 'Gain') 
 const rawLeftTrace = computed(() => props.traces.find((t) => t.kind === 'Left') ?? null)
 const rawRightTrace = computed(() => props.traces.find((t) => t.kind === 'Right') ?? null)
 
+/** dB SPL is the FR view's alone: every other view draws a ratio, which has no sound pressure. */
+const splOn = computed(() => props.view === 'Dbv' && props.levelUnit === 'dBSPL')
+
+/**
+ * An input's level curve in the FR view's unit, or null where it has none — under dB SPL an input
+ * with no microphone sensitivity is not drawn (the chart card's legend says so). The live run
+ * converts with the microphone in force, a stored one with the sensitivity it recorded.
+ */
+function inViewUnit(trace: ResponseTrace, sensitivityMvPerPa: () => number | null): ResponseTrace | null {
+  return splOn.value ? traceInUnit(trace, 'dBSPL', sensitivityMvPerPa()) : trace
+}
+
 const gainTrace = computed(() => (rawGainTrace.value ? shown(rawGainTrace.value) : null))
-const leftTrace = computed(() => (rawLeftTrace.value ? shown(rawLeftTrace.value) : null))
-const rightTrace = computed(() => (rawRightTrace.value ? shown(rawRightTrace.value) : null))
+const leftTrace = computed(() => {
+  const t = rawLeftTrace.value ? inViewUnit(rawLeftTrace.value, () => liveSensitivityMvPerPa(0)) : null
+  return t ? shown(t) : null
+})
+const rightTrace = computed(() => {
+  const t = rawRightTrace.value ? inViewUnit(rawRightTrace.value, () => liveSensitivityMvPerPa(1)) : null
+  return t ? shown(t) : null
+})
 
 /**
  * The curves currently on screen, in draw order. In gain view there is exactly one; in dBV view
@@ -378,7 +404,11 @@ const overlayCurves = computed(() => {
   return props.overlays
     .map((overlay) => {
       const wanted: ResponseTrace['kind'] = props.view === 'Gain' ? 'Gain' : props.showLeft ? 'Left' : 'Right'
-      const trace = overlay.responseTraces?.find((t) => t.kind === wanted)
+      const stored = overlay.responseTraces?.find((t) => t.kind === wanted)
+      const channel = stored ? inputChannelOf(stored.kind) : null
+      const trace = stored
+        ? inViewUnit(stored, () => (channel === null ? null : storedSensitivityMvPerPa(overlay.detail, channel)))
+        : null
       // A stored curve is read against the same target as the live one, each normalised at its own
       // level: comparing two phono stages' RIAA accuracy is what ticking one on is for.
       return trace ? { id: overlay.id, name: overlay.detail.name, trace: shown(trace) } : null
@@ -1334,7 +1364,11 @@ const readoutColumns = computed<ReadoutColumn[]>(() => {
   const labels: Record<ReadoutColumnKey, ReadoutColumn> = {
     mag: deviationOn.value
       ? { key: 'mag', label: 'dev', title: 'Deviation from the target, dB' }
-      : { key: 'mag', label: props.view === 'Dbv' ? 'dBV' : 'dB', title: props.view === 'Dbv' ? 'Input level' : 'Gain' },
+      : {
+          key: 'mag',
+          label: splOn.value ? 'dB SPL' : props.view === 'Dbv' ? 'dBV' : 'dB',
+          title: splOn.value ? 'Sound pressure' : props.view === 'Dbv' ? 'Input level' : 'Gain',
+        },
     phase: { key: 'phase', label: 'phase', title: phaseLabel.value },
     delay: { key: 'delay', label: delayUnit.value, title: delayLabelText.value },
     coh: { key: 'coh', label: 'coh', title: 'Coherence' },
@@ -1522,6 +1556,8 @@ function resetZoom() {
 const signature = computed(() =>
   [
     props.view,
+    // The level unit is the axis title, baked in at build time like the view itself.
+    splOn.value,
     visibleTraces.value.map((t) => t.kind).join(','),
     props.showPhase,
     // The series label is baked in at build time, so a change of kind needs a rebuild rather than a
@@ -1763,7 +1799,9 @@ function buildOptions(width: number, height: number, p: Palette, interactive: bo
  */
 const ANNOTATION_AXES = computed<UplotAnnotationAxes>(() => ({
   x: { quantity: 'hz' },
-  y: { quantity: deviationOn.value ? 'deviationDb' : props.view === 'Dbv' ? 'dbv' : 'db' },
+  // A note on the dB SPL view is stored in dB SPL: one stored in dBV is not drawn there (never
+  // redrawn 90 dB up), and comes back when the view does.
+  y: { quantity: deviationOn.value ? 'deviationDb' : splOn.value ? 'dbspl' : props.view === 'Dbv' ? 'dbv' : 'db' },
 }))
 
 const annotationOverlay = useAnnotationOverlay({
@@ -1796,7 +1834,7 @@ function magnitudeAxisLabel(): string {
     case 'Crosstalk':
       return 'Crosstalk (dB)'
     default:
-      return 'Level (dBV)'
+      return splOn.value ? 'Sound pressure (dB SPL)' : 'Level (dBV)'
   }
 }
 
@@ -2058,6 +2096,9 @@ watch(
 
 watch(signature, () => rebuild())
 watch([() => props.traces, () => props.overlays], refresh)
+// Under dB SPL a microphone's sensitivity is in every live level, and editing it changes no
+// measurement -- so nothing else would redraw.
+watch(() => (splOn.value ? [liveSensitivityMvPerPa(0), liveSensitivityMvPerPa(1)] : null), refresh, { deep: true })
 
 // The docked column takes width from the plot, and folding it gives the width back: uPlot is
 // resized by the observer on its container, and the card's anchor is re-read from the new layout.

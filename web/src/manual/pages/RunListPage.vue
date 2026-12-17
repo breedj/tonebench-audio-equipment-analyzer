@@ -88,8 +88,8 @@ const oneRun = `flowchart TD
     <ManualShot
       shot="ui-run-list"
       :width="1030"
-      :height="645"
-      alt="The Run list dialog: a list of measurements with tick boxes and a wiring choice for each, a result name box, and Cancel and Start buttons."
+      :height="758"
+      alt="The Run list dialog: a list of measurements with tick boxes and a wiring button with a small picture for each, the running order, a result name box, and Cancel and Start buttons."
       caption="The run list. Tick the measurements, choose the wiring, and press Start."
     />
 

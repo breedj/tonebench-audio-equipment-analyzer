@@ -16,7 +16,8 @@ const sharp = require('../../node_modules/sharp')
 const here = (name) => new URL(name, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 
 export const BASE = 'http://localhost:5173'
-export const API = 'http://127.0.0.1:8399'
+// SHOTS_HOST=localhost where a sandbox allows that name and not the literal address.
+export const API = `http://${process.env.SHOTS_HOST ?? '127.0.0.1'}:8399`
 export const OUT = here('./out')
 export const DEMO_DIR = 'C:/Users/Public/Tonebench demo'
 export const DEMO_PROJECT = `${DEMO_DIR}/Bench demo.tbench`

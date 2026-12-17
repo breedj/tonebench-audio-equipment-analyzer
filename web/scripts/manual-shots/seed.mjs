@@ -1,5 +1,5 @@
 // Creates the demo project the screenshots are taken in: "Bench demo", four measurements.
-const API = 'http://127.0.0.1:8399'
+const API = `http://${process.env.SHOTS_HOST ?? '127.0.0.1'}:8399`
 const post = async (p, body) => {
   const r = await fetch(API + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const t = await r.text()

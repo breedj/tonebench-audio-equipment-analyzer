@@ -28,7 +28,7 @@ async function setSelect(page, optionText, label) {
  */
 export async function setupFft(page) {
   // Panels pinned or moved by an earlier capture would change every picture after it.
-  await fetch('http://127.0.0.1:8399/api/config/rail-pins', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"kinds":{}}' })
+  await fetch(`http://${process.env.SHOTS_HOST ?? '127.0.0.1'}:8399/api/config/rail-pins`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"kinds":{}}' })
   await openApp(page)
   await selectMeasurement(page, 'FFT 1 kHz loopback')
   await page.keyboard.press('Alt+1')

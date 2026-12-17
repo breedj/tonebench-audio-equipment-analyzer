@@ -1,0 +1,1 @@
+function e(e){try{let t=localStorage.getItem(e);if(t!==null)return t;if(!e.startsWith(`tonebench.`))return null;let n=`qa403.`+e.slice(10),r=localStorage.getItem(n);return r===null?null:(localStorage.setItem(e,r),localStorage.removeItem(n),r)}catch{return null}}function t(e,t){try{localStorage.setItem(e,t)}catch{}}export{t as n,e as t};

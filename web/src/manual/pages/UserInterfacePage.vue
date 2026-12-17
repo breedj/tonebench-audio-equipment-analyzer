@@ -96,7 +96,11 @@ const missing = `flowchart TD
         <tr>
           <td>Manual</td>
           <td>This manual.</td>
-          <td>Use the <strong>?</strong> in the measurement bar to open the chapter for the open measurement.</td>
+          <td>
+            Use the <strong>?</strong> in the measurement bar to open the chapter for the open measurement.
+            The two icons in the manual's header move it to a new tab or a new window, for a second monitor.
+            The list under each page title jumps to that page's sections.
+          </td>
         </tr>
         <tr>
           <td>About</td>

@@ -13,6 +13,7 @@ import {
 } from './pages'
 import { useManual } from './useManual'
 import { useFigureExpand } from './useFigureExpand'
+import { useOnThisPage, MIN_OUTLINE_ENTRIES } from './useOnThisPage'
 import ManualFigureViewer from './components/ManualFigureViewer.vue'
 import PanelIcon from '../components/PanelIcon.vue'
 
@@ -21,10 +22,16 @@ import PanelIcon from '../components/PanelIcon.vue'
 // index beside it. The native element still gives Escape-to-close, a backdrop and focus
 // containment for free, exactly as Modal.vue explains.
 
+// `standalone` is the manual in a browser tab or window of its own (main.ts mounts it for `?manual=`):
+// the same dialog body, not in a <dialog>, with no close button and the page kept in the address.
+const props = defineProps<{ standalone?: boolean }>()
+
 const { open, pageId, edition, closeManual, showPage, showEdition } = useManual()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const contentRef = ref<HTMLElement | null>(null)
+/** The element holding the page's own body, which the "On this page" list reads its headings from. */
+const pageBodyRef = ref<HTMLElement | null>(null)
 
 const page = computed(() => manualPageById(pageId.value))
 
@@ -32,6 +39,51 @@ const page = computed(() => manualPageById(pageId.value))
 // Done here, from the DOM, rather than by each figure component, so no page has to ask for it.
 const figures = useFigureExpand(contentRef)
 onMounted(figures.start)
+
+const outline = useOnThisPage(pageBodyRef)
+const showOutline = computed(() => outline.entries.value.length >= MIN_OUTLINE_ENTRIES)
+
+// A page can be moved out of the app into a tab or a window of its own, for a second monitor. It is
+// a separate page of the same app (main.ts, `?manual=`), not the dialog teleported across, because
+// the manual reads nothing from the bench: it needs no stream, no store and no measurement, and
+// being separate means it outlives a reload of the app. The window has a fixed name, so moving
+// another page there navigates the window that is already open instead of opening a second.
+const POPOUT_WINDOW = 'tonebench-manual'
+const POPOUT_FEATURES = 'popup,width=1100,height=860'
+
+function standaloneUrl(): string {
+  const url = new URL(window.location.href)
+  url.search = ''
+  url.hash = ''
+  url.searchParams.set('manual', pageId.value ?? '')
+  return url.toString()
+}
+
+function popOut(as: 'tab' | 'window') {
+  const opened =
+    as === 'tab'
+      ? window.open(standaloneUrl(), '_blank')
+      : window.open(standaloneUrl(), POPOUT_WINDOW, POPOUT_FEATURES)
+  // A blocked pop-up leaves the dialog where it is, rather than closing it on nothing.
+  if (!opened) return
+  opened.focus()
+  closeManual()
+}
+
+if (props.standalone) {
+  const wanted = new URLSearchParams(window.location.search).get('manual')
+  showPage(manualPageById(wanted) ? wanted : null)
+  watch(
+    [pageId, page],
+    () => {
+      const url = new URL(window.location.href)
+      url.searchParams.set('manual', pageId.value ?? '')
+      window.history.replaceState(null, '', url)
+      document.title = page.value ? `${page.value.title} – Tonebench manual` : 'Tonebench manual'
+    },
+    { immediate: true },
+  )
+}
 
 // The two manuals are two books, so the sidebar, the contents and the ← → links all stay inside one
 // edition; without that, "next" off the last page of the guide walks into the full manual's Basics.
@@ -57,7 +109,7 @@ watch(
   () => open.value,
   (isOpen) => {
     const dialog = dialogRef.value
-    if (!dialog) return
+    if (!dialog || props.standalone) return
     if (isOpen && !dialog.open) dialog.showModal()
     else if (!isOpen && dialog.open) dialog.close()
   },
@@ -71,7 +123,8 @@ watch(
 // to wherever it was left, which reads as the wrong page having opened.
 watch([open, pageId], async ([isOpen]) => {
   figures.reset()
-  if (!isOpen) return
+  outline.reset()
+  if (!isOpen && !props.standalone) return
   await nextTick()
   contentRef.value?.scrollTo({ top: 0 })
 })
@@ -88,9 +141,14 @@ function onCancel(e: Event) {
 </script>
 
 <template>
-  <dialog
+  <component
+    :is="standalone ? 'div' : 'dialog'"
     ref="dialogRef"
-    class="m-auto h-[85vh] w-[min(65rem,92vw)] max-w-none rounded-2xl border border-neutral-200 bg-[var(--surface-panel)] p-0 text-neutral-900 backdrop:bg-black/40 dark:border-neutral-800 dark:text-neutral-100"
+    :class="
+      standalone
+        ? 'h-dvh w-full bg-[var(--surface-panel)] text-neutral-900 dark:text-neutral-100'
+        : 'm-auto h-[85vh] w-[min(65rem,92vw)] max-w-none rounded-2xl border border-neutral-200 bg-[var(--surface-panel)] p-0 text-neutral-900 backdrop:bg-black/40 dark:border-neutral-800 dark:text-neutral-100'
+    "
     @cancel="onCancel"
   >
     <div class="flex h-full flex-col">
@@ -136,7 +194,36 @@ function onCancel(e: Event) {
           </button>
         </div>
 
+        <!-- Move the manual out of the app. Not offered once it is out. -->
+        <template v-if="!standalone">
+          <button
+            type="button"
+            class="flex size-10 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+            aria-label="Open the manual in a new tab"
+            title="Open in a new tab"
+            @click="popOut('tab')"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+              <path d="M12 11v5M9.5 13.5h5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="flex size-10 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+            aria-label="Open the manual in a new window"
+            title="Open in a new window"
+            @click="popOut('window')"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 4h6v6M20 4l-8 8" />
+              <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+            </svg>
+          </button>
+        </template>
+
         <button
+          v-if="!standalone"
           type="button"
           class="flex size-10 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
           aria-label="Close"
@@ -384,7 +471,22 @@ function onCancel(e: Event) {
               </template>
             </p>
 
-            <component :is="page.component" />
+            <!-- The page's own headings, read from what it rendered and drawn straight after its title. Hidden
+                 under three of them. -->
+            <Teleport v-if="outline.slot.value && showOutline" :to="outline.slot.value">
+              <nav class="manual-outline" aria-label="On this page">
+                <p class="manual-outline-title">On this page</p>
+                <ol>
+                  <li v-for="entry in outline.entries.value" :key="entry.id">
+                    <a :href="'#' + entry.id" @click.prevent="outline.go(entry.id)">{{ entry.text }}</a>
+                  </li>
+                </ol>
+              </nav>
+            </Teleport>
+
+            <div ref="pageBodyRef">
+              <component :is="page.component" />
+            </div>
 
             <div
               class="mt-8 flex items-center justify-between gap-3 border-t border-neutral-200 pt-3 text-xs dark:border-neutral-800"
@@ -401,7 +503,7 @@ function onCancel(e: Event) {
         </div>
       </div>
     </div>
-  </dialog>
+  </component>
   <ManualFigureViewer
     :open="figures.viewerOpen.value"
     :html="figures.viewerHtml.value"
@@ -591,7 +693,45 @@ function onCancel(e: Event) {
 }
 .dark .manual-link {
   color: rgb(147 197 253);
+}/* "On this page": a quiet box under the page title, in two columns where the page is wide enough. */
+.manual-prose .manual-outline {
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-neutral-200, #e5e5e5);
+  border-radius: 0.6rem;
+  background: var(--surface-ground);
+  font-size: 13px;
 }
+.dark .manual-prose .manual-outline {
+  border-color: var(--color-neutral-800, #262626);
+}
+.manual-prose .manual-outline-title {
+  margin: 0 0 0.35rem;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-neutral-500, #737373);
+}
+.manual-prose .manual-outline ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  columns: 2 16rem;
+  column-gap: 2rem;
+}
+.manual-prose .manual-outline li {
+  margin: 0.1rem 0;
+  break-inside: avoid;
+}
+.manual-prose .manual-outline a {
+  color: inherit;
+  text-decoration: none;
+}
+.manual-prose .manual-outline a:hover {
+  text-decoration: underline;
+}
+
+
 .manual-prose .manual-wiring-links {
   font-size: 0.8125rem;
   border-left: 3px solid rgb(212 212 212);

@@ -69,7 +69,7 @@ const oneRun = `flowchart TD
         has no measurements. The menu item is greyed out while the app is busy, and when no project is open.
       </li>
       <li>Tick the measurements to run. <strong>Select all</strong> ticks every row you may list. <strong>None</strong> clears them.</li>
-      <li>Check the <em>Wiring</em> dropdown on each row. Change it where the proposal is wrong.</li>
+      <li>Check the wiring button on each row. It shows a small picture of the cabling. Press it to choose another wiring where the proposal is wrong.</li>
       <li>Read the <em>Running order</em> card. It shows the groups and how many wiring prompts you will see.</li>
       <li>Check the <em>Result name</em>. Every result of this run gets that name.</li>
       <li>
@@ -141,10 +141,28 @@ const oneRun = `flowchart TD
 
     <h2>Wiring</h2>
     <p>
-      Each measurement is proposed a wiring from its kind and its settings. The <em>Wiring</em>
-      dropdown on each row shows the proposal as <em>Automatic — …</em>. Choose another entry to
-      override it. <em>Set wiring for all…</em> sets every ticked row at once. Its
-      <em>Automatic</em> entry puts every ticked row back on its proposal.
+      Each measurement is proposed a wiring from its kind and its settings. The wiring button on
+      each row shows the proposal as <em>Automatic</em>, with the name of the wiring under it.
+    </p>
+    <p>To choose another wiring:</p>
+    <ol>
+      <li>Press the wiring button on the row. The <em>Connection</em> dialog opens.</li>
+      <li>
+        Look at the pictures. Each one draws the analyzer on the left, the device in the middle and
+        the cables. <strong>Orange</strong> is the analyzer's output, <strong>blue</strong> goes to
+        input L and <strong>red</strong> goes to input R. A dashed red cable is the reference loop.
+      </li>
+      <li>Press the card you want. A tick appears on it, and the <em>Selected</em> chip names it.</li>
+      <li>Press <strong>Apply</strong>. <strong>Cancel</strong> keeps the old wiring.</li>
+    </ol>
+    <p>
+      The cards sit under six headings: <em>Automatic</em>, <em>Line level</em>,
+      <em>Power amplifiers</em>, <em>Fixtures &amp; tests</em>, <em>Sources</em> and <em>Custom</em>.
+      The <em>Automatic</em> card puts the row back on its proposal.
+    </p>
+    <p>
+      <em>Set wiring for all…</em> opens the same dialog for every ticked row at once. It has no
+      card ticked to begin with, and <strong>Apply</strong> stays off until you pick one.
     </p>
 
     <h3>What the list proposes</h3>
@@ -172,7 +190,7 @@ const oneRun = `flowchart TD
       </tbody>
     </table>
     <p>
-      The dropdown also offers <em>Loopback</em> and <em>Custom — see the measurement’s notes</em>.
+      The dialog also offers <em>Loopback</em> and <em>Custom — see the measurement’s notes</em>.
       <em>Custom</em> shows the measurement's own notes instead of a figure. Write the cabling there.
     </p>
 

@@ -8,6 +8,7 @@
  * no dialog at all -- the strip under the header says where the list is, so the chart can be watched.
  */
 import { computed, ref, watch } from 'vue'
+import ConnectionPicker from './ConnectionPicker.vue'
 import Modal from './Modal.vue'
 import MeasurementKindChip from './MeasurementKindChip.vue'
 import { api, type MeasurementType } from '../api/client'
@@ -18,7 +19,7 @@ import { useRunList } from '../runList/useRunList'
 import type { Bench } from '../wiring/bench'
 import { benchSummary } from '../wiring/bench'
 import { PAUSE_SCENES, SETUP_SCENES } from '../wiring/scenes'
-import { WIRING_SETUPS, isWiringSetupId, wiringInstruction, wiringSetup, type WiringSetupId } from '../wiring/setups'
+import { isWiringSetupId, wiringInstruction, wiringSetup, type WiringSetupId } from '../wiring/setups'
 
 const props = defineProps<{
   /** The bench the figures are drawn for. */
@@ -85,13 +86,14 @@ function setWiring(type: MeasurementType, wiring: string) {
   chosen.value = next
 }
 
-/** The "for every listed measurement" select: sets them all, then shows nothing chosen again. */
-const allWiring = ref('')
-function applyAllWiring() {
+/**
+ * The "for every listed measurement" picker: sets them all. It has no current value of its own, so
+ * it shows its placeholder again afterwards -- the wiring now sits on each row.
+ */
+function applyAllWiring(wiring: string) {
   const next = new Map(chosen.value)
-  for (const id of next.keys()) next.set(id, allWiring.value === 'auto' ? '' : allWiring.value)
+  for (const id of next.keys()) next.set(id, wiring)
   chosen.value = next
-  allWiring.value = ''
 }
 
 const eligible = computed(() => types.value.filter((t) => reasonFor(t) === null))
@@ -241,17 +243,15 @@ const title = computed(() => {
           <span class="flex-1 text-[11px] font-semibold tracking-[0.06em] text-neutral-500 uppercase dark:text-neutral-400">
             Measurements
           </span>
-          <select
-            v-model="allWiring"
-            class="tb-input w-auto py-0.5 text-[12px]"
-            aria-label="Set the wiring of every listed measurement"
+          <ConnectionPicker
+            class="w-52"
+            :value="null"
+            placeholder="Set wiring for all…"
+            subtitle="Applies to every listed measurement"
+            button-label="Set the wiring of every listed measurement"
             :disabled="chosen.size === 0"
-            @change="applyAllWiring"
-          >
-            <option value="" disabled>Set wiring for all…</option>
-            <option value="auto">Automatic</option>
-            <option v-for="s in WIRING_SETUPS" :key="s.id" :value="s.id">{{ s.label }}</option>
-          </select>
+            @pick="applyAllWiring"
+          />
           <button type="button" class="btn-chip-link" @click="setEverything(!allListed)">
             {{ allListed ? 'None' : 'Select all' }}
           </button>
@@ -284,17 +284,16 @@ const title = computed(() => {
                 {{ reasonFor(type) ?? kindLabel(type.kind) }}
               </div>
             </div>
-            <select
+            <ConnectionPicker
               v-if="reasonFor(type) === null"
-              class="tb-input w-64 shrink-0 py-0.5 text-[12px]"
+              class="w-64 shrink-0"
               :value="chosen.get(type.id) ?? type.runList?.wiring ?? ''"
+              :auto-label="proposedLabel(type)"
               :disabled="!chosen.has(type.id)"
-              :aria-label="`Wiring for ${type.name}`"
-              @change="setWiring(type, ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">Automatic — {{ proposedLabel(type) }}</option>
-              <option v-for="s in WIRING_SETUPS" :key="s.id" :value="s.id">{{ s.label }}</option>
-            </select>
+              :button-label="`Wiring for ${type.name}`"
+              :subtitle="type.name"
+              @pick="setWiring(type, $event)"
+            />
           </div>
         </div>
       </section>

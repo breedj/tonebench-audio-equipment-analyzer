@@ -75,8 +75,14 @@ jobs:
       - name: Install the native libraries the manual asks for
         run: brew install libusb portaudio
 
+      # The type-check outgrew Node's default heap on these runners: they cap it near 2 GB (the
+      # machine's memory decides the default) and `vue-tsc -b` now needs more, so both legs died with
+      # "JavaScript heap out of memory" from v0.14.0 on, where the same step took 52 s on 2026-12-13.
+      # Reproduced locally: a 2048 MB cap aborts, 3072 MB passes in about 95 s.
       - name: Build frontend
         working-directory: web
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           npm ci
           npm run build

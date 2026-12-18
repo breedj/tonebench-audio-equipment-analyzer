@@ -297,6 +297,10 @@ const maths = `flowchart TD
                 (amber on the gated response, where it decides how far down the curve means anything).
               </li>
               <li>
+                <strong>Polarity</strong>: Normal (green), Inverted (red) or Unclear (grey). See
+                <em>Polarity check</em> below.
+              </li>
+              <li>
                 On a decay view: the <strong>CSD</strong> transform or the <strong>Burst</strong>
                 resolution, and the <strong>Full depth</strong> limit.
               </li>
@@ -1044,6 +1048,81 @@ const maths = `flowchart TD
     <p>
       On the step response and the energy decay, Set axis zooms the chart.
     </p>
+
+    <h2>Polarity check</h2>
+    <p>
+      The polarity check answers one question: does the DUT pass a push as a push, or turn it into a
+      pull? A DUT that inverts flips every waveform upside down. You cannot hear that on one speaker
+      alone. But two speakers wired in opposite polarity cancel each other's bass, and a tweeter wired
+      the wrong way round against its woofer leaves a hole at the crossover.
+    </p>
+    <p>
+      Every impulse measurement reads it. You do not need a separate test signal. The reading is on the
+      chart card as a <strong>Polarity</strong> chip, on the <strong>Measurement</strong> tab and in a
+      report.
+    </p>
+    <table class="manual-wrap">
+      <thead>
+        <tr><th>Reading</th><th>What it means</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Normal</td>
+          <td>The impulse's largest swing is positive. A positive-going input comes out positive-going.</td>
+        </tr>
+        <tr>
+          <td>Inverted</td>
+          <td>The largest swing is negative. A positive-going input comes out negative-going.</td>
+        </tr>
+        <tr>
+          <td>Unclear</td>
+          <td>
+            The impulse swings both ways by nearly as much: the smaller swing is 70 % or more of the larger.
+            A ringing DUT does this, for example a sharp band-pass or a tweeter on its own. Which swing comes
+            out largest then depends on the gate and the noise, so the app does not quote a sign.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>Things to know:</p>
+    <ul>
+      <li>
+        The reading is of the left input, the one the chart draws. Measure each channel of a stereo DUT
+        in turn.
+      </li>
+      <li>
+        It is read from the impulse in volts, before any dB view. The dB view hides the sign, so look at
+        the volts view to see the spike itself.
+      </li>
+      <li>
+        A delay does not matter. A DSP with 12 ms of latency still reads its polarity, because the app
+        finds the impulse wherever it lands.
+      </li>
+      <li>
+        With <strong>Reference</strong> set to the generated sweep, the result includes the analyzer's
+        own path. A QA403's path does not invert, so the reading is the DUT's. With a sound card, measure
+        a loopback first: if the loopback reads Inverted, the card itself inverts.
+      </li>
+      <li>
+        A loudspeaker measured with a microphone often reads Unclear. The tweeter, the woofer and the room
+        each add a swing of their own. Measure close to one driver for a clear reading.
+      </li>
+    </ul>
+    <p>
+      On the simulator, with the level set as <strong>Generator voltage</strong>:
+    </p>
+    <ul>
+      <li><strong>Inverting stage</strong> reads <strong>Inverted</strong>, its opposite swing under 1 %.</li>
+      <li>
+        <strong>Bandpass</strong> (Q 20) reads <strong>Unclear</strong>. Its ring swings back 90 % as
+        far as it swung out.
+      </li>
+      <li>
+        Every other linear model reads <strong>Normal</strong>. The opposite swing ranges from under 1 %
+        (Straight wire, Phono stage, and Marginally stable, whose flat path outweighs its resonance) to
+        41 % (Elliptic LP, the filter that rings most).
+      </li>
+    </ul>
 
     <h2>Step response and energy decay</h2>
     <p>
@@ -2038,7 +2117,7 @@ const maths = `flowchart TD
     <h3>Measurement tab</h3>
     <p>
       This tab describes the data on screen, not the settings in the panel. After an edit those are not the
-      same thing. It has five cards.
+      same thing. It has six cards.
     </p>
     <table class="manual-wrap">
       <thead>
@@ -2073,6 +2152,12 @@ const maths = `flowchart TD
         <tr>
           <td>Generator</td>
           <td>The level the generator played, in dBV.</td>
+        </tr>
+        <tr>
+          <td>Polarity</td>
+          <td>
+            Normal, Inverted or Unclear, with a line on what it means. See <em>Polarity check</em> below.
+          </td>
         </tr>
       </tbody>
     </table>

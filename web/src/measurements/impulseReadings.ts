@@ -2,6 +2,7 @@ import type { HarmonicCurveJson, ImpulseTraceJson, ReportRow } from '../api/clie
 import { nearestInLogFrequency } from '../outputImpedance/readings'
 import { formatHz } from '../response/format'
 import { formatImpulsePeak } from './impulseUnit'
+import { impulsePolarity, polarityValue } from './polarity'
 
 /**
  * The numbers the impulse-response screen is read for, as pure functions: the Display panel's
@@ -39,8 +40,11 @@ export function impulseReferenceLabel(mode: string, calibrationName: string | nu
 export function impulseReadingRows(impulse: ImpulseTraceJson | null, run: ImpulseRunFacts): ReportRow[] {
   const rows: ReportRow[] = []
   if (impulse) {
+    const polarity = impulsePolarity(impulse)
     rows.push(
       { label: 'Peak', value: formatImpulsePeak(impulse.peakVolts) },
+      // The impulse's own sign: measurements/polarity.ts. A dash where the impulse is all zero.
+      { label: 'Polarity', value: polarity ? polarityValue(polarity) : '—' },
       { label: 'Gate', value: `−${impulse.gatePreMs} / +${impulse.gatePostMs} ms` },
       { label: 'Resolved above', value: `${impulse.resolutionLimitHz.toFixed(0)} Hz` },
       { label: 'Record', value: `${impulse.fullSampleCount} samples at ${formatHz(impulse.sampleRateHz)}` },

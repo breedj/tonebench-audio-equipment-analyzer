@@ -5,6 +5,7 @@ import type { ZoomWindow } from '../charts/zoomHistory'
 import { useMeasurements, type OverlayEntry } from '../composables/useMeasurements'
 import { useAppTheme } from '../composables/useAppTheme'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
+import { impulsePolarity, polarityLabel, polarityMeaning } from '../measurements/polarity'
 import { SWEEP_OVERLAY_DASH, responseOverlayDash, sweepOverlayDash } from '../measurements/sweepOverlayStyles'
 import { DECAY_DEPTH_PERCENT, DECAY_ROTATION_DEG, describeCsdFftLength } from '../measurements/decay'
 import {
@@ -180,6 +181,25 @@ const readoutChips = computed(() => {
       title: 'The lowest frequency the gate leaves long enough to describe. Below it the gated curve is the window’s, not the DUT’s, however convincing it looks there.',
     },
   ]
+  // The DUT's polarity, off the left impulse (the one the screen draws): measurements/polarity.ts.
+  // On every view, being a fact about the run rather than about the picture.
+  const impulse = s.impulses.find((i) => i.kind === 'Left') ?? s.impulses[0] ?? null
+  const polarity = impulsePolarity(impulse)
+  if (polarity) {
+    chips.push({
+      key: 'polarity',
+      label: 'Polarity',
+      value: polarityLabel(polarity.verdict),
+      detail: null,
+      ink:
+        polarity.verdict === 'normal'
+          ? 'border-l-green-600 dark:border-l-green-400'
+          : polarity.verdict === 'inverted'
+            ? 'border-l-red-600 dark:border-l-red-400'
+            : 'border-l-neutral-400 dark:border-l-neutral-500',
+      title: polarityMeaning(polarity),
+    })
+  }
   if (view.value === 'Csd') {
     chips.push({
       key: 'csd',

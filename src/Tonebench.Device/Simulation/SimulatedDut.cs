@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 
 namespace Tonebench.Device.Simulation;
 
@@ -639,9 +639,30 @@ internal sealed class SimulatedDut
                 model, sampleRateHz, [CommonModeSection(sampleRateHz)],
                 reflectionMs: 0.0, reflectionGain: 0.0),
 
+            SimulatedDutModel.InvertingStage => new SimulatedDut(
+                model, sampleRateHz, [InvertingSection(sampleRateHz)],
+                reflectionMs: 0.0, reflectionGain: 0.0),
+
             _ => null,
         };
     }
+
+    /// <summary>The input coupling of <see cref="SimulatedDutModel.InvertingStage"/>: a first-order high-pass corner, Hz.</summary>
+    public const double InvertingCouplingHz = 5.0;
+
+    /// <summary>
+    /// <c>-(s/wc) / (1 + s/wc)</c>: an inverting stage behind a coupling capacitor. Plain bilinear,
+    /// as a circuit is, the corner being far below any rate's warping.
+    /// </summary>
+    private static Biquad InvertingSection(double sampleRateHz)
+    {
+        double tau = 1.0 / (2.0 * Math.PI * InvertingCouplingHz);
+        return Biquad.FromAnalog(0.0, -tau, 0.0, 0.0, tau, 1.0, sampleRateHz);
+    }
+
+    /// <summary>The complex gain of <see cref="SimulatedDutModel.InvertingStage"/> at <paramref name="freqHz"/>: the sampled section's own response.</summary>
+    public static System.Numerics.Complex InvertingGain(double freqHz, double sampleRateHz) =>
+        InvertingSection(sampleRateHz).ResponseAt(2.0 * Math.PI * freqHz / sampleRateHz);
 
     /// <summary>The common-mode gain of <see cref="SimulatedDutModel.BalancedInputCommonMode"/> at low frequencies, dB.</summary>
     public const double CommonModeGainDb = -70.0;

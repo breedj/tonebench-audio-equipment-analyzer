@@ -16,9 +16,16 @@ import { computed } from 'vue'
 import { useImpulseResponse } from '../composables/useImpulseResponse'
 import { gateFigure, resolvedFigure } from '../measurements/acousticsPlots'
 import { impulseReferenceLabel } from '../measurements/impulseReadings'
+import { impulsePolarity, polarityLabel, polarityMeaning } from '../measurements/polarity'
 import CollapsibleSection from './CollapsibleSection.vue'
 
-const { status, gateResolutionHz, running } = useImpulseResponse()
+const { status, gateResolutionHz, running, impulse } = useImpulseResponse()
+
+/** The DUT's polarity, off the impulse on screen (measurements/polarity.ts); null with none. */
+const polarity = computed(() => impulsePolarity(impulse.value))
+const polarityTone = computed(() =>
+  polarity.value?.verdict === 'normal' ? 'green' : polarity.value?.verdict === 'inverted' ? 'red' : 'slate',
+)
 
 // Shared with the report's impulse chapter, which prints this same block (measurements/impulseReadings.ts).
 const referenceLabel = computed(() => {
@@ -70,7 +77,7 @@ const tile = (tone: string) => ({ backgroundColor: `var(--kind-${tone}-chip-bg)`
         <p v-if="status.error" class="text-[12px] text-red-600 dark:text-red-400">{{ status.error }}</p>
         <!-- Read off the status, not the config form: this describes the data on screen, which after a
              settings change is not what the panel currently holds. -->
-        <div class="grid grid-cols-1 gap-2.5 @md:grid-cols-2 @3xl:grid-cols-5" data-measurement-cards>
+        <div class="grid grid-cols-1 gap-2.5 @md:grid-cols-2 @3xl:grid-cols-6" data-measurement-cards>
           <div class="flex min-w-0 flex-col gap-1.5 rounded-[10px] border border-neutral-200 px-3 py-2.5 dark:border-neutral-800" :style="accent('indigo')">
             <div class="flex items-center gap-[7px]">
               <span class="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md" :style="tile('indigo')">
@@ -175,6 +182,23 @@ const tile = (tone: string) => ({ backgroundColor: `var(--kind-${tone}-chip-bg)`
               <span class="font-mono text-[11.5px] text-neutral-400 dark:text-neutral-500"> dBV</span>
             </span>
             <span class="text-[11px] leading-[1.4] text-neutral-400 dark:text-neutral-500">Level the generator played</span>
+          </div>
+
+          <div
+            class="flex min-w-0 flex-col gap-1.5 rounded-[10px] border border-neutral-200 px-3 py-2.5 dark:border-neutral-800"
+            :style="accent(polarityTone)"
+            data-polarity-card
+          >
+            <div class="flex items-center gap-[7px]">
+              <span class="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md" :style="tile(polarityTone)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12h4l2-8 3 16 2-8h7" />
+                </svg>
+              </span>
+              <span class="text-[11.5px] text-neutral-500 dark:text-neutral-400">Polarity</span>
+            </div>
+            <span class="font-mono text-[17px] font-semibold text-neutral-900 dark:text-neutral-100">{{ polarity ? polarityLabel(polarity.verdict) : '—' }}</span>
+            <span class="text-[11px] leading-[1.4] text-neutral-400 dark:text-neutral-500">{{ polarity ? polarityMeaning(polarity) : 'No impulse to read' }}</span>
           </div>
         </div>
       </template>

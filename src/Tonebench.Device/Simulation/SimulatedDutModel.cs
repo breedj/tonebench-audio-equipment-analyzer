@@ -1,4 +1,4 @@
-namespace Tonebench.Device.Simulation;
+﻿namespace Tonebench.Device.Simulation;
 
 /// <summary>
 /// Which device under test the simulator pretends is patched between the generator and the
@@ -524,6 +524,17 @@ public enum SimulatedDutModel
     /// unity, and the right input is the probe rather than the generator tap.</para>
     /// </summary>
     SupplyRipple = 31,
+
+    /// <summary>
+    /// An <b>inverting</b> stage: gain -1 in its passband, behind a first-order input coupling at
+    /// <see cref="SimulatedDut.InvertingCouplingHz"/>, on the left input. Otherwise a straight wire.
+    ///
+    /// <para>Here for the impulse screen's polarity reading, which on this model must read
+    /// <i>Inverted</i>: its impulse is one negative spike with a small positive tail, so the verdict is
+    /// not a close call. Every other model here is non-inverting, so without it the reading could only
+    /// ever be checked in one direction.</para>
+    /// </summary>
+    InvertingStage = 32,
 }
 
 public static class SimulatedDutModelExtensions

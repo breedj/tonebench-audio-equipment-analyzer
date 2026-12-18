@@ -31,6 +31,7 @@ describe('impulseReadingRows', () => {
   it('quotes the impulse and the run in the panel order', () => {
     expect(rowsToObject(impulseReadingRows(impulseTestTrace(), run()))).toEqual({
       Peak: '954 mV',
+      Polarity: 'Normal (opposite swing 5 % of the main one)',
       Gate: '−5 / +16 ms',
       'Resolved above': '48 Hz',
       Record: '4032 samples at 192.0 kHz',

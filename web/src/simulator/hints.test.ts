@@ -35,6 +35,7 @@ const ALL_MODELS: SimulatedDutModel[] = [
   'WarmingAmplifier',
   'BalancedInputCommonMode',
   'SupplyRipple',
+  'InvertingStage',
 ]
 
 describe('simulatorHint', () => {

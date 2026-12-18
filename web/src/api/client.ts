@@ -278,6 +278,9 @@ export type SimulatedDutModel =
   // An amplifier on a rectified supply: its output on the left, its rail on the right through a
   // 10:1 probe -- see SimulatedSupplyRipple. For the FFT screen's Ripple tab.
   | 'SupplyRipple'
+  // An inverting stage (gain -1 behind a 5 Hz coupling) on the left input: the impulse screen's
+  // polarity reading must read Inverted on it.
+  | 'InvertingStage'
 
 /**
  * Real QA403 over USB, the synthetic device, or a sound card with an analog front-end. Switchable

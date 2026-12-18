@@ -669,6 +669,18 @@ const knobRules = `flowchart TD
           <td>A fourth-order 20 kHz low-pass with 12 ms of latency. It is the only model with a real delay.</td>
           <td>The DUT delay readout. The impulse response's position.</td>
         </tr>
+        <tr>
+          <td>Inverting stage</td>
+          <td>
+            Gain −1 across the band, behind a 5 Hz input coupling. Otherwise a straight wire. It is the
+            only model that inverts.
+          </td>
+          <td>
+            The impulse screen's
+            <button type="button" class="manual-link" @click="showPage('impulse-response')">Polarity</button>
+            reading, which reads Inverted on it. Phase near ±180° on the frequency response.
+          </td>
+        </tr>
       </tbody>
     </table>
 

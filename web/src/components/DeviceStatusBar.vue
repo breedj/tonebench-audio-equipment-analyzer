@@ -110,6 +110,13 @@ const DUT_MODELS: { value: SimulatedDutModel; label: string; title: string; grou
     group: 'Linear — response, no distortion',
   },
   {
+    value: 'InvertingStage',
+    label: 'Inverting stage',
+    title:
+      'An inverting stage: gain −1 across the band, behind a 5 Hz input coupling, on the left input. Otherwise a straight wire. The one model that inverts, so the impulse screen’s Polarity reading has something to read “Inverted” on.',
+    group: 'Linear — response, no distortion',
+  },
+  {
     value: 'FirstOrderLowPass',
     label: 'First order LP (2 kHz)',
     title:

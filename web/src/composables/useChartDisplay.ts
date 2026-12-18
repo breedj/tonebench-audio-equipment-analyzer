@@ -18,6 +18,7 @@ import {
   parseRippleSupplyChannel,
   type RippleSupplyChannel,
 } from '../ripple/psrr'
+import { DEFAULT_HARMONICS_UNIT, parseHarmonicsUnit, type HarmonicsUnit } from '../measurements/harmonicsCard'
 
 // Module-level singleton, same pattern as useMeasurements.ts / useSpectrumConfig.ts — the chart
 // itself and the display-options column (a separate sibling in the layout, not nested inside the
@@ -114,6 +115,9 @@ const harmonicMarkerUnit = ref<HarmonicMarkerUnit>(DEFAULT_HARMONIC_MARKER_UNIT)
 // 1, 2, 3 ... for the harmonics; the server's strongest-first ranking for the peaks), which is
 // also what a type saved before this existed means.
 const harmonicsSort = ref<PeakSort | null>(null)
+// The Harmonics tab's dBc / dBV / % switch: the unit of its last column. Shared by the L and R cards
+// and stored with the measurement like the sort beside it (measurements/harmonicsCard.ts).
+const harmonicsUnit = ref<HarmonicsUnit>(DEFAULT_HARMONICS_UNIT)
 const otherPeaksSort = ref<PeakSort | null>(null)
 
 // The notes drawn on the chart -- see measurements/chartAnnotations.ts. Persisted with the
@@ -156,7 +160,7 @@ watch([
   showDynamicRange, dynamicRangeFullScaleDbv,
   spectrumUnit, dutGainDb, showWeightingCurve,
   showHarmonicMarkers, harmonicMarkerUnit,
-  harmonicsSort, otherPeaksSort, liveAnnotations,
+  harmonicsSort, harmonicsUnit, otherPeaksSort, liveAnnotations,
 ], () => {
   // `annotationsRestoring` as well as this module's own flag, because the annotations are not this
   // module's to restore: they belong to whichever measurement is open, of whatever kind, and are
@@ -243,6 +247,8 @@ export interface StoredSpectrumDisplay {
   /** How the two peak tables are sorted, in peakSort.ts's stored form. Null is the natural order. */
   chartHarmonicsSort?: string | null
   chartOtherPeaksSort?: string | null
+  /** The Harmonics tab's last-column unit, in HarmonicsUnit's form. Null is dBc. */
+  chartHarmonicsUnit?: string | null
   /**
    * The chart's annotations. Deliberately `unknown` rather than the typed array: parseStoredDisplay
    * casts a parsed document blindly, so a narrow type here would let a caller trust rows that came
@@ -409,6 +415,7 @@ export function useChartDisplay() {
     showHarmonicMarkers.value = loaded?.chartShowHarmonicMarkers ?? true
     harmonicMarkerUnit.value = parseHarmonicMarkerUnit(loaded?.chartHarmonicMarkerUnit)
     harmonicsSort.value = parsePeakSort(loaded?.chartHarmonicsSort)
+    harmonicsUnit.value = parseHarmonicsUnit(loaded?.chartHarmonicsUnit)
     otherPeaksSort.value = parsePeakSort(loaded?.chartOtherPeaksSort)
     // The annotations are deliberately NOT restored here, although this is the FFT screen's own
     // display state and they are stored beside it. `applyLoaded` runs for *every* kind -- App.vue
@@ -470,6 +477,7 @@ export function useChartDisplay() {
     showHarmonicMarkers,
     harmonicMarkerUnit,
     harmonicsSort,
+    harmonicsUnit,
     otherPeaksSort,
     annotations,
     annotationArmed,

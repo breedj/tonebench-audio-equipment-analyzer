@@ -31,7 +31,7 @@ import { DEFAULT_ANNOTATION_STYLES, LEGACY_SPECTRUM_FRAME, parseAnnotations } fr
 import { BODE_ANNOTATION_VIEW, CROSSTALK_ANNOTATION_VIEW, OSCILLOSCOPE_ANNOTATION_VIEW, POT_TRACKING_ANNOTATION_VIEW, MONITOR_ANNOTATION_VIEW, INPUT_NOISE_ANNOTATION_VIEW, CMRR_ANNOTATION_VIEW, WOW_FLUTTER_ANNOTATION_VIEW, FLUTTER_SPECTRUM_ANNOTATION_VIEW, SWEEP_ANNOTATION_VIEW } from './charts/annotationViews'
 import { useUserWeighting } from './composables/useUserWeighting'
 import { weightingLabel } from './weighting'
-import { useGeneratorStimulus } from './composables/useGeneratorStimulus'
+import { canOffsetStimulusLevels, offsetStimulusLevels, useGeneratorStimulus } from './composables/useGeneratorStimulus'
 import { useCaptureDelay } from './composables/useCaptureDelay'
 import { useExternalGain } from './composables/useExternalGain'
 import { generatorLevelRangesDbv } from './device/outputConnection'
@@ -63,6 +63,7 @@ import OscilloscopeChart from './components/OscilloscopeChart.vue'
 import MetricsPanel from './components/MetricsPanel.vue'
 import GeneratorMetricsPanel from './components/GeneratorMetricsPanel.vue'
 import HarmonicsTable from './components/HarmonicsTable.vue'
+import HarmonicsToolbar from './components/HarmonicsToolbar.vue'
 import ImdProductsTable from './components/ImdProductsTable.vue'
 import MultitoneTable from './components/MultitoneTable.vue'
 import OtherPeaksTable from './components/OtherPeaksTable.vue'
@@ -524,6 +525,7 @@ const {
   showWeightingCurve: chartShowWeightingCurve,
   showHarmonicMarkers: chartShowHarmonicMarkers,
   harmonicMarkerUnit: chartHarmonicMarkerUnit,
+  harmonicsUnit: chartHarmonicsUnit,
   storedHarmonicsSort: chartStoredHarmonicsSort,
   storedOtherPeaksSort: chartStoredOtherPeaksSort,
   applyLoaded: applyLoadedChartDisplay,
@@ -682,6 +684,12 @@ const showFundamentalMarkers = computed(() => stimulusKind.value === 'Tones' || 
 // chart column's own width rather than half of it, which is what it took while these grids spanned
 // the whole view: there, full width was 1700 px of four mono columns; here it is the chart's width,
 // so the table lines up with the trace it is a reading of.
+// The channels whose Harmonics cards are shown, for the tab's Copy and CSV.
+const harmonicsChannels = computed<(0 | 1)[]>(() => [
+  ...(chartVisibleL.value ? [0 as const] : []),
+  ...(chartVisibleR.value ? [1 as const] : []),
+])
+
 const peakTableGridClass = computed(() =>
   chartVisibleL.value && chartVisibleR.value
     ? 'grid grid-cols-1 gap-4 xl:grid-cols-2'
@@ -5473,6 +5481,16 @@ watch(
 // idle would just be pointless traffic, since the values are already staged locally and Run reads
 // them fresh anyway. `ConfigureGeneratorAsync` applies live changes to an already-running stream on
 // its own (no restart), so unlike Run this never touches acquisition — only the generator.
+/**
+ * The Dynamic range tab's fix: every level of the staged stimulus moved by one offset -- the same
+ * shift Set level applies, so a two-tone pair keeps its ratio -- then the same path a typed edit
+ * takes, which marks the measurement dirty and tells a playing generator.
+ */
+function offsetFftGenerator(offsetDb: number) {
+  offsetStimulusLevels(useGeneratorStimulus(), offsetDb)
+  return applyGeneratorLive()
+}
+
 function applyGeneratorLive() {
   return withErrorReporting(async () => {
     markDirty()
@@ -6947,6 +6965,7 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     chartDynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv.value,
     // How the harmonics and other-peaks tables are sorted -- display only, like the toggles above.
     chartHarmonicsSort: chartStoredHarmonicsSort(),
+    chartHarmonicsUnit: chartHarmonicsUnit.value,
     chartOtherPeaksSort: chartStoredOtherPeaksSort(),
     imdPreset: stimulusImd.preset,
     imdMethod: stimulusImd.method,
@@ -11970,6 +11989,12 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     <MultitoneTable v-if="chartVisibleL" :multitone="multitone" :channel="0" channel-label="L" />
                     <MultitoneTable v-if="chartVisibleR" :multitone="multitone" :channel="1" channel-label="R" />
                   </div>
+                  <HarmonicsToolbar
+                    v-if="showFundamentalMarkers && (chartVisibleL || chartVisibleR)"
+                    :meters="meters"
+                    :channels="harmonicsChannels"
+                    :subject="currentType?.name ?? null"
+                  />
                   <div v-if="showFundamentalMarkers && (chartVisibleL || chartVisibleR)" :class="peakTableGridClass">
                     <div v-if="chartVisibleL" class="flex flex-col gap-4">
                       <HarmonicsTable :meters="meters" :channel="0" channel-label="L" />
@@ -12003,7 +12028,12 @@ onBeforeUnmount(() => stopLoadPolling?.())
               </template>
               <template #tab-dynamic-range>
                 <div class="p-3">
-                  <DynamicRangePanel :meters="meters" :noise="noise" />
+                  <DynamicRangePanel
+                    :meters="meters"
+                    :noise="noise"
+                    :can-adjust-generator="canOffsetStimulusLevels(stimulusKind)"
+                    @adjust-generator="offsetFftGenerator"
+                  />
                 </div>
               </template>
               <template #tab-annotations>

@@ -10,6 +10,12 @@ import {
   rippleReading,
   rippleStateNote,
   unresolvedMessage,
+  largestOutputRow,
+  quietLinesNote,
+  rectificationNote,
+  shownRippleRows,
+  vrmsText,
+  worstRow,
 } from './psrr'
 
 function frame(lines: Omit<MainsLineFrame, 'freqHz'>[], over: Partial<MainsLinesFrame> = {}): MainsLinesFrame {
@@ -135,5 +141,43 @@ describe('rippleStateNote', () => {
   it('explains every state but a reading', () => {
     expect(rippleStateNote('ok')).toBe('')
     for (const state of ['bound', 'noRipple', 'tone'] as const) expect(rippleStateNote(state)).not.toBe('')
+  })
+})
+
+describe('the Ripple tab’s cards (2026-12-18 design)', () => {
+  const reading = rippleReading({ 0: output, 1: rail }, 1, 10)
+
+  it('quotes the worst line, the rail’s largest and the output’s largest', () => {
+    // 100 Hz reads 44 dB, 200 Hz a bound of at least 92 dB: the worst is 100 Hz, which is also the
+    // rail's largest line.
+    expect(worstRow(reading)?.freqHz).toBe(100)
+    expect(worstRow(reading)).toBe(headlineRow(reading))
+    expect(largestOutputRow(reading)?.outputDbv).toBe(-51)
+  })
+
+  it('lists only the lines with ripple, unless the quiet ones are asked for', () => {
+    expect(shownRippleRows(reading, false).map((r) => r.freqHz)).toEqual([100, 200])
+    expect(shownRippleRows(reading, true)).toHaveLength(4)
+    expect(quietLinesNote(reading)).toBe('50, 150 Hz: rail at the noise floor')
+  })
+
+  it('says only the even lines carry ripple from a full-wave supply, and says so differently when an odd one does', () => {
+    expect(rectificationNote(reading)).toBe('only the 100 Hz family carries ripple — typical of full-wave rectification')
+    const halfWave = frame([
+      { order: 1, dbv: -20, floorDbv: -130 },
+      { order: 2, dbv: -27, floorDbv: -130 },
+    ])
+    const out = frame([
+      { order: 1, dbv: -70, floorDbv: -125 },
+      { order: 2, dbv: -71, floorDbv: -125 },
+    ])
+    expect(rectificationNote(rippleReading({ 0: out, 1: halfWave }, 1, 1))).toContain('odd multiples of 50 Hz carry ripple too')
+  })
+
+  it('writes a level as the voltage it is', () => {
+    expect(vrmsText(-6.9)).toBe('452 mV')
+    expect(vrmsText(-51.1)).toBe('2.8 mV')
+    expect(vrmsText(2)).toBe('1.26 V')
+    expect(vrmsText(-100)).toBe('10 µV')
   })
 })

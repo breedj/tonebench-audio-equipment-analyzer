@@ -1810,7 +1810,7 @@ const pipeline = `flowchart TD
               </li>
               <li>
                 Harmonics also carries the IMD products table. While a Multitone comb plays, it carries the Multitone
-                table too.
+                table too. See <em>The Harmonics tab</em> below.
               </li>
             </ul>
           </td>
@@ -2070,6 +2070,58 @@ const pipeline = `flowchart TD
       app keeps the tiles for every FFT measurement on this bench, with the pinned panels. It does not keep them in
       the project file. Remove them all, and the tab offers to put the default tiles back.
     </p>
+
+    <h3>The Harmonics tab</h3>
+    <p>
+      One card per input, side by side where there is room. Each card has its input's colour down its left edge.
+    </p>
+    <ul>
+      <li>
+        <strong>The header</strong> gives the fundamental's frequency and level, then the THD over the orders listed,
+        in % and in dB. Beside it a short line names the largest harmonic and the orders that sit at the noise floor.
+        The THD is greyed when every harmonic is at the floor: it is then the noise around those frequencies, not
+        distortion.
+      </li>
+      <li>
+        <strong>The bar chart</strong> draws each order in dBc. A bar in the input's colour is a harmonic measured
+        above the noise. A grey bar is at the noise floor: its level is the noise under it, and the true harmonic may
+        be lower. An amber hatched bar was measured away from its own frequency.
+      </li>
+      <li>
+        <strong>The table</strong> lists the fundamental and each order, with its frequency, level and a small bar.
+        Click a column heading to sort by it. Rows at the noise floor are greyed.
+      </li>
+    </ul>
+    <p>
+      A harmonic is <em>at the noise floor</em> when its level is no higher than the noise the analyzer took away
+      around it. It is <em>away from its own frequency</em> when the peak found sits a bin or more off n times the
+      fundamental. Its frequency is then amber, with the distance under it. When two or more orders are off, the
+      header's THD reads <strong>unreliable</strong>. An amber note under the header says how far off they are and
+      points at the Other peaks tab. A comb of lines at a fixed spacing that is not the tone's, such as interference
+      near a round kilohertz, lands on the harmonic bins this way.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Control</th><th>What it does</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>dBc / dBV / %</td>
+          <td>
+            The unit of the last column: each order against the fundamental, its own level, or as a percentage of the
+            fundamental. Saved with the measurement.
+          </td>
+        </tr>
+        <tr>
+          <td>Copy</td>
+          <td>Copies both cards' tables as tab-separated text, to paste into a spreadsheet.</td>
+        </tr>
+        <tr>
+          <td>CSV</td>
+          <td>Saves the same table as a CSV file.</td>
+        </tr>
+      </tbody>
+    </table>
 
     <h3>Readout chips</h3>
     <p>

@@ -53,8 +53,8 @@ const { showPage } = useManual()
       </thead>
       <tbody>
         <tr>
-          <td>Supply rail on</td>
-          <td><strong>Left</strong> or <strong>Right</strong>: which input the probe is on. The other input is the output.</td>
+          <td>Rail probe on</td>
+          <td><strong>Left</strong> or <strong>Right</strong>: which input the probe is on. The other input is the output, named in the chip beside it.</td>
         </tr>
         <tr>
           <td>Probe ratio (N : 1)</td>
@@ -67,9 +67,25 @@ const { showPage } = useManual()
     </table>
     <p>
       Both are saved with the measurement, as how the bench was cabled. Changing either re-reads the capture on
-      screen; nothing is measured again.
+      screen; nothing is measured again. At the right of that row a short note says which lines carry ripple. Only
+      the even multiples is what a full-wave rectifier gives. Odd multiples as well mean something else is putting
+      mains on the rail too, such as a half-wave rectifier, the transformer's field or a ground loop.
     </p>
-    <p>Each row is one mains line: its frequency, the output's level, the rail's level, and the PSRR.</p>
+    <p>Three cards sit under that row:</p>
+    <ul>
+      <li>
+        <strong>PSRR, worst line</strong>: the lowest PSRR of any line with ripple on it, and its frequency. It says
+        so when that is also the rail's largest line.
+      </li>
+      <li><strong>Rail ripple, largest</strong>: the rail's largest line, in dBV and in volts, after the probe ratio.</li>
+      <li><strong>Output ripple, largest</strong>: the output's largest line, in dBV and in volts.</li>
+    </ul>
+    <p>
+      The chart draws each line as two bars, the rail in red and the output in blue, with a bracket between them
+      giving the PSRR. A pale pair is a line where the rail has no ripple. The table beside it (below it in a
+      narrow window) lists the lines with ripple: the rail's level, the output's level and the PSRR, with a bar for
+      the PSRR. Turn on <strong>Show lines without ripple</strong> to list every line up to the tenth.
+    </p>
     <ul>
       <li>
         <strong>≥ before the figure</strong>: the output's line is within 10 dB of its own noise floor. The PSRR is
@@ -77,7 +93,8 @@ const { showPage } = useManual()
       </li>
       <li>
         <strong>no ripple</strong>, greyed: the rail has nothing on this line above its floor, so there is nothing to
-        reject. A full-wave supply's odd lines usually read this way.
+        reject. A full-wave supply's odd lines usually read this way. These rows are listed only with
+        <strong>Show lines without ripple</strong> on; otherwise a line under the table names them.
       </li>
       <li>
         <strong>tone</strong>, greyed: the generator plays a tone, or a harmonic of one, on this line. A 1 kHz tone
@@ -85,9 +102,6 @@ const { showPage } = useManual()
         generator off.
       </li>
     </ul>
-    <p>
-      The line above the table is the PSRR at the rail's largest line, with the output's ripple level beside it.
-    </p>
     <p>
       The lines are 50 or 60 Hz apart, and the tab needs 32 bins between them. Below that it says so and names the
       bin width it needs. At 48 kHz that is an FFT size of 32768. At 192 kHz it is 131072. The figures are saved with

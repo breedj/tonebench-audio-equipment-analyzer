@@ -343,7 +343,11 @@ public static class StreamFrame
     /// 52  u32  averagesTaken    -- how many spectra have contributed so far, capped at the configured target; 0 if averaging is off
     /// 56  (f32 freqHz, f32 dbc) * nPoints           -- one entry per Harmonic, order 1..N in order
     /// ..  (f32 freqHz, f32 dbc) * otherPeakCount    -- non-harmonic peaks (hum, IMD, spurs), strongest first
+    /// ..  f32 noiseDbc * nPoints                    -- each harmonic's local noise re the fundamental (NaN for order 1)
     /// </code>
+    /// The trailing noise block was added 2026-12-18 for the Harmonics tab's "at the noise floor"
+    /// rows (see <see cref="Harmonic.NoiseDbc"/>). It is last so a decoder that predates it reads
+    /// every other field where it always was and simply never reaches it.
     /// x0 = fundamental frequency (Hz), dx = FFT bin size (Hz), nPoints = harmonic count.
     /// <paramref name="otherPeaks"/> is whatever <c>PeakFinder.FindPeaks</c> found outside the
     /// fundamental/harmonics — dbc is relative to the fundamental, same convention as harmonics,
@@ -361,7 +365,7 @@ public static class StreamFrame
         const int scalarsAndCountLength = (7 * sizeof(float)) + (2 * sizeof(uint));
         int nPoints = harmonics.Length;
         int otherPeakCount = otherPeaks.Length;
-        byte[] buffer = new byte[HeaderLength + scalarsAndCountLength + ((nPoints + otherPeakCount) * 2 * sizeof(float))];
+        byte[] buffer = new byte[HeaderLength + scalarsAndCountLength + ((nPoints + otherPeakCount) * 2 * sizeof(float)) + (nPoints * sizeof(float))];
         WriteHeader(buffer, StreamMsgType.Meters, channel, held ? StreamFlags.Held : StreamFlags.None, seq, fundamentalFreqHz, binSizeHz, (uint)nPoints);
 
         int offset = HeaderLength;
@@ -405,6 +409,12 @@ public static class StreamFrame
             BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), p.FreqHz);
             offset += 4;
             BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), p.Dbc);
+            offset += 4;
+        }
+
+        foreach (var h in harmonics)
+        {
+            BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), (float)h.NoiseDbc);
             offset += 4;
         }
 
@@ -1229,9 +1239,18 @@ public static class StreamFrame
             otherPeaks[i] = (freqHz, dbc);
         }
 
+        // The per-harmonic noise block is optional on read: a frame written before it existed ends here.
+        var noiseDbc = new float[header.NPoints];
+        bool hasNoise = frame.Length >= offset + (header.NPoints * 4);
+        for (int i = 0; i < header.NPoints; i++)
+        {
+            noiseDbc[i] = hasNoise ? BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset, 4)) : float.NaN;
+            offset += hasNoise ? 4 : 0;
+        }
+
         return new DecodedMeters(
             header.X0, header.Dx, thdPercent, thdNPercent, snrDb, fundamentalDbv, noiseFloorDbv, peakDbv, totalRmsDbv,
-            harmonics, otherPeaks, averagesTaken);
+            harmonics, otherPeaks, averagesTaken, noiseDbc);
     }
 
     /// <summary>
@@ -1687,7 +1706,8 @@ public readonly record struct DecodedMainsLines(
 public readonly record struct DecodedMeters(
     float FundamentalFreqHz, float BinSizeHz, float ThdPercent, float ThdNPercent, float SnrDb, float FundamentalDbv,
     float NoiseFloorDbv, float PeakDbv, float TotalRmsDbv,
-    (float FreqHz, float Dbc)[] Harmonics, (float FreqHz, float Dbc)[] OtherPeaks, uint AveragesTaken);
+    (float FreqHz, float Dbc)[] Harmonics, (float FreqHz, float Dbc)[] OtherPeaks, uint AveragesTaken,
+    float[]? HarmonicNoiseDbc = null);
 
 public readonly record struct DecodedSweepPoint(
     float FreqHz, StreamChannel Channel, uint PointIndex,

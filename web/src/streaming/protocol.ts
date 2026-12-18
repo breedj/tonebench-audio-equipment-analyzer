@@ -302,6 +302,12 @@ export function decodeScopeFrame(buffer: ArrayBuffer): ScopeFrame {
 export interface HarmonicMarker {
   freqHz: number
   dbc: number
+  /**
+   * The local noise the analyzer subtracted over this harmonic's skirt, re the fundamental: what the
+   * row would read if it were only noise. NaN for the fundamental, absent on other peaks and on a
+   * frame from a server that predates it (2026-12-18). See Harmonic.NoiseDbc.
+   */
+  noiseDbc?: number
 }
 
 export interface MetersFrame {
@@ -340,6 +346,7 @@ export interface MetersFrame {
  * 32 u32  averagesTaken
  * 36 (f32 freqHz, f32 dbc) * nPoints          — one entry per harmonic, order 1..N in order.
  * .. (f32 freqHz, f32 dbc) * otherPeakCount   — non-harmonic peaks, strongest first.
+ * .. f32 noiseDbc * nPoints                    — each harmonic's local noise re the fundamental (optional).
  */
 export function decodeMetersFrame(buffer: ArrayBuffer): MetersFrame {
   const header = decodeHeader(buffer)
@@ -381,6 +388,14 @@ export function decodeMetersFrame(buffer: ArrayBuffer): MetersFrame {
     const dbc = view.getFloat32(offset, true)
     offset += 4
     otherPeaks[i] = { freqHz, dbc }
+  }
+
+  // Each harmonic's local noise: the last block, absent from a frame an older server wrote.
+  if (buffer.byteLength >= offset + header.nPoints * 4) {
+    for (let i = 0; i < header.nPoints; i++) {
+      harmonics[i].noiseDbc = view.getFloat32(offset, true)
+      offset += 4
+    }
   }
 
   return {

@@ -94,7 +94,16 @@ public static class HarmonicAnalyzer
 
             double dbc = 20.0 * Math.Log10(Math.Max(vrms, double.Epsilon) / fundamentalVrms);
 
-            destination[written++] = new Harmonic(order, tone.Bin, vrms, dbv, dbc);
+            // The noise power that was subtracted over this harmonic's skirt, against the
+            // fundamental: the level the row would read if it held nothing but noise.
+            double noiseDbc = double.NaN;
+            if (order > 1 && tone.NoiseDensityV2PerHz > 0.0 && fundamentalVrms > 0.0)
+            {
+                double noisePower = tone.NoiseDensityV2PerHz * ((2 * skirtHalfWidthBins) + 1) * psd.BinSizeHz;
+                noiseDbc = 10.0 * Math.Log10(noisePower / (fundamentalVrms * fundamentalVrms));
+            }
+
+            destination[written++] = new Harmonic(order, tone.Bin, vrms, dbv, dbc, noiseDbc);
         }
 
         return written;

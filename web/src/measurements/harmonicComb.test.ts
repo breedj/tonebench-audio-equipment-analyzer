@@ -152,14 +152,17 @@ describe('the harmonics table and the report both read it', () => {
   const read = (p: string) =>
     readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8').replace(/^﻿/, '')
 
-  it('is imported and rendered by HarmonicsTable.vue', () => {
+  it('is imported by the Harmonics tab and rendered by HarmonicsTable.vue', () => {
+    // Since 2026-12-18 the card reads it through measurements/harmonicsCard.ts.
+    const logic = read('./harmonicsCard.ts')
+    expect(logic).toContain("from './harmonicComb'")
+    expect(logic).toContain('harmonicOffsetBins')
+    expect(logic).toContain('harmonicCombVerdict')
     const source = read('../components/HarmonicsTable.vue')
-    expect(source).toContain('harmonicComb')
-    expect(source).toContain('harmonicOffsetBins')
-    expect(source).toContain('harmonicCombVerdict')
+    expect(source).toContain("from '../measurements/harmonicsCard'")
     // The row marker and the note both reach the template.
     expect(source).toContain('offsetTitle')
-    expect(source).toContain('combNote')
+    expect(source).toContain('summary.note')
   })
 
   it('is carried into the report', () => {

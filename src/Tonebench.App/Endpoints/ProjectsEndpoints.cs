@@ -267,7 +267,9 @@ public sealed record StagedMeasurementConfig(
     /// <summary>The Ripple tab and its two settings -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowRipple"/>.</summary>
     bool? ChartShowRipple = null, int? ChartRippleSupplyChannel = null, double? ChartRippleDivider = null,
     /// <summary>The Dynamic range tab and its full scale -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowDynamicRange"/>.</summary>
-    bool? ChartShowDynamicRange = null, double? ChartDynamicRangeFullScaleDbv = null);
+    bool? ChartShowDynamicRange = null, double? ChartDynamicRangeFullScaleDbv = null,
+    /// <summary>The Harmonics tab's last-column unit -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartHarmonicsUnit"/>.</summary>
+    string? ChartHarmonicsUnit = null);
 
 /// <param name="RunList">Its place in the run list, null when it is not listed -- see <see cref="RunListEntry"/>.</param>
 public sealed record MeasurementTypeResponse(
@@ -407,4 +409,6 @@ public sealed record MeasurementTypeAppliedResponse(
     double? ChartRippleDivider = null,
     /// <summary>The Dynamic range tab and its full scale — see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowDynamicRange"/>.</summary>
     bool? ChartShowDynamicRange = null,
-    double? ChartDynamicRangeFullScaleDbv = null);
+    double? ChartDynamicRangeFullScaleDbv = null,
+    /// <summary>The Harmonics tab's last-column unit -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartHarmonicsUnit"/>.</summary>
+    string? ChartHarmonicsUnit = null);

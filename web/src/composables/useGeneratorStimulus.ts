@@ -206,6 +206,14 @@ export function offsetStimulusLevels(store: GeneratorStimulusStore, offsetDb: nu
   }
 }
 
+/**
+ * Whether {@link offsetStimulusLevels} can move a stimulus of this kind: the kinds its switch
+ * shifts. The Dynamic range tab offers its "Lower the generator" fix only for these.
+ */
+export function canOffsetStimulusLevels(kind: string): boolean {
+  return ['Tones', 'Multitone', 'WhiteNoise', 'EchoChirp', 'Square', 'Triangle', 'Sawtooth', 'Pulse', 'ToneBurst', 'Arbitrary'].includes(kind)
+}
+
 /** What one screen's staged generator form looks like, for a panel that is handed one. */
 export type GeneratorStimulusStore = ReturnType<typeof createGeneratorStimulus>
 

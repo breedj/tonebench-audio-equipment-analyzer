@@ -4006,6 +4006,7 @@ export interface MeasurementTypeAppliedResponse {
   /** How the Harmonics and Other peaks tables are sorted — see measurements/peakSort.ts. Null is each table's natural order. */
   chartHarmonicsSort?: string | null
   chartOtherPeaksSort?: string | null
+  chartHarmonicsUnit?: string | null
   /** What those markers are labelled with — see spectrumUnits.ts's HARMONIC_MARKER_UNITS. Null means dBc. */
   chartHarmonicMarkerUnit?: string | null
   /** The Generator panel's Load field, for the power tiles — see useLoadOhms.ts. Null means its 8 Ω default. */
@@ -4255,6 +4256,7 @@ export interface StagedMeasurementConfig {
   /** How the Harmonics and Other peaks tables are sorted — see measurements/peakSort.ts. Null is each table's natural order. */
   chartHarmonicsSort?: string | null
   chartOtherPeaksSort?: string | null
+  chartHarmonicsUnit?: string | null
   /** What those markers are labelled with — see spectrumUnits.ts's HARMONIC_MARKER_UNITS. Null means dBc. */
   chartHarmonicMarkerUnit?: string | null
   /** The Generator panel's Load field, for the power tiles — see useLoadOhms.ts. Null means its 8 Ω default. */

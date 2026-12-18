@@ -432,6 +432,12 @@ public sealed record FftSpectrumParameters(
     /// the client only, so a corrected figure re-reads a stored result. Null means not yet set.
     /// </summary>
     public double? ChartDynamicRangeFullScaleDbv { get; init; }
+
+    /// <summary>
+    /// The unit of the Harmonics tab's last column: "dbc", "dbv" or "percent". Display only; null
+    /// means dBc, which is what the column always showed.
+    /// </summary>
+    public string? ChartHarmonicsUnit { get; init; }
 }
 
 /*

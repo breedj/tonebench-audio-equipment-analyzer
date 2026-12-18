@@ -204,3 +204,73 @@ export function missingMessage(reading: Extract<RippleReading, { kind: 'missing'
   const box = reading.channel === 0 ? 'Left' : 'Right'
   return `Nothing measured on the ${name} input (the ${role}). Tick ${box} in the FFT panel's channels, then Run: the tab reads both inputs from one capture.`
 }
+
+// ---- The Ripple tab's cards (design: docs/design/FFT · Ripple and Dynamic range tabs, 2026-12-18) ----
+
+/** A row the rail carries ripple on: a figure or a bound. */
+function rippleRows(reading: RippleReading): RippleRow[] {
+  return reading.kind === 'rows' ? reading.rows.filter((r) => r.state === 'ok' || r.state === 'bound') : []
+}
+
+/** The line with the least rejection, the figure a DUT is judged by. Null with no reading. */
+export function worstRow(reading: RippleReading): RippleRow | null {
+  let worst: RippleRow | null = null
+  for (const row of rippleRows(reading)) if (!worst || row.psrrDb < worst.psrrDb) worst = row
+  return worst
+}
+
+/** Among the lines the rail carries, the one where the output carries the most. */
+export function largestOutputRow(reading: RippleReading): RippleRow | null {
+  let best: RippleRow | null = null
+  for (const row of rippleRows(reading)) if (!best || row.outputDbv > best.outputDbv) best = row
+  return best
+}
+
+/** The rows the table shows: those with ripple, or every row when the quiet ones are asked for. */
+export function shownRippleRows(reading: RippleReading, showQuiet: boolean): RippleRow[] {
+  if (reading.kind !== 'rows') return []
+  return showQuiet ? reading.rows : rippleRows(reading)
+}
+
+/**
+ * Which multiples of the mains carry ripple, as a hint about the supply. A full-wave rectifier
+ * charges its capacitor twice a cycle, so its ripple is at twice the mains frequency and its
+ * multiples -- the even lines only. An odd line on the rail did not come from that alone: a
+ * half-wave rectifier, the transformer's field or a ground loop. Null with nothing to say.
+ */
+export function rectificationNote(reading: RippleReading): string | null {
+  if (reading.kind !== 'rows') return null
+  const rows = rippleRows(reading)
+  if (rows.length === 0) return null
+  const family = (2 * reading.mainsHz).toFixed(0)
+  if (rows.every((r) => r.order % 2 === 0)) return `only the ${family} Hz family carries ripple — typical of full-wave rectification`
+  return `odd multiples of ${reading.mainsHz.toFixed(0)} Hz carry ripple too — a full-wave rectifier alone would not put them there`
+}
+
+/** The line beside "Show lines without ripple": which lines it would add, and why each has none. */
+export function quietLinesNote(reading: RippleReading): string {
+  if (reading.kind !== 'rows') return ''
+  const list = (state: RippleLineState) =>
+    reading.rows.filter((r) => r.state === state).map((r) => r.freqHz.toFixed(0))
+  const parts: string[] = []
+  const quiet = list('noRipple')
+  const tones = list('tone')
+  if (quiet.length) parts.push(`${quiet.join(', ')} Hz: rail at the noise floor`)
+  if (tones.length) parts.push(`${tones.join(', ')} Hz: on a played tone`)
+  return parts.join(' · ')
+}
+
+/** A line's level as a voltage, for the cards: `452 mV`, `2.8 mV`, `1.25 V`, `35 µV`. */
+export function vrmsText(dbv: number): string {
+  if (!Number.isFinite(dbv)) return '—'
+  const v = 10 ** (dbv / 20)
+  if (v >= 1) return `${v.toFixed(2)} V`
+  const mv = v * 1000
+  if (mv >= 100) return `${mv.toFixed(0)} mV`
+  if (mv >= 1) return `${mv.toFixed(1)} mV`
+  const uv = v * 1e6
+  return uv >= 10 ? `${uv.toFixed(0)} µV` : `${uv.toFixed(1)} µV`
+}
+
+/** Where the PSRR bar in the table is full. */
+export const PSRR_BAR_FULL_DB = 70

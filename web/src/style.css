@@ -587,12 +587,16 @@
   /* The bar behind a progress fill — same idea, and deliberately the same value, so a toggle track
      and a progress track read as one material. */
   --surface-progress: #f1f5f9;
+  /* A harmonic at the noise floor on the Harmonics tab: its bar and its row's mini bar. Grey in
+     both themes, a step off the plot so a floor-level bar still reads as a bar. */
+  --harmonic-floor: #e2e8f0;
 }
 .dark {
   --surface-track: #15181d;
   --segment-selected-bg: #2b3038;
   --segment-selected-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
   --surface-progress: #15181d;
+  --harmonic-floor: #3a404a;
 }
 
 @layer components {

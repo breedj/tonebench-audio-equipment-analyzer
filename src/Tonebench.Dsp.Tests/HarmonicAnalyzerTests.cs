@@ -146,4 +146,45 @@ public class HarmonicAnalyzerTests
         Assert.Equal(harmonics[1].Bin, second.Bin);
         Assert.Equal(harmonics[1].AmplitudeVrms, second.AmplitudeVrms);
     }
+
+    /// <summary>
+    /// Each harmonic carries the noise that was subtracted over its own skirt, against the
+    /// fundamental (2026-12-18): what the Harmonics tab compares the row with to grey it as "at the
+    /// noise floor". A harmonic well above the floor reads above it; an order with nothing there
+    /// reads at or below it; the fundamental carries none.
+    /// </summary>
+    [Fact]
+    public void Analyze_ReportsEachHarmonicsLocalNoise_AgainstTheFundamental()
+    {
+        var w = Window.Get(WindowType.Hann, FftSize);
+        var samples = TestSignals.CoherentTone(FftSize, (1.0, FundamentalBin), (1e-3, 2 * FundamentalBin));
+        var random = new Random(1234);
+        for (int i = 0; i < samples.Length; i++)
+        {
+            double u1 = 1.0 - random.NextDouble();
+            double u2 = random.NextDouble();
+            samples[i] += 1e-5 * Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
+        }
+
+        var windowed = new double[FftSize];
+        Window.Apply(samples, w, windowed);
+        var spectrum = new Complex[FftSize / 2 + 1];
+        new FftSharpBackend().Forward(windowed, spectrum);
+        var psd = PsdSpectrum.Compute(spectrum, SampleRateHz, w.Sums, new double[spectrum.Length]);
+
+        Span<Harmonic> harmonics = stackalloc Harmonic[3];
+        HarmonicAnalyzer.Analyze(psd, FundamentalBin, harmonicCount: 3, harmonics);
+
+        Assert.True(double.IsNaN(harmonics[0].NoiseDbc));
+
+        // H2 at -60 dBc over a floor some 70 dB below it.
+        Assert.True(harmonics[1].Dbc > harmonics[1].NoiseDbc + 20, $"H2 {harmonics[1].Dbc} vs noise {harmonics[1].NoiseDbc}");
+
+        // Nothing at H3: the analyzer reports it under its own noise, which is the floor mark.
+        Assert.True(harmonics[2].Dbc <= harmonics[2].NoiseDbc, $"H3 {harmonics[2].Dbc} vs noise {harmonics[2].NoiseDbc}");
+
+        // 1e-5 V rms of white noise over a 7-bin skirt is about -110 dB re 0.707 V: the figure is the
+        // noise and not something else.
+        Assert.InRange(harmonics[2].NoiseDbc, -125.0, -95.0);
+    }
 }

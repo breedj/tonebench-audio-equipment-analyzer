@@ -681,4 +681,37 @@ public class StreamFrameTests
         // ... and the u32 suspect trailer.
         Assert.Equal(StreamFrame.HeaderLength + (9 * 4) + 4 + (3 * 4) + 4 + (3 * 3 * 4) + 4 + 4, frame.Length);
     }
+
+    /// <summary>
+    /// Each harmonic's local noise rides at the end of the meters frame (2026-12-18), and a frame
+    /// without that block -- what a server before it wrote -- still decodes, with NaN for each.
+    /// </summary>
+    [Fact]
+    public void Meters_frame_round_trips_each_harmonics_noise_and_reads_a_frame_without_it()
+    {
+        Harmonic[] harmonics =
+        [
+            new(1, 100, 0.7, -3.0, 0.0),
+            new(2, 200, 7e-4, -63.0, -60.0, NoiseDbc: -110.5),
+            new(3, 300, 7e-8, -143.0, -140.0, NoiseDbc: -120.25),
+        ];
+        (float, float)[] otherPeaks = [(50f, -90f)];
+        byte[] frame = StreamFrame.EncodeMeters(
+            StreamChannel.Right, seq: 3, fundamentalFreqHz: 1000f, binSizeHz: 10f,
+            thdPercent: 0.1f, thdNPercent: 0.2f, snrDb: 90f, fundamentalDbv: -3f, noiseFloorDbv: -93f,
+            peakDbv: -3f, totalRmsDbv: -3f, harmonics, otherPeaks);
+
+        var meters = StreamFrame.DecodeMeters(frame);
+        Assert.NotNull(meters.HarmonicNoiseDbc);
+        Assert.True(float.IsNaN(meters.HarmonicNoiseDbc![0]));
+        Assert.Equal(-110.5f, meters.HarmonicNoiseDbc[1]);
+        Assert.Equal(-120.25f, meters.HarmonicNoiseDbc[2]);
+        Assert.Equal(50f, meters.OtherPeaks[0].FreqHz);
+
+        // Cut the block off: everything else still reads, and the noise is unknown.
+        var older = StreamFrame.DecodeMeters(frame.AsSpan(0, frame.Length - (3 * sizeof(float))));
+        Assert.Equal(-60f, older.Harmonics[1].Dbc);
+        Assert.Equal(-90f, older.OtherPeaks[0].Dbc);
+        Assert.All(older.HarmonicNoiseDbc!, n => Assert.True(float.IsNaN(n)));
+    }
 }

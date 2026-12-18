@@ -61,16 +61,47 @@ const { showPage } = useManual()
       </tbody>
     </table>
     <p>
-      Each input with a tone gets one line: the dynamic range, the residual in dBV, and where the tone sits
-      against full scale. The unit names the weighting: <code>dB A</code> under A-weighting, plain
-      <code>dB</code> without one. An input with no tone on it says so and gets no figure.
+      The right of the top row says how the figure is read: the tone AES17 asks for, and the weighting in force.
+    </p>
+    <p>
+      Each input with a tone gets a card: the dynamic range, the residual in dBV, and where the tone sits against
+      full scale. The unit names the weighting: <code>dB A</code> under A-weighting, plain <code>dB</code> without
+      one. An input with no tone on it gets a dashed card that says so, and no figure.
+    </p>
+    <h3>When the tone is in the wrong place</h3>
+    <p>
+      If the tone is more than 1 dB from −60 dB FS, an orange box above the cards says where it is and draws it on a
+      scale beside the −60 dB FS the standard asks for. The cards still give their figures, marked
+      <strong>not per AES17</strong>, with the range greyed and the tone in red.
     </p>
     <ul>
       <li>
-        <strong>The tone more than 1 dB from −60 dB FS</strong>: the figure is still given, with an amber line
-        saying where the tone is. A louder tone counts more distortion; a quieter one reads the same noise against
-        a smaller tone.
+        A tone near full scale (above −20 dB FS) puts the DUT's distortion into the residual. The card then says the
+        figure is a THD+N reading rather than the noise-limited range AES17 means.
       </li>
+      <li>A quieter tone reads the same noise against a smaller tone, so the range reads low.</li>
+    </ul>
+    <table>
+      <thead>
+        <tr><th>Button</th><th>What it does</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Lower the generator by N dB (or Raise)</td>
+          <td>
+            Moves every level the generator plays by N dB, so the tone lands on −60 dB FS. It is the same step as
+            <strong>Set level</strong> on the Generator panel, and it is written to the generator straight away.
+            Offered only for a stimulus that can be moved this way.
+          </td>
+        </tr>
+        <tr>
+          <td>Keep as is</td>
+          <td>Hides the box for this tone. It comes back when the tone moves by more than 1 dB.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>Two more conditions get an amber line under the cards:</p>
+    <ul>
       <li><strong>A band other than 20 Hz – 20 kHz</strong>: an amber line names the band in force.</li>
       <li>
         <strong>Exclude mains hum on</strong>: an amber line says AES17 does not allow it. Hum is part of the

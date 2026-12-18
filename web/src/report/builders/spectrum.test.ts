@@ -221,6 +221,28 @@ describe('a Freq Hz reading taken against the wrong peak', () => {
   })
 })
 
+describe('the stored readers, against gen_json as the save really writes it', () => {
+  // MeasurementSaveService serializes the device's GeneratorConfig, whose tone is
+  // (FrequencyHz, AmplitudeDbv): this is a gen_json copied from a saved QA403 result, trimmed.
+  // The readers looked for freqHz/ampDbv and found nothing in it until 2026-12-18.
+  const real = JSON.stringify({
+    left: { enabled: true, tones: [{ frequencyHz: 999.755859375, amplitudeDbv: -10, phaseRad: 0 }], kind: 'Tones', wave: { frequencyHz: 1000, levelDbv: -10, dutyPercent: 50 } },
+    right: { enabled: true, tones: [{ frequencyHz: 999.755859375, amplitudeDbv: -10, phaseRad: 0 }], kind: 'Tones' },
+    snapToBin: true,
+  })
+
+  it('reads the tones, the expected fundamental and the tones a mains line must not be taken for', () => {
+    expect(storedGeneratorTones(real)).toEqual([{ freqHz: 999.755859375, ampDbv: -10 }])
+    expect(storedStimulus(real)).toEqual({ kind: 'Tones', toneCount: 1, fundamentalHz: 999.755859375 })
+    expect(storedToneFreqsHz(real)).toEqual([999.755859375, 999.755859375])
+  })
+
+  it("carries a stored pulse's duty, which the THD+N figure it quotes moves with", () => {
+    const pulse = JSON.stringify({ left: { enabled: true, kind: 'Pulse', tones: [{ frequencyHz: 1000, amplitudeDbv: -10 }], wave: { frequencyHz: 1000, levelDbv: -10, dutyPercent: 25 } } })
+    expect(storedStimulus(pulse)).toEqual({ kind: 'Pulse', toneCount: 1, dutyPercent: 25 })
+  })
+})
+
 describe('storedStimulus', () => {
   const genJson = (left: unknown) => JSON.stringify({ left, right: { enabled: false, tones: [] } })
 

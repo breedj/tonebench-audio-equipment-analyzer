@@ -1,5 +1,6 @@
 import type { GeneratorKind, GeneratorTone, MeasurementDetail } from '../api/client'
 import type { StimulusSummary } from '../metrics'
+import { isWaveKind } from '../periodicWave'
 import {
   StreamMsgType,
   type HarmonicMarker,
@@ -321,13 +322,42 @@ export function storedMultitoneFrames(detail: MeasurementDetail): Record<number,
   return frames
 }
 
+/** One channel of a stored gen_json, as far as these readers look at it. */
+interface StoredGeneratorChannel {
+  enabled?: boolean
+  kind?: GeneratorKind
+  tones?: unknown[]
+  wave?: { dutyPercent?: number }
+}
+
+/**
+ * A channel's tones in the client's shape. **gen_json is the device's own GeneratorConfig**
+ * (MeasurementSaveService serializes it as it is), so a tone on disk is `frequencyHz` and
+ * `amplitudeDbv` -- not the `freqHz`/`ampDbv` of the endpoints' request and response records. These
+ * readers looked for the short names from 2026-09-19 until 2026-12-18, so on every real saved result
+ * a report printed no Gen row, gave the Gain tile no tones, never carried the expected fundamental
+ * and handed the Ripple section no tones to keep apart from the mains lines, while their tests,
+ * built with the short names, passed. Both spellings are read, the short one being what those
+ * fixtures and any hand-written gen_json hold.
+ */
+function storedTones(channel: StoredGeneratorChannel | undefined): GeneratorTone[] {
+  const out: GeneratorTone[] = []
+  for (const raw of channel?.tones ?? []) {
+    const t = raw as { frequencyHz?: unknown; amplitudeDbv?: unknown; freqHz?: unknown; ampDbv?: unknown } | null
+    const freqHz = t?.frequencyHz ?? t?.freqHz
+    const ampDbv = t?.amplitudeDbv ?? t?.ampDbv
+    if (typeof freqHz === 'number' && typeof ampDbv === 'number') out.push({ freqHz, ampDbv })
+  }
+  return out
+}
+
 /** The generator tones a stored result ran with, from its `genJson` — the left channel's, which the Gain tile reads. */
 export function storedGeneratorTones(genJson: string | null): GeneratorTone[] {
   if (!genJson) return []
   try {
-    const parsed = JSON.parse(genJson) as { left?: { tones?: GeneratorTone[] }; right?: { tones?: GeneratorTone[] } }
-    const tones = parsed.left?.tones?.length ? parsed.left.tones : (parsed.right?.tones ?? [])
-    return tones.filter((t) => typeof t.freqHz === 'number' && typeof t.ampDbv === 'number')
+    const parsed = JSON.parse(genJson) as { left?: StoredGeneratorChannel; right?: StoredGeneratorChannel }
+    const left = storedTones(parsed.left)
+    return left.length ? left : storedTones(parsed.right)
   } catch {
     return []
   }
@@ -344,18 +374,23 @@ export function storedGeneratorTones(genJson: string | null): GeneratorTone[] {
 export function storedStimulus(genJson: string | null): StimulusSummary | null {
   if (!genJson) return null
   try {
-    const parsed = JSON.parse(genJson) as {
-      left?: { kind?: GeneratorKind; tones?: GeneratorTone[] }
-      right?: { kind?: GeneratorKind; tones?: GeneratorTone[] }
-    }
+    const parsed = JSON.parse(genJson) as { left?: StoredGeneratorChannel; right?: StoredGeneratorChannel }
     // The enabled channel with tones, as storedGeneratorTones picks it — both channels play the
     // same stimulus (GeneratorPanel.vue), so either answers for the pair.
-    const channel = parsed.left?.tones?.length ? parsed.left : (parsed.right ?? parsed.left)
-    const tones = channel?.tones ?? []
+    const channel = storedTones(parsed.left).length ? parsed.left : (parsed.right ?? parsed.left)
+    const tones = storedTones(channel)
     if (!channel?.kind && tones.length === 0) return null
     // A gen_json that records tones but no kind is a plain tone list — `kind` is init-only with
     // Tones as its default, so that is what such a capture played.
     const kind = channel?.kind ?? 'Tones'
+    // The kinds that are not a tone list are counted the way metrics.ts's stimulusSummary counts
+    // them, so a report and the screen it was saved from give the same caveat -- noiseFigureKinds.test.ts
+    // reads every kind through both. A pulse carries its duty, its THD+N figure moving with it.
+    if (isWaveKind(kind)) {
+      return { kind, toneCount: 1, ...(kind === 'Pulse' ? { dutyPercent: channel?.wave?.dutyPercent } : {}) }
+    }
+    if (kind === 'ToneBurst') return { kind, toneCount: 1 }
+    if (kind === 'Arbitrary' || kind === 'DcLevel') return { kind, toneCount: 0 }
     // The expected fundamental, on the same terms as the live path (StimulusSummary.fundamentalHz):
     // one plain sine on its own and nothing else. Better than the live path's figure, in fact —
     // this list is the *effective*, bin-snapped one MeasurementSaveService wrote, where the staged
@@ -421,11 +456,11 @@ const MAINS_LINE_MIN_SPACING_BINS = 32
 export function storedToneFreqsHz(genJson: string | null): number[] {
   if (!genJson) return []
   try {
-    const parsed = JSON.parse(genJson) as Record<string, { enabled?: boolean; tones?: GeneratorTone[] } | undefined>
+    const parsed = JSON.parse(genJson) as { left?: StoredGeneratorChannel; right?: StoredGeneratorChannel }
     const out: number[] = []
     for (const side of [parsed.left, parsed.right]) {
       if (side?.enabled === false) continue
-      for (const tone of side?.tones ?? []) if (typeof tone?.freqHz === 'number') out.push(tone.freqHz)
+      for (const tone of storedTones(side)) out.push(tone.freqHz)
     }
     return out
   } catch {

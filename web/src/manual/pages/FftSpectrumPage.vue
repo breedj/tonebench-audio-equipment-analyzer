@@ -1819,14 +1819,16 @@ const pipeline = `flowchart TD
           <td>Ripple</td>
           <td>
             Power-supply rejection read off the mains lines of an output and a supply rail. A tab only while the View
-            menu has <strong>Ripple (PSRR)</strong> on. See <em>The Ripple tab</em> below.
+            menu has <strong>Ripple (PSRR)</strong> on. See
+            <button type="button" class="manual-link" @click="showPage('psrr')">Power-supply rejection (PSRR)</button>.
           </td>
         </tr>
         <tr>
           <td>Dynamic range</td>
           <td>
             AES17 dynamic range, read off the THD+N of a tone 60 dB below full scale. A tab only while the View
-            menu has <strong>Dynamic range (AES17)</strong> on. See <em>The Dynamic range tab</em> below.
+            menu has <strong>Dynamic range (AES17)</strong> on. See
+            <button type="button" class="manual-link" @click="showPage('dynamic-range')">Dynamic range (AES17)</button>.
           </td>
         </tr>
         <tr>
@@ -2567,136 +2569,21 @@ const pipeline = `flowchart TD
       </li>
     </ul>
 
-    <h3>The Ripple tab</h3>
+    <h3>The Ripple and Dynamic range tabs</h3>
     <p>
-      The Ripple tab reads how much of a supply's ripple an amplifier keeps off its output: its
-      <strong>power-supply rejection</strong> (PSRR). It needs no second measurement. One input reads the DUT's
-      output, the other reads its supply rail through a probe, and one capture holds both.
-    </p>
-    <p>
-      Both inputs have to be analysed: tick <strong>Left</strong> and <strong>Right</strong> in the FFT panel. Until
-      both are, the tab names the one that is missing.
-    </p>
-    <p>
-      Every capture reads the mains lines on both inputs: the mains frequency set in Configuration and its multiples,
-      up to the tenth. The tab takes the rail's line over the output's at each one. A full-wave rectifier puts its
-      ripple at twice the mains frequency, so on a 50 Hz bench the line that matters is usually 100 Hz.
-    </p>
-    <table>
-      <thead>
-        <tr><th>Control</th><th>What it does</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Supply rail on</td>
-          <td><strong>Left</strong> or <strong>Right</strong>: which input the probe is on. The other input is the output.</td>
-        </tr>
-        <tr>
-          <td>Probe ratio (N : 1)</td>
-          <td>
-            The divider between the rail and the input, 10 for a 10:1 probe. The rail's lines are read this much larger
-            than the input sees them, and the box shows the dB beside it. Put 1 for a direct connection.
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <p>
-      Both are saved with the measurement, as how the bench was cabled. Changing either re-reads the capture on
-      screen; nothing is measured again.
-    </p>
-    <p>Each row is one mains line: its frequency, the output's level, the rail's level, and the PSRR.</p>
-    <ul>
-      <li>
-        <strong>≥ before the figure</strong>: the output's line is within 10 dB of its own noise floor. The PSRR is
-        at least that much, and may be better. A longer FFT or more averages lowers the floor.
-      </li>
-      <li>
-        <strong>no ripple</strong>, greyed: the rail has nothing on this line above its floor, so there is nothing to
-        reject. A full-wave supply's odd lines usually read this way.
-      </li>
-      <li>
-        <strong>tone</strong>, greyed: the generator plays a tone, or a harmonic of one, on this line. A 1 kHz tone
-        is the twentieth line of a 50 Hz bench, and its harmonics land on others. Take the reading with the
-        generator off.
-      </li>
-    </ul>
-    <p>
-      The line above the table is the PSRR at the rail's largest line, with the output's ripple level beside it.
-    </p>
-    <p>
-      The lines are 50 or 60 Hz apart, and the tab needs 32 bins between them. Below that it says so and names the
-      bin width it needs. At 48 kHz that is an FFT size of 32768. At 192 kHz it is 131072. The figures are saved with
-      every FFT result and printed in its report under <strong>Ripple rejection</strong>.
-    </p>
-    <div class="manual-note">
-      <p>
-        <strong>A supply rail can be hundreds of volts.</strong> Never connect one straight to an analyzer input.
-        Use a blocking capacitor rated for the rail voltage, followed by a divider. Check the input's own limits in
-        the analyzer's documentation before connecting anything. Discharge the capacitor before handling it.
-      </p>
-      <p>
-        If the divider is already entered as the <strong>external input gain</strong> on that input, every level
-        the app shows is already the rail's. Then set the probe ratio to 1, or the divider is counted twice.
-      </p>
-    </div>
-    <p>
-      To try the tab without a bench, pick the simulator's
-      <button type="button" class="manual-link" @click="showPage('sim-supply-ripple')">Supply ripple (probe on the rail)</button>.
-      Every figure it should read is on that page.
-    </p>
-
-    <h3>The Dynamic range tab</h3>
-    <p>
-      The Dynamic range tab gives the <strong>dynamic range</strong> the way the AES17 standard measures it. Play
-      a tone 60 dB below the DUT's full scale. Take the tone out and measure what is left, noise and distortion.
-      Full scale over that residual is the dynamic range. At −60 dB the distortion is far below the noise, so it is
-      a noise figure. Unlike a signal-to-noise ratio taken with no signal, it catches a DUT whose noise rises when
-      a signal is present, or a noise gate that shuts on silence.
-    </p>
-    <p>
-      Nothing new is measured. The residual is the tone times the THD+N on screen, so it is read under the
-      weighting and band set in the <strong>Bandwidth &amp; weighting</strong> panel. AES17 reads 20 Hz to 20 kHz,
-      usually A-weighted, with a 997 Hz tone.
-    </p>
-    <table>
-      <thead>
-        <tr><th>Control</th><th>What it does</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Full scale (dBV)</td>
-          <td>
-            The DUT's full-scale output: a DAC's level at 0 dB FS, or an amplifier's rated output. 2 Vrms is
-            6.02 dBV. The box shows the same level in volts beside it. Saved with the measurement.
-          </td>
-        </tr>
-        <tr>
-          <td>Use the tone as full scale</td>
-          <td>Takes the tone on screen as full scale. Play the DUT at full scale, press it, then turn the generator down 60 dB.</td>
-        </tr>
-      </tbody>
-    </table>
-    <p>
-      Each input with a tone gets one line: the dynamic range, the residual in dBV, and where the tone sits
-      against full scale. The unit names the weighting: <code>dB A</code> under A-weighting, plain
-      <code>dB</code> without one. An input with no tone on it says so and gets no figure.
+      Two more tabs read figures off the same capture. Both are off until you switch them on in the chart's
+      <strong>View</strong> menu, under <strong>Extra views</strong>. Each has a chapter of its own:
     </p>
     <ul>
       <li>
-        <strong>The tone more than 1 dB from −60 dB FS</strong>: the figure is still given, with an amber line
-        saying where the tone is. A louder tone counts more distortion; a quieter one reads the same noise against
-        a smaller tone.
+        <button type="button" class="manual-link" @click="showPage('psrr')">Power-supply rejection (PSRR)</button>:
+        the <strong>Ripple (PSRR)</strong> switch.
       </li>
-      <li><strong>A band other than 20 Hz – 20 kHz</strong>: an amber line names the band in force.</li>
       <li>
-        <strong>Exclude mains hum on</strong>: an amber line says AES17 does not allow it. Hum is part of the
-        residual.
+        <button type="button" class="manual-link" @click="showPage('dynamic-range')">Dynamic range (AES17)</button>:
+        the <strong>Dynamic range (AES17)</strong> switch.
       </li>
     </ul>
-    <p>
-      Changing the full scale re-reads the capture on screen. A report prints the figures under
-      <strong>Dynamic range (AES17)</strong> once a full scale is set.
-    </p>
 
     <h3>When a harmonic is not where it should be</h3>
     <p>

@@ -12,6 +12,16 @@ describe('the glossary entries', () => {
     }
   })
 
+  // The glossary is the manual's only search, and nothing else notices a new measurement that
+  // never got an entry: the 2026-12-18 batch (PSRR, AES17, noise modulation, polarity, maximum
+  // output, gain linearity) went unfindable until someone typed "PSRR" and got nothing. So every
+  // chapter in the Measurements group must be the target of at least one entry's `see`.
+  it('points at every Measurements chapter from at least one entry', () => {
+    const named = new Set(GLOSSARY.flatMap((e) => e.see ?? []))
+    const missing = MANUAL_PAGES.filter((p) => p.group === 'Measurements' && !named.has(p.id)).map((p) => p.id)
+    expect(missing, 'Measurements chapters no glossary entry leads to').toEqual([])
+  })
+
   it('defines each term once', () => {
     const seen = new Set<string>()
     for (const entry of GLOSSARY) {

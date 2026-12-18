@@ -1376,6 +1376,55 @@ export const GLOSSARY: GlossaryEntry[] = [
     definition: 'To narrow the chart window to a smaller stretch, to look closer.',
     see: ['charts'],
   },
+  {
+    term: 'Dynamic range',
+    aliases: ['AES17', 'DR', 'dynamic range (AES17)'],
+    definition:
+      'The AES17 figure: the DUT’s full scale over the noise and distortion left when a tone 60 dB below full scale is taken out. Unlike an SNR taken in silence, it catches noise that rises with signal and a gate that shuts on silence. Read on the FFT screen’s Dynamic range tab, switched on in the chart’s View menu.',
+    see: ['dynamic-range', 'fft-spectrum'],
+  },
+  {
+    term: 'Gain linearity',
+    aliases: ['linearity', 'gain compression'],
+    definition:
+      'How far a DUT’s gain moves as the level changes, against its gain at a reference level. A flat trace is a linear stage. Read on the THD vs amplitude screen.',
+    see: ['thd-vs-amplitude'],
+  },
+  {
+    term: 'Maximum output',
+    aliases: ['max output', 'maximum output power', 'clipping point', 'rated power'],
+    definition:
+      'The highest level a DUT reaches before its THD+N crosses a limit, such as 1 %: the usual way an amplifier’s power is rated. Read on the THD vs amplitude screen.',
+    see: ['thd-vs-amplitude'],
+  },
+  {
+    term: 'Noise modulation',
+    aliases: ['noise modulation tab', 'one-third-octave noise'],
+    definition:
+      'Noise that changes with the signal level, so it is heard as a hiss that breathes with the music. Read on the THD vs amplitude screen: the noise in each one-third-octave band at every level, compared with how far noise alone would scatter.',
+    see: ['thd-vs-amplitude'],
+  },
+  {
+    term: 'Polarity',
+    aliases: ['absolute polarity', 'inverted', 'phase inversion', 'polarity check'],
+    definition:
+      'Whether a DUT passes a positive-going signal as positive-going (Normal) or flips it (Inverted). Read on the impulse response screen from the sign of the impulse’s largest swing. A DUT that rings swings both ways by nearly as much and reads Unclear.',
+    see: ['impulse-response'],
+  },
+  {
+    term: 'Simulation import',
+    aliases: ['LTspice', 'QSpice', 'SPICE', '.raw', '.qraw', 'Import sim'],
+    definition:
+      'Reading an LTspice or QSpice run into a measurement as a stored result, so a simulated circuit can be drawn beside the measured one. A .tran run goes to the FFT, THD and oscilloscope screens, an .ac run to the response and impedance screens. Press Import sim on the History tab.',
+    see: ['simulation-import'],
+  },
+  {
+    term: 'PSRR',
+    aliases: ['power-supply rejection', 'power supply rejection ratio', 'ripple', 'ripple rejection', 'supply ripple'],
+    definition:
+      'Power-supply rejection: how much of the ripple on a supply rail an amplifier keeps off its output, in dB. Read on the FFT screen’s Ripple tab, with the output on one input and the rail, through a probe, on the other. Switch the tab on in the chart’s View menu.',
+    see: ['psrr', 'fft-spectrum'],
+  },
 ]
 
 /** The letter an entry is filed under in the A–Z listing. */

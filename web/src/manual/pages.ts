@@ -390,6 +390,20 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/FftSpectrumPage.vue')),
   },
   {
+    id: 'psrr',
+    title: 'Power-supply rejection (PSRR)',
+    summary: 'How much supply ripple an amplifier keeps off its output: the FFT screen’s Ripple tab, and how to switch it on.',
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/PsrrPage.vue')),
+  },
+  {
+    id: 'dynamic-range',
+    title: 'Dynamic range (AES17)',
+    summary: 'Full scale over the noise and distortion of a −60 dB FS tone: the FFT screen’s Dynamic range tab, and how to switch it on.',
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/DynamicRangePage.vue')),
+  },
+  {
     id: 'thd-vs-frequency',
     title: 'THD vs frequency',
     summary: 'Distortion against frequency at one drive level.',

@@ -1,16 +1,14 @@
 <script setup lang="ts">
 /**
  * The row above the Harmonics tab's cards: what the three bar colours mean, the dBc / dBV / % switch
- * for the cards' last column, and Copy and CSV of the rows of every card shown.
- *
- * <p>Copy has the same fallback as the impulse screen's Acoustics tab: the in-app Browser pane
- * refuses clipboard writes, so on refusal the text is put in a box below and selected, and the
- * button says so -- never a success that did not happen.</p>
+ * for the cards' last column, and Copy and CSV of the rows of every card shown. Copy's fallback is
+ * useCopyText's.
  */
-import { computed, nextTick, ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { MetersFrame } from '../streaming/protocol'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useChartDisplay } from '../composables/useChartDisplay'
+import { useCopyText } from '../composables/useCopyText'
 import { CHANNEL_INK } from '../filters/chain'
 import { HARMONICS_UNITS, harmonicsCardRows, harmonicsExportTable, type HarmonicsUnit } from '../measurements/harmonicsCard'
 import { toCsv, toTsv } from '../measurements/impulseAnalysis'
@@ -40,28 +38,11 @@ const table = computed(() =>
 )
 const hasRows = computed(() => table.value.length > 1)
 
-const copied = ref<'copied' | 'manual' | null>(null)
-const manualText = ref('')
 const textarea = ref<HTMLTextAreaElement | null>(null)
-let copiedTimer: ReturnType<typeof setTimeout> | null = null
+const { state: copied, manualText, copy: copyText } = useCopyText(textarea)
 
-async function copy() {
-  const text = toTsv(table.value)
-  if (copiedTimer) clearTimeout(copiedTimer)
-  try {
-    if (!navigator.clipboard?.writeText) throw new Error('no clipboard')
-    await navigator.clipboard.writeText(text)
-    copied.value = 'copied'
-    copiedTimer = setTimeout(() => {
-      if (copied.value === 'copied') copied.value = null
-    }, 2500)
-  } catch {
-    manualText.value = text
-    copied.value = 'manual'
-    await nextTick()
-    textarea.value?.focus()
-    textarea.value?.select()
-  }
+function copy() {
+  return copyText(toTsv(table.value))
 }
 
 function downloadCsv() {

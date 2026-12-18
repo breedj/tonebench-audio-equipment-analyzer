@@ -67,6 +67,7 @@ import HarmonicsToolbar from './components/HarmonicsToolbar.vue'
 import ImdProductsTable from './components/ImdProductsTable.vue'
 import MultitoneTable from './components/MultitoneTable.vue'
 import OtherPeaksTable from './components/OtherPeaksTable.vue'
+import OtherPeaksToolbar from './components/OtherPeaksToolbar.vue'
 import RippleTable from './components/RippleTable.vue'
 import NoiseModulationPanel from './components/NoiseModulationPanel.vue'
 import DynamicRangePanel from './components/DynamicRangePanel.vue'
@@ -684,7 +685,7 @@ const showFundamentalMarkers = computed(() => stimulusKind.value === 'Tones' || 
 // chart column's own width rather than half of it, which is what it took while these grids spanned
 // the whole view: there, full width was 1700 px of four mono columns; here it is the chart's width,
 // so the table lines up with the trace it is a reading of.
-// The channels whose Harmonics cards are shown, for the tab's Copy and CSV.
+// The channels whose Harmonics and Other peaks cards are shown, for those tabs' Copy and CSV.
 const harmonicsChannels = computed<(0 | 1)[]>(() => [
   ...(chartVisibleL.value ? [0 as const] : []),
   ...(chartVisibleR.value ? [1 as const] : []),
@@ -12011,10 +12012,17 @@ onBeforeUnmount(() => stopLoadPolling?.())
                 </div>
               </template>
               <template #tab-other-peaks>
-                <div class="p-3">
+                <div class="flex flex-col gap-3 p-3">
+                  <OtherPeaksToolbar
+                    v-if="showFundamentalMarkers && (chartVisibleL || chartVisibleR)"
+                    :meters="meters"
+                    :channels="harmonicsChannels"
+                    :mains-hz="mainsFrequencyHz"
+                    :subject="currentType?.name ?? null"
+                  />
                   <div v-if="showFundamentalMarkers && (chartVisibleL || chartVisibleR)" :class="peakTableGridClass">
-                    <OtherPeaksTable v-if="chartVisibleL" :meters="meters" :channel="0" channel-label="L" />
-                    <OtherPeaksTable v-if="chartVisibleR" :meters="meters" :channel="1" channel-label="R" />
+                    <OtherPeaksTable v-if="chartVisibleL" :meters="meters" :channel="0" channel-label="L" :mains-hz="mainsFrequencyHz" />
+                    <OtherPeaksTable v-if="chartVisibleR" :meters="meters" :channel="1" channel-label="R" :mains-hz="mainsFrequencyHz" />
                   </div>
                   <p v-else class="text-[12px] text-neutral-500 dark:text-neutral-400">
                     No other peaks to list: they are found relative to a single fundamental, and this stimulus has none.

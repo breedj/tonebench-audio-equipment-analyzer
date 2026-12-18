@@ -2123,6 +2123,88 @@ const pipeline = `flowchart TD
       </tbody>
     </table>
 
+    <h3>The Other peaks tab</h3>
+    <p>
+      Laid out like the Harmonics tab, so the two read against each other: one card per input, with its colour down
+      the left edge.
+    </p>
+    <ul>
+      <li>
+        <strong>The header</strong> gives the fundamental every dBc is measured against, the largest other peak, and
+        the <strong>SFDR</strong>: spurious-free dynamic range, the fundamental over the largest line in the spectrum,
+        harmonics included. When that line is a harmonic, the header says so. A short line counts the peaks of each
+        kind.
+      </li>
+      <li>
+        <strong>The chart</strong> draws each peak as a stem on a log frequency axis, in dBc, with the fundamental as
+        a dashed line.
+      </li>
+      <li>
+        <strong>The table</strong> lists the peaks with their rank, frequency, level and a small bar. Under the
+        frequency it says what the peak lies on. Click a column heading to sort by it. <code>#</code> stays the
+        peak's rank in the strongest-first list.
+      </li>
+    </ul>
+    <p>Each peak is coloured by what it lies on. The first of these that fits wins:</p>
+    <table>
+      <thead>
+        <tr><th>Colour</th><th>What it lies on</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Violet</td>
+          <td>
+            A whole multiple of the mains frequency set in Configuration, up to the 40th: <code>3 × 50 Hz</code>. The
+            match allows two bins or 0.2 % of the line, the grid itself drifting.
+          </td>
+        </tr>
+        <tr>
+          <td>Slate</td>
+          <td>A harmonic of the tone above the orders the Harmonics tab lists: <code>H13</code>.</td>
+        </tr>
+        <tr>
+          <td>Teal</td>
+          <td>
+            The tone or its second or third harmonic, plus or minus one to three mains multiples: <code>f0 + 100 Hz</code>.
+            Hum modulating the signal puts lines here.
+          </td>
+        </tr>
+        <tr>
+          <td>The input's own colour</td>
+          <td>None of those. These are the ones to look into.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      The match is on frequency alone, so it says where a line lies, not what caused it. Around a round tone, a
+      mains sideband can land on the mains grid itself: 950 and 1050 Hz around 1 kHz on a 50 Hz bench. Those read as
+      mains. Test at 997 Hz to keep the two apart.
+    </p>
+    <p>
+      On an input with no tone on it, the "fundamental" is only the noise bin the search landed on. The card then
+      says <strong>dBc is against noise, not a tone</strong>, leaves the SFDR out, and widens the chart upwards for
+      the lines above 0 dBc.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Control</th><th>What it does</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Show top</td>
+          <td>How many of the strongest peaks each card lists. Both cards share it.</td>
+        </tr>
+        <tr>
+          <td>dBc / dBV / %</td>
+          <td>The unit of the last column. It is the Harmonics tab's switch, so the two tables are always in one unit.</td>
+        </tr>
+        <tr>
+          <td>Copy, CSV</td>
+          <td>The rows of both cards, with what each peak lies on, as tab-separated text or a CSV file.</td>
+        </tr>
+      </tbody>
+    </table>
+
     <h3>Readout chips</h3>
     <p>
       The chips are on the toolbar. First comes one violet <strong>Gen</strong> chip that summarises what the
@@ -2590,7 +2672,8 @@ const pipeline = `flowchart TD
       </li>
       <li>
         <strong>Other peaks</strong> lists everything that is neither of those, largest first, as many as you ask
-        for. It covers mains hum and its harmonics, intermodulation products and spurs.
+        for. It covers mains hum and its harmonics, intermodulation products and spurs. See <em>The Other peaks
+        tab</em> above.
       </li>
     </ul>
     <p>A peak in Other peaks is a local maximum of the spectrum. Each one claims the window's main lobe around it.</p>

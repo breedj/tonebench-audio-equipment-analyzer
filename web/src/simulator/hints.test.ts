@@ -34,6 +34,7 @@ const ALL_MODELS: SimulatedDutModel[] = [
   'StereoPotentiometer',
   'WarmingAmplifier',
   'BalancedInputCommonMode',
+  'SupplyRipple',
 ]
 
 describe('simulatorHint', () => {

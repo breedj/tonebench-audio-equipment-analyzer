@@ -11,6 +11,13 @@ import { formatPeakSort, parsePeakSort, type PeakSort } from '../measurements/pe
 import type { AnnotationStyle, ChartAnnotation } from '../measurements/chartAnnotations'
 import { useProjects } from './useProjects'
 import { useAnnotations } from './useAnnotations'
+import {
+  clampRippleDivider,
+  DEFAULT_RIPPLE_DIVIDER,
+  DEFAULT_RIPPLE_SUPPLY_CHANNEL,
+  parseRippleSupplyChannel,
+  type RippleSupplyChannel,
+} from '../ripple/psrr'
 
 // Module-level singleton, same pattern as useMeasurements.ts / useSpectrumConfig.ts — the chart
 // itself and the display-options column (a separate sibling in the layout, not nested inside the
@@ -67,6 +74,13 @@ const showSpectrogram = ref(false)
 const showOscilloscope = ref(true)
 const showHarmonics = ref(true)
 const showOtherPeaks = ref(false)
+// The Ripple tab -- power-supply rejection off the mains lines of an output and a supply rail (see
+// ripple/psrr.ts). Off by default, like Other peaks: it needs a probe on a rail to mean anything.
+// Which input carries the rail and the probe's ratio are the tab's own settings and are stored with
+// the measurement, the cabling being part of how it was taken.
+const showRipple = ref(false)
+const rippleSupplyChannel = ref<RippleSupplyChannel>(DEFAULT_RIPPLE_SUPPLY_CHANNEL)
+const rippleDivider = ref(DEFAULT_RIPPLE_DIVIDER)
 
 // The chart's level unit (see spectrumUnits.ts) and the DUT gain the input-referred unit and the
 // "Noise in" tile divide by. Both are edited in ChartDisplayPanel's Level range section, the gain
@@ -133,7 +147,8 @@ let restoring = false
 watch([
   yTop, yBottom, xFrom, xTo, thickLines, showDataPoints, showMinMax, showPeakHold, showMean, showFftTrace,
   autofitOnDone,
-  showSpectrogram, showOscilloscope, showHarmonics, showOtherPeaks, spectrumUnit, dutGainDb, showWeightingCurve,
+  showSpectrogram, showOscilloscope, showHarmonics, showOtherPeaks, showRipple, rippleSupplyChannel, rippleDivider,
+  spectrumUnit, dutGainDb, showWeightingCurve,
   showHarmonicMarkers, harmonicMarkerUnit,
   harmonicsSort, otherPeaksSort, liveAnnotations,
 ], () => {
@@ -206,6 +221,10 @@ export interface StoredSpectrumDisplay {
   chartShowOscilloscope?: boolean | null
   chartShowHarmonics?: boolean | null
   chartShowOtherPeaks?: boolean | null
+  /** The Ripple tab, and its two settings: the rail's input (0 left, 1 right) and the probe's N for N:1. */
+  chartShowRipple?: boolean | null
+  chartRippleSupplyChannel?: number | null
+  chartRippleDivider?: number | null
   chartUnit?: string | null
   dutGainDb?: number | null
   chartShowWeightingCurve?: boolean | null
@@ -366,6 +385,11 @@ export function useChartDisplay() {
     showOscilloscope.value = loaded?.chartShowOscilloscope ?? true
     showHarmonics.value = loaded?.chartShowHarmonics ?? true
     showOtherPeaks.value = loaded?.chartShowOtherPeaks ?? false
+    showRipple.value = loaded?.chartShowRipple ?? false
+    rippleSupplyChannel.value = parseRippleSupplyChannel(loaded?.chartRippleSupplyChannel)
+    rippleDivider.value = typeof loaded?.chartRippleDivider === 'number'
+      ? clampRippleDivider(loaded.chartRippleDivider)
+      : DEFAULT_RIPPLE_DIVIDER
     spectrumUnit.value = parseSpectrumUnit(loaded?.chartUnit)
     dutGainDb.value = loaded?.dutGainDb ?? 0
     showWeightingCurve.value = loaded?.chartShowWeightingCurve ?? false
@@ -422,6 +446,9 @@ export function useChartDisplay() {
     showOscilloscope,
     showHarmonics,
     showOtherPeaks,
+    showRipple,
+    rippleSupplyChannel,
+    rippleDivider,
     spectrumUnit,
     dutGainDb,
     showWeightingCurve,

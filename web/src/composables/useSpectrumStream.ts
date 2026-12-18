@@ -15,6 +15,7 @@ import {
   decodeImpedanceFrame,
   decodeImpedanceProgressFrame,
   decodeMultitoneFrame,
+  decodeMainsLinesFrame,
   encodeSetScopeShown,
   encodeSetViewport,
   STREAM_FLAG_IMD_SWEEP,
@@ -26,6 +27,7 @@ import {
   type IntermodulationFrame,
   type MetersFrame,
   type MultitoneFrame,
+  type MainsLinesFrame,
   type NoiseFiguresFrame,
   type ScopeFrame,
   type SpectrumFrame,
@@ -49,6 +51,8 @@ export interface FftDisplayState {
   imdUnresolved: Record<number, boolean>
   multitone: Record<number, MultitoneFrame>
   noise: Record<number, NoiseFiguresFrame>
+  /** The Ripple tab's lines. Optional so a state built before it reads as empty. */
+  mainsLines?: Record<number, MainsLinesFrame>
   scope: Record<number, ScopeFrame>
   scopeResidual: Record<number, ScopeFrame>
   /** See useSpectrumStream's `scopeResidualWithheld`. Optional so a state built before it reads as false. */
@@ -98,6 +102,9 @@ export function useSpectrumStream() {
   // Every tick, fundamental or not: the band RMS, the noise density, the window's ENBW and the
   // weighting in effect. Cleared with `meters` by the owner for the same reason.
   const noise = shallowRef<Record<number, NoiseFiguresFrame>>({})
+  // Every tick on the FFT screen, like `noise`: the mains frequency and its multiples on each
+  // channel, which the Ripple tab compares between a DUT's output and its supply rail.
+  const mainsLines = shallowRef<Record<number, MainsLinesFrame>>({})
   const scope = shallowRef<Record<number, ScopeFrame>>({})
   // The same tick's scope tails with the fundamental removed (STREAM_FLAG_SCOPE_RESIDUAL); empty
   // unless the pipeline's ScopeResidual option is on and a fundamental was found. Published as one
@@ -307,6 +314,8 @@ const outputImpedance = useOutputImpedance()
         }
       } else if (header.msgType === StreamMsgType.Multitone) {
         multitone.value = { ...multitone.value, [header.channel]: decodeMultitoneFrame(event.data) }
+      } else if (header.msgType === StreamMsgType.MainsLines) {
+        mainsLines.value = { ...mainsLines.value, [header.channel]: decodeMainsLinesFrame(event.data) }
       } else if (header.msgType === StreamMsgType.Scope) {
         ingestScopeFrame(header.seq, header.channel, decodeScopeFrame(event.data), (header.flags & STREAM_FLAG_SCOPE_RESIDUAL) !== 0)
       } else if (header.msgType === StreamMsgType.SweepPoint) {
@@ -383,6 +392,7 @@ const outputImpedance = useOutputImpedance()
       imdUnresolved: imdUnresolved.value,
       multitone: multitone.value,
       noise: noise.value,
+      mainsLines: mainsLines.value,
       scope: scope.value,
       scopeResidual: scopeResidual.value,
       scopeResidualWithheld: scopeResidualWithheld.value,
@@ -402,6 +412,7 @@ const outputImpedance = useOutputImpedance()
     imdUnresolved.value = state?.imdUnresolved ?? {}
     multitone.value = state?.multitone ?? {}
     noise.value = state?.noise ?? {}
+    mainsLines.value = state?.mainsLines ?? {}
     scope.value = state?.scope ?? {}
     scopeResidual.value = state?.scopeResidual ?? {}
     scopeResidualWithheld.value = state?.scopeResidualWithheld ?? false
@@ -416,6 +427,7 @@ const outputImpedance = useOutputImpedance()
     imdUnresolved,
     multitone,
     noise,
+    mainsLines,
     scope,
     scopeResidual,
     scopeResidualWithheld,

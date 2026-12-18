@@ -194,4 +194,14 @@ public sealed record NoiseFigures(
     /// whatever the setting says by the time somebody looks.</para>
     /// </summary>
     bool MainsExcluded = false,
-    float MainsFrequencyHz = 0.0f);
+    float MainsFrequencyHz = 0.0f,
+    /// <summary>
+    /// The mains frequency and its multiples as this channel's record has them, for the FFT screen's
+    /// Ripple tab: power-supply rejection is the ratio of the supply rail's lines to the output's.
+    /// Null where the options asked for none (<see cref="SpectrumPipelineOptions.MainsLinesHz"/>),
+    /// which is every runner. Here rather than on <see cref="SpectrumMeters"/> because the reading is
+    /// taken with the generator off, where there is no fundamental and so no meters at all; and
+    /// measured on the <i>unweighted</i> spectrum, as the harmonics are, the weighting being a
+    /// statement about noise.
+    /// </summary>
+    MainsLineResult? MainsLines = null);

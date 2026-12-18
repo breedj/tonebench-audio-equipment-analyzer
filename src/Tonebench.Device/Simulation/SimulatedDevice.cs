@@ -253,6 +253,9 @@ public sealed class SimulatedDevice : IAnalyzerDevice
         // per stream like the three above, and rebuilt below when the knob moves.
         var externalSource = new SimulatedExternalSource(_profile.ExternalSource, config.SampleRateHz);
         var externalSourceModel = _profile.ExternalSource;
+        // The supply-ripple bench's decoupling filter is stateful too; built when the model is
+        // selected and rebuilt when it, or the mains frequency it ripples at, changes.
+        SimulatedSupplyRipple? supplyRipple = null;
 
         var period = TimeSpan.FromSeconds(config.BlockFrameCount / config.SampleRateHz);
         using var timer = new PeriodicTimer(period);
@@ -285,6 +288,11 @@ public sealed class SimulatedDevice : IAnalyzerDevice
             // that no longer exist.
             if (dut?.Model != profile.Dut)
                 dut = SimulatedDut.For(profile.Dut, config.SampleRateHz);
+
+            if (!profile.Dut.IsSupplyRipple())
+                supplyRipple = null;
+            else if (supplyRipple is null || supplyRipple.MainsHz != profile.HumFundamentalHz)
+                supplyRipple = new SimulatedSupplyRipple(profile.HumFundamentalHz, config.SampleRateHz);
 
             if (externalSourceModel != profile.ExternalSource)
             {
@@ -377,6 +385,9 @@ public sealed class SimulatedDevice : IAnalyzerDevice
                 // the two channels of one frame being the same instant of one shaft position.
                 var (potLeft, potRight) = pot is null ? (1.0, 1.0) : pot.GainsAt(t);
 
+                // The rail and what of it reaches the output, once per frame: one filter, both inputs.
+                var (railV, coupledV) = supplyRipple is null ? (0.0, 0.0) : supplyRipple.Next(absoluteFrame);
+
                 // Every channel's own output first, then the mix: the crosstalk model needs the
                 // *other* channel's post-DUT output, which does not exist yet inside a single pass.
                 for (int ch = 0; ch < config.ChannelCount; ch++)
@@ -428,6 +439,16 @@ public sealed class SimulatedDevice : IAnalyzerDevice
                     // The warming amplifier, where a DUT would be: on the left only, like a DUT.
                     if (warmUp is not null && ch == 0)
                         generated = warmUp.Process(generated, t);
+
+                    // The supply-ripple bench: the rail's ripple, through the stage's rejection, on
+                    // the output; and the right input is a probe on the rail, not the generator tap.
+                    if (supplyRipple is not null)
+                    {
+                        if (ch == 0)
+                            generated += coupledV;
+                        else if (ch == 1)
+                            generated = railV / SimulatedSupplyRipple.ProbeRatio;
+                    }
 
                     // The amplifier's output terminals are the left channel: what the DUT model
                     // produced is the open-circuit output, and the load hangs on it here — after

@@ -863,8 +863,9 @@ public sealed class SpectrumPipeline(
                     var meters = SpectrumRecordAnalyzer.ComputeMeters(
                         psd, psdWeighted, retained.PeakDbv, retained.TotalRmsDbv, options,
                         retained.AveragesTaken, retained.ExternalGainDb);
-                    var noise = SpectrumRecordAnalyzer.ComputeNoiseFigures(
-                        psdWeighted, meters, sums.EnbwHz(sampleRateHz), options);
+                    var noise = SpectrumRecordAnalyzer.WithMainsLines(
+                        SpectrumRecordAnalyzer.ComputeNoiseFigures(psdWeighted, meters, sums.EnbwHz(sampleRateHz), options),
+                        psd, options);
 
                     retained.Meters = meters;
                     retained.Noise = noise;
@@ -952,7 +953,11 @@ public sealed class SpectrumPipeline(
 
                 // Ahead of the spectrum frame it describes, exactly as a tick sends them.
                 if (withFigures && retained.Noise is { } noise)
+                {
                     Emit(StreamFrame.EncodeNoiseFigures(channel, retained.Seq, noise, held: false));
+                    if (noise.MainsLines is { } mainsLines)
+                        Emit(StreamFrame.EncodeMainsLines(channel, retained.Seq, mainsLines, held: false));
+                }
 
                 int overviewLoBin = Math.Clamp((int)Math.Round(displayLoFreqHz / retained.BinSizeHz), 1, specLen - 2);
 
@@ -1731,6 +1736,7 @@ public sealed class SpectrumPipeline(
             var meters = SpectrumRecordAnalyzer.ComputeMeters(psd, psdWeighted, peakDbv, totalRmsDbv, options, averagesTaken,
                 (float)(externalGain?.GainDb(channelIndex) ?? 0.0));
             var noise = SpectrumRecordAnalyzer.ComputeNoiseFigures(psdWeighted, meters, window.Sums.EnbwHz(_sampleRateHz), options);
+            noise = SpectrumRecordAnalyzer.WithMainsLines(noise, psd, options);
 
             // Past the flush-generation check above, so a record that gets discarded is never logged
             // as though it had been displayed -- the log has to describe what the user actually saw.
@@ -1794,6 +1800,8 @@ public sealed class SpectrumPipeline(
             // Ahead of the spectrum frame it describes: the client stamps each spectrum frame with
             // the ENBW of the most recent noise frame, which is what converts it to dBV/sqrt(Hz).
             hub.Broadcast(StreamFrame.EncodeNoiseFigures(channel, seq, noise, singleShotComplete));
+            if (noise.MainsLines is { } mainsLines)
+                hub.Broadcast(StreamFrame.EncodeMainsLines(channel, seq, mainsLines, singleShotComplete));
             BroadcastSpectrumFrame(channel, seq, ampPower, binSizeHz, options);
             if (meters is not null)
             {

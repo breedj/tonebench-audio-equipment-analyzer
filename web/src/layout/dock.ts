@@ -135,6 +135,7 @@ export const WINDOW_TABS: ReadonlySet<string> = new Set([
   'readouts',
   'harmonics',
   'other-peaks',
+  'ripple',
   'annotations',
   'notes',
   'history',

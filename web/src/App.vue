@@ -66,6 +66,7 @@ import HarmonicsTable from './components/HarmonicsTable.vue'
 import ImdProductsTable from './components/ImdProductsTable.vue'
 import MultitoneTable from './components/MultitoneTable.vue'
 import OtherPeaksTable from './components/OtherPeaksTable.vue'
+import RippleTable from './components/RippleTable.vue'
 import MeasurementNotesPanel from './components/MeasurementNotesPanel.vue'
 import CollapsibleSection from './components/CollapsibleSection.vue'
 import HistoryTable from './components/HistoryTable.vue'
@@ -422,6 +423,7 @@ const {
   imdUnresolved,
   multitone,
   noise,
+  mainsLines,
   scope,
   scopeResidual,
   scopeResidualWithheld,
@@ -439,6 +441,9 @@ watch(
     captureTones.value = nextCaptureTones(captureTones.value, next)
   },
 )
+// Every tone either channel played during that capture, for the Ripple tab: a mains line that is
+// one of them, or a harmonic of one, is not ripple.
+const captureToneFreqsHz = computed(() => [...(captureTones.value[0] ?? []), ...(captureTones.value[1] ?? [])].map((t) => t.freqHz))
 const {
   overlays,
   load: loadMeasurements,
@@ -504,6 +509,9 @@ const {
   showOscilloscope: chartShowOscilloscope,
   showHarmonics: chartShowHarmonics,
   showOtherPeaks: chartShowOtherPeaks,
+  showRipple: chartShowRipple,
+  rippleSupplyChannel: chartRippleSupplyChannel,
+  rippleDivider: chartRippleDivider,
   visibleL: chartVisibleL,
   visibleR: chartVisibleR,
   spectrumUnit: chartSpectrumUnit,
@@ -543,6 +551,7 @@ const fftDrawerTabList = computed(() =>
     oscilloscope: chartShowOscilloscope.value,
     harmonics: chartShowHarmonics.value,
     otherPeaks: chartShowOtherPeaks.value,
+    ripple: chartShowRipple.value,
   }),
 )
 const drawerBadges = computed(() => ({
@@ -6267,6 +6276,12 @@ function buildLiveSubject(): ReportSubject | null {
       // DeviceStatus's tones — MetricsPanel.vue decides the same thing from the same place.
       stimulus: stimulusSummary(stimulusKind.value, stimulusTones, stimulusMultitone),
       loadOhms: loadOhms.value,
+      ripple: {
+        lines: mainsLines.value,
+        supplyChannel: chartRippleSupplyChannel.value,
+        divider: chartRippleDivider.value,
+        toneFreqsHz: captureToneFreqsHz.value,
+      },
       scope: scope.value,
       scopeResidual: scopeResidual.value,
       status: status.value,
@@ -6900,6 +6915,9 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     chartShowOscilloscope: chartShowOscilloscope.value,
     chartShowHarmonics: chartShowHarmonics.value,
     chartShowOtherPeaks: chartShowOtherPeaks.value,
+    chartShowRipple: chartShowRipple.value,
+    chartRippleSupplyChannel: chartRippleSupplyChannel.value,
+    chartRippleDivider: chartRippleDivider.value,
     // How the harmonics and other-peaks tables are sorted -- display only, like the toggles above.
     chartHarmonicsSort: chartStoredHarmonicsSort(),
     chartOtherPeaksSort: chartStoredOtherPeaksSort(),
@@ -11946,6 +11964,11 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   <p v-else class="text-[12px] text-neutral-500 dark:text-neutral-400">
                     No other peaks to list: they are found relative to a single fundamental, and this stimulus has none.
                   </p>
+                </div>
+              </template>
+              <template #tab-ripple>
+                <div class="p-3">
+                  <RippleTable :mains-lines="mainsLines" :tone-freqs-hz="captureToneFreqsHz" />
                 </div>
               </template>
               <template #tab-annotations>

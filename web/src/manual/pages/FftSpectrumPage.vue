@@ -1751,8 +1751,9 @@ const pipeline = `flowchart TD
         <strong>Harmonic markers</strong>, with dBc or dBV for their labels. Also <strong>Weighting curve</strong>.
       </li>
       <li>
-        Whether the <strong>Spectrogram</strong>, <strong>Oscilloscope</strong>, <strong>Harmonics</strong> and
-        <strong>Other peaks</strong> have a tab in the results drawer. Turning one on opens the drawer on it.
+        Whether the <strong>Spectrogram</strong>, <strong>Oscilloscope</strong>, <strong>Harmonics</strong>,
+        <strong>Other peaks</strong> and <strong>Ripple (PSRR)</strong> have a tab in the results drawer. Turning one
+        on opens the drawer on it.
       </li>
       <li><strong>Autofit when measurement done</strong>.</li>
     </ul>
@@ -1811,6 +1812,13 @@ const pipeline = `flowchart TD
                 table too.
               </li>
             </ul>
+          </td>
+        </tr>
+        <tr>
+          <td>Ripple</td>
+          <td>
+            Power-supply rejection read off the mains lines of an output and a supply rail. A tab only while the View
+            menu has <strong>Ripple (PSRR)</strong> on. See <em>The Ripple tab</em> below.
           </td>
         </tr>
         <tr>
@@ -1915,7 +1923,7 @@ const pipeline = `flowchart TD
       </li>
     </ul>
     <p>
-      These panels can also go into <strong>a window of their own</strong>: Readouts, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Annotations, Notes and History. Use a window for a second monitor.
+      These panels can also go into <strong>a window of their own</strong>: Readouts, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Ripple, Annotations, Notes and History. Use a window for a second monitor.
     </p>
     <ul>
       <li>
@@ -2550,6 +2558,84 @@ const pipeline = `flowchart TD
         card for the channel you are not measuring.
       </li>
     </ul>
+
+    <h3>The Ripple tab</h3>
+    <p>
+      The Ripple tab reads how much of a supply's ripple an amplifier keeps off its output: its
+      <strong>power-supply rejection</strong> (PSRR). It needs no second measurement. One input reads the DUT's
+      output, the other reads its supply rail through a probe, and one capture holds both.
+    </p>
+    <p>
+      Both inputs have to be analysed: tick <strong>Left</strong> and <strong>Right</strong> in the FFT panel. Until
+      both are, the tab names the one that is missing.
+    </p>
+    <p>
+      Every capture reads the mains lines on both inputs: the mains frequency set in Configuration and its multiples,
+      up to the tenth. The tab takes the rail's line over the output's at each one. A full-wave rectifier puts its
+      ripple at twice the mains frequency, so on a 50 Hz bench the line that matters is usually 100 Hz.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Control</th><th>What it does</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Supply rail on</td>
+          <td><strong>Left</strong> or <strong>Right</strong>: which input the probe is on. The other input is the output.</td>
+        </tr>
+        <tr>
+          <td>Probe ratio (N : 1)</td>
+          <td>
+            The divider between the rail and the input, 10 for a 10:1 probe. The rail's lines are read this much larger
+            than the input sees them, and the box shows the dB beside it. Put 1 for a direct connection.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      Both are saved with the measurement, as how the bench was cabled. Changing either re-reads the capture on
+      screen; nothing is measured again.
+    </p>
+    <p>Each row is one mains line: its frequency, the output's level, the rail's level, and the PSRR.</p>
+    <ul>
+      <li>
+        <strong>≥ before the figure</strong>: the output's line is within 10 dB of its own noise floor. The PSRR is
+        at least that much, and may be better. A longer FFT or more averages lowers the floor.
+      </li>
+      <li>
+        <strong>no ripple</strong>, greyed: the rail has nothing on this line above its floor, so there is nothing to
+        reject. A full-wave supply's odd lines usually read this way.
+      </li>
+      <li>
+        <strong>tone</strong>, greyed: the generator plays a tone, or a harmonic of one, on this line. A 1 kHz tone
+        is the twentieth line of a 50 Hz bench, and its harmonics land on others. Take the reading with the
+        generator off.
+      </li>
+    </ul>
+    <p>
+      The line above the table is the PSRR at the rail's largest line, with the output's ripple level beside it.
+    </p>
+    <p>
+      The lines are 50 or 60 Hz apart, and the tab needs 32 bins between them. Below that it says so and names the
+      bin width it needs. At 48 kHz that is an FFT size of 32768. At 192 kHz it is 131072. The figures are saved with
+      every FFT result and printed in its report under <strong>Ripple rejection</strong>.
+    </p>
+    <div class="manual-note">
+      <p>
+        <strong>A supply rail can be hundreds of volts.</strong> Never connect one straight to an analyzer input.
+        Use a blocking capacitor rated for the rail voltage, followed by a divider. Check the input's own limits in
+        the analyzer's documentation before connecting anything. Discharge the capacitor before handling it.
+      </p>
+      <p>
+        If the divider is already entered as the <strong>external input gain</strong> on that input, every level
+        the app shows is already the rail's. Then set the probe ratio to 1, or the divider is counted twice.
+      </p>
+    </div>
+    <p>
+      To try the tab without a bench, pick the simulator's
+      <button type="button" class="manual-link" @click="showPage('sim-supply-ripple')">Supply ripple (probe on the rail)</button>.
+      Every figure it should read is on that page.
+    </p>
 
     <h3>When a harmonic is not where it should be</h3>
     <p>

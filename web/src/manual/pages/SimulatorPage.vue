@@ -160,7 +160,7 @@ const knobRules = `flowchart TD
           <td>
             <p>
               Which device or fixture the simulator pretends is in the path. The default,
-              <strong>Straight wire</strong>, is nothing at all. The dropdown has seven groups. They are
+              <strong>Straight wire</strong>, is nothing at all. The dropdown has eight groups. They are
               listed below, and every model has a page of its own.
             </p>
             <p>
@@ -486,7 +486,7 @@ const knobRules = `flowchart TD
       chart's own decimation.
     </p>
     <p>
-      Which model a measurement needs is not obvious from its name. So the DUT dropdown has seven groups.
+      Which model a measurement needs is not obvious from its name. So the DUT dropdown has eight groups.
       Each group name says what its models are for:
     </p>
     <ol>
@@ -497,8 +497,9 @@ const knobRules = `flowchart TD
       <li><strong>Stereo — both channels at once</strong></li>
       <li><strong>Over time — for the monitor</strong></li>
       <li><strong>Balanced input — for CMRR</strong></li>
+      <li><strong>Supply — for the Ripple tab</strong></li>
     </ol>
-    <p>The dropdown holds 31 models. Each one has a row and a link below.</p>
+    <p>The dropdown holds 32 models. Each one has a row and a link below.</p>
 
     <h3>The amber line above the chart</h3>
     <p>
@@ -986,6 +987,33 @@ const knobRules = `flowchart TD
             frequency.
           </td>
           <td>CMRR of 70 dB at low frequencies, 65 dB at 1.5 kHz and about 35 dB at 20 kHz.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>Supply — for the Ripple tab</h3>
+    <p>
+      This model puts a supply rail on the right input, through a probe, and the amplifier it feeds on the left. It
+      replaces whatever the right input would have read.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Model</th>
+          <th>What it is</th>
+          <th>Should read</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <button type="button" class="manual-link" @click="showPage('sim-supply-ripple')">Supply ripple (probe on the rail)</button>
+          </td>
+          <td>
+            A 2 V peak-to-peak sawtooth at twice the mains frequency on the rail, read through 10:1. It reaches the
+            output 30 dB down, improving 6 dB an octave above a 20 Hz decoupling corner.
+          </td>
+          <td>PSRR of 44.2 dB at 100 Hz and 50.0 dB at 200 Hz on a 50 Hz bench.</td>
         </tr>
       </tbody>
     </table>

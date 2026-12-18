@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { MeasurementDetail } from '../../api/client'
 import { createSpectrumDisplaySource } from '../../composables/useChartDisplay'
 import { defaultReportElements, migrateStoredElements, reportElementsForKind } from '../elements'
-import { storedCaptureSuspect, storedGeneratorTones, storedIntermodulationFrames, storedLoadOhms, storedMetersFrames, storedMultitoneFrames, storedNoiseFrames, storedStimulus } from '../spectrumFrames'
+import { storedCaptureSuspect, storedGeneratorTones, storedIntermodulationFrames, storedLoadOhms, storedMainsLineFrames, storedMetersFrames, storedMultitoneFrames, storedNoiseFrames, storedRippleSettings, storedStimulus, storedToneFreqsHz } from '../spectrumFrames'
 import { NO_WEIGHTING } from '../../weighting'
 import type { StimulusSummary } from '../../metrics'
 import type { ReportSubject } from '../types'
 import { chapterSections } from './index'
-import { harmonicsSections, metricsSections, multitoneSections, otherPeaksSections } from './spectrum'
+import { harmonicsSections, metricsSections, multitoneSections, otherPeaksSections, rippleSections } from './spectrum'
 
 /** A stored FFT result the way MeasurementSaveService writes one: a metric row per meter and a pair per harmonic. */
 const detail: MeasurementDetail = {
@@ -320,6 +320,7 @@ describe('report element defaults', () => {
       'metrics',
       'harmonics',
       'otherPeaks',
+      'ripple',
       'annotations',
       'oscilloscope',
       'spectrogram',
@@ -333,6 +334,7 @@ describe('report element defaults', () => {
       'metrics',
       'harmonics',
       'otherPeaks',
+      'ripple',
       'annotations',
       'oscilloscope',
       'spectrogram',
@@ -653,3 +655,76 @@ describe('otherPeaksSections', () => {
   })
 })
 
+
+describe('rippleSections', () => {
+  /** A stored result's `mains_*` rows as MainsLineMetrics writes them: L the output, R the rail through 10:1. */
+  function rippleDetail(): MeasurementDetail {
+    const rows = (lines: [number, number, number][]) => {
+      const m: Record<string, number> = { mains_hz: 50, mains_bin_hz: 0.732 }
+      for (const [order, dbv, floor] of lines) {
+        m[`mains_l${order}_hz`] = 50 * order
+        m[`mains_l${order}_dbv`] = dbv
+        m[`mains_l${order}_floor_dbv`] = floor
+      }
+      return m
+    }
+    return {
+      ...detail,
+      genJson: JSON.stringify({ left: { enabled: false, tones: [] }, right: { enabled: false, tones: [] } }),
+      paramsJson: JSON.stringify({ chartRippleSupplyChannel: 1, chartRippleDivider: 10 }),
+      channelsData: [
+        { channel: 0, columns: [], metrics: rows([[1, -150, -150], [2, -80, -140], [3, -145, -142]]), enbwHz: 2.197 },
+        { channel: 1, columns: [], metrics: rows([[1, -150, -150], [2, -16, -140], [3, -20, -140]]), enbwHz: 2.197 },
+      ],
+    }
+  }
+
+  function subjectWith(d: MeasurementDetail): ReportSubject {
+    const subject = subjectOf([])
+    if (subject.data.kind !== 'spectrum') throw new Error('not a spectrum subject')
+    subject.data.ripple = {
+      lines: storedMainsLineFrames(d),
+      ...storedRippleSettings(d.paramsJson),
+      toneFreqsHz: storedToneFreqsHz(d.genJson),
+    }
+    return subject
+  }
+
+  it('reads a stored result back into the same PSRR the tab showed', () => {
+    const sections = rippleSections(subjectWith(rippleDetail()))
+    expect(sections.map((s) => s.title)).toEqual(['Ripple rejection', 'Ripple lines'])
+    const table = sections[1]
+    if (table.kind !== 'table') throw new Error('expected a table')
+    // 100 Hz: the rail reads -16 dBV at the probe, -16 + 20 = +4 dBV at the rail; the output -80.
+    expect(table.cells?.[1]).toEqual(['100 Hz', '-80.0 dBV', '4.0 dBV', '84.0 dB'])
+    // 150 Hz: the output is within 10 dB of its floor, so the PSRR is a bound and says so.
+    expect(table.cells?.[2][3]).toBe('≥ 142.0 dB (output at its floor)')
+    // 50 Hz has no ripple on the rail and says that, rather than quoting a figure.
+    expect(table.cells?.[0][3]).toContain('no ripple on the rail')
+  })
+
+  it('takes the probe settings from the measurement when the result states none, as a saved result does', () => {
+    const typeParams = JSON.stringify({ chartRippleSupplyChannel: 0, chartRippleDivider: 20 })
+    expect(storedRippleSettings('{"chartShowRipple":null}', typeParams)).toEqual({ supplyChannel: 0, divider: 20 })
+    expect(storedRippleSettings(JSON.stringify({ chartRippleDivider: 5 }), typeParams)).toEqual({ supplyChannel: 0, divider: 5 })
+    expect(storedRippleSettings(null, null)).toEqual({ supplyChannel: 1, divider: 10 })
+  })
+
+  it('prints nothing for a result saved before the lines were kept', () => {
+    expect(rippleSections(subjectWith(detail))).toEqual([])
+  })
+
+  it('prints the bin width it needs, not a table, for a record too coarse to resolve the lines', () => {
+    const d = rippleDetail()
+    for (const c of d.channelsData) c.metrics = { mains_hz: 50, mains_bin_hz: 11.7 }
+    const sections = rippleSections(subjectWith(d))
+    expect(sections[1]).toMatchObject({ kind: 'paragraph', title: 'Ripple lines' })
+    expect(sections[1].kind === 'paragraph' && sections[1].text).toContain('1.56 Hz or narrower')
+  })
+
+  it('is built by chapterSections only when it was chosen', () => {
+    const subject = subjectWith(rippleDetail())
+    expect(chapterSections(subject, ['ripple']).map((s) => s.title)).toEqual(['Ripple rejection', 'Ripple lines'])
+    expect(chapterSections(subject, ['otherPeaks']).map((s) => s.title)).not.toContain('Ripple lines')
+  })
+})

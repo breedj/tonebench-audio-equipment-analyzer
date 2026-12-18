@@ -46,6 +46,7 @@ type DutGroup =
   | 'Stereo — both channels at once'
   | 'Over time — for the monitor'
   | 'Balanced input — for CMRR'
+  | 'Supply — for the Ripple tab'
 
 /**
  * What the simulator can pretend is patched in. A straight wire has no response and no memory,
@@ -269,6 +270,13 @@ const DUT_MODELS: { value: SimulatedDutModel; label: string; title: string; grou
       'A balanced input with its hot and cold tied together, on the left input: 70 dB down at low frequencies and rising 6 dB an octave above 1 kHz, the way a real input’s rejection falls with frequency. The simulator cannot see a cable, so a CMRR run uses Straight wire for its differential pass and this model is picked at the CONTINUE pause, as the cables would be moved.',
     group: 'Balanced input — for CMRR',
   },
+  {
+    value: 'SupplyRipple',
+    label: 'Supply ripple (probe on the rail)',
+    title:
+      'An amplifier on a full-wave rectified supply. The left input is its output; the right input is its supply rail through a 10:1 probe, so the generator is not on the right. The rail ripples 2 V peak to peak as a sawtooth at twice the mains frequency (the Hum frequency), and the stage rejects it by 30 dB plus a first-order decoupling filter at 20 Hz: 44.2 dB at 100 Hz, 50.0 at 200 Hz, rising 6 dB an octave. Set the Ripple tab’s supply divider to 10:1. The model the Ripple tab is checked against.',
+    group: 'Supply — for the Ripple tab',
+  },
 ]
 
 const DUT_GROUPS: DutGroup[] = [
@@ -279,6 +287,7 @@ const DUT_GROUPS: DutGroup[] = [
   'Stereo — both channels at once',
   'Over time — for the monitor',
   'Balanced input — for CMRR',
+  'Supply — for the Ripple tab',
 ]
 
 const props = defineProps<{

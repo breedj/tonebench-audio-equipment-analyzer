@@ -750,6 +750,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/sim/CommonModePage.vue')),
   },
   {
+    id: 'sim-supply-ripple',
+    title: 'Supply ripple (probe on the rail)',
+    summary: 'An amplifier on a rectified supply, its rail on the other input through a 10:1 probe: what the FFT screen’s Ripple tab should read.',
+    group: 'Simulator',
+    component: manualPage(() => import('./pages/sim/SupplyRipplePage.vue')),
+  },
+  {
     id: 'sim-tape-transport',
     title: 'Tape 3150',
     summary: 'A 3150 Hz test tone from a deck 0.3 % fast, with 0.1 % of wow and 0.05 % of flutter: what the wow & flutter measurement should read.',

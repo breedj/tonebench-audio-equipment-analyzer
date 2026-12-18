@@ -33,6 +33,7 @@ export type ReportElementId =
   | 'metrics'
   | 'harmonics'
   | 'otherPeaks'
+  | 'ripple'
   | 'oscilloscope'
   | 'spectrogram'
   | 'annotations'
@@ -172,6 +173,17 @@ const OTHER_PEAKS: ReportElement = {
     + 'a comb from something clocked. Only for the measurement on screen: a stored result keeps no peak list.',
 }
 
+/**
+ * The Ripple tab's table: each mains line on the output and on the supply rail, and the PSRR
+ * between them. Prints nothing where the capture read no mains lines — a stored result saved
+ * before they were — rather than a table claiming there was no ripple.
+ */
+const RIPPLE: ReportElement = {
+  id: 'ripple',
+  label: 'Ripple rejection',
+  hint: 'The mains lines on the DUT’s output and on its supply rail, and the PSRR at each — the Ripple tab.',
+}
+
 const OSCILLOSCOPE: ReportElement = {
   id: 'oscilloscope',
   label: 'Oscilloscope',
@@ -217,7 +229,7 @@ export function reportElementsForKind(kind: string | null | undefined): readonly
   if (isImpulseResponseKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, IMPULSE_MEASUREMENTS]
   if (isOscilloscopeKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SCOPE_MEASUREMENTS]
   if (kind === FFT_SPECTRUM_KIND)
-    return [CHART, DESCRIPTION, SETTINGS, METRICS, HARMONICS, OTHER_PEAKS, ANNOTATIONS, OSCILLOSCOPE, SPECTROGRAM]
+    return [CHART, DESCRIPTION, SETTINGS, METRICS, HARMONICS, OTHER_PEAKS, RIPPLE, ANNOTATIONS, OSCILLOSCOPE, SPECTROGRAM]
   return GENERIC_REPORT_ELEMENTS
 }
 

@@ -511,6 +511,19 @@ public enum SimulatedDutModel
     /// <see cref="SimulatedDut.CommonModeGain"/>.</para>
     /// </summary>
     BalancedInputCommonMode = 30,
+
+    /// <summary>
+    /// An amplifier on a <b>rectified supply</b>, with a probe on its supply rail: the left input is
+    /// its output, carrying the rail's ripple through the stage's own rejection, and the right input
+    /// is the rail through a 10:1 probe -- see <see cref="SimulatedSupplyRipple"/>, where the law lives.
+    ///
+    /// <para>Here for the FFT screen's Ripple tab, whose power-supply rejection is then
+    /// <c>-20 log10</c> of <see cref="SimulatedSupplyRipple.CouplingGain"/> at every ripple line, in
+    /// closed form. Like the warming amplifier it is not a <see cref="SimulatedDut"/>
+    /// (<see cref="SimulatedDut.For"/> returns null): the generator still reaches the left input at
+    /// unity, and the right input is the probe rather than the generator tap.</para>
+    /// </summary>
+    SupplyRipple = 31,
 }
 
 public static class SimulatedDutModelExtensions
@@ -541,6 +554,9 @@ public static class SimulatedDutModelExtensions
 
     /// <summary>The amplifier that warms up — a law of the stream's clock rather than a filter. See <see cref="SimulatedDutModel.WarmingAmplifier"/>.</summary>
     public static bool IsWarmingAmplifier(this SimulatedDutModel model) => model == SimulatedDutModel.WarmingAmplifier;
+
+    /// <summary>The amplifier on a rectified supply with a probe on its rail. See <see cref="SimulatedDutModel.SupplyRipple"/>.</summary>
+    public static bool IsSupplyRipple(this SimulatedDutModel model) => model == SimulatedDutModel.SupplyRipple;
 
     /// <summary>
     /// The linear gain of <see cref="SimulatedDutModel.BalancedInputCommonMode"/> at a frequency: the

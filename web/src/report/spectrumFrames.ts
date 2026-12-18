@@ -5,6 +5,8 @@ import {
   type HarmonicMarker,
   type IntermodulationFrame,
   type IntermodulationProductFrame,
+  type MainsLineFrame,
+  type MainsLinesFrame,
   type MetersFrame,
   type MultitoneBandFrame,
   type MultitoneFrame,
@@ -13,6 +15,13 @@ import {
   type StreamChannel,
   type WeightingSpec,
 } from '../streaming/protocol'
+import {
+  DEFAULT_RIPPLE_DIVIDER,
+  DEFAULT_RIPPLE_SUPPLY_CHANNEL,
+  clampRippleDivider,
+  parseRippleSupplyChannel,
+  type RippleSupplyChannel,
+} from '../ripple/psrr'
 
 /**
  * A stored FFT result's channels as the frames SpectrumChart draws live — so a report of a stored
@@ -360,4 +369,89 @@ export function storedStimulus(genJson: string | null): StimulusSummary | null {
   } catch {
     return null
   }
+}
+
+/**
+ * A stored FFT result's `mains_*` rows as the frames the Ripple tab reads live — see
+ * MeasurementSaveService.MainsLineMetrics for the names. A channel saved before the lines were
+ * read has no `mains_hz` row and gets no frame, so a report of it has no Ripple section rather
+ * than one reading "no ripple". A record too coarse to resolve the lines was saved with no line
+ * rows at all, and reads back unresolved.
+ */
+export function storedMainsLineFrames(detail: MeasurementDetail): Record<number, MainsLinesFrame> {
+  const frames: Record<number, MainsLinesFrame> = {}
+  for (const channel of detail.channelsData) {
+    const m = channel.metrics
+    if (typeof m.mains_hz !== 'number' || typeof m.mains_bin_hz !== 'number') continue
+    const lines: MainsLineFrame[] = []
+    for (let order = 1; typeof m[`mains_l${order}_hz`] === 'number'; order++) {
+      lines.push({
+        order,
+        freqHz: m[`mains_l${order}_hz`],
+        dbv: m[`mains_l${order}_dbv`] ?? -300,
+        floorDbv: m[`mains_l${order}_floor_dbv`] ?? -300,
+      })
+    }
+    const requiredBinHz = m.mains_hz / MAINS_LINE_MIN_SPACING_BINS
+    frames[channel.channel] = {
+      header: {
+        msgType: StreamMsgType.MainsLines,
+        channel: channel.channel as StreamChannel,
+        flags: 0,
+        seq: 0,
+        x0: m.mains_hz,
+        dx: m.mains_bin_hz,
+        nPoints: lines.length,
+      },
+      mainsHz: m.mains_hz,
+      binSizeHz: m.mains_bin_hz,
+      resolved: lines.length > 0,
+      requiredBinHz,
+      lines,
+      held: true,
+    }
+  }
+  return frames
+}
+
+/** The server's MainsLineAnalyzer.MinSpacingBins: a line needs this many bins to the next. */
+const MAINS_LINE_MIN_SPACING_BINS = 32
+
+/** Every tone either generator channel played in a stored result, from its `genJson` — what a mains line must not be mistaken for. */
+export function storedToneFreqsHz(genJson: string | null): number[] {
+  if (!genJson) return []
+  try {
+    const parsed = JSON.parse(genJson) as Record<string, { enabled?: boolean; tones?: GeneratorTone[] } | undefined>
+    const out: number[] = []
+    for (const side of [parsed.left, parsed.right]) {
+      if (side?.enabled === false) continue
+      for (const tone of side?.tones ?? []) if (typeof tone?.freqHz === 'number') out.push(tone.freqHz)
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+/**
+ * The Ripple tab's two settings for a stored result: the first of `sources` that states each one,
+ * then the screen's defaults. Pass the result's own params first and its measurement's second — a
+ * result is saved with no display fields (they belong to the measurement that owns it, as every
+ * display field does), so in practice the measurement's answer.
+ */
+export function storedRippleSettings(...sources: (string | null | undefined)[]): { supplyChannel: RippleSupplyChannel; divider: number } {
+  let supplyChannel: RippleSupplyChannel | null = null
+  let divider: number | null = null
+  for (const source of sources) {
+    let parsed: { chartRippleSupplyChannel?: unknown; chartRippleDivider?: unknown } | null = null
+    try {
+      parsed = source ? JSON.parse(source) : null
+    } catch {
+      parsed = null
+    }
+    if (supplyChannel === null && (parsed?.chartRippleSupplyChannel === 0 || parsed?.chartRippleSupplyChannel === 1))
+      supplyChannel = parseRippleSupplyChannel(parsed.chartRippleSupplyChannel)
+    if (divider === null && typeof parsed?.chartRippleDivider === 'number') divider = clampRippleDivider(parsed.chartRippleDivider)
+  }
+  return { supplyChannel: supplyChannel ?? DEFAULT_RIPPLE_SUPPLY_CHANNEL, divider: divider ?? DEFAULT_RIPPLE_DIVIDER }
 }

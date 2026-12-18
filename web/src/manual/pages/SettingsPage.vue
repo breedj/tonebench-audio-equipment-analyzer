@@ -1001,7 +1001,7 @@ const { showPage } = useManual()
 
     <h4>DUT models</h4>
     <p>
-      The dropdown has seven groups. Each model has a tooltip. The page
+      The dropdown has eight groups. Each model has a tooltip. The page
       <button type="button" class="manual-link" @click="showPage('simulator')">The simulator</button>
       gives the settings and the expected result of every measurement against each model.
     </p>

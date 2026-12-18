@@ -91,6 +91,14 @@ public enum StreamMsgType : byte
     /// has to be the byte a decoder reads first.</para>
     /// </summary>
     ScopeRecord = 15,
+
+    /// <summary>
+    /// The mains frequency and its multiples on one channel and tick, for the FFT screen's Ripple
+    /// tab. Sent after that tick's <see cref="NoiseFigures"/> frame whenever
+    /// <see cref="SpectrumPipelineOptions.MainsLinesHz"/> is set -- with or without a fundamental,
+    /// the reading being taken with the generator off. See <see cref="StreamFrame.EncodeMainsLines"/>.
+    /// </summary>
+    MainsLines = 16,
 }
 
 public enum StreamChannel : byte
@@ -1425,6 +1433,67 @@ public static class StreamFrame
         return new DecodedMultitone(header.X0, header.Dx, (int)resolvedBands, tones, bands, (header.Flags & StreamFlags.Held) != 0);
     }
 
+    /// <summary>
+    /// Encodes one channel's mains lines. Header: x0 = the mains frequency, dx = the record's bin
+    /// width, nPoints = line count; <paramref name="held"/> sets <see cref="StreamFlags.Held"/>.
+    /// Payload, little-endian:
+    /// <code>
+    /// 20  u8   resolved, u8 u8 u8 padding
+    /// 24  f32  requiredBinHz      -- the widest bin that resolves the lines
+    /// 28  (u32 order, f32 freqHz, f32 dbv, f32 floorDbv) * nPoints
+    /// </code>
+    /// An unresolved record carries no lines: the flag and the required bin are what a reader shows.
+    /// </summary>
+    public static byte[] EncodeMainsLines(StreamChannel channel, uint seq, MainsLineResult result, bool held)
+    {
+        int count = result.Lines.Count;
+        byte[] buffer = new byte[HeaderLength + 8 + (count * 16)];
+
+        WriteHeader(
+            buffer, StreamMsgType.MainsLines, channel, held ? StreamFlags.Held : StreamFlags.None,
+            seq, (float)result.MainsHz, (float)result.BinSizeHz, (uint)count);
+
+        int offset = HeaderLength;
+        buffer[offset] = result.Resolved ? (byte)1 : (byte)0;
+        offset += 4;
+        BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), (float)result.RequiredBinHz); offset += 4;
+
+        foreach (var line in result.Lines)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(offset, 4), (uint)line.Order); offset += 4;
+            BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), (float)line.FrequencyHz); offset += 4;
+            BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), (float)line.AmplitudeDbv); offset += 4;
+            BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), (float)line.FloorDbv); offset += 4;
+        }
+
+        return buffer;
+    }
+
+    /// <summary>Decodes a <see cref="StreamMsgType.MainsLines"/> frame -- see <see cref="EncodeMainsLines"/> for the layout.</summary>
+    public static DecodedMainsLines DecodeMainsLines(ReadOnlySpan<byte> frame)
+    {
+        var header = DecodeHeader(frame);
+        if (header.MsgType != StreamMsgType.MainsLines)
+            throw new ArgumentException("Frame is not a mains-lines frame.", nameof(frame));
+
+        int offset = HeaderLength;
+        bool resolved = frame[offset] != 0;
+        offset += 4;
+        float requiredBinHz = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset, 4)); offset += 4;
+
+        var lines = new DecodedMainsLine[header.NPoints];
+        for (int i = 0; i < header.NPoints; i++)
+        {
+            int order = (int)BinaryPrimitives.ReadUInt32LittleEndian(frame.Slice(offset, 4)); offset += 4;
+            float freqHz = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset, 4)); offset += 4;
+            float dbv = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset, 4)); offset += 4;
+            float floorDbv = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(offset, 4)); offset += 4;
+            lines[i] = new DecodedMainsLine(order, freqHz, dbv, floorDbv);
+        }
+
+        return new DecodedMainsLines(header.X0, header.Dx, resolved, requiredBinHz, lines, (header.Flags & StreamFlags.Held) != 0);
+    }
+
     /// <summary>Decodes a <see cref="StreamMsgType.SweepPoint"/> frame — see <see cref="EncodeSweepPoint"/> for the layout.</summary>
     public static DecodedSweepPoint DecodeSweepPoint(ReadOnlySpan<byte> frame)
     {
@@ -1608,6 +1677,12 @@ public readonly record struct DecodedMultitoneBand(bool Resolved, float HighestF
 /// <param name="Tdn">Total distortion plus noise over the resolved gaps, as a ratio.</param>
 public readonly record struct DecodedMultitone(
     float CombDbv, float Tdn, int ResolvedBands, (float FreqHz, float Dbv)[] Tones, DecodedMultitoneBand[] Bands, bool Held);
+
+/// <summary>One line of a decoded mains-lines frame.</summary>
+public readonly record struct DecodedMainsLine(int Order, float FreqHz, float Dbv, float FloorDbv);
+
+public readonly record struct DecodedMainsLines(
+    float MainsHz, float BinSizeHz, bool Resolved, float RequiredBinHz, DecodedMainsLine[] Lines, bool Held);
 
 public readonly record struct DecodedMeters(
     float FundamentalFreqHz, float BinSizeHz, float ThdPercent, float ThdNPercent, float SnrDb, float FundamentalDbv,

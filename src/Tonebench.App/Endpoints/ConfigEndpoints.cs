@@ -608,7 +608,7 @@ public static class ConfigEndpoints
 
         group.MapPut("/mains-frequency", async (
             MainsFrequencyConfig config, ConfigRepository repo, MainsFrequencySetting setting,
-            CancellationToken ct) =>
+            SpectrumPipeline pipeline, CancellationToken ct) =>
         {
             if (!config.IsValid)
             {
@@ -622,6 +622,14 @@ public static class ConfigEndpoints
                 JsonSerializer.Serialize(config, AppJsonContext.Default.MainsFrequencyConfig),
                 ct);
             setting.Hz = config.MainsFrequencyHz;
+
+            // The Ripple tab reads its lines at the bench's grid, so a grid changed while the FFT
+            // screen is open moves them at once -- and a stopped capture is read again at the new one.
+            if (pipeline.Options.MainsLinesHz is not null)
+            {
+                pipeline.Options = pipeline.Options with { MainsLinesHz = config.MainsFrequencyHz };
+                pipeline.ReanalyseRetained();
+            }
 
             return Results.Ok(config);
         });

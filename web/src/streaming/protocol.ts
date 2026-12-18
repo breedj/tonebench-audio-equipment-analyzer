@@ -76,6 +76,14 @@ export const StreamMsgType = {
    * frame's does. See decodeResponsePreviewFrame.
    */
   ResponsePreview: 14,
+  // 15 is the oscilloscope screen's ScopeRecord, which that screen fetches over HTTP rather than
+  // reading off this socket, so it has no decoder here.
+  /**
+   * One channel's mains lines -- the mains frequency and its multiples -- for the FFT screen's
+   * Ripple tab, sent after that tick's NoiseFigures frame whether or not a fundamental was found.
+   * See decodeMainsLinesFrame.
+   */
+  MainsLines: 16,
 } as const
 export type StreamMsgType = (typeof StreamMsgType)[keyof typeof StreamMsgType]
 
@@ -540,6 +548,68 @@ export function decodeMultitoneFrame(buffer: ArrayBuffer): MultitoneFrame {
     resolvedBands,
     tones,
     bands,
+    held: (header.flags & STREAM_FLAG_HELD) !== 0,
+  }
+}
+
+/** One mains line of one channel, as MainsLineAnalyzer measured it. */
+export interface MainsLineFrame {
+  /** 1 for the mains frequency itself, 2 for twice it (a full-wave rectifier's ripple), and so on. */
+  order: number
+  freqHz: number
+  dbv: number
+  /** What the local noise alone reads over the same skirt: a line near it is mostly noise. */
+  floorDbv: number
+}
+
+export interface MainsLinesFrame {
+  header: StreamFrameHeader
+  /** The grid the lines were read at: the bench's mains frequency, from Configuration. */
+  mainsHz: number
+  binSizeHz: number
+  /** False when the record's bins are too wide to separate one line from the next; `lines` is then empty. */
+  resolved: boolean
+  /** The widest bin that resolves the lines. */
+  requiredBinHz: number
+  lines: MainsLineFrame[]
+  held: boolean
+}
+
+/**
+ * MainsLines payload (offsets relative to the 20-byte header) -- see EncodeMainsLines server-side:
+ * header x0 = mains Hz, dx = bin width, nPoints = line count; 20 u8 resolved + 3 pad,
+ * 24 f32 requiredBinHz, 28 (u32 order, f32 freqHz, f32 dbv, f32 floorDbv) * nPoints.
+ */
+export function decodeMainsLinesFrame(buffer: ArrayBuffer): MainsLinesFrame {
+  const header = decodeHeader(buffer)
+  const view = new DataView(buffer)
+  let offset = HEADER_LENGTH
+
+  const resolved = view.getUint8(offset) !== 0
+  offset += 4
+  const requiredBinHz = view.getFloat32(offset, true)
+  offset += 4
+
+  const lines: MainsLineFrame[] = new Array(header.nPoints)
+  for (let i = 0; i < header.nPoints; i++) {
+    const order = view.getUint32(offset, true)
+    offset += 4
+    const freqHz = view.getFloat32(offset, true)
+    offset += 4
+    const dbv = view.getFloat32(offset, true)
+    offset += 4
+    const floorDbv = view.getFloat32(offset, true)
+    offset += 4
+    lines[i] = { order, freqHz, dbv, floorDbv }
+  }
+
+  return {
+    header,
+    mainsHz: header.x0,
+    binSizeHz: header.dx,
+    resolved,
+    requiredBinHz,
+    lines,
     held: (header.flags & STREAM_FLAG_HELD) !== 0,
   }
 }

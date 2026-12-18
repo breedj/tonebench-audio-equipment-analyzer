@@ -59,7 +59,7 @@ import { reportAccent } from './palette'
 import { blobToBase64 } from './download'
 import type { ReportElementId } from './elements'
 import { renderExtraCharts, renderView, viewIsCombinable, type RenderedChart } from './render'
-import { storedCaptureSuspect, storedGeneratorTones, storedLoadOhms, storedIntermodulationFrames, storedMetersFrames, storedNoiseFrames, storedSpectrumFrames, storedMultitoneFrames, storedStimulus } from './spectrumFrames'
+import { storedCaptureSuspect, storedGeneratorTones, storedLoadOhms, storedIntermodulationFrames, storedMainsLineFrames, storedMetersFrames, storedNoiseFrames, storedRippleSettings, storedSpectrumFrames, storedMultitoneFrames, storedStimulus, storedToneFreqsHz } from './spectrumFrames'
 import type { WeightingSpec } from '../streaming/protocol'
 import { NO_WEIGHTING, weightingFromStored, weightingLabel } from '../weighting'
 import { subjectLabel, type ReportPlan, type ReportSubject, type ReportSubjectData } from './types'
@@ -253,6 +253,13 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       // before the load was kept falls back to today's, as it always did.
       loadOhms: storedLoadOhms(detail.paramsJson) ?? useLoadOhms().loadOhms.value,
       suspect: storedCaptureSuspect(detail),
+      ripple: {
+        lines: storedMainsLineFrames(detail),
+        // The result's own where it states them, else its measurement's: a result is saved with no
+        // display fields, so the measurement that owns it says how the bench was cabled.
+        ...storedRippleSettings(detail.paramsJson, displayParams),
+        toneFreqsHz: storedToneFreqsHz(detail.genJson),
+      },
       scope: {},
       status: null,
       spectrogram: null,

@@ -1030,6 +1030,8 @@ public sealed class MeasurementSaveService(
         {
             metrics.Add(new MeasurementMetric(channel, "band_rms_dbv", n.BandRmsDbv, "dBV"));
             metrics.Add(new MeasurementMetric(channel, "noise_density_dbv_per_root_hz", n.NoiseDensityDbvPerRootHz, "dBV/√Hz"));
+            if (n.MainsLines is { } lines)
+                metrics.AddRange(MainsLineMetrics(channel, lines));
         }
 
         // No fundamental found in band for this channel this tick -- its spectrum is still
@@ -1064,6 +1066,25 @@ public sealed class MeasurementSaveService(
             metrics.AddRange(IntermodulationMetrics(channel, imd));
         if (m.Multitone is { } multitone)
             metrics.AddRange(MultitoneMetrics(channel, multitone));
+    }
+
+    /// <summary>
+    /// The Ripple tab's lines as metric rows: <c>mains_hz</c> (the grid they were read at),
+    /// <c>mains_bin_hz</c>, and per line <c>mains_l{k}_hz</c>, <c>mains_l{k}_dbv</c> and
+    /// <c>mains_l{k}_floor_dbv</c>. A record too coarse to resolve them writes the first two and no
+    /// lines, which is how a stored result says why its tab is empty; the client's
+    /// <c>storedMainsLineFrames</c> reads these names back.
+    /// </summary>
+    internal static IEnumerable<MeasurementMetric> MainsLineMetrics(int channel, MainsLineResult lines)
+    {
+        yield return new MeasurementMetric(channel, "mains_hz", lines.MainsHz, "Hz");
+        yield return new MeasurementMetric(channel, "mains_bin_hz", lines.BinSizeHz, "Hz");
+        foreach (var line in lines.Lines)
+        {
+            yield return new MeasurementMetric(channel, $"mains_l{line.Order}_hz", line.FrequencyHz, "Hz");
+            yield return new MeasurementMetric(channel, $"mains_l{line.Order}_dbv", line.AmplitudeDbv, "dBV");
+            yield return new MeasurementMetric(channel, $"mains_l{line.Order}_floor_dbv", line.FloorDbv, "dBV");
+        }
     }
 
     /// <summary>
@@ -2453,6 +2474,8 @@ public sealed class MeasurementSaveService(
             MainsExclusion = parameters.MainsExcluded == true
                 ? new MainsExclusionSpec(true, mainsFrequency?.Hz ?? MainsExclusionSpec.DefaultFrequencyHz)
                 : null,
+            // The Ripple tab's lines, at the bench's grid like the notch above.
+            MainsLinesHz = mainsFrequency?.Hz ?? MainsExclusionSpec.DefaultFrequencyHz,
             ScopeResidual = parameters.ScopeResidual ?? false,
         };
 
@@ -2737,7 +2760,10 @@ public sealed class MeasurementSaveService(
             parameters.LevelByMode,
             parameters.SettledStimulusLevelDbv,
             parameters.SettledMeasuredDbv,
-            parameters.SettledLevelReading);
+            parameters.SettledLevelReading,
+            parameters.ChartShowRipple,
+            parameters.ChartRippleSupplyChannel,
+            parameters.ChartRippleDivider);
 
     /// <summary>
     /// A type's stored FFT parameters, read so that a filter block of a kind this build does not
@@ -2870,6 +2896,9 @@ public sealed class MeasurementSaveService(
             SettledStimulusLevelDbv = staged?.SettledStimulusLevelDbv,
             SettledMeasuredDbv = staged?.SettledMeasuredDbv,
             SettledLevelReading = staged?.SettledLevelReading,
+            ChartShowRipple = staged?.ChartShowRipple,
+            ChartRippleSupplyChannel = staged?.ChartRippleSupplyChannel,
+            ChartRippleDivider = staged?.ChartRippleDivider,
             ChartAnnotations = staged?.ChartAnnotations,
             GeneratorLevelUnit = staged?.GeneratorLevelUnit,
             // Live pipeline state, like the IMD spec: the oscilloscope's Residual checkbox pushes

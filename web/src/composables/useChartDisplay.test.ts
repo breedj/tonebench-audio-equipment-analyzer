@@ -1,4 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { nextTick } from 'vue'
 import { useChartDisplay } from './useChartDisplay'
 
@@ -65,5 +67,54 @@ describe('useChartDisplay: FFT data and the min/max band', () => {
     await nextTick()
     expect(display.showFftTrace.value).toBe(false)
     expect(display.showMinMax.value).toBe(true)
+  })
+})
+
+/**
+ * The Ripple tab's three settings. Each has to reach the restore (here), the save (App.vue's
+ * buildStagedConfig, audited below as text) and the dirty watcher, or it is a silent default.
+ */
+describe('useChartDisplay: the Ripple tab settings', () => {
+  const display = useChartDisplay()
+
+  it('reads a measurement that stores none as the defaults: hidden, the rail on the right, 10:1', async () => {
+    display.showRipple.value = true
+    display.rippleSupplyChannel.value = 0
+    display.rippleDivider.value = 3
+    display.applyLoaded(null)
+    await nextTick()
+    expect(display.showRipple.value).toBe(false)
+    expect(display.rippleSupplyChannel.value).toBe(1)
+    expect(display.rippleDivider.value).toBe(10)
+  })
+
+  it('restores what a measurement stored, and clamps a ratio no probe has', async () => {
+    display.applyLoaded({ chartShowRipple: true, chartRippleSupplyChannel: 0, chartRippleDivider: 20 } as never)
+    await nextTick()
+    expect(display.showRipple.value).toBe(true)
+    expect(display.rippleSupplyChannel.value).toBe(0)
+    expect(display.rippleDivider.value).toBe(20)
+
+    display.applyLoaded({ chartRippleDivider: 1e6, chartRippleSupplyChannel: 7 } as never)
+    await nextTick()
+    expect(display.rippleDivider.value).toBe(1000)
+    expect(display.rippleSupplyChannel.value).toBe(1)
+  })
+})
+
+describe('the Ripple tab settings reach the save and the dirty watcher', () => {
+  const read = (relative: string) => readFileSync(resolve(__dirname, relative), 'utf8').replace(/\r\n/g, '\n')
+
+  it('are written by App.vue into the staged config', () => {
+    const app = read('../App.vue')
+    for (const field of ['chartShowRipple: chartShowRipple.value', 'chartRippleSupplyChannel: chartRippleSupplyChannel.value', 'chartRippleDivider: chartRippleDivider.value']) {
+      expect(app, field).toContain(field)
+    }
+  })
+
+  it('are watched for dirtiness, so an edit offers a Save', () => {
+    const source = read('./useChartDisplay.ts')
+    const watched = source.slice(source.indexOf('showSpectrogram, showOscilloscope'), source.indexOf(']', source.indexOf('showSpectrogram, showOscilloscope')))
+    for (const name of ['showRipple', 'rippleSupplyChannel', 'rippleDivider']) expect(watched, name).toContain(name)
   })
 })

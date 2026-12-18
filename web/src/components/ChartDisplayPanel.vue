@@ -53,6 +53,7 @@ const {
   showOscilloscope,
   showHarmonics,
   showOtherPeaks,
+  showRipple,
   spectrumUnit,
   dutGainDb,
   showWeightingCurve,
@@ -296,6 +297,10 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
         <label class="tb-check-row">
           <input v-model="showOtherPeaks" type="checkbox" class="tb-check" />
           Other peaks
+        </label>
+        <label class="tb-check-row" title="Power-supply rejection off the mains lines of an output and a supply rail.">
+          <input v-model="showRipple" type="checkbox" class="tb-check" />
+          Ripple (PSRR)
         </label>
       </section>
     </CollapsibleSection>

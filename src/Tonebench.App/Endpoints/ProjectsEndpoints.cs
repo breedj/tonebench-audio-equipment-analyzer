@@ -263,7 +263,9 @@ public sealed record StagedMeasurementConfig(
     PerModeLevels? LevelByMode = null,
     /// <inheritdoc cref="Tonebench.Data.FftSpectrumParameters.SettledStimulusLevelDbv"/>
     double? SettledStimulusLevelDbv = null, double? SettledMeasuredDbv = null,
-    string? SettledLevelReading = null);
+    string? SettledLevelReading = null,
+    /// <summary>The Ripple tab and its two settings -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowRipple"/>.</summary>
+    bool? ChartShowRipple = null, int? ChartRippleSupplyChannel = null, double? ChartRippleDivider = null);
 
 /// <param name="RunList">Its place in the run list, null when it is not listed -- see <see cref="RunListEntry"/>.</param>
 public sealed record MeasurementTypeResponse(
@@ -396,4 +398,8 @@ public sealed record MeasurementTypeAppliedResponse(
     /// <inheritdoc cref="Tonebench.Data.FftSpectrumParameters.SettledStimulusLevelDbv"/>
     double? SettledStimulusLevelDbv = null,
     double? SettledMeasuredDbv = null,
-    string? SettledLevelReading = null);
+    string? SettledLevelReading = null,
+    /// <summary>The Ripple tab and its two settings — see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowRipple"/>.</summary>
+    bool? ChartShowRipple = null,
+    int? ChartRippleSupplyChannel = null,
+    double? ChartRippleDivider = null);

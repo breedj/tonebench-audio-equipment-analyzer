@@ -108,6 +108,7 @@ const DUT_LABELS: Partial<Record<SimulatedDutModel, string>> = {
   StereoPotentiometer: 'Stereo pot (turns itself)',
   WarmingAmplifier: 'Warming amplifier (τ 60 s)',
   BalancedInputCommonMode: 'Balanced input, common mode',
+  SupplyRipple: 'Supply ripple (probe on the rail)',
 }
 
 function label(model: SimulatedDutModel): string {

@@ -276,6 +276,8 @@ public static class AcquisitionEndpoints
             ScopeResidual = request.ScopeResidual ?? current.ScopeResidual,
             InputFilter = analysis,
             MainsExclusion = MergeMainsExclusion(current.MainsExclusion, request.ExcludeMains, mainsFrequency.Hz),
+            // The Ripple tab's lines, always read on the FFT screen and always at the bench's grid.
+            MainsLinesHz = mainsFrequency.Hz,
         };
 
         // A stopped capture's figures were computed under the options it was analysed with, so

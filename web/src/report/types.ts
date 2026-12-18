@@ -45,11 +45,20 @@ import type { SweepDisplay } from '../sweep/display'
 import type { SweepTraceFamily } from '../sweep/points'
 import type { ScopeDisplay } from '../scope/display'
 import type { ScopeMeasurementStat } from '../scope/measurementStats'
-import type { IntermodulationFrame, MetersFrame, NoiseFiguresFrame, ScopeFrame, SpectrumFrame, MultitoneFrame } from '../streaming/protocol'
+import type { IntermodulationFrame, MainsLinesFrame, MetersFrame, NoiseFiguresFrame, ScopeFrame, SpectrumFrame, MultitoneFrame } from '../streaming/protocol'
+import type { RippleSupplyChannel } from '../ripple/psrr'
 import type { SpectrumDisplaySource } from '../composables/useChartDisplay'
 import type { StimulusSummary } from '../metrics'
 import type { ReportElementId } from './elements'
 import type { ExportableChart } from './renderChart'
+
+/** What the Ripple section needs: everything the screen's Ripple tab reads, from one place. */
+export interface RippleReportData {
+  lines: Record<number, MainsLinesFrame>
+  supplyChannel: RippleSupplyChannel
+  divider: number
+  toneFreqsHz: number[]
+}
 
 /**
  * What a report chapter is about, in one shape whether it came from the screen or from History.
@@ -134,6 +143,12 @@ export type ReportSubjectData =
       scope: Record<number, ScopeFrame>
       /** The same tick's THD-residual frames, when the oscilloscope's Residual view is on; the chart draws these instead of `scope` then. */
       scopeResidual?: Record<number, ScopeFrame>
+      /**
+       * The Ripple tab's figures: each input's mains lines (live frames, or a stored result's
+       * `mains_*` rows), which input is the rail, the probe's ratio and the tones played. Absent
+       * where nothing was read — a result saved before the lines were.
+       */
+      ripple?: RippleReportData
       /** What the oscilloscope triggers from; null for a stored result. */
       status: DeviceStatus | null
       /** The spectrogram chart on screen, whose collected history only it can draw; null off screen or for a stored result. */

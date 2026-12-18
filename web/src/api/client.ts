@@ -275,6 +275,9 @@ export type SimulatedDutModel =
   | 'StereoPotentiometer'
   | 'WarmingAmplifier'
   | 'BalancedInputCommonMode'
+  // An amplifier on a rectified supply: its output on the left, its rail on the right through a
+  // 10:1 probe -- see SimulatedSupplyRipple. For the FFT screen's Ripple tab.
+  | 'SupplyRipple'
 
 /**
  * Real QA403 over USB, the synthetic device, or a sound card with an analog front-end. Switchable
@@ -4013,6 +4016,10 @@ export interface MeasurementTypeAppliedResponse {
   chartShowOscilloscope?: boolean | null
   chartShowHarmonics?: boolean | null
   chartShowOtherPeaks?: boolean | null
+  /** The Ripple tab, the supply rail's input (0 left, 1 right) and the probe's N for N:1 — null means hidden, right, 10. */
+  chartShowRipple?: boolean | null
+  chartRippleSupplyChannel?: number | null
+  chartRippleDivider?: number | null
   /** This type's stored IMD template and analysis choice — null for a type without two-tone IMD. See useGeneratorStimulus.ts. */
   imdPreset?: string | null
   imdMethod?: ImdMethodName | null
@@ -4255,6 +4262,10 @@ export interface StagedMeasurementConfig {
   chartShowOscilloscope?: boolean | null
   chartShowHarmonics?: boolean | null
   chartShowOtherPeaks?: boolean | null
+  /** The Ripple tab, the supply rail's input (0 left, 1 right) and the probe's N for N:1 — null means hidden, right, 10. */
+  chartShowRipple?: boolean | null
+  chartRippleSupplyChannel?: number | null
+  chartRippleDivider?: number | null
   /** The generator panel's IMD template and analysis choice — see useGeneratorStimulus.ts. */
   imdPreset?: string | null
   imdMethod?: ImdMethodName | null

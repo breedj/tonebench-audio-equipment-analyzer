@@ -291,6 +291,15 @@ internal static class SpectrumRecordAnalyzer
     }
 
     /// <summary>
+    /// <paramref name="noise"/> with this record's mains lines measured on the unweighted
+    /// <paramref name="psd"/>, when the options ask for them; unchanged otherwise.
+    /// </summary>
+    internal static NoiseFigures WithMainsLines(NoiseFigures noise, PsdSpectrum psd, SpectrumPipelineOptions options) =>
+        options.MainsLinesHz is { } mainsHz && mainsHz > 0.0
+            ? noise with { MainsLines = MainsLineAnalyzer.Analyze(psd, mainsHz) }
+            : noise;
+
+    /// <summary>
     /// The mains notch this record's options and window come to, or <see cref="MainsNotch.None"/>
     /// when the measurement did not ask for one or this record is too short to resolve the lines.
     ///

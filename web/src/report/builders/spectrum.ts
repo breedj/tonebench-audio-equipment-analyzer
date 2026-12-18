@@ -4,6 +4,7 @@ import type { IntermodulationFrame, MetersFrame, MultitoneFrame } from '../../st
 import { imdProductLabel } from '../../imd/products'
 import { harmonicCombVerdict } from '../../measurements/harmonicComb'
 import { captureSuspectSentence } from '../../sweep/suspect'
+import { dividerDb, formatLineDbv, formatPsrr, headlineRow, rippleReading, unresolvedMessage } from '../../ripple/psrr'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
 import { descriptionSections, genericSettingsSection } from './generic'
@@ -265,11 +266,57 @@ export function intermodulationSections(intermodulation: Record<number, Intermod
   return sections
 }
 
+/**
+ * The Ripple tab on paper: each mains line on the output and on the supply rail, and the PSRR
+ * between them, read by the same function the tab reads. Nothing at all where the capture read no
+ * lines on either input — a result saved before they were kept, or a single-input capture — since
+ * a table of dashes would read as "no ripple", a different and false statement. Paper has no
+ * tooltip, so a line that is a bound, below the rail's floor or on a tone says so in its own cell.
+ */
+export function rippleSections(subject: ReportSubject): ReportSection[] {
+  if (subject.data.kind !== 'spectrum' || !subject.data.ripple) return []
+  const { lines, supplyChannel, divider, toneFreqsHz } = subject.data.ripple
+  const reading = rippleReading(lines, supplyChannel, divider, toneFreqsHz)
+  if (reading.kind === 'missing') return []
+  const railName = CHANNEL_LABELS[supplyChannel]
+  const outputName = CHANNEL_LABELS[supplyChannel === 0 ? 1 : 0]
+  const setup = {
+    kind: 'keyValues' as const,
+    title: 'Ripple rejection',
+    rows: [
+      { label: 'Supply rail on', value: `${railName} input, through a ${divider}:1 probe (+${dividerDb(divider).toFixed(1)} dB)` },
+      { label: 'Output on', value: `${outputName} input` },
+      ...(() => {
+        const head = headlineRow(reading)
+        return head ? [{ label: 'PSRR', value: `${formatPsrr(head)} at ${head.freqHz.toFixed(0)} Hz, the rail's largest line` }] : []
+      })(),
+    ],
+  }
+  if (reading.kind === 'unresolved') return [setup, { kind: 'paragraph', title: 'Ripple lines', text: unresolvedMessage(reading) }]
+  const note = (state: string) =>
+    state === 'bound' ? ' (output at its floor)' : state === 'noRipple' ? ' (no ripple on the rail)' : state === 'tone' ? ' (a played tone)' : ''
+  return [
+    setup,
+    {
+      kind: 'table',
+      title: 'Ripple lines',
+      headers: ['Line', `Output (${outputName})`, `Rail (${railName})`, 'PSRR'],
+      cells: reading.rows.map((row) => [
+        `${row.freqHz.toFixed(0)} Hz`,
+        formatLineDbv(row.outputDbv),
+        formatLineDbv(row.railDbv),
+        `${formatPsrr(row)}${note(row.state)}`,
+      ]),
+    },
+  ]
+}
+
 export function spectrumSections(subject: ReportSubject, elements: readonly ReportElementId[]): ReportSection[] {
   const sections: ReportSection[] = []
   if (elements.includes('metrics')) sections.push(...metricsSections(subject))
   if (elements.includes('harmonics')) sections.push(...harmonicsSections(subject))
   if (elements.includes('otherPeaks')) sections.push(...otherPeaksSections(subject))
+  if (elements.includes('ripple')) sections.push(...rippleSections(subject))
   if (elements.includes('description')) sections.push(...descriptionSections(subject))
   if (elements.includes('settings')) sections.push(genericSettingsSection(subject.paramsJson))
   return sections

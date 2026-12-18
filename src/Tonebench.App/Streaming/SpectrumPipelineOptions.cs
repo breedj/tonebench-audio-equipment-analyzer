@@ -318,6 +318,18 @@ public sealed record SpectrumPipelineOptions
     /// <c>RunnerAnalysisFilterTests</c> is the audit that a tenth cannot forget.</para>
     /// </summary>
     public MainsExclusionSpec? MainsExclusion { get; init; }
+
+    /// <summary>
+    /// The bench's mains frequency, at whose multiples the FFT screen's Ripple tab reads each
+    /// channel's lines (<see cref="NoiseFigures.MainsLines"/>); null reads none. Set by the
+    /// <c>spectrum-config</c> endpoint and by <c>MeasurementSaveService.ApplyAsync</c> from the
+    /// configuration database -- the bench's, never the browser's, for the reason
+    /// <see cref="MainsExclusion"/>'s frequency is -- and updated by the mains-frequency endpoint.
+    ///
+    /// <para>Unlike <see cref="MainsExclusion"/> it changes no reading, only adds one, so the runners
+    /// leave it as they find it: ten line measurements a channel is nothing beside a tick's FFT.</para>
+    /// </summary>
+    public double? MainsLinesHz { get; init; }
 }
 
 /// <summary>

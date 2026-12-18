@@ -398,6 +398,27 @@ public sealed record FftSpectrumParameters(
     /// two mean different things and a figure in volts cannot say which it is.
     /// </summary>
     public string? SettledLevelReading { get; init; }
+
+    /// <summary>
+    /// Whether the FFT screen draws its Ripple tab -- power-supply rejection off the mains lines of
+    /// an output and a supply rail. Display only; null means hidden, which is every row saved before
+    /// it existed. The lines themselves are read on every FFT capture and saved as metric rows
+    /// (<c>mains_l{k}_dbv</c>), so a result saved with the tab hidden still has them.
+    /// </summary>
+    public bool? ChartShowRipple { get; init; }
+
+    /// <summary>
+    /// Which input the Ripple tab reads as the supply rail, 0 left or 1 right; the other is the DUT's
+    /// output. Null means right. Stored with the measurement because it is how the bench was cabled.
+    /// </summary>
+    public int? ChartRippleSupplyChannel { get; init; }
+
+    /// <summary>
+    /// The probe's division ratio on the supply input, N for N:1, which the Ripple tab multiplies the
+    /// supply's lines by to read the rail itself. Null means 10. Applied by the client only, so a
+    /// changed ratio re-reads a stored result without measuring again.
+    /// </summary>
+    public double? ChartRippleDivider { get; init; }
 }
 
 /*

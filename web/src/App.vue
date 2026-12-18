@@ -67,6 +67,9 @@ import ImdProductsTable from './components/ImdProductsTable.vue'
 import MultitoneTable from './components/MultitoneTable.vue'
 import OtherPeaksTable from './components/OtherPeaksTable.vue'
 import RippleTable from './components/RippleTable.vue'
+import NoiseModulationPanel from './components/NoiseModulationPanel.vue'
+import DynamicRangePanel from './components/DynamicRangePanel.vue'
+import { averagesFromParams } from './sweep/noiseModulation'
 import MeasurementNotesPanel from './components/MeasurementNotesPanel.vue'
 import CollapsibleSection from './components/CollapsibleSection.vue'
 import HistoryTable from './components/HistoryTable.vue'
@@ -512,6 +515,8 @@ const {
   showRipple: chartShowRipple,
   rippleSupplyChannel: chartRippleSupplyChannel,
   rippleDivider: chartRippleDivider,
+  showDynamicRange: chartShowDynamicRange,
+  dynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv,
   visibleL: chartVisibleL,
   visibleR: chartVisibleR,
   spectrumUnit: chartSpectrumUnit,
@@ -552,6 +557,7 @@ const fftDrawerTabList = computed(() =>
     harmonics: chartShowHarmonics.value,
     otherPeaks: chartShowOtherPeaks.value,
     ripple: chartShowRipple.value,
+    dynamicRange: chartShowDynamicRange.value,
   }),
 )
 const drawerBadges = computed(() => ({
@@ -583,7 +589,7 @@ const sweepRunSettings = computed(() => {
     parts.push(`gen ${sweepGeneratorAmpDbv.value.toFixed(2)} dBV`)
   return parts.length ? parts.join(' · ') : null
 })
-const sweepDrawerTabList = sweepDrawerTabs()
+const sweepDrawerTabList = computed(() => sweepDrawerTabs(isThdAmplitudeSweep.value))
 const sweepRailItemList = computed(() => sweepRailItems(!isAmplitudeSweep.value && !isImdSweep.value))
 // A function ref rather than an array ref: the instances come from a v-for over *slots*.
 const sweepDisplayPanels = new Map<string, { autofitAll: () => void }>()
@@ -1852,6 +1858,24 @@ const sweepReadoutPointLabel = computed(() => {
  */
 const visibleSweepOverlays = computed(() =>
   sweepOverlays(overlays.value, sweepOverlayScreen(currentType.value?.kind)),
+)
+
+/**
+ * What the Noise modulation tab reads (sweep/noiseModulation.ts): the live run, at the averages the
+ * measurement is set to, then each stored result on the chart at the averages it was run with.
+ */
+const noiseModulationRuns = computed(() =>
+  isThdAmplitudeSweep.value
+    ? [
+        { key: 'live', label: null, points: thdSweepPoints.value, averages: averagesFromParams(currentType.value?.paramsJson) },
+        ...visibleSweepOverlays.value.map((overlay) => ({
+          key: `overlay-${overlay.id}`,
+          label: overlay.detail.name,
+          points: overlay.sweepPoints ?? [],
+          averages: averagesFromParams(overlay.detail.paramsJson),
+        })),
+      ]
+    : [],
 )
 
 /**
@@ -6282,6 +6306,7 @@ function buildLiveSubject(): ReportSubject | null {
         divider: chartRippleDivider.value,
         toneFreqsHz: captureToneFreqsHz.value,
       },
+      dynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv.value,
       scope: scope.value,
       scopeResidual: scopeResidual.value,
       status: status.value,
@@ -6918,6 +6943,8 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     chartShowRipple: chartShowRipple.value,
     chartRippleSupplyChannel: chartRippleSupplyChannel.value,
     chartRippleDivider: chartRippleDivider.value,
+    chartShowDynamicRange: chartShowDynamicRange.value,
+    chartDynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv.value,
     // How the harmonics and other-peaks tables are sorted -- display only, like the toggles above.
     chartHarmonicsSort: chartStoredHarmonicsSort(),
     chartOtherPeaksSort: chartStoredOtherPeaksSort(),
@@ -11763,6 +11790,9 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     </div>
                   </div>
                 </template>
+                <template #tab-noise-modulation>
+                  <NoiseModulationPanel :runs="noiseModulationRuns" :running="sweepRunning" />
+                </template>
                 <!-- The large tiles, reading the record being measured right now (readouts/widgets.ts). -->
                 <template #tab-readouts>
                   <ReadoutsPanel
@@ -11969,6 +11999,11 @@ onBeforeUnmount(() => stopLoadPolling?.())
               <template #tab-ripple>
                 <div class="p-3">
                   <RippleTable :mains-lines="mainsLines" :tone-freqs-hz="captureToneFreqsHz" />
+                </div>
+              </template>
+              <template #tab-dynamic-range>
+                <div class="p-3">
+                  <DynamicRangePanel :meters="meters" :noise="noise" />
                 </div>
               </template>
               <template #tab-annotations>

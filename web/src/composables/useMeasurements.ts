@@ -19,8 +19,10 @@ import {
   type StoredSweepPoint,
   type ThdMethodName,
   type ThdSweepPoint,
+  type NoiseBands,
   type UpdateMeasurementRequest,
 } from '../api/client'
+import { THIRD_OCTAVE_CENTRES_HZ } from '../sweep/noiseModulation'
 import {
   isCrosstalkKind,
   isFrequencyResponseKind,
@@ -249,6 +251,21 @@ export function toResponseTraces(stored: StoredResponseTrace[]): ResponseTrace[]
 }
 
 /**
+ * An amplitude-sweep point's `nb*` rows (MeasurementSaveService.NoiseBandMetrics) back into its
+ * noise bands, or null for a point saved without them. A band with no row was saved with no level.
+ */
+export function storedNoiseBands(metrics: Record<string, number>): NoiseBands | null {
+  if (!('nb_enbw_bins' in metrics)) return null
+  const dbv: (number | null)[] = []
+  const bins: number[] = []
+  for (let i = 0; i < THIRD_OCTAVE_CENTRES_HZ.length; i++) {
+    dbv.push(`nb${i}_dbv` in metrics ? metrics[`nb${i}_dbv`] : null)
+    bins.push(`nb${i}_bins` in metrics ? metrics[`nb${i}_bins`] : 0)
+  }
+  return { dbv, bins, enbwBins: metrics.nb_enbw_bins }
+}
+
+/**
  * A saved sweep's metric rows back into sweep points. The metric names are the ones
  * MeasurementSaveService.BuildSweepMetrics writes; a name the save didn't record (a harmonic above
  * Nyquist at that frequency) becomes NaN, which ThdSweepChart already renders as a gap rather than
@@ -298,6 +315,8 @@ export function toSweepPoints(stored: StoredSweepPoint[]): ThdSweepPoint[] {
         normalizedD6PlusPercent: 'nd6plus_percent' in metrics ? metrics.nd6plus_percent : null,
         // Written only for a flagged point (MeasurementSaveService.SuspectMetric), so absent is clean.
         suspect: 'suspect' in metrics ? metrics.suspect : 0,
+        noiseBands: storedNoiseBands(metrics),
+        inputRangeDbv: 'input_range_dbv' in metrics ? metrics.input_range_dbv : null,
       })
     }
   }

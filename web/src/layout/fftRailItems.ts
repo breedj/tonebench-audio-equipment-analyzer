@@ -34,6 +34,7 @@ export interface FftDrawerViews {
   harmonics: boolean
   otherPeaks: boolean
   ripple: boolean
+  dynamicRange: boolean
 }
 
 /**
@@ -61,6 +62,7 @@ export function fftDrawerTabs(views: FftDrawerViews): DrawerTabSpec[] {
     { id: 'harmonics', label: 'Harmonics', paths: DRAWER_ICON.harmonics, ink: '#db2777', hidden: !views.harmonics },
     { id: 'other-peaks', label: 'Other peaks', paths: DRAWER_ICON.peaks, ink: '#ca8a04', hidden: !views.otherPeaks },
     { id: 'ripple', label: 'Ripple', paths: DRAWER_ICON.ripple, ink: '#0891b2', hidden: !views.ripple },
+    { id: 'dynamic-range', label: 'Dynamic range', paths: DRAWER_ICON.dynamicRange, ink: '#4f46e5', hidden: !views.dynamicRange },
     { id: 'annotations', label: 'Annotations', paths: DRAWER_ICON.annotations, ink: '#7c3aed' },
     { id: 'notes', label: 'Notes', paths: DRAWER_ICON.notes, ink: '#16a34a' },
     { id: 'history', label: 'History', paths: DRAWER_ICON.history, ink: '#d97706' },

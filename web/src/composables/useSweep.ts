@@ -136,10 +136,14 @@ function applyStatus(status: ThdSweepStatus) {
  * one on its own collapses the other axis' entire sweep into a single point.
  */
 function ingestPoint(frame: SweepPointFrame) {
-  const next = measured.value.filter(
-    (p) => !(p.channel === frame.channel && p.freqHz === frame.freqHz && p.generatorDbv === frame.generatorDbv),
-  )
+  const same = (p: ThdSweepPoint) => p.channel === frame.channel && p.freqHz === frame.freqHz && p.generatorDbv === frame.generatorDbv
+  // The noise bands ride on the status, not on the frame (they are 31 bands a point and read only
+  // once a run is over), so a frame that replaces a point keeps the bands a refresh gave it.
+  const previous = measured.value.find(same)
+  const next = measured.value.filter((p) => !same(p))
   next.push({
+    noiseBands: previous?.noiseBands ?? null,
+    inputRangeDbv: previous?.inputRangeDbv ?? null,
     freqHz: frame.freqHz,
     channel: frame.channel,
     fundamentalDbv: frame.fundamentalDbv,
@@ -182,7 +186,8 @@ function ingestProgress(frame: SweepProgressFrame) {
 
   // The frame carries no message; the reason lives on the status endpoint -- an error on a failed
   // sweep, and on a finished one whether it stopped short at the THD threshold.
-  if (frame.phase === SweepPhase.Failed || frame.phase === SweepPhase.Finished) void refresh()
+  // A cancelled run refreshes too: what it measured carries its noise bands on the status alone.
+  if (frame.phase === SweepPhase.Failed || frame.phase === SweepPhase.Finished || frame.phase === SweepPhase.Cancelled) void refresh()
 
   // A sweep this browser did not start -- another tab, or a script against the API -- announces
   // itself only through its progress frames, which carry neither the method nor the axis, and

@@ -26,6 +26,7 @@ import { formatHz } from '../../response/format'
 import { sweepChartWindow } from '../../sweep/display'
 import { formatDistortion, imdHighestOrder, sweepLoadOhmsFromParams, sweepMetricColumns, sweepMetricRow, sweepSummary, type SweepUnit } from '../../sweep/readings'
 import { isSuspect, suspectSentence } from '../../sweep/suspect'
+import { averagesFromParams, formatBandHz, noiseModulation, noiseModulationLeftOut, noiseModulationSummary } from '../../sweep/noiseModulation'
 import { sweepTraceLabel, type SweepTraceFamily } from '../../sweep/points'
 import { formatSweepX, sweepXValue, type SweepXAxis } from '../../sweep/xAxis'
 import type { ReportElementId } from '../elements'
@@ -412,6 +413,41 @@ function maxOutputFigures(points: ThdSweepPoint[], channel: number, method: Swee
   return figures
 }
 
+/**
+ * The Noise modulation tab on paper, per channel, read by the same function the tab reads: the
+ * headline and every band whose spread is above its scatter. Bands within the scatter are left out
+ * — paper has no grey — and the sentence says how far that covers. Nothing for a sweep with no
+ * noise bands, one saved before they were read.
+ */
+export function noiseModulationSections(subject: ReportSubject): ReportSection[] {
+  if (subject.data.kind !== 'sweep' || subject.kind !== THD_VS_AMPLITUDE_KIND) return []
+  const averages = averagesFromParams(subject.paramsJson)
+  const sections: ReportSection[] = []
+  for (const channel of [0, 1]) {
+    if (!subject.data.points.some((p) => p.channel === channel && p.noiseBands)) continue
+    const reading = noiseModulation(subject.data.points, channel, averages)
+    const title = `Noise modulation — ${CHANNEL_LABELS[channel].toLowerCase()} channel`
+    const text = [noiseModulationSummary(reading), noiseModulationLeftOut(reading)].filter((t) => t !== '').join(' ')
+    sections.push({ kind: 'paragraph', title, text })
+    if (reading.kind !== 'bands') continue
+    const above = reading.bands.filter((b) => b.spreadDb > b.scatterDb)
+    if (above.length === 0) continue
+    sections.push({
+      kind: 'table',
+      title: `${title}: bands above the scatter`,
+      headers: ['Band', 'Lowest', 'Highest', 'Spread', 'Scatter'],
+      cells: above.map((b) => [
+        `${formatBandHz(b.centreHz)} Hz`,
+        `${b.minDbv.toFixed(1)} dBV`,
+        `${b.maxDbv.toFixed(1)} dBV`,
+        `${b.spreadDb.toFixed(1)} dB`,
+        `${b.scatterDb.toFixed(1)} dB`,
+      ]),
+    })
+  }
+  return sections
+}
+
 /** Every section of a sweep chapter except the chart, in report order, for the chosen elements. */
 export function sweepSections(subject: ReportSubject, elements: readonly ReportElementId[]): ReportSection[] {
   const sections: ReportSection[] = []
@@ -430,6 +466,8 @@ export function sweepSections(subject: ReportSubject, elements: readonly ReportE
         : [{ kind: 'paragraph', title: 'Measurements', text: 'Nothing measured.' } satisfies ReportSection]),
     )
   }
+
+  if (elements.includes('noiseModulation')) sections.push(...noiseModulationSections(subject))
 
   return sections
 }

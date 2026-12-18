@@ -419,6 +419,19 @@ public sealed record FftSpectrumParameters(
     /// changed ratio re-reads a stored result without measuring again.
     /// </summary>
     public double? ChartRippleDivider { get; init; }
+
+    /// <summary>
+    /// Whether the FFT screen draws its Dynamic range tab -- AES17's dynamic range, read off the
+    /// THD+N of a tone 60 dB below full scale. Display only; null means hidden.
+    /// </summary>
+    public bool? ChartShowDynamicRange { get; init; }
+
+    /// <summary>
+    /// The DUT's full-scale level in dBV, which the Dynamic range tab reads the residual against.
+    /// Stored with the measurement because it is a property of the DUT, not of a capture; applied by
+    /// the client only, so a corrected figure re-reads a stored result. Null means not yet set.
+    /// </summary>
+    public double? ChartDynamicRangeFullScaleDbv { get; init; }
 }
 
 /*

@@ -42,8 +42,8 @@ function labels(items: readonly RailItemSpec[], group: 'setup' | 'view'): string
 function tabLists(all: readonly DrawerTabSpec[], some: readonly DrawerTabSpec[]) {
   const always = new Set(some.filter((t) => !t.hidden).map((t) => t.id))
   return {
-    tabs: all.map((t) => t.label),
-    optionalTabs: all.filter((t) => !always.has(t.id)).map((t) => t.label),
+    tabs: all.filter((t) => !t.hidden).map((t) => t.label),
+    optionalTabs: all.filter((t) => !t.hidden && !always.has(t.id)).map((t) => t.label),
   }
 }
 
@@ -59,8 +59,8 @@ function row(
 const KIND_LABEL = new Map(MEASUREMENT_KINDS.map((k) => [k.kind, k.label]))
 const name = (kind: string) => KIND_LABEL.get(kind) ?? kind
 
-const fftAll = fftDrawerTabs({ spectrogram: true, oscilloscope: true, harmonics: true, otherPeaks: true, ripple: true })
-const fftSome = fftDrawerTabs({ spectrogram: false, oscilloscope: false, harmonics: false, otherPeaks: false, ripple: false })
+const fftAll = fftDrawerTabs({ spectrogram: true, oscilloscope: true, harmonics: true, otherPeaks: true, ripple: true, dynamicRange: true })
+const fftSome = fftDrawerTabs({ spectrogram: false, oscilloscope: false, harmonics: false, otherPeaks: false, ripple: false, dynamicRange: false })
 const responseAll = (stepped: boolean) => responseDrawerTabs({ stepped, fitted: true })
 const responseSome = (stepped: boolean) => responseDrawerTabs({ stepped, fitted: false })
 
@@ -68,7 +68,7 @@ const responseSome = (stepped: boolean) => responseDrawerTabs({ stepped, fitted:
 export const INTERFACE_ROWS: readonly (InterfaceRow & { id: string })[] = [
   { id: 'FFTSpectrum', ...row(name('FFTSpectrum'), FFT_RAIL_ITEMS, fftAll, fftSome) },
   { id: 'ThdVsFrequency', ...row(name('ThdVsFrequency'), sweepRailItems(true), sweepDrawerTabs()) },
-  { id: 'ThdVsAmplitude', ...row(name('ThdVsAmplitude'), sweepRailItems(false), sweepDrawerTabs()) },
+  { id: 'ThdVsAmplitude', ...row(name('ThdVsAmplitude'), sweepRailItems(false), sweepDrawerTabs(true)) },
   { id: 'ImdVsAmplitude', ...row(name('ImdVsAmplitude'), sweepRailItems(false), sweepDrawerTabs()) },
   { id: 'Monitor', ...row(name('Monitor'), MONITOR_RAIL_ITEMS, MONITOR_DRAWER_TABS) },
   { id: 'InputNoise', ...row(name('InputNoise'), INPUT_NOISE_RAIL_ITEMS, INPUT_NOISE_DRAWER_TABS) },

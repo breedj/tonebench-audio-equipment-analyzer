@@ -29,6 +29,9 @@ export function sweepRailItems(frequencyAxis: boolean): RailItemSpec[] {
   ]
 }
 
+/** A noise floor that rises and falls with the tone over it. */
+const NOISE_MODULATION_ICON = ['M3 18l2-1 2 1.5 2-2 2 1 2-3 2 1.5 2-1 2 1.5 2-1', 'M4 9c3-6 5-6 8 0s5 6 8 0']
+
 /** A table on the left and two small charts on the right. */
 const LIVE_SWEEP_ICON = ['M3 5h8v14H3z', 'M3 10h8', 'M3 14h8', 'M14 5h7v6h-7z', 'M14 13h7v6h-7z']
 
@@ -40,11 +43,16 @@ const LIVE_SWEEP_ICON = ['M3 5h8v14H3z', 'M3 10h8', 'M3 14h8', 'M14 5h7v6h-7z', 
  * previews of that point at the foot of the settings rail. It comes first, being what a reader watches
  * while a sweep runs. The three standard tabs follow in the handover's order.</p>
  *
+ * <p><b>Noise modulation</b> (sweep/noiseModulation.ts) is the THD-vs-amplitude screen's alone: it
+ * compares one tone's noise across levels, which a frequency sweep or an IMD sweep does not have. It
+ * is `hidden` elsewhere rather than left out, so the open tab stored per kind keeps one list of ids.</p>
+ *
  * <p>The ids are stored (the open tab, per kind, on `ui.railPins`).</p>
  */
-export function sweepDrawerTabs(): DrawerTabSpec[] {
+export function sweepDrawerTabs(noiseModulation = false): DrawerTabSpec[] {
   return [
     { id: 'live', label: 'Live sweep', paths: LIVE_SWEEP_ICON, ink: '#0e7490' },
+    { id: 'noise-modulation', label: 'Noise modulation', paths: NOISE_MODULATION_ICON, ink: '#be185d', hidden: !noiseModulation },
     { id: 'readouts', label: 'Readouts', paths: DRAWER_ICON.readouts, ink: '#059669' },
     { id: 'annotations', label: 'Annotations', paths: DRAWER_ICON.annotations, ink: '#7c3aed' },
     { id: 'notes', label: 'Notes', paths: DRAWER_ICON.notes, ink: '#16a34a' },

@@ -7,7 +7,7 @@ import { NO_WEIGHTING } from '../../weighting'
 import type { StimulusSummary } from '../../metrics'
 import type { ReportSubject } from '../types'
 import { chapterSections } from './index'
-import { harmonicsSections, metricsSections, multitoneSections, otherPeaksSections, rippleSections } from './spectrum'
+import { harmonicsSections, metricsSections, multitoneSections, otherPeaksSections, rippleSections, dynamicRangeSections } from './spectrum'
 
 /** A stored FFT result the way MeasurementSaveService writes one: a metric row per meter and a pair per harmonic. */
 const detail: MeasurementDetail = {
@@ -321,6 +321,7 @@ describe('report element defaults', () => {
       'harmonics',
       'otherPeaks',
       'ripple',
+      'dynamicRange',
       'annotations',
       'oscilloscope',
       'spectrogram',
@@ -335,6 +336,7 @@ describe('report element defaults', () => {
       'harmonics',
       'otherPeaks',
       'ripple',
+      'dynamicRange',
       'annotations',
       'oscilloscope',
       'spectrogram',
@@ -726,5 +728,21 @@ describe('rippleSections', () => {
     const subject = subjectWith(rippleDetail())
     expect(chapterSections(subject, ['ripple']).map((s) => s.title)).toEqual(['Ripple rejection', 'Ripple lines'])
     expect(chapterSections(subject, ['otherPeaks']).map((s) => s.title)).not.toContain('Ripple lines')
+  })
+})
+
+describe('dynamicRangeSections', () => {
+  it('prints nothing until a full scale is set, then full scale over the residual per channel', () => {
+    const subject = subjectOf([])
+    expect(dynamicRangeSections(subject)).toEqual([])
+    if (subject.data.kind !== 'spectrum') throw new Error('not a spectrum')
+    // The stored tone is −18.05 dBV at THD+N 0.002 %: a residual 93.98 dB under it, at −112.03 dBV.
+    subject.data.dynamicRangeFullScaleDbv = 6.02
+    const [table, conditions] = dynamicRangeSections(subject)
+    expect(table.kind).toBe('table')
+    if (table.kind !== 'table') return
+    expect(table.cells).toEqual([['L', '118.0 dB A', '−112.0 dBV', '−24.1 dB FS']])
+    // A tone 24 dB below full scale is not AES17's, and the note says so.
+    expect(conditions.kind === 'paragraph' && conditions.text).toContain('AES17 measures at −60 dB FS')
   })
 })

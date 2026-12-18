@@ -2314,9 +2314,32 @@ public sealed class MeasurementSaveService(
             // sweep saved before the check existed, too.
             if (point.Suspect != SweepSuspect.None)
                 metrics.Add(new MeasurementMetric(ch, SuspectMetric, point.Suspect, "flags"));
+
+            if (point.NoiseBands is { } bands)
+                metrics.AddRange(NoiseBandMetrics(ch, bands));
+            if (point.InputRangeDbv is { } rangeDbv)
+                metrics.Add(new MeasurementMetric(ch, "input_range_dbv", rangeDbv, "dBV"));
         }
 
         return metrics;
+    }
+
+    /// <summary>
+    /// An amplitude-sweep point's one-third-octave noise (see <see cref="ThirdOctaveNoise"/>): the
+    /// window's ENBW once, then each band's level and the bins it was read from, indexed by its place
+    /// in <see cref="ThirdOctaveNoise.CentresHz"/>. A band with no level writes neither row, so it
+    /// reads back absent rather than as a level of 0 dBV.
+    /// </summary>
+    internal static IEnumerable<MeasurementMetric> NoiseBandMetrics(int channel, NoiseBands bands)
+    {
+        yield return new MeasurementMetric(channel, "nb_enbw_bins", bands.EnbwBins, "bins");
+        for (int i = 0; i < bands.Dbv.Count; i++)
+        {
+            if (bands.Dbv[i] is not { } dbv)
+                continue;
+            yield return new MeasurementMetric(channel, $"nb{i}_dbv", dbv, "dBV");
+            yield return new MeasurementMetric(channel, $"nb{i}_bins", bands.Bins[i], "bins");
+        }
     }
 
     /// <summary>
@@ -2763,7 +2786,9 @@ public sealed class MeasurementSaveService(
             parameters.SettledLevelReading,
             parameters.ChartShowRipple,
             parameters.ChartRippleSupplyChannel,
-            parameters.ChartRippleDivider);
+            parameters.ChartRippleDivider,
+            parameters.ChartShowDynamicRange,
+            parameters.ChartDynamicRangeFullScaleDbv);
 
     /// <summary>
     /// A type's stored FFT parameters, read so that a filter block of a kind this build does not
@@ -2899,6 +2924,8 @@ public sealed class MeasurementSaveService(
             ChartShowRipple = staged?.ChartShowRipple,
             ChartRippleSupplyChannel = staged?.ChartRippleSupplyChannel,
             ChartRippleDivider = staged?.ChartRippleDivider,
+            ChartShowDynamicRange = staged?.ChartShowDynamicRange,
+            ChartDynamicRangeFullScaleDbv = staged?.ChartDynamicRangeFullScaleDbv,
             ChartAnnotations = staged?.ChartAnnotations,
             GeneratorLevelUnit = staged?.GeneratorLevelUnit,
             // Live pipeline state, like the IMD spec: the oscilloscope's Residual checkbox pushes

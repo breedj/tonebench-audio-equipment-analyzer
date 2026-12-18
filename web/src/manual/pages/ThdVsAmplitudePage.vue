@@ -259,8 +259,8 @@ const searchFlow = `flowchart TD
       </li>
       <li>
         The <strong>results drawer</strong> is under the chart. Its tabs are <strong>Live sweep</strong>,
-        <strong>Readouts</strong>, <strong>Annotations</strong>, <strong>Notes</strong> and
-        <strong>History</strong>.
+        <strong>Noise modulation</strong>, <strong>Readouts</strong>, <strong>Annotations</strong>,
+        <strong>Notes</strong> and <strong>History</strong>.
       </li>
     </ul>
 
@@ -787,6 +787,70 @@ const searchFlow = `flowchart TD
         the figure comes from the gain each point already has.
       </li>
     </ul>
+
+    <h3>The Noise modulation tab</h3>
+    <p>
+      <strong>Noise modulation</strong> is a noise floor that moves with the signal. An undithered converter
+      does it, because its error follows the waveform. So does a class-B stage around its crossover, or a
+      compander that lifts the floor behind a loud note. A plain noise measurement with no signal cannot see
+      it.
+    </p>
+    <p>
+      This tab reads it off the sweep you already ran. At every level the noise is read in each
+      one-third-octave band from 20 Hz to 20 kHz. The tone and every harmonic of it are cut out first, so the
+      DUT's ordinary distortion is not counted. A band whose noise changes with the level is noise
+      modulation.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Column</th><th>What it shows</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Band (Hz)</td><td>The band's centre: 20, 25, 31.5 … 20k.</td></tr>
+        <tr>
+          <td>Lowest, Highest (dBV)</td>
+          <td>The quietest and the loudest the band read across the levels. Hover over one to see the output level it was read at.</td>
+        </tr>
+        <tr><td>Spread (dB)</td><td>Highest less lowest: how far the band moved.</td></tr>
+        <tr>
+          <td>Scatter (dB)</td>
+          <td>
+            How far the band would move from noise alone, across this many levels. A narrow band holds only a
+            few FFT bins, so it scatters a lot. A spread at or below the scatter is not a finding, and its row is
+            grey.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      The line above the table gives the largest spread that is above its scatter, and its band. With none,
+      it says so.
+    </p>
+    <ul>
+      <li>
+        <strong>Use a low tone.</strong> 41 Hz is usual. Its harmonics are close together, so the cuts are
+        small and most bands stay clear. The band the tone itself is in has no reading.
+      </li>
+      <li>
+        <strong>Hold the input range.</strong> The analyzer's own floor steps with its input range. The tab
+        compares only the levels on the range most of them used, and says how many it left out. Set
+        <strong>Ranging</strong> to <strong>Manual</strong> on the range that suits the top level to use every
+        level.
+      </li>
+      <li>Flagged points are left out too.</li>
+      <li>
+        The bands arrive with the finished run, not point by point. While a sweep runs the tab says so.
+      </li>
+      <li>
+        A stored result drawn on the chart gets its own block, under the live run's. A report prints the line
+        and the bands above the scatter, under <strong>Noise modulation</strong>.
+      </li>
+    </ul>
+    <p>
+      On the simulator, a 41 Hz sweep from 3 mV to 1 V reads no modulation through the
+      <strong>Straight wire</strong>. Through the <strong>12-bit (undithered)</strong> model it reads about
+      17 dB, rising toward the top bands.
+    </p>
 
     <h3>The Readouts tab</h3>
     <ul>

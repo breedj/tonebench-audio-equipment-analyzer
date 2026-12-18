@@ -5,6 +5,8 @@ import { imdProductLabel } from '../../imd/products'
 import { harmonicCombVerdict } from '../../measurements/harmonicComb'
 import { captureSuspectSentence } from '../../sweep/suspect'
 import { dividerDb, formatLineDbv, formatPsrr, headlineRow, rippleReading, unresolvedMessage } from '../../ripple/psrr'
+import { conditionNotes, dynamicRange, dynamicRangeUnit, signed, toneOffNote } from '../../dynamicRange/aes17'
+import { weightingQualifier } from '../../weighting'
 import type { ReportElementId } from '../elements'
 import type { ReportSubject } from '../types'
 import { descriptionSections, genericSettingsSection } from './generic'
@@ -311,12 +313,53 @@ export function rippleSections(subject: ReportSubject): ReportSection[] {
   ]
 }
 
+/**
+ * The Dynamic range tab on paper, read by the same function the tab reads. Nothing where no full
+ * scale is set: the figure is full scale over the residual, and without one there is no figure —
+ * the residual alone is already the THD+N in the metrics table.
+ */
+export function dynamicRangeSections(subject: ReportSubject): ReportSection[] {
+  if (subject.data.kind !== 'spectrum' || subject.data.dynamicRangeFullScaleDbv == null) return []
+  const { meters, noise } = subject.data
+  const channels = [0, 1].filter((ch) => meters[ch])
+  const reading = dynamicRange(
+    subject.data.dynamicRangeFullScaleDbv,
+    channels.map((ch) => ({ channel: ch, fundamentalDbv: meters[ch]?.fundamentalDbv ?? null, thdNPercent: meters[ch]?.thdNPercent ?? null })),
+  )
+  if (reading.kind !== 'channels') return []
+  const frame = channels.map((ch) => noise[ch]).find((n) => n) ?? null
+  const unit = dynamicRangeUnit(weightingQualifier(frame?.weighting))
+  const notes = [
+    ...reading.channels.map(toneOffNote).filter((n) => n !== ''),
+    ...(frame ? conditionNotes(frame.measurementLoHz, frame.measurementHiHz, frame.mainsExcluded) : []),
+  ]
+  return [
+    {
+      kind: 'table',
+      title: 'Dynamic range (AES17)',
+      headers: ['Channel', 'Dynamic range', 'Residual', 'Tone'],
+      cells: reading.channels.map((ch) => [
+        CHANNEL_LABELS[ch.channel === 0 ? 0 : 1],
+        `${ch.dynamicRangeDb.toFixed(1)} ${unit}`,
+        `${signed(ch.residualDbv)} dBV`,
+        `${signed(ch.toneReFullScaleDb)} dB FS`,
+      ]),
+    },
+    {
+      kind: 'paragraph',
+      title: 'Dynamic range conditions',
+      text: [`Full scale ${signed(subject.data.dynamicRangeFullScaleDbv)} dBV.`, ...notes].join(' '),
+    },
+  ]
+}
+
 export function spectrumSections(subject: ReportSubject, elements: readonly ReportElementId[]): ReportSection[] {
   const sections: ReportSection[] = []
   if (elements.includes('metrics')) sections.push(...metricsSections(subject))
   if (elements.includes('harmonics')) sections.push(...harmonicsSections(subject))
   if (elements.includes('otherPeaks')) sections.push(...otherPeaksSections(subject))
   if (elements.includes('ripple')) sections.push(...rippleSections(subject))
+  if (elements.includes('dynamicRange')) sections.push(...dynamicRangeSections(subject))
   if (elements.includes('description')) sections.push(...descriptionSections(subject))
   if (elements.includes('settings')) sections.push(genericSettingsSection(subject.paramsJson))
   return sections

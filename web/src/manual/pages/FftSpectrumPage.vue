@@ -1752,7 +1752,8 @@ const pipeline = `flowchart TD
       </li>
       <li>
         Whether the <strong>Spectrogram</strong>, <strong>Oscilloscope</strong>, <strong>Harmonics</strong>,
-        <strong>Other peaks</strong> and <strong>Ripple (PSRR)</strong> have a tab in the results drawer. Turning one
+        <strong>Other peaks</strong>, <strong>Ripple (PSRR)</strong> and <strong>Dynamic range (AES17)</strong> have a
+        tab in the results drawer. Turning one
         on opens the drawer on it.
       </li>
       <li><strong>Autofit when measurement done</strong>.</li>
@@ -1819,6 +1820,13 @@ const pipeline = `flowchart TD
           <td>
             Power-supply rejection read off the mains lines of an output and a supply rail. A tab only while the View
             menu has <strong>Ripple (PSRR)</strong> on. See <em>The Ripple tab</em> below.
+          </td>
+        </tr>
+        <tr>
+          <td>Dynamic range</td>
+          <td>
+            AES17 dynamic range, read off the THD+N of a tone 60 dB below full scale. A tab only while the View
+            menu has <strong>Dynamic range (AES17)</strong> on. See <em>The Dynamic range tab</em> below.
           </td>
         </tr>
         <tr>
@@ -1923,7 +1931,7 @@ const pipeline = `flowchart TD
       </li>
     </ul>
     <p>
-      These panels can also go into <strong>a window of their own</strong>: Readouts, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Ripple, Annotations, Notes and History. Use a window for a second monitor.
+      These panels can also go into <strong>a window of their own</strong>: Readouts, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Ripple, Dynamic range, Annotations, Notes and History. Use a window for a second monitor.
     </p>
     <ul>
       <li>
@@ -2635,6 +2643,59 @@ const pipeline = `flowchart TD
       To try the tab without a bench, pick the simulator's
       <button type="button" class="manual-link" @click="showPage('sim-supply-ripple')">Supply ripple (probe on the rail)</button>.
       Every figure it should read is on that page.
+    </p>
+
+    <h3>The Dynamic range tab</h3>
+    <p>
+      The Dynamic range tab gives the <strong>dynamic range</strong> the way the AES17 standard measures it. Play
+      a tone 60 dB below the DUT's full scale. Take the tone out and measure what is left, noise and distortion.
+      Full scale over that residual is the dynamic range. At −60 dB the distortion is far below the noise, so it is
+      a noise figure. Unlike a signal-to-noise ratio taken with no signal, it catches a DUT whose noise rises when
+      a signal is present, or a noise gate that shuts on silence.
+    </p>
+    <p>
+      Nothing new is measured. The residual is the tone times the THD+N on screen, so it is read under the
+      weighting and band set in the <strong>Bandwidth &amp; weighting</strong> panel. AES17 reads 20 Hz to 20 kHz,
+      usually A-weighted, with a 997 Hz tone.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Control</th><th>What it does</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Full scale (dBV)</td>
+          <td>
+            The DUT's full-scale output: a DAC's level at 0 dB FS, or an amplifier's rated output. 2 Vrms is
+            6.02 dBV. The box shows the same level in volts beside it. Saved with the measurement.
+          </td>
+        </tr>
+        <tr>
+          <td>Use the tone as full scale</td>
+          <td>Takes the tone on screen as full scale. Play the DUT at full scale, press it, then turn the generator down 60 dB.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      Each input with a tone gets one line: the dynamic range, the residual in dBV, and where the tone sits
+      against full scale. The unit names the weighting: <code>dB A</code> under A-weighting, plain
+      <code>dB</code> without one. An input with no tone on it says so and gets no figure.
+    </p>
+    <ul>
+      <li>
+        <strong>The tone more than 1 dB from −60 dB FS</strong>: the figure is still given, with an amber line
+        saying where the tone is. A louder tone counts more distortion; a quieter one reads the same noise against
+        a smaller tone.
+      </li>
+      <li><strong>A band other than 20 Hz – 20 kHz</strong>: an amber line names the band in force.</li>
+      <li>
+        <strong>Exclude mains hum on</strong>: an amber line says AES17 does not allow it. Hum is part of the
+        residual.
+      </li>
+    </ul>
+    <p>
+      Changing the full scale re-reads the capture on screen. A report prints the figures under
+      <strong>Dynamic range (AES17)</strong> once a full scale is set.
     </p>
 
     <h3>When a harmonic is not where it should be</h3>

@@ -758,7 +758,7 @@ public sealed class ThdSweepRunner(
 
             int channel = snapshot.Channel == StreamChannel.Left ? 0 : 1;
 
-            yield return SweepCaptureSupport.PointFromMeters(
+            var point = SweepCaptureSupport.PointFromMeters(
                 freqHz,
                 channel,
                 meters,
@@ -767,6 +767,17 @@ public sealed class ThdSweepRunner(
                 noiseVrms[channel],
                 snapshot.PreviewFft,
                 snapshot.PreviewScope);
+
+            // The noise-modulation reading: the amplitude axis alone, where the one tone is played at
+            // every level and its bands can be compared from point to point. Cut around the tone the
+            // analyzer located, which is the one whose lines are in this spectrum.
+            yield return request.Axis == SweepAxis.Amplitude
+                ? point with
+                {
+                    NoiseBands = ThirdOctaveNoise.Measure(snapshot.Dbv, snapshot.BinSizeHz, snapshot.Sums, meters.FundamentalFreqHz),
+                    InputRangeDbv = snapshot.Capture?.InputRangeDbv,
+                }
+                : point;
         }
     }
 

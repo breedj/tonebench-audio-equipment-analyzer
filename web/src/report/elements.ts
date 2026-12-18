@@ -1,5 +1,6 @@
 import {
   FFT_SPECTRUM_KIND,
+  THD_VS_AMPLITUDE_KIND,
   isCrosstalkKind,
   isFrequencyResponseKind,
   isImpedanceKind,
@@ -34,6 +35,8 @@ export type ReportElementId =
   | 'harmonics'
   | 'otherPeaks'
   | 'ripple'
+  | 'dynamicRange'
+  | 'noiseModulation'
   | 'oscilloscope'
   | 'spectrogram'
   | 'annotations'
@@ -184,6 +187,26 @@ const RIPPLE: ReportElement = {
   hint: 'The mains lines on the DUT’s output and on its supply rail, and the PSRR at each — the Ripple tab.',
 }
 
+/**
+ * The Dynamic range tab: AES17 dynamic range per channel, from the capture's THD+N and the
+ * measurement's full scale. Prints nothing until a full scale is set — a figure needs one.
+ */
+const DYNAMIC_RANGE: ReportElement = {
+  id: 'dynamicRange',
+  label: 'Dynamic range (AES17)',
+  hint: 'Full scale over the noise and distortion left with a tone 60 dB below it — the Dynamic range tab. Needs the full scale set there.',
+}
+
+/**
+ * The Noise modulation tab: per channel, how far each one-third-octave band's noise moved across
+ * the sweep's levels. THD vs amplitude only.
+ */
+const NOISE_MODULATION: ReportElement = {
+  id: 'noiseModulation',
+  label: 'Noise modulation',
+  hint: 'How far each one-third-octave band’s noise moved across the levels, against what noise alone would show — the Noise modulation tab.',
+}
+
 const OSCILLOSCOPE: ReportElement = {
   id: 'oscilloscope',
   label: 'Oscilloscope',
@@ -223,13 +246,14 @@ export function reportElementsForKind(kind: string | null | undefined): readonly
   if (isInputNoiseKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, INPUT_NOISE_MEASUREMENTS]
   if (isCmrrKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, CMRR_MEASUREMENTS]
   if (isWowFlutterKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, WOW_FLUTTER_MEASUREMENTS]
+  if (kind === THD_VS_AMPLITUDE_KIND) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SWEEP_MEASUREMENTS, NOISE_MODULATION]
   if (isSweepKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SWEEP_MEASUREMENTS]
   if (isImpedanceKind(kind))
     return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, IMPEDANCE_MEASUREMENTS, IMPEDANCE_COMPONENT, IMPEDANCE_EQUIVALENT]
   if (isImpulseResponseKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, IMPULSE_MEASUREMENTS]
   if (isOscilloscopeKind(kind)) return [CHART, DESCRIPTION, SETTINGS, ANNOTATIONS, SCOPE_MEASUREMENTS]
   if (kind === FFT_SPECTRUM_KIND)
-    return [CHART, DESCRIPTION, SETTINGS, METRICS, HARMONICS, OTHER_PEAKS, RIPPLE, ANNOTATIONS, OSCILLOSCOPE, SPECTROGRAM]
+    return [CHART, DESCRIPTION, SETTINGS, METRICS, HARMONICS, OTHER_PEAKS, RIPPLE, DYNAMIC_RANGE, ANNOTATIONS, OSCILLOSCOPE, SPECTROGRAM]
   return GENERIC_REPORT_ELEMENTS
 }
 

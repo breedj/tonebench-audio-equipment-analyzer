@@ -89,6 +89,8 @@ export const DRAWER_ICON = {
   readouts: ['M12 14l4-4', 'M3.34 19a10 10 0 1 1 17.32 0'],
   // A rectified supply's ripple: a reservoir charged at each peak and sagging between them.
   ripple: ['M3 8l3 8V8l5 8V8l5 8V8l5 8'],
+  // Full scale at the top, the noise floor at the bottom, and the span between them.
+  dynamicRange: ['M3 4h18', 'M3 20l2-1 2 1 2-1.5 2 1 2-1 2 1.5 2-1 2 1', 'M12 6v11', 'M9.5 8.5L12 6l2.5 2.5', 'M9.5 14.5L12 17l2.5-2.5'],
 } as const
 
 /**

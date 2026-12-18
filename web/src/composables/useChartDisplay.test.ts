@@ -118,3 +118,40 @@ describe('the Ripple tab settings reach the save and the dirty watcher', () => {
     for (const name of ['showRipple', 'rippleSupplyChannel', 'rippleDivider']) expect(watched, name).toContain(name)
   })
 })
+
+/** The Dynamic range tab's two settings, held to the same three places as the Ripple tab's. */
+describe('useChartDisplay: the Dynamic range tab settings', () => {
+  const display = useChartDisplay()
+  const read = (relative: string) => readFileSync(resolve(__dirname, relative), 'utf8').replace(/\r\n/g, '\n')
+
+  it('reads a measurement that stores none as hidden, with no full scale', async () => {
+    display.showDynamicRange.value = true
+    display.dynamicRangeFullScaleDbv.value = 6
+    display.applyLoaded(null)
+    await nextTick()
+    expect(display.showDynamicRange.value).toBe(false)
+    expect(display.dynamicRangeFullScaleDbv.value).toBeNull()
+  })
+
+  it('restores what a measurement stored', async () => {
+    display.applyLoaded({ chartShowDynamicRange: true, chartDynamicRangeFullScaleDbv: 6.02 } as never)
+    await nextTick()
+    expect(display.showDynamicRange.value).toBe(true)
+    expect(display.dynamicRangeFullScaleDbv.value).toBe(6.02)
+  })
+
+  it('are written into the staged config and watched for dirtiness', () => {
+    const app = read('../App.vue')
+    for (const field of ['chartShowDynamicRange: chartShowDynamicRange.value', 'chartDynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv.value'])
+      expect(app, field).toContain(field)
+    const source = read('./useChartDisplay.ts')
+    const watched = source.slice(source.indexOf('showSpectrogram, showOscilloscope'), source.indexOf(']', source.indexOf('showSpectrogram, showOscilloscope')))
+    for (const name of ['showDynamicRange', 'dynamicRangeFullScaleDbv']) expect(watched, name).toContain(name)
+  })
+
+  it('draft the full-scale box, the tab re-rendering on every frame', () => {
+    const panel = read('../components/DynamicRangePanel.vue')
+    expect(panel).toContain(`:value="drafts.show('fullScale'`)
+    expect(panel).toContain(`@input="drafts.type('fullScale', $event)"`)
+  })
+})

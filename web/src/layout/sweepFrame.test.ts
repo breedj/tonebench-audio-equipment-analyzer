@@ -88,6 +88,13 @@ describe('sweepRailItems / sweepDrawerTabs', () => {
   })
 
   it('offers Live sweep first, then the three standard tabs', () => {
-    expect(sweepDrawerTabs().map((tab) => tab.id)).toEqual(['live', 'readouts', 'annotations', 'notes', 'history'])
+    const shown = (tabs: ReturnType<typeof sweepDrawerTabs>) => tabs.filter((tab) => !tab.hidden).map((tab) => tab.id)
+    expect(shown(sweepDrawerTabs())).toEqual(['live', 'readouts', 'annotations', 'notes', 'history'])
+  })
+
+  it('offers Noise modulation on the THD-vs-amplitude screen only, and keeps its id on the others', () => {
+    expect(sweepDrawerTabs(true).find((tab) => tab.id === 'noise-modulation')?.hidden).toBe(false)
+    expect(sweepDrawerTabs(false).find((tab) => tab.id === 'noise-modulation')?.hidden).toBe(true)
+    expect(sweepDrawerTabs(true).map((tab) => tab.id)).toEqual(sweepDrawerTabs(false).map((tab) => tab.id))
   })
 })

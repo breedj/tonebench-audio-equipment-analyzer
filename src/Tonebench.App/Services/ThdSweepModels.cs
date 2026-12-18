@@ -621,7 +621,20 @@ public sealed record ThdSweepPoint(
     /// captured cleanly. Set when a retake did not cure what <see cref="SweepPointTrust"/> checks --
     /// a break in the stream, a capture shorter than its stimulus, or a reading of some other tone.
     /// </summary>
-    int Suspect = SweepSuspect.None);
+    int Suspect = SweepSuspect.None,
+    /// <summary>
+    /// The noise in each one-third-octave band with the tone and its harmonics cut out -- see
+    /// <see cref="ThirdOctaveNoise"/>. Read on an amplitude sweep only, where comparing it across the
+    /// levels is the noise-modulation reading; null on a frequency sweep and on a stored point that
+    /// has no <c>nb*</c> rows.
+    /// </summary>
+    NoiseBands? NoiseBands = null,
+    /// <summary>
+    /// The input range the point's record was captured on, where the session reported one. Carried
+    /// with the noise bands because the analyzer's own floor moves with the range: two points on
+    /// different ranges differ in noise by the analyzer's step, not by anything the DUT did.
+    /// </summary>
+    double? InputRangeDbv = null);
 
 /// <summary>A running or finished sweep, as the status endpoint reports it.</summary>
 public sealed record ThdSweepStatus(

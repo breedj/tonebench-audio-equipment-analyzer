@@ -149,6 +149,8 @@ export type ReportSubjectData =
        * where nothing was read — a result saved before the lines were.
        */
       ripple?: RippleReportData
+      /** The Dynamic range tab's full scale, dBV — the measurement's; null or absent where none is set. */
+      dynamicRangeFullScaleDbv?: number | null
       /** What the oscilloscope triggers from; null for a stored result. */
       status: DeviceStatus | null
       /** The spectrogram chart on screen, whose collected history only it can draw; null off screen or for a stored result. */

@@ -434,6 +434,22 @@ export function storedToneFreqsHz(genJson: string | null): number[] {
 }
 
 /**
+ * The Dynamic range tab's full scale for a stored result: the first of `sources` that states one —
+ * the result's own params, then its measurement's, as for the Ripple settings — else null.
+ */
+export function storedDynamicRangeFullScale(...sources: (string | null | undefined)[]): number | null {
+  for (const source of sources) {
+    try {
+      const value = source ? (JSON.parse(source) as { chartDynamicRangeFullScaleDbv?: unknown }).chartDynamicRangeFullScaleDbv : null
+      if (typeof value === 'number' && Number.isFinite(value)) return value
+    } catch {
+      // Not JSON: no answer from this source.
+    }
+  }
+  return null
+}
+
+/**
  * The Ripple tab's two settings for a stored result: the first of `sources` that states each one,
  * then the screen's defaults. Pass the result's own params first and its measurement's second — a
  * result is saved with no display fields (they belong to the measurement that owns it, as every

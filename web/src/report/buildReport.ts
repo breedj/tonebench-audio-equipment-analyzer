@@ -59,7 +59,7 @@ import { reportAccent } from './palette'
 import { blobToBase64 } from './download'
 import type { ReportElementId } from './elements'
 import { renderExtraCharts, renderView, viewIsCombinable, type RenderedChart } from './render'
-import { storedCaptureSuspect, storedGeneratorTones, storedLoadOhms, storedIntermodulationFrames, storedMainsLineFrames, storedMetersFrames, storedNoiseFrames, storedRippleSettings, storedSpectrumFrames, storedMultitoneFrames, storedStimulus, storedToneFreqsHz } from './spectrumFrames'
+import { storedCaptureSuspect, storedGeneratorTones, storedLoadOhms, storedIntermodulationFrames, storedMainsLineFrames, storedMetersFrames, storedNoiseFrames, storedRippleSettings, storedDynamicRangeFullScale, storedSpectrumFrames, storedMultitoneFrames, storedStimulus, storedToneFreqsHz } from './spectrumFrames'
 import type { WeightingSpec } from '../streaming/protocol'
 import { NO_WEIGHTING, weightingFromStored, weightingLabel } from '../weighting'
 import { subjectLabel, type ReportPlan, type ReportSubject, type ReportSubjectData } from './types'
@@ -260,6 +260,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
         ...storedRippleSettings(detail.paramsJson, displayParams),
         toneFreqsHz: storedToneFreqsHz(detail.genJson),
       },
+      dynamicRangeFullScaleDbv: storedDynamicRangeFullScale(detail.paramsJson, displayParams),
       scope: {},
       status: null,
       spectrogram: null,

@@ -4,7 +4,7 @@ import { IMD_VS_AMPLITUDE_KIND, THD_VS_AMPLITUDE_KIND, THD_VS_FREQUENCY_KIND } f
 import { defaultSweepDisplay } from '../../sweep/display'
 import type { ReportSubject } from '../types'
 import { chapterSections } from './index'
-import { sweepLoadOhmsFromParams, sweepMeasurementSections, sweepSections, sweepSettingsRows, type SweepReportData } from './sweep'
+import { noiseModulationSections, sweepLoadOhmsFromParams, sweepMeasurementSections, sweepSections, sweepSettingsRows, type SweepReportData } from './sweep'
 
 function rowsToObject(rows: { label: string; value: string }[]) {
   return Object.fromEntries(rows.map((r) => [r.label, r.value]))
@@ -377,5 +377,34 @@ describe('sweepSettingsRows for an imported sweep', () => {
     const rows = sweepSettingsRows('ThdVsFrequency', params)
     expect(rows.find((r) => r.label === 'Source')).toBeUndefined()
     expect(rows.length).toBeGreaterThan(3)
+  })
+})
+
+describe('noiseModulationSections', () => {
+  const bands = (dbv: number, loud = dbv) => ({
+    dbv: Array.from({ length: 31 }, (_, i) => (i === 17 ? loud : dbv)),
+    bins: Array.from({ length: 31 }, () => 1000),
+    enbwBins: 1.5,
+  })
+  const subject = (points: ThdSweepPoint[], kind = THD_VS_AMPLITUDE_KIND): ReportSubject => ({
+    id: 'live', resultId: null, typeId: 1, kind, typeName: 'THD vs amplitude', resultName: null, projectName: 'P',
+    typeNotes: null, resultNotes: null, paramsJson: amplitudeParams, timestampUtc: null, facts: [], sampleRateHz: 48000, detail: null,
+    data: { kind: 'sweep', points, method: 'Conventional', family: 'thd', display: defaultSweepDisplay() },
+  })
+
+  it('prints the headline and the bands above the scatter, per channel', () => {
+    const sections = noiseModulationSections(subject([
+      point({ fundamentalDbv: -40, noiseBands: bands(-120), inputRangeDbv: 0 }),
+      point({ fundamentalDbv: -20, noiseBands: bands(-120, -112), inputRangeDbv: 0 }),
+    ]))
+    expect(sections.map((s) => s.title)).toEqual(['Noise modulation — left channel', 'Noise modulation — left channel: bands above the scatter'])
+    const [headline, table] = sections
+    expect(headline.kind === 'paragraph' && headline.text).toBe('Noise modulation 8.0 dB, in the 1k Hz band, across 2 levels.')
+    expect(table.kind === 'table' && table.cells).toEqual([['1k Hz', '-120.0 dBV', '-112.0 dBV', '8.0 dB', expect.any(String)]])
+  })
+
+  it('prints nothing for a sweep with no noise bands, or on another kind', () => {
+    expect(noiseModulationSections(subject([point()]))).toEqual([])
+    expect(noiseModulationSections(subject([point({ noiseBands: bands(-120) })], THD_VS_FREQUENCY_KIND))).toEqual([])
   })
 })

@@ -4020,6 +4020,9 @@ export interface MeasurementTypeAppliedResponse {
   chartShowRipple?: boolean | null
   chartRippleSupplyChannel?: number | null
   chartRippleDivider?: number | null
+  /** The Dynamic range tab and the DUT's full scale in dBV — null means hidden and not set. */
+  chartShowDynamicRange?: boolean | null
+  chartDynamicRangeFullScaleDbv?: number | null
   /** This type's stored IMD template and analysis choice — null for a type without two-tone IMD. See useGeneratorStimulus.ts. */
   imdPreset?: string | null
   imdMethod?: ImdMethodName | null
@@ -4266,6 +4269,9 @@ export interface StagedMeasurementConfig {
   chartShowRipple?: boolean | null
   chartRippleSupplyChannel?: number | null
   chartRippleDivider?: number | null
+  /** The Dynamic range tab and the DUT's full scale in dBV — null means hidden and not set. */
+  chartShowDynamicRange?: boolean | null
+  chartDynamicRangeFullScaleDbv?: number | null
   /** The generator panel's IMD template and analysis choice — see useGeneratorStimulus.ts. */
   imdPreset?: string | null
   imdMethod?: ImdMethodName | null
@@ -5704,6 +5710,13 @@ export interface ThdSweepPoint {
    */
   suspect?: number
   /**
+   * The noise in each one-third-octave band with the tone and its harmonics cut out — an amplitude
+   * sweep's alone, the noise-modulation reading (sweep/noiseModulation.ts). Absent elsewhere.
+   */
+  noiseBands?: NoiseBands | null
+  /** The input range the point was captured on, where known: the analyzer's own floor moves with it. */
+  inputRangeDbv?: number | null
+  /**
    * What an IMD point carries beyond the slots it is mapped onto (imd/points.ts): both tones'
    * measured levels, the pair's true RMS, and every order measured -- index 0 = order 2, up to the
    * run's Max order, where `harmonicPercent` stops at 5. Absent on a THD point and on a point built
@@ -5855,6 +5868,16 @@ export interface ImdVsAmplitudeParameters extends StoredOutputLevelRange {
   /** The rail previews' Fit all toggles — see ThdVsFrequencyParameters.chartFitPreviewSpectrum. */
   chartFitPreviewSpectrum?: boolean | null
   chartFitPreviewScope?: boolean | null
+}
+
+/** One spectrum's one-third-octave noise — see Tonebench.Dsp.ThirdOctaveNoise. One entry per sweep/noiseModulation.ts THIRD_OCTAVE_CENTRES_HZ. */
+export interface NoiseBands {
+  /** Band power in dBV, null where the band held no bin once the tone's lines were cut out. */
+  dbv: (number | null)[]
+  /** The bins each band was read from. */
+  bins: number[]
+  /** The window's equivalent noise bandwidth in bins. */
+  enbwBins: number
 }
 
 export interface StoredSweepPoint {

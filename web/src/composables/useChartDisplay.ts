@@ -81,6 +81,11 @@ const showOtherPeaks = ref(false)
 const showRipple = ref(false)
 const rippleSupplyChannel = ref<RippleSupplyChannel>(DEFAULT_RIPPLE_SUPPLY_CHANNEL)
 const rippleDivider = ref(DEFAULT_RIPPLE_DIVIDER)
+// The Dynamic range tab -- AES17, read off the THD+N of a tone 60 dB below full scale (see
+// dynamicRange/aes17.ts). Off by default. The full scale is the DUT's and is stored with the
+// measurement; null until somebody sets it, since no default would be the DUT's.
+const showDynamicRange = ref(false)
+const dynamicRangeFullScaleDbv = ref<number | null>(null)
 
 // The chart's level unit (see spectrumUnits.ts) and the DUT gain the input-referred unit and the
 // "Noise in" tile divide by. Both are edited in ChartDisplayPanel's Level range section, the gain
@@ -148,6 +153,7 @@ watch([
   yTop, yBottom, xFrom, xTo, thickLines, showDataPoints, showMinMax, showPeakHold, showMean, showFftTrace,
   autofitOnDone,
   showSpectrogram, showOscilloscope, showHarmonics, showOtherPeaks, showRipple, rippleSupplyChannel, rippleDivider,
+  showDynamicRange, dynamicRangeFullScaleDbv,
   spectrumUnit, dutGainDb, showWeightingCurve,
   showHarmonicMarkers, harmonicMarkerUnit,
   harmonicsSort, otherPeaksSort, liveAnnotations,
@@ -225,6 +231,9 @@ export interface StoredSpectrumDisplay {
   chartShowRipple?: boolean | null
   chartRippleSupplyChannel?: number | null
   chartRippleDivider?: number | null
+  /** The Dynamic range tab, and the DUT's full scale in dBV. */
+  chartShowDynamicRange?: boolean | null
+  chartDynamicRangeFullScaleDbv?: number | null
   chartUnit?: string | null
   dutGainDb?: number | null
   chartShowWeightingCurve?: boolean | null
@@ -390,6 +399,10 @@ export function useChartDisplay() {
     rippleDivider.value = typeof loaded?.chartRippleDivider === 'number'
       ? clampRippleDivider(loaded.chartRippleDivider)
       : DEFAULT_RIPPLE_DIVIDER
+    showDynamicRange.value = loaded?.chartShowDynamicRange ?? false
+    dynamicRangeFullScaleDbv.value = typeof loaded?.chartDynamicRangeFullScaleDbv === 'number' && Number.isFinite(loaded.chartDynamicRangeFullScaleDbv)
+      ? loaded.chartDynamicRangeFullScaleDbv
+      : null
     spectrumUnit.value = parseSpectrumUnit(loaded?.chartUnit)
     dutGainDb.value = loaded?.dutGainDb ?? 0
     showWeightingCurve.value = loaded?.chartShowWeightingCurve ?? false
@@ -449,6 +462,8 @@ export function useChartDisplay() {
     showRipple,
     rippleSupplyChannel,
     rippleDivider,
+    showDynamicRange,
+    dynamicRangeFullScaleDbv,
     spectrumUnit,
     dutGainDb,
     showWeightingCurve,

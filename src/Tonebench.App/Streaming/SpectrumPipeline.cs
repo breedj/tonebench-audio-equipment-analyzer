@@ -88,6 +88,23 @@ public sealed class SpectrumPipeline(
     private readonly RetainedSpectrum[] _retained = [new(), new()];
     private readonly object _retainedLock = new();
 
+    // **Where a tick writes, and why it is not _retained.** Each channel of a tick is analysed in
+    // turn, so writing straight into _retained published the left channel's record a whole channel's
+    // analysis before the right one's -- hundreds of milliseconds at a million points -- and a reader
+    // in that gap got the left of this tick beside the right of the previous one. The FFT save is
+    // such a reader: StopAcquisitionCoreAsync clears the acquiring flag *before* it awaits the
+    // pipeline's stop, so a save arriving then passes its "stopped" check while the last tick is
+    // still being retained. So a tick writes here, and CommitTick swaps every channel it staged into
+    // _retained under one lock: LatestSnapshots now returns one tick's pair or the previous one's,
+    // never one of each. Swapped rather than copied, so each slot's arrays are reused as before.
+    // Touched only by the worker thread (UpdateRetainedSnapshot, CommitTick).
+    private readonly RetainedSpectrum[] _staging = [new(), new()];
+
+    // Which channels this tick staged, and which of those completed a single shot -- set by
+    // ProcessChannel, read and cleared by CommitTick. Worker thread only.
+    private readonly bool[] _stagedThisTick = new bool[MaxChannels];
+    private readonly bool[] _completedThisTick = new bool[MaxChannels];
+
     /// <summary>
     /// Supplies the session's state to stamp on each retained trace -- see <see cref="CaptureContext"/>
     /// for why a save cannot read it afterwards. Called on the DSP thread, inside the retention lock,
@@ -1500,19 +1517,70 @@ public sealed class SpectrumPipeline(
 
         uint seq = Interlocked.Increment(ref _seq);
 
-        for (int ch = 0; ch < _channelCount; ch++)
+        // Analyse and stage every channel, publish them as one set, and only then send their
+        // frames -- see _staging and ProcessChannel's return value.
+        var clientHalves = new Action?[_channelCount];
+        try
         {
-            var p = pending[ch];
-            if (p is null)
-                continue;
-
             try
             {
-                ProcessChannel(ch, options, p.Value.TimeBuf, p.Value.WrittenAtSnapshot, seq, generation);
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    var p = pending[ch];
+                    if (p is not null)
+                        clientHalves[ch] = ProcessChannel(ch, options, p.Value.TimeBuf, p.Value.WrittenAtSnapshot, seq, generation);
+                }
             }
             finally
             {
-                ArrayPool<double>.Shared.Return(p.Value.TimeBuf);
+                // In a finally: a throw from the second channel must neither leave the first one's
+                // staged record unpublished nor leave its flag set for a later tick to publish.
+                CommitTick(generation);
+            }
+
+            for (int ch = 0; ch < _channelCount; ch++)
+                clientHalves[ch]?.Invoke();
+        }
+        finally
+        {
+            // After the client halves, which build the scope frames from these.
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                if (pending[ch] is { } p)
+                    ArrayPool<double>.Shared.Return(p.TimeBuf);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Publishes every channel this tick staged, as one set -- see <see cref="_staging"/>.
+    ///
+    /// <para><b>The flush check is repeated here, inside the lock, and the holds are set here
+    /// too.</b> ProcessChannel checked the generation before it staged, but a flush can land after
+    /// that check and before this commit; publishing then would put pre-flush audio back into the
+    /// slot the flush has just emptied. FlushCore advances the generation before it clears the
+    /// holds and before it takes this lock, so testing it here and setting a hold inside the same
+    /// lock leaves no order in which a flush is followed by a hold on a record it discarded.</para>
+    /// </summary>
+    private void CommitTick(long generation)
+    {
+        lock (_retainedLock)
+        {
+            bool flushed = Interlocked.Read(ref _flushGeneration) != generation;
+            for (int ch = 0; ch < MaxChannels; ch++)
+            {
+                if (!_stagedThisTick[ch])
+                    continue;
+
+                if (!flushed)
+                {
+                    (_retained[ch], _staging[ch]) = (_staging[ch], _retained[ch]);
+                    if (_completedThisTick[ch])
+                        Volatile.Write(ref _singleShotHeld[ch], true);
+                }
+
+                _stagedThisTick[ch] = false;
+                _completedThisTick[ch] = false;
             }
         }
     }
@@ -1621,7 +1689,16 @@ public sealed class SpectrumPipeline(
     /// it was then, and if a Flush lands before the commit, that description is of the *old*
     /// stimulus and must not be committed. See the check before the commit below.
     /// </summary>
-    private void ProcessChannel(int channelIndex, SpectrumPipelineOptions options, double[] timeBuf, long writtenAtSnapshot, uint seq, long generation)
+    /// <summary>
+    /// Analyses one channel's record and stages it for <see cref="CommitTick"/>. Returns what is left
+    /// for a client -- the frames, and the residual fit only they need -- as an action the tick runs
+    /// once the pair is committed, or null when there is nothing to send. Deferred so a frame still
+    /// means its record is retained: a reader that waits for a frame and then reads
+    /// <see cref="LatestSnapshots"/> finds both channels, where frames sent from here would arrive
+    /// before the commit. The action owns <paramref name="timeBuf"/>'s contents until it has run and
+    /// returns the amplitude buffer to the pool itself.
+    /// </summary>
+    private Action? ProcessChannel(int channelIndex, SpectrumPipelineOptions options, double[] timeBuf, long writtenAtSnapshot, uint seq, long generation)
     {
         int n = options.FftSize;
         int specLen = (n / 2) + 1;
@@ -1631,6 +1708,7 @@ public sealed class SpectrumPipeline(
         double[] ampBuf = ArrayPool<double>.Shared.Rent(specLen);
         double[] psdBuf = ArrayPool<double>.Shared.Rent(specLen);
         double[] psdWeightedBuf = ArrayPool<double>.Shared.Rent(specLen);
+        bool ampBufOwnedByAction = false;
         try
         {
             var window = Window.Get(options.Window, n);
@@ -1725,7 +1803,7 @@ public sealed class SpectrumPipeline(
             // at all, and holding the channel on one would stop the pipeline from ever producing the
             // fresh record that replaces it.
             if (Interlocked.Read(ref _flushGeneration) != generation)
-                return;
+                return null;
 
             // Past the discard check, so this record is genuinely part of the average -- advance the
             // hop clock only now, or a dropped record would push the next accepted one a full hop
@@ -1779,72 +1857,88 @@ public sealed class SpectrumPipeline(
                 peakDbv, totalRmsDbv, averagesTaken, (float)(externalGain?.GainDb(channelIndex) ?? 0.0),
                 options.Averaging, options.AverageCount, microphone?.Entry);
 
-            // Only now, once the trace this signal refers to is actually retained. `held` is the
-            // "your capture is ready" flag SingleShotComplete exposes, and ThdSweepRunner reads
-            // LatestSnapshots() the moment it sees it — setting it before UpdateRetainedSnapshot
-            // left a window where the capture was complete but the snapshot was still empty (or
-            // still the previous point's), which showed up as a sweep point silently going missing.
-            if (singleShotComplete)
-                Volatile.Write(ref _singleShotHeld[channelIndex], true);
+            // `held` is NOT set here: it is set by CommitTick, once this record is actually in
+            // _retained. `held` is the "your capture is ready" flag SingleShotComplete exposes, and
+            // ThdSweepRunner reads LatestSnapshots() the moment it sees it -- setting it before the
+            // record is published left a window where the capture was complete but the snapshot was
+            // still empty (or still the previous point's), which showed up as a sweep point silently
+            // going missing.
+            _stagedThisTick[channelIndex] = true;
+            _completedThisTick[channelIndex] = singleShotComplete;
 
             // **Everything below is for a client, so with none connected there is nothing to
-            // do.** The record is analysed, retained and held by now, which is the whole of what a
-            // runner or a save reads; what is left is encoding frames and, with the residual view
+            // do.** The record is analysed and staged by now, and CommitTick retains and holds it
+            // before any of what follows runs -- which is the whole of what a runner or a save
+            // reads; what is left is encoding frames and, with the residual view
             // on, a sine fit whose only use is one of those frames. The spectrum frame already
             // worked this way -- it is built per client viewport -- and the rest were encoded and
             // handed to a hub with nobody on it. A client that connects later is sent the retained
             // snapshot if nothing is running (see SendRetainedSnapshotTo), and otherwise the next tick.
             if (hub.ClientCount == 0)
-                return;
+                return null;
 
-            // Ahead of the spectrum frame it describes: the client stamps each spectrum frame with
-            // the ENBW of the most recent noise frame, which is what converts it to dBV/sqrt(Hz).
-            hub.Broadcast(StreamFrame.EncodeNoiseFigures(channel, seq, noise, singleShotComplete));
-            if (noise.MainsLines is { } mainsLines)
-                hub.Broadcast(StreamFrame.EncodeMainsLines(channel, seq, mainsLines, singleShotComplete));
-            BroadcastSpectrumFrame(channel, seq, ampPower, binSizeHz, options);
-            if (meters is not null)
+            // The amplitude buffer goes with the action, which returns it; the finally below must
+            // not, or the pool could hand it to the next tick while the frames are still built from it.
+            ampBufOwnedByAction = true;
+            return () =>
             {
-                BroadcastMetersFrame(channel, seq, meters, singleShotComplete);
-                // Its own frame rather than a meters-frame extension, so the meters layout (and
-                // every client that decodes it) is untouched when no IMD is configured.
-                if (meters.Intermodulation is { } intermodulation)
-                    hub.Broadcast(StreamFrame.EncodeIntermodulation(channel, seq, intermodulation, singleShotComplete));
-                else if (options.Intermodulation is not null)
-                    hub.Broadcast(StreamFrame.EncodeIntermodulationUnresolved(channel, seq));
-                if (meters.Multitone is { } multitone)
-                    hub.Broadcast(StreamFrame.EncodeMultitone(channel, seq, multitone, singleShotComplete));
-            }
-            // The sine fit is taken here, *ahead* of the raw scope frame, although its own frame is
-            // sent after it: the client pairs the two by seq and closes the group on a 40 ms idle,
-            // so anything slow standing between the two sends splits them -- and the fit is the
-            // slow half by three orders of magnitude (ResidualFitMaxSamples has the numbers). With
-            // the fit already taken, all that remains between the frames is a 2048-sample subtract.
-            // Measured on a QA403 at 1,048,576 points and 192 kHz, 1 kHz snapped: the residual
-            // arrived 403-700 ms after its raw frame with the fit between the sends, and in the
-            // same millisecond with the fit ahead of them. Wire order is unchanged: raw first, so
-            // the client still has something to trigger on.
-            double fundamentalFreqHz = meters?.FundamentalFreqHz ?? 0.0;
-            SineFitResult? residualFit = null;
-            int residualFitCount = 0;
-            // Only while some client draws the oscilloscope: a fit nobody will see was the costliest
-            // thing a tick did with the box left ticked and the chart hidden (review of 2026-12-05).
-            if (options.ScopeResidual && hub.AnyClientShowsScope
-                && fundamentalFreqHz > 0.0 && fundamentalFreqHz < _sampleRateHz / 2.0)
-            {
-                residualFitCount = ResidualFitCount(n, _sampleRateHz, fundamentalFreqHz);
-                residualFit = SineFit.Fit(timeBuf.AsSpan(n - residualFitCount, residualFitCount), _sampleRateHz, fundamentalFreqHz);
-            }
+                try
+                {
+                    // Ahead of the spectrum frame it describes: the client stamps each spectrum frame with
+                    // the ENBW of the most recent noise frame, which is what converts it to dBV/sqrt(Hz).
+                    hub.Broadcast(StreamFrame.EncodeNoiseFigures(channel, seq, noise, singleShotComplete));
+                    if (noise.MainsLines is { } mainsLines)
+                        hub.Broadcast(StreamFrame.EncodeMainsLines(channel, seq, mainsLines, singleShotComplete));
+                    BroadcastSpectrumFrame(channel, seq, ampBuf.AsSpan(0, specLen), binSizeHz, options);
+                    if (meters is not null)
+                    {
+                        BroadcastMetersFrame(channel, seq, meters, singleShotComplete);
+                        // Its own frame rather than a meters-frame extension, so the meters layout (and
+                        // every client that decodes it) is untouched when no IMD is configured.
+                        if (meters.Intermodulation is { } intermodulation)
+                            hub.Broadcast(StreamFrame.EncodeIntermodulation(channel, seq, intermodulation, singleShotComplete));
+                        else if (options.Intermodulation is not null)
+                            hub.Broadcast(StreamFrame.EncodeIntermodulationUnresolved(channel, seq));
+                        if (meters.Multitone is { } multitone)
+                            hub.Broadcast(StreamFrame.EncodeMultitone(channel, seq, multitone, singleShotComplete));
+                    }
+                    // The sine fit is taken here, *ahead* of the raw scope frame, although its own frame is
+                    // sent after it: the client pairs the two by seq and closes the group on a 40 ms idle,
+                    // so anything slow standing between the two sends splits them -- and the fit is the
+                    // slow half by three orders of magnitude (ResidualFitMaxSamples has the numbers). With
+                    // the fit already taken, all that remains between the frames is a 2048-sample subtract.
+                    // Measured on a QA403 at 1,048,576 points and 192 kHz, 1 kHz snapped: the residual
+                    // arrived 403-700 ms after its raw frame with the fit between the sends, and in the
+                    // same millisecond with the fit ahead of them. Wire order is unchanged: raw first, so
+                    // the client still has something to trigger on.
+                    double fundamentalFreqHz = meters?.FundamentalFreqHz ?? 0.0;
+                    SineFitResult? residualFit = null;
+                    int residualFitCount = 0;
+                    // Only while some client draws the oscilloscope: a fit nobody will see was the costliest
+                    // thing a tick did with the box left ticked and the chart hidden (review of 2026-12-05).
+                    if (options.ScopeResidual && hub.AnyClientShowsScope
+                        && fundamentalFreqHz > 0.0 && fundamentalFreqHz < _sampleRateHz / 2.0)
+                    {
+                        residualFitCount = ResidualFitCount(n, _sampleRateHz, fundamentalFreqHz);
+                        residualFit = SineFit.Fit(timeBuf.AsSpan(n - residualFitCount, residualFitCount), _sampleRateHz, fundamentalFreqHz);
+                    }
 
-            BroadcastScopeFrame(channel, seq, timeBuf.AsSpan(0, n), _sampleRateHz);
-            if (residualFit is { } fit)
-                BroadcastScopeResidualFrame(channel, seq, timeBuf.AsSpan(n - residualFitCount, residualFitCount), _sampleRateHz, fit);
+                    BroadcastScopeFrame(channel, seq, timeBuf.AsSpan(0, n), _sampleRateHz);
+                    if (residualFit is { } fit)
+                        BroadcastScopeResidualFrame(channel, seq, timeBuf.AsSpan(n - residualFitCount, residualFitCount), _sampleRateHz, fit);
+                }
+                finally
+                {
+                    ArrayPool<double>.Shared.Return(ampBuf);
+                }
+            };
         }
         finally
         {
             ArrayPool<double>.Shared.Return(windowed);
             ArrayPool<Complex>.Shared.Return(spec);
-            ArrayPool<double>.Shared.Return(ampBuf);
+            if (!ampBufOwnedByAction)
+                ArrayPool<double>.Shared.Return(ampBuf);
             ArrayPool<double>.Shared.Return(psdBuf);
             ArrayPool<double>.Shared.Return(psdWeightedBuf);
         }
@@ -2295,7 +2389,8 @@ public sealed class SpectrumPipeline(
     {
         lock (_retainedLock)
         {
-            var retained = _retained[channelIndex];
+            // The staging slot, not _retained: CommitTick publishes the tick's channels together.
+            var retained = _staging[channelIndex];
             retained.Microphone = microphone;
             retained.Averaging = averaging;
             retained.AverageCount = averageCount;

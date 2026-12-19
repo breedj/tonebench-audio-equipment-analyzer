@@ -263,7 +263,7 @@ public sealed class ThdSweepRunner(
         // monotone and a ratchet would hold every later point at the range one peak needed.
         var engine = new SweepPointEngine(
             session, pipeline, logger, "sweep", ratchetRange: request.Axis == SweepAxis.Amplitude, request.MeasureNoiseFloor,
-            (trust, index, token) => MeasureNoiseFloorAsync(request, trust, index, steps.Length, token),
+            (trust, index, outputRangeDbv, token) => MeasureNoiseFloorAsync(request, trust, index, steps.Length, outputRangeDbv, token),
             () => _state.SetPhase(ThdSweepPhase.Sweeping));
 
         // Set only once everything below has been unwound -- see the end of the finally block.
@@ -661,7 +661,8 @@ public sealed class ThdSweepRunner(
     /// supported sample rate, which makes an adaptive sweep's noise trace identical to a fixed one's
     /// with no scaling factor and no white-noise assumption.</para>
     /// </summary>
-    private async Task<double[]> MeasureNoiseFloorAsync(ThdSweepRequest request, SweepPointTrust trust, int index, int total, CancellationToken ct)
+    private async Task<double[]> MeasureNoiseFloorAsync(
+        ThdSweepRequest request, SweepPointTrust trust, int index, int total, double? outputRangeDbv, CancellationToken ct)
     {
         var noiseVrms = new double[2];
         if (!request.MeasureNoiseFloor)
@@ -674,7 +675,7 @@ public sealed class ThdSweepRunner(
         // A spliced noise record is one every point of the sweep is then referenced against.
         int fftSize = NoiseFloorFftSize(request);
         var captured = await trust.CaptureAsync(
-            token => CaptureWithStimulusAsync(GeneratorConfig.Off, request, fftSize, token),
+            token => CaptureWithStimulusAsync(GeneratorConfig.Off, request, fftSize, token, outputRangeDbv),
             fftSize, request.AverageCount, AverageHopFraction,
             [request.ProcessLeft, request.ProcessRight], judge: null, "noise floor", ct);
         foreach (var snapshot in captured.Snapshots)
@@ -699,8 +700,9 @@ public sealed class ThdSweepRunner(
     /// in-flight discard counter, the window would refill with pre-change audio, and the step would
     /// land back inside the very record the flush existed to protect.
     /// </summary>
+    /// <param name="silentAtOutputRangeDbv">For the generator-off noise capture: the output range to hold -- see <see cref="RangeNoiseFloors"/>.</param>
     private async Task<SpectrumSnapshot[]> CaptureWithStimulusAsync(
-        GeneratorConfig generator, ThdSweepRequest request, int fftSize, CancellationToken ct)
+        GeneratorConfig generator, ThdSweepRequest request, int fftSize, CancellationToken ct, double? silentAtOutputRangeDbv = null)
     {
         // Strictly before ConfigureGeneratorAsync, which is what flushes. Changing FftSize makes the
         // acquisition thread allocate replacement ring buffers, and doing that *after* the flush
@@ -710,7 +712,7 @@ public sealed class ThdSweepRunner(
         if (pipeline.Options.FftSize != fftSize)
             pipeline.Options = pipeline.Options with { FftSize = fftSize };
 
-        await session.ConfigureGeneratorAsync(generator, ct);
+        await session.ConfigureGeneratorAsync(generator, ct, silentAtOutputRangeDbv: silentAtOutputRangeDbv);
         await WaitForCaptureAsync(request, fftSize, ct);
         return pipeline.LatestSnapshots();
     }

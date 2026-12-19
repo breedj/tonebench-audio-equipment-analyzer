@@ -3,6 +3,9 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_INPUT_RANGES_DBV,
+  DEFAULT_OUTPUT_RANGES_DBV,
+  outputRangeFor,
+  predictedNoiseFloors,
   inputRangeFor,
   ladderOutputDbv,
   NOISE_FLOOR_RECORD_SECONDS,
@@ -170,6 +173,28 @@ describe('the panels’ estimate counts what a run spends outside its points', (
     expect(predictedInputRanges([])).toBe(1)
     expect(predictedInputRanges([0, 10], [0])).toBe(1)
     expect(DEFAULT_INPUT_RANGES_DBV).toEqual([0, 6, 12, 18, 24, 30, 36, 42])
+  })
+
+  it("picks OutputRangeSelector's rung: the first at or above the level plus 2 dB", () => {
+    expect(outputRangeFor(-14)).toBe(-12)
+    expect(outputRangeFor(-13.9)).toBe(-2)
+    expect(outputRangeFor(-4)).toBe(-2)
+    expect(outputRangeFor(6)).toBe(8)
+    expect(outputRangeFor(6.1)).toBe(18)
+    expect(outputRangeFor(30)).toBe(18)
+    expect(DEFAULT_OUTPUT_RANGES_DBV).toEqual([-12, -2, 8, 18])
+  })
+
+  it('counts one noise floor per pair of input and output range a ladder uses', () => {
+    // The DAC's noise moves with the output range, so a run that never leaves the 0 dBV input
+    // range still takes a floor per output rung it plays on: -30 on -12, -10 and -5 on -2.
+    expect(predictedNoiseFloors([-30, -10, -5])).toBe(2)
+    expect(predictedInputRanges([-30, -10, -5])).toBe(1)
+    // Where both move together, as up a loopback ladder, the pairs are the input ranges.
+    expect(predictedNoiseFloors([-60, -40, -20, 0, 6, 12, 16.9])).toBe(5)
+    expect(predictedNoiseFloors([])).toBe(1)
+    // A bench with one output range takes one floor per input range, as before.
+    expect(predictedNoiseFloors([-30, -10, -5, 10], undefined, [8])).toBe(predictedInputRanges([-30, -10, -5, 10]))
   })
 
   it('reads an output power ladder through the load', () => {

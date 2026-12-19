@@ -299,8 +299,8 @@ public static class SweepSuspect
 }
 
 /// <summary>
-/// A distortion sweep's generator-off noise floor, kept per input range -- a point's noise trace is
-/// referenced against the floor of the range it was captured on.
+/// A distortion sweep's generator-off noise floor, kept per pair of input and output range -- a
+/// point's noise trace is referenced against the floor of the two ranges it was captured on.
 ///
 /// <para><b>Why per range.</b> The floor is the analyzer's own, and it moves with the input range:
 /// measured on a QA403, 0 dBV -161 dB re 1 V/sqrt(Hz), 24 dBV -126. The sweep took one floor before
@@ -315,19 +315,29 @@ public static class SweepSuspect
 /// is the one thing guaranteed to move the range. On a device with no ranger of its own -- the
 /// simulator, a sound card -- that is already true before the first point, so the sweep's one pass is
 /// taken where it always was. Keyed to 0.1 dB, the ladder's rungs being whole numbers.</para>
+///
+/// <para><b>And per output range (2026-12-19).</b> The DAC's own noise reaches the input too, and it
+/// moves with the output range: in loopback at input range 0, -161.2 dB re 1 V/sqrt(Hz) on the -12
+/// rung and -149.3 on the 18 rung, the same with the generator off. A silent generator is put on the
+/// smallest rung, so a floor taken in silence was the -12 rung's whatever rung the point played on,
+/// and read low for every point played louder. The floor capture now holds the point's own rung
+/// (<c>DeviceSessionService.ConfigureGeneratorAsync</c>'s <c>silentAtOutputRangeDbv</c>).</para>
 /// </summary>
 internal sealed class RangeNoiseFloors
 {
-    private readonly Dictionary<long, double[]> _byRange = [];
+    private readonly Dictionary<(long In, long Out), double[]> _byRange = [];
 
-    private static long Key(double rangeDbv) => (long)Math.Round(rangeDbv * 10.0);
+    private static (long, long) Key(double inputRangeDbv, double outputRangeDbv) =>
+        ((long)Math.Round(inputRangeDbv * 10.0), (long)Math.Round(outputRangeDbv * 10.0));
 
-    public bool Has(double rangeDbv) => _byRange.ContainsKey(Key(rangeDbv));
+    public bool Has(double inputRangeDbv, double outputRangeDbv) => _byRange.ContainsKey(Key(inputRangeDbv, outputRangeDbv));
 
-    public void Set(double rangeDbv, double[] noiseVrms) => _byRange[Key(rangeDbv)] = noiseVrms;
+    public void Set(double inputRangeDbv, double outputRangeDbv, double[] noiseVrms) =>
+        _byRange[Key(inputRangeDbv, outputRangeDbv)] = noiseVrms;
 
-    /// <summary>The floor measured on this range, or zeros -- the point's "absent" noise figure, drawn as a gap -- where none was.</summary>
-    public double[] For(double rangeDbv) => _byRange.TryGetValue(Key(rangeDbv), out var floor) ? floor : new double[2];
+    /// <summary>The floor measured on this pair of ranges, or zeros -- the point's "absent" noise figure, drawn as a gap -- where none was.</summary>
+    public double[] For(double inputRangeDbv, double outputRangeDbv) =>
+        _byRange.TryGetValue(Key(inputRangeDbv, outputRangeDbv), out var floor) ? floor : new double[2];
 
     public int Count => _byRange.Count;
 

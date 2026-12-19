@@ -2552,19 +2552,32 @@ public sealed class DeviceSessionService(
     /// than asked, and a filtered chirp deconvolved against an unfiltered reference reports the
     /// filter as DUT response.</para>
     /// </param>
+    /// <param name="silentAtOutputRangeDbv">
+    /// For a <b>silent</b> config only: the output range to leave programmed instead of the one Auto
+    /// derives for silence, which is the smallest. A distortion sweep's generator-off noise capture
+    /// passes the range its point played on, because the DAC's own noise moves with that range --
+    /// 12 dB between the -12 and 18 dBV rungs in loopback -- and a floor measured on the smallest
+    /// rung reads low for every point played on a larger one. Ignored under Manual ranging, where
+    /// the range is the user's already; refused with a voiced config, which would play through a
+    /// range nobody derived for it.
+    /// </param>
     public async Task ConfigureGeneratorAsync(
         GeneratorConfig config,
         CancellationToken ct,
         AcquisitionConfig? streamConfigHint = null,
         ChannelFilterSpec? filter = null,
         ChannelFilterSpec? passthroughFilter = null,
-        bool? passthroughLowLatency = null)
+        bool? passthroughLowLatency = null,
+        double? silentAtOutputRangeDbv = null)
     {
+        if (silentAtOutputRangeDbv is not null && (config.Left.Enabled || config.Right.Enabled))
+            throw new ArgumentException("An output range can only be held for a silent generator.", nameof(silentAtOutputRangeDbv));
+
         await _sessionLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             await ConfigureGeneratorCoreAsync(
-                config, ct, streamConfigHint, filter, passthroughFilter, passthroughLowLatency);
+                config, ct, streamConfigHint, filter, passthroughFilter, passthroughLowLatency, silentAtOutputRangeDbv);
         }
         catch (Qa40xDeviceLostException ex)
         {
@@ -2741,13 +2754,27 @@ public sealed class DeviceSessionService(
             _device.AutoRangeEnabled = _rangingMode == RangingMode.Auto && wasEnabled;
     }
 
+    /// <summary>The ladder's own spelling of a range a caller names, refused where this analyzer has no such rung.</summary>
+    private double SupportedOutputRange(double rangeDbv)
+    {
+        foreach (double rung in Capabilities.OutputRangesDbv)
+        {
+            if (Math.Abs(rung - rangeDbv) < 0.05)
+                return rung;
+        }
+
+        throw new ArgumentOutOfRangeException(
+            nameof(rangeDbv), rangeDbv, $"This analyzer has no {rangeDbv:0.#} dBV output range.");
+    }
+
     private async Task ConfigureGeneratorCoreAsync(
         GeneratorConfig config,
         CancellationToken ct,
         AcquisitionConfig? streamConfigHint = null,
         ChannelFilterSpec? filter = null,
         ChannelFilterSpec? passthroughFilter = null,
-        bool? passthroughLowLatency = null)
+        bool? passthroughLowLatency = null,
+        double? silentAtOutputRangeDbv = null)
     {
         _lastSampleRateHz = streamConfigHint?.SampleRateHz ?? _streamConfig?.SampleRateHz ?? _lastSampleRateHz;
 
@@ -2867,9 +2894,11 @@ public sealed class DeviceSessionService(
         // below are no-ops. A level that overruns it is reported on the status (OutputRangeClipping)
         // rather than quietly corrected: correcting it would make "Manual" mean "manual until the
         // app disagrees".
-        double nextOutputRangeDbv = _rangingMode == RangingMode.Auto
-            ? OutputRangeSelector.Select(config, Capabilities.OutputRangesDbv, generatorRateHz, livePeakVolts, OutputLegScale)
-            : _outputRangeDbv;
+        double nextOutputRangeDbv = _rangingMode != RangingMode.Auto
+            ? _outputRangeDbv
+            : silentAtOutputRangeDbv is { } held
+                ? SupportedOutputRange(held)
+                : OutputRangeSelector.Select(config, Capabilities.OutputRangesDbv, generatorRateHz, livePeakVolts, OutputLegScale);
         bool widening = nextOutputRangeDbv > _outputRangeDbv;
 
         if (widening && nextOutputRangeDbv != _outputRangeDbv)

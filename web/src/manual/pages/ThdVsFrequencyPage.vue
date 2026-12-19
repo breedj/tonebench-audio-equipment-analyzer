@@ -395,7 +395,7 @@ const maths = `flowchart TD
     <h3>The noise floor trace</h3>
     <p>
       Tick <strong>Measure noise floor first</strong>. The analyzer then captures with the generator off,
-      once for each input range the sweep uses. That is usually one range, before the sweep begins.
+      once for each pair of input and output range the sweep uses. That is usually one pair, before the sweep begins.
     </p>
     <ul>
       <li>
@@ -773,7 +773,7 @@ const maths = `flowchart TD
         <tr>
           <td>Measure noise floor first</td>
           <td>
-            Captures one generator-off record for each input range the sweep uses. The chart can then draw the
+            Captures one generator-off record for each pair of input and output range the sweep uses. The chart can then draw the
             residual that the distortion traces sit above. Without it, a trace that dives into the floor looks
             like a region of genuinely low distortion.
           </td>

@@ -610,7 +610,7 @@ const maths = `flowchart TD
         <tr>
           <td>Measure noise floor first</td>
           <td>
-            Captures a generator-off record for each input range the sweep uses. The chart can then draw the residual that the IMD traces sit above. It uses the floor of the range each level was measured on.
+            Captures a generator-off record for each pair of input and output range the sweep uses. The chart can then draw the residual that the IMD traces sit above. It uses the floor of the ranges each level was measured on.
           </td>
         </tr>
         <tr>
@@ -1388,7 +1388,7 @@ const maths = `flowchart TD
     </p>
     <ManualMath display tex="L_{S,\mathrm{out}}=20\log_{10}(V_1+V_2),\qquad G=L_{S,\mathrm{out}}-L_{S,\mathrm{gen}},\qquad P=\frac{(V_1+V_2)^{2}}{R}" />
     <p>
-      The noise floor trace comes from the generator-off record, taken once per input range. For the set <ManualMath tex="B" />
+      The noise floor trace comes from the generator-off record, taken once per pair of input and output range. For the set <ManualMath tex="B" />
       of bins in the Bandwidth, with <ManualMath tex="V_k" /> the rms amplitude of bin <ManualMath tex="k" /> (the level the
       dBV spectrum shows):
     </p>

@@ -468,7 +468,7 @@ const searchFlow = `flowchart TD
           <td>Measure noise floor first</td>
           <td>
             <p>
-              On by default. It captures a generator-off record for each input range the sweep uses. That
+              On by default. It captures a generator-off record for each pair of input and output range the sweep uses. That
               gives the residual that the distortion traces sit above. See the note under
               <em>Zooming</em> on why there can be more than one.
             </p>
@@ -680,7 +680,7 @@ const searchFlow = `flowchart TD
         </tr>
         <tr>
           <td>Noise floor</td>
-          <td>The generator-off residual of the input range this point was captured on.</td>
+          <td>The generator-off residual of the input and output range this point was captured on.</td>
         </tr>
         <tr>
           <td>THD+N, SNR, SINAD</td>
@@ -1029,7 +1029,8 @@ const searchFlow = `flowchart TD
         The first point on a new range is followed by a generator-off capture of that range's floor. That is
         why a sweep pauses briefly where the range steps up. It is also why the trace steps there too. That
         step is the analyzer, not the DUT. It used to be one capture before the sweep, which read low at the
-        top of a wide sweep.
+        top of a wide sweep. The same is true where the output range steps up, around −4 and +6 dBV on a
+        QA403.
       </p>
     </div>
 
@@ -1485,7 +1486,7 @@ const searchFlow = `flowchart TD
       The gain <ManualMath tex="G" /> is the Magnitude column. The power is the Power column and the
       <strong>Output power</strong> axis. <ManualMath tex="V_1" /> is the measured fundamental, not the
       generator setting. Output voltage on the x axis is <ManualMath tex="V_1" /> itself. The noise trace uses
-      the generator-off record of the same input range.
+      the generator-off record of the same input and output range.
     </p>
 
     <h3>3. THD, THD+N, SNR and SINAD</h3>
@@ -1527,7 +1528,12 @@ const searchFlow = `flowchart TD
     </p>
     <ManualMath display tex="V_k=\frac{\sqrt 2\,|X_k|}{S_1},\qquad \bar V_{\mathrm{noise}}=\frac{1}{|B|}\sum_{k\in B}V_k" />
     <p>
-      The floor depends on the analyzer's input range. So the sweep measures one floor per range it uses.
+      The floor depends on the analyzer's input range. It also depends on the output range, because the
+      DAC's own noise reaches the input. In loopback the 18 dBV output range reads about 12 dB above the
+      −12 dBV one, with the generator off. So the sweep measures one floor per pair of ranges it uses. The
+      generator-off capture keeps the output range the point played on. Silence alone would drop to the
+      smallest output range, and until December 2026 every floor was taken there, so a loud point read
+      too little noise.
       A floor is measured only once the device can no longer walk its range down. A generator-off capture is
       the one thing that makes a self-ranging device step to its most sensitive range, and no point runs at
       that floor. So on a QA403 the floor of each range is taken after the first point that lands on it. The

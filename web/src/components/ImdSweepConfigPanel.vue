@@ -40,7 +40,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
 import { DEFAULT_BANDWIDTH } from '../weighting'
-import { ladderOutputDbv, predictedInputRanges, sweepOverheadSeconds } from '../sweep/estimate'
+import { ladderOutputDbv, predictedNoiseFloors, sweepOverheadSeconds } from '../sweep/estimate'
 import {
   estimateDurationSeconds,
   FIXED_SWEEP_FFT_SIZE,
@@ -307,15 +307,16 @@ const pointCount = computed(() => gridVolt.value.length)
 const levelSearchCaptures = computed(() => (outputReferred.value ? Math.ceil(pointCount.value / 4) : 0))
 
 /**
- * What the run spends outside its points: a noise floor per input range the ladder is predicted
- * to use, and the level search before the first point -- see sweep/estimate.ts.
+ * What the run spends outside its points: a noise floor per pair of input and output range the
+ * ladder is predicted to use, and the level search before the first point -- see sweep/estimate.ts.
  */
 const overheadSeconds = computed(() =>
   sweepOverheadSeconds({
     measureNoiseFloor: form.measureNoiseFloor,
-    noiseFloorRanges: predictedInputRanges(
+    noiseFloorRanges: predictedNoiseFloors(
       ladderOutputDbv(gridVolt.value, outputReferred.value && isPowerMode(levelRange.mode), loadOhms.value),
       props.inputRangesDbv ?? undefined,
+      props.outputRangesDbv ?? undefined,
     ),
     outputReferred: outputReferred.value,
     probeRecordSeconds: analysis.value.fftSize / analysis.value.sampleRateHz,

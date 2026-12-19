@@ -51,6 +51,33 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     public List<bool> StepDownAtSilentConfigures { get; } = [];
 
     /// <summary>
+    /// The (input, output) range pair each configure ran on, in order, as "voiced@in/out" or
+    /// "silent@in/out". Recorded when the configure is <i>over</i> -- at the next configure or
+    /// input-range write, or when read -- because a session programs a narrower output range only
+    /// after the new stimulus reaches the DAC, so the pair at the call is not yet the pair the
+    /// capture runs on.
+    /// </summary>
+    public List<string> RangePairs
+    {
+        get
+        {
+            ClosePendingPair();
+            return _rangePairs;
+        }
+    }
+
+    private readonly List<string> _rangePairs = [];
+    private string? _pendingPairKind;
+    private double _outputRangeDbv = double.NaN;
+
+    private void ClosePendingPair()
+    {
+        if (_pendingPairKind is { } kind)
+            _rangePairs.Add($"{kind}@{inner.InputRangeDbv:0.#}/{_outputRangeDbv:0.#}");
+        _pendingPairKind = null;
+    }
+
+    /// <summary>
     /// Every configure in order, as "voiced@range" or "silent@range" with the input range in force --
     /// the shape of a run, independent of what tone it played.
     /// </summary>
@@ -145,14 +172,21 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     public Task SetInputRangeAsync(double dbv, CancellationToken ct)
     {
         DriveLog.Add($"range {dbv:0.#}");
+        ClosePendingPair();
         return inner.SetInputRangeAsync(dbv, ct);
     }
 
-    public Task SetOutputRangeAsync(double dbv, CancellationToken ct) => inner.SetOutputRangeAsync(dbv, ct);
+    public Task SetOutputRangeAsync(double dbv, CancellationToken ct)
+    {
+        _outputRangeDbv = dbv;
+        return inner.SetOutputRangeAsync(dbv, ct);
+    }
 
     public Task ConfigureGeneratorAsync(GeneratorConfig config, CancellationToken ct)
     {
         bool voiced = config.Left.Enabled || config.Right.Enabled;
+        ClosePendingPair();
+        _pendingPairKind = voiced ? "voiced" : "silent";
         ConfigureSequence.Add($"{(voiced ? "voiced" : "silent")}@{inner.InputRangeDbv:0.#}");
         DriveLog.Add(voiced ? $"play L {Tones(config.Left)} R {Tones(config.Right)}" : "silence");
         if (!voiced)

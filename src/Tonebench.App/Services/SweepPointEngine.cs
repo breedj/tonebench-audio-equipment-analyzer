@@ -32,7 +32,7 @@ internal sealed class SweepPointEngine
     private readonly string _name;
     private readonly bool _ratchetRange;
     private readonly bool _measureNoiseFloor;
-    private readonly Func<SweepPointTrust, int, CancellationToken, Task<double[]>> _measureNoiseFloorAsync;
+    private readonly Func<SweepPointTrust, int, double?, CancellationToken, Task<double[]>> _measureNoiseFloorAsync;
     private readonly Action _resumeSweeping;
 
     private SpectrumPipelineOptions? _savedOptions;
@@ -55,7 +55,8 @@ internal sealed class SweepPointEngine
     /// </param>
     /// <param name="measureNoiseFloorAsync">
     /// The runner's generator-off capture for the point with that index, through this run's trust
-    /// check; it sets its own phase.
+    /// check, silent at the output range it is handed (null: whatever silence derives); it sets its
+    /// own phase.
     /// </param>
     /// <param name="resumeSweeping">Puts the runner back into its sweeping phase after a noise floor taken mid-run.</param>
     public SweepPointEngine(
@@ -65,7 +66,7 @@ internal sealed class SweepPointEngine
         string name,
         bool ratchetRange,
         bool measureNoiseFloor,
-        Func<SweepPointTrust, int, CancellationToken, Task<double[]>> measureNoiseFloorAsync,
+        Func<SweepPointTrust, int, double?, CancellationToken, Task<double[]>> measureNoiseFloorAsync,
         Action resumeSweeping)
     {
         _session = session;
@@ -91,7 +92,7 @@ internal sealed class SweepPointEngine
     /// </summary>
     public SweepPointTrust Trust { get; }
 
-    /// <summary>The noise floor of each input range the run has used.</summary>
+    /// <summary>The noise floor of each pair of input and output range the run has used.</summary>
     public RangeNoiseFloors Floors { get; } = new();
 
     /// <summary>Whether this run may program the input range at all -- false under manual ranging.</summary>
@@ -155,7 +156,13 @@ internal sealed class SweepPointEngine
     public async Task MeasureFloorBeforeTheSweepAsync(CancellationToken ct)
     {
         if (_measureNoiseFloor && !RangeNoiseFloors.RangeCanWalkDown(_session))
-            Floors.Set(_session.InputRangeDbv, await _measureNoiseFloorAsync(Trust, 0, ct));
+        {
+            // Keyed to the output range the silence left in force, read after the capture: the
+            // smallest rung under Auto, the user's under Manual. A point that plays on it reuses this
+            // floor; one that plays louder gets its own after it -- see MeasurePointAsync.
+            var floor = await _measureNoiseFloorAsync(Trust, 0, null, ct);
+            Floors.Set(_session.InputRangeDbv, _session.OutputRangeDbv, floor);
+        }
     }
 
     /// <summary>
@@ -241,18 +248,24 @@ internal sealed class SweepPointEngine
         // clip backstop included) and already in force, so the generator-off capture needs no range
         // write and no relay release. Absent (a gap in the noise trace) where it cannot be measured
         // yet, never another range's floor.
+        //
+        // The output range is part of the key, the DAC's noise reaching the input too, and the
+        // capture holds the point's own rung: silence alone would drop to the smallest one, whose
+        // floor is up to 12 dB lower than the 18 dBV rung's.
         double pointRangeDbv = _session.InputRangeDbv;
-        if (_measureNoiseFloor && !Floors.Has(pointRangeDbv) && !RangeNoiseFloors.RangeCanWalkDown(_session)
+        double pointOutputRangeDbv = _session.OutputRangeDbv;
+        if (_measureNoiseFloor && !Floors.Has(pointRangeDbv, pointOutputRangeDbv) && !RangeNoiseFloors.RangeCanWalkDown(_session)
             && snapshots.Any(s => s.Meters is not null))
         {
             _logger.LogInformation(
-                "Measuring the noise floor of the {RangeDbv:0.#} dBV input range, first used by point {Index}/{Total}",
-                pointRangeDbv, index + 1, total);
-            Floors.Set(pointRangeDbv, await _measureNoiseFloorAsync(Trust, index, ct));
+                "Measuring the noise floor of the {RangeDbv:0.#} dBV input range on the {OutputRangeDbv:0.#} dBV "
+                    + "output range, first used by point {Index}/{Total}",
+                pointRangeDbv, pointOutputRangeDbv, index + 1, total);
+            Floors.Set(pointRangeDbv, pointOutputRangeDbv, await _measureNoiseFloorAsync(Trust, index, pointOutputRangeDbv, ct));
             _resumeSweeping();
         }
 
-        return new PointCapture(captured, Floors.For(pointRangeDbv));
+        return new PointCapture(captured, Floors.For(pointRangeDbv, pointOutputRangeDbv));
     }
 
     /// <summary>

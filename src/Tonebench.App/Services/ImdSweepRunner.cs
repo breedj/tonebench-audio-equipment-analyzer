@@ -164,7 +164,7 @@ public sealed class ImdSweepRunner(
         // the predicted range only ever moves up.
         var engine = new SweepPointEngine(
             session, pipeline, logger, "IMD sweep", ratchetRange: true, request.MeasureNoiseFloor,
-            (trust, index, token) => MeasureNoiseFloorAsync(request, trust, index, steps.Length, token),
+            (trust, index, outputRangeDbv, token) => MeasureNoiseFloorAsync(request, trust, index, steps.Length, outputRangeDbv, token),
             () => _state.SetPhase(ThdSweepPhase.Sweeping))
         {
             // The DIM comb's output range is chosen from its summed amplitudes, 4.81 dB above its
@@ -427,7 +427,8 @@ public sealed class ImdSweepRunner(
             Intermodulation = new IntermodulationSpec(first.LowHz, first.HighHz, request.Method, request.MaxOrder, request.EffectiveMaxProductFreqHz),
         };
 
-    private async Task<double[]> MeasureNoiseFloorAsync(ImdSweepRequest request, SweepPointTrust trust, int index, int total, CancellationToken ct)
+    private async Task<double[]> MeasureNoiseFloorAsync(
+        ImdSweepRequest request, SweepPointTrust trust, int index, int total, double? outputRangeDbv, CancellationToken ct)
     {
         var noiseVrms = new double[2];
         if (!request.MeasureNoiseFloor)
@@ -438,7 +439,7 @@ public sealed class ImdSweepRunner(
 
         // Checked for the stream and the record only; there is no tone to judge.
         var captured = await trust.CaptureAsync(
-            token => CaptureWithStimulusAsync(GeneratorConfig.Off, request, token),
+            token => CaptureWithStimulusAsync(GeneratorConfig.Off, request, token, outputRangeDbv),
             request.FftSize, request.AverageCount, AverageHopFraction,
             [request.ProcessLeft, request.ProcessRight], judge: null, "noise floor", ct);
         foreach (var snapshot in captured.Snapshots)
@@ -456,11 +457,13 @@ public sealed class ImdSweepRunner(
     /// audio, and with <c>SingleShot</c> on that is the arming of this capture — do NOT add a
     /// <c>pipeline.Flush(0)</c> after it (see <see cref="ThdSweepRunner"/>'s own copy of this remark).
     /// </summary>
-    private async Task<SpectrumSnapshot[]> CaptureWithStimulusAsync(GeneratorConfig generator, ImdSweepRequest request, CancellationToken ct)
+    /// <param name="silentAtOutputRangeDbv">For the generator-off noise capture: the output range to hold -- see <see cref="RangeNoiseFloors"/>.</param>
+    private async Task<SpectrumSnapshot[]> CaptureWithStimulusAsync(
+        GeneratorConfig generator, ImdSweepRequest request, CancellationToken ct, double? silentAtOutputRangeDbv = null)
     {
         // The FFT size is set once in BuildOptions and never changes across the run, so unlike the
         // THD runner there is nothing to re-apply before the flush here.
-        await session.ConfigureGeneratorAsync(generator, ct);
+        await session.ConfigureGeneratorAsync(generator, ct, silentAtOutputRangeDbv: silentAtOutputRangeDbv);
         await SweepCaptureSupport.WaitForSingleShotAsync(
             pipeline,
             SweepCaptureSupport.CaptureTimeout(request.FftSize, request.SampleRateHz, request.AverageCount, AverageHopFraction, session.CaptureDelayMs, session.StreamSettleMs),

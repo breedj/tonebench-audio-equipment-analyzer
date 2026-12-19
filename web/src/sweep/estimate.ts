@@ -2,8 +2,9 @@
  * What a distortion sweep spends outside its points, for the panels' duration estimate.
  *
  * The per-point arithmetic is `estimateDurationSeconds` in points.ts. A run also measures the
- * analyzer's noise floor once for every input range it uses (`RangeNoiseFloors` server-side), each a
- * generator-off capture at the ceiling FFT size with the run's own averages; and an output-referred
+ * analyzer's noise floor once for every pair of input and output range it uses (`RangeNoiseFloors`
+ * server-side), each a generator-off capture at the ceiling FFT size with the run's own averages,
+ * the output range being part of it because the DAC's own noise reaches the input; and an output-referred
  * run first searches for the generator level that reaches its target, and the input range that
  * holds it. Counted only as points, an output-referred level sweep over five ranges read about
  * fifteen seconds short.
@@ -43,16 +44,48 @@ export function inputRangeFor(levelDbv: number, rangesDbv: readonly number[] = D
   return ladder.find((r) => r >= levelDbv + INPUT_RANGE_HEADROOM_DB) ?? ladder[ladder.length - 1]
 }
 
-/** How many input ranges a run over these output levels uses -- one noise floor each. At least one. */
+/** How many input ranges a run over these output levels uses. At least one. */
 export function predictedInputRanges(levelsDbv: readonly number[], rangesDbv: readonly number[] = DEFAULT_INPUT_RANGES_DBV): number {
   const rungs = new Set(levelsDbv.filter((l) => Number.isFinite(l)).map((l) => inputRangeFor(l, rangesDbv)))
   return Math.max(1, rungs.size)
 }
 
+/** The output-range ladder where the analyzer has not reported one: the QA403's, which the simulator shares. */
+export const DEFAULT_OUTPUT_RANGES_DBV = [-12, -2, 8, 18]
+
+/** `OutputRangeSelector.HeadroomDb`: a sine's rung is the first at or above its level plus this. */
+export const OUTPUT_RANGE_HEADROOM_DB = 2
+
+/** The rung `OutputRangeSelector` picks for a sine at `levelDbv`, else the top. */
+export function outputRangeFor(levelDbv: number, rangesDbv: readonly number[] = DEFAULT_OUTPUT_RANGES_DBV): number {
+  const ladder = [...rangesDbv].sort((a, b) => a - b)
+  if (ladder.length === 0) return 0
+  return ladder.find((r) => r >= levelDbv + OUTPUT_RANGE_HEADROOM_DB - 1e-9) ?? ladder[ladder.length - 1]
+}
+
+/**
+ * How many noise floors a run over these levels takes: one per pair of input and output range
+ * (`RangeNoiseFloors`), the DAC's noise moving with the output range. Each level stands for both
+ * the generator and what comes back -- exact in loopback, a guess against a DUT with gain or loss,
+ * where it is the input ranges that move. At least one.
+ */
+export function predictedNoiseFloors(
+  levelsDbv: readonly number[],
+  inputRangesDbv: readonly number[] = DEFAULT_INPUT_RANGES_DBV,
+  outputRangesDbv: readonly number[] = DEFAULT_OUTPUT_RANGES_DBV,
+): number {
+  const pairs = new Set(
+    levelsDbv
+      .filter((l) => Number.isFinite(l))
+      .map((l) => `${inputRangeFor(l, inputRangesDbv)}/${outputRangeFor(l, outputRangesDbv)}`),
+  )
+  return Math.max(1, pairs.size)
+}
+
 export interface SweepOverheadInput {
   /** Whether the run measures a noise floor at all -- `measureNoiseFloor`. */
   measureNoiseFloor: boolean
-  /** Input ranges the run uses, one noise floor each -- `predictedInputRanges`. */
+  /** Noise floors the run takes, one per pair of ranges -- `predictedNoiseFloors`. */
   noiseFloorRanges: number
   /** Whether the level is searched for -- an output-referred run. */
   outputReferred: boolean

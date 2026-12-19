@@ -22,6 +22,8 @@ export const SWEEP_SUSPECT = {
   inputOverRange: 32,
   /** No tone above the noise floor around the played tone's bin. A stepped kind's bit: the reading is the floor. */
   noTone: 64,
+  /** The tone dropped out, or jumped, part-way through the record -- a break no counter saw (Tonebench.Dsp.ToneBreakDetector). */
+  toneBreak: 128,
 } as const
 
 /** Whether a point carries any reason not to be trusted. */
@@ -40,6 +42,7 @@ export function describeSuspect(bits: number | undefined): string {
   if (b & SWEEP_SUSPECT.shortAverage) parts.push('fewer averages than asked for')
   if (b & SWEEP_SUSPECT.inputOverRange) parts.push("the input was at or over its range's full scale")
   if (b & SWEEP_SUSPECT.noTone) parts.push('no tone found above the noise floor')
+  if (b & SWEEP_SUSPECT.toneBreak) parts.push('the tone dropped out part-way through the record')
   return parts.join('; ')
 }
 
@@ -56,6 +59,7 @@ export function captureSuspectSentence(bits: number | undefined): string {
   if (b & SWEEP_SUSPECT.clipped) parts.push('the generator clipped')
   if (b & SWEEP_SUSPECT.inputOverRange) parts.push("the input reached its range's full scale and may have clipped")
   if (b & SWEEP_SUSPECT.shortAverage) parts.push('it was stopped before every average was taken')
+  if (b & SWEEP_SUSPECT.toneBreak) parts.push('the tone dropped out part-way through the record')
   return parts.length > 0 ? `Not fully trustworthy: ${parts.join('; ')}.` : ''
 }
 

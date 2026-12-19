@@ -237,6 +237,16 @@ internal static class SteppedCaptureSupport
             if (tone is { } judge && !ToneIsPresent(capture.Snapshots, judge.Channel, judge.Bin))
                 suspect |= SweepSuspect.NoTone;
 
+            // A tone that dropped out part-way through the measured record, judged on the input the
+            // tone is judged on -- the one that carries it; crosstalk's victim and a CMRR residue are
+            // mostly something else, and the check declines to judge those anyway. A transient, so
+            // retaken like a stream break. See ToneBreakDetector.
+            else if (tone is { } carrier
+                && capture.Snapshots.FirstOrDefault(s => s.Channel == carrier.Channel)?.ToneBreak is { IsBreak: true })
+            {
+                suspect |= SweepSuspect.ToneBreak;
+            }
+
             // A missing tone is retaken only when the judge says it is worth it: a stopband, or a DUT
             // that is not connected, reads the floor however often it is asked, and a run of them
             // retaken would double the sweep for nothing. The other reasons are transients.
@@ -488,7 +498,16 @@ internal static class SteppedCaptureSupport
 
         // Restored before the flush, which is what resets the averagers — the measured capture has
         // to start its averaging from empty, and from the settings the run asked for.
-        pipeline.Options = measurementOptions;
+        //
+        // The two averaging settings only, onto the options as they stand now: the configure above
+        // wrote the fields the session owns (the stimulus's single tone, lowest tone, comb), and
+        // putting the whole copy back restored the *previous* point's -- so the tone-break check
+        // judged every stepped record against the last point's frequency and never saw a break.
+        pipeline.Options = pipeline.Options with
+        {
+            Averaging = measurementOptions.Averaging,
+            AverageCount = measurementOptions.AverageCount,
+        };
 
         // Buffers emptied, nothing discarded: the stimulus has not changed since the throwaway
         // above, so there is no pre-change audio left in flight and a non-zero discard would throw

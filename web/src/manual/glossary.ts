@@ -1282,6 +1282,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['stepped-response', 'crosstalk'],
   },
   {
+    term: 'Tone dropout',
+    aliases: ['tone break', 'dropout', 'suspect point'],
+    definition:
+      'A short stretch of a record where the tone falls away and then comes back. A sound card can play a millisecond of silence this way without reporting anything. Sweeps and stepped measurements follow the tone’s level through each point’s record, and retake a point whose level dipped by more than a fifth. A point that drops out again on its retake is kept and flagged.',
+    see: ['thd-vs-frequency', 'thd-vs-amplitude', 'saving'],
+  },
+  {
     term: 'Trace',
     definition: 'One curve on a chart. A chart can draw several traces at once.',
     see: ['charts'],

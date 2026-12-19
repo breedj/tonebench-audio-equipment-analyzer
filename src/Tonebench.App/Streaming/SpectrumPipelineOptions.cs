@@ -172,6 +172,20 @@ public sealed record SpectrumPipelineOptions
     public double? StimulusLowestToneHz { get; init; }
 
     /// <summary>
+    /// The frequency of the one tone the generator is playing, or null when it plays anything else:
+    /// no tone, two tones, a comb, a wave kind, a burst, two channels on different frequencies.
+    /// Written only by <c>DeviceSessionService.SetStimulusSingleTone</c>, from the <em>snapped</em>
+    /// config, beside <see cref="StimulusLowestToneHz"/> and for its reason.
+    ///
+    /// <para>What it buys is the tone-break check (<see cref="Tonebench.Dsp.ToneBreakDetector"/>):
+    /// a single-shot record analysed while one steady tone plays is searched for a stretch where that
+    /// tone dropped out, and the worst finding rides on the snapshot as
+    /// <see cref="SpectrumSnapshot.ToneBreak"/>. Single tones only, because a second tone beats
+    /// against the first and every record would read as broken; a burst is on and off by design.</para>
+    /// </summary>
+    public double? StimulusSingleToneHz { get; init; }
+
+    /// <summary>
     /// The floor the peak search actually uses: <see cref="FundamentalMinSearchHz"/>, lowered to
     /// half the lowest tone being played when that is lower. A method rather than a property so
     /// it is not serialized into the status and the issue report as if it were a setting.

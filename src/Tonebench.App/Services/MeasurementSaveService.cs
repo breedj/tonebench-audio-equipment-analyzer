@@ -970,7 +970,8 @@ public sealed class MeasurementSaveService(
 
     /// <summary>
     /// Why an FFT capture cannot be fully trusted, as <see cref="SweepSuspect"/> bits: audio lost
-    /// during the acquisition, a clipped generator, or fewer averages than were asked for. Zero for a
+    /// during the acquisition, a clipped generator, fewer averages than were asked for, or a tone
+    /// that dropped out part-way through the record. Zero for a
     /// clean capture, and for one retained with no session behind it.
     ///
     /// <para>The drop counters are the acquisition's, read when the trace was retained, so a drop
@@ -992,6 +993,10 @@ public sealed class MeasurementSaveService(
             bits |= SweepSuspect.ShortAverage;
         if (snapshot.InputOverRange)
             bits |= SweepSuspect.InputOverRange;
+        // Judged only on a single-shot capture of one steady tone -- the FFT screen's SINGLE -- so a
+        // RUN or any other stimulus leaves it unset rather than claiming the record was clean.
+        if (snapshot.ToneBreak is { IsBreak: true })
+            bits |= SweepSuspect.ToneBreak;
         return bits;
     }
 

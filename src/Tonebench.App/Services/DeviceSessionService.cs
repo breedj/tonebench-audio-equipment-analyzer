@@ -2258,6 +2258,47 @@ public sealed class DeviceSessionService(
     }
 
     /// <summary>
+    /// The one writer of <see cref="SpectrumPipelineOptions.StimulusSingleToneHz"/>: the frequency
+    /// when every enabled channel plays a plain tone list of exactly one tone and they all play the
+    /// same one, null otherwise. Called beside <see cref="SetStimulusLowestTone"/>, from the snapped
+    /// config, for the same reason.
+    ///
+    /// <para><b>Plain tones only.</b> A wave kind or a burst also carries a one-entry tone list, but a
+    /// burst is gated on and off by design and would read as broken on every record; two channels on
+    /// different frequencies, or two tones on one, beat against each other the same way.</para>
+    /// </summary>
+    private void SetStimulusSingleTone(GeneratorConfig snapped)
+    {
+        double? single = null;
+        bool any = false;
+        foreach (var channel in new[] { snapped.Left, snapped.Right })
+        {
+            if (channel is not { Enabled: true })
+                continue;
+
+            if (channel.Kind != GeneratorKind.Tones || channel.Tones.Count != 1 || !(channel.Tones[0].FrequencyHz > 0.0))
+            {
+                single = null;
+                any = true;
+                break;
+            }
+
+            double freqHz = channel.Tones[0].FrequencyHz;
+            if (!any)
+                single = freqHz;
+            else if (single is not { } first || Math.Abs(first - freqHz) > 1e-9 * freqHz)
+                single = null;
+            any = true;
+        }
+
+        var current = spectrumPipeline.Options;
+        if (Nullable.Equals(current.StimulusSingleToneHz, single))
+            return;
+
+        spectrumPipeline.Options = current with { StimulusSingleToneHz = single };
+    }
+
+    /// <summary>
     /// Fills in what a hard-switched shape or a tone burst really plays: its frequency quantised to
     /// a whole even sample period, and the level of its fundamental, as a one-entry effective tone
     /// list.
@@ -2829,6 +2870,7 @@ public sealed class DeviceSessionService(
         config = SnapTones(config);
         SetMultitoneSpec(config);
         SetStimulusLowestTone(config);
+        SetStimulusSingleTone(config);
         WarmPeriodicNoise(config, generatorRateHz);
 
         // After the two above, and before the output range below, and both halves of that matter.

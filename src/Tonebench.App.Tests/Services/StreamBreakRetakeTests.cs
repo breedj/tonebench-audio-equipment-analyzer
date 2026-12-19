@@ -96,6 +96,33 @@ public class StreamBreakRetakeTests
     }
 
     /// <summary>
+    /// A tone that drops out inside a stepped point's measured record moves no counter, so only the
+    /// record itself can say so -- see ToneBreakDetector. Retaken once like a stream break, and named
+    /// on the warning line when the retake breaks too.
+    /// </summary>
+    [Fact]
+    public async Task ASteppedPointWhoseToneDroppedOut_IsRetaken_AndTheRunCarriesNoWarning()
+    {
+        var device = FaultDevice();
+        device.MuteDuringConfigure.Add(ConfiguresBeforeTheFirstPoint + 2);
+        var status = await RunSteppedAsync(device);
+
+        Assert.Null(status.Warning);
+        Assert.Equal(status.PointCount + ConfiguresBeforeTheFirstPoint + 1, device.VoicedConfigures);
+    }
+
+    [Fact]
+    public async Task ASteppedPointWhoseToneDropsOutOnItsRetakeToo_IsNamedOnTheWarningLine()
+    {
+        var device = FaultDevice();
+        device.MuteDuringConfigure.UnionWith([ConfiguresBeforeTheFirstPoint + 2, ConfiguresBeforeTheFirstPoint + 3]);
+        var status = await RunSteppedAsync(device);
+
+        Assert.NotNull(status.Warning);
+        Assert.Contains("dropped out part-way through the record", status.Warning);
+    }
+
+    /// <summary>
     /// A chirp plays one stimulus for every record, so with every voiced configure faulted each
     /// record and each retake breaks: every record is taken twice and every one is named.
     /// </summary>

@@ -15,7 +15,12 @@ import { captureSuspectSentence, describeSuspect, historySuspectTitle, isSuspect
 describe('suspect', () => {
   it('mirrors the server bits', () => {
     // Tonebench.App.Services.SweepSuspect
-    expect(SWEEP_SUSPECT).toEqual({ streamBreak: 1, shortCapture: 2, toneMismatch: 4, clipped: 8, shortAverage: 16, inputOverRange: 32, noTone: 64 })
+    expect(SWEEP_SUSPECT).toEqual({ streamBreak: 1, shortCapture: 2, toneMismatch: 4, clipped: 8, shortAverage: 16, inputOverRange: 32, noTone: 64, toneBreak: 128 })
+  })
+
+  it('names a tone that dropped out, on a sweep point and on a saved capture', () => {
+    expect(describeSuspect(128)).toBe('the tone dropped out part-way through the record')
+    expect(captureSuspectSentence(128)).toBe('Not fully trustworthy: the tone dropped out part-way through the record.')
   })
 
   it('reads an absent or zero flag as a clean point', () => {

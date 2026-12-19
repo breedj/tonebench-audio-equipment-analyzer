@@ -592,12 +592,20 @@ const maths = `flowchart TD
     </ul>
 
     <h2>Points it could not trust</h2>
-    <p>After every point, the sweep checks how the point was captured. It checks three things:</p>
+    <p>After every point, the sweep checks how the point was captured. It checks four things:</p>
     <ol>
       <li>No audio was lost while the record filled.</li>
       <li>The record can only hold the tone just played.</li>
       <li>The fundamental it found is that tone.</li>
+      <li>The tone held steady for the whole record.</li>
     </ol>
+    <p>
+      The fourth check catches a dropout that no counter sees. A sound card can play a millisecond of
+      silence in place of the tone and then carry on as if nothing happened. One such dropout reads THD
+      ten to twenty times too high, on both inputs at once. The check follows the tone's level through
+      the record. A dip of more than a fifth counts as a dropout. It needs a dropout of about one
+      period of the tone to see it, so at low frequencies it only catches the longer ones.
+    </p>
     <p>
       <strong>A point that fails is measured again, once.</strong> This costs nothing on an ordinary run. If it
       fails again, the sweep keeps the point and <strong>flags</strong> it:
@@ -614,6 +622,7 @@ const maths = `flowchart TD
     <ul>
       <li>A point with no reading at all is not drawn. The line under the chart says how many there were.</li>
       <li>A channel with nothing connected costs one retake for the whole sweep, not one per point.</li>
+      <li>A DUT whose level moves within every record costs one retake for the whole sweep too.</li>
       <li>A single flagged point does not trip the stop threshold. Two in a row do.</li>
     </ul>
 
@@ -1326,10 +1335,12 @@ const maths = `flowchart TD
 
     <h3>9. When a point is retaken</h3>
     <p>
-      A point is judged on three things. First, no received chunk or assembled block was dropped while the
+      A point is judged on four things. First, no received chunk or assembled block was dropped while the
       record filled. Second, the capture did not complete on less audio than its own stimulus could have
-      delivered. Third, the fundamental found is the tone played, within 1 % or two bins. A point that fails any
-      one is retaken once. A retake replaces the point. It never adds to it.
+      delivered. Third, the fundamental found is the tone played, within 1 % or two bins. Fourth, the tone's
+      level held steady: the record is mixed down by the tone's frequency and averaged over whole periods,
+      at least half a millisecond, and no stretch may stray from the median level by more than a fifth.
+      A point that fails any one is retaken once. A retake replaces the point. It never adds to it.
     </p>
   </div>
 </template>

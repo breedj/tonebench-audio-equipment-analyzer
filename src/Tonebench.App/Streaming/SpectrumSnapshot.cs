@@ -137,7 +137,15 @@ public sealed record SpectrumSnapshot(
     /// rather than read from the assignment at save time, for <see cref="Weighting"/>'s reason: a
     /// microphone changed while stopped must not relabel a trace taken through another.
     /// </summary>
-    Tonebench.Data.MicrophoneEntry? Microphone = null);
+    Tonebench.Data.MicrophoneEntry? Microphone = null,
+    /// <summary>
+    /// The worst tone-break reading over every record that went into this trace, null where none
+    /// was judged -- the generator was not playing one steady tone (see
+    /// <see cref="SpectrumPipelineOptions.StimulusSingleToneHz"/>), the capture was not single-shot,
+    /// or the record was not mostly that tone. <see cref="ToneBreakReading.IsBreak"/> says the tone
+    /// dropped out somewhere in the record: a sweep retakes such a point once.
+    /// </summary>
+    ToneBreakReading? ToneBreak = null);
 
 /// <summary>
 /// The session's state at the moment a trace was retained, for a save to record.

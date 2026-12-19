@@ -814,7 +814,8 @@ public static class CsvExporter
 
     /// <summary>
     /// The metric row a flagged sweep point carries: its SweepSuspect bits (1 a break in the audio
-    /// stream, 2 a capture shorter than its stimulus, 4 a reading of some other tone). Written by
+    /// stream, 2 a capture shorter than its stimulus, 4 a reading of some other tone, 64 no tone
+    /// above the floor, 128 a tone that dropped out part-way through the record). Written by
     /// MeasurementSaveService only when non-zero.
     /// </summary>
     private const string SuspectMetric = "suspect";

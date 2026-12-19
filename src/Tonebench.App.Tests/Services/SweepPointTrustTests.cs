@@ -74,7 +74,8 @@ public class SweepPointTrustTests
     public void Describe_NamesEveryReason()
     {
         Assert.Equal("", SweepSuspect.Describe(SweepSuspect.None));
-        string all = SweepSuspect.Describe(SweepSuspect.StreamBreak | SweepSuspect.ShortCapture | SweepSuspect.ToneMismatch);
+        string all = SweepSuspect.Describe(SweepSuspect.StreamBreak | SweepSuspect.ShortCapture | SweepSuspect.ToneMismatch | SweepSuspect.ToneBreak);
+        Assert.Contains("dropped out part-way through the record", all);
         Assert.Contains("break in the audio stream", all);
         Assert.Contains("before its own stimulus", all);
         Assert.Contains("not the tone played", all);
@@ -217,6 +218,76 @@ public class SweepPointTrustTests
         // Every point either has no reading -- counted -- or read something that is not the tone.
         Assert.All(status.Points, p => Assert.Equal(SweepSuspect.ToneMismatch, p.Suspect & SweepSuspect.ToneMismatch));
         Assert.Equal(started.PointCount, status.Points.Count + status.PointsWithoutReading);
+    }
+
+    /// <summary>
+    /// A tone that drops out inside the record and comes back in its old phase moves no counter --
+    /// the split bench's M4, 2026-12-19. The record says so itself, and the point is retaken.
+    /// </summary>
+    [Fact]
+    public async Task APointWhoseToneDroppedOut_IsRetakenOnce_AndComesBackClean()
+    {
+        var device = new SweepFaultDevice(new SimulatedDevice(randomSeed: 1)) { MuteDuringConfigure = { 2 } };
+        var bench = await Bench.CreateAsync(device);
+
+        var started = await bench.Thd.StartAsync(FrequencyRequest(1), CancellationToken.None);
+        var status = await AwaitAsync(() => bench.Thd.Running, () => bench.Thd.Status);
+
+        Assert.True(status.Phase == ThdSweepPhase.Finished, status.Error);
+        Assert.Equal(1, bench.Thd.RetakesLastRun);
+        Assert.Equal(started.PointCount + 1, device.VoicedConfigures);
+        Assert.Equal(started.PointCount, status.Points.Count);
+        Assert.All(status.Points, p => Assert.Equal(SweepSuspect.None, p.Suspect));
+    }
+
+    [Fact]
+    public async Task APointWhoseToneDropsOutOnItsRetakeToo_IsKeptAndFlagged()
+    {
+        var device = new SweepFaultDevice(new SimulatedDevice(randomSeed: 1)) { MuteDuringConfigure = { 2, 3 } };
+        var bench = await Bench.CreateAsync(device);
+
+        await bench.Thd.StartAsync(AmplitudeRequest(1), CancellationToken.None);
+        var status = await AwaitAsync(() => bench.Thd.Running, () => bench.Thd.Status);
+
+        Assert.True(status.Phase == ThdSweepPhase.Finished, status.Error);
+        Assert.Equal(1, bench.Thd.RetakesLastRun);
+        var flagged = Assert.Single(status.Points, p => p.Suspect != SweepSuspect.None);
+        Assert.Equal(SweepSuspect.ToneBreak, flagged.Suspect);
+    }
+
+    /// <summary>
+    /// A DUT whose output really does move within every record -- here the tone drops out at every
+    /// point -- costs one retake for the run, not one per point, by the no-tone latch's reasoning.
+    /// </summary>
+    [Fact]
+    public async Task AToneThatBreaksAtEveryPoint_CostsOneRetakeForTheWholeSweep()
+    {
+        var device = new SweepFaultDevice(new SimulatedDevice(randomSeed: 1));
+        for (int k = 1; k <= 40; k++)
+            device.MuteDuringConfigure.Add(k);
+        var bench = await Bench.CreateAsync(device);
+
+        var started = await bench.Thd.StartAsync(AmplitudeRequest(1), CancellationToken.None);
+        var status = await AwaitAsync(() => bench.Thd.Running, () => bench.Thd.Status);
+
+        Assert.True(status.Phase == ThdSweepPhase.Finished, status.Error);
+        Assert.Equal(1, bench.Thd.RetakesLastRun);
+        Assert.Equal(started.PointCount, status.Points.Count);
+        Assert.All(status.Points, p => Assert.Equal(SweepSuspect.ToneBreak, p.Suspect));
+    }
+
+    /// <summary>An IMD stimulus is two tones, which beat: it is never judged, so a dropout there is not this check's to find.</summary>
+    [Fact]
+    public async Task AnImdPoint_IsNeverJudgedForAToneBreak()
+    {
+        var device = new SweepFaultDevice(new SimulatedDevice(randomSeed: 1)) { MuteDuringConfigure = { 2 } };
+        var bench = await Bench.CreateAsync(device);
+
+        await bench.Imd.StartAsync(ImdRequest(1), CancellationToken.None);
+        var status = await AwaitAsync(() => bench.Imd.Running, () => bench.Imd.Status);
+
+        Assert.True(status.Phase == ThdSweepPhase.Finished, status.Error);
+        Assert.All(status.Points, p => Assert.Equal(0, p.Suspect & SweepSuspect.ToneBreak));
     }
 
     [Fact]

@@ -443,11 +443,13 @@ const saveFlow = `flowchart TD
       <li>The generator clipped.</li>
       <li>The input reached its range's full scale and may have clipped.</li>
       <li>It was stopped before every average was taken.</li>
+      <li>The tone dropped out part-way through the record. This one is only checked on a Single of one tone.</li>
     </ul>
     <p>
       On a sweep the chip reads differently. It says some points were retaken and still not
       trustworthy. The sweep's chart rings those points one by one. A stepped measurement can also give
-      "no tone found above the noise floor".
+      "no tone found above the noise floor". Sweeps and stepped measurements also check that the tone
+      did not drop out part-way through a point's record.
     </p>
 
     <h3>Which results a chart draws</h3>

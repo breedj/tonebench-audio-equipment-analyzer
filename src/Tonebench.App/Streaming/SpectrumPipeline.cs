@@ -168,6 +168,11 @@ public sealed class SpectrumPipeline(
     // Worker thread only.
     private readonly long[] _stagedRecordStart = new long[MaxChannels];
 
+    // The worst tone-break reading of the records averaged since the last flush, per channel, with
+    // the flush generation it belongs to -- a reading from before a flush is of the old stimulus and
+    // is never carried into the new capture. Touched only on the DSP thread. See TrackToneBreak.
+    private readonly (long Generation, ToneBreakReading Reading)?[] _toneBreak = new (long, ToneBreakReading)?[MaxChannels];
+
     /// <summary>
     /// Frames delivered to <see cref="Enqueue"/> since the last flush, counting the ones a booked
     /// discard then threw away — so it answers "how much audio has physically arrived since the
@@ -651,7 +656,7 @@ public sealed class SpectrumPipeline(
                     retained.Window, retained.Sums, dbv, retained.Meters, retained.PreviewFft, retained.PreviewScope,
                     retained.Complex, retained.Noise, retained.Weighting,
                     retained.Averaging, retained.AverageCount, retained.AveragesTaken, retained.Capture,
-                    IsInputOverRange(retained), retained.Microphone));
+                    IsInputOverRange(retained), retained.Microphone, retained.ToneBreak));
             }
 
             return result?.ToArray() ?? [];
@@ -1896,6 +1901,10 @@ public sealed class SpectrumPipeline(
             // further out for no reason.
             Volatile.Write(ref _lastAverageWritten[channelIndex], writtenAtSnapshot);
 
+            // Past the discard check for the same reason: only a record that is part of the average
+            // can spoil it.
+            var toneBreak = TrackToneBreak(channelIndex, options, timeBuf.AsSpan(0, n), generation);
+
             (float peakDbv, float totalRmsDbv) = SpectrumRecordAnalyzer.ComputeTimeDomainLevels(timeBuf.AsSpan(0, n));
             var meters = SpectrumRecordAnalyzer.ComputeMeters(psd, psdWeighted, peakDbv, totalRmsDbv, options, averagesTaken,
                 (float)(externalGain?.GainDb(channelIndex) ?? 0.0));
@@ -1941,7 +1950,7 @@ public sealed class SpectrumPipeline(
                 channelIndex, ampPower, binSizeHz, n, options.Window, window.Sums, meters, noise, options.Weighting,
                 seq, previewFft, previewScope, retainedComplex,
                 peakDbv, totalRmsDbv, averagesTaken, (float)(externalGain?.GainDb(channelIndex) ?? 0.0),
-                options.Averaging, options.AverageCount, microphone?.Entry);
+                options.Averaging, options.AverageCount, microphone?.Entry, toneBreak);
 
             // `held` is NOT set here: it is set by CommitTick, once this record is actually in
             // _retained. `held` is the "your capture is ready" flag SingleShotComplete exposes, and
@@ -2465,19 +2474,52 @@ public sealed class SpectrumPipeline(
         hub.Broadcast(frame);
     }
 
+    /// <summary>
+    /// Judges one record for a break in the steady tone being played, and returns the worst
+    /// reading over the records averaged into this channel's trace since the last flush.
+    ///
+    /// <para>Only on a single-shot capture -- what every runner takes and the free-running display
+    /// never does, so the live screen pays nothing -- and only while
+    /// <see cref="SpectrumPipelineOptions.StimulusSingleToneHz"/> names a tone. O(N) on the raw
+    /// record, so a point costs well under a millisecond more at 131 072 points.</para>
+    /// </summary>
+    private ToneBreakReading? TrackToneBreak(int channelIndex, SpectrumPipelineOptions options, ReadOnlySpan<double> record, long generation)
+    {
+        if (!options.SingleShot || options.StimulusSingleToneHz is not { } toneHz)
+        {
+            _toneBreak[channelIndex] = null;
+            return null;
+        }
+
+        ToneBreakReading? reading = ToneBreakDetector.Find(record, _sampleRateHz, toneHz);
+        ToneBreakReading? earlier = _toneBreak[channelIndex] is { } kept && kept.Generation == generation ? kept.Reading : null;
+
+        ToneBreakReading? worst = (earlier, reading) switch
+        {
+            ({ } a, { } b) => b.Severity > a.Severity ? b : a,
+            ({ } a, null) => a,
+            (null, { } b) => b,
+            _ => null,
+        };
+
+        _toneBreak[channelIndex] = worst is { } w ? (generation, w) : null;
+        return worst;
+    }
+
     private void UpdateRetainedSnapshot(
         int channelIndex, ReadOnlySpan<double> ampPower, double binSizeHz, int fftSize,
         WindowType windowType, WindowSums sums, SpectrumMeters? meters, NoiseFigures noise, WeightingSpec weighting, uint seq,
         SweepPreviewSeries? previewFft, SweepPreviewSeries? previewScope,
         ReadOnlySpan<Complex> complexSpectrum,
         float peakDbv, float totalRmsDbv, int averagesTaken, float externalGainDb,
-        AveragingMode averaging, int averageCount, MicrophoneEntry? microphone)
+        AveragingMode averaging, int averageCount, MicrophoneEntry? microphone, ToneBreakReading? toneBreak)
     {
         lock (_retainedLock)
         {
             // The staging slot, not _retained: CommitTick publishes the tick's channels together.
             var retained = _staging[channelIndex];
             retained.Microphone = microphone;
+            retained.ToneBreak = toneBreak;
             retained.Averaging = averaging;
             retained.AverageCount = averageCount;
             retained.Capture = CaptureContextProvider?.Invoke();
@@ -2687,6 +2729,9 @@ public sealed class SpectrumPipeline(
         /// see <see cref="RetainedRecordStartFrame"/>.
         /// </summary>
         public long RecordStartFrame = -1;
+
+        /// <summary>The worst tone-break reading over this trace's records -- see <see cref="SpectrumSnapshot.ToneBreak"/>.</summary>
+        public ToneBreakReading? ToneBreak;
     }
 
 }

@@ -276,6 +276,14 @@ public static class SweepSuspect
     /// </summary>
     public const int NoTone = 64;
 
+    /// <summary>
+    /// The tone dropped out, or jumped, part-way through the record
+    /// (<see cref="Tonebench.Dsp.ToneBreakDetector"/>) -- a break no counter saw: measured on a split
+    /// bench as the generator's own sound card playing 1–5 ms of silence in place of samples it had
+    /// been given, which read THD ten to twenty times high and SNR 30–39 dB on both inputs.
+    /// </summary>
+    public const int ToneBreak = 128;
+
     /// <summary>The reasons, in words, for a log line or a report footnote.</summary>
     public static string Describe(int bits)
     {
@@ -294,6 +302,8 @@ public static class SweepSuspect
             parts.Add("fewer averages than asked for");
         if ((bits & NoTone) != 0)
             parts.Add("no tone found above the noise floor");
+        if ((bits & ToneBreak) != 0)
+            parts.Add("the tone dropped out part-way through the record");
         return string.Join("; ", parts);
     }
 }
@@ -437,6 +447,12 @@ internal sealed class SweepPointTrust(DeviceSessionService session, SpectrumPipe
 {
     private readonly bool[] _latched = new bool[2];
 
+    // The tone-break check's own latch, for the same reason as _latched: a DUT whose output really
+    // does move within a record -- intermittent, oscillating, still settling at every level -- breaks
+    // on every point, and retaking each one would double the sweep for a fault the retake never
+    // cures. Released by a record that holds steady.
+    private readonly bool[] _breakLatched = new bool[2];
+
     /// <summary>Retakes taken over the run, for the summary line and for tests.</summary>
     public int Retakes { get; private set; }
 
@@ -463,16 +479,22 @@ internal sealed class SweepPointTrust(DeviceSessionService session, SpectrumPipe
             int common = (broke ? SweepSuspect.StreamBreak : 0) | (shortCapture ? SweepSuspect.ShortCapture : 0);
 
             var verdicts = new ChannelReading[2];
+            var toneBroke = new bool[2];
             for (int ch = 0; ch < 2; ch++)
             {
                 if (!processed[ch] || judge is null)
                     continue;
                 var snapshot = snapshots.FirstOrDefault(s => (s.Channel == StreamChannel.Left ? 0 : 1) == ch);
                 verdicts[ch] = snapshot is null ? ChannelReading.NoReading : judge(snapshot);
+
+                // Judged only on a channel that read the tone played: a channel with no reading has
+                // no steady tone to have broken, and its own verdict already says what is wrong.
+                toneBroke[ch] = verdicts[ch] == ChannelReading.Ok && snapshot?.ToneBreak is { IsBreak: true };
             }
 
             bool channelAsks = Enumerable.Range(0, 2).Any(ch => verdicts[ch] != ChannelReading.Ok && !_latched[ch]);
-            bool worthRetaking = broke || shortCapture || channelAsks;
+            bool breakAsks = Enumerable.Range(0, 2).Any(ch => toneBroke[ch] && !_breakLatched[ch]);
+            bool worthRetaking = broke || shortCapture || channelAsks || breakAsks;
 
             if (!worthRetaking || attempt > 1)
             {
@@ -480,7 +502,9 @@ internal sealed class SweepPointTrust(DeviceSessionService session, SpectrumPipe
                 var noReading = new bool[2];
                 for (int ch = 0; ch < 2; ch++)
                 {
-                    suspect[ch] = common | (verdicts[ch] == ChannelReading.ToneMismatch ? SweepSuspect.ToneMismatch : 0);
+                    suspect[ch] = common
+                        | (verdicts[ch] == ChannelReading.ToneMismatch ? SweepSuspect.ToneMismatch : 0)
+                        | (toneBroke[ch] ? SweepSuspect.ToneBreak : 0);
                     noReading[ch] = verdicts[ch] == ChannelReading.NoReading;
 
                     // Latched once a retake has not cured it, or kept latched; released by a clean read.
@@ -493,6 +517,10 @@ internal sealed class SweepPointTrust(DeviceSessionService session, SpectrumPipe
                         _latched[ch] = false;
                     else if (attempt > 1 || _latched[ch])
                         _latched[ch] = true;
+
+                    // The break latch is only ever about a channel that read its tone.
+                    if (verdicts[ch] == ChannelReading.Ok)
+                        _breakLatched[ch] = toneBroke[ch] && (attempt > 1 || _breakLatched[ch]);
                 }
 
                 if (attempt > 1 && (suspect[0] | suspect[1]) != 0)
@@ -506,13 +534,26 @@ internal sealed class SweepPointTrust(DeviceSessionService session, SpectrumPipe
             }
 
             Retakes++;
+            int reasons = common | (breakAsks ? SweepSuspect.ToneBreak : 0);
             logger.LogWarning(
-                "Sweep {Label}: {Reasons}{Channels} -- retaking it ({Delivered} frames delivered since the flush against "
+                "Sweep {Label}: {Reasons}{Channels}{Where} -- retaking it ({Delivered} frames delivered since the flush against "
                     + "{Needed} needed, {Owed} of them owed to the discard)",
                 label,
-                SweepSuspect.Describe(common) is { Length: > 0 } d ? d : "no reading of the tone played",
+                SweepSuspect.Describe(reasons) is { Length: > 0 } d ? d : "no reading of the tone played",
                 channelAsks ? $" (channel reading: L {verdicts[0]}, R {verdicts[1]})" : "",
+                breakAsks ? ToneBreakWhere(snapshots) : "",
                 delivered, owed + SweepCaptureSupport.FramesAnAveragedCaptureNeeds(fftSize, averages, hopFraction), owed);
         }
+    }
+
+    /// <summary>" (L: 100 % off its level at 421.1 ms ...)" -- where each broken channel's worst departure was, for the log line.</summary>
+    internal static string ToneBreakWhere(IEnumerable<SpectrumSnapshot> snapshots)
+    {
+        var parts = snapshots
+            .Where(s => s.ToneBreak is { IsBreak: true })
+            .Select(s => $"{(s.Channel == StreamChannel.Left ? "L" : "R")}: {s.ToneBreak!.Value.Deviation * 100.0:0} % off its level "
+                + $"at {s.ToneBreak.Value.AtSeconds * 1000.0:0.0} ms into the record")
+            .ToList();
+        return parts.Count == 0 ? "" : $" ({string.Join(", ", parts)})";
     }
 }

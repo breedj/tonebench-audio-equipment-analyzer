@@ -30,6 +30,16 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
     /// <summary>Voiced configures that play the previous voiced configure instead -- a record of the old tone.</summary>
     public HashSet<int> PlayPreviousOnConfigure { get; } = [];
 
+    /// <summary>
+    /// Voiced configures during whose stimulus both inputs fall silent for 1 ms in every 20 ms --
+    /// what the MOTU M4 did on a split bench (2026-12-19): samples replaced by silence on the
+    /// device's own clock, so the tone comes back in its old phase and no counter moves.
+    /// </summary>
+    public HashSet<int> MuteDuringConfigure { get; } = [];
+
+    // Frames streamed since the stream opened, for placing the mutes on a fixed grid.
+    private long _framesStreamed;
+
     /// <summary>Silences the right output on every configure: the right input then reads no tone at all.</summary>
     public bool SilenceRight { get; set; }
 
@@ -229,6 +239,25 @@ internal sealed class SweepFaultDevice(SimulatedDevice inner) : IAnalyzerDevice
             // the counter move, as it would if the hole had really landed in it.
             if (DropDuringConfigure.Contains(Volatile.Read(ref _activeVoiced)))
                 Interlocked.Increment(ref _extraDroppedChunks);
+
+            if (MuteDuringConfigure.Contains(Volatile.Read(ref _activeVoiced)))
+            {
+                int channels = block.ChannelCount;
+                int frames = block.FrameCount;
+                long period = (long)Math.Round(0.020 * block.SampleRateHz);
+                long mute = (long)Math.Round(0.001 * block.SampleRateHz);
+                var samples = block.Samples;
+                for (int f = 0; f < frames; f++)
+                {
+                    if ((_framesStreamed + f) % period < mute)
+                    {
+                        for (int c = 0; c < channels; c++)
+                            samples[(f * channels) + c] = 0f;
+                    }
+                }
+            }
+
+            _framesStreamed += block.FrameCount;
 
             if (Dut is { } dut)
             {

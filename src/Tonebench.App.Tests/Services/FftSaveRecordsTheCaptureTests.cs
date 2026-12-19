@@ -184,6 +184,12 @@ public class FftSaveRecordsTheCaptureTests
         // A full average, and averaging off, are both clean.
         Assert.Equal(SweepSuspect.None, MeasurementSaveService.CaptureSuspect(Snapshot(Context(), AveragingMode.Linear, asked: 8, taken: 8)));
         Assert.Equal(SweepSuspect.None, MeasurementSaveService.CaptureSuspect(Snapshot(Context(), AveragingMode.Off, asked: 8, taken: 1)));
+
+        // A SINGLE of one tone whose record held a dropout is marked; one judged steady is not.
+        Assert.Equal(SweepSuspect.ToneBreak, MeasurementSaveService.CaptureSuspect(
+            Snapshot(Context()) with { ToneBreak = new ToneBreakReading(1.0, 0.2, 0.42, 0.001) }));
+        Assert.Equal(SweepSuspect.None, MeasurementSaveService.CaptureSuspect(
+            Snapshot(Context()) with { ToneBreak = new ToneBreakReading(0.01, 0.2, 0.42, 0.001) }));
     }
 
     private static JsonSerializerOptions ReadOptions()

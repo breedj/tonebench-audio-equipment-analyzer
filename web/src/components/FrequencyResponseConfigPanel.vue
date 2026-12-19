@@ -374,6 +374,7 @@ const estimatedSeconds = computed(() =>
     averageCount: form.averageCount,
     settleSeconds: 0.065 + captureDelayMs.value / 1000,
     outputReferred: solvesLevel.value,
+    alignedChirp: (props.benchHasTwoClocks ?? false) && usesChirpStart(form.stimulus),
   }),
 )
 

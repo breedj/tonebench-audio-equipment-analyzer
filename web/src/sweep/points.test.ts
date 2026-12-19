@@ -468,6 +468,18 @@ describe('estimateDurationSeconds', () => {
       within(run(24000, 1, 10, false), 9.03)
     })
   })
+
+  // A chirp on two clocks starts each record at the chirp's wrap (ChirpRecordAligner), a wait of up
+  // to a record, half on average. Measured on a MOTU M4 into a QA403, 2026-12-19, 192 kHz capture,
+  // 4 averages of 0.68 s: a pass took 9 s before the alignment and 10 and 11 s after.
+  it('counts the wait a two-clock chirp spends starting each record at the wrap', () => {
+    const input = {
+      sampleRateHz: 192000, fftSize: 131072, averageCount: 4, settleSeconds: 0.365, outputReferred: false,
+    }
+    const added = broadbandRunSeconds({ ...input, alignedChirp: true }) - broadbandRunSeconds(input)
+    expect(added).toBeCloseTo(4 * (131072 / 192000) / 2, 6)
+    expect(Math.abs(added - 1.5) / 1.5).toBeLessThan(0.35)
+  })
 })
 
 describe('sweepTraceLabel', () => {

@@ -300,7 +300,7 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     term: 'Clock drift',
     definition:
-      'How far the input device’s sample clock runs from the output device’s, in parts per million. It is zero when one card does both directions, because there is then one clock. With two cards it is tens to a couple of hundred ppm, which is normal for two ordinary crystals. Two devices can also agree to well under a ppm without sharing a clock. A USB DAC against a QA403 does. The app still corrects such a figure. Tone measurements ignore drift. Anything measured from a chirp reads it as a delay that grows with frequency. That looks like the DUT’s own phase and group delay. Measure it with Split (two devices) ▸ Measure the drift.',
+      'How far the input device’s sample clock runs from the output device’s, in parts per million. It is zero when one card does both directions, because there is then one clock. With two cards it is tens to a couple of hundred ppm, which is normal for two ordinary crystals. Two devices can also agree to well under a ppm without sharing a clock. A USB DAC against a QA403 does. The app still corrects such a figure. Tone measurements ignore drift. Anything measured from a chirp reads it as a delay that grows with frequency. That looks like the DUT’s own phase and group delay. It also leaves a join where a chirp record starts, which would read as a narrow dip; the app starts each chirp record at the start of the sweep so the join falls in the silent fade. Measure it with Split (two devices) ▸ Measure the drift.',
     see: ['clock-drift'],
   },
   {

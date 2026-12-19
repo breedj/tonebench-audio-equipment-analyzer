@@ -115,13 +115,27 @@ internal static class ResponseCaptureSupport
     /// it. The caller takes such a record again rather than letting it reach its estimator; see
     /// <see cref="BrokenRecordsWarning"/> for one that broke twice.</para>
     /// </summary>
-    public static async Task<bool> FlushAndCaptureAsync(DeviceSessionService session, SpectrumPipeline pipeline, Func<Task> waitForCapture)
+    public static Task<bool> FlushAndCaptureAsync(DeviceSessionService session, SpectrumPipeline pipeline, Func<Task> waitForCapture) =>
+        FlushAndCaptureAsync(session, pipeline, waitForCapture, aligner: null);
+
+    /// <summary>
+    /// <see cref="FlushAndCaptureAsync(DeviceSessionService, SpectrumPipeline, Func{Task})"/>, with
+    /// the record armed at the chirp's wrap where <paramref name="aligner"/> is given -- a chirp on
+    /// two clocks, see <see cref="ChirpRecordAligner"/>.
+    /// </summary>
+    public static async Task<bool> FlushAndCaptureAsync(
+        DeviceSessionService session, SpectrumPipeline pipeline, Func<Task> waitForCapture, ChirpRecordAligner? aligner)
     {
         var before = (session.DroppedRxChunks, session.DroppedBlocks);
 
-        // Buffers emptied, nothing discarded: the stimulus has not changed since the throwaway
-        // record, so a non-zero discard would throw away good samples for nothing.
-        pipeline.Flush(0);
+        // Buffers emptied, nothing discarded for the stimulus: it has not changed since the
+        // throwaway record, so a non-zero discard would throw away good samples for nothing. The
+        // aligner's own wait, up to one period, is for where the record starts, not for settling.
+        if (aligner is null)
+            pipeline.Flush(0);
+        else
+            aligner.Arm(pipeline);
+
         await waitForCapture().ConfigureAwait(false);
 
         return (session.DroppedRxChunks, session.DroppedBlocks) != before;
@@ -284,6 +298,66 @@ internal static class ResponseCaptureSupport
         }
 
         return peak;
+    }
+
+    /// <summary>
+    /// Places the chirp's wrap from the record just captured -- the throwaway, typically -- without
+    /// judging it. Does nothing without an aligner or without both channels' spectra.
+    /// </summary>
+    public static void LocateChirpWrap(ChirpRecordAligner? aligner, SpectrumPipeline pipeline, Complex[] reference, int fftSize)
+    {
+        if (aligner is null || pipeline.RetainedRecordStartFrame is not { } start)
+            return;
+
+        int expected = (fftSize / 2) + 1;
+        Complex[]? left = null, right = null;
+        foreach (var snapshot in pipeline.LatestSnapshots())
+        {
+            if (snapshot.Complex is null || snapshot.Complex.Length != expected)
+                continue;
+            if (snapshot.Channel == StreamChannel.Left)
+                left = snapshot.Complex;
+            else if (snapshot.Channel == StreamChannel.Right)
+                right = snapshot.Complex;
+        }
+
+        if (left is not null && right is not null)
+            aligner.Observe(start, reference, left, right);
+    }
+
+    /// <summary>
+    /// Whether the record just captured may be used: always without an aligner, and with one when it
+    /// started at the chirp's wrap. False means "take it again, placed from this one" and is answered
+    /// once per record; a record that misses twice is used, and said so in the log.
+    /// </summary>
+    public static bool RecordStartsAtChirpWrap(
+        ChirpRecordAligner? aligner, SpectrumPipeline pipeline, Complex[] reference,
+        Complex[] leftSpectrum, Complex[] rightSpectrum, int recordNumber, ref bool retaken, ILogger logger)
+    {
+        if (aligner is null)
+            return true;
+
+        bool aligned = pipeline.RetainedRecordStartFrame is { } start
+            && aligner.Observe(start, reference, leftSpectrum, rightSpectrum);
+
+        if (aligned)
+        {
+            retaken = false;
+            return true;
+        }
+
+        if (!retaken)
+        {
+            retaken = true;
+            logger.LogDebug("Record {Record} did not start at the chirp's wrap - taking it again, started there", recordNumber);
+            return false;
+        }
+
+        retaken = false;
+        logger.LogWarning(
+            "Record {Record} could not be started at the chirp's wrap on its retake either; it is used, and on two clocks it may carry a narrow dip at the frequency the chirp had where it started",
+            recordNumber);
+        return true;
     }
 
     /// <summary>

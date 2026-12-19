@@ -243,6 +243,13 @@ export interface BroadbandRunInput {
   settleSeconds: number
   /** The level is solved for -- an output-referred run. */
   outputReferred: boolean
+  /**
+   * Each record is started at the chirp's wrap -- a chirp on a bench with two clocks
+   * (ChirpRecordAligner). That is a wait of up to one record before each, half a record on
+   * average: measured on a MOTU M4 into a QA403 at 192 kHz, 4 averages of 0.68 s, 9 s a pass
+   * before and 10-11 s after.
+   */
+  alignedChirp?: boolean
 }
 
 /**
@@ -260,7 +267,8 @@ export function broadbandRunSeconds(o: BroadbandRunInput): number {
   if (!(o.sampleRateHz > 0) || !(o.fftSize > 0)) return 0
   const averages = Math.max(1, o.averageCount)
   const record = o.fftSize / o.sampleRateHz
-  const pass = o.settleSeconds + (averages + 1) * (record + ANALYSIS_TICK_SECONDS)
+  const alignment = o.alignedChirp ? averages * record / 2 : 0
+  const pass = o.settleSeconds + (averages + 1) * (record + ANALYSIS_TICK_SECONDS) + alignment
   const probeRecord = Math.min(BROADBAND_PROBE_FFT_SIZE, o.fftSize) / o.sampleRateHz
   const probeCapture = o.settleSeconds + probeRecord + ANALYSIS_TICK_SECONDS
   // The range probe runs in either mode, after the level where there is one; a bench with a single

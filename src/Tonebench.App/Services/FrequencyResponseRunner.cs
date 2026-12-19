@@ -811,6 +811,11 @@ public sealed class FrequencyResponseRunner(
 
         double peakDbv = double.NaN;
 
+        // On two clocks a chirp record has a seam where it starts, so each one is started at the
+        // chirp's wrap -- see ChirpRecordAligner. Null on one clock or for noise.
+        var aligner = ChirpRecordAligner.For(
+            session.BenchClocks is not null, !request.UsesNoise, request.FftSize, request.SampleRateHz, _fft);
+
         // The record armed by the stimulus change is thrown away rather than measured, and that
         // costs one record per run. ConfigureGeneratorAsync discards the audio already queued for
         // the DAC (StimulusLatencyFrames), but that is the *play* latency, not the round trip back
@@ -832,10 +837,15 @@ public sealed class FrequencyResponseRunner(
             await session.ConfigureGeneratorAsync(generator, ct);
             BroadcastProgress(0, request.AverageCount, FrequencyResponsePhase.Measuring);
             await WaitForCaptureAsync(request, request.FftSize, ct);
+
+            // The throwaway still says where the chirp wraps, which saves the first measured record
+            // a retake.
+            ResponseCaptureSupport.LocateChirpWrap(aligner, pipeline, reference, request.FftSize);
         }
 
         var brokenRecords = new List<int>();
         bool recordRetaken = false;
+        bool alignmentRetaken = false;
 
         for (int record = 0; record < request.AverageCount; record++)
         {
@@ -844,7 +854,7 @@ public sealed class FrequencyResponseRunner(
             // A record a hole in the stream spliced is taken again, once, rather than reaching the
             // estimator -- see ResponseCaptureSupport.FlushAndCaptureAsync.
             bool broke = await ResponseCaptureSupport.FlushAndCaptureAsync(
-                session, pipeline, () => WaitForCaptureAsync(request, request.FftSize, ct));
+                session, pipeline, () => WaitForCaptureAsync(request, request.FftSize, ct), aligner);
             if (broke && !recordRetaken)
             {
                 recordRetaken = true;
@@ -860,6 +870,12 @@ public sealed class FrequencyResponseRunner(
             var snapshots = pipeline.LatestSnapshots();
             peakDbv = ResponseCaptureSupport.PeakDbv(snapshots);
             var (leftSpectrum, rightSpectrum) = ResponseCaptureSupport.RequireBothChannels(snapshots, request.FftSize, "frequency-response");
+
+            if (!ResponseCaptureSupport.RecordStartsAtChirpWrap(aligner, pipeline, reference, leftSpectrum, rightSpectrum, record + 1, ref alignmentRetaken, logger))
+            {
+                record--;
+                continue;
+            }
 
             // Discarded: against the synthesised chirp what comes back is the record's arbitrary
             // start point in the periodic stimulus, not a delay. Only the gain estimator's is real,

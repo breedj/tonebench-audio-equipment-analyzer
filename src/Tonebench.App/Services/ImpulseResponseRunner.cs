@@ -1117,6 +1117,12 @@ public sealed class ImpulseResponseRunner(
 
         double peakDbv = double.NaN;
 
+        // On two clocks a chirp record has a seam where it starts, so each one is started at the
+        // chirp's wrap -- see ChirpRecordAligner. Null on one clock or for noise.
+        var aligner = ChirpRecordAligner.For(
+            session.BenchClocks is not null, request.Stimulus == ResponseStimulus.Chirp,
+            request.FftSize, request.SampleRateHz, _fft);
+
         // The record armed by the stimulus change is thrown away rather than measured, and that
         // costs one record per run. ConfigureGeneratorAsync discards the audio already queued for
         // the DAC (StimulusLatencyFrames), but that is the *play* latency, not the round trip back
@@ -1128,10 +1134,12 @@ public sealed class ImpulseResponseRunner(
         {
             await session.ConfigureGeneratorAsync(generator, ct);
             await WaitForCaptureAsync(request, request.FftSize, ct);
+            ResponseCaptureSupport.LocateChirpWrap(aligner, pipeline, reference, request.FftSize);
         }
 
         var brokenRecords = new List<int>();
         bool recordRetaken = false;
+        bool alignmentRetaken = false;
 
         for (int record = 0; record < request.AverageCount; record++)
         {
@@ -1140,7 +1148,7 @@ public sealed class ImpulseResponseRunner(
             // A record a hole in the stream spliced is taken again, once, rather than reaching the
             // estimator -- see ResponseCaptureSupport.FlushAndCaptureAsync.
             bool broke = await ResponseCaptureSupport.FlushAndCaptureAsync(
-                session, pipeline, () => WaitForCaptureAsync(request, request.FftSize, ct));
+                session, pipeline, () => WaitForCaptureAsync(request, request.FftSize, ct), aligner);
             if (broke && !recordRetaken)
             {
                 recordRetaken = true;
@@ -1157,6 +1165,12 @@ public sealed class ImpulseResponseRunner(
             peakDbv = ResponseCaptureSupport.PeakDbv(snapshots);
             var (leftSpectrum, rightSpectrum) =
                 ResponseCaptureSupport.RequireBothChannels(snapshots, request.FftSize, "impulse-response");
+
+            if (!ResponseCaptureSupport.RecordStartsAtChirpWrap(aligner, pipeline, reference, leftSpectrum, rightSpectrum, record + 1, ref alignmentRetaken, logger))
+            {
+                record--;
+                continue;
+            }
 
             // Discarded for left and right: against the synthesised chirp what comes back is the
             // record's arbitrary start point in the periodic stimulus, not a delay. Only the gain

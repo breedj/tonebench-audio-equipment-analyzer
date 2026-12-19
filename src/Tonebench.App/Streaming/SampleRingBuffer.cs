@@ -14,6 +14,10 @@ internal sealed class SampleRingBuffer(int capacity)
     private long _writeIndex;
     private int _discardRemaining;
 
+    // Set by Reset(holdWhenFull: true): the buffer keeps the FIRST Capacity samples after the
+    // discard and drops everything after them, instead of always holding the newest. See Reset.
+    private bool _holdWhenFull;
+
     public int Capacity { get; } = capacity;
 
     /// <summary>True once at least <see cref="Capacity"/> samples have ever been appended.</summary>
@@ -92,7 +96,14 @@ internal sealed class SampleRingBuffer(int capacity)
     /// there deletes a discard nothing will re-book — see <c>SpectrumPipeline.FlushAfterRangeStep</c>
     /// for what that measured.
     /// </param>
-    public void Reset(int discardSamples = 0, bool keepPendingDiscard = false)
+    /// <param name="holdWhenFull">
+    /// Stops appending once <see cref="Capacity"/> samples are written, so the record is the first
+    /// <see cref="Capacity"/> samples after the discard rather than the newest ones a tick happens
+    /// to find. That makes where a record starts a property of the reset rather than of the analysis
+    /// tick's timing -- which is what a record placed on purpose needs, see
+    /// <c>SpectrumPipeline.FlushForRecordAt</c>. Cleared by the next reset.
+    /// </param>
+    public void Reset(int discardSamples = 0, bool keepPendingDiscard = false, bool holdWhenFull = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(discardSamples);
 
@@ -110,6 +121,7 @@ internal sealed class SampleRingBuffer(int capacity)
             // Measured at 1,048,576 points, two channels: 1.04 ms median and 2.7 ms worst per
             // flush with the clear, 0.3 microseconds without -- and a sweep flushes once a point.
             Interlocked.Exchange(ref _writeIndex, 0);
+            _holdWhenFull = holdWhenFull;
             _discardRemaining = keepPendingDiscard
                 ? Math.Max(discardSamples, _discardRemaining)
                 : discardSamples;
@@ -137,6 +149,10 @@ internal sealed class SampleRingBuffer(int capacity)
                     _discardRemaining--;
                     continue;
                 }
+
+                // Past the discard, so nothing is owed any more: every later sample is dropped.
+                if (_holdWhenFull && _writeIndex >= cap)
+                    break;
 
                 _buffer[_writeIndex % cap] = interleaved[i] * scale;
                 _writeIndex++;
@@ -169,6 +185,10 @@ internal sealed class SampleRingBuffer(int capacity)
                     _discardRemaining--;
                     continue;
                 }
+
+                // Past the discard, so nothing is owed any more: every later sample is dropped.
+                if (_holdWhenFull && _writeIndex >= cap)
+                    break;
 
                 _buffer[_writeIndex % cap] = samples[i];
                 _writeIndex++;

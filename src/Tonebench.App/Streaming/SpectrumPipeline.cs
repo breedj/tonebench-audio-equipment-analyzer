@@ -156,6 +156,18 @@ public sealed class SpectrumPipeline(
     // Frames handed to Enqueue since the last flush, discarded ones included -- see FramesSinceFlush.
     private long _framesSinceFlush;
 
+    // Frames handed to Enqueue over the pipeline's life, never reset: the one clock a record's
+    // position can be stated on across flushes. Written and read under _sampleSetLock only.
+    private long _framesEnqueuedTotal;
+
+    // Where, on that clock, the current epoch's first written sample is: the frame count at the last
+    // flush (or resize) plus the discard it left owed. Under _sampleSetLock.
+    private long _epochWriteStartFrame;
+
+    // Each channel's record start for the tick in progress, read into the staging slot at commit.
+    // Worker thread only.
+    private readonly long[] _stagedRecordStart = new long[MaxChannels];
+
     /// <summary>
     /// Frames delivered to <see cref="Enqueue"/> since the last flush, counting the ones a booked
     /// discard then threw away — so it answers "how much audio has physically arrived since the
@@ -384,7 +396,57 @@ public sealed class SpectrumPipeline(
     /// </summary>
     public void FlushAfterRangeStep() => FlushCore(0, keepPendingDiscard: true);
 
-    private void FlushCore(int discardFrames, bool keepPendingDiscard)
+    /// <summary>
+    /// Empties the window and arms a record that starts at a chosen place in the stream: at the
+    /// next frame congruent to <paramref name="startFrame"/> modulo <paramref name="periodFrames"/>,
+    /// or straight away when <paramref name="startFrame"/> is null. The record is the first
+    /// <see cref="SpectrumPipelineOptions.FftSize"/> frames from there, held rather than replaced
+    /// by newer audio. Returns the record's start on <see cref="RetainedRecordStartFrame"/>'s clock.
+    ///
+    /// <para><b>For a periodic stimulus on two clocks.</b> A chirp record is analysed on the premise
+    /// that it holds exactly one period, and on a split bench it does not: at -83 ppm a 131 072-frame
+    /// record at 192 kHz holds 11 frames less than the 131 083 the played period comes back as, so
+    /// every record has a seam where it starts, and a seam in the middle of the sweep reads as a dip
+    /// of up to 21 dB at whatever frequency the chirp had there. Started at the chirp's wrap, the
+    /// seam falls inside the 5 ms fade where the stimulus is nearly zero. See
+    /// <c>ChirpRecordAligner</c>.</para>
+    ///
+    /// <para>No discard is owed for a stimulus change -- this is for records after the throwaway, on
+    /// an unchanged stimulus -- so the only discard is the wait for the chosen frame, at most one
+    /// period.</para>
+    /// </summary>
+    internal long FlushForRecordAt(long? startFrame, int periodFrames)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(periodFrames);
+        LastFlushDiscardFrames = 0;
+        return FlushCore(0, keepPendingDiscard: false, startFrame, periodFrames, holdWhenFull: true);
+    }
+
+    /// <summary>
+    /// Where the retained record starts, on the pipeline's own count of frames delivered -- the clock
+    /// <see cref="FlushForRecordAt"/> takes. Null with nothing retained. Exact while no frames were
+    /// lost before <see cref="Enqueue"/>; a dropped chunk is a frame this count never saw.
+    /// </summary>
+    internal long? RetainedRecordStartFrame
+    {
+        get
+        {
+            lock (_retainedLock)
+            {
+                for (int ch = 0; ch < MaxChannels; ch++)
+                {
+                    if (_retained[ch].AmpPower is not null && _retained[ch].RecordStartFrame >= 0)
+                        return _retained[ch].RecordStartFrame;
+                }
+
+                return null;
+            }
+        }
+    }
+
+    private long FlushCore(
+        int discardFrames, bool keepPendingDiscard,
+        long? alignStartFrame = null, int alignPeriodFrames = 0, bool holdWhenFull = false)
     {
         // Before anything else, so a tick already running is guaranteed to see the new value by the
         // time it reaches its commit check.
@@ -401,6 +463,8 @@ public sealed class SpectrumPipeline(
         // filter settles, one after the other, on the same signal.
         discardFrames += InputFilterSettleFrames();
 
+        long epochStart;
+
         // Reset the buffers as one set, for the same reason Enqueue appends as one and ProcessTick
         // snapshots as one (see _sampleSetLock): a snapshot that caught this loop half-done would
         // pair a freshly-emptied channel against one still holding the previous epoch's audio.
@@ -411,8 +475,17 @@ public sealed class SpectrumPipeline(
             // resize has already finished copying the discard out of.
             var ringBuffers = _ringBuffers;
 
+            // Computed here, against the frame count as it stands under the lock, so no block can
+            // arrive between reading the count and booking the discard that depends on it.
+            if (alignStartFrame is { } target)
+            {
+                long earliest = _framesEnqueuedTotal + discardFrames;
+                long wait = ((target - earliest) % alignPeriodFrames + alignPeriodFrames) % alignPeriodFrames;
+                discardFrames += (int)wait;
+            }
+
             for (int ch = 0; ch < MaxChannels; ch++)
-                ringBuffers[ch]?.Reset(discardFrames, keepPendingDiscard);
+                ringBuffers[ch]?.Reset(discardFrames, keepPendingDiscard, holdWhenFull);
 
             // Inside the same lock as the resets, so a block cannot be counted against the epoch it
             // was not appended to: Enqueue takes this lock for its own append loop.
@@ -430,6 +503,9 @@ public sealed class SpectrumPipeline(
                     break;
                 }
             }
+
+            _epochWriteStartFrame = _framesEnqueuedTotal + _discardOwedAtLastFlush;
+            epochStart = _epochWriteStartFrame;
         }
 
         for (int ch = 0; ch < MaxChannels; ch++)
@@ -452,6 +528,7 @@ public sealed class SpectrumPipeline(
         // exactly the "the floor moved" the trigger looks for. Without this every generator change
         // would write a capture.
         diagnostics?.ResetBaseline();
+        return epochStart;
     }
 
     /// <summary>
@@ -1113,6 +1190,7 @@ public sealed class SpectrumPipeline(
                 // Counted whether or not a discard swallowed them, and whether or not any channel is
                 // being processed: this is delivery, not analysis.
                 Interlocked.Add(ref _framesSinceFlush, block.FrameCount);
+                _framesEnqueuedTotal += block.FrameCount;
             }
         }
     }
@@ -1383,6 +1461,10 @@ public sealed class SpectrumPipeline(
                     if (pendingDiscard > 0)
                         next[ch]!.Reset(pendingDiscard);
 
+                    // The new buffers start empty, so the epoch's first write moves to here.
+                    if (ch == 0)
+                        _epochWriteStartFrame = _framesEnqueuedTotal + pendingDiscard;
+
                     // SamplesWritten restarts at 0 on the replacement buffer -- see Flush.
                     Volatile.Write(ref _lastAverageWritten[ch], 0);
                 }
@@ -1495,6 +1577,9 @@ public sealed class SpectrumPipeline(
                 long writtenAtSnapshot = rb.SamplesWritten;
                 rb.SnapshotLatest(timeBuf.AsSpan(0, n));
                 pending[ch] = (timeBuf, writtenAtSnapshot);
+                // The newest n of this epoch's writes; under a hold the writes stop at n, so the
+                // record is the epoch's first n and this reads the epoch's start.
+                _stagedRecordStart[ch] = _epochWriteStartFrame + writtenAtSnapshot - n;
             }
         }
 
@@ -1574,6 +1659,7 @@ public sealed class SpectrumPipeline(
 
                 if (!flushed)
                 {
+                    _staging[ch].RecordStartFrame = _stagedRecordStart[ch];
                     (_retained[ch], _staging[ch]) = (_staging[ch], _retained[ch]);
                     if (_completedThisTick[ch])
                         Volatile.Write(ref _singleShotHeld[ch], true);
@@ -2595,6 +2681,12 @@ public sealed class SpectrumPipeline(
         /// has been re-imported since -- the compromise the weighting has to make, avoided.
         /// </summary>
         public MicrophoneEntry? Microphone;
+
+        /// <summary>
+        /// Where this record's first sample is on the pipeline's frame count, -1 where unknown --
+        /// see <see cref="RetainedRecordStartFrame"/>.
+        /// </summary>
+        public long RecordStartFrame = -1;
     }
 
 }

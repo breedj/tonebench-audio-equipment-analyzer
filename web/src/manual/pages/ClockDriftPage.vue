@@ -418,6 +418,25 @@ const rampMarkers: ManualMarker[] = [{ y: 71, label: '71 µs', color: 'grey', da
       <li>Correct for it with the figure this test measures (next section).</li>
     </ul>
 
+    <h3>A dip the app avoids for you</h3>
+    <p>
+      Drift has a second effect, and the app handles it without a setting. A chirp record is meant to hold
+      exactly one sweep. On two clocks it holds slightly more or slightly less: at −83 ppm and 192 kHz, 11
+      samples. That leaves a small join where the record starts.
+    </p>
+    <p>
+      If the join falls in the middle of the sweep, the curve shows a narrow dip at the frequency the sweep had
+      there. It can be a few decibels or 20, and it lands somewhere different on every run. The drift
+      correction cannot remove it, because it is a jump, not a ramp. A right-input reference hides it, because
+      both channels share the join.
+    </p>
+    <p>
+      So on a bench of two devices, the app starts each chirp record exactly where the sweep starts. The join
+      then falls in the short fade at each end of the sweep, where the signal is almost silent, and does no
+      harm. The cost is a short wait before each record, half a record on average, which the time estimate
+      includes. Noise stimuli do not need it, and a bench of one device never has the problem.
+    </p>
+
     <h2>Correct for it</h2>
     <p>
       Once the test has run, <strong>Frequency response</strong> and <strong>Impulse response</strong> each

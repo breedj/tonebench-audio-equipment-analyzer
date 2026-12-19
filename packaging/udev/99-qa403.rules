@@ -9,8 +9,9 @@
 # The filename still says qa403 on purpose: it is the name the installed packages already place in
 # /etc/udev/rules.d, and renaming it would leave an upgraded machine holding both copies.
 #
-# One rule per product id this app will open — see Qa40xModel.All, which UdevRulesTests reads and
-# compares against this file, so a model added there cannot ship without Linux access. Matching on
+# One rule per analyzer this app will open — see Qa40xModel.All, which UdevRulesTests reads and
+# compares against this file, so a model added there cannot ship without Linux access — plus one for
+# the QA451 programmable load at the end. Matching on
 # the vendor id alone would be wrong as well as lazy: 16c0 is a shared "free" VID block, not
 # QuantAsylum's own, so a VID-only rule would hand out write access to unrelated hardware.
 #
@@ -18,3 +19,8 @@
 SUBSYSTEM=="usb", ATTR{idVendor}=="16c0", ATTR{idProduct}=="4e39", MODE="0660", GROUP="plugdev"
 # VID:PID 16c0:4e37 is the QA402 (docs/protocol.md §1, reference/qa40x-baremetal/QA40x_BareMetal/Form1.cs:29-30).
 SUBSYSTEM=="usb", ATTR{idVendor}=="16c0", ATTR{idProduct}=="4e37", MODE="0660", GROUP="plugdev"
+# VID:PID 16c0:4e35 is the QA451 programmable load (docs/qa451-protocol.md, Qa451Protocol.cs).
+# It is a HID device, opened through /dev/hidraw* rather than libusb, so the rule is on the hidraw
+# node. The ids belong to the USB device the node sits under, hence ATTRS (any ancestor) rather
+# than ATTR.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="16c0", ATTRS{idProduct}=="4e35", MODE="0660", GROUP="plugdev"

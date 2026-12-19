@@ -4,13 +4,14 @@
 set -e
 if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules 2>/dev/null || true
-    udevadm trigger --subsystem-match=usb 2>/dev/null || true
+    # usb for the analyzers, hidraw for the QA451 load (99-qa403.rules has both).
+    udevadm trigger --subsystem-match=usb --subsystem-match=hidraw 2>/dev/null || true
 fi
 
 # A package cannot know which user will sit at the bench, so the one step it cannot do is said out
 # loud. (The tar.gz's install.sh does it, because there the invoking user is known.)
 cat <<'MSG'
-tonebench: to open the QA403 as a non-root user, run
+tonebench: to open the QA403 (and a QA451 load) as a non-root user, run
     sudo usermod -aG plugdev $USER
 and log out and back in. Start the analyzer from the applications menu or with `tonebench`.
 MSG

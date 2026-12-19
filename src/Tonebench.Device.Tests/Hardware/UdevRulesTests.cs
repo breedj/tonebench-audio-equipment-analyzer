@@ -39,6 +39,23 @@ public class UdevRulesTests
     }
 
     /// <summary>
+    /// The QA451 programmable load is opened through <c>/dev/hidraw*</c>, not libusb, so its rule has
+    /// to be on the hidraw subsystem and match the USB ids on an ancestor (<c>ATTRS</c>). A
+    /// <c>usb</c>-subsystem rule like the analyzers' would leave the hidraw node owned by root, and
+    /// the load would not open: the gap this file had until 2026-12-19.
+    /// </summary>
+    [Fact]
+    public void TheQa451Load_HasAHidrawRule()
+    {
+        string line = Assert.Single(File.ReadAllLines(RulesPath()),
+            l => l.Contains($"ATTRS{{idProduct}}==\"{Qa451Protocol.Qa451ProductId:x4}\"", StringComparison.Ordinal));
+
+        Assert.StartsWith("SUBSYSTEM==\"hidraw\"", line.TrimStart());
+        Assert.Contains($"ATTRS{{idVendor}}==\"{Qa451Protocol.Qa451VendorId:x4}\"", line);
+        Assert.Contains("GROUP=\"plugdev\"", line);
+    }
+
+    /// <summary>
     /// The vendor id must be matched alongside every product id and never on its own: 0x16c0 is a
     /// shared "free" VID block rather than QuantAsylum's, so a VID-only rule would hand group write
     /// access to unrelated hardware on the user's bench.
@@ -50,11 +67,14 @@ public class UdevRulesTests
             .Where(l => l.TrimStart().StartsWith("SUBSYSTEM", StringComparison.Ordinal))
             .ToArray();
 
-        Assert.Equal(Qa40xModel.All.Count, lines.Length);
+        // One line per analyzer model, plus the QA451 load's hidraw line.
+        Assert.Equal(Qa40xModel.All.Count + 1, lines.Length);
         foreach (string line in lines)
         {
-            Assert.Contains($"ATTR{{idVendor}}==\"{Qa40xRegisters.Qa40xVendorId:x4}\"", line);
-            Assert.Contains("ATTR{idProduct}==", line);
+            // ATTR on the usb device itself, ATTRS on the hidraw node's USB ancestor.
+            string attr = line.Contains("ATTRS{", StringComparison.Ordinal) ? "ATTRS" : "ATTR";
+            Assert.Contains($"{attr}{{idVendor}}==\"{Qa40xRegisters.Qa40xVendorId:x4}\"", line);
+            Assert.Contains($"{attr}{{idProduct}}==", line);
         }
     }
 }

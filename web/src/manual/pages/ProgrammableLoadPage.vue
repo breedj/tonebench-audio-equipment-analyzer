@@ -76,7 +76,7 @@ const commandFlow = `flowchart TD
     <SettingsTable
       :rows="[
         ['None', 'The default. There is no box on the status bar and no dialog. The app never asks the hardware anything.'],
-        ['QA451 / QA451B', 'A real one on USB. It needs no driver on Windows. On Linux it needs a udev rule (see The hardware, below).'],
+        ['QA451 / QA451B', 'A real one on USB. It needs no driver on Windows. On Linux it needs the udev rule the app installs (see The hardware, below).'],
         ['Simulated', 'A synthetic load with no hardware attached. Use it to try the screens. It is the only way to see the fault warnings, because 60 °C and 15 A are not conditions to arrange on purpose.'],
       ]"
       :headings="['Setting', 'What it means']"
@@ -246,7 +246,7 @@ const commandFlow = `flowchart TD
       :rows="[
         ['USB identity (measured)', 'vendor 0x16C0, product 0x4E35. A QA403 is 0x4E39: a different transport.'],
         ['Transport (measured)', 'USB HID, not libusb. Windows uses hid.dll and needs no driver. Linux uses /dev/hidraw. macOS is not supported: it would need a third transport.'],
-        ['Linux access', 'The shipped udev rules file covers the QA403 and QA402 only. It has no line for 16c0:4e35 yet. Until you add one, /dev/hidraw belongs to root and the load will not open.'],
+        ['Linux access', 'The udev rules file the .deb and the tar.gz install has a line for the load: it gives the plugdev group access to its /dev/hidraw node. Add yourself to plugdev and log in again, as for the analyzer. Without that rule /dev/hidraw belongs to root and the load will not open.'],
         ['Framing (measured)', 'Every transfer is a 64-byte report. Report ID 0x3F is the only valid one. The device sends nothing unless asked.'],
         ['Relay settle', '300 ms after a load command, before the read-back.'],
         ['DUT power settle', '1.5 s. The close takes about 1.2 s (measured). The device may not answer during it.'],

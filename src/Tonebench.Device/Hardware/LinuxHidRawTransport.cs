@@ -16,8 +16,9 @@ namespace Tonebench.Device.Hardware;
 /// I/O: this device answers only when asked, so a bare blocking read on a firmware hiccup would
 /// park the calling thread with nothing able to interrupt it.</para>
 ///
-/// <para>Opening the node needs write access to it, which on a stock distribution means a udev rule
-/// — the same arrangement as <c>packaging/udev/99-qa403.rules</c>, for VID 16c0 PID 4e35.</para>
+/// <para>Opening the node needs write access to it, which on a stock distribution means a udev rule:
+/// the <c>hidraw</c> line in <c>packaging/udev/99-qa403.rules</c>, for VID 16c0 PID 4e35, which
+/// <c>UdevRulesTests</c> checks is there.</para>
 /// </summary>
 internal sealed class LinuxHidRawTransport(int vendorId, int productId) : IHidTransport
 {

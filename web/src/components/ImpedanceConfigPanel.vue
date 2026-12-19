@@ -39,7 +39,7 @@ import { matchesStoredFixture } from '../impedance/fixture'
 import { sampleRateForSpan, spanFallback, supportedSpans } from '../supportedSpans'
 import { IMPEDANCE_STEPPED_ALTERNATIVE, mixedRatePairNotice } from '../measurements/ratePairing'
 import { chirpEndHz } from '../measurements/stimulusCeiling'
-import { stimulusFloorNotice } from '../stimulusFloor'
+import { impedanceFloorNotice, impedanceNoiseBandLowHz } from '../stimulusFloor'
 import CollapsibleSection from './CollapsibleSection.vue'
 import RailItemPortal from './RailItemPortal.vue'
 import EstimateBadge from './EstimateBadge.vue'
@@ -579,11 +579,17 @@ const ratePairProblem = computed(() =>
 )
 
 /**
- * The frequency response's notice, where a chirp is played -- the measurement's or a calibration's.
- * Noise and the stepped sine never read the chirp start, and the server leaves it alone for them.
+ * The frequency response's notice, where a chirp is played -- the measurement's or a calibration's --
+ * and its noise wording where pink noise is: noise never reads the chirp start, so what the floor
+ * raises there is the band's own bottom (ImpedanceRequest.StimulusFloorHz, since 2026-12-19; before
+ * it the noise band ran to 4.4 Hz on a sound card with nothing said). The stepped sine is not bounded.
  */
 const floorNotice = computed(() =>
-  usesChirp.value ? stimulusFloorNotice(form.chirpStartHz, props.minStimulusFrequencyHz) : null,
+  impedanceFloorNotice(
+    usesChirp.value ? form.chirpStartHz : null,
+    usesNoise.value ? impedanceNoiseBandLowHz(binHz.value) : null,
+    props.minStimulusFrequencyHz,
+  ),
 )
 
 /**

@@ -106,10 +106,16 @@ public class RunWarningTests
             ImpedanceCalTarget.None, ImpedanceCableMode.None, FixedCableOhms: 0.0, FixedCableMillihenry: 0.0,
             AnalyzerInputOhms: null, ApplySweepGate: false, null, null);
 
+    /// <summary>
+    /// Both broadband stimuli are bounded by the floor and say so, each in its own words. Until
+    /// 2026-12-19 only the chirp was: this case asserted that noise said nothing, while its band ran
+    /// on down to 4.4 Hz on a split bench whose M4 cannot play below 20 -- the card's own high-pass,
+    /// reported as the DUT's.
+    /// </summary>
     [Theory]
     [InlineData(ImpedanceStimulus.Chirp, true)]
     [InlineData(ImpedanceStimulus.PinkNoise, false)]
-    public async Task AnImpedanceRun_SaysItsStartWasRaised_OnlyWhereAChirpIsPlayed(ImpedanceStimulus stimulus, bool warned)
+    public async Task AnImpedanceRun_SaysTheFloorRaisedIt_InTheWordsOfItsStimulus(ImpedanceStimulus stimulus, bool sweep)
     {
         var (session, pipeline, hub) = await SessionAsync();
         var runner = new ImpedanceRunner(session, pipeline, hub, NullLogger<ImpedanceRunner>.Instance);
@@ -118,10 +124,44 @@ public class RunWarningTests
         string? warning = runner.Status.Warning;
         await runner.CancelAsync();
 
-        if (warned)
-            Assert.Contains("10 Hz", warning, StringComparison.Ordinal);
+        Assert.Contains("10 Hz", warning, StringComparison.Ordinal);
+        if (sweep)
+            Assert.Contains("sweep", warning, StringComparison.Ordinal);
         else
-            Assert.Null(warning);
+            Assert.DoesNotContain("sweep", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnImpedanceNoiseRun_ReportsNothingBelowTheFloor()
+    {
+        var (session, pipeline, hub) = await SessionAsync();
+        var runner = new ImpedanceRunner(session, pipeline, hub, NullLogger<ImpedanceRunner>.Instance);
+
+        await runner.StartAsync(Impedance(ImpedanceStimulus.PinkNoise), CancellationToken.None);
+        await AwaitAsync(() => runner.Running);
+
+        var status = runner.Status;
+        Assert.Equal(FrequencyResponsePhase.Finished, status.Phase);
+        var trace = Assert.Single(status.Traces);
+        // The first column is the band's own bottom: at 1.465 Hz bins that was 4.4 Hz.
+        Assert.True(trace.FreqHz[0] >= FloorHz, $"The curve starts at {trace.FreqHz[0]:0.##} Hz, below the {FloorHz} Hz floor.");
+        Assert.True(trace.FreqHz[0] < FloorHz * 1.1, $"The curve starts at {trace.FreqHz[0]:0.##} Hz, well above the floor.");
+    }
+
+    [Fact]
+    public void TheNoiseBand_IsRaisedByTheFloor_AndUnmovedWithoutOne()
+    {
+        var noise = Impedance(ImpedanceStimulus.PinkNoise);
+        Assert.Equal(noise.NoiseBandLowHz, noise.AnalysisLowHz);
+        Assert.InRange(noise.AnalysisLowHz, 4.0, 4.5);
+
+        Assert.Equal(20.0, (noise with { StimulusFloorHz = 20.0 }).AnalysisLowHz);
+        // A floor below the band's own bottom changes nothing.
+        Assert.Equal(noise.NoiseBandLowHz, (noise with { StimulusFloorHz = 2.0 }).AnalysisLowHz);
+
+        // The chirp's band follows its start, which the runner raises; the stamp alone does not move it.
+        var chirp = Impedance(ImpedanceStimulus.Chirp);
+        Assert.Equal(chirp.AnalysisLowHz, (chirp with { StimulusFloorHz = 20.0 }).AnalysisLowHz);
     }
 
     /// <summary>

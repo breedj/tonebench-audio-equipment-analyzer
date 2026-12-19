@@ -33,6 +33,35 @@ export function stimulusFloorNotice(
   return `This analyzer cannot produce a usable stimulus below ${format(deviceFloorHz)} Hz — it is AC-coupled at both ends — so the sweep will start there rather than at ${format(requestedHz)} Hz. Below that corner it measures its own high-pass and reports it as the DUT's.`
 }
 
+/**
+ * Where the impedance screen's noise band starts on an analyzer with no floor: three bins up and
+ * never below 4 Hz -- `ImpedanceRequest.NoiseBandLowHz`, whose `MinFundamentalBins` is the 3. The
+ * server raises it to the analyzer's floor and warns (`StimulusFloorHz`); this is what the panel
+ * compares that floor against, so the notice before the run says the same as the warning after it.
+ */
+export const IMPEDANCE_NOISE_MIN_BINS = 3
+
+export function impedanceNoiseBandLowHz(binHz: number): number {
+  return Math.max(4, IMPEDANCE_NOISE_MIN_BINS * binHz)
+}
+
+/**
+ * The impedance panel's notice, where a chirp (`chirpStartHz`), pink noise (`noiseBandLowHz`) or
+ * both are played -- the measurement one and its calibration the other, which is how a new
+ * measurement starts. Both raised is one sentence: two notices joined repeat their whole opening.
+ * Null for a stimulus that is not played.
+ */
+export function impedanceFloorNotice(
+  chirpStartHz: number | null,
+  noiseBandLowHz: number | null,
+  deviceFloorHz: number | null | undefined,
+): string | null {
+  const chirp = chirpStartHz === null ? null : stimulusFloorNotice(chirpStartHz, deviceFloorHz)
+  const noise = noiseBandLowHz === null ? null : stimulusFloorNotice(noiseBandLowHz, deviceFloorHz, false)
+  if (chirp === null || noise === null) return chirp ?? noise
+  return `This analyzer cannot produce a usable stimulus below ${format(deviceFloorHz!)} Hz — it is AC-coupled at both ends — so the sweep will start there rather than at ${format(chirpStartHz!)} Hz, and nothing below it will be reported for pink noise. Below that corner it measures its own high-pass and reports it as the DUT's.`
+}
+
 function format(hz: number): string {
   return Number(hz.toFixed(1)).toString()
 }

@@ -694,7 +694,7 @@ const calFlow = `flowchart TD
       Anything the run needs you to know before you believe it is one amber line above the chart card. It can name:
     </p>
     <ul>
-      <li>a start frequency raised to the analyzer's own floor;</li>
+      <li>a chirp's start, or the bottom of a pink noise band, raised to the analyzer's own floor (a sound card's corner; a QA403 has none);</li>
       <li>a record that broke on its retake;</li>
       <li>a standard that reads as the other one;</li>
       <li>a stepped point with no tone;</li>

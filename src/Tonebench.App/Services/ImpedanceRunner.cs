@@ -172,6 +172,7 @@ public sealed class ImpedanceRunner(
         {
             AvailableSampleRatesHz = session.SweepSampleRatesHz,
             MaxGeneratorDbv = session.MaxGeneratorDbv,
+            StimulusFloorHz = session.MinStimulusFrequencyHz,
         }).ResolveFixedAnalysis();
 
         request.Validate();
@@ -202,13 +203,25 @@ public sealed class ImpedanceRunner(
         // Raised to the analyzer's own floor if it has one -- see StimulusFloor. Before anything
         // derives from the start frequency, so the gate, the stimulus and the saved parameters all
         // describe the sweep that was actually played.
-        // Only where a chirp is played: noise and the stepped sine never read the chirp start, so
-        // raising it would change nothing and the warning would describe a sweep nobody ran.
-        (double clampedStartHz, string? floorWarning) = request.EffectiveStimulus == ImpedanceStimulus.Chirp
-            ? StimulusFloor.Clamp(request.ChirpStartHz, session.MinStimulusFrequencyHz)
-            : (request.ChirpStartHz, null);
+        // A chirp has its start raised. Noise never reads the chirp start: its band is raised instead,
+        // by StimulusFloorHz inside AnalysisLowHz, and the warning is the noise wording, naming what
+        // is not reported rather than where a sweep nobody ran starts. The stepped sine is not
+        // bounded here, as on the stepped response.
+        (double clampedStartHz, string? floorWarning) = request.EffectiveStimulus switch
+        {
+            ImpedanceStimulus.Chirp => StimulusFloor.Clamp(request.ChirpStartHz, session.MinStimulusFrequencyHz),
+            ImpedanceStimulus.PinkNoise => (request.ChirpStartHz,
+                StimulusFloor.Clamp(request.NoiseBandLowHz, request.StimulusFloorHz, sweep: false).Warning),
+            _ => (request.ChirpStartHz, null),
+        };
 
-        if (floorWarning is not null)
+        if (floorWarning is not null && request.IsNoise)
+        {
+            logger.LogInformation(
+                "{Measurement}: noise band raised from {Requested:0.#} Hz to the analyzer's floor of {Floor:0.#} Hz",
+                "Impedance", request.NoiseBandLowHz, request.StimulusFloorHz);
+        }
+        else if (floorWarning is not null)
         {
             logger.LogInformation(
                 "{Measurement}: chirp start raised from {Requested:0.#} Hz to the analyzer's floor of {Floor:0.#} Hz",

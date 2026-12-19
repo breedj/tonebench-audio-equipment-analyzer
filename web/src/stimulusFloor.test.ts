@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { stimulusFloorNotice } from './stimulusFloor'
+import { impedanceFloorNotice, impedanceNoiseBandLowHz, stimulusFloorNotice } from './stimulusFloor'
 
 describe('stimulusFloorNotice', () => {
   // A QA403 is DC-coupled: it has no floor, and must never show this.
@@ -47,5 +49,55 @@ describe('stimulusFloorNotice for a noise stimulus', () => {
 
   it('is silent on an analyzer with no floor, as the sweep notice is', () => {
     expect(stimulusFloorNotice(2, 0, false)).toBeNull()
+  })
+})
+
+describe('impedanceNoiseBandLowHz', () => {
+  // ImpedanceRequest.NoiseBandLowHz: three bins up, never below 4 Hz. What the impedance panel's
+  // noise notice compares the analyzer's floor against.
+  it('is three bins up at the default resolution, 4.4 Hz', () => {
+    expect(impedanceNoiseBandLowHz(48000 / 32768)).toBeCloseTo(4.395, 3)
+  })
+
+  it('is never below 4 Hz', () => {
+    expect(impedanceNoiseBandLowHz(0.5)).toBe(4)
+  })
+
+  it('makes a 20 Hz floor a noise notice, and no floor none', () => {
+    expect(stimulusFloorNotice(impedanceNoiseBandLowHz(48000 / 32768), 20, false)).toContain('20 Hz')
+    expect(stimulusFloorNotice(impedanceNoiseBandLowHz(48000 / 32768), 0, false)).toBeNull()
+  })
+})
+
+describe('the impedance panel', () => {
+  // The notice came only where a chirp was played; noise needs its own, before the run.
+  const panel = readFileSync(resolve(import.meta.dirname, 'components', 'ImpedanceConfigPanel.vue'), 'utf8')
+
+  it('gives pink noise the noise-worded notice', () => {
+    expect(panel).toContain('usesNoise.value ? impedanceNoiseBandLowHz(binHz.value) : null')
+  })
+})
+
+describe('impedanceFloorNotice', () => {
+  const noiseLow = impedanceNoiseBandLowHz(48000 / 32768)
+
+  it('is each stimulus own notice when only one is played', () => {
+    expect(impedanceFloorNotice(10, null, 20)).toBe(stimulusFloorNotice(10, 20))
+    expect(impedanceFloorNotice(null, noiseLow, 20)).toBe(stimulusFloorNotice(noiseLow, 20, false))
+  })
+
+  // How a new measurement starts: pink noise measures, a chirp calibrates. Joined, the two
+  // notices repeated their whole opening sentence (seen on the split bench, 2026-12-19).
+  it('says both in one sentence, the opening once', () => {
+    const both = impedanceFloorNotice(10, noiseLow, 20)!
+    expect(both.split('cannot produce').length - 1).toBe(1)
+    expect(both).toContain('rather than at 10 Hz')
+    expect(both).toContain('pink noise')
+  })
+
+  it('is silent with no floor, and when neither stimulus reaches below it', () => {
+    expect(impedanceFloorNotice(10, noiseLow, 0)).toBeNull()
+    expect(impedanceFloorNotice(30, null, 20)).toBeNull()
+    expect(impedanceFloorNotice(null, null, 20)).toBeNull()
   })
 })

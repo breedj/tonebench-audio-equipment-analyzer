@@ -313,6 +313,20 @@ public sealed record ImpedanceRequest(
     public double? MaxGeneratorDbv { get; init; }
 
     /// <summary>
+    /// The analyzer's lowest usable stimulus frequency in Hz, stamped by the runner like
+    /// <see cref="MaxGeneratorDbv"/> -- <c>IAnalyzerDevice.MinStimulusFrequencyHz</c>, 0 on a QA403,
+    /// the card's corner on a sound card, the higher of the two halves on a split bench.
+    ///
+    /// <para>The chirp has always been raised to it (<see cref="StimulusFloor"/>, on
+    /// <see cref="ChirpStartHz"/>). Noise was not: its band starts at <see cref="NoiseBandLowHz"/>,
+    /// 4.4 Hz at the default resolution, which never read the chirp start, so on a split bench with a
+    /// MOTU M4 playing everything from 4.4 to 20 Hz was partly the card's own high-pass, reported as
+    /// the DUT's with nothing on screen saying so (found 2026-12-19). It now bounds
+    /// <see cref="AnalysisLowHz"/> for noise too. 0, the default, bounds nothing.</para>
+    /// </summary>
+    public double StimulusFloorHz { get; init; }
+
+    /// <summary>
     /// This request with a fixed-resolution stepped run's analysis on the bench's ladder -- the
     /// stepped response's own rule, on this record's stepped pair. A broadband run, or an adaptive
     /// one, is left alone.
@@ -412,7 +426,16 @@ public sealed record ImpedanceRequest(
     /// </summary>
     public double AnalysisLowHz => IsStepped
         ? StartFreqHz
-        : Math.Max(4.0, IsNoise ? MinFundamentalBins * BinHz : ChirpStartHz * 1.25);
+        : IsNoise
+            ? Math.Max(NoiseBandLowHz, StimulusFloorHz)
+            : Math.Max(4.0, ChirpStartHz * 1.25);
+
+    /// <summary>
+    /// Where a noise run's band would start on an analyzer with no stimulus floor: the lowest bin
+    /// whose estimate means anything, and never below 4 Hz. See <see cref="StimulusFloorHz"/> for the
+    /// floor that may raise it.
+    /// </summary>
+    public double NoiseBandLowHz => Math.Max(4.0, MinFundamentalBins * BinHz);
 
     public double AnalysisHighHz => IsStepped
         ? Math.Min(EndFreqHz, MaxFrequencyHz)

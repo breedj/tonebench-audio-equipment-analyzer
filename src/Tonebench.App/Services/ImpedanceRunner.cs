@@ -1160,20 +1160,25 @@ public sealed class ImpedanceRunner(
     }
 
     /// <summary>
-    /// One point: the throwaway record the stimulus change arms, then
-    /// <see cref="ImpedanceRequest.AverageCount"/> independent records folded into a cross-spectrum.
+    /// One point: <see cref="ImpedanceRequest.AverageCount"/> independent records folded into a
+    /// cross-spectrum, the first of them being the record the stimulus change arms.
     ///
-    /// <para><b>The throwaway is not optional</b>, and it is the same rule the chirp path applies.
-    /// <see cref="DeviceSessionService.ConfigureGeneratorAsync"/> discards the audio already queued
-    /// for the DAC, but that is the <i>play</i> latency, not the round trip back through the fixture
-    /// and the ADC -- so some of the previous tone still reaches the front of the next record, and a
-    /// record that is part old tone and part new one reads the new tone's bin low. The residue is a
-    /// fixed number of frames, so the damage scales as 1/N, which is exactly why it shows up as
-    /// "spikes only with adaptive resolution on": adaptive sizing takes the top of the band to where
-    /// the residue is most of the record.</para>
+    /// <para><b>There is no throwaway record, and that was measured rather than assumed.</b> The
+    /// stepped-sine <i>response</i> throws away the armed record because
+    /// <see cref="DeviceSessionService.ConfigureGeneratorAsync"/> discards the audio queued for the
+    /// DAC -- the <i>play</i> latency -- but not the round trip back through the DUT and the ADC, so
+    /// some of the previous tone reaches the front of that record, and a record that is part old tone
+    /// and part new reads the new tone's bin low: 6 dB at 996 Hz / 8192 points when that runner was
+    /// built. An impedance is <c>Z = R*H/(1-H)</c> with H a ratio of the two inputs <i>of one
+    /// record</i>, so the residue shortens both channels by the same fraction and cancels -- the THD
+    /// sweep's reason for never needing one. On a loudspeaker on the QA403 (2026-12-19), three
+    /// alternating pairs with and without the throwaway agreed to 0.06 % in |Z| and 0.12 degrees at
+    /// every point, the resonance included, at a 300 ms capture delay and at 0 ms, where nothing but
+    /// that record was left to settle the speaker after a tone change. It cost 22 to 28 % of the run.
+    /// See docs/rules/response-and-impedance.md.</para>
     ///
-    /// <para>Every average is a <i>whole</i> record behind its own <c>Flush(0)</c> rather than an
-    /// overlapped hop. That costs more time than the stepped-sine response's averaging and buys the
+    /// <para>Every later average is a <i>whole</i> record behind its own <c>Flush(0)</c> rather than
+    /// an overlapped hop. That costs more time than the stepped-sine response's averaging and buys the
     /// thing this measurement wants: independent records, without which
     /// <see cref="CrossSpectrumAccumulator.Coherence"/> would report the same record's agreement with
     /// itself.</para>
@@ -1187,15 +1192,17 @@ public sealed class ImpedanceRunner(
         if (pipeline.Options.FftSize != step.FftSize)
             pipeline.Options = pipeline.Options with { FftSize = step.FftSize };
 
-        // Arms the throwaway. Do NOT add a pipeline.Flush(0) straight after this call:
+        // Arms the first average. Do NOT add a pipeline.Flush(0) straight after this call:
         // SampleRingBuffer.Reset(0) clears the pending in-flight discard counter, and the step lands
         // back inside the very record the discard existed to protect.
         int suspect = SweepSuspect.None;
+        var breaksAtArm = (session.DroppedRxChunks, session.DroppedBlocks);
 
-        // The throwaway has to have outlasted the discard its own flush left owed, or the records
-        // behind it could still hold the previous tone -- SteppedCaptureSupport's rule, re-armed once.
+        // The armed record has to have outlasted the discard its own flush left owed, or it could
+        // still be mostly the previous tone -- SteppedCaptureSupport's rule, re-armed once.
         for (int attempt = 1; ; attempt++)
         {
+            breaksAtArm = (session.DroppedRxChunks, session.DroppedBlocks);
             await session.ConfigureGeneratorAsync(ToneConfig(step.FrequencyHz, generatorAmpDbv), ct);
             await WaitForCaptureAsync(request, step.FftSize, ct);
 
@@ -1210,7 +1217,7 @@ public sealed class ImpedanceRunner(
             }
 
             logger.LogWarning(
-                "Impedance point at {FreqHz:0.##} Hz: the throwaway completed on {Delivered} frames against {Needed} - re-arming it",
+                "Impedance point at {FreqHz:0.##} Hz: the armed record completed on {Delivered} frames against {Needed} - re-arming it",
                 step.FrequencyHz, delivered, owed + step.FftSize);
         }
 
@@ -1218,6 +1225,10 @@ public sealed class ImpedanceRunner(
         double peakDbv = double.NaN;
         bool recordRetaken = false;
         SpectrumSnapshot[] lastSnapshots = [];
+
+        // The armed record is the first average, used once: a retake of it is an ordinary flushed
+        // record.
+        bool armedRecordUnused = true;
 
         for (int record = 0; record < request.AverageCount; record++)
         {
@@ -1227,8 +1238,16 @@ public sealed class ImpedanceRunner(
             // a record a hole in the stream spliced is taken again rather than averaged in, once per
             // point, and kept and flagged if the next one is spliced too.
             var breaksBefore = (session.DroppedRxChunks, session.DroppedBlocks);
-            pipeline.Flush(0);
-            await WaitForCaptureAsync(request, step.FftSize, ct);
+            if (armedRecordUnused)
+            {
+                armedRecordUnused = false;
+                breaksBefore = breaksAtArm;
+            }
+            else
+            {
+                pipeline.Flush(0);
+                await WaitForCaptureAsync(request, step.FftSize, ct);
+            }
             if ((session.DroppedRxChunks, session.DroppedBlocks) != breaksBefore)
             {
                 if (!recordRetaken)
@@ -1411,9 +1430,9 @@ public sealed class ImpedanceRunner(
         (int)Math.Round(freqHz * fftSize / sampleRateHz);
 
     /// <summary>
-    /// How long one point is expected to take: the in-flight audio the flush discards, the throwaway
-    /// record after the stimulus change, then one whole record per average, each behind its own
-    /// flush and so each waiting for its own analysis tick. The client's
+    /// How long one point is expected to take: the in-flight audio the flush discards, then one whole
+    /// record per average -- the first armed by the stimulus change, every later one behind its own
+    /// flush -- each waiting for its own analysis tick. The client's
     /// <c>steppedImpedanceSeconds</c> is the same arithmetic.
     /// </summary>
     private static double PointSeconds(ImpedanceRequest request, int fftSize, double settleSeconds)
@@ -1424,7 +1443,7 @@ public sealed class ImpedanceRunner(
         const double StimulusLatencySeconds = 0.1;
 
         double recordSeconds = fftSize / request.SampleRateHz;
-        int records = 1 + Math.Max(1, request.AverageCount);
+        int records = Math.Max(1, request.AverageCount);
         return (records * recordSeconds) + StimulusLatencySeconds + settleSeconds
             + (records * SteppedCaptureSupport.AnalysisTickSeconds);
     }

@@ -420,10 +420,11 @@ describe('estimateDurationSeconds', () => {
       within(2 * steppedPassSeconds(adaptive4) + steppedProbeSeconds(adaptive4, false), 48.1 + 47.2)
     })
 
-    it('stepped impedance: n + 1 whole records a point', () => {
-      // 3 per octave, 2 averages, at -30 dBV into the 8 ohm fixture: 41.6 to 42.1 s.
+    it('stepped impedance: n whole records a point, the armed record being the first', () => {
+      // 3 per octave, 2 averages, at -30 dBV into the 8 ohm fixture: 31.9 to 32.0 s, measured
+      // 2026-12-19 once the throwaway record went. With it, the same run took 41.6 to 42.1 s.
       const run: SteppedRunInput = { ...adaptive4, averageCount: 2 }
-      within(steppedImpedanceSeconds(run), 41.9)
+      within(steppedImpedanceSeconds(run), 31.9)
     })
 
     it('a probe capture is capped at 16384 points', () => {

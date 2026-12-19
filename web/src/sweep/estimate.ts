@@ -168,21 +168,23 @@ export function steppedProbeSeconds(o: SteppedRunInput, outputReferred: boolean)
 }
 
 /**
- * The stepped impedance's points are a different shape: a throwaway record after the stimulus
- * change, then every average a whole record behind its own flush, each waiting for its own analysis
- * (ImpedanceRunner.CaptureStepAsync) -- n + 1 records and n + 1 ticks, where the other stepped kinds
- * overlap their averages by half. Its range probe is one stepped capture at one average, the
- * averaging there being the runner's own, in the complex domain.
+ * The stepped impedance's points are a different shape: every average a whole record, the first
+ * armed by the stimulus change and every later one behind its own flush, each waiting for its own
+ * analysis (ImpedanceRunner.CaptureStepAsync) -- n records and n ticks, where the other stepped kinds
+ * throw the armed record away and overlap their averages by half. No throwaway since 2026-12-19: an
+ * impedance is a ratio of the two inputs of one record, so the previous tone's residue cancels, and
+ * on a loudspeaker the two agreed to 0.06 %. Its range probe is one stepped capture at one average,
+ * the averaging there being the runner's own, in the complex domain.
  */
 export function steppedImpedanceSeconds(o: SteppedRunInput): number {
   const averages = Math.max(1, o.averageCount)
   const pass = o.adaptive
     ? estimateAdaptiveDurationSeconds([...o.gridHz], o.sampleRateHz, averages, 1.0, o.settleSeconds, {
         maxFftSize: o.maxFftSize,
-        recordsBeforeAverages: 1,
-        analysisTicks: averages + 1,
+        recordsBeforeAverages: 0,
+        analysisTicks: averages,
       })
-    : estimateDurationSeconds(o.gridHz.length, o.fixedFftSize, o.sampleRateHz, averages, 1.0, o.settleSeconds, 1, averages + 1)
+    : estimateDurationSeconds(o.gridHz.length, o.fixedFftSize, o.sampleRateHz, averages, 1.0, o.settleSeconds, 0, averages)
   return pass + steppedProbeSeconds({ ...o, averageCount: 1 }, false)
 }
 

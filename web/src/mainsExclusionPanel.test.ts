@@ -27,6 +27,7 @@ const panel = readFileSync(
   resolve(import.meta.dirname, 'components', 'BandwidthWeightingPanel.vue'),
   'utf8',
 )
+const app = readFileSync(resolve(import.meta.dirname, 'App.vue'), 'utf8')
 
 /** The `mainsEffective` computed's own source, from its declaration to the line that closes it. */
 const effective = /const mainsEffective = computed[\s\S]*?\n\}\)/.exec(panel)?.[0] ?? ''
@@ -37,15 +38,17 @@ describe('the Exclude mains hum checkbox', () => {
   })
 
   it('takes that state from the noise frame, not from the requested config', () => {
-    expect(effective).toContain('noise.value')
+    expect(effective).toContain('props.noise')
     expect(effective).toContain('mainsExcluded')
     // The config says what was asked for, and would make the warning unreachable.
     expect(effective).not.toContain('config.value')
   })
 
-  it('imports the stream the frame comes from', () => {
-    expect(panel).toContain("import { useSpectrumStream } from '../composables/useSpectrumStream'")
-    expect(panel).toContain('const { noise } = useSpectrumStream()')
+  it('is handed the frame by App.vue, never opening a stream of its own', () => {
+    // A useSpectrumStream() here was a second /ws/stream socket -- see oneStream.test.ts.
+    expect(panel).toContain('noise: Record<number, NoiseFiguresFrame>')
+    expect(panel).not.toContain('useSpectrumStream')
+    expect(app).toContain('<BandwidthWeightingPanel :noise="noise"')
   })
 
   it('says nothing before a capture has arrived — unknown is not "not in force"', () => {

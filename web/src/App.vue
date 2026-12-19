@@ -11871,7 +11871,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
               />
             </template>
             <template #item-weighting>
-              <BandwidthWeightingPanel @error="reportError" />
+              <BandwidthWeightingPanel :noise="noise" @error="reportError" />
             </template>
             <template #item-filters>
               <FilterChainPanel />

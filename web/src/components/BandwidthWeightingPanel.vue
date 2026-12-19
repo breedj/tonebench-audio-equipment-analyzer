@@ -3,8 +3,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { WeightingStandardName } from '../api/client'
 import { useMainsFrequency } from '../composables/useMainsFrequency'
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
-import { useSpectrumStream } from '../composables/useSpectrumStream'
 import { useUserWeighting } from '../composables/useUserWeighting'
+import type { NoiseFiguresFrame } from '../streaming/protocol'
 import { WEIGHTING_OPTIONS } from '../weighting'
 import CollapsibleSection from './CollapsibleSection.vue'
 import FileBrowserDialog from './FileBrowserDialog.vue'
@@ -20,6 +20,17 @@ import FileBrowserDialog from './FileBrowserDialog.vue'
  * above the chart), where it sits with the tiles it qualifies; the two are one setting either way
  * — see MetricPickerDialog.vue.
  */
+
+const props = defineProps<{
+  /**
+   * The noise frames of App.vue's one stream. Handed down rather than read from a stream of this
+   * panel's own -- the composable is not a singleton, so that opened a second /ws/stream socket
+   * for as long as the FFT screen was up: every frame was sent to the page twice, and that second client never
+   * said the oscilloscope was hidden, so the server took the THD residual's sine fit on every tick
+   * whatever the View menu said (found 2026-12-19, checking that gating with one tab open).
+   */
+  noise: Record<number, NoiseFiguresFrame>
+}>()
 
 const emit = defineEmits<{
   error: [message: string]
@@ -102,9 +113,8 @@ async function applyMainsExclusion() {
  * is what was <em>done</em>. Null until a capture has arrived, which is not the same as false:
  * before the first record there is nothing to warn about yet.</p>
  */
-const { noise } = useSpectrumStream()
 const mainsEffective = computed<boolean | null>(() => {
-  const frames = Object.values(noise.value).filter(Boolean)
+  const frames = Object.values(props.noise).filter(Boolean)
   return frames.length === 0 ? null : frames.some((f) => f.mainsExcluded)
 })
 const mainsNotApplied = computed(() => form.excludeMains && mainsEffective.value === false)

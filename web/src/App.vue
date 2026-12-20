@@ -6203,6 +6203,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = s?.warning ?? null
     subject.data = {
       kind: 'potTracking',
+      lineStyleOverrides: lineStyleOverrides.value,
       bins: s?.bins ?? [],
       binWidthDb: s?.binWidthDb ?? 0.5,
       deepestValidDb: s?.deepestValidDb ?? null,
@@ -6225,6 +6226,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = s?.warning ?? null
     subject.data = {
       kind: 'monitor',
+      lineStyleOverrides: lineStyleOverrides.value,
       points: s?.points ?? [],
       toneOn: s ? s.stimulus === 'Tone' : true,
       rangeSteps: s?.rangeSteps ?? 0,
@@ -6243,6 +6245,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = s?.warning ?? null
     subject.data = {
       kind: 'inputNoise',
+      lineStyleOverrides: lineStyleOverrides.value,
       curves: s?.curves ?? null,
       bandLowHz: s?.bandLowHz ?? 20,
       bandHighHz: s?.bandHighHz ?? 20000,
@@ -6261,6 +6264,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = s?.warning ?? null
     subject.data = {
       kind: 'cmrr',
+      lineStyleOverrides: lineStyleOverrides.value,
       curves: s?.curves ?? null,
       commonModeDriveDbv: s?.curves ? s.commonModeDriveDbv : null,
       outputBalanced: s?.outputBalanced ?? false,
@@ -6279,6 +6283,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = s?.warning ?? null
     subject.data = {
       kind: 'wowFlutter',
+      lineStyleOverrides: lineStyleOverrides.value,
       left: s?.left ?? null,
       right: s?.right ?? null,
       carrierHz: wowFlutterHasLive.value ? (s?.carrierHz ?? null) : null,

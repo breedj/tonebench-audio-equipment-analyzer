@@ -756,6 +756,7 @@ export async function renderView(
           display: data.display,
           annotations: data.annotations,
           annotationNumbers,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
         },
         options,
       )
@@ -772,6 +773,7 @@ export async function renderView(
           display: data.display,
           annotations: data.annotations,
           annotationNumbers,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
         },
         options,
       )
@@ -788,6 +790,7 @@ export async function renderView(
           display: data.display,
           annotations: data.annotations,
           annotationNumbers,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
         },
         options,
       )
@@ -804,6 +807,7 @@ export async function renderView(
           display: data.display,
           annotations: data.annotations,
           annotationNumbers,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
         },
         options,
       )
@@ -824,6 +828,7 @@ export async function renderView(
           display: { ...data.display, view: asView },
           annotations: data.annotations,
           annotationNumbers,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
         },
         options,
       )

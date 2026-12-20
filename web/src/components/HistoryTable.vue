@@ -39,7 +39,7 @@ import {
 } from '../measurements/kinds'
 import { groupHistory, isSimulation, showsGroupHeaders } from '../measurements/historyGroups'
 import { historySuspectTitle } from '../sweep/suspect'
-import { dashAttr, impedanceRunDash, sweepOverlayStyledDash } from '../measurements/sweepOverlayStyles'
+import { curveRunDash, dashAttr, impedanceRunDash, sweepOverlayStyledDash } from '../measurements/sweepOverlayStyles'
 import { curveOverlayScreen, sweepOverlayScreen } from '../measurements/overlayScope'
 import { crosstalkRunDash, responseResultPair, visibleCurveOverlays } from '../measurements/responseOverlayColors'
 import { useFrequencyResponse } from '../composables/useFrequencyResponse'
@@ -48,6 +48,11 @@ import { useOutputImpedance } from '../composables/useOutputImpedance'
 import { fftOverlayColor } from '../measurements/spectrumOverlayColors'
 import { useLineStyles } from '../composables/useLineStyles'
 import { useOscilloscope } from '../composables/useOscilloscope'
+import { useCmrr } from '../composables/useCmrr'
+import { useInputNoise } from '../composables/useInputNoise'
+import { useMonitor } from '../composables/useMonitor'
+import { useWowFlutter } from '../composables/useWowFlutter'
+import { usePotTracking } from '../composables/usePotTracking'
 import { scopeInks, storedCaptureSwatch } from '../scope/traceInks'
 import { openSimulationImport } from '../measurements/simulationImport'
 import AnnotationToggle from './AnnotationToggle.vue'
@@ -106,6 +111,11 @@ async function toggleShown(item: MeasurementSummary) {
 // The chart line styles, so a swatch is the colour the chart draws its run in (charts/lineStyles.ts).
 const lineStyles = useLineStyles()
 const { record: scopeRecord } = useOscilloscope()
+const { status: cmrrStatus } = useCmrr()
+const { status: inputNoiseStatus } = useInputNoise()
+const { status: monitorStatus } = useMonitor()
+const { status: wowFlutterStatus } = useWowFlutter()
+const { status: potTrackingStatus } = usePotTracking()
 
 /**
  * The swatch: how the chart tells this run apart — a colour on the FFT and response charts, a dash
@@ -148,6 +158,28 @@ function swatchFor(resultId: number): { color?: string; dash?: string } | null {
     const live =
       screen === 'Impedance' ? impedanceTraces.value.some((t) => t.kind === 'Impedance') : outputImpedanceTrace.value !== null
     const dash = impedanceRunDash(visibleCurveOverlays(overlays.value, screen), resultId, live, lineStyles.settings.value, lineStyles.overrides.value)
+    return { dash: dashAttr(dash) ?? '' }
+  }
+  if (screen === 'Cmrr' || screen === 'InputNoise' || screen === 'Monitor' || screen === 'WowFlutter' || screen === 'PotTracking') {
+    // The curve screens tell a stored run apart by its dash, the colour being its input's.
+    const live =
+      screen === 'Cmrr'
+        ? cmrrStatus.value?.curves != null
+        : screen === 'InputNoise'
+          ? inputNoiseStatus.value?.curves != null
+          : screen === 'Monitor'
+            ? (monitorStatus.value?.pointCount ?? 0) > 0
+            : screen === 'WowFlutter'
+              ? wowFlutterStatus.value?.left != null || wowFlutterStatus.value?.right != null
+              : (potTrackingStatus.value?.bins.length ?? 0) > 0
+    const dash = curveRunDash(
+      visibleCurveOverlays(overlays.value, screen),
+      resultId,
+      live,
+      screen === 'PotTracking' ? 'pot.trace' : 'curve.left',
+      lineStyles.settings.value,
+      lineStyles.overrides.value,
+    )
     return { dash: dashAttr(dash) ?? '' }
   }
   if (screen === 'Oscilloscope') {

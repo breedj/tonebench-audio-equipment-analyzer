@@ -9,7 +9,8 @@ import { exportGridTheme } from '../charts/palette'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useZoomBounds } from '../composables/useZoomBounds'
-import { drawnOverlayDash } from '../measurements/sweepOverlayStyles'
+import { useChartLines } from '../composables/useChartLines'
+import type { LineStyleOverrides } from '../charts/lineStyles'
 import { freqAxis } from '../freqAxis'
 import type { CmrrDisplay } from '../cmrr/display'
 import { cmrrChartSeries, cmrrWindow, type CmrrColumn, type CmrrRun } from '../cmrr/series'
@@ -46,7 +47,13 @@ const props = withDefaults(defineProps<{
   curves: CmrrCurves | null
   overlays: OverlayEntry[]
   display: Readonly<CmrrDisplay>
+  /** The measurement's own line styles; absent on screen, where the store's are read. A report passes its type's. */
+  lineStyleOverrides?: LineStyleOverrides
 }>(), { chrome: false, annotationNumbers: true })
+
+// The line colours and dashes (charts/lineStyles.ts): each input's `curve.left`/`curve.right`, the
+// common-mode gain's `cmrr.commonMode`, a stored run's `curve.run.N`.
+const lines = useChartLines(() => props.lineStyleOverrides)
 
 const { isDark } = useAppTheme()
 
@@ -56,8 +63,8 @@ const chartHeight = useResultChartHeight(root, container)
 const plot = shallowRef<uPlot | null>(null)
 
 const THEME = {
-  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1, left: '#60a5fa', right: '#fb923c' },
-  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1, left: '#2563eb', right: '#ea580c' },
+  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1 },
+  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1 },
 } as const
 
 type Theme = (typeof THEME)[keyof typeof THEME]
@@ -107,14 +114,21 @@ function columnLabel(c: CmrrColumn): string {
 }
 
 function dashOf(c: CmrrColumn, liveDrawn: boolean): number[] | undefined {
-  if (c.kind === 'commonMode') return [6, 4]
-  if (c.run === 'live') return undefined
-  return drawnOverlayDash(props.overlays, c.run, liveDrawn) ?? undefined
+  if (c.kind === 'commonMode') return lines.dash('cmrr.commonMode')
+  const role = `curve.${c.channel}`
+  if (c.run === 'live') return lines.dash(role)
+  return lines.runDash(props.overlays, c.run, liveDrawn, role)
+}
+
+function inkOf(c: CmrrColumn, dark: boolean): string {
+  return lines.color(`curve.${c.channel}`, dark)
 }
 
 function buildOptions(width: number, height: number, t: Theme, interactive: boolean): uPlot.Options {
   const lineWidth = props.display.thickLines ? 2 : 1
   const liveDrawn = props.curves != null
+  // The screen's theme on screen; an export is always light.
+  const dark = interactive && isDark.value
 
   return {
     width,
@@ -142,7 +156,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
     series: [
       { label: 'Frequency (Hz)' },
       ...series.value.columns.map((c) => {
-        const stroke = c.channel === 'left' ? t.left : t.right
+        const stroke = inkOf(c, dark)
         const stored = c.run !== 'live'
         if (c.kind === 'bound') {
           // A lower bound is a ring on the point, never a line of its own: the CMRR line already passes through it.
@@ -216,7 +230,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
         .filter((c) => c.kind !== 'bound')
         .map((c) => ({
           label: c.run === 'live' && primaryLabel ? `${primaryLabel} · ${columnLabel(c).split(' · ').slice(1).join(' · ')}` : columnLabel(c),
-          color: c.channel === 'left' ? THEME.light.left : THEME.light.right,
+          color: inkOf(c, false),
           dash: dashOf(c, liveDrawn),
         })),
     })
@@ -313,7 +327,7 @@ onBeforeUnmount(() => {
 })
 
 // Series, axes and line styles are baked in at construction; new curves are a setData.
-watch([isDark, layoutKey, () => props.display.thickLines, () => props.display.trace, () => props.curves != null], rebuild)
+watch([isDark, layoutKey, lines.key, () => props.display.thickLines, () => props.display.trace, () => props.curves != null], rebuild)
 watch([() => props.curves, () => props.overlays], refresh)
 // A new window from the Range item replaces any zoom, as on every other chart.
 watch(

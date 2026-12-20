@@ -510,7 +510,9 @@ const analysisFlow = `flowchart TD
     </p>
     <p>
       The <strong>L</strong> and <strong>R</strong> chips in the legend row hide or show an input.
-      Stored runs from History are drawn in their own dash, one chip each.
+      Stored runs from History are drawn in their own dash, one chip each. Click the small sample at the start
+      of a chip to change that line for this measurement only: colour and style for L and R, style only for a
+      stored run. The bench's own are set in <button type="button" class="manual-link" @click="showPage('settings')">Configuration ▸ Chart lines</button>.
     </p>
 
     <h2>The View panels</h2>

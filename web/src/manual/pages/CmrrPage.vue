@@ -448,9 +448,15 @@ const maths = `flowchart TD
     <h3>Legend row</h3>
     <ul>
       <li><strong>L</strong> and <strong>R</strong> chips switch the two inputs on and off. Blue is left. Orange is right.</li>
+      <li>In the Gains view, a <strong>Common-mode gain</strong> chip names the dashed line.</li>
       <li>
         One chip per stored run you ticked in History. Its dash shows how that run is drawn. Press it to hide or
         show the run.
+      </li>
+      <li>
+        Each chip starts with a small sample of its line. Click it to change that line for this measurement only:
+        colour and style for L and R, style only for the common-mode gain and a stored run, which keep their
+        input's colour. <strong>Reset</strong> goes back to the bench's own, set in <button type="button" class="manual-link" @click="showPage('settings')">Configuration ▸ Chart lines</button>.
       </li>
       <li>
         On the right, a hint. In the CMRR view it reads <strong>Ringed: at the floor, CMRR at least this ·

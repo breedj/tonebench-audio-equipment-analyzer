@@ -9,7 +9,8 @@ import { exportGridTheme } from '../charts/palette'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useZoomBounds } from '../composables/useZoomBounds'
-import { drawnOverlayDash } from '../measurements/sweepOverlayStyles'
+import { useChartLines } from '../composables/useChartLines'
+import type { LineStyleOverrides } from '../charts/lineStyles'
 import { freqAxis } from '../freqAxis'
 import type { InputNoiseDisplay } from '../inputNoise/display'
 import { densityWindow, gainWindow, inputNoiseChartSeries, type InputNoiseColumn, type InputNoiseRun } from '../inputNoise/series'
@@ -49,7 +50,13 @@ const props = withDefaults(defineProps<{
   curves: InputNoiseCurves | null
   overlays: OverlayEntry[]
   display: Readonly<InputNoiseDisplay>
+  /** The measurement's own line styles; absent on screen, where the store's are read. A report passes its type's. */
+  lineStyleOverrides?: LineStyleOverrides
 }>(), { chrome: false, annotationNumbers: true })
+
+// The line colours and dashes (charts/lineStyles.ts): each input's `curve.left`/`curve.right`, the
+// gain's `noise.gain`, the analyzer floor's `noise.floor`, a stored run's `curve.run.N`.
+const lines = useChartLines(() => props.lineStyleOverrides)
 
 const { isDark } = useAppTheme()
 
@@ -59,8 +66,8 @@ const chartHeight = useResultChartHeight(root, container)
 const plot = shallowRef<uPlot | null>(null)
 
 const THEME = {
-  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1, left: '#60a5fa', right: '#fb923c', floor: '#a3a3a3' },
-  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1, left: '#2563eb', right: '#ea580c', floor: '#737373' },
+  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1 },
+  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1 },
 } as const
 
 type Theme = (typeof THEME)[keyof typeof THEME]
@@ -121,15 +128,22 @@ function formatNvTick(v: number | null): string {
 }
 
 function dashOf(c: InputNoiseColumn, liveDrawn: boolean): number[] | undefined {
-  if (c.kind === 'floor') return [2, 3]
-  if (c.kind === 'gain') return [6, 4]
-  if (c.run === 'live') return undefined
-  return drawnOverlayDash(props.overlays, c.run, liveDrawn) ?? undefined
+  if (c.kind === 'floor') return lines.dash('noise.floor')
+  if (c.kind === 'gain') return lines.dash('noise.gain')
+  const role = `curve.${c.channel}`
+  if (c.run === 'live') return lines.dash(role)
+  return lines.runDash(props.overlays, c.run, liveDrawn, role)
+}
+
+function inkOf(c: InputNoiseColumn, dark: boolean): string {
+  return lines.color(c.kind === 'floor' ? 'noise.floor' : `curve.${c.channel}`, dark)
 }
 
 function buildOptions(width: number, height: number, t: Theme, interactive: boolean): uPlot.Options {
   const lineWidth = props.display.thickLines ? 2 : 1
   const liveDrawn = props.curves != null
+  // The screen's theme on screen; an export is always light.
+  const dark = interactive && isDark.value
   const nv = props.display.unit === 'nv'
 
   return {
@@ -173,7 +187,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
     series: [
       { label: 'Frequency (Hz)' },
       ...series.value.columns.map((c) => {
-        const stroke = c.kind === 'floor' ? t.floor : c.channel === 'left' ? t.left : t.right
+        const stroke = inkOf(c, dark)
         const stored = c.run !== 'live'
         return {
           label: columnLabel(c),
@@ -237,7 +251,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
       title: `Input-referred noise — ${densityLabel()}`,
       legend: series.value.columns.map((c) => ({
         label: c.run === 'live' && primaryLabel ? `${primaryLabel} · ${columnLabel(c).split(' · ').slice(1).join(' · ')}` : columnLabel(c),
-        color: c.kind === 'floor' ? THEME.light.floor : c.channel === 'left' ? THEME.light.left : THEME.light.right,
+        color: inkOf(c, false),
         dash: dashOf(c, liveDrawn),
       })),
     })
@@ -341,6 +355,7 @@ watch(
   [
     isDark,
     layoutKey,
+    lines.key,
     () => props.display.thickLines,
     () => props.display.trace,
     () => props.display.unit,

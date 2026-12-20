@@ -9,7 +9,9 @@ import { exportGridTheme } from '../charts/palette'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useZoomBounds } from '../composables/useZoomBounds'
-import { drawnOverlayDash } from '../measurements/sweepOverlayStyles'
+import { useChartLines } from '../composables/useChartLines'
+import type { LineStyleOverrides } from '../charts/lineStyles'
+import { hexRgb } from '../response/surfaceDesign'
 import type { PotTrackingDisplay } from '../potTracking/display'
 import { potTrackingSeries } from '../potTracking/series'
 import type { AnnotationStyle, ChartAnnotation } from '../measurements/chartAnnotations'
@@ -63,7 +65,13 @@ const props = withDefaults(defineProps<{
   display: Readonly<PotTrackingDisplay>
   /** The pinned cursor's attenuation, dB, owned by the parent; undefined on a chart that offers no pin. */
   pinnedDb?: number | null
+  /** The measurement's own line styles; absent on screen, where the store's are read. A report passes its type's. */
+  lineStyleOverrides?: LineStyleOverrides
 }>(), { chrome: false, annotationNumbers: true, pinnedDb: undefined })
+
+// The line colours and dashes (charts/lineStyles.ts): the error line's `pot.trace` -- its spread band
+// a wash of the same colour -- the tolerance's `pot.tolerance`, a stored run's `curve.run.N`.
+const lines = useChartLines(() => props.lineStyleOverrides)
 
 const emit = defineEmits<{
   /** The column under the pointer, dB of attenuation; null once it leaves the plot. */
@@ -81,21 +89,53 @@ const plot = shallowRef<uPlot | null>(null)
 
 const THEME = {
   dark: {
-    axis: '#a3a3a3', grid: '#404040', gridWidth: 1, trace: '#fb923c', band: 'rgba(251,146,60,0.22)',
-    tolerance: '#4ade80', toleranceFill: 'rgba(74,222,128,0.07)', floor: '#a3a3a3', marker: '#fbbf24', invalid: '#737373',
+    axis: '#a3a3a3', grid: '#404040', gridWidth: 1, floor: '#a3a3a3', marker: '#fbbf24', invalid: '#737373',
+    // The pinned cursor, a cursor and not a line: outside the line styles, like every chart's cursors.
     pin: '#60a5fa',
   },
   light: {
-    axis: '#525252', grid: '#e5e5e5', gridWidth: 1, trace: '#ea580c', band: 'rgba(234,88,12,0.18)',
-    tolerance: '#16a34a', toleranceFill: 'rgba(22,163,74,0.06)', floor: '#737373', marker: '#b45309', invalid: '#a3a3a3',
+    axis: '#525252', grid: '#e5e5e5', gridWidth: 1, floor: '#737373', marker: '#b45309', invalid: '#a3a3a3',
     pin: '#2563eb',
   },
 } as const
 
-type Theme = (typeof THEME)[keyof typeof THEME]
+type Theme = { [K in keyof (typeof THEME)['light']]: (typeof THEME)['light'][K] extends number ? number : string } & {
+  /** The error line and its tolerance, from `pot.trace` and `pot.tolerance`; the two washes from them. */
+  trace: string
+  band: string
+  tolerance: string
+  toleranceFill: string
+  toleranceDash: number[] | undefined
+  /** Which palette this is, `styled` making a new object so an identity test against THEME.dark cannot say. */
+  dark: boolean
+}
+
+/** One rgba() of a #rrggbb at an alpha, for the washes drawn under a line in that line's colour. */
+function wash(hex: string, alpha: number): string {
+  const [r, g, b] = hexRgb(hex)
+  return `rgba(${r},${g},${b},${alpha})`
+}
+
+/**
+ * The theme with the line styles put in: the band and the tolerance fill take their line's colour
+ * at the alpha each always had (0.22 / 0.07 dark, 0.18 / 0.06 light).
+ */
+function styled(base: (typeof THEME)['light'] | (typeof THEME)['dark'], dark: boolean): Theme {
+  const trace = lines.color('pot.trace', dark)
+  const tolerance = lines.color('pot.tolerance', dark)
+  return {
+    ...base,
+    trace,
+    band: wash(trace, dark ? 0.22 : 0.18),
+    tolerance,
+    toleranceFill: wash(tolerance, dark ? 0.07 : 0.06),
+    toleranceDash: lines.dash('pot.tolerance'),
+    dark,
+  }
+}
 
 function theme(): Theme {
-  return isDark.value ? THEME.dark : THEME.light
+  return isDark.value ? styled(THEME.dark, true) : styled(THEME.light, false)
 }
 
 /** The stored results this chart draws -- visible ones carrying a curve; the caller has filtered them to this screen. */
@@ -144,7 +184,7 @@ function tolerancePlugin(t: Theme): uPlot.Plugin {
 
           ctx.strokeStyle = t.tolerance
           ctx.lineWidth = 1.5 * devicePixelRatio
-          ctx.setLineDash([6 * devicePixelRatio, 4 * devicePixelRatio])
+          ctx.setLineDash((t.toleranceDash ?? []).map((d) => d * devicePixelRatio))
           ctx.beginPath()
           ctx.moveTo(x0, yTop)
           ctx.lineTo(x1, yTop)
@@ -314,6 +354,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         stroke: t.trace,
         width: width_,
         spanGaps: true,
+        dash: lines.dash('pot.trace'),
         points: { show: true, size: 4, fill: t.trace, stroke: t.trace },
       },
       ...storedRuns.value.map((run) => ({
@@ -321,7 +362,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         stroke: t.trace,
         width: width_,
         spanGaps: true,
-        dash: drawnOverlayDash(props.overlays, run.id, props.bins.length > 0) ?? undefined,
+        dash: lines.runDash(props.overlays, run.id, props.bins.length > 0, 'pot.trace'),
         points: { show: false },
         alpha: props.bins.length > 0 ? 0.7 : 1,
       })),
@@ -331,7 +372,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
       tolerancePlugin(t),
       bandPlugin(t),
       markerPlugin(t, interactive),
-      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(t === THEME.dark), interactive),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => annotationTheme(t.dark), interactive),
     ],
     cursor: interactive ? { drag: { x: true, ...DRAG_RESTING } } : { show: false },
     legend: { show: false },
@@ -365,7 +406,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
   let u: uPlot | null = null
   try {
     const blank = [[], [], ...storedRuns.value.map(() => [])] as unknown as uPlot.AlignedData
-    u = new uPlot(buildOptions(width, plotHeight, exportGridTheme(THEME.light), false), blank, host)
+    u = new uPlot(buildOptions(width, plotHeight, exportGridTheme(styled(THEME.light, false)), false), blank, host)
     u.setData(dataOf())
     u.setScale('x', { min: w.xMin, max: w.xMax })
     u.setScale('y', { min: w.yMin, max: w.yMax })
@@ -380,11 +421,13 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
       // The stored runs by name and dash, as on the plot: a report that overlays several results
       // has to say which line is which, and the live curve is first.
       legend: [
-        ...(props.bins.length > 0 ? [{ label: primaryLabel ?? 'Tracking error (L − R)', color: THEME.light.trace }] : []),
+        ...(props.bins.length > 0
+          ? [{ label: primaryLabel ?? 'Tracking error (L − R)', color: lines.color('pot.trace', false), dash: lines.dash('pot.trace') }]
+          : []),
         ...storedRuns.value.map((run) => ({
           label: run.name,
-          color: THEME.light.trace,
-          dash: drawnOverlayDash(props.overlays, run.id, props.bins.length > 0) ?? undefined,
+          color: lines.color('pot.trace', false),
+          dash: lines.runDash(props.overlays, run.id, props.bins.length > 0, 'pot.trace'),
         })),
       ],
     })
@@ -516,7 +559,7 @@ onBeforeUnmount(() => {
 
 // Series count and line width are baked in at construction; new data is a setData.
 watch(
-  [isDark, () => props.display.thickLines, () => storedRuns.value.map((r) => r.id).join(','), () => props.bins.length > 0],
+  [isDark, lines.key, () => props.display.thickLines, () => storedRuns.value.map((r) => r.id).join(','), () => props.bins.length > 0],
   rebuild,
 )
 watch([() => props.bins, () => props.live, () => props.overlays, () => props.deepestValidDb], refresh)

@@ -312,6 +312,42 @@ export function impedanceRunDashName(
   return resolvedDashName(`imp.run.${((run - 1) % 8) + 1}`, settings)
 }
 
+/**
+ * The dash a stored run draws in on a curve screen (CMRR, input noise, monitor, wow & flutter, pot
+ * tracking), by its place among the visible runs of `drawn` -- {@link drawnOverlayDash} through the
+ * line styles: the result's own style, then the bench's `curve.run.N`, and run 0 (nothing live) the
+ * style of the line it stands in for, `quantityRole`. Null where the run is not drawn.
+ */
+export function curveRunDash(
+  drawn: OverlayEntry[],
+  id: number,
+  liveDrawn: boolean,
+  quantityRole: string,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): number[] | undefined | null {
+  const idx = drawn.filter((o) => o.visible).findIndex((o) => o.id === id)
+  if (idx < 0) return null
+  return runRoleDash('curve', overlayRunIndex(idx, liveDrawn), quantityRole, id, settings, overrides)
+}
+
+/** The named style {@link curveRunDash} draws a run in, for the legend's picker. */
+export function curveRunDashName(
+  drawn: OverlayEntry[],
+  id: number,
+  liveDrawn: boolean,
+  quantityRole: string,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): LineDash {
+  const own = overrides?.[resultLineKey(id, 'run')]?.dash
+  if (isLineDash(own)) return own
+  const idx = drawn.filter((o) => o.visible).findIndex((o) => o.id === id)
+  const run = idx < 0 ? 0 : overlayRunIndex(idx, liveDrawn)
+  if (run <= 0) return resolvedDashName(quantityRole, settings, overrides)
+  return resolvedDashName(`curve.run.${((run - 1) % 8) + 1}`, settings)
+}
+
 /** {@link sweepLineDash} for any family whose runs are `<prefix>.run.N` roles. */
 function runRoleDash(
   prefix: string,

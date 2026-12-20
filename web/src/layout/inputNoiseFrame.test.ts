@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { LINE_ROLES } from '../charts/lineStyles'
 import { INPUT_NOISE_DISPLAY_SECTIONS, INPUT_NOISE_DRAWER_TABS, INPUT_NOISE_RAIL_ITEMS } from './inputNoiseRailItems'
 
 /**
@@ -89,9 +90,12 @@ describe('the input-noise screen in the icon-rail frame', () => {
 
   it('names which axis each curve is read on, in the dash the chart draws it in (Joost, 2026-12-14)', () => {
     const chart = read('../components/InputNoiseChart.vue')
-    // The dashes the legend draws are the chart's own.
-    expect(chart).toContain("if (c.kind === 'floor') return [2, 3]")
-    expect(chart).toContain("if (c.kind === 'gain') return [6, 4]")
+    // The dashes the legend draws are the chart's own: both read one role each (charts/lineStyles.ts),
+    // whose built-ins are the dashes the chart always drew.
+    expect(chart).toContain("if (c.kind === 'floor') return lines.dash('noise.floor')")
+    expect(chart).toContain("if (c.kind === 'gain') return lines.dash('noise.gain')")
+    expect(LINE_ROLES['noise.floor'].pattern).toEqual([2, 3])
+    expect(LINE_ROLES['noise.gain'].pattern).toEqual([6, 4])
     const legend = chrome.slice(chrome.indexOf('data-input-noise-legend'))
     const noise = legend.slice(legend.indexOf('data-legend-noise'), legend.indexOf('data-legend-gain'))
     const gain = legend.slice(legend.indexOf('data-legend-gain'), legend.indexOf('data-legend-floor'))
@@ -99,10 +103,10 @@ describe('the input-noise screen in the icon-rail frame', () => {
     expect(noise).toContain('left axis')
     expect(noise).not.toContain('stroke-dasharray')
     expect(gain).toContain('right axis')
-    expect(gain).toContain('stroke-dasharray="6 4"')
+    expect(gain).toContain('role="noise.gain"')
     expect(gain).toContain('showGain = !showGain')
     expect(floor).toContain('left axis')
-    expect(floor).toContain('stroke-dasharray="2 3"')
+    expect(floor).toContain('role="noise.floor"')
     expect(floor).toContain('showFloor = !showFloor')
   })
 

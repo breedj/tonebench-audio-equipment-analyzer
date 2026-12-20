@@ -361,6 +361,8 @@ const mathFlow = `flowchart TD
         <strong>The legend row</strong> has the L and R chips. Next is the density curve, named <em>Input noise</em>
         or <em>Output noise</em> (left axis). Then come <strong>Gain</strong> (right axis) and, once the run
         captured it, <strong>Analyzer floor</strong>. A chip per stored run follows. Click a chip to show or hide that curve.
+        Click the small sample at the start of a chip to change that line for this measurement only. The gain and a
+        stored run keep their input's colour and change their style only. The bench's own are set in <button type="button" class="manual-link" @click="showPage('settings')">Configuration ▸ Chart lines</button>.
       </li>
     </ul>
     <p>

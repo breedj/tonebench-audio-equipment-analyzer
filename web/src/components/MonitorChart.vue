@@ -9,7 +9,8 @@ import { exportGridTheme } from '../charts/palette'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useZoomBounds } from '../composables/useZoomBounds'
-import { drawnOverlayDash } from '../measurements/sweepOverlayStyles'
+import { useChartLines } from '../composables/useChartLines'
+import type { LineStyleOverrides } from '../charts/lineStyles'
 import type { MonitorDisplay } from '../monitor/display'
 import { annotationQuantityOf, monitorMetric } from '../monitor/readings'
 import { columnExtent, MIN_SPAN, monitorChartSeries, paddedWindow, timeUnitFor, type MonitorColumn } from '../monitor/series'
@@ -57,7 +58,13 @@ const props = withDefaults(defineProps<{
   display: Readonly<MonitorDisplay>
   /** The run's interval, s: the x axis is at least this wide, so one reading is not drawn edge to edge. */
   intervalS?: number
+  /** The measurement's own line styles; absent on screen, where the store's are read. A report passes its type's. */
+  lineStyleOverrides?: LineStyleOverrides
 }>(), { chrome: false, annotationNumbers: true, intervalS: 60 })
+
+// The line colours and dashes (charts/lineStyles.ts): each input's `curve.left`/`curve.right`, the
+// right-axis figure's `monitor.second`, a stored run's `curve.run.N` on both of its axes.
+const lines = useChartLines(() => props.lineStyleOverrides)
 
 const { isDark } = useAppTheme()
 
@@ -68,11 +75,11 @@ const plot = shallowRef<uPlot | null>(null)
 
 const THEME = {
   dark: {
-    axis: '#a3a3a3', grid: '#404040', gridWidth: 1, left: '#60a5fa', right: '#fb923c',
+    axis: '#a3a3a3', grid: '#404040', gridWidth: 1,
     suspect: '#fbbf24', range: '#a3a3a3',
   },
   light: {
-    axis: '#525252', grid: '#e5e5e5', gridWidth: 1, left: '#2563eb', right: '#ea580c',
+    axis: '#525252', grid: '#e5e5e5', gridWidth: 1,
     suspect: '#b45309', range: '#737373',
   },
 } as const
@@ -189,6 +196,12 @@ function timeLabels(spanS: number) {
   }
 }
 
+function dashOf(c: MonitorColumn, liveDrawn: boolean): number[] | undefined {
+  const role = `curve.${c.channel}`
+  if (c.run !== 'live') return lines.runDash(props.overlays, c.run, liveDrawn, role)
+  return lines.dash(c.axis === 'y2' ? 'monitor.second' : role)
+}
+
 function columnLabel(c: MonitorColumn): string {
   const name = c.run === 'live' ? 'This run' : (storedRuns.value.find((r) => r.id === c.run)?.name ?? 'Stored')
   const meta = monitorMetric(c.metric)
@@ -241,7 +254,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
     series: [
       { label: 'Elapsed (s)' },
       ...series.value.columns.map((c) => {
-        const stroke = c.channel === 'left' ? t.left : t.right
+        const stroke = lines.color(`curve.${c.channel}`, interactive && isDark.value)
         const stored = c.run !== 'live'
         return {
           label: columnLabel(c),
@@ -249,11 +262,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
           stroke,
           width: c.axis === 'y2' ? Math.max(1, lineWidth - 0.5) : lineWidth,
           spanGaps: true,
-          dash: stored
-            ? (drawnOverlayDash(props.overlays, c.run as number, liveDrawn) ?? undefined)
-            : c.axis === 'y2'
-              ? [5, 4]
-              : undefined,
+          dash: dashOf(c, liveDrawn),
           alpha: stored && liveDrawn ? 0.7 : 1,
           points: { show: props.display.showPoints && !stored, size: 4, fill: stroke, stroke },
         }
@@ -312,8 +321,8 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
       title: `Monitor — ${meta.label} against time`,
       legend: series.value.columns.map((c) => ({
         label: c.run === 'live' && primaryLabel ? `${primaryLabel} · ${c.channel === 'left' ? 'L' : 'R'}` : columnLabel(c),
-        color: c.channel === 'left' ? THEME.light.left : THEME.light.right,
-        dash: c.run === 'live' ? (c.axis === 'y2' ? [5, 4] : undefined) : (drawnOverlayDash(props.overlays, c.run, liveDrawn) ?? undefined),
+        color: lines.color(`curve.${c.channel}`, false),
+        dash: dashOf(c, liveDrawn),
       })),
     })
   } finally {
@@ -414,6 +423,7 @@ watch(
   [
     isDark,
     layoutKey,
+    lines.key,
     () => props.display.thickLines,
     () => props.display.showPoints,
     () => props.display.metric,

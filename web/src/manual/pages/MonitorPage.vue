@@ -300,6 +300,7 @@ const maths = `flowchart TD
             <ul>
               <li><strong>L</strong> (blue) and <strong>R</strong> (orange) switch the inputs on and off.</li>
               <li>A chip names the figure on the left axis (solid line). Another names the figure on the right axis (dashed line), if there is one.</li>
+              <li>Click the small sample at the start of a chip to change that line for this measurement only. The right-axis figure and a stored run keep their input's colour and change their style only. The bench's own are set in <button type="button" class="manual-link" @click="showPage('settings')">Configuration ▸ Chart lines</button>.</li>
               <li>A chip for each stored run, in its own dash. Click it to hide or show the run.</li>
               <li>At the right is a reminder. A ring is a reading that broke twice. A dotted line is a range step. A drag zooms.</li>
             </ul>

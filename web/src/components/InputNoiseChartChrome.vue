@@ -5,10 +5,10 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { curveOverlayScreen } from '../measurements/overlayScope'
 import { visibleCurveOverlays } from '../measurements/responseOverlayColors'
-import { SWEEP_OVERLAY_DASH, drawnOverlayDash } from '../measurements/sweepOverlayStyles'
 import type { InputNoiseTrace, InputNoiseUnit } from '../inputNoise/display'
 import { inputNoiseChips } from '../inputNoise/readings'
 import ChartZoomControls from './ChartZoomControls.vue'
+import LegendLineChip from './LegendLineChip.vue'
 import ExpandToggle from './ExpandToggle.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import ToggleSwitch from './ToggleSwitch.vue'
@@ -72,17 +72,13 @@ const UNITS = [
   { value: 'dbv' as InputNoiseUnit, label: 'dBV/√Hz', title: 'Decibels re 1 V on a linear axis.' },
 ]
 
-const historyChips = computed(() => {
-  const drawn = visibleCurveOverlays(props.overlays, 'InputNoise')
-  return props.overlays
+/** Every stored run, drawn or not; its sample's dash is the chart's own (LegendLineChip). */
+const drawnRuns = computed(() => visibleCurveOverlays(props.overlays, 'InputNoise'))
+const historyChips = computed(() =>
+  props.overlays
     .filter((o) => o.inputNoise != null && curveOverlayScreen(o.detail.kind) === 'InputNoise')
-    .map((o) => ({
-      id: o.id,
-      name: o.detail.name,
-      visible: o.visible,
-      dash: ((o.visible ? drawnOverlayDash(drawn, o.id, props.status?.curves != null) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
-    }))
-})
+    .map((o) => ({ id: o.id, name: o.detail.name, visible: o.visible })),
+)
 
 /** Whether any curve on the chart carries an analyzer floor, so its legend chip has something to name. */
 const hasFloor = computed(() =>
@@ -92,7 +88,6 @@ const hasFloor = computed(() =>
 
 const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
-const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
 const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 dark:border-neutral-700'
 </script>
 
@@ -181,14 +176,8 @@ const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg b
 
   <!-- LEGEND ROW -->
   <div class="flex min-h-[36px] shrink-0 flex-wrap items-center gap-1.5 px-2.5 pb-1.5" data-input-noise-legend>
-    <button type="button" :class="[CHIP, showLeft ? CHIP_ON : CHIP_OFF]" :aria-pressed="showLeft" title="The left input." @click="showLeft = !showLeft">
-      <span class="h-[3px] w-4 rounded-full bg-blue-600 dark:bg-blue-400" aria-hidden="true"></span>
-      L
-    </button>
-    <button type="button" :class="[CHIP, showRight ? CHIP_ON : CHIP_OFF]" :aria-pressed="showRight" title="The right input." @click="showRight = !showRight">
-      <span class="h-[3px] w-4 rounded-full bg-orange-600 dark:bg-orange-400" aria-hidden="true"></span>
-      R
-    </button>
+    <LegendLineChip role="curve.left" :pressed="showLeft" title="The left input. Its sample changes its colour or style." @toggle="showLeft = !showLeft">L</LegendLineChip>
+    <LegendLineChip role="curve.right" :pressed="showRight" title="The right input. Its sample changes its colour or style." @toggle="showRight = !showRight">R</LegendLineChip>
     <span class="mx-0.5 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
     <span
       :class="[CHIP, CHIP_ON]"
@@ -201,50 +190,39 @@ const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg b
       {{ trace === 'input' ? 'Input noise' : 'Output noise' }}
       <span class="text-neutral-400 dark:text-neutral-500">· left axis</span>
     </span>
-    <button
-      type="button"
-      :class="[CHIP, showGain ? CHIP_ON : CHIP_OFF]"
-      :aria-pressed="showGain"
-      title="The gain measured in the gain pass, dashed with a dot at each stepped point, read on the right axis. Show or hide it."
+    <LegendLineChip
       data-legend-gain
-      @click="showGain = !showGain"
+      role="noise.gain"
+      :pressed="showGain"
+      title="The gain measured in the gain pass, with a dot at each stepped point, in its input's colour, read on the right axis. Show or hide it; its sample changes its style."
+      @toggle="showGain = !showGain"
     >
-      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
-        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 4" />
-        <circle cx="8" cy="3" r="2" fill="currentColor" />
-      </svg>
       Gain
       <span class="text-neutral-400 dark:text-neutral-500">· right axis</span>
-    </button>
-    <button
-      v-if="hasFloor"
-      type="button"
-      :class="[CHIP, showFloor ? CHIP_ON : CHIP_OFF]"
-      :aria-pressed="showFloor"
-      title="The analyzer's own floor at the range the noise was read on, dotted, read on the left axis. Show or hide it."
+    </LegendLineChip>
+    <LegendLineChip
       data-legend-floor
-      @click="showFloor = !showFloor"
+      v-if="hasFloor"
+      role="noise.floor"
+      :pressed="showFloor"
+      title="The analyzer's own floor at the range the noise was read on, read on the left axis. Show or hide it; its sample changes its colour or style."
+      @toggle="showFloor = !showFloor"
     >
-      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
-        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3" />
-      </svg>
       Analyzer floor
       <span class="text-neutral-400 dark:text-neutral-500">· left axis</span>
-    </button>
-    <button
+    </LegendLineChip>
+    <LegendLineChip
       v-for="chip in historyChips"
       :key="chip.id"
-      type="button"
-      :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-      :aria-pressed="chip.visible"
+      class="max-w-[240px]"
+      :run="{ id: chip.id, drawn: drawnRuns, liveDrawn: props.status?.curves != null, quantityRole: 'curve.left' }"
+      :label="chip.name"
+      :pressed="chip.visible"
       :title="`${chip.name} — a stored run on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
-      @click="setOverlayVisible(chip.id, !chip.visible)"
+      @toggle="setOverlayVisible(chip.id, !chip.visible)"
     >
-      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
-        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
-      </svg>
-      <span class="truncate">{{ chip.name }}</span>
-    </button>
+      {{ chip.name }}
+    </LegendLineChip>
     <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>
       Colour is the input · drag to zoom
     </span>

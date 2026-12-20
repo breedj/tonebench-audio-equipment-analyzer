@@ -226,6 +226,40 @@ function impedanceRoles(): Record<string, LineRole> {
   }
 }
 
+const CURVE_GROUP = 'CMRR, input noise, monitor, wow & flutter, pot tracking'
+/** Where a curve screen's secondary line takes its colour from. */
+const BY_INPUT: LineRole['note'] = { text: 'By input', title: 'Drawn in the colour of the input it belongs to (on pot tracking, the error line’s).' }
+
+/**
+ * The five curve screens, which draw alike: one colour per input, a stored run told apart by its
+ * dash (`curve.run.N`, style-only), and on three of them a secondary line in the input's colour with
+ * a dash of its own. Pot tracking draws one line, the left-less-right error, in a colour of its own.
+ * Every built-in is the constant the chart drew with.
+ */
+function curveRoles(): Record<string, LineRole> {
+  const secondary = (label: string, dash: LineDash, pattern: number[]): LineRole => ({
+    label,
+    group: CURVE_GROUP,
+    light: NEUTRAL[0],
+    dark: NEUTRAL[1],
+    dash,
+    pattern,
+    styleOnly: true,
+    note: BY_INPUT,
+  })
+  return {
+    'curve.left': { label: 'Left input', group: CURVE_GROUP, light: '#2563eb', dark: '#60a5fa', dash: 'solid' },
+    'curve.right': { label: 'Right input', group: CURVE_GROUP, light: '#ea580c', dark: '#fb923c', dash: 'solid' },
+    'cmrr.commonMode': secondary('CMRR: common-mode gain', 'dashed', [6, 4]),
+    'noise.gain': secondary('Input noise: gain', 'dashed', [6, 4]),
+    'noise.floor': { label: 'Input noise: analyzer floor', group: CURVE_GROUP, light: '#737373', dark: '#a3a3a3', dash: 'dotted', pattern: [2, 3] },
+    'monitor.second': secondary('Monitor: right-axis figure', 'dashed', [5, 4]),
+    'pot.trace': { label: 'Pot tracking: error', group: CURVE_GROUP, light: '#ea580c', dark: '#fb923c', dash: 'solid' },
+    'pot.tolerance': { label: 'Pot tracking: tolerance', group: CURVE_GROUP, light: '#16a34a', dark: '#4ade80', dash: 'dashed', pattern: [6, 4] },
+    ...runRoles('curve', CURVE_GROUP, BY_INPUT),
+  }
+}
+
 const SCOPE_GROUP = 'Oscilloscope'
 /**
  * What the Chart lines page says where a scope trace has no style: everything drawn from the capture
@@ -284,6 +318,7 @@ export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
   ...responseRoles(),
   ...crosstalkRoles(),
   ...impedanceRoles(),
+  ...curveRoles(),
   ...scopeRoles(),
 }
 

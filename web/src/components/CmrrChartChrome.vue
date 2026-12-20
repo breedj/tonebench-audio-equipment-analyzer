@@ -5,10 +5,10 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { curveOverlayScreen } from '../measurements/overlayScope'
 import { visibleCurveOverlays } from '../measurements/responseOverlayColors'
-import { SWEEP_OVERLAY_DASH, drawnOverlayDash } from '../measurements/sweepOverlayStyles'
 import type { CmrrTrace } from '../cmrr/display'
 import { cmrrChips } from '../cmrr/readings'
 import ChartZoomControls from './ChartZoomControls.vue'
+import LegendLineChip from './LegendLineChip.vue'
 import ExpandToggle from './ExpandToggle.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import ToggleSwitch from './ToggleSwitch.vue'
@@ -66,21 +66,14 @@ const TRACES = [
   { value: 'gains' as CmrrTrace, label: 'Gains', title: 'The two gains the rejection is the difference of; the common-mode gain dashed.' },
 ]
 
-const historyChips = computed(() => {
-  const drawn = visibleCurveOverlays(props.overlays, 'Cmrr')
-  return props.overlays
+/** Every stored run, drawn or not; its sample's dash is the chart's own (LegendLineChip). */
+const drawnRuns = computed(() => visibleCurveOverlays(props.overlays, 'Cmrr'))
+const historyChips = computed(() =>
+  props.overlays
     .filter((o) => o.cmrr != null && curveOverlayScreen(o.detail.kind) === 'Cmrr')
-    .map((o) => ({
-      id: o.id,
-      name: o.detail.name,
-      visible: o.visible,
-      dash: ((o.visible ? drawnOverlayDash(drawn, o.id, props.status?.curves != null) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
-    }))
-})
+    .map((o) => ({ id: o.id, name: o.detail.name, visible: o.visible })),
+)
 
-const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
-const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
-const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
 const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 dark:border-neutral-700'
 </script>
 
@@ -166,28 +159,27 @@ const READOUT = 'inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg b
 
   <!-- LEGEND ROW -->
   <div class="flex min-h-[36px] shrink-0 flex-wrap items-center gap-1.5 px-2.5 pb-1.5" data-cmrr-legend>
-    <button type="button" :class="[CHIP, showLeft ? CHIP_ON : CHIP_OFF]" :aria-pressed="showLeft" title="The left input." @click="showLeft = !showLeft">
-      <span class="h-[3px] w-4 rounded-full bg-blue-600 dark:bg-blue-400" aria-hidden="true"></span>
-      L
-    </button>
-    <button type="button" :class="[CHIP, showRight ? CHIP_ON : CHIP_OFF]" :aria-pressed="showRight" title="The right input." @click="showRight = !showRight">
-      <span class="h-[3px] w-4 rounded-full bg-orange-600 dark:bg-orange-400" aria-hidden="true"></span>
-      R
-    </button>
-    <button
+    <LegendLineChip role="curve.left" :pressed="showLeft" title="The left input. Its sample changes its colour or style." @toggle="showLeft = !showLeft">L</LegendLineChip>
+    <LegendLineChip role="curve.right" :pressed="showRight" title="The right input. Its sample changes its colour or style." @toggle="showRight = !showRight">R</LegendLineChip>
+    <LegendLineChip
+      v-if="trace === 'gains'"
+      role="cmrr.commonMode"
+      title="The common-mode gain, in its input's colour. Its sample changes its style."
+    >
+      Common-mode gain
+    </LegendLineChip>
+    <LegendLineChip
       v-for="chip in historyChips"
       :key="chip.id"
-      type="button"
-      :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-      :aria-pressed="chip.visible"
+      class="max-w-[240px]"
+      :run="{ id: chip.id, drawn: drawnRuns, liveDrawn: props.status?.curves != null, quantityRole: 'curve.left' }"
+      :label="chip.name"
+      :pressed="chip.visible"
       :title="`${chip.name} — a stored run on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
-      @click="setOverlayVisible(chip.id, !chip.visible)"
+      @toggle="setOverlayVisible(chip.id, !chip.visible)"
     >
-      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
-        <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
-      </svg>
-      <span class="truncate">{{ chip.name }}</span>
-    </button>
+      {{ chip.name }}
+    </LegendLineChip>
     <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>
       {{ trace === 'cmrr' ? 'Ringed: at the floor, CMRR at least this · drag to zoom' : 'Common-mode gain dashed · drag to zoom' }}
     </span>

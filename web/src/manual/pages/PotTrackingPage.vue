@@ -487,6 +487,8 @@ const readFlow = `flowchart TD
           <td>
             <ul>
               <li><strong>This run</strong> in orange, once there is a curve.</li>
+              <li><strong>Tolerance</strong> shows or hides the green tolerance lines.</li>
+              <li>Click the small sample at the start of a chip to change that line for this measurement only. A stored run keeps the curve's colour and changes its style only. The bench's own are set in <button type="button" class="manual-link" @click="showPage('settings')">Configuration ▸ Chart lines</button>.</li>
               <li>A chip for every stored run, drawn in its own dash. Click a chip to show or hide that run.</li>
               <li>At the right: <em>Turn the pot slowly, down and back · drag to zoom</em>.</li>
             </ul>

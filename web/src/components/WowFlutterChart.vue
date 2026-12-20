@@ -9,7 +9,8 @@ import { exportGridTheme } from '../charts/palette'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useZoomBounds } from '../composables/useZoomBounds'
-import { drawnOverlayDash } from '../measurements/sweepOverlayStyles'
+import { useChartLines } from '../composables/useChartLines'
+import type { LineStyleOverrides } from '../charts/lineStyles'
 import { freqAxis } from '../freqAxis'
 import { RPM_HZ, type WowFlutterDisplay } from '../wowFlutter/display'
 import { wowFlutterChartSeries, wowFlutterWindow, type WowFlutterColumn, type WowFlutterRun } from '../wowFlutter/series'
@@ -47,7 +48,13 @@ const props = withDefaults(defineProps<{
   right: WowFlutterChannel | null
   overlays: OverlayEntry[]
   display: Readonly<WowFlutterDisplay>
+  /** The measurement's own line styles; absent on screen, where the store's are read. A report passes its type's. */
+  lineStyleOverrides?: LineStyleOverrides
 }>(), { chrome: false, annotationNumbers: true })
+
+// The line colours and dashes (charts/lineStyles.ts): each input's `curve.left`/`curve.right`, a
+// stored run's `curve.run.N`.
+const lines = useChartLines(() => props.lineStyleOverrides)
 
 const { isDark } = useAppTheme()
 
@@ -57,8 +64,8 @@ const chartHeight = useResultChartHeight(root, container)
 const plot = shallowRef<uPlot | null>(null)
 
 const THEME = {
-  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1, left: '#60a5fa', right: '#fb923c', marker: '#a78bfa' },
-  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1, left: '#2563eb', right: '#ea580c', marker: '#7c3aed' },
+  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1, marker: '#a78bfa' },
+  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1, marker: '#7c3aed' },
 } as const
 
 type Theme = (typeof THEME)[keyof typeof THEME]
@@ -106,8 +113,9 @@ function columnLabel(c: WowFlutterColumn): string {
 }
 
 function dashOf(c: WowFlutterColumn): number[] | undefined {
-  if (c.run === 'live') return undefined
-  return drawnOverlayDash(props.overlays, c.run, live.value) ?? undefined
+  const role = `curve.${c.channel}`
+  if (c.run === 'live') return lines.dash(role)
+  return lines.runDash(props.overlays, c.run, live.value, role)
 }
 
 /** The rotation rate's harmonics inside the window, for the markers. */
@@ -153,6 +161,8 @@ function markersPlugin(t: Theme): uPlot.Plugin {
 function buildOptions(width: number, height: number, t: Theme, interactive: boolean): uPlot.Options {
   const lineWidth = props.display.thickLines ? 2 : 1
   const columns = series.value.columns
+  // The screen's theme on screen; an export is always light.
+  const dark = interactive && isDark.value
 
   // Each min/max pair is filled between: the band is the picture, its two edges the outline.
   const bands: uPlot.Band[] = []
@@ -160,7 +170,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
     if (c.kind !== 'max') return
     const min = columns.findIndex((o, j) => j > i && o.kind === 'min' && o.run === c.run && o.channel === c.channel)
     if (min < 0) return
-    const stroke = c.channel === 'left' ? t.left : t.right
+    const stroke = lines.color(`curve.${c.channel}`, dark)
     bands.push({ series: [i + 1, min + 1], fill: `${stroke}${c.run === 'live' ? '55' : '22'}` })
   })
 
@@ -202,7 +212,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
     series: [
       { label: spectrum.value ? 'Frequency (Hz)' : 'Time (s)' },
       ...columns.map((c) => {
-        const stroke = c.channel === 'left' ? t.left : t.right
+        const stroke = lines.color(`curve.${c.channel}`, dark)
         const stored = c.run !== 'live'
         return {
           label: columnLabel(c),
@@ -266,7 +276,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
         .filter((c) => c.kind !== 'min')
         .map((c) => ({
           label: (c.run === 'live' && primaryLabel ? `${primaryLabel} · ${c.channel === 'left' ? 'L' : 'R'}` : columnLabel(c)).replace(/ · highest$/, ''),
-          color: c.channel === 'left' ? THEME.light.left : THEME.light.right,
+          color: lines.color(`curve.${c.channel}`, false),
           dash: dashOf(c),
         })),
     })
@@ -363,7 +373,7 @@ onBeforeUnmount(() => {
 })
 
 // Series, axes, bands and line styles are baked in at construction; new readings are a setData.
-watch([isDark, layoutKey, () => props.display.thickLines, () => props.display.view, () => props.display.weighted, live], rebuild)
+watch([isDark, layoutKey, lines.key, () => props.display.thickLines, () => props.display.view, () => props.display.weighted, live], rebuild)
 watch([() => props.left, () => props.right, () => props.overlays], refresh)
 // The markers are drawn from the display on every paint.
 watch(() => props.display.rpm, () => plot.value?.redraw())

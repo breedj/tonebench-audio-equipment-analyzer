@@ -294,6 +294,8 @@ export type ReportSubjectData =
        */
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      /** The measurement's own line colours and styles (charts/lineStyles.ts). Absent is none. */
+      lineStyleOverrides?: LineStyleOverrides
       stored?: PotTrackingStoredResult
     }
   | {
@@ -309,6 +311,8 @@ export type ReportSubjectData =
       /** The notes on the monitor chart, as on potTracking. */
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      /** The measurement's own line colours and styles (charts/lineStyles.ts). Absent is none. */
+      lineStyleOverrides?: LineStyleOverrides
       stored?: MonitorStoredResult
     }
   | {
@@ -323,6 +327,8 @@ export type ReportSubjectData =
       /** The notes on the input-noise chart, as on the monitor. */
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      /** The measurement's own line colours and styles (charts/lineStyles.ts). Absent is none. */
+      lineStyleOverrides?: LineStyleOverrides
       stored?: InputNoiseStoredResult
     }
   | {
@@ -339,6 +345,8 @@ export type ReportSubjectData =
       /** The notes on the CMRR chart, as on input noise. */
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      /** The measurement's own line colours and styles (charts/lineStyles.ts). Absent is none. */
+      lineStyleOverrides?: LineStyleOverrides
       stored?: CmrrStoredResult
     }
   | {
@@ -353,6 +361,8 @@ export type ReportSubjectData =
       /** The notes on the two charts. */
       annotations: ChartAnnotation[]
       /** The stored result as the endpoint returned it, which a chart draws as an overlay; absent for the live run. */
+      /** The measurement's own line colours and styles (charts/lineStyles.ts). Absent is none. */
+      lineStyleOverrides?: LineStyleOverrides
       stored?: WowFlutterStoredResult
     }
   | { kind: 'none' }

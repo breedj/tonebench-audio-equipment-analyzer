@@ -12,7 +12,8 @@ import {
 import { fftOverlayStyle } from '../measurements/spectrumOverlayColors'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_SPECTRUM_KIND } from '../measurements/kinds'
-import { SWEEP_OVERLAY_DASH, impedanceRunDash, impedanceRunDashName, sweepLineDash, sweepRunDashName } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, curveRunDash, curveRunDashName, drawnOverlayDash, impedanceRunDash, impedanceRunDashName, sweepLineDash, sweepRunDashName } from '../measurements/sweepOverlayStyles'
+import { readFileSync } from 'node:fs'
 import { RESPONSE_HISTORY_COLORS, crosstalkRunDash, crosstalkRunDashName, responseResultPair } from '../measurements/responseOverlayColors'
 
 describe('the built-in defaults', () => {
@@ -255,5 +256,61 @@ describe('the impedance and output-impedance charts', () => {
     expect(impedanceRunDashName(drawn, 5, false, {}, {})).toBe('solid')
     expect(impedanceRunDashName(drawn, 9, true, {}, own)).toBe('dashed')
     expect(impedanceRunDashName(drawn, 9, true, {}, {})).toBe(LINE_ROLES['imp.run.2']!.dash)
+  })
+})
+
+describe('the curve screens (CMRR, input noise, monitor, wow & flutter, pot tracking)', () => {
+  const overlay = (id: number, visible = true) => ({ id, visible }) as unknown as OverlayEntry
+
+  // The constants the five charts drew with before line styles existed, written out.
+  it('keep their colours and dashes as they were', () => {
+    expect(resolveLineStyle('curve.left', false, {})).toEqual({ color: '#2563eb', dash: undefined })
+    expect(resolveLineStyle('curve.left', true, {}).color).toBe('#60a5fa')
+    expect(resolveLineStyle('curve.right', false, {})).toEqual({ color: '#ea580c', dash: undefined })
+    expect(resolveLineStyle('curve.right', true, {}).color).toBe('#fb923c')
+    expect(resolveLineStyle('cmrr.commonMode', false, {}).dash).toEqual([6, 4])
+    expect(resolveLineStyle('noise.gain', false, {}).dash).toEqual([6, 4])
+    expect(resolveLineStyle('noise.floor', false, {})).toEqual({ color: '#737373', dash: [2, 3] })
+    expect(resolveLineStyle('noise.floor', true, {}).color).toBe('#a3a3a3')
+    expect(resolveLineStyle('monitor.second', false, {}).dash).toEqual([5, 4])
+    expect(resolveLineStyle('pot.trace', false, {})).toEqual({ color: '#ea580c', dash: undefined })
+    expect(resolveLineStyle('pot.trace', true, {}).color).toBe('#fb923c')
+    expect(resolveLineStyle('pot.tolerance', false, {})).toEqual({ color: '#16a34a', dash: [6, 4] })
+    expect(resolveLineStyle('pot.tolerance', true, {}).color).toBe('#4ade80')
+    for (const role of ['cmrr.commonMode', 'noise.gain', 'monitor.second']) expect(LINE_ROLES[role].styleOnly).toBe(true)
+  })
+
+  it('dash a stored run exactly as drawnOverlayDash did, until somebody chooses otherwise', () => {
+    const drawn = [overlay(5), overlay(6, false), overlay(9)]
+    for (const live of [true, false])
+      for (const id of [5, 9, 7])
+        expect(curveRunDash(drawn, id, live, 'curve.left', {}, {}) ?? null).toEqual(drawnOverlayDash(drawn, id, live))
+  })
+
+  it('take a run’s dash from the result, then the bench, and run 0 from the line it stands in for', () => {
+    const drawn = [overlay(5), overlay(9)]
+    expect(curveRunDash(drawn, 9, true, 'curve.left', { 'curve.run.2': { dash: 'dashdot' } }, {})).toEqual([8, 3, 2, 3])
+    const own = { [resultLineKey(9, 'run')]: { dash: 'dotted' as const } }
+    expect(curveRunDash(drawn, 9, true, 'curve.left', {}, own)).toEqual([2, 2])
+    expect(curveRunDash(drawn, 5, false, 'pot.trace', {}, { 'pot.trace': { dash: 'dashed' } })).toEqual([6, 3])
+    expect(curveRunDashName(drawn, 9, true, 'curve.left', {}, own)).toBe('dotted')
+    expect(curveRunDashName(drawn, 5, false, 'curve.left', {}, {})).toBe('solid')
+    expect(curveRunDashName(drawn, 9, true, 'curve.left', {}, {})).toBe(LINE_ROLES['curve.run.2']!.dash)
+  })
+
+  it('are read by every chart and card rather than spelled', () => {
+    for (const name of ['Cmrr', 'InputNoise', 'Monitor', 'WowFlutter', 'PotTracking']) {
+      const chart = readFileSync(new URL(`../components/${name}Chart.vue`, import.meta.url), 'utf8')
+      const card = readFileSync(new URL(`../components/${name}ChartChrome.vue`, import.meta.url), 'utf8')
+      expect(chart, name).toContain('useChartLines(() => props.lineStyleOverrides)')
+      expect(chart, name).toContain('lines.key')
+      for (const text of [chart, card]) {
+        expect(text, name).not.toContain('drawnOverlayDash')
+        // Pot tracking's pinned cursor is blue and a cursor, not a line; its trace is the orange.
+        const inks = name === 'PotTracking' ? ['#ea580c', '#fb923c', '#16a34a', '#4ade80'] : ['#2563eb', '#ea580c', '#60a5fa', '#fb923c']
+        for (const ink of inks) expect(text, `${name} spells ${ink}`).not.toContain(ink)
+      }
+      expect(card, name).toContain('<LegendLineChip')
+    }
   })
 })

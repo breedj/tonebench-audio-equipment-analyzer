@@ -386,6 +386,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       display: potTrackingDisplayFromParams(displayParams),
       // The result's own frozen copy, never the type's: see withResultAnnotations.
       annotations: potTrackingAnnotationsFromParams(detail.paramsJson),
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       stored,
     }
   }
@@ -402,6 +403,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       discardedReadings: monitorRunCount(detail.paramsJson, 'discardedReadings'),
       display: monitorDisplayFromParams(displayParams),
       annotations: monitorAnnotationsFromParams(detail.paramsJson),
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       stored,
     }
   }
@@ -417,6 +419,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       nominalInputMv: stored.nominalInputMv,
       display: inputNoiseDisplayFromParams(displayParams),
       annotations: inputNoiseAnnotationsFromParams(detail.paramsJson),
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       stored,
     }
   }
@@ -432,6 +435,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       mainsHz: useMainsFrequency().mainsFrequencyHz.value,
       display: cmrrDisplayFromParams(displayParams),
       annotations: cmrrAnnotationsFromParams(detail.paramsJson),
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       stored,
     }
   }
@@ -446,6 +450,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       carrierHz: stored.carrierHz,
       display: wowFlutterDisplayFromParams(displayParams),
       annotations: wowFlutterAnnotationsFromParams(detail.paramsJson),
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       stored,
     }
   }

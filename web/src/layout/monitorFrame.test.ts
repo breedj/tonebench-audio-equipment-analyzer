@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { LINE_ROLES } from '../charts/lineStyles'
 import { MONITOR_DISPLAY_SECTIONS, MONITOR_DRAWER_TABS, MONITOR_RAIL_ITEMS } from './monitorRailItems'
 
 /**
@@ -68,15 +69,17 @@ describe('the monitor screen in the icon-rail frame', () => {
 
   it('names which axis each figure is read on, in the dash the chart draws it in (Joost, 2026-12-14)', () => {
     const chart = read('../components/MonitorChart.vue')
-    // The live run draws the right axis's figure dashed [5, 4], the left one solid.
-    expect(chart).toMatch(/c\.axis === 'y2'\s*\?\s*\[5, 4\]/)
+    // The live run draws the right axis's figure in `monitor.second` -- dashed [5, 4] unless changed --
+    // the left one in its input's line, and the legend's chip reads the same role.
+    expect(chart).toContain("return lines.dash(c.axis === 'y2' ? 'monitor.second' : role)")
+    expect(LINE_ROLES['monitor.second'].pattern).toEqual([5, 4])
     const legend = chrome.slice(chrome.indexOf('data-monitor-legend'))
     const left = legend.slice(legend.indexOf('data-legend-left-axis'), legend.indexOf('data-legend-right-axis'))
     const right = legend.slice(legend.indexOf('data-legend-right-axis'), legend.indexOf('historyChips'))
     expect(left).toContain('left axis')
     expect(left).not.toContain('stroke-dasharray')
     expect(right).toContain('right axis')
-    expect(right).toContain('stroke-dasharray="5 4"')
+    expect(right).toContain('role="monitor.second"')
     expect(chrome).toContain('v-if="meta2"')
     expect(branch()).toContain(':metric2="monitorDisplay.metric2"')
   })

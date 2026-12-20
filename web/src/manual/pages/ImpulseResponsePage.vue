@@ -325,10 +325,17 @@ const maths = `flowchart TD
             <ul>
               <li>Gated response: <strong>Phase</strong> and <strong>Coherence</strong>.</li>
               <li>Harmonics: one chip per order, <strong>H2</strong> to <strong>H5</strong>.</li>
-              <li>Impulse response: <strong>Normalised (dB re peak)</strong>.</li>
-              <li>Energy decay: <strong>Broadband</strong> and one chip per octave.</li>
+              <li>Impulse response: <strong>Impulse</strong> and <strong>Normalised (dB re peak)</strong>.</li>
+              <li>Step response: <strong>Step response</strong>.</li>
+              <li>Energy decay: <strong>Decay</strong>, <strong>Fit</strong>, <strong>Broadband</strong> and one chip per octave.</li>
               <li>Decay surfaces: a <strong>Draw</strong> row with the chart type and the mesh lines.</li>
               <li>After them, one chip per stored result. A cursor note sits at the far right.</li>
+              <li>
+                On the impulse, harmonics, step and decay views, click the small line sample at the start of a
+                chip to change that line for this measurement only. The impulse, step and decay line and the
+                fit take a colour and a style. A harmonic order takes a colour. A stored result takes a style
+                and keeps its line's colour. The bench's own are set in <a href="#" @click.prevent="showPage('settings')">Configuration ▸ Chart lines</a>.
+              </li>
             </ul>
           </td>
         </tr>

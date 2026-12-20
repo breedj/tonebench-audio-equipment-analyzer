@@ -394,6 +394,7 @@ export async function renderView(
             {
               impulse,
               overlays: overlayEntries,
+              lineStyleOverrides: data.lineStyleOverrides ?? {},
               annotations: display.annotations,
               annotationNumbers,
               normalised: display.normalised,
@@ -451,6 +452,7 @@ export async function renderView(
             {
               harmonics,
               overlays: overlayEntries,
+              lineStyleOverrides: data.lineStyleOverrides ?? {},
               annotations: display.annotations,
               annotationNumbers,
               shownOrders: display.harmonicOrders,
@@ -538,6 +540,7 @@ export async function renderView(
               view,
               curves,
               lines,
+              lineStyleOverrides: data.lineStyleOverrides ?? {},
               thickLines: display.thickLines,
               timeFromMs: view === 'Step' ? display.timeFromMs : null,
               timeToMs: view === 'Step' ? display.timeToMs : null,

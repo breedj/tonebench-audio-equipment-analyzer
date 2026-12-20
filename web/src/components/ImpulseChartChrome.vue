@@ -6,7 +6,6 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { useAppTheme } from '../composables/useAppTheme'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { impulsePolarity, polarityLabel, polarityMeaning } from '../measurements/polarity'
-import { SWEEP_OVERLAY_DASH, sweepOverlayDash } from '../measurements/sweepOverlayStyles'
 import { responseResultPair } from '../measurements/responseOverlayColors'
 import { lineStylePair } from '../charts/lineStyles'
 import { useLineStyles } from '../composables/useLineStyles'
@@ -18,7 +17,9 @@ import {
   DECAY_VIEW_MOVE_Y,
   decayViewDefaults,
 } from '../measurements/decay3d'
-import { HARMONIC_ORDERS, harmonicOrderColor, harmonicOrdersWith } from '../measurements/harmonicOrders'
+import { HARMONIC_ORDERS, harmonicOrdersWith } from '../measurements/harmonicOrders'
+import { impulseHarmonicRole } from '../charts/lineStyles'
+import LegendLineChip from './LegendLineChip.vue'
 import { formatSliderValue } from '../numberField'
 import ChartZoomControls from './ChartZoomControls.vue'
 import ExpandToggle from './ExpandToggle.vue'
@@ -252,15 +253,18 @@ const readoutChips = computed(() => {
 
 const lineStyles = useLineStyles()
 
+/** The four curve views, whose stored runs are told by their dash (impulse.run.N) rather than a colour or a surface. */
+const runStyled = computed(() => !decay.value && view.value !== 'Response')
+
 /** Every stored impulse result, drawn or not; the eye on each chip is the same as History's. */
 const historyChips = computed(() =>
   props.overlays
     .filter((o) => o.detail.kind === 'ImpulseResponse')
     .map((o) => {
       // The gated response is the frequency-response chart, which tells a stored run by its colour
-      // (responseOverlayColors.ts), solid -- so its chip shows that colour, not a dash it never drew.
+      // (responseOverlayColors.ts), solid -- so its chip shows that colour. The four curve views draw
+      // these as LegendLineChips (runStyled), and a decay surface's chip has no sample at all.
       const response = !decay.value && view.value === 'Response'
-      const drawnDash = decay.value || response ? null : sweepOverlayDash(props.drawnOverlays, o.id, props.liveDrawn, null)
       const color =
         response && o.visible
           ? responseResultPair(props.drawnOverlays, o.id, lineStyles.settings.value, lineStyles.overrides.value)[isDark.value ? 1 : 0]
@@ -270,7 +274,6 @@ const historyChips = computed(() =>
         name: o.detail.name,
         visible: o.visible,
         color,
-        dash: response ? '' : ((o.visible ? drawnDash : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
       }
     }),
 )
@@ -661,20 +664,32 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
         </button>
       </template>
       <template v-else-if="view === 'Harmonics'">
-        <button
+        <LegendLineChip
           v-for="order in HARMONIC_ORDERS"
           :key="order"
-          type="button"
-          :class="[CHIP, harmonicOrders.includes(order) ? CHIP_ON : CHIP_OFF]"
-          :aria-pressed="harmonicOrders.includes(order)"
-          :title="`${harmonicOrders.includes(order) ? 'Hide' : 'Draw'} the order-${order} harmonic.`"
-          @click="setHarmonicShown(order, !harmonicOrders.includes(order))"
+          :role="impulseHarmonicRole(order)"
+          :pressed="harmonicOrders.includes(order)"
+          :title="`${harmonicOrders.includes(order) ? 'Hide' : 'Draw'} the order-${order} harmonic. The sample at the start sets its colour for this measurement.`"
+          @toggle="setHarmonicShown(order, !harmonicOrders.includes(order))"
         >
-          <span class="h-[3px] w-4 rounded-full" :style="{ background: harmonicOrderColor(order, isDark) }" aria-hidden="true"></span>
           H{{ order }}
-        </button>
+        </LegendLineChip>
       </template>
+      <LegendLineChip
+        v-else-if="view === 'Step'"
+        role="impulse.trace"
+        title="The step response. The sample at the start sets its colour and style for this measurement."
+      >
+        Step response
+      </LegendLineChip>
       <template v-else-if="view === 'EnergyDecay'">
+        <LegendLineChip role="impulse.trace" title="The energy decay. The sample at the start sets its colour and style for this measurement.">
+          Decay
+        </LegendLineChip>
+        <LegendLineChip role="impulse.fit" title="The T30 fit (T20 where there is no T30). The sample at the start sets its colour and style for this measurement.">
+          Fit
+        </LegendLineChip>
+        <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
         <button
           type="button"
           :class="[CHIP, energyBandHz === null ? CHIP_ON : CHIP_OFF]"
@@ -696,8 +711,15 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
           {{ octaveLabel(hz) }}
         </button>
       </template>
+      <LegendLineChip
+        v-if="view === 'Impulse'"
+        role="impulse.trace"
+        title="The impulse. The sample at the start sets its colour and style for this measurement."
+      >
+        Impulse
+      </LegendLineChip>
       <button
-        v-else-if="view === 'Impulse'"
+        v-if="view === 'Impulse'"
         type="button"
         :class="[CHIP, normalised ? CHIP_ON : CHIP_OFF]"
         :aria-pressed="normalised"
@@ -708,7 +730,23 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
       </button>
     </template>
 
-    <template v-if="historyChips.length > 0">
+    <template v-if="historyChips.length > 0 && runStyled">
+      <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
+      <!-- The curve views tell a stored run by its dash, impulse.run.N, which its sample changes. -->
+      <LegendLineChip
+        v-for="chip in historyChips"
+        :key="chip.id"
+        :run="{ id: chip.id, drawn: props.drawnOverlays, liveDrawn: props.liveDrawn, quantityRole: view === 'Harmonics' ? 'impulse.h2' : 'impulse.trace', family: 'impulse' }"
+        :label="chip.name"
+        :pressed="chip.visible"
+        :title="`${chip.name} — a stored result, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; the sample at the start sets its style. History in the drawer adds and removes them.`"
+        class="max-w-[220px]"
+        @toggle="setOverlayVisible(chip.id, !chip.visible)"
+      >
+        <span class="truncate">{{ chip.name }}</span>
+      </LegendLineChip>
+    </template>
+    <template v-else-if="historyChips.length > 0">
       <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
       <button
         v-for="chip in historyChips"
@@ -720,7 +758,7 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
         @click="setOverlayVisible(chip.id, !chip.visible)"
       >
         <svg v-if="!decay" width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
-          <line x1="0" y1="3" x2="16" y2="3" :stroke="chip.color ?? 'currentColor'" :stroke-width="chip.color ? 2.5 : 1.5" :stroke-dasharray="chip.dash || undefined" />
+          <line x1="0" y1="3" x2="16" y2="3" :stroke="chip.color ?? 'currentColor'" :stroke-width="chip.color ? 2.5 : 1.5" />
         </svg>
         <span class="truncate">{{ chip.name }}</span>
       </button>

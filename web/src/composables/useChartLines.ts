@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import { resolveLineStyle, type LineStyleOverrides } from '../charts/lineStyles'
-import { curveRunDash } from '../measurements/sweepOverlayStyles'
+import { familyRunDash } from '../measurements/sweepOverlayStyles'
 import type { OverlayEntry } from './useMeasurements'
 import { useLineStyles } from './useLineStyles'
 
@@ -19,9 +19,9 @@ export function useChartLines(overrides: () => LineStyleOverrides | undefined) {
   return {
     color: (role: string, dark: boolean) => resolveLineStyle(role, dark, store.settings.value, own.value).color,
     dash: (role: string) => resolveLineStyle(role, false, store.settings.value, own.value).dash,
-    /** A curve screen's stored run: see curveRunDash. Undefined (solid) where it is not drawn. */
-    runDash: (drawn: OverlayEntry[], id: number, liveDrawn: boolean, quantityRole: string) =>
-      curveRunDash(drawn, id, liveDrawn, quantityRole, store.settings.value, own.value) ?? undefined,
+    /** A stored run of `family` (`curve` by default): see familyRunDash. Undefined (solid) where it is not drawn. */
+    runDash: (drawn: OverlayEntry[], id: number, liveDrawn: boolean, quantityRole: string, family = 'curve') =>
+      familyRunDash(family, drawn, id, liveDrawn, quantityRole, store.settings.value, own.value) ?? undefined,
     key: computed(() => JSON.stringify([store.settings.value, own.value])),
   }
 }

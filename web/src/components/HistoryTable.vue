@@ -39,7 +39,8 @@ import {
 } from '../measurements/kinds'
 import { groupHistory, isSimulation, showsGroupHeaders } from '../measurements/historyGroups'
 import { historySuspectTitle } from '../sweep/suspect'
-import { curveRunDash, dashAttr, impedanceRunDash, sweepOverlayStyledDash } from '../measurements/sweepOverlayStyles'
+import { curveRunDash, dashAttr, familyRunDash, impedanceRunDash, sweepOverlayStyledDash } from '../measurements/sweepOverlayStyles'
+import type { OverlayEntry } from '../composables/useMeasurements'
 import { curveOverlayScreen, sweepOverlayScreen } from '../measurements/overlayScope'
 import { crosstalkRunDash, responseResultPair, visibleCurveOverlays } from '../measurements/responseOverlayColors'
 import { useFrequencyResponse } from '../composables/useFrequencyResponse'
@@ -64,6 +65,20 @@ import AcSimulationReanalyzeDialog from './AcSimulationReanalyzeDialog.vue'
 import AcImpedanceReanalyzeDialog from './AcImpedanceReanalyzeDialog.vue'
 
 const emit = defineEmits<{ error: [message: string]; report: [resultId: number] }>()
+
+const props = withDefaults(
+  defineProps<{
+    /**
+     * The impulse screen's stored runs while one of its four curve views is on screen (impulse,
+     * harmonics, step, decay), which tell a run by its dash, `impulse.run.N`: the list the chart
+     * counts slots over, whether a live run is drawn, and the line run 0 stands in for. Null on the
+     * gated response, which tells a run by its colour, and on a decay surface. Only that screen
+     * passes it, the view being App's.
+     */
+    impulseRuns?: { drawn: OverlayEntry[]; liveDrawn: boolean; quantityRole: string } | null
+  }>(),
+  { impulseRuns: null },
+)
 
 const { currentTypeId, types } = useProjects()
 const { items, overlays, filter, error, load, remove, reloadOverlay, addOverlay, setOverlayVisible, visibleOverlayCount } =
@@ -140,6 +155,11 @@ function swatchFor(resultId: number): { color?: string; dash?: string } | null {
     return { dash: dashAttr(dash) ?? '' }
   }
   const screen = curveOverlayScreen(kind)
+  if (screen === 'ImpulseResponse' && props.impulseRuns) {
+    const r = props.impulseRuns
+    const dash = familyRunDash('impulse', r.drawn, resultId, r.liveDrawn, r.quantityRole, lineStyles.settings.value, lineStyles.overrides.value)
+    return dash === null ? null : { dash: dashAttr(dash) ?? '' }
+  }
   if (screen === 'Response' || screen === 'SteppedResponse' || screen === 'ImpulseResponse') {
     const drawn = visibleCurveOverlays(overlays.value, screen)
     if (drawn.some((o) => o.id === resultId)) {

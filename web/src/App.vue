@@ -11,7 +11,7 @@ import { useSpectrumStream, type FftDisplayState } from './composables/useSpectr
 import { useMeasurements, type OverlayEntry } from './composables/useMeasurements'
 import { curveOverlayScreen, sweepOverlayScreen, type CurveOverlayScreen } from './measurements/overlayScope'
 import { visibleCurveOverlays } from './measurements/responseOverlayColors'
-import { sweepOverlayDash, sweepOverlays } from './measurements/sweepOverlayStyles'
+import { familyRunDash, sweepOverlays } from './measurements/sweepOverlayStyles'
 import { nextCaptureTones } from './measurements/captureTones'
 import { singleCaptureSeconds } from './measurements/singleCapture'
 import { formatRemaining, tickingNow } from './sweep/remaining'
@@ -461,7 +461,7 @@ const {
 const { config: spectrumConfig, load: reloadSpectrumConfig } = useSpectrumConfig()
 // The chart line styles: the bench's own, loaded once, and the open measurement's overrides, which
 // the FFT restore below writes and buildStagedConfig saves. Above that restore, which is immediate.
-const { overrides: lineStyleOverrides, restoreOverrides: restoreLineStyleOverrides, load: loadLineStyles } = useLineStyles()
+const { settings: lineStyleSettings, overrides: lineStyleOverrides, restoreOverrides: restoreLineStyleOverrides, load: loadLineStyles } = useLineStyles()
 void loadLineStyles()
 const { selectedMetrics, applyLoaded: applyLoadedMetrics } = useMetricSelection()
 // For the report's Metrics element — the power tiles need the load the Generator pane names.
@@ -7095,6 +7095,16 @@ const impulseLiveDrawn = computed(() => {
   if (impulseView.value === 'EnergyDecay') return impulseEnergyResults.value.has('live')
   return false
 })
+/** What History's swatch needs on the four curve views, which tell a stored run by its dash. */
+const impulseHistoryRuns = computed(() => {
+  const view = impulseView.value
+  if (view !== 'Impulse' && view !== 'Harmonics' && view !== 'Step' && view !== 'EnergyDecay') return null
+  return {
+    drawn: impulseDrawnOverlays.value,
+    liveDrawn: impulseLiveDrawn.value,
+    quantityRole: view === 'Harmonics' ? 'impulse.h2' : 'impulse.trace',
+  }
+})
 /** The stored results the view on screen draws as curves, in its chart's order; none on a decay surface. */
 const impulseDrawnOverlays = computed(() => {
   if (impulseView.value === 'Impulse') return visibleImpulseOverlays.value
@@ -7118,10 +7128,20 @@ const impulseAnalysisCurves = computed<AnalysisCurve[]>(() => {
   const live = impulseLiveDrawn.value
   const curves: AnalysisCurve[] = []
   for (const subject of impulseDecaySubjects.value) {
+    // A stored run's dash is `impulse.run.N` (or its own), [] being solid; the live run's is the
+    // trace's own, which the chart applies where this is absent.
     const dash =
       subject.measurementId === null
         ? undefined
-        : (sweepOverlayDash(impulseDrawnOverlays.value, subject.measurementId, live, null) ?? undefined)
+        : (familyRunDash(
+            'impulse',
+            impulseDrawnOverlays.value,
+            subject.measurementId,
+            live,
+            'impulse.trace',
+            lineStyleSettings.value,
+            lineStyleOverrides.value,
+          ) ?? [])
     if (view === 'Step') {
       const step = impulseStepResults.value.get(subject.key)
       if (!step) continue
@@ -9902,7 +9922,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   <MeasurementNotesPanel />
                 </template>
                 <template #tab-history>
-                  <HistoryTable @error="reportError" @report="openReport" />
+                  <HistoryTable :impulse-runs="impulseHistoryRuns" @error="reportError" @report="openReport" />
                 </template>
               </ResultsDrawer>
             </IconRailLayout>

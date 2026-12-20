@@ -260,6 +260,43 @@ function curveRoles(): Record<string, LineRole> {
   }
 }
 
+const IMPULSE_GROUP = 'Impulse response'
+
+/**
+ * The impulse screen's curve views -- the impulse, the step response, the energy decay and the
+ * harmonics; its gated response is the frequency-response chart and reads `resp.*`, and its decay
+ * surfaces are colour maps. One line draws the impulse, the step and the decay, the fit beside it
+ * is the T30 or T20, and each harmonic order has its own colour, which is the same in every run (so
+ * colour only). A stored run is told apart by its dash, `impulse.run.N`, in the colour of the line it
+ * is a run of. Every built-in is the constant the charts drew with.
+ */
+function impulseRoles(): Record<string, LineRole> {
+  const order = (n: number, light: string, dark: string): LineRole => ({
+    label: `Harmonic H${n}`,
+    group: IMPULSE_GROUP,
+    light,
+    dark,
+    dash: 'solid',
+    colourOnly: true,
+    note: { text: 'Solid', title: 'The live run is solid; a stored run takes its own dash, in the order’s colour.' },
+  })
+  return {
+    'impulse.trace': { label: 'Impulse, step response and decay', group: IMPULSE_GROUP, light: '#1d6fd0', dark: '#60a5fa', dash: 'solid' },
+    'impulse.fit': { label: 'T30 / T20 fit', group: IMPULSE_GROUP, light: '#b45309', dark: '#f59e0b', dash: 'dashed', pattern: [6, 4] },
+    // The colours measurements/harmonicOrders.ts has always held; the display rail's swatches read these too.
+    'impulse.h2': order(2, '#1d6fd0', '#60a5fa'),
+    'impulse.h3': order(3, '#15803d', '#4ade80'),
+    'impulse.h4': order(4, '#b45309', '#fbbf24'),
+    'impulse.h5': order(5, '#c62828', '#f87171'),
+    ...runRoles('impulse', IMPULSE_GROUP, { text: 'By line', title: 'Drawn in the colour of the line it is a run of.' }),
+  }
+}
+
+/** The role an impulse harmonic order is drawn in; an order past H5 takes H5's, as the chart always did. */
+export function impulseHarmonicRole(order: number): string {
+  return `impulse.h${Math.min(5, Math.max(2, Math.round(order)))}`
+}
+
 const SCOPE_GROUP = 'Oscilloscope'
 /**
  * What the Chart lines page says where a scope trace has no style: everything drawn from the capture
@@ -319,6 +356,7 @@ export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
   ...crosstalkRoles(),
   ...impedanceRoles(),
   ...curveRoles(),
+  ...impulseRoles(),
   ...scopeRoles(),
 }
 

@@ -27,7 +27,8 @@ import {
   type UplotAnnotationAxes,
 } from '../charts/uplotAnnotations'
 import ChartAnnotationOverlay from './ChartAnnotationOverlay.vue'
-import { sweepOverlayDash } from '../measurements/sweepOverlayStyles'
+import { useChartLines } from '../composables/useChartLines'
+import type { LineStyleOverrides } from '../charts/lineStyles'
 import { exportGridTheme } from '../charts/palette'
 
 /**
@@ -54,6 +55,8 @@ const props = withDefaults(defineProps<{
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
   impulse: ImpulseTraceJson | null
+  /** The measurement's own line styles: a report passes the printed measurement's; absent reads the store. */
+  lineStyleOverrides?: LineStyleOverrides
   /**
    * Checked history items. Drawn as a line each, in the trace colour with the run's own dash — the
    * convention the response and impedance charts use, where colour says which quantity and the dash
@@ -69,9 +72,10 @@ const props = withDefaults(defineProps<{
   /** Only used by the normalised view; the volts view autoscales, since its range is the DUT's. */
   yTopDb: number
   yBottomDb: number
-}>(), { annotationNumbers: true })
+}>(), { annotationNumbers: true, lineStyleOverrides: undefined })
 
 const { isDark } = useAppTheme()
+const lines = useChartLines(() => props.lineStyleOverrides)
 
 const root = ref<HTMLElement | null>(null)
 const container = ref<HTMLDivElement | null>(null)
@@ -80,17 +84,23 @@ const container = ref<HTMLDivElement | null>(null)
 const chartHeight = useResultChartHeight(root, container)
 const plot = shallowRef<uPlot | null>(null)
 
+// The trace colour is the `impulse.trace` line role (charts/lineStyles.ts); the marker is not a line.
 const THEME = {
-  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1, trace: '#60a5fa', marker: '#f59e0b' },
-  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1, trace: '#1d6fd0', marker: '#b45309' },
+  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1, marker: '#f59e0b' },
+  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1, marker: '#b45309' },
 } as const
 
-type Theme = (typeof THEME)[keyof typeof THEME]
+type Theme = { axis: string; grid: string; gridWidth: number; marker: string; trace: string; dark: boolean }
+
+/** A palette with the trace's colour resolved: a new object, so `dark` says which one it is. */
+function styled(dark: boolean): Theme {
+  return { ...(dark ? THEME.dark : THEME.light), trace: lines.color('impulse.trace', dark), dark }
+}
 
 // The screen's theme; the export builds its own light plot and hands the theme in as an argument
 // rather than reading this at draw time — see charts/palette.ts for why.
 function theme(): Theme {
-  return isDark.value ? THEME.dark : THEME.light
+  return styled(isDark.value)
 }
 
 /** dB re the impulse's own peak, floored so a zero sample does not become -Infinity. */
@@ -344,6 +354,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         label: props.normalised ? 'Level' : 'Impulse',
         stroke: t.trace,
         width: props.thickLines ? 2 : 1,
+        dash: lines.dash('impulse.trace'),
         points: { show: false },
       },
       // One per checked history item, in the order series.value.overlays lists them — refresh()
@@ -352,7 +363,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         label: overlay.name,
         stroke: t.trace,
         width: props.thickLines ? 2 : 1,
-        dash: sweepOverlayDash(props.overlays, overlay.id, props.impulse !== null, null) ?? undefined,
+        dash: lines.runDash(props.overlays, overlay.id, props.impulse !== null, 'impulse.trace', 'impulse'),
         points: { show: false },
         alpha: props.impulse === null ? 1 : 0.7,
       })),
@@ -361,9 +372,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
     plugins: [
       minMaxBandPlugin(t),
       impulseMarkerPlugin(t),
-      // `t` is one of two frozen tables rather than a palette object, so the theme is read
-      // from the one that built it.
-      annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(t === THEME.dark), interactive),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(t.dark), interactive),
     ],
     // Both axes, because a reflection is read off the time axis and its level off the other, and
     // demanding a pixel-accurate one-axis drag to get either would make both awkward.
@@ -412,7 +421,7 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
     // on screen, so a checked history item has to reach the PNG too.
     const { timeMs, max, overlays } = series.value
     const blank = [[], [], ...overlays.map(() => [])] as unknown as uPlot.AlignedData
-    u = new uPlot(buildOptions(width, plotHeight, exportGridTheme(THEME.light), false), blank, host)
+    u = new uPlot(buildOptions(width, plotHeight, exportGridTheme(styled(false)), false), blank, host)
     u.setData([timeMs, max, ...overlays.map((o) => o.values)] as uPlot.AlignedData)
     u.setScale('x', xWindow)
     u.setScale('y', yWin)
@@ -428,7 +437,7 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
       plotCanvas: u.ctx.canvas,
       headerHeight: header,
       title: `Impulse response${props.normalised ? ' (dB re peak)' : ''}${detail}`,
-      legend: [{ label: props.normalised ? 'Level' : 'Impulse', color: THEME.light.trace }],
+      legend: [{ label: props.normalised ? 'Level' : 'Impulse', color: lines.color('impulse.trace', false), dash: lines.dash('impulse.trace') }],
     })
   } finally {
     u?.destroy()
@@ -557,6 +566,8 @@ watch(
     // Series count and labels are baked in at construction, so checking a history item on or off is
     // a rebuild rather than a redraw — the same rule the sweep and response charts follow.
     () => series.value.overlays.map((o) => o.id).join(','),
+    // Stroke and dash are baked into a series at construction.
+    () => lines.key.value,
   ],
   rebuild,
 )

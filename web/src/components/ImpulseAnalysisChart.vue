@@ -24,6 +24,8 @@ import {
 } from '../charts/uplotAnnotations'
 import ChartAnnotationOverlay from './ChartAnnotationOverlay.vue'
 import { exportGridTheme } from '../charts/palette'
+import { useChartLines } from '../composables/useChartLines'
+import type { LineStyleOverrides } from '../charts/lineStyles'
 
 /**
  * The impulse screen's two analysis views — the step response and the energy decay — on a linear
@@ -43,6 +45,10 @@ export interface AnalysisCurve {
   values: readonly number[]
   /** Each column's minimum, where the curve is a decimated waveform; drawn as a band under it. */
   minValues?: readonly number[]
+  /**
+   * The run's dash, resolved by the caller (`impulse.run.N` for a stored run; `[]` is solid). Absent
+   * is the `impulse.trace` line's own style, which is what the live run and a report's one curve take.
+   */
   dash?: number[]
 }
 
@@ -70,20 +76,34 @@ const props = withDefaults(defineProps<{
     timeToMs?: number | null
     /** What the chart says while there is nothing to draw. */
     emptyText?: string
-  }>(), { annotationNumbers: true, lines: () => [], timeFromMs: null, timeToMs: null, emptyText: 'Nothing to draw yet.' })
+    /** The measurement's own line styles: a report passes the printed measurement's; absent reads the store. */
+    lineStyleOverrides?: LineStyleOverrides
+  }>(), { annotationNumbers: true, lines: () => [], timeFromMs: null, timeToMs: null, emptyText: 'Nothing to draw yet.', lineStyleOverrides: undefined })
 
 const { isDark } = useAppTheme()
+const lineStyles = useChartLines(() => props.lineStyleOverrides)
 const root = ref<HTMLElement | null>(null)
 const container = ref<HTMLDivElement | null>(null)
 const chartHeight = useResultChartHeight(root, container)
 const plot = shallowRef<uPlot | null>(null)
 
+// The curve and the fit are the `impulse.trace` and `impulse.fit` line roles (charts/lineStyles.ts);
+// the marker is not a line.
 const THEME = {
-  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1, trace: '#60a5fa', fit: '#f59e0b', marker: '#f59e0b' },
-  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1, trace: '#1d6fd0', fit: '#b45309', marker: '#b45309' },
+  dark: { axis: '#a3a3a3', grid: '#404040', gridWidth: 1, marker: '#f59e0b' },
+  light: { axis: '#525252', grid: '#e5e5e5', gridWidth: 1, marker: '#b45309' },
 } as const
-type Theme = (typeof THEME)[keyof typeof THEME]
-const theme = (): Theme => (isDark.value ? THEME.dark : THEME.light)
+type Theme = { axis: string; grid: string; gridWidth: number; marker: string; trace: string; fit: string; dark: boolean }
+/** A palette with the two lines' colours resolved: a new object, so `dark` says which one it is. */
+function styled(dark: boolean): Theme {
+  return {
+    ...(dark ? THEME.dark : THEME.light),
+    trace: lineStyles.color('impulse.trace', dark),
+    fit: lineStyles.color('impulse.fit', dark),
+    dark,
+  }
+}
+const theme = (): Theme => styled(isDark.value)
 
 const yLabel = computed(() => (props.view === 'Step' ? 'Step (V/V)' : 'Energy decay (dB)'))
 
@@ -223,16 +243,16 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         label: c.label,
         stroke: t.trace,
         width: w,
-        dash: c.dash,
+        dash: c.dash ?? lineStyles.dash('impulse.trace'),
         points: { show: false },
-        alpha: c.dash && props.curves.length > 1 ? 0.75 : 1,
+        alpha: c.dash !== undefined && props.curves.length > 1 ? 0.75 : 1,
       })),
-      ...props.lines.map((l) => ({ label: l.label, stroke: t.fit, width: 1, dash: [6, 4], points: { show: false } })),
+      ...props.lines.map((l) => ({ label: l.label, stroke: t.fit, width: 1, dash: lineStyles.dash('impulse.fit'), points: { show: false } })),
     ],
     plugins: [
       minMaxBandPlugin(t),
       markerPlugin(t),
-      annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(t === THEME.dark), interactive),
+      annotationsPlugin(annotationOverlay, ANNOTATION_AXES.value, () => annotationTheme(t.dark), interactive),
     ],
     cursor: interactive ? { drag: { x: true, ...DRAG_RESTING } } : { show: false },
     legend: { show: false },
@@ -261,7 +281,7 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
   let u: uPlot | null = null
   try {
     const blank = [[], ...props.curves.map(() => []), ...props.lines.map(() => [])] as unknown as uPlot.AlignedData
-    u = new uPlot(buildOptions(width, plotHeight, exportGridTheme(THEME.light), false), blank, host)
+    u = new uPlot(buildOptions(width, plotHeight, exportGridTheme(styled(false)), false), blank, host)
     u.setData(dataOf())
     u.setScale('x', { min: win.xMin, max: win.xMax })
     u.setScale('y', { min: win.yMin, max: win.yMax })
@@ -273,8 +293,8 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
       headerHeight: header,
       title: props.view === 'Step' ? 'Step response' : 'Energy decay (Schroeder)',
       legend: [
-        ...props.curves.map((c) => ({ label: c.label, color: THEME.light.trace })),
-        ...props.lines.map((l) => ({ label: l.label, color: THEME.light.fit })),
+        ...props.curves.map((c) => ({ label: c.label, color: lineStyles.color('impulse.trace', false), dash: c.dash ?? lineStyles.dash('impulse.trace') })),
+        ...props.lines.map((l) => ({ label: l.label, color: lineStyles.color('impulse.fit', false), dash: lineStyles.dash('impulse.fit') })),
       ],
     })
   } finally {
@@ -370,6 +390,7 @@ watch(
     () => props.thickLines,
     () => props.curves.map((c) => `${c.key}:${(c.dash ?? []).join('.')}`).join(','),
     () => props.lines.map((l) => l.key).join(','),
+    () => lineStyles.key.value,
   ],
   rebuild,
 )

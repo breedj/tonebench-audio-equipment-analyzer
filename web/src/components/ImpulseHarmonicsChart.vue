@@ -11,8 +11,9 @@ import type { ZoomWindow } from '../charts/zoomHistory'
 import { useAppTheme } from '../composables/useAppTheme'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useZoomBounds } from '../composables/useZoomBounds'
-import { allHarmonicOrders, harmonicOrderColor } from '../measurements/harmonicOrders'
-import { sweepOverlayDash } from '../measurements/sweepOverlayStyles'
+import { allHarmonicOrders } from '../measurements/harmonicOrders'
+import { useChartLines } from '../composables/useChartLines'
+import { impulseHarmonicRole, type LineStyleOverrides } from '../charts/lineStyles'
 import { freqAxis } from '../freqAxis'
 import { exportGridTheme } from '../charts/palette'
 
@@ -59,6 +60,8 @@ const props = withDefaults(defineProps<{
    * still means the order, so H3 is the same colour in every run, and the dash says which run.
    */
   overlays: OverlayEntry[]
+  /** The measurement's own line styles: a report passes the printed measurement's; absent reads the store. */
+  lineStyleOverrides?: LineStyleOverrides
   /**
    * Which orders are drawn — the display rail's H2…H5 checkboxes. Defaulted rather than required
    * for the reason `annotationNumbers` is: `renderChartPng` passes props as a bare record, so a
@@ -72,9 +75,10 @@ const props = withDefaults(defineProps<{
   freqToHz: number
   yTopDb: number
   yBottomDb: number
-}>(), { annotationNumbers: true, shownOrders: () => allHarmonicOrders() })
+}>(), { annotationNumbers: true, shownOrders: () => allHarmonicOrders(), lineStyleOverrides: undefined })
 
 const { isDark } = useAppTheme()
+const lines = useChartLines(() => props.lineStyleOverrides)
 
 const root = ref<HTMLElement | null>(null)
 const container = ref<HTMLDivElement | null>(null)
@@ -97,9 +101,9 @@ function themeFor(dark: boolean, forExport = false): Theme {
   return forExport ? exportGridTheme(theme) : theme
 }
 
-/** The order's colour, from the table the display rail's swatches read too. */
+/** The order's colour: its `impulse.hN` line role, which the display rail's swatches read too. */
 function colorFor(order: number, dark: boolean = isDark.value): string {
-  return harmonicOrderColor(order, dark)
+  return lines.color(impulseHarmonicRole(order), dark)
 }
 
 /**
@@ -124,7 +128,8 @@ const plotted = computed(() =>
   [
     { dash: undefined as number[] | undefined, curves: ordered.value },
     ...props.overlays.map((o) => ({
-      dash: sweepOverlayDash(props.overlays, o.id, props.harmonics.length > 0, null) ?? undefined,
+      // Every order of a run in that run's dash, `impulse.run.N`; with nothing live, the first is solid.
+      dash: lines.runDash(props.overlays, o.id, props.harmonics.length > 0, 'impulse.h2', 'impulse'),
       curves: [...(o.harmonicCurves ?? [])].filter((c) => shown.value.has(c.order)).sort((a, b) => a.order - b.order),
     })),
   ].flatMap((run) => run.curves.map((curve) => ({ curve, dash: run.dash }))),
@@ -413,6 +418,7 @@ watch(
     // Series count and colours are baked in at construction, so a run appearing or disappearing is a
     // rebuild rather than a redraw.
     () => plotted.value.map((p) => `${p.curve.order}${p.dash?.join('') ?? ''}`).join(','),
+    () => lines.key.value,
   ],
   rebuild,
 )

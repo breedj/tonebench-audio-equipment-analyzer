@@ -188,7 +188,8 @@ const { showPage } = useManual()
       This tab sets the colour and line style of each line the charts draw. The lines are grouped by chart. So far
       the lines of the FFT chart, the THD and IMD sweep charts, the frequency response charts, the crosstalk
       chart, the impedance and output impedance charts, the CMRR, input noise, monitor, wow &amp; flutter and pot
-      tracking charts, and the oscilloscope are here.
+      tracking charts, the impulse response's impulse, harmonics, step and decay views, and the oscilloscope
+      are here. The decay surfaces are colour maps, so they have no lines here.
     </p>
     <ul>
       <li>

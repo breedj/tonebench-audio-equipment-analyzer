@@ -11,11 +11,12 @@ import {
 import { useAppTheme } from '../composables/useAppTheme'
 import { useLineStyles } from '../composables/useLineStyles'
 import type { OverlayEntry } from '../composables/useMeasurements'
-import { SWEEP_OVERLAY_DASH, curveRunDash, curveRunDashName, dashAttr } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, dashAttr, familyRunDash, familyRunDashName } from '../measurements/sweepOverlayStyles'
 import LineStylePicker from './LineStylePicker.vue'
 
 /**
- * One chip on a curve screen's legend row (CMRR, input noise, monitor, wow & flutter, pot tracking):
+ * One chip on a legend row (the curve screens -- CMRR, input noise, monitor, wow & flutter, pot
+ * tracking -- and the impulse screen's curve views):
  * the line's sample, which opens its picker, then the chip's own text -- a switch where `pressed`
  * is given, a plain label where it is not.
  *
@@ -27,8 +28,11 @@ import LineStylePicker from './LineStylePicker.vue'
 const props = withDefaults(
   defineProps<{
     role?: string
-    /** A stored run: its id, the screen's drawn list, whether a live run is drawn, the role run 0 stands in for. */
-    run?: { id: number; drawn: OverlayEntry[]; liveDrawn: boolean; quantityRole: string } | null
+    /**
+     * A stored run: its id, the screen's drawn list, whether a live run is drawn, the role run 0
+     * stands in for, and the family whose `<family>.run.N` roles it takes (`curve` where absent).
+     */
+    run?: { id: number; drawn: OverlayEntry[]; liveDrawn: boolean; quantityRole: string; family?: string } | null
     /** True / false: a switch in that state. Absent: a label, not a switch. */
     pressed?: boolean
     title: string
@@ -51,13 +55,14 @@ const line = computed(() => {
   const run = props.run
   if (run) {
     const key = resultLineKey(run.id, 'run')
-    const dash = curveRunDash(run.drawn, run.id, run.liveDrawn, run.quantityRole, settings.value, overrides.value)
+    const family = run.family ?? 'curve'
+    const dash = familyRunDash(family, run.drawn, run.id, run.liveDrawn, run.quantityRole, settings.value, overrides.value)
     return {
       key,
       label: props.label ?? 'Stored run',
       color: 'currentColor',
       dash: dash ?? undefined,
-      dashName: curveRunDashName(run.drawn, run.id, run.liveDrawn, run.quantityRole, settings.value, overrides.value) as LineDash,
+      dashName: familyRunDashName(family, run.drawn, run.id, run.liveDrawn, run.quantityRole, settings.value, overrides.value) as LineDash,
       overridden: overrides.value[key]?.dash != null,
       colourOnly: false,
       styleOnly: true,

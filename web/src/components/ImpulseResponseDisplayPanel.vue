@@ -24,7 +24,9 @@ import {
 } from '../measurements/decay'
 import { chooseDelayUnit, delayFitStepUs, delayValuesOf, unitToUs, usToUnit } from '../response/delayAxis'
 import { harmonicsUnavailableNote } from '../measurements/harmonicsAvailability'
-import { harmonicOrderColor, harmonicOrdersWith, HARMONIC_ORDERS } from '../measurements/harmonicOrders'
+import { harmonicOrdersWith, HARMONIC_ORDERS } from '../measurements/harmonicOrders'
+import { impulseHarmonicRole, resolveLineStyle } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import { useAppTheme } from '../composables/useAppTheme'
 import CollapsibleSection from './CollapsibleSection.vue'
 import RailItemPortal from './RailItemPortal.vue'
@@ -125,6 +127,11 @@ const overlayImpulses = computed(() =>
 const overlayHarmonics = computed(() => overlays.value.filter((o) => o.visible && o.harmonicCurves?.length))
 
 const { isDark } = useAppTheme()
+const lineStyles = useLineStyles()
+/** An order's swatch: its `impulse.hN` line, the colour the harmonics chart draws it in. */
+function orderColor(order: number): string {
+  return resolveLineStyle(impulseHarmonicRole(order), isDark.value, lineStyles.settings.value, lineStyles.overrides.value).color
+}
 
 /**
  * The H2…H5 checkboxes: whether an order is on the chart, and the writer for its box.
@@ -583,7 +590,7 @@ defineExpose({ autofit, canAutofit, autofitTitle, autofitBlockedNote })
           @change="setHarmonicShown(order, ($event.target as HTMLInputElement).checked)"
         />
         <span class="flex-1">H{{ order }}</span>
-        <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ background: harmonicOrderColor(order, isDark) }"></span>
+        <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ background: orderColor(order) }"></span>
       </label>
     </template>
 

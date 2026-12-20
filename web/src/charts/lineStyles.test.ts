@@ -3,6 +3,7 @@ import {
   LINE_ROLES,
   cleanLineStyleOverrides,
   cleanLineStyleSettings,
+  impulseHarmonicRole,
   lineRoleGroups,
   resolveLineStyle,
   resolvedDashName,
@@ -12,8 +13,9 @@ import {
 import { fftOverlayStyle } from '../measurements/spectrumOverlayColors'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_SPECTRUM_KIND } from '../measurements/kinds'
-import { SWEEP_OVERLAY_DASH, curveRunDash, curveRunDashName, drawnOverlayDash, impedanceRunDash, impedanceRunDashName, sweepLineDash, sweepRunDashName } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, curveRunDash, curveRunDashName, drawnOverlayDash, familyRunDash, familyRunDashName, sweepOverlayDash, impedanceRunDash, impedanceRunDashName, sweepLineDash, sweepRunDashName } from '../measurements/sweepOverlayStyles'
 import { readFileSync } from 'node:fs'
+import { harmonicOrderColor } from '../measurements/harmonicOrders'
 import { RESPONSE_HISTORY_COLORS, crosstalkRunDash, crosstalkRunDashName, responseResultPair } from '../measurements/responseOverlayColors'
 
 describe('the built-in defaults', () => {
@@ -312,5 +314,62 @@ describe('the curve screens (CMRR, input noise, monitor, wow & flutter, pot trac
       }
       expect(card, name).toContain('<LegendLineChip')
     }
+  })
+})
+
+describe('the impulse screen’s curve views (impulse, harmonics, step, decay)', () => {
+  // An impulse result as History loads it: a trace and harmonic curves, never sweep points.
+  const overlay = (id: number, visible = true) => ({ id, visible, impulseTrace: {}, harmonicCurves: [{ order: 2 }] }) as unknown as OverlayEntry
+
+  // The constants the three charts and harmonicOrders.ts drew with before line styles existed, written out.
+  it('keep their colours and dashes as they were', () => {
+    expect(resolveLineStyle('impulse.trace', false, {})).toEqual({ color: '#1d6fd0', dash: undefined })
+    expect(resolveLineStyle('impulse.trace', true, {}).color).toBe('#60a5fa')
+    expect(resolveLineStyle('impulse.fit', false, {})).toEqual({ color: '#b45309', dash: [6, 4] })
+    expect(resolveLineStyle('impulse.fit', true, {}).color).toBe('#f59e0b')
+    for (const order of [2, 3, 4, 5]) {
+      expect(resolveLineStyle(`impulse.h${order}`, false, {}).color).toBe(harmonicOrderColor(order, false))
+      expect(resolveLineStyle(`impulse.h${order}`, true, {}).color).toBe(harmonicOrderColor(order, true))
+      expect(LINE_ROLES[`impulse.h${order}`].colourOnly).toBe(true)
+    }
+    for (let i = 1; i <= 8; i++) expect(resolveLineStyle(`impulse.run.${i}`, false, {}).dash).toEqual(SWEEP_OVERLAY_DASH[i - 1])
+  })
+
+  it('draw an order past H5 in H5’s colour, as the chart always did', () => {
+    expect(impulseHarmonicRole(2)).toBe('impulse.h2')
+    expect(impulseHarmonicRole(5)).toBe('impulse.h5')
+    expect(impulseHarmonicRole(7)).toBe('impulse.h5')
+  })
+
+  // sweepOverlayDash counts over sweep points, which an impulse result never carries, so every stored
+  // impulse run was drawn solid -- the live run's own line -- on all four views until 2026-12-20.
+  it('give a stored run a dash of its own, which the old helper never could', () => {
+    const drawn = [overlay(5), overlay(9)]
+    expect(sweepOverlayDash(drawn, 5, true, null)).toBeNull()
+    expect(familyRunDash('impulse', drawn, 5, true, 'impulse.trace', {}, {})).toEqual(SWEEP_OVERLAY_DASH[0])
+    expect(familyRunDash('impulse', drawn, 9, true, 'impulse.trace', {}, {})).toEqual(SWEEP_OVERLAY_DASH[1])
+    expect(familyRunDash('impulse', drawn, 5, false, 'impulse.trace', {}, {})).toBeUndefined()
+    expect(familyRunDash('impulse', drawn, 5, false, 'impulse.h2', {}, {})).toBeUndefined()
+    expect(familyRunDash('impulse', drawn, 7, true, 'impulse.trace', {}, {})).toBeNull()
+    expect(familyRunDash('impulse', drawn, 9, true, 'impulse.trace', { 'impulse.run.2': { dash: 'dotted' } }, {})).toEqual([2, 2])
+    const own = { [resultLineKey(9, 'run')]: { dash: 'dashdot' as const } }
+    expect(familyRunDash('impulse', drawn, 9, true, 'impulse.trace', {}, own)).toEqual([8, 3, 2, 3])
+    expect(familyRunDashName('impulse', drawn, 9, true, 'impulse.trace', {}, own)).toBe('dashdot')
+    expect(familyRunDashName('impulse', drawn, 9, true, 'impulse.trace', {}, {})).toBe(LINE_ROLES['impulse.run.2']!.dash)
+  })
+
+  it('are read by every chart, the card and the rail rather than spelled', () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+    for (const name of ['ImpulseResponseChart', 'ImpulseHarmonicsChart', 'ImpulseAnalysisChart']) {
+      const chart = read(`../components/${name}.vue`)
+      expect(chart, name).toContain('useChartLines(() => props.lineStyleOverrides)')
+      expect(chart, name).toContain('.key.value')
+      expect(chart, name).not.toContain('sweepOverlayDash')
+      expect(chart, name).not.toContain('harmonicOrderColor')
+      for (const ink of ['#1d6fd0', '#60a5fa']) expect(chart, `${name} spells ${ink}`).not.toContain(ink)
+    }
+    expect(read('../components/ImpulseChartChrome.vue')).not.toContain('harmonicOrderColor')
+    expect(read('../components/ImpulseResponseDisplayPanel.vue')).not.toContain('harmonicOrderColor')
+    expect(read('../App.vue')).not.toMatch(/sweepOverlayDash\([^)]*null\)/)
   })
 })

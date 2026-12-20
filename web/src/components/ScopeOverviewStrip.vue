@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ScopeChannelSlice, ScopeRecordResponse } from '../api/client'
 import { useAppTheme } from '../composables/useAppTheme'
+import { useLineStyles } from '../composables/useLineStyles'
+import { scopeInks } from '../scope/traceInks'
 import {
   MIN_STRIP_BOX_PX,
   stripBox,
@@ -67,7 +69,9 @@ const { isDark } = useAppTheme()
 const STRIP_HEIGHT_PX = 56
 
 /** The channel colours the chart uses, so one signal is one colour wherever it is drawn. */
-const CHANNEL_COLORS = ['#3b82f6', '#f97316'] as const
+// The chart's own channel inks, through the line styles (scope/traceInks.ts).
+const lineStyles = useLineStyles()
+const CHANNEL_COLORS = computed(() => scopeInks(isDark.value, lineStyles.settings.value, lineStyles.overrides.value).channel)
 
 const THEME = {
   dark: { well: '#15181d', grid: '#404040', axis: '#a3a3a3', marker: '#f59e0b', box: '#e5e5e5', shade: 'rgba(0,0,0,0.45)' },
@@ -131,7 +135,7 @@ const channels = computed<StripChannel[]>(() => {
     const columns = columnsOf(slice)
     if (!columns) continue
     out.push({
-      color: CHANNEL_COLORS[slice.channel] ?? CHANNEL_COLORS[0],
+      color: CHANNEL_COLORS.value[slice.channel] ?? CHANNEL_COLORS.value[0],
       x0: slice.x0,
       dx: slice.dx,
       min: columns.min,
@@ -377,7 +381,7 @@ onBeforeUnmount(() => {
 // Everything the picture is made of. A plain redraw: there is no plot instance to rebuild, which is
 // the whole reason this is a canvas of its own rather than a second uPlot.
 watch(
-  [() => props.overview, () => props.window, () => props.bounds, () => props.showLeft, () => props.showRight, isDark],
+  [() => props.overview, () => props.window, () => props.bounds, () => props.showLeft, () => props.showRight, isDark, () => CHANNEL_COLORS.value.join()],
   draw,
   { deep: false },
 )

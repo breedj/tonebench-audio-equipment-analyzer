@@ -278,7 +278,9 @@ const displayChain = `flowchart TD
         The <strong>legend row</strong> starts with <strong>Show</strong> and the <strong>L</strong> and
         <strong>R</strong> switches. Then come <strong>Math 1</strong> and <strong>Math 2</strong> (click one to
         open the Math panel). Next is a chip for each selected measurement, with its ✕, and a <strong>+</strong>
-        to add more. Last is a chip for each stored capture that you ticked in History.
+        to add more. Last is a chip for each stored capture that you ticked in History. A small sample of a line
+        sits before L, R, each Math chip and each stored capture. Click it to change that line's colour. See
+        <em>Line colours</em> under <em>The chart</em>.
       </li>
     </ul>
     <p>The zoom bar sits under the legend row. The plot comes next, and the results drawer is under it.</p>
@@ -1545,8 +1547,37 @@ const displayChain = `flowchart TD
     </p>
     <p>
       The scope draws the left input in <strong>blue</strong> and the right input in <strong>orange</strong>. The legend row's <strong>L</strong> and <strong>R</strong> switches use the same colours. Math 1 is violet and Math 2
-      is dashed pink. Reference traces are teal and olive.
+      is dashed pink. Reference traces are teal and olive. These are the built-in colours; you can change them.
     </p>
+
+    <h3>Line colours</h3>
+    <p>
+      Click the small sample before a chip on the legend row to change that line for this measurement only.
+    </p>
+    <ul>
+      <li>
+        <strong>L</strong> and <strong>R</strong>: colour only. A trace you captured is always drawn solid. A dash
+        beats against the sample grid and seems to shimmer as the window moves.
+      </li>
+      <li><strong>Math 1</strong> and <strong>Math 2</strong>: colour and style.</li>
+      <li>
+        The <strong>Residual</strong> chip appears while the THD residual is drawn. It has a sample for each input:
+        colour and style.
+      </li>
+      <li>
+        A stored capture: colour only, the same for both of its inputs. Without one, its left input is teal and its
+        right input olive, a little paler for each capture after the first.
+      </li>
+      <li>
+        <strong>Reset</strong> puts the line back to the bench's own, set in Configuration &#9656;
+        <strong>Chart lines</strong>, in the <em>Oscilloscope</em> group. That group also holds the mask and the
+        X–Y figure.
+      </li>
+      <li>
+        The zoom bar, the Math and measurement pickers, History, reports and screenshots use the same colours. The
+        eye view keeps its own blue and orange until you choose a colour for L or R.
+      </li>
+    </ul>
 
     <h3>The zoom bar</h3>
     <p>

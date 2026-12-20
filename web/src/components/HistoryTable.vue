@@ -47,6 +47,8 @@ import { useImpedance } from '../composables/useImpedance'
 import { useOutputImpedance } from '../composables/useOutputImpedance'
 import { fftOverlayColor } from '../measurements/spectrumOverlayColors'
 import { useLineStyles } from '../composables/useLineStyles'
+import { useOscilloscope } from '../composables/useOscilloscope'
+import { scopeInks, storedCaptureSwatch } from '../scope/traceInks'
 import { openSimulationImport } from '../measurements/simulationImport'
 import AnnotationToggle from './AnnotationToggle.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
@@ -103,6 +105,7 @@ async function toggleShown(item: MeasurementSummary) {
 
 // The chart line styles, so a swatch is the colour the chart draws its run in (charts/lineStyles.ts).
 const lineStyles = useLineStyles()
+const { record: scopeRecord } = useOscilloscope()
 
 /**
  * The swatch: how the chart tells this run apart — a colour on the FFT and response charts, a dash
@@ -146,6 +149,13 @@ function swatchFor(resultId: number): { color?: string; dash?: string } | null {
       screen === 'Impedance' ? impedanceTraces.value.some((t) => t.kind === 'Impedance') : outputImpedanceTrace.value !== null
     const dash = impedanceRunDash(visibleCurveOverlays(overlays.value, screen), resultId, live, lineStyles.settings.value, lineStyles.overrides.value)
     return { dash: dashAttr(dash) ?? '' }
+  }
+  if (screen === 'Oscilloscope') {
+    // A stored capture is told apart by its colour, the scope drawing nothing it captured dashed.
+    const live = (scopeRecord.value?.channels?.length ?? 0) > 0
+    const inks = scopeInks(isDark.value, lineStyles.settings.value, lineStyles.overrides.value)
+    const color = storedCaptureSwatch(overlays.value, resultId, live, inks, lineStyles.overrides.value)
+    if (color) return { color }
   }
   return { dash: '' }
 }

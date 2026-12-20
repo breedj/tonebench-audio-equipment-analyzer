@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { DecayPalette, ScopeRecordResponse } from '../api/client'
 import { useAppTheme } from '../composables/useAppTheme'
+import { useLineStyles } from '../composables/useLineStyles'
+import { chosenLineColor, type LineStyleOverrides } from '../charts/lineStyles'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import { CHART_EXPORT_HEADER_PX, composeChartPng, type ChartExportOptions } from '../charts/exportChart'
 import { fitTransform, type PlaneTransform, type Viewport } from '../charts/planeTransform'
@@ -67,6 +69,8 @@ const props = withDefaults(
     intensityPalette?: DecayPalette
     /** The open measurement, so a switch throws the accumulated picture away. */
     persistenceKey?: string | number
+    /** The measurement's own line styles; absent on screen, where the store's are read. A report passes its type's. */
+    lineStyleOverrides?: LineStyleOverrides
   }>(),
   {
     voltOffsetV: 0,
@@ -108,7 +112,20 @@ function color(pair: readonly string[]): string {
 
 const eye = computed(() => props.record?.eye ?? null)
 
-const traceColors = computed(() => TRACE_COLORS[eye.value?.channel === 1 ? 1 : 0])
+/**
+ * The channel's pair, with the waveform view's Left or Right colour in place of a half somebody set
+ * (charts/lineStyles.ts): the eye keeps its own shade until then, so nothing moved for a bench that
+ * never chose one.
+ */
+const lineStyles = useLineStyles()
+function channelPair(channel: number): [string, string] {
+  const role = channel === 1 ? 'scope.right' : 'scope.left'
+  const base = TRACE_COLORS[channel === 1 ? 1 : 0]
+  const o = props.lineStyleOverrides ?? lineStyles.overrides.value
+  const s = lineStyles.settings.value
+  return [chosenLineColor(role, false, s, o) ?? base[0], chosenLineColor(role, true, s, o) ?? base[1]]
+}
+const traceColors = computed(() => channelPair(eye.value?.channel === 1 ? 1 : 0))
 
 /** The x axis is one fold, from its start, in whatever unit that span is read in. */
 const spanMs = computed(() => toChartMs(eye.value?.foldSeconds ?? 0.001))
@@ -449,7 +466,7 @@ async function exportPng({ width, height }: ChartExportOptions): Promise<Blob> {
     headerHeight: header,
     title: `Oscilloscope · Eye${detail}`,
     legend: [
-      { label: figure?.channel === 1 ? 'Right input' : 'Left input', color: TRACE_COLORS[figure?.channel === 1 ? 1 : 0][0] },
+      { label: figure?.channel === 1 ? 'Right input' : 'Left input', color: channelPair(figure?.channel === 1 ? 1 : 0)[0] },
       { label: 'Widest spread', color: SPREAD_COLOR[0] },
     ],
   })
@@ -507,7 +524,7 @@ onBeforeUnmount(() => {
 
 watch(() => props.record, () => redrawWithAccumulation())
 watch(
-  () => [props.voltsPerDivision, props.voltOffsetV, isDark.value, chartHeight.value] as const,
+  () => [props.voltsPerDivision, props.voltOffsetV, isDark.value, chartHeight.value, traceColors.value.join()] as const,
   () => draw(),
 )
 watch(

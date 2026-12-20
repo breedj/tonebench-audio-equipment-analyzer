@@ -226,6 +226,47 @@ function impedanceRoles(): Record<string, LineRole> {
   }
 }
 
+const SCOPE_GROUP = 'Oscilloscope'
+/**
+ * What the Chart lines page says where a scope trace has no style: everything drawn from the capture
+ * is solid (Joost, 2026-11-21), a dash beating against the sample grid and shimmering as the window
+ * moves -- which is also why these are colour-only.
+ */
+const SCOPE_SOLID: LineRole['note'] = {
+  text: 'Solid',
+  title: 'Drawn solid on the oscilloscope: a dash beats against the sample grid and shimmers as the window moves.',
+}
+
+/**
+ * OscilloscopeScreenChart, its zoom strip and its X-Y figure. One colour for both themes, as the
+ * chart has always drawn. A derived trace (the residual, the math traces) keeps a dash, which says
+ * it is not a measured waveform; the captured ones and the stored ones are colour-only.
+ */
+function scopeRoles(): Record<string, LineRole> {
+  const solid = (label: string, colour: string): LineRole => ({
+    label,
+    group: SCOPE_GROUP,
+    light: colour,
+    dark: colour,
+    dash: 'solid',
+    colourOnly: true,
+    note: SCOPE_SOLID,
+  })
+  return {
+    'scope.left': solid('Left input', '#3b82f6'),
+    'scope.right': solid('Right input', '#f97316'),
+    'scope.residual.left': { label: 'Left residual', group: SCOPE_GROUP, light: '#93c5fd', dark: '#93c5fd', dash: 'dashed', pattern: [4, 3] },
+    'scope.residual.right': { label: 'Right residual', group: SCOPE_GROUP, light: '#fdba74', dark: '#fdba74', dash: 'dashed', pattern: [4, 3] },
+    'scope.math.1': { label: 'Math 1', group: SCOPE_GROUP, light: '#a855f7', dark: '#a855f7', dash: 'solid' },
+    'scope.math.2': { label: 'Math 2', group: SCOPE_GROUP, light: '#ec4899', dark: '#ec4899', dash: 'dashed', pattern: [7, 4] },
+    // A stored capture's own hue family, a later one lifted toward white (scope/references.ts).
+    'scope.ref.left': solid('Stored capture, left', '#0d9488'),
+    'scope.ref.right': solid('Stored capture, right', '#65a30d'),
+    'scope.mask': { ...solid('Pass/fail mask', '#ea580c'), note: { text: 'Filled band', title: 'The mask is drawn as the band between its edges.' } },
+    'scope.xy': { ...solid('X-Y figure', '#0f766e'), dark: '#2dd4bf' },
+  }
+}
+
 export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
   'fft.live.left': { label: 'Left input', group: 'Spectrum', light: '#1D6FD0', dark: '#1D6FD0', dash: 'solid' },
   'fft.live.right': { label: 'Right input', group: 'Spectrum', light: '#1D6FD0', dark: '#1D6FD0', dash: 'dashed' },
@@ -243,6 +284,7 @@ export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
   ...responseRoles(),
   ...crosstalkRoles(),
   ...impedanceRoles(),
+  ...scopeRoles(),
 }
 
 /** The sections of the configuration page, in the order their roles were declared. */
@@ -318,6 +360,23 @@ export function resolveLineStyle(
   const chosen = isLineDash(own?.dash) ? own.dash : isLineDash(global?.dash) && !base.colourOnly ? global.dash : null
   const dash = chosen !== null ? dashPattern(chosen) : base.pattern ? [...base.pattern] : dashPattern(base.dash)
   return { color, dash }
+}
+
+/**
+ * The colour somebody chose for a role -- on the measurement or on the bench -- or null where it is
+ * still the built-in. For a drawing that keeps a built-in shade of its own and follows only a
+ * deliberate choice, the scope's eye view being the one.
+ */
+export function chosenLineColor(
+  role: string,
+  dark: boolean,
+  settings: LineStyleSettings | null | undefined,
+  overrides?: LineStyleOverrides | null,
+): string | null {
+  const own = overrides?.[role]?.color
+  if (isLineColor(own)) return own
+  const themed = dark ? settings?.[role]?.dark : settings?.[role]?.light
+  return isLineColor(themed) ? themed : null
 }
 
 /**

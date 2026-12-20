@@ -25,6 +25,11 @@ import { formatScopeTime, timePerDivisionFor } from '../scope/timeAxis'
 import { VOLTS_PER_DIVISION_LADDER, formatVoltsPerDivision, snapVoltsPerDivision, voltWindow } from '../scope/voltAxis'
 import { SCOPE_VIEWS_OFFERED, scopeViewIsXy, type ScopeView } from '../scope/xy'
 import ChartZoomControls from './ChartZoomControls.vue'
+import LineStylePicker from './LineStylePicker.vue'
+import { LINE_ROLES, resolveLineStyle, resolvedDashName, resultLineKey, type LineStyleOverride } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
+import { useAppTheme } from '../composables/useAppTheme'
+import { scopeInks, storedCaptureSwatch } from '../scope/traceInks'
 import ExpandToggle from './ExpandToggle.vue'
 import ScopeToggleIcon from './ScopeToggleIcon.vue'
 import StepperTile from './StepperTile.vue'
@@ -196,36 +201,79 @@ const drawingInForce = computed(() => !drawingNeedsRawSlice(drawing.value) || re
 
 // --- The legend row -------------------------------------------------------------------------
 
-const MATH_INK: Record<ScopeMathSlot, string> = { 1: '#7c3aed', 2: '#db2777' }
+/**
+ * The line styles (charts/lineStyles.ts): every sample and ink on this row is its trace's, from the
+ * open measurement's own choice, then the bench's, then the built-in -- what the chart draws
+ * (scope/traceInks.ts). The math inks here were a shade darker than the traces until 2026-12-20.
+ */
+const { isDark } = useAppTheme()
+const { settings: lineStyleSettings, overrides: storedOverrides, setOverride } = useLineStyles()
+const inks = computed(() => scopeInks(isDark.value, lineStyleSettings.value, storedOverrides.value))
+function lineOf(role: string) {
+  const resolved = resolveLineStyle(role, isDark.value, lineStyleSettings.value, storedOverrides.value)
+  return {
+    role,
+    label: LINE_ROLES[role]?.label ?? role,
+    color: resolved.color,
+    dash: resolved.dash,
+    dashName: resolvedDashName(role, lineStyleSettings.value, storedOverrides.value),
+    overridden: storedOverrides.value[role] !== undefined,
+  }
+}
+function changeLine(key: string, override: LineStyleOverride) {
+  setOverride(key, { ...storedOverrides.value[key], ...override })
+}
+
 const mathChips = computed(() =>
   SCOPE_MATH_SLOTS.map((slot) => {
     const spec = props.maths[slot - 1]
     const on = mathSpecDraws(spec)
-    return { slot, on, text: on ? mathSpecLabel(spec) : 'off', ink: MATH_INK[slot] }
+    return { slot, on, text: on ? mathSpecLabel(spec) : 'off', line: lineOf(`scope.math.${slot}`) }
   }),
+)
+
+/** The residual's two lines, one per captured input, while the residual is drawn. */
+const residualLines = computed(() =>
+  showResidual.value
+    ? (['left', 'right'] as const).filter((k) => props.captured[k]).map((k) => lineOf(`scope.residual.${k}`))
+    : [],
 )
 
 /** A reading's ink is its source's: the trace it was taken off. */
 function rowInk(row: ScopeMeasurementRow): string {
-  if (row.sourceLabel === 'Left') return 'border-l-blue-500'
-  if (row.sourceLabel === 'Right') return 'border-l-orange-500'
-  if (row.sourceLabel.startsWith('Math 1')) return 'border-l-violet-600'
-  if (row.sourceLabel.startsWith('Math 2')) return 'border-l-pink-600'
-  return 'border-l-neutral-400'
+  if (row.sourceLabel === 'Left') return inks.value.channel[0]
+  if (row.sourceLabel === 'Right') return inks.value.channel[1]
+  if (row.sourceLabel.startsWith('Math 1')) return inks.value.math[0]
+  if (row.sourceLabel.startsWith('Math 2')) return inks.value.math[1]
+  return '#a3a3a3'
 }
 
-/** Every stored capture this screen can draw, drawn or not; the eye is the same as History's. */
-const historyChips = computed(() =>
-  props.overlays
+/**
+ * Every stored capture this screen can draw, drawn or not; the eye is the same as History's. A
+ * drawn one carries its ink and a picker for a colour of its own (`result:<id>:run`, both channels).
+ */
+const historyChips = computed(() => {
+  const live = (record.value?.channels?.length ?? 0) > 0
+  return props.overlays
     .filter((o) => o.scopeRecord != null && curveOverlayScreen(o.detail.kind) === 'Oscilloscope')
-    .map((o) => ({ id: o.id, name: o.detail.name, visible: o.visible })),
-)
+    .map((o) => {
+      const key = resultLineKey(o.id, 'run')
+      return {
+        id: o.id,
+        name: o.detail.name,
+        visible: o.visible,
+        key,
+        ink: storedCaptureSwatch(props.overlays, o.id, live, inks.value, storedOverrides.value) ?? inks.value.reference[0],
+        overridden: storedOverrides.value[key]?.color != null,
+      }
+    })
+})
 
-/** The scope chart's own trace inks (OscilloscopeScreenChart's CHANNEL_COLORS). */
-const LEGEND_CHANNELS = [
-  { key: 'left', letter: 'L', name: 'Left', ink: '#3b82f6' },
-  { key: 'right', letter: 'R', name: 'Right', ink: '#f97316' },
-] as const
+/** The scope chart's own trace inks, through the line styles. */
+const LEGEND_CHANNELS = computed(() => [
+  { key: 'left' as const, letter: 'L', name: 'Left', ink: inks.value.channel[0], line: lineOf('scope.left') },
+  { key: 'right' as const, letter: 'R', name: 'Right', ink: inks.value.channel[1], line: lineOf('scope.right') },
+])
 /** Lit only while it is both asked for and captured, as ChannelPair did. */
 function channelLit(key: 'left' | 'right'): boolean {
   return (key === 'left' ? showLeft.value : showRight.value) && props.captured[key]
@@ -564,9 +612,18 @@ const STEPPER_INPUT =
          colour when drawn, the letter in that colour when not -- the chip row's own height, where
          ChannelPair's segment track stood a dozen pixels taller than everything beside it. A
          channel that is not being captured is disabled and says where to turn it on. -->
+    <template v-for="ch in LEGEND_CHANNELS" :key="ch.key">
+    <LineStylePicker
+      :label="ch.line.label"
+      :color="ch.line.color"
+      :dash="undefined"
+      dash-name="solid"
+      colour-only
+      :overridden="ch.line.overridden"
+      @change="changeLine(ch.line.role, { color: $event.color })"
+      @reset="setOverride(ch.line.role, null)"
+    />
     <button
-      v-for="ch in LEGEND_CHANNELS"
-      :key="ch.key"
       type="button"
       class="flex h-[28px] w-[30px] shrink-0 items-center justify-center rounded-md border text-[12px] font-bold disabled:cursor-not-allowed disabled:opacity-40"
       :style="channelLit(ch.key) ? { backgroundColor: ch.ink, borderColor: ch.ink, color: '#ffffff' } : { color: ch.ink }"
@@ -584,19 +641,48 @@ const STEPPER_INPUT =
     >
       {{ ch.letter }}
     </button>
-    <button
-      v-for="chip in mathChips"
-      :key="chip.slot"
-      type="button"
-      :class="[CHIP, chip.on ? CHIP_ON : CHIP_OFF]"
-      :title="`Math ${chip.slot}: ${chip.on ? chip.text : 'no trace'}. Opens the Math panel to choose the operation and its inputs.`"
-      @click="emit('openMath', chip.slot)"
-    >
-      <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
-        <line x1="0" y1="3" x2="16" y2="3" :stroke="chip.ink" stroke-width="2" :stroke-dasharray="chip.slot === 2 ? '4 2' : undefined" />
-      </svg>
-      Math {{ chip.slot }} · {{ chip.text }}
-    </button>
+    </template>
+    <span v-for="chip in mathChips" :key="chip.slot" :class="[CHIP, chip.on ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+      <LineStylePicker
+        :label="chip.line.label"
+        :color="chip.line.color"
+        :dash="chip.line.dash"
+        :dash-name="chip.line.dashName"
+        :overridden="chip.line.overridden"
+        @change="changeLine(chip.line.role, $event)"
+        @reset="setOverride(chip.line.role, null)"
+      />
+      <button
+        type="button"
+        class="ml-1 h-full"
+        :title="`Math ${chip.slot}: ${chip.on ? chip.text : 'no trace'}. Opens the Math panel to choose the operation and its inputs.`"
+        @click="emit('openMath', chip.slot)"
+      >
+        Math {{ chip.slot }} · {{ chip.text }}
+      </button>
+    </span>
+    <span v-if="residualLines.length > 0" :class="[CHIP, CHIP_ON, 'gap-0 pl-1']">
+      <LineStylePicker
+        v-for="line in residualLines"
+        :key="line.role"
+        :label="line.label"
+        :color="line.color"
+        :dash="line.dash"
+        :dash-name="line.dashName"
+        :overridden="line.overridden"
+        @change="changeLine(line.role, $event)"
+        @reset="setOverride(line.role, null)"
+      />
+      <button
+        type="button"
+        class="ml-1 h-full"
+        aria-pressed="true"
+        title="The THD residual: each trace with its fundamental taken out. Hide it."
+        @click="showResidual = false"
+      >
+        Residual
+      </button>
+    </span>
 
     <template v-if="props.rows.length > 0">
       <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
@@ -604,7 +690,7 @@ const STEPPER_INPUT =
         v-for="row in props.rows"
         :key="row.key"
         class="group inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-lg border border-l-[3px] border-neutral-200 pl-2 pr-1 dark:border-neutral-700"
-        :class="rowInk(row)"
+        :style="{ borderLeftColor: rowInk(row) }"
         :title="`${row.sourceLabel} · ${row.title}`"
         data-scope-reading
       >
@@ -633,17 +719,28 @@ const STEPPER_INPUT =
 
     <template v-if="historyChips.length > 0">
       <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
-      <button
-        v-for="chip in historyChips"
-        :key="chip.id"
-        type="button"
-        :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-        :aria-pressed="chip.visible"
-        :title="`${chip.name} — a stored capture drawn under the live one. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
-        @click="setOverlayVisible(chip.id, !chip.visible)"
-      >
-        <span class="truncate">{{ chip.name }}</span>
-      </button>
+      <span v-for="chip in historyChips" :key="chip.id" :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[240px] gap-0 pl-1']">
+        <LineStylePicker
+          v-if="chip.visible"
+          :label="chip.name"
+          :color="chip.ink"
+          :dash="undefined"
+          dash-name="solid"
+          colour-only
+          :overridden="chip.overridden"
+          @change="changeLine(chip.key, { color: $event.color })"
+          @reset="setOverride(chip.key, null)"
+        />
+        <button
+          type="button"
+          class="ml-1 h-full min-w-0 truncate"
+          :aria-pressed="chip.visible"
+          :title="`${chip.name} — a stored capture drawn under the live one. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
+          @click="setOverlayVisible(chip.id, !chip.visible)"
+        >
+          {{ chip.name }}
+        </button>
+      </span>
     </template>
   </div>
 </template>

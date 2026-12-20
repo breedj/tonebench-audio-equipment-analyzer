@@ -6143,6 +6143,7 @@ function buildLiveSubject(): ReportSubject | null {
       // window *is* the measurement being reported rather than a view of a wider one.
       record: scopeRecord.value,
       display: currentScopeDisplay(),
+      lineStyleOverrides: lineStyleOverrides.value,
       // Only what the table is actually showing: a statistic for a row nobody chose would be
       // printed by nothing and is the kind of thing that quietly grows a report.
       measurementStats: Object.fromEntries(

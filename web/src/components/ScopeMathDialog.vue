@@ -17,6 +17,7 @@
  * and committed on Apply so Cancel really discards.</p>
  */
 import { computed, ref, watch } from 'vue'
+import { useScopeInks } from '../composables/useScopeInks'
 import Modal from './Modal.vue'
 import PickerFigureWell from './PickerFigureWell.vue'
 import PickerSectionHeading from './PickerSectionHeading.vue'
@@ -81,16 +82,18 @@ const staged = computed<ScopeMathSpec>(() => ({
  * <p>A dialog reaching into `OscilloscopeScreenChart` for them would be the wrong way round; what
  * matters is that the picture of a math channel is drawn in the ink that channel will appear in.</p>
  */
-const MATH_INK = ['#a855f7', '#ec4899'] as const
-const CHANNEL_INK = { ch0: '#3b82f6', ch1: '#f97316' } as const
+// The traces' own inks, through the line styles (scope/traceInks.ts).
+const scopeInk = useScopeInks()
+const MATH_INK = computed(() => scopeInk.value.math)
+const CHANNEL_INK = computed(() => ({ ch0: scopeInk.value.channel[0], ch1: scopeInk.value.channel[1] }))
 
-const resultColor = computed(() => MATH_INK[props.slot - 1] ?? MATH_INK[0])
+const resultColor = computed(() => MATH_INK.value[props.slot - 1] ?? MATH_INK.value[0])
 
 const sourceOptions = computed(() =>
   SCOPE_MATH_SOURCES.map((source) => ({
     value: source,
     label: SCOPE_MATH_SOURCE_LABELS[source],
-    dot: CHANNEL_INK[source],
+    dot: CHANNEL_INK.value[source],
     // Never disabled for being absent from the capture: a math channel outlives one run, and the
     // note below says it instead. The picker dialog's own rule.
     title: source === 'ch0' ? 'The left input.' : 'The right input.',
@@ -124,10 +127,10 @@ const resultParts = computed(() => {
     .filter((piece) => piece.length > 0)
     .map((piece) => {
       if (piece === 'A') {
-        return { text: SCOPE_MATH_SOURCE_LABELS[sourceA.value], color: CHANNEL_INK[sourceA.value] }
+        return { text: SCOPE_MATH_SOURCE_LABELS[sourceA.value], color: CHANNEL_INK.value[sourceA.value] }
       }
       if (piece === 'B') {
-        return { text: SCOPE_MATH_SOURCE_LABELS[sourceB.value], color: CHANNEL_INK[sourceB.value] }
+        return { text: SCOPE_MATH_SOURCE_LABELS[sourceB.value], color: CHANNEL_INK.value[sourceB.value] }
       }
       return { text: piece, color: null as string | null }
     })

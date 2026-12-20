@@ -187,7 +187,7 @@ const { showPage } = useManual()
     <p>
       This tab sets the colour and line style of each line the charts draw. The lines are grouped by chart. So far
       the lines of the FFT chart, the THD and IMD sweep charts, the frequency response charts, the crosstalk
-      chart and the impedance and output impedance charts are here.
+      chart, the impedance and output impedance charts and the oscilloscope are here.
     </p>
     <ul>
       <li>
@@ -201,6 +201,10 @@ const { showPage } = useManual()
       <li>
         On the sweep charts a trace's colour is its quantity's, so a <strong>Stored result</strong> row sets the
         dash that tells that run apart and no colour. Its colour columns say <em>By quantity</em>.
+      </li>
+      <li>
+        Every line on the oscilloscope that comes from a capture is drawn solid, so its Style column says
+        <em>Solid</em>. Only the math traces and the residual take a style.
       </li>
       <li>A change takes effect at once, on every chart that is open. There is no Save button.</li>
       <li><strong>Reset</strong> puts one line back to its built-in colour. <strong>Reset all to built-in</strong> does all of them.</li>

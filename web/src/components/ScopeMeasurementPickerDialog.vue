@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useScopeInks } from '../composables/useScopeInks'
 import Modal from './Modal.vue'
 import PickerFigureWell from './PickerFigureWell.vue'
 import PickerSectionHeading from './PickerSectionHeading.vue'
@@ -86,12 +87,13 @@ const SOURCE_FALLBACK_LABELS: Record<string, string> = {
  * display rail's own pair gives: a dialog reaching into a chart to colour a dot is the wrong way
  * round, and these are the app's convention rather than that component's.</p>
  */
-const SOURCE_INK: Record<string, string> = {
-  ch0: '#3b82f6',
-  ch1: '#f97316',
-  math1: '#a855f7',
-  math2: '#ec4899',
-}
+const scopeInk = useScopeInks()
+const SOURCE_INK = computed<Record<string, string>>(() => ({
+  ch0: scopeInk.value.channel[0],
+  ch1: scopeInk.value.channel[1],
+  math1: scopeInk.value.math[0],
+  math2: scopeInk.value.math[1],
+}))
 
 const sourceOptions = computed(() =>
   SCOPE_SELECTION_SOURCES.map((key) => {
@@ -100,7 +102,7 @@ const sourceOptions = computed(() =>
     return {
       value: key,
       label: live?.label ?? SOURCE_FALLBACK_LABELS[key] ?? key,
-      dot: SOURCE_INK[key],
+      dot: SOURCE_INK.value[key],
       // How many readings this source already holds, across every tab: the one number that says
       // where the chosen ones went, and the reason a reader opens a source they are not on.
       badge: count,

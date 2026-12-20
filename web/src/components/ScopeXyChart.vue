@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ScopeRecordResponse } from '../api/client'
 import type { DecayPalette } from '../api/client'
 import { useAppTheme } from '../composables/useAppTheme'
+import { useLineStyles } from '../composables/useLineStyles'
+import { lineStylePair, type LineStyleOverrides } from '../charts/lineStyles'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import { CHART_EXPORT_HEADER_PX, composeChartPng, type ChartExportOptions } from '../charts/exportChart'
 import { fitTransform, type PlaneTransform, type Viewport } from '../charts/planeTransform'
@@ -64,6 +66,8 @@ const props = withDefaults(
     persistenceKey?: string | number
     /** Drawn with the screen's chart card through the `chrome` slot; see OscilloscopeScreenChart. */
     chrome?: boolean
+    /** The measurement's own line styles; absent on screen, where the store's are read. A report passes its type's. */
+    lineStyleOverrides?: LineStyleOverrides
   }>(),
   {
     chrome: false,
@@ -90,7 +94,12 @@ const INSETS = { left: 62, right: 18, top: 16, bottom: 34 }
  * <p>A third hue rather than either channel's, for the math trace's reason: the figure belongs to
  * neither input, and painting it blue would read as the left one's.</p>
  */
-const TRACE_COLOR = ['#0f766e', '#2dd4bf'] as const
+// Through the line styles (`scope.xy`, charts/lineStyles.ts): the measurement's own, the bench's,
+// then the built-in teal this was as a constant.
+const lineStyles = useLineStyles()
+const TRACE_COLOR = computed(() =>
+  lineStylePair('scope.xy', lineStyles.settings.value, props.lineStyleOverrides ?? lineStyles.overrides.value),
+)
 const AXIS_COLOR = ['#4b5563', '#9ca3af'] as const
 const GRID_COLOR = ['#e5e7eb', '#374151'] as const
 const ZERO_COLOR = ['#9ca3af', '#6b7280'] as const
@@ -211,7 +220,7 @@ function paintIntensity(ctx: CanvasRenderingContext2D, box: { left: number; top:
     buffer,
     props.intensityMode,
     props.intensityPalette,
-    hexRgb(color(TRACE_COLOR)),
+    hexRgb(color(TRACE_COLOR.value)),
     intensityPixelCache,
   )
 
@@ -292,7 +301,7 @@ function renderScene(
   const grid = forExport ? GRID_COLOR[0] : color(GRID_COLOR)
   const zero = forExport ? ZERO_COLOR[0] : color(ZERO_COLOR)
   const guide = forExport ? GUIDE_COLOR[0] : color(GUIDE_COLOR)
-  const trace = forExport ? TRACE_COLOR[0] : color(TRACE_COLOR)
+  const trace = forExport ? TRACE_COLOR.value[0] : color(TRACE_COLOR.value)
   void dark
 
   const box = xyPlotBox(width, height, INSETS)
@@ -426,7 +435,7 @@ async function exportPng({ width, height }: ChartExportOptions): Promise<Blob> {
     plotCanvas: off,
     headerHeight: header,
     title: `Oscilloscope · X–Y${detail}`,
-    legend: [{ label: 'Left against right', color: TRACE_COLOR[0] }],
+    legend: [{ label: 'Left against right', color: TRACE_COLOR.value[0] }],
   })
 }
 
@@ -484,7 +493,7 @@ onBeforeUnmount(() => {
 })
 
 watch(() => props.record, () => redrawWithAccumulation())
-watch(() => [props.voltsPerDivision, isDark.value, chartHeight.value] as const, () => draw())
+watch(() => [props.voltsPerDivision, isDark.value, chartHeight.value, TRACE_COLOR.value.join()] as const, () => draw())
 watch(
   () => [props.persistence, props.intensityMode, props.intensityPalette] as const,
   ([mode]) => {

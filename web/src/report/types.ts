@@ -236,6 +236,8 @@ export type ReportSubjectData =
        */
       record: ScopeRecordResponse | null
       display: ScopeDisplay
+      /** The measurement's own trace colours (charts/lineStyles.ts). Absent is none. */
+      lineStyleOverrides?: LineStyleOverrides
       /** Where the trigger line sits, and the band around it — drawn over the trace. */
       triggerLevelV: number
       triggerHysteresisV: number

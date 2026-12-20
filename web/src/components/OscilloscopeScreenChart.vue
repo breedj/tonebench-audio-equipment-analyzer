@@ -5,7 +5,10 @@ import 'uplot/dist/uPlot.min.css'
 import type { ScopeChannelSlice, ScopeRecordResponse, ScopeTriggerKind, ScopeTriggerSource } from '../api/client'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { overlayRunIndex } from '../measurements/sweepOverlayStyles'
-import { onScopeGrid, referenceInk } from '../scope/references'
+import { onScopeGrid } from '../scope/references'
+import { scopeInks, storedCaptureInk } from '../scope/traceInks'
+import type { LineStyleOverrides } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import { buildScopeMask, maskVerdict, NO_MASK_VERDICT, type ScopeMaskVerdict } from '../scope/mask'
 import { captureRateLabel, type ScopeCaptureRates } from '../scope/captureRates'
 import { accumulationBadge, type ScopeAccumulation } from '../scope/acquisition'
@@ -147,6 +150,11 @@ const cursors = defineModel<ScopeCursors>('cursors', { default: () => ({ ...DEFA
 // no default to `false`, which silently turned the ordinal badges off on every chart but the FFT's.
 const props = withDefaults(defineProps<{
   annotationNumbers?: boolean
+  /**
+   * The measurement's own line styles (charts/lineStyles.ts). Absent on screen, where the open
+   * measurement's are read from the store; a report passes the type it is printing.
+   */
+  lineStyleOverrides?: LineStyleOverrides
   /**
    * Drawn with the screen's chart card (ScopeChartChrome) through the `chrome` slot, which replaces
    * this chart's own header and expand button. Left out — a report — the chart is as it was.
@@ -351,8 +359,16 @@ const container = ref<HTMLDivElement | null>(null)
 const chartHeight = useResultChartHeight(root, container)
 const plot = shallowRef<uPlot | null>(null)
 
-/** The channel colours the FFT screen's waveform panel already uses, so one signal is one colour app-wide. */
-const CHANNEL_COLORS = ['#3b82f6', '#f97316'] as const
+/**
+ * Every trace ink through the line styles (scope/traceInks.ts); the built-ins are the constants this
+ * chart drew with, the channel colours the FFT screen's waveform panel uses too. Picked for the
+ * screen's theme, and for the light one while a picture is exported, a report being light.
+ */
+const lineStyles = useLineStyles()
+const lineOverrides = computed(() => props.lineStyleOverrides ?? lineStyles.overrides.value)
+const exportingLight = ref(false)
+const inks = computed(() => scopeInks(isDark.value && !exportingLight.value, lineStyles.settings.value, lineOverrides.value))
+const CHANNEL_COLORS = computed(() => inks.value.channel)
 
 // The cursor teal is neither channel's colour and not the trigger's amber, which is the whole
 // requirement: a line on this chart has to say what kind of line it is before it says where it is.
@@ -471,7 +487,6 @@ interface ChannelSeries {
  * channel's waveform with its fundamental taken out, so it has to read as belonging to it. The
  * dashing is what says it is derived rather than measured.</p>
  */
-const RESIDUAL_COLORS = ['#93c5fd', '#fdba74'] as const
 
 /**
  * The two math traces' colours.
@@ -484,8 +499,6 @@ const RESIDUAL_COLORS = ['#93c5fd', '#fdba74'] as const
  * <p><b>Math 2 is also dashed</b>, which is the half that is not decoration: two derived traces
  * that differ only in hue are one trace in a black-and-white report.</p>
  */
-const MATH_COLORS = ['#a855f7', '#ec4899'] as const
-const MATH_DASH = [7, 4]
 
 /**
  * The pass/fail band — an <em>area</em> around the reference rather than a pair of lines
@@ -497,12 +510,11 @@ const MATH_DASH = [7, 4]
  * curves. It is the same machinery the min/max band uses, which is why the mask is now <b>one</b>
  * series carrying its lower edge as a band rather than two series carrying a line each.</p>
  *
- * <p>Orange, as asked, and a <em>deeper</em> orange than the right input's #f97316 so the two are
+ * <p>Orange, as asked, and a <em>deeper</em> orange (`scope.mask`, charts/lineStyles.ts) than the right input's so the two are
  * not one colour; what makes it unmistakable anyway is that it is a filled band and the input is
  * a trace. Solid, with everything else on this chart that is drawn from data — see the dash note
  * on <code>ChannelSeries.dash</code>.</p>
  */
-const MASK_COLOR = '#ea580c'
 
 /**
  * How solid the mask's own fill is, against the 0.35 a min/max band is drawn at.
@@ -630,7 +642,7 @@ const series = computed(() => {
       label: reference.label,
       // Its own hue family, never the live channels' — see referenceInk. Solid, like everything
       // else here that is drawn from data.
-      color: referenceInk(slice.channel, reference.run),
+      color: storedCaptureInk(reference.resultId, slice.channel, reference.run, inks.value, lineOverrides.value),
       line,
       // Its min/max band only where it is the one reference on the chart -- the spectrum chart's
       // own rule (soleBandOverlay) and for its reason: a stored trace plotted as maxima alone
@@ -652,7 +664,7 @@ const series = computed(() => {
     channels.push({
       index: slice.channel,
       label: slice.channel === 0 ? 'Left' : 'Right',
-      color: CHANNEL_COLORS[slice.channel] ?? CHANNEL_COLORS[0],
+      color: CHANNEL_COLORS.value[slice.channel] ?? CHANNEL_COLORS.value[0],
       line: slice.raw ? pad(slice.samples) : pad(slice.max),
       band: slice.raw ? null : pad(slice.min),
       raw: slice.raw,
@@ -674,7 +686,8 @@ const series = computed(() => {
       channels.push({
         index: slice.channel,
         label: `${slice.channel === 0 ? 'Left' : 'Right'} residual`,
-        color: RESIDUAL_COLORS[slice.channel] ?? RESIDUAL_COLORS[0],
+        color: inks.value.residual[slice.channel === 1 ? 1 : 0],
+        dash: inks.value.residualDash[slice.channel === 1 ? 1 : 0],
         line: slice.raw ? pad(left.samples) : pad(left.max),
         band: slice.raw ? null : pad(left.min),
         raw: slice.raw,
@@ -700,12 +713,12 @@ const series = computed(() => {
     channels.push({
       index: -slot,
       label: mathSpecLabel(spec),
-      color: MATH_COLORS[slot - 1],
+      color: inks.value.math[slot - 1],
       line: raw ? pad(math.samples) : pad(math.max),
       band: raw ? null : pad(math.min),
       raw,
       scale: MATH_SCALES[slot - 1],
-      dash: slot === 2 ? MATH_DASH : undefined,
+      dash: inks.value.mathDash[slot - 1],
       math: true,
     })
   }
@@ -754,7 +767,7 @@ const series = computed(() => {
       bands.push({
         index: live.index,
         label: `Mask · ${live.label}`,
-        color: MASK_COLOR,
+        color: inks.value.mask,
         line: mask.upper,
         band: mask.lower,
         fillAlpha: MASK_FILL_ALPHA,
@@ -992,7 +1005,7 @@ watch(
 )
 
 /** Which trace the trigger watches — the line is drawn in that channel's own colour. */
-const triggerColor = computed(() => CHANNEL_COLORS[triggerChannel(props.triggerSource)] ?? CHANNEL_COLORS[0])
+const triggerColor = computed(() => CHANNEL_COLORS.value[triggerChannel(props.triggerSource)] ?? CHANNEL_COLORS.value[0])
 
 /** The per-division pair the status line quotes, the way a bench instrument does. */
 const timebaseLabel = computed(() => formatPerDivision(spanMs.value))
@@ -1116,8 +1129,7 @@ function minMaxBandPlugin(): uPlot.Plugin {
             ctx.globalAlpha = 1
             ctx.lineWidth = (channel.residual || channel.limit ? 1 : props.thickLines ? 2 : 1) * px
             ctx.lineJoin = 'round'
-            if (channel.residual) ctx.setLineDash([4 * px, 3 * px])
-            else if (channel.dash) ctx.setLineDash(channel.dash.map((d) => d * px))
+            if (channel.dash) ctx.setLineDash(channel.dash.map((d) => d * px))
             ctx.stroke(floor)
             ctx.restore()
           }
@@ -1932,7 +1944,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         side: 1 as const,
         label: mathSpecAxisLabel(props.maths[slot - 1]),
         size: 72,
-        stroke: MATH_COLORS[slot - 1],
+        stroke: inks.value.math[slot - 1],
         // No grid of its own: a second set of horizontals over the first would make both
         // unreadable, and the graticule belongs to the volts axis the waveforms are on.
         grid: { show: false },
@@ -1963,7 +1975,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         // weight would read as a second waveform. The mask's edges stay thin for their own
         // reason -- see `limit`. A reference is a trace and follows Thick lines like any other.
         width: channel.residual || channel.limit ? 1 : props.thickLines ? 2 : 1,
-        dash: channel.residual ? [4, 3] : channel.dash,
+        dash: channel.dash,
         // Dots: the samples and nothing joining them, which is the one mode that can never draw
         // something the analyzer did not measure. uPlot takes a null path builder for that.
         paths: dotsOnly.value ? () => null : undefined,
@@ -2381,6 +2393,9 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
       : { min: yWindow.value.bottomV, max: yWindow.value.topV }
 
   let u: uPlot | null = null
+  // The light theme's inks for the length of the export, a picture being light whatever the
+  // screen is -- `series` re-reads them.
+  exportingLight.value = true
   try {
     const { xMs, channels } = series.value
     const blank = [[], ...channels.map(() => [])] as unknown as uPlot.AlignedData
@@ -2409,6 +2424,7 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
       legend: channels.map((c) => ({ label: c.label, color: c.color })),
     })
   } finally {
+    exportingLight.value = false
     u?.destroy()
     host.remove()
   }
@@ -2674,6 +2690,8 @@ watch(
     // The drawing mode, because Dots replaces the series' own path builder, which uPlot reads at
     // construction -- a mode changed without a rebuild ticks and does nothing.
     () => props.drawing,
+    // The inks, which every series' stroke and dash is baked from at construction.
+    () => JSON.stringify(inks.value),
     () =>
       series.value.channels
         .map((c) => `${c.index}:${c.raw}:${c.residual === true}:${c.math === true}:${c.reference === true}`)

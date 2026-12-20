@@ -649,7 +649,7 @@ export async function renderView(
       if (display.chartView === 'XY') {
         const figure = await renderChartPng(
           ScopeXyChart,
-          { record, voltsPerDivision: display.voltsPerDivision, running: false },
+          { record, voltsPerDivision: display.voltsPerDivision, running: false, lineStyleOverrides: data.lineStyleOverrides ?? {} },
           options,
         )
         return { png: figure, caption: 'The left input against the right, with time thrown away' }
@@ -663,6 +663,7 @@ export async function renderView(
             voltsPerDivision: display.voltsPerDivision,
             voltOffsetV: display.voltOffsetV,
             running: false,
+            lineStyleOverrides: data.lineStyleOverrides ?? {},
           },
           options,
         )
@@ -697,6 +698,7 @@ export async function renderView(
           recordSeconds: data.recordSeconds,
           preTriggerFraction: data.preTriggerFraction,
           running: false,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
         },
         options,
       )

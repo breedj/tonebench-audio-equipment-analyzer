@@ -125,8 +125,8 @@ export const REFERENCE_INKS = ['#0d9488', '#65a30d'] as const
 /** How far each run past the first is lifted toward white. */
 export const REFERENCE_RUN_LIFT = 0.18
 
-export function referenceInk(channel: number, run: number): string {
-  const base = REFERENCE_INKS[channel === 1 ? 1 : 0]
+export function referenceInk(channel: number, run: number, inks: readonly [string, string] = REFERENCE_INKS): string {
+  const base = inks[channel === 1 ? 1 : 0]
   const lift = Math.min(0.54, Math.max(0, run - 1) * REFERENCE_RUN_LIFT)
   return lift === 0 ? base : mixHex(base, '#ffffff', lift)
 }

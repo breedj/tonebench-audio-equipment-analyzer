@@ -12,6 +12,7 @@
  * result is what the tile is offering — the operands are there to say what it was made from.</p>
  */
 import { computed } from 'vue'
+import { useScopeInks } from '../composables/useScopeInks'
 import { MATH_FIGURE_HEIGHT, MATH_FIGURE_WIDTH, scopeMathFigure } from '../scope/mathFigures'
 import type { ScopeMathSource } from '../scope/math'
 
@@ -30,7 +31,9 @@ const props = defineProps<{
  * `OscilloscopeScreenChart` to colour a 50-pixel figure is the wrong way round, and these two
  * values are the app's convention rather than that component's.
  */
-const CHANNEL_INK = { ch0: '#3b82f6', ch1: '#f97316' } as const
+// The traces' own inks, through the line styles (scope/traceInks.ts).
+const scopeInk = useScopeInks()
+const CHANNEL_INK = computed(() => ({ ch0: scopeInk.value.channel[0], ch1: scopeInk.value.channel[1] }))
 
 const figure = computed(() => scopeMathFigure(props.operation))
 </script>

@@ -198,7 +198,9 @@ describe('the panel', () => {
 
   it('draws each card in its chart curve’s colour and dash', () => {
     expect(panel).toContain('runColor(card.run)')
-    expect(panel).toContain('runDash(card.run)')
+    // The dash through the line styles, by the chart's own helper, so a run's own dash reaches the card.
+    expect(panel).toContain('cardDash(card)')
+    expect(panel).toContain('impedanceRunDash(props.overlays, id, liveDrawn')
     expect(panel).toContain('overlayRunIndex(slot, liveDrawn)')
   })
 

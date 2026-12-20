@@ -278,6 +278,55 @@ export function sweepOverlayStyledDash(
   return sweepLineDash(overlayRunIndex(idx, liveDrawn), 'sweep.thd', id, dark, settings, overrides)
 }
 
+/**
+ * The dash a stored impedance run is drawn with, through the line styles -- {@link sweepLineDash}'s
+ * rule over the `imp.*` roles: run 0 takes the |Z| line's style, every other run the bench's dash
+ * for its slot (`imp.run.N`), and a dash set on the result itself follows it. Its |Z| and phase
+ * curves share it, which is what matches them across the two axes. Null for a result not drawn.
+ */
+export function impedanceRunDash(
+  overlays: OverlayEntry[],
+  id: number,
+  liveDrawn: boolean,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): number[] | undefined | null {
+  const idx = impedanceOverlays(overlays).findIndex((o) => o.id === id)
+  if (idx < 0) return null
+  return runRoleDash('imp', overlayRunIndex(idx, liveDrawn), 'imp.z', id, settings, overrides)
+}
+
+/** The named style {@link impedanceRunDash} draws a run in, for the legend's picker. */
+export function impedanceRunDashName(
+  overlays: OverlayEntry[],
+  id: number,
+  liveDrawn: boolean,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): LineDash {
+  const own = overrides?.[resultLineKey(id, 'run')]?.dash
+  if (isLineDash(own)) return own
+  const idx = impedanceOverlays(overlays).findIndex((o) => o.id === id)
+  const run = idx < 0 ? 0 : overlayRunIndex(idx, liveDrawn)
+  if (run <= 0) return resolvedDashName('imp.z', settings, overrides)
+  return resolvedDashName(`imp.run.${((run - 1) % 8) + 1}`, settings)
+}
+
+/** {@link sweepLineDash} for any family whose runs are `<prefix>.run.N` roles. */
+function runRoleDash(
+  prefix: string,
+  runIdx: number,
+  quantityRole: string,
+  resultId: number,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): number[] | undefined {
+  const own = overrides?.[resultLineKey(resultId, 'run')]?.dash
+  if (isLineDash(own)) return dashPattern(own)
+  if (runIdx <= 0) return resolveLineStyle(quantityRole, false, settings, overrides).dash
+  return resolveLineStyle(`${prefix}.run.${((runIdx - 1) % 8) + 1}`, false, settings).dash
+}
+
 /** `stroke-dasharray` for an SVG swatch, from the same dash array uPlot is given. Empty string = solid. */
 export function dashAttr(dash: number[] | undefined | null): string | undefined {
   return dash && dash.length > 0 ? dash.join(',') : undefined
@@ -302,19 +351,6 @@ export function responseOverlays(overlays: OverlayEntry[]): OverlayEntry[] {
  */
 export function impedanceOverlays(overlays: OverlayEntry[]): OverlayEntry[] {
   return overlays.filter((o) => o.visible && o.impedanceTraces?.length)
-}
-
-/**
- * The dash pattern one stored impedance curve draws in — the same rule again, over the
- * impedance-shaped list. Its own list rather than the response one because the two are filtered by
- * which field an overlay carries, and an impedance result populates neither `sweepPoints` nor
- * `responseTraces`: sharing a helper would hand every impedance overlay a null dash and draw it
- * solid, indistinguishable from the live curve.
- */
-export function impedanceOverlayDash(overlays: OverlayEntry[], id: number, liveDrawn: boolean): number[] | null {
-  const idx = impedanceOverlays(overlays).findIndex((o) => o.id === id)
-  if (idx < 0) return null
-  return runDash(overlayRunIndex(idx, liveDrawn))
 }
 
 /**

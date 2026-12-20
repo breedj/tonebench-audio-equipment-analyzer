@@ -7,7 +7,10 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { useAppTheme } from '../composables/useAppTheme'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { curveOverlayScreen } from '../measurements/overlayScope'
-import { SWEEP_OVERLAY_DASH, impedanceOverlayDash } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, impedanceRunDash, impedanceRunDashName } from '../measurements/sweepOverlayStyles'
+import { LINE_ROLES, resolveLineStyle, resolvedDashName, resultLineKey, type LineStyleOverride } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
+import LineStylePicker from './LineStylePicker.vue'
 import { formatZoutDampingFactor, formatZoutOhms, zoutReadings, type ZoutReading } from '../outputImpedance/readings'
 import { formatHz } from '../response/format'
 import ChartZoomControls from './ChartZoomControls.vue'
@@ -117,17 +120,48 @@ const readoutChips = computed(() => {
   ]
 })
 
+/**
+ * The line styles (charts/lineStyles.ts), shared with the impedance screen's chart: each sample on
+ * this row is its line's, from the open measurement's own choice, then the bench's, then the built-in.
+ */
+const { settings: lineStyleSettings, overrides: storedOverrides, setOverride } = useLineStyles()
+function lineOf(role: string) {
+  const resolved = resolveLineStyle(role, isDark.value, lineStyleSettings.value, storedOverrides.value)
+  return {
+    label: LINE_ROLES[role]?.label ?? role,
+    color: resolved.color,
+    dash: resolved.dash,
+    dashName: resolvedDashName(role, lineStyleSettings.value, storedOverrides.value),
+    overridden: storedOverrides.value[role] !== undefined,
+  }
+}
+function changeLine(key: string, override: LineStyleOverride) {
+  setOverride(key, { ...storedOverrides.value[key], ...override })
+}
+const zLine = computed(() => lineOf('imp.z'))
+const phaseLine = computed(() => lineOf('imp.phase'))
+
 /** Every stored Zout result, drawn or not — the eye on each chip is the same as History's. */
 const historyChips = computed(() =>
   props.overlays
     .filter((o) => (o.impedanceTraces?.length ?? 0) > 0 && curveOverlayScreen(o.detail.kind) === 'OutputImpedance')
-    .map((o) => ({
-      id: o.id,
-      name: o.detail.name,
-      visible: o.visible,
-      // The chart's own rule, so a chip and its curve share a dash; none for a lone result drawn solid.
-      dash: ((o.visible ? impedanceOverlayDash(props.drawnOverlays, o.id, props.trace !== null) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
-    })),
+    .map((o) => {
+      // The chart's own rule, so a chip and its curves share a dash; a hidden one shows the first.
+      const dash = o.visible
+        ? impedanceRunDash(props.drawnOverlays, o.id, props.trace !== null, lineStyleSettings.value, storedOverrides.value)
+        : SWEEP_OVERLAY_DASH[0]
+      const key = resultLineKey(o.id, 'run')
+      return {
+        id: o.id,
+        name: o.detail.name,
+        visible: o.visible,
+        key,
+        dash: (dash ?? []).join(' '),
+        dashArray: dash ?? undefined,
+        dashName: impedanceRunDashName(props.drawnOverlays, o.id, props.trace !== null, lineStyleSettings.value, storedOverrides.value),
+        overridden: storedOverrides.value[key]?.dash !== undefined,
+      }
+    }),
 )
 
 // Set axis opens on the window on screen: the zoom when there is one, else the Range item's.
@@ -142,7 +176,6 @@ function applySetAxis(w: ZoomWindow) {
   void nextTick(() => emit('reset'))
 }
 
-const PHASE_COLOR = ['#7c3aed', '#a78bfa']
 const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
 const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
@@ -296,6 +329,18 @@ const segClass = (on: boolean) =>
   <!-- LEGEND ROW: the damping-factor axis and the phase, then the stored results with their eye. -->
   <div class="flex min-h-[36px] shrink-0 flex-wrap items-center gap-1.5 px-2.5 pb-1.5" data-output-impedance-legend>
     <span class="mr-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">Show</span>
+    <span v-if="props.trace !== null" :class="[CHIP, CHIP_ON, 'gap-1 pl-1']" title="The measured |Zout| curve.">
+      <LineStylePicker
+        :label="zLine.label"
+        :color="zLine.color"
+        :dash="zLine.dash"
+        :dash-name="zLine.dashName"
+        :overridden="zLine.overridden"
+        @change="changeLine('imp.z', $event)"
+        @reset="setOverride('imp.z', null)"
+      />
+      |Zout|
+    </span>
     <button
       type="button"
       :class="[CHIP, showDampingFactor ? CHIP_ON : CHIP_OFF]"
@@ -305,34 +350,54 @@ const segClass = (on: boolean) =>
     >
       DF axis
     </button>
-    <button
-      v-if="props.phaseAvailable"
-      type="button"
-      :class="[CHIP, showPhase ? CHIP_ON : CHIP_OFF]"
-      :aria-pressed="showPhase"
-      :title="`${showPhase ? 'Hide' : 'Draw'} the phase of Zout: positive is inductive (an output coil), near zero resistive.`"
-      @click="showPhase = !showPhase"
-    >
-      <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: PHASE_COLOR[isDark ? 1 : 0] }" aria-hidden="true"></span>
-      Phase
-    </button>
+    <span v-if="props.phaseAvailable" :class="[CHIP, showPhase ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+      <LineStylePicker
+        :label="phaseLine.label"
+        :color="phaseLine.color"
+        :dash="phaseLine.dash"
+        :dash-name="phaseLine.dashName"
+        :overridden="phaseLine.overridden"
+        @change="changeLine('imp.phase', $event)"
+        @reset="setOverride('imp.phase', null)"
+      />
+      <button
+        type="button"
+        class="ml-1 h-full"
+        :aria-pressed="showPhase"
+        :title="`${showPhase ? 'Hide' : 'Draw'} the phase of Zout: positive is inductive (an output coil), near zero resistive.`"
+        @click="showPhase = !showPhase"
+      >
+        Phase
+      </button>
+    </span>
 
     <template v-if="historyChips.length > 0">
       <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
-      <button
-        v-for="chip in historyChips"
-        :key="chip.id"
-        type="button"
-        :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-        :aria-pressed="chip.visible"
-        :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
-        @click="setOverlayVisible(chip.id, !chip.visible)"
-      >
-        <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+      <span v-for="chip in historyChips" :key="chip.id" :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[240px] gap-0 pl-1']">
+        <LineStylePicker
+          v-if="chip.visible"
+          :label="chip.name"
+          color="currentColor"
+          :dash="chip.dashArray"
+          :dash-name="chip.dashName"
+          style-only
+          :overridden="chip.overridden"
+          @change="changeLine(chip.key, { dash: $event.dash })"
+          @reset="setOverride(chip.key, null)"
+        />
+        <svg v-else width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="mx-1 shrink-0 overflow-visible">
           <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
         </svg>
-        <span class="truncate">{{ chip.name }}</span>
-      </button>
+        <button
+          type="button"
+          class="ml-1 h-full min-w-0 truncate"
+          :aria-pressed="chip.visible"
+          :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
+          @click="setOverlayVisible(chip.id, !chip.visible)"
+        >
+          {{ chip.name }}
+        </button>
+      </span>
     </template>
 
     <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>

@@ -187,7 +187,8 @@ const calFlow = `flowchart TD
       </li>
       <li>
         <strong>The legend row.</strong> Chips show or hide <strong>Phase</strong>, <strong>Coherence</strong>,
-        <strong>Short cal.</strong> and each stored result.
+        <strong>Short cal.</strong> and each stored result. Each chip starts with a sample of its line; see
+        <em>Line colours</em> below.
       </li>
     </ul>
     <p>
@@ -931,6 +932,29 @@ const calFlow = `flowchart TD
       impedance colour. While <strong>Phase</strong> is on, its phase uses the phase colour. Both use that entry's own
       dash.
     </p>
+
+    <h3>Line colours</h3>
+    <p>
+      Each line has a small sample at the start of its chip on the legend row. Click it to change that line for this
+      measurement only.
+    </p>
+    <ul>
+      <li>
+        <strong>|Z|</strong> (<strong>Locus</strong> on the complex plane), <strong>Phase</strong>,
+        <strong>Coherence</strong> and <strong>Short cal.</strong>: colour and style. The |Z| chip appears once
+        something is measured.
+      </li>
+      <li>
+        A stored result: its <strong>style</strong> only. Its |Z| and phase keep their colours and share that dash.
+        The style stays with the result when you tick others on or off.
+      </li>
+      <li>
+        <strong>Reset</strong> puts the line back to the bench's own, set in Configuration &#9656;
+        <strong>Chart lines</strong>, in the <em>Impedance and output impedance</em> group. The output impedance
+        screen uses the same group.
+      </li>
+      <li>History, the Readings tab, reports and screenshots use the same lines.</li>
+    </ul>
     <p>
       <strong>Coherence</strong> is the trust metric, as on the
       <a href="#" @click.prevent="showPage('frequency-response')">frequency response</a>. It falls wherever the divider

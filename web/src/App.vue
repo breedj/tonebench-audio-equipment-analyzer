@@ -6179,6 +6179,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = outputImpedanceWarning.value
     subject.data = {
       kind: 'outputImpedance',
+      lineStyleOverrides: lineStyleOverrides.value,
       trace: outputImpedanceTrace.value,
       display: currentOutputImpedanceDisplay(),
       nominalOhms: outputImpedanceNominalOhms.value,
@@ -6323,6 +6324,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = impedanceWarning.value
     subject.data = {
       kind: 'impedance',
+      lineStyleOverrides: lineStyleOverrides.value,
       traces: impedanceTraces.value,
       display: currentImpedanceDisplay(),
       dutType: impedanceDutType.value,

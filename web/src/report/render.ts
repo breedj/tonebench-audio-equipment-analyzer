@@ -562,6 +562,7 @@ export async function renderView(
           {
             traces,
             overlays: overlayEntries,
+            lineStyleOverrides: data.lineStyleOverrides ?? {},
             annotations: display.annotations,
             annotationView: 'Bode',
             annotationNumbers,
@@ -592,6 +593,7 @@ export async function renderView(
             // its locus chapter with the stored curves left off -- silently, the Bode chapter of the
             // same report having them.
             overlays: overlayEntries,
+            lineStyleOverrides: data.lineStyleOverrides ?? {},
             xFromHz: display.xFromHz,
             xToHz: display.xToHz,
             thickLines: display.thickLines,
@@ -613,6 +615,7 @@ export async function renderView(
         {
           traces: [trace],
           overlays: overlayEntries,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
           annotations: display.annotations,
           annotationView: 'Bode',
           annotationNumbers,

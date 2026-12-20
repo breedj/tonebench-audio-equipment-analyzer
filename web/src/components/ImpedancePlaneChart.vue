@@ -13,7 +13,9 @@ import { impedanceLocus, type PlanePoint } from '../impedance/locus'
 import { signedOhmTickLabel } from '../impedance/ohmAxis'
 import { EXPORT_GRID_WIDTH_SCALE, exportGridStroke } from '../charts/palette'
 import type { OverlayEntry } from '../composables/useMeasurements'
-import { dashAttr, impedanceOverlayDash, impedanceOverlays, overlayRunIndex } from '../measurements/sweepOverlayStyles'
+import { dashAttr, impedanceOverlays, impedanceRunDash, overlayRunIndex } from '../measurements/sweepOverlayStyles'
+import { lineStylePair, resolveLineStyle, type LineStyleOverrides } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import { runTint } from '../charts/runTint'
 
 /**
@@ -51,6 +53,8 @@ const props = withDefaults(defineProps<{
    */
   chrome?: boolean
   traces: ImpedanceTrace[]
+  /** The measurement's own line styles; absent on screen, where the store's are read. A report passes its type's. */
+  lineStyleOverrides?: LineStyleOverrides
   /**
    * The stored measurements ticked in History, drawn alongside the live locus.
    *
@@ -92,7 +96,11 @@ const root = ref<HTMLDivElement | null>(null)
 const chartHeight = useResultChartHeight(root, container)
 const INSETS = { left: 62, right: 18, top: 16, bottom: 34 }
 
-const CURVE_COLOR = ['#111827', '#f3f4f6'] as const
+// The locus is the |Z| line's (`imp.z`, charts/lineStyles.ts): the measurement's own, the bench's,
+// then the built-in near-black this was as a constant.
+const lineStyles = useLineStyles()
+const lineOverrides = computed(() => props.lineStyleOverrides ?? lineStyles.overrides.value)
+const CURVE_COLOR = computed(() => lineStylePair('imp.z', lineStyles.settings.value, lineOverrides.value))
 const AXIS_COLOR = ['#4b5563', '#9ca3af'] as const
 const GRID_COLOR = ['#e5e7eb', '#374151'] as const
 const ZERO_COLOR = ['#9ca3af', '#6b7280'] as const
@@ -163,7 +171,13 @@ interface PlaneCurve {
 const curves = computed<PlaneCurve[]>(() => {
   const out: PlaneCurve[] = []
 
-  if (liveDrawn.value) out.push({ id: null, name: 'Measured', points: points.value, run: 0, dash: [] })
+  if (liveDrawn.value) out.push({
+      id: null,
+      name: 'Measured',
+      points: points.value,
+      run: 0,
+      dash: resolveLineStyle('imp.z', false, lineStyles.settings.value, lineOverrides.value).dash ?? [],
+    })
 
   const drawable = impedanceOverlays(props.overlays)
   for (let slot = 0; slot < drawable.length; slot++) {
@@ -176,7 +190,7 @@ const curves = computed<PlaneCurve[]>(() => {
       name: overlay.detail.name,
       points: locus,
       run: overlayRunIndex(slot, liveDrawn.value),
-      dash: impedanceOverlayDash(props.overlays, overlay.id, liveDrawn.value) ?? [],
+      dash: impedanceRunDash(props.overlays, overlay.id, liveDrawn.value, lineStyles.settings.value, lineOverrides.value) ?? [],
     })
   }
 
@@ -185,7 +199,7 @@ const curves = computed<PlaneCurve[]>(() => {
 
 /** The ink one curve is drawn in, resolved at paint time — see `curves` for why not in the computed. */
 function curveColor(curve: PlaneCurve): string {
-  return runTint(color(CURVE_COLOR), curve.run)
+  return runTint(color(CURVE_COLOR.value), curve.run)
 }
 
 /** Every point drawn, live and stored, which is what a fit has to contain. */
@@ -443,7 +457,7 @@ async function exportPng({ width, height, captureZoom = false }: ChartExportOpti
     // rather than through `color()`, because the export is always light whatever the screen is.
     legend: curves.value.map((curve) => ({
       label: curve.name,
-      color: runTint(CURVE_COLOR[0], curve.run),
+      color: runTint(CURVE_COLOR.value[0], curve.run),
       dash: curve.dash.length > 0 ? curve.dash : undefined,
     })),
   })
@@ -673,7 +687,7 @@ const legend = computed(() =>
     ? curves.value.map((curve) => ({
         id: curve.id,
         name: curve.name,
-        color: runTint(isDark.value ? CURVE_COLOR[1] : CURVE_COLOR[0], curve.run),
+        color: runTint(isDark.value ? CURVE_COLOR.value[1] : CURVE_COLOR.value[0], curve.run),
         dash: dashAttr(curve.dash),
       }))
     : [],
@@ -713,7 +727,7 @@ watch([() => props.traces, () => props.overlays], () => {
   draw()
 })
 
-watch([isDark, () => props.thickLines], () => draw())
+watch([isDark, () => props.thickLines, CURVE_COLOR, () => JSON.stringify(lineOverrides.value), () => JSON.stringify(lineStyles.settings.value)], () => draw())
 </script>
 
 <template>

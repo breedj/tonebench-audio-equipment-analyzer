@@ -39,10 +39,12 @@ import {
 } from '../measurements/kinds'
 import { groupHistory, isSimulation, showsGroupHeaders } from '../measurements/historyGroups'
 import { historySuspectTitle } from '../sweep/suspect'
-import { dashAttr, sweepOverlayStyledDash } from '../measurements/sweepOverlayStyles'
+import { dashAttr, impedanceRunDash, sweepOverlayStyledDash } from '../measurements/sweepOverlayStyles'
 import { curveOverlayScreen, sweepOverlayScreen } from '../measurements/overlayScope'
 import { crosstalkRunDash, responseResultPair, visibleCurveOverlays } from '../measurements/responseOverlayColors'
 import { useFrequencyResponse } from '../composables/useFrequencyResponse'
+import { useImpedance } from '../composables/useImpedance'
+import { useOutputImpedance } from '../composables/useOutputImpedance'
 import { fftOverlayColor } from '../measurements/spectrumOverlayColors'
 import { useLineStyles } from '../composables/useLineStyles'
 import { openSimulationImport } from '../measurements/simulationImport'
@@ -61,6 +63,8 @@ const { items, overlays, filter, error, load, remove, reloadOverlay, addOverlay,
   useMeasurements()
 const { points: sweepPoints } = useSweep()
 const { traces: responseTraces } = useFrequencyResponse()
+const { traces: impedanceTraces } = useImpedance()
+const { trace: outputImpedanceTrace } = useOutputImpedance()
 const { source: annotationSource, show: showAnnotations } = useAnnotations()
 const { isDark } = useAppTheme()
 
@@ -134,6 +138,13 @@ function swatchFor(resultId: number): { color?: string; dash?: string } | null {
     // The crosstalk chart tells a stored run by its dash, the colour saying which channel drove.
     const live = responseTraces.value.some((t) => t.kind === 'CrosstalkLeftToRight' || t.kind === 'CrosstalkRightToLeft')
     const dash = crosstalkRunDash(visibleCurveOverlays(overlays.value, 'Crosstalk'), resultId, live, lineStyles.settings.value, lineStyles.overrides.value)
+    return { dash: dashAttr(dash) ?? '' }
+  }
+  if (screen === 'Impedance' || screen === 'OutputImpedance') {
+    // A stored impedance run is told apart by its dash, which its |Z| and phase curves share.
+    const live =
+      screen === 'Impedance' ? impedanceTraces.value.some((t) => t.kind === 'Impedance') : outputImpedanceTrace.value !== null
+    const dash = impedanceRunDash(visibleCurveOverlays(overlays.value, screen), resultId, live, lineStyles.settings.value, lineStyles.overrides.value)
     return { dash: dashAttr(dash) ?? '' }
   }
   return { dash: '' }

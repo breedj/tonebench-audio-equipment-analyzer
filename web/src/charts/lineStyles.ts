@@ -207,6 +207,25 @@ function crosstalkRoles(): Record<string, LineRole> {
   }
 }
 
+const IMPEDANCE_GROUP = 'Impedance and output impedance'
+
+/**
+ * ImpedanceChart and ImpedancePlaneChart, on the impedance and output-impedance screens alike: the
+ * hue is the quantity (|Z| near-black, phase violet), and a stored run is told apart by its dash,
+ * which its |Z| and phase curves share -- the sweep arrangement.
+ */
+function impedanceRoles(): Record<string, LineRole> {
+  return {
+    'imp.z': { label: '|Z|', group: IMPEDANCE_GROUP, light: '#111827', dark: '#f3f4f6', dash: 'solid' },
+    'imp.phase': { label: 'Phase', group: IMPEDANCE_GROUP, light: '#7c3aed', dark: '#a78bfa', dash: 'dashed', pattern: [4, 3] },
+    'imp.coherence': { label: 'Coherence', group: IMPEDANCE_GROUP, light: '#059669', dark: '#34d399', dash: 'solid' },
+    // The short standard drawn as the impedance it is; its phase takes the phase line's dash in
+    // this colour, colour saying which curve and dash which quantity.
+    'imp.short': { label: 'Short calibration', group: IMPEDANCE_GROUP, light: '#c2410c', dark: '#fb923c', dash: 'dotted', pattern: [2, 3] },
+    ...runRoles('imp', IMPEDANCE_GROUP),
+  }
+}
+
 export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
   'fft.live.left': { label: 'Left input', group: 'Spectrum', light: '#1D6FD0', dark: '#1D6FD0', dash: 'solid' },
   'fft.live.right': { label: 'Right input', group: 'Spectrum', light: '#1D6FD0', dark: '#1D6FD0', dash: 'dashed' },
@@ -223,6 +242,7 @@ export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
   ...sweepRoles(),
   ...responseRoles(),
   ...crosstalkRoles(),
+  ...impedanceRoles(),
 }
 
 /** The sections of the configuration page, in the order their roles were declared. */

@@ -646,6 +646,14 @@ const maths = `flowchart TD
           <td>Makes the chart card fill the window.</td>
         </tr>
         <tr>
+          <td>|Zout|</td>
+          <td>
+            A chip in the legend row, there once something is measured. Its sample sets the colour and style of
+            the Zout curve for this measurement. The impedance screen shares these lines; see
+            <button type="button" class="manual-link" @click="showPage('impedance')">Impedance</button>, <em>Line colours</em>.
+          </td>
+        </tr>
+        <tr>
           <td>DF axis</td>
           <td>A chip in the legend row. It draws or hides the damping-factor axis.</td>
         </tr>
@@ -653,14 +661,15 @@ const maths = `flowchart TD
           <td>Phase</td>
           <td>
             A chip in the legend row. It draws or hides the phase of Zout. It appears only for a
-            referenced run. The curve is violet.
+            referenced run. The curve is violet; the sample at the start of the chip changes it.
           </td>
         </tr>
         <tr>
           <td>Stored results</td>
           <td>
-            One chip per stored output-impedance result. Each carries the dash it is drawn with. Click
-            it to show or hide that result. <strong>History</strong> in the drawer adds and removes them.
+            One chip per stored output-impedance result. Each carries the dash it is drawn with; click
+            that sample to give the result a style of its own. Click the name to show or hide that result.
+            <strong>History</strong> in the drawer adds and removes them.
           </td>
         </tr>
       </tbody>

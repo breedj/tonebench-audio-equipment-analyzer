@@ -12,7 +12,7 @@ import {
 import { fftOverlayStyle } from '../measurements/spectrumOverlayColors'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_SPECTRUM_KIND } from '../measurements/kinds'
-import { SWEEP_OVERLAY_DASH, sweepLineDash, sweepRunDashName } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, impedanceRunDash, impedanceRunDashName, sweepLineDash, sweepRunDashName } from '../measurements/sweepOverlayStyles'
 import { RESPONSE_HISTORY_COLORS, crosstalkRunDash, crosstalkRunDashName, responseResultPair } from '../measurements/responseOverlayColors'
 
 describe('the built-in defaults', () => {
@@ -226,5 +226,34 @@ describe('the frequency-response and crosstalk charts', () => {
     expect(crosstalkRunDash(drawn, 9, true, {}, own)).toEqual([6, 3])
     expect(crosstalkRunDashName(drawn, 5, false, {}, {})).toBe('solid')
     expect(crosstalkRunDashName(drawn, 9, true, {}, own)).toBe('dashed')
+  })
+})
+
+describe('the impedance and output-impedance charts', () => {
+  const overlay = (id: number) => ({ id, visible: true, impedanceTraces: [{ kind: 'Impedance' }] }) as unknown as OverlayEntry
+
+  // The constants ImpedanceChart drew with before line styles existed, written out.
+  it('keep their colours and dashes as they were', () => {
+    expect(resolveLineStyle('imp.z', false, {})).toEqual({ color: '#111827', dash: undefined })
+    expect(resolveLineStyle('imp.z', true, {}).color).toBe('#f3f4f6')
+    expect(resolveLineStyle('imp.phase', false, {})).toEqual({ color: '#7c3aed', dash: [4, 3] })
+    expect(resolveLineStyle('imp.coherence', true, {})).toEqual({ color: '#34d399', dash: undefined })
+    expect(resolveLineStyle('imp.short', false, {})).toEqual({ color: '#c2410c', dash: [2, 3] })
+    for (let i = 1; i <= 8; i++) expect(resolveLineStyle(`imp.run.${i}`, false, {}).dash).toEqual(SWEEP_OVERLAY_DASH[i - 1])
+  })
+
+  it('dash a stored run by its slot, as the |Z| line when it is the curve being read', () => {
+    const drawn = [overlay(5), overlay(9)]
+    expect(impedanceRunDash(drawn, 5, true, {}, {})).toEqual(SWEEP_OVERLAY_DASH[0])
+    expect(impedanceRunDash(drawn, 9, true, {}, {})).toEqual(SWEEP_OVERLAY_DASH[1])
+    expect(impedanceRunDash(drawn, 5, false, {}, {})).toBeUndefined()
+    expect(impedanceRunDash(drawn, 5, false, {}, { 'imp.z': { dash: 'dotted' } })).toEqual([2, 2])
+    expect(impedanceRunDash(drawn, 7, true, {}, {})).toBeNull()
+    expect(impedanceRunDash(drawn, 9, true, { 'imp.run.2': { dash: 'dashdot' } }, {})).toEqual([8, 3, 2, 3])
+    const own = { [resultLineKey(9, 'run')]: { dash: 'dashed' as const } }
+    expect(impedanceRunDash(drawn, 9, true, {}, own)).toEqual([6, 3])
+    expect(impedanceRunDashName(drawn, 5, false, {}, {})).toBe('solid')
+    expect(impedanceRunDashName(drawn, 9, true, {}, own)).toBe('dashed')
+    expect(impedanceRunDashName(drawn, 9, true, {}, {})).toBe(LINE_ROLES['imp.run.2']!.dash)
   })
 })

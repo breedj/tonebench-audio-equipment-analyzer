@@ -9,7 +9,10 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import type { ImpedanceTrace } from '../composables/useImpedance'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { curveOverlayScreen } from '../measurements/overlayScope'
-import { SWEEP_OVERLAY_DASH, impedanceOverlayDash } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, impedanceRunDash, impedanceRunDashName } from '../measurements/sweepOverlayStyles'
+import { LINE_ROLES, resolveLineStyle, resolvedDashName, resultLineKey, type LineStyleOverride } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
+import LineStylePicker from './LineStylePicker.vue'
 import { formatOhms } from '../impedance/equivalent'
 import { sweepLimit, sweepLimitTitle } from '../impedance/readingsTable'
 import { impedanceReadings } from '../impedance/readings'
@@ -107,17 +110,54 @@ const readoutChips = computed(() => {
   ]
 })
 
+/**
+ * The line styles (charts/lineStyles.ts): each sample on this row is its line's, from the open
+ * measurement's own choice, then the bench's, then the built-in — what the chart draws.
+ */
+const { settings: lineStyleSettings, overrides: storedOverrides, setOverride } = useLineStyles()
+function lineOf(role: string) {
+  const resolved = resolveLineStyle(role, isDark.value, lineStyleSettings.value, storedOverrides.value)
+  return {
+    role,
+    label: LINE_ROLES[role]?.label ?? role,
+    color: resolved.color,
+    dash: resolved.dash,
+    dashName: resolvedDashName(role, lineStyleSettings.value, storedOverrides.value),
+    overridden: storedOverrides.value[role] !== undefined,
+  }
+}
+function changeLine(key: string, override: LineStyleOverride) {
+  setOverride(key, { ...storedOverrides.value[key], ...override })
+}
+const lines = computed(() => ({
+  z: lineOf('imp.z'),
+  phase: lineOf('imp.phase'),
+  coherence: lineOf('imp.coherence'),
+  short: lineOf('imp.short'),
+}))
+
 /** Every stored result this screen can draw, drawn or not; the eye on each chip is the same as History's. */
 const historyChips = computed(() =>
   props.overlays
     .filter((o) => (o.impedanceTraces?.length ?? 0) > 0 && curveOverlayScreen(o.detail.kind) === 'Impedance')
-    .map((o) => ({
-      id: o.id,
-      name: o.detail.name,
-      visible: o.visible,
-      // The chart's own rule, so a chip and its curve share a dash; none for a lone result drawn solid.
-      dash: ((o.visible ? impedanceOverlayDash(props.drawnOverlays, o.id, hasData.value) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
-    })),
+    .map((o) => {
+      // The chart's own rule, so a chip and its curves share a dash: the run's slot among the drawn
+      // ones, or the dash set on that result. A hidden one has no slot and shows the first.
+      const dash = o.visible
+        ? impedanceRunDash(props.drawnOverlays, o.id, hasData.value, lineStyleSettings.value, storedOverrides.value)
+        : SWEEP_OVERLAY_DASH[0]
+      const key = resultLineKey(o.id, 'run')
+      return {
+        id: o.id,
+        name: o.detail.name,
+        visible: o.visible,
+        key,
+        dash: (dash ?? []).join(' '),
+        dashArray: dash ?? undefined,
+        dashName: impedanceRunDashName(props.drawnOverlays, o.id, hasData.value, lineStyleSettings.value, storedOverrides.value),
+        overridden: storedOverrides.value[key]?.dash !== undefined,
+      }
+    }),
 )
 
 const VIEWS: { value: ImpedanceView; label: string; title: string }[] = [
@@ -155,9 +195,6 @@ function autofit() {
   if (!bode.value) emit('reset')
 }
 
-const PHASE_COLOR = ['#7c3aed', '#a78bfa']
-const COHERENCE_COLOR = ['#059669', '#34d399']
-const SHORT_COLOR = ['#c2410c', '#fb923c']
 const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
 const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
@@ -345,56 +382,110 @@ const segClass = (on: boolean) =>
 
   <!-- LEGEND ROW -->
   <div class="flex min-h-[36px] shrink-0 flex-wrap items-center gap-1.5 px-2.5 pb-1.5" data-impedance-legend>
-    <span v-if="bode || historyChips.length > 0" class="mr-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">Show</span>
+    <span v-if="bode || hasData || historyChips.length > 0" class="mr-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">Show</span>
+    <!-- The measured curve: |Z| under the Bode view, the locus on the plane. Not a switch, only its sample. -->
+    <span v-if="hasData" :class="[CHIP, CHIP_ON, 'gap-1 pl-1']" :title="bode ? 'The measured |Z| curve.' : 'The measured locus.'">
+      <LineStylePicker
+        :label="lines.z.label"
+        :color="lines.z.color"
+        :dash="lines.z.dash"
+        :dash-name="lines.z.dashName"
+        :overridden="lines.z.overridden"
+        @change="changeLine('imp.z', $event)"
+        @reset="setOverride('imp.z', null)"
+      />
+      {{ bode ? '|Z|' : 'Locus' }}
+    </span>
     <template v-if="bode">
-      <button
-        type="button"
-        :class="[CHIP, showPhase ? CHIP_ON : CHIP_OFF]"
-        :aria-pressed="showPhase"
-        :title="`${showPhase ? 'Hide' : 'Draw'} the phase, on the top half of the plot.`"
-        @click="showPhase = !showPhase"
-      >
-        <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: PHASE_COLOR[isDark ? 1 : 0] }" aria-hidden="true"></span>
-        Phase
-      </button>
-      <button
-        type="button"
-        :class="[CHIP, showCoherence ? CHIP_ON : CHIP_OFF]"
-        :aria-pressed="showCoherence"
-        :title="`${showCoherence ? 'Hide' : 'Draw'} the coherence: below about 0.99 the impedance there is not to be trusted.`"
-        @click="showCoherence = !showCoherence"
-      >
-        <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: COHERENCE_COLOR[isDark ? 1 : 0] }" aria-hidden="true"></span>
-        Coherence
-      </button>
-      <button
-        type="button"
-        :class="[CHIP, showShortCal ? CHIP_ON : CHIP_OFF]"
-        :aria-pressed="showShortCal"
-        :title="`${showShortCal ? 'Hide' : 'Draw'} the stored short standard as impedance: the floor every reading sits on.`"
-        @click="showShortCal = !showShortCal"
-      >
-        <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: SHORT_COLOR[isDark ? 1 : 0] }" aria-hidden="true"></span>
-        Short cal.
-      </button>
+      <span :class="[CHIP, showPhase ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+        <LineStylePicker
+          :label="lines.phase.label"
+          :color="lines.phase.color"
+          :dash="lines.phase.dash"
+          :dash-name="lines.phase.dashName"
+          :overridden="lines.phase.overridden"
+          @change="changeLine('imp.phase', $event)"
+          @reset="setOverride('imp.phase', null)"
+        />
+        <button
+          type="button"
+          class="ml-1 h-full"
+          :aria-pressed="showPhase"
+          :title="`${showPhase ? 'Hide' : 'Draw'} the phase, on the top half of the plot.`"
+          @click="showPhase = !showPhase"
+        >
+          Phase
+        </button>
+      </span>
+      <span :class="[CHIP, showCoherence ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+        <LineStylePicker
+          :label="lines.coherence.label"
+          :color="lines.coherence.color"
+          :dash="lines.coherence.dash"
+          :dash-name="lines.coherence.dashName"
+          :overridden="lines.coherence.overridden"
+          @change="changeLine('imp.coherence', $event)"
+          @reset="setOverride('imp.coherence', null)"
+        />
+        <button
+          type="button"
+          class="ml-1 h-full"
+          :aria-pressed="showCoherence"
+          :title="`${showCoherence ? 'Hide' : 'Draw'} the coherence: below about 0.99 the impedance there is not to be trusted.`"
+          @click="showCoherence = !showCoherence"
+        >
+          Coherence
+        </button>
+      </span>
+      <span :class="[CHIP, showShortCal ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+        <LineStylePicker
+          :label="lines.short.label"
+          :color="lines.short.color"
+          :dash="lines.short.dash"
+          :dash-name="lines.short.dashName"
+          :overridden="lines.short.overridden"
+          @change="changeLine('imp.short', $event)"
+          @reset="setOverride('imp.short', null)"
+        />
+        <button
+          type="button"
+          class="ml-1 h-full"
+          :aria-pressed="showShortCal"
+          :title="`${showShortCal ? 'Hide' : 'Draw'} the stored short standard as impedance: the floor every reading sits on.`"
+          @click="showShortCal = !showShortCal"
+        >
+          Short cal.
+        </button>
+      </span>
     </template>
 
     <template v-if="historyChips.length > 0">
-      <span v-if="bode" class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
-      <button
-        v-for="chip in historyChips"
-        :key="chip.id"
-        type="button"
-        :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-        :aria-pressed="chip.visible"
-        :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
-        @click="setOverlayVisible(chip.id, !chip.visible)"
-      >
-        <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+      <span v-if="bode || hasData" class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
+      <span v-for="chip in historyChips" :key="chip.id" :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[240px] gap-0 pl-1']">
+        <LineStylePicker
+          v-if="chip.visible"
+          :label="chip.name"
+          color="currentColor"
+          :dash="chip.dashArray"
+          :dash-name="chip.dashName"
+          style-only
+          :overridden="chip.overridden"
+          @change="changeLine(chip.key, { dash: $event.dash })"
+          @reset="setOverride(chip.key, null)"
+        />
+        <svg v-else width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="mx-1 shrink-0 overflow-visible">
           <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
         </svg>
-        <span class="truncate">{{ chip.name }}</span>
-      </button>
+        <button
+          type="button"
+          class="ml-1 h-full min-w-0 truncate"
+          :aria-pressed="chip.visible"
+          :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
+          @click="setOverlayVisible(chip.id, !chip.visible)"
+        >
+          {{ chip.name }}
+        </button>
+      </span>
     </template>
 
     <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>

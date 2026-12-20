@@ -192,6 +192,8 @@ export type ReportSubjectData =
     }
   | {
       kind: 'impedance'
+      /** The measurement's own line styles (charts/lineStyles.ts); absent reads as none. */
+      lineStyleOverrides?: LineStyleOverrides
       traces: ImpedanceTrace[]
       display: ImpedanceDisplay
       /** What the type's Component dropdown says is on the fixture — which component fit the chapter prints. */
@@ -210,6 +212,8 @@ export type ReportSubjectData =
     }
   | {
       kind: 'outputImpedance'
+      /** The measurement's own line styles (charts/lineStyles.ts); absent reads as none. */
+      lineStyleOverrides?: LineStyleOverrides
       /** The Zout curve — an impedance trace; null when nothing was measured. */
       trace: ImpedanceTrace | null
       display: OutputImpedanceDisplay

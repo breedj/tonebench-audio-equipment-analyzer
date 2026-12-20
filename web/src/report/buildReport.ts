@@ -328,6 +328,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
     const run = impedanceRunFromParams(detail.paramsJson)
     return {
       kind: 'impedance',
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       traces: toImpedanceTraces((await api.getStoredResponse(detail.resultId)).traces),
       display: withResultAnnotations(impedanceDisplayFromParams(displayParams), detail),
       // The component and the equivalent circuit's frequency are screen settings, stored with the
@@ -358,6 +359,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
     const run = outputImpedanceRunFromParams(detail.paramsJson)
     return {
       kind: 'outputImpedance',
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       trace: toImpedanceTraces((await api.getStoredResponse(detail.resultId)).traces).find((t) => t.kind === 'Impedance') ?? null,
       display: withResultAnnotations(outputImpedanceDisplayFromParams(displayParams), detail),
       nominalOhms: run.nominalOhms,

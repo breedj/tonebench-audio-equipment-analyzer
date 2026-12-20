@@ -18,7 +18,9 @@ import {
 import { formatHz } from '../response/format'
 import CollapsibleSection from './CollapsibleSection.vue'
 import type { OverlayEntry } from '../composables/useMeasurements'
-import { dashAttr, impedanceOverlays, overlayRunIndex, runDash } from '../measurements/sweepOverlayStyles'
+import { dashAttr, impedanceOverlays, impedanceRunDash, overlayRunIndex } from '../measurements/sweepOverlayStyles'
+import { lineStylePair, resolveLineStyle } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import { runTint } from '../charts/runTint'
 import { useAppTheme } from '../composables/useAppTheme'
 import { useNumberDrafts } from '../composables/useNumberDrafts'
@@ -81,8 +83,16 @@ const equivalentHz = defineModel<number>('equivalentHz', { required: true })
 
 const { isDark } = useAppTheme()
 
-/** The |Z| curve's colour on the chart, light and dark — ImpedanceChart's IMPEDANCE_COLOR. */
-const CURVE_COLOR = ['#111827', '#f3f4f6'] as const
+/** The |Z| curve's colour and dash on the chart — ImpedanceChart's, through the line styles. */
+const lineStyles = useLineStyles()
+const CURVE_COLOR = computed(() => lineStylePair('imp.z', lineStyles.settings.value, lineStyles.overrides.value))
+/** A card's swatch dash: the live curve's own, or the stored run's as the chart draws it. */
+function cardDash(card: { id: string }): string | undefined {
+  if (card.id === 'live') return dashAttr(resolveLineStyle('imp.z', false, lineStyles.settings.value, lineStyles.overrides.value).dash)
+  const id = Number(card.id.replace('stored-', ''))
+  const liveDrawn = subjects.value.some((s) => s.live)
+  return dashAttr(impedanceRunDash(props.overlays, id, liveDrawn, lineStyles.settings.value, lineStyles.overrides.value))
+}
 
 /** A result's own reference resistor and generator level, off its stored `params_json`. */
 function runFacts(paramsJson: string): { referenceOhms: number; generatorAmpDbv: number | null } {
@@ -171,7 +181,7 @@ function sweepLineOf(card: ReadingsCard) {
 const sweepLines = computed(() => new Map(view.value.cards.map((card) => [card.id, sweepLineOf(card)])))
 
 function runColor(run: number): string {
-  return runTint(isDark.value ? CURVE_COLOR[1] : CURVE_COLOR[0], run)
+  return runTint(isDark.value ? CURVE_COLOR.value[1] : CURVE_COLOR.value[0], run)
 }
 
 /** Which cards the user has opened or closed; any other card follows `isCardOpen`'s default. */
@@ -472,7 +482,7 @@ const MASS_FIGURE_TITLES = {
           @click="toggle(card, index)"
         >
           <svg width="16" height="4" class="shrink-0" aria-hidden="true">
-            <line x1="0" y1="2" x2="16" y2="2" :stroke="runColor(card.run)" stroke-width="4" stroke-linecap="round" :stroke-dasharray="dashAttr(runDash(card.run))" />
+            <line x1="0" y1="2" x2="16" y2="2" :stroke="runColor(card.run)" stroke-width="4" stroke-linecap="round" :stroke-dasharray="cardDash(card)" />
           </svg>
           <span class="min-w-0 truncate text-[13.5px] font-semibold text-neutral-900 dark:text-neutral-100" :title="card.name">{{ card.name }}</span>
           <span
@@ -511,7 +521,7 @@ const MASS_FIGURE_TITLES = {
                   fill="none"
                   :stroke="runColor(card.run)"
                   stroke-width="2"
-                  :stroke-dasharray="dashAttr(runDash(card.run))"
+                  :stroke-dasharray="cardDash(card)"
                 />
                 <path
                   v-if="sweepLines.get(card.id)!.line.cursorX !== null"

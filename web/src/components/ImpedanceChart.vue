@@ -19,7 +19,9 @@ import 'uplot/dist/uPlot.min.css'
 import type { ImpedanceZScale } from '../api/client'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { useImpedance, type ImpedanceTrace } from '../composables/useImpedance'
-import { impedanceOverlayDash, impedanceOverlays, overlayRunIndex } from '../measurements/sweepOverlayStyles'
+import { impedanceOverlays, impedanceRunDash, overlayRunIndex } from '../measurements/sweepOverlayStyles'
+import { lineStylePair, resolveLineStyle, type LineStyleOverrides } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import { runTint } from '../charts/runTint'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import {
@@ -111,6 +113,11 @@ const props = withDefaults(defineProps<{
   showDampingFactor?: boolean
   /** What the damping factor is quoted against, in ohms. Required for `showDampingFactor`; also retitles the export. */
   dampingFactorNominalOhms?: number
+  /**
+   * The measurement's own line styles (charts/lineStyles.ts). Absent on screen, where the open
+   * measurement's are read from the store; a report passes the type it is printing.
+   */
+  lineStyleOverrides?: LineStyleOverrides
 }>(), { annotationNumbers: true })
 
 const { isDark } = useAppTheme()
@@ -124,10 +131,24 @@ const plot = shallowRef<uPlot | null>(null)
 // so the ResizeObserver below keeps reading one number whatever changed.
 const chartHeight = useResultChartHeight(root, plotBox)
 
-const IMPEDANCE_COLOR = ['#111827', '#f3f4f6'] as const
-const SHORT_CAL_COLOR = ['#c2410c', '#fb923c'] as const
-const PHASE_COLOR = ['#7c3aed', '#a78bfa'] as const
-const COHERENCE_COLOR = ['#059669', '#34d399'] as const
+// Each curve's colour and dash through the line styles: the measurement's own, the bench's, then
+// the built-in -- which is what these were as constants.
+const lineStyles = useLineStyles()
+const lineOverrides = computed(() => props.lineStyleOverrides ?? lineStyles.overrides.value)
+function rolePair(role: string): readonly string[] {
+  return lineStylePair(role, lineStyles.settings.value, lineOverrides.value)
+}
+function roleDash(role: string): number[] | undefined {
+  return resolveLineStyle(role, false, lineStyles.settings.value, lineOverrides.value).dash
+}
+const IMPEDANCE_COLOR = computed(() => rolePair('imp.z'))
+const SHORT_CAL_COLOR = computed(() => rolePair('imp.short'))
+const PHASE_COLOR = computed(() => rolePair('imp.phase'))
+const COHERENCE_COLOR = computed(() => rolePair('imp.coherence'))
+/** The dash a stored run's |Z| and phase curves share. */
+function runDashOf(overlayId: number): number[] | undefined {
+  return impedanceRunDash(props.overlays, overlayId, liveDrawn.value, lineStyles.settings.value, lineOverrides.value) ?? undefined
+}
 
 /** The screen's palette, following the app theme; the export builds its own light one. See charts/palette.ts. */
 const palette = computed(() => makeChartPalette(isDark.value))
@@ -250,7 +271,7 @@ function minMaxBandPlugin(p: ChartPalette): uPlot.Plugin {
             path.lineTo(x, u.valToPos(dbOhmsToOhms(t.magnitudeMaxDbOhms[i]), 'y', true))
           }
 
-          ctx.strokeStyle = p.color(IMPEDANCE_COLOR)
+          ctx.strokeStyle = p.color(IMPEDANCE_COLOR.value)
           ctx.globalAlpha = 0.35
           ctx.lineWidth = 1
           ctx.stroke(path)
@@ -418,10 +439,11 @@ const plottedSeries = computed<PlottedSeries[]>(() => {
     {
       key: 'z',
       label: '|Z|',
-      color: color(IMPEDANCE_COLOR),
-      pair: IMPEDANCE_COLOR,
+      color: color(IMPEDANCE_COLOR.value),
+      pair: IMPEDANCE_COLOR.value,
       unit: 'ohms',
       width,
+      dash: roleDash('imp.z'),
       points: props.showDataPoints,
     },
   ]
@@ -436,14 +458,14 @@ const plottedSeries = computed<PlottedSeries[]>(() => {
     entries.push({
       key: `o${overlay.id}`,
       label: overlay.name,
-      color: runTint(color(IMPEDANCE_COLOR), runOf(overlay.id)),
-      pair: IMPEDANCE_COLOR,
+      color: runTint(color(IMPEDANCE_COLOR.value), runOf(overlay.id)),
+      pair: IMPEDANCE_COLOR.value,
       run: runOf(overlay.id),
       unit: 'ohms',
       // Width and markers follow the live |Z| curve this is drawn to be compared against; a fixed
       // weight here made Thick lines and Data points apply to half the chart only.
       width,
-      dash: impedanceOverlayDash(props.overlays, overlay.id, liveDrawn.value) ?? undefined,
+      dash: runDashOf(overlay.id),
       points: props.showDataPoints,
     })
   }
@@ -452,11 +474,11 @@ const plottedSeries = computed<PlottedSeries[]>(() => {
     entries.push({
       key: 'short',
       label: 'Short cal',
-      color: color(SHORT_CAL_COLOR),
-      pair: SHORT_CAL_COLOR,
+      color: color(SHORT_CAL_COLOR.value),
+      pair: SHORT_CAL_COLOR.value,
       unit: 'ohms',
       width: 1,
-      dash: [2, 3],
+      dash: roleDash('imp.short'),
       points: false,
     })
   }
@@ -465,11 +487,11 @@ const plottedSeries = computed<PlottedSeries[]>(() => {
     entries.push({
       key: 'phase',
       label: 'Phase',
-      color: color(PHASE_COLOR),
-      pair: PHASE_COLOR,
+      color: color(PHASE_COLOR.value),
+      pair: PHASE_COLOR.value,
       unit: 'deg',
       width,
-      dash: [4, 3],
+      dash: roleDash('imp.phase'),
       scale: 'phase',
       points: false,
     })
@@ -481,14 +503,14 @@ const plottedSeries = computed<PlottedSeries[]>(() => {
       entries.push({
         key: `o${overlay.id}p`,
         label: `${overlay.name} phase`,
-        color: runTint(color(PHASE_COLOR), runOf(overlay.id)),
-        pair: PHASE_COLOR,
+        color: runTint(color(PHASE_COLOR.value), runOf(overlay.id)),
+        pair: PHASE_COLOR.value,
         run: runOf(overlay.id),
         unit: 'deg',
         // Markers stay off, as they are on the live phase curve: each overlay series follows the
         // live series it mirrors.
         width,
-        dash: impedanceOverlayDash(props.overlays, overlay.id, liveDrawn.value) ?? undefined,
+        dash: runDashOf(overlay.id),
         scale: 'phase',
         points: false,
       })
@@ -501,11 +523,11 @@ const plottedSeries = computed<PlottedSeries[]>(() => {
       label: 'Short cal phase',
       // The standard's colour with the phase curve's dash: colour says which curve, dash says which
       // quantity, so it reads against both the orange magnitude and the purple phase beside it.
-      color: color(SHORT_CAL_COLOR),
-      pair: SHORT_CAL_COLOR,
+      color: color(SHORT_CAL_COLOR.value),
+      pair: SHORT_CAL_COLOR.value,
       unit: 'deg',
       width: 1,
-      dash: [4, 3],
+      dash: roleDash('imp.phase'),
       scale: 'phase',
       points: false,
     })
@@ -515,10 +537,11 @@ const plottedSeries = computed<PlottedSeries[]>(() => {
     entries.push({
       key: 'coh',
       label: 'Coherence',
-      color: color(COHERENCE_COLOR),
-      pair: COHERENCE_COLOR,
+      color: color(COHERENCE_COLOR.value),
+      pair: COHERENCE_COLOR.value,
       unit: 'ratio',
       width: 1,
+      dash: roleDash('imp.coherence'),
       scale: 'coh',
       points: false,
     })
@@ -698,6 +721,8 @@ const signature = computed(() =>
     overlayCurves.value.map((o) => o.id).join(','),
     props.thickLines,
     props.showDataPoints,
+    JSON.stringify(lineStyles.settings.value),
+    JSON.stringify(lineOverrides.value),
     isDark.value,
     props.xFromHz,
     props.xToHz,
@@ -808,9 +833,9 @@ function buildOptions(width: number, height: number, p: ChartPalette, interactiv
         // nothing can ever be drawn at.
         splits: () => phaseAxisSplits(props.phaseBottomDeg, props.phaseTopDeg),
         values: (_u, vals) => vals.map((v) => `${v}°`),
-        stroke: p.color(PHASE_COLOR),
+        stroke: p.color(PHASE_COLOR.value),
         grid: { show: false },
-        ticks: { stroke: p.color(PHASE_COLOR), width: 1 },
+        ticks: { stroke: p.color(PHASE_COLOR.value), width: 1 },
       },
       {
         // The **ohms** scale, read a second way: there is one curve, and the damping factor is a
@@ -847,9 +872,9 @@ function buildOptions(width: number, height: number, p: ChartPalette, interactiv
         ...exportAxisLabel(interactive, 'Coherence'),
         incrs: [0.1, 0.2, 0.25, 0.5],
         values: (_u, vals) => vals.map((v) => (v == null ? '' : v.toFixed(1))),
-        stroke: p.color(COHERENCE_COLOR),
+        stroke: p.color(COHERENCE_COLOR.value),
         grid: { show: false },
-        ticks: { stroke: p.color(COHERENCE_COLOR), width: 1 },
+        ticks: { stroke: p.color(COHERENCE_COLOR.value), width: 1 },
       },
     ],
     series: buildSeries(p),

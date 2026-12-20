@@ -7,7 +7,6 @@ import { useAppTheme } from '../composables/useAppTheme'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { impulsePolarity, polarityLabel, polarityMeaning } from '../measurements/polarity'
 import { responseResultPair } from '../measurements/responseOverlayColors'
-import { lineStylePair } from '../charts/lineStyles'
 import { useLineStyles } from '../composables/useLineStyles'
 import { DECAY_DEPTH_PERCENT, DECAY_ROTATION_DEG, describeCsdFftLength } from '../measurements/decay'
 import {
@@ -18,7 +17,8 @@ import {
   decayViewDefaults,
 } from '../measurements/decay3d'
 import { HARMONIC_ORDERS, harmonicOrdersWith } from '../measurements/harmonicOrders'
-import { impulseHarmonicRole } from '../charts/lineStyles'
+import { impulseHarmonicRole, resultLineKey } from '../charts/lineStyles'
+import LineStylePicker from './LineStylePicker.vue'
 import LegendLineChip from './LegendLineChip.vue'
 import { formatSliderValue } from '../numberField'
 import ChartZoomControls from './ChartZoomControls.vue'
@@ -274,6 +274,8 @@ const historyChips = computed(() =>
         name: o.detail.name,
         visible: o.visible,
         color,
+        key: resultLineKey(o.id, 'run'),
+        overridden: lineStyles.overrides.value[resultLineKey(o.id, 'run')]?.color !== undefined,
       }
     }),
 )
@@ -352,8 +354,6 @@ const meta = computed(() => {
 
 // The gated response's phase and coherence, in the colours that chart draws them in (`resp.phase`,
 // `resp.coherence`, charts/lineStyles.ts).
-const PHASE_COLOR = computed(() => lineStylePair('resp.phase', lineStyles.settings.value, lineStyles.overrides.value))
-const COHERENCE_COLOR = computed(() => lineStylePair('resp.coherence', lineStyles.settings.value, lineStyles.overrides.value))
 const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
 const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
@@ -642,26 +642,26 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
     <template v-else>
       <span class="mr-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">Show</span>
       <template v-if="view === 'Response'">
-        <button
-          type="button"
-          :class="[CHIP, showPhase ? CHIP_ON : CHIP_OFF]"
-          :aria-pressed="showPhase"
-          :title="`${showPhase ? 'Hide' : 'Draw'} the phase of the gated response.`"
-          @click="showPhase = !showPhase"
+        <!-- The gated response is the frequency-response chart, so these are its resp.* lines. -->
+        <LegendLineChip role="resp.gain" title="The gated response. The sample at the start sets its colour and style for this measurement.">
+          Gated response
+        </LegendLineChip>
+        <LegendLineChip
+          role="resp.phase"
+          :pressed="showPhase"
+          :title="`${showPhase ? 'Hide' : 'Draw'} the phase of the gated response. The sample at the start sets its colour and style.`"
+          @toggle="showPhase = !showPhase"
         >
-          <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: PHASE_COLOR[isDark ? 1 : 0] }" aria-hidden="true"></span>
           Phase
-        </button>
-        <button
-          type="button"
-          :class="[CHIP, showCoherence ? CHIP_ON : CHIP_OFF]"
-          :aria-pressed="showCoherence"
-          title="Only meaningful from two averages upward — a single record always reads 1."
-          @click="showCoherence = !showCoherence"
+        </LegendLineChip>
+        <LegendLineChip
+          role="resp.coherence"
+          :pressed="showCoherence"
+          title="Only meaningful from two averages upward — a single record always reads 1. The sample at the start sets its colour and style."
+          @toggle="showCoherence = !showCoherence"
         >
-          <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: COHERENCE_COLOR[isDark ? 1 : 0] }" aria-hidden="true"></span>
           Coherence
-        </button>
+        </LegendLineChip>
       </template>
       <template v-else-if="view === 'Harmonics'">
         <LegendLineChip
@@ -745,6 +745,33 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
       >
         <span class="truncate">{{ chip.name }}</span>
       </LegendLineChip>
+    </template>
+    <template v-else-if="historyChips.length > 0 && view === 'Response' && !decay">
+      <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
+      <!-- A stored gated response is told by its colour, as on the frequency-response card: colour only. -->
+      <span v-for="chip in historyChips" :key="chip.id" :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px] gap-0 pl-1']">
+        <LineStylePicker
+          v-if="chip.color !== null"
+          :label="chip.name"
+          :color="chip.color"
+          :dash="undefined"
+          dash-name="solid"
+          colour-only
+          :overridden="chip.overridden"
+          @change="lineStyles.setOverride(chip.key, { ...lineStyles.overrides.value[chip.key], color: $event.color })"
+          @reset="lineStyles.setOverride(chip.key, null)"
+        />
+        <span v-else class="mx-1 h-[3px] w-4 shrink-0 rounded-full bg-current opacity-40" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="ml-1 h-full min-w-0 truncate"
+          :aria-pressed="chip.visible"
+          :title="`${chip.name} — a stored result, drawn in its own colour, which its sample sets. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
+          @click="setOverlayVisible(chip.id, !chip.visible)"
+        >
+          {{ chip.name }}
+        </button>
+      </span>
     </template>
     <template v-else-if="historyChips.length > 0">
       <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>

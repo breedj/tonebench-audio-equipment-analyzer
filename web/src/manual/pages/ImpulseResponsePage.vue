@@ -323,7 +323,7 @@ const maths = `flowchart TD
           <td>Legend row</td>
           <td>
             <ul>
-              <li>Gated response: <strong>Phase</strong> and <strong>Coherence</strong>.</li>
+              <li>Gated response: <strong>Gated response</strong>, <strong>Phase</strong> and <strong>Coherence</strong>.</li>
               <li>Harmonics: one chip per order, <strong>H2</strong> to <strong>H5</strong>.</li>
               <li>Impulse response: <strong>Impulse</strong> and <strong>Normalised (dB re peak)</strong>.</li>
               <li>Step response: <strong>Step response</strong>.</li>
@@ -331,10 +331,11 @@ const maths = `flowchart TD
               <li>Decay surfaces: a <strong>Draw</strong> row with the chart type and the mesh lines.</li>
               <li>After them, one chip per stored result. A cursor note sits at the far right.</li>
               <li>
-                On the impulse, harmonics, step and decay views, click the small line sample at the start of a
-                chip to change that line for this measurement only. The impulse, step and decay line and the
-                fit take a colour and a style. A harmonic order takes a colour. A stored result takes a style
-                and keeps its line's colour. The bench's own are set in <a href="#" @click.prevent="showPage('settings')">Configuration ▸ Chart lines</a>.
+                On every view but the decay surfaces, click the small line sample at the start of a chip to
+                change that line for this measurement only. The gated response, its phase and coherence, the
+                impulse, step and decay line and the fit take a colour and a style. A harmonic order takes a
+                colour. A stored result takes a colour on the gated response, as on the frequency response
+                screen, and a style on the other views, keeping its line's colour there. The bench's own are set in <a href="#" @click.prevent="showPage('settings')">Configuration ▸ Chart lines</a>.
               </li>
             </ul>
           </td>

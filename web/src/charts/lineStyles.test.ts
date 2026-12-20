@@ -369,6 +369,12 @@ describe('the impulse screen’s curve views (impulse, harmonics, step, decay)',
       for (const ink of ['#1d6fd0', '#60a5fa']) expect(chart, `${name} spells ${ink}`).not.toContain(ink)
     }
     expect(read('../components/ImpulseChartChrome.vue')).not.toContain('harmonicOrderColor')
+    // The gated response's row too, which is the frequency-response chart's resp.* lines (2026-12-20:
+    // its Phase and Coherence chips were plain swatches with no picker, and the curve had no chip).
+    const card = read('../components/ImpulseChartChrome.vue')
+    for (const role of ['resp.gain', 'resp.phase', 'resp.coherence']) expect(card).toContain(`role="${role}"`)
+    expect(card).toContain('colour-only')
+    expect(card).not.toMatch(/backgroundColor: (PHASE|COHERENCE)_COLOR/)
     expect(read('../components/ImpulseResponseDisplayPanel.vue')).not.toContain('harmonicOrderColor')
     expect(read('../App.vue')).not.toMatch(/sweepOverlayDash\([^)]*null\)/)
   })

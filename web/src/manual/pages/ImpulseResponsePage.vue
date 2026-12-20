@@ -1003,8 +1003,9 @@ const maths = `flowchart TD
     <p>
       Checking a saved run in <strong>History</strong> overlays it on <strong>Impulse response</strong>,
       <strong>Gated response</strong> and <strong>Harmonics</strong>. The stored gated magnitude and
-      phase appear on the gated response. Each run gets its own dash pattern. On the waveform and the
-      gated response, the dash keeps the trace colour.
+      phase appear on the gated response. On the waveform each run gets its own dash pattern and keeps the
+      trace colour. On the gated response each run gets a colour of its own, as on the frequency response
+      screen; its chip on the legend row shows that colour.
     </p>
     <p>
       The two decay surfaces cannot show two runs at once. The step response and the energy decay can.

@@ -216,7 +216,7 @@ export async function renderView(
       if (view === 'Bode') {
         const png = await renderChartPng(
           FrequencyResponseChart,
-          { traces, overlays: overlayEntries, ...display, ...flags, phaseKind, annotationView: 'Bode', annotationNumbers },
+          { traces, overlays: overlayEntries, ...display, ...flags, phaseKind, annotationView: 'Bode', annotationNumbers, lineStyleOverrides: data.lineStyleOverrides ?? {} },
           options,
         )
         // The display carries the target, so the chart above already draws what the screen drew.
@@ -238,6 +238,7 @@ export async function renderView(
           {
             traces,
             overlays: overlayEntries,
+            lineStyleOverrides: data.lineStyleOverrides ?? {},
             annotations: display.annotations,
             annotationNumbers,
             projection: view,
@@ -413,6 +414,7 @@ export async function renderView(
             {
               traces,
               overlays: overlayEntries,
+              lineStyleOverrides: data.lineStyleOverrides ?? {},
               annotations: display.annotations,
               annotationView: 'Response',
               annotationNumbers,
@@ -708,6 +710,7 @@ export async function renderView(
         {
           traces,
           overlays: overlayEntries,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
           annotations: display.annotations,
           annotationView: 'Crosstalk',
           annotationNumbers,

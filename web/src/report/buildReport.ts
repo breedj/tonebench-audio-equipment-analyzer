@@ -218,6 +218,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
   if (isFrequencyResponseKind(detail.kind)) {
     return {
       kind: 'response',
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       traces: toResponseTraces((await api.getStoredResponse(detail.resultId)).traces),
       display: withResultAnnotations(responseDisplayFromParams(displayParams), detail),
       phaseKind: responsePhaseKindFromParams(detail.kind, detail.paramsJson),
@@ -301,6 +302,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
     ])
     return {
       kind: 'impulse',
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       impulse: trace.impulse,
       traces: toResponseTraces(response.traces),
       harmonics: stored.harmonics,
@@ -342,6 +344,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
   if (isCrosstalkKind(detail.kind)) {
     return {
       kind: 'crosstalk',
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
       traces: toResponseTraces((await api.getStoredResponse(detail.resultId)).traces),
       display: withResultAnnotations(crosstalkDisplayFromParams(displayParams), detail),
       // The run's own marks, from the result -- never the type's, which has none.

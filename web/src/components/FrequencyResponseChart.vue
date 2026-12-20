@@ -20,13 +20,15 @@ import type { OverlayEntry } from '../composables/useMeasurements'
 import type { ResponseDelayView, ResponsePhaseKindName } from '../api/client'
 import type { ResponseTrace } from '../composables/useFrequencyResponse'
 import { DELAY_INCREMENTS, chooseDelayUnit, delayLabel, delayScale, delayValuesOf, usToUnit } from '../response/delayAxis'
-import { sweepOverlayDash } from '../measurements/sweepOverlayStyles'
 import {
   RESPONSE_HISTORY_DELAY_DASH,
   RESPONSE_HISTORY_PHASE_DASH,
   RESPONSE_HISTORY_WIDTH,
-  responseHistoryColor,
+  crosstalkRunDash,
+  responseResultPair,
 } from '../measurements/responseOverlayColors'
+import { lineStylePair, resolveLineStyle, type LineStyleOverrides } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import { useResultChartHeight } from '../charts/useResultChartHeight'
 import {
   CHART_EXPORT_HEADER_PX,
@@ -95,6 +97,11 @@ const annotationList = defineModel<ChartAnnotation[]>('annotations', { default: 
 const props = withDefaults(defineProps<{
   /** Which chart of the measurement this instance is -- Bode, Crosstalk, or the impulse screen's Response. */
   annotationView?: string
+  /**
+   * The measurement's own line styles (charts/lineStyles.ts). Left out on screen, where the open
+   * measurement's are read from the store; a report passes the stored measurement's.
+   */
+  lineStyleOverrides?: LineStyleOverrides
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
   /**
@@ -263,15 +270,32 @@ const canPin = computed(() => props.pinnedX !== undefined)
  * bandwidth markers refer to and gets the neutral colour, the two input curves take the same
  * blue/orange the rest of the app uses for left and right.
  */
-const TRACE_COLORS = {
-  Gain: ['#111827', '#f3f4f6'],
-  Left: ['#2563eb', '#60a5fa'],
-  Right: ['#ea580c', '#fb923c'],
+const TRACE_ROLES = {
+  Gain: 'resp.gain',
+  Left: 'resp.left',
+  Right: 'resp.right',
   // Coloured by the *aggressor*: blue when the left channel drives, orange when the right does —
   // the same L/R hues, read as "which channel was playing".
-  CrosstalkLeftToRight: ['#2563eb', '#60a5fa'],
-  CrosstalkRightToLeft: ['#ea580c', '#fb923c'],
+  CrosstalkLeftToRight: 'xtalk.lToR',
+  CrosstalkRightToLeft: 'xtalk.rToL',
 } as const
+
+/**
+ * The line styles (charts/lineStyles.ts): every colour and dash below is a role, resolved through
+ * the measurement's own choice, then the bench's, then the built-in — which is the constant this
+ * chart drew with before. The pairs are `[light, dark]`, the palette picking the half it is in.
+ */
+const { settings: lineStyleSettings, overrides: storedLineStyleOverrides } = useLineStyles()
+const lineStyleOverridesNow = computed(() => props.lineStyleOverrides ?? storedLineStyleOverrides.value)
+function rolePair(role: string): [string, string] {
+  return lineStylePair(role, lineStyleSettings.value, lineStyleOverridesNow.value)
+}
+function roleDash(role: string): number[] | undefined {
+  return resolveLineStyle(role, false, lineStyleSettings.value, lineStyleOverridesNow.value).dash
+}
+function tracePair(kind: ResponseTrace['kind']): [string, string] {
+  return rolePair(TRACE_ROLES[kind])
+}
 
 /** What a curve is called in the legend and the readout. */
 function traceLabel(kind: ResponseTrace['kind']): string {
@@ -289,15 +313,11 @@ function isCrosstalkTrace(kind: ResponseTrace['kind']): boolean {
   return kind === 'CrosstalkLeftToRight' || kind === 'CrosstalkRightToLeft'
 }
 
-const PHASE_COLOR = ['#7c3aed', '#a78bfa'] as const
-const COHERENCE_COLOR = ['#059669', '#34d399'] as const
 /** Pink: distinct from the violet phase, the green coherence, the blue/orange inputs and the amber/blue markers. */
-const DELAY_COLOR = ['#db2777', '#f472b6'] as const
 /**
  * Teal: the target curve and the tolerance band. A reference, not a measurement — distinct from the
  * inputs' blue and orange, the phase's violet, the delay's pink and the corners' amber.
  */
-const TOLERANCE_COLOR = ['#0d9488', '#2dd4bf'] as const
 
 /**
  * The pinned cursor's vertical — [light, dark] like every pair here, and deliberately the inverse of
@@ -424,7 +444,36 @@ const overlayCurves = computed(() => {
  */
 function historyColor(p: Palette, id: number, fallback: readonly string[]): string {
   if (props.view === 'Crosstalk') return p.color(fallback)
-  return p.color(responseHistoryColor(props.overlays.findIndex((o) => o.id === id)))
+  return p.color(responseResultPair(props.overlays, id, lineStyleSettings.value, lineStyleOverridesNow.value))
+}
+
+/**
+ * A stored curve's magnitude dash: none on the run-coloured views, where a colour tells the runs
+ * apart, and the run's own on the crosstalk view, where the colour says which channel was driving.
+ */
+function historyDash(id: number): number[] | undefined {
+  if (runColoured.value) return undefined
+  return crosstalkRunDash(props.overlays, id, liveDrawn.value, lineStyleSettings.value, lineStyleOverridesNow.value) ?? undefined
+}
+
+/**
+ * The dash an export legend entry is drawn with, by the readout key `buildReadoutSeries` gives it:
+ * the dash its series is drawn with. Until 2026-12-20 it was a fixed list that dashed every stored
+ * curve, while the chart drew them solid in their own colours.
+ */
+function exportLegendDash(key: string): number[] | undefined {
+  if (key === 'phase') return roleDash('resp.phase')
+  if (key === 'coherence') return roleDash('resp.coherence')
+  if (key === 'delay') return roleDash('resp.delay')
+  if (key === 'target') return roleDash('resp.target')
+  const live = /^live-(.+)$/.exec(key)
+  if (live) return roleDash(TRACE_ROLES[live[1] as ResponseTrace['kind']] ?? 'resp.gain')
+  const stored = /^overlay-(phase-|delay-)?(\d+)-/.exec(key)
+  if (!stored) return undefined
+  const id = Number(stored[2])
+  if (runColoured.value && stored[1] === 'phase-') return [...RESPONSE_HISTORY_PHASE_DASH]
+  if (runColoured.value && stored[1] === 'delay-') return [...RESPONSE_HISTORY_DELAY_DASH]
+  return historyDash(id)
 }
 
 /** Whether history items are drawn in run colours (everything but the crosstalk view). */
@@ -731,7 +780,7 @@ function minMaxBandPlugin(p: Palette): uPlot.Plugin {
               i = end + 1
             }
 
-            ctx.fillStyle = p.color(TRACE_COLORS[trace.kind])
+            ctx.fillStyle = p.color(tracePair(trace.kind))
             ctx.globalAlpha = 0.25
             ctx.fill(path)
             ctx.globalAlpha = 1
@@ -880,12 +929,12 @@ function tolerancePlugin(p: Palette): uPlot.Plugin {
           // The band itself, faintly, so "inside" reads at a glance.
           const yTop = u.valToPos(tol, 'y', true)
           const yBottom = u.valToPos(-tol, 'y', true)
-          ctx.fillStyle = p.color(TOLERANCE_COLOR)
+          ctx.fillStyle = p.color(rolePair('resp.target'))
           ctx.globalAlpha = 0.08
           ctx.fillRect(x0, yTop, x1 - x0, yBottom - yTop)
           ctx.globalAlpha = 1
 
-          ctx.strokeStyle = p.color(TOLERANCE_COLOR)
+          ctx.strokeStyle = p.color(rolePair('resp.target'))
           ctx.lineWidth = 1
           ctx.setLineDash([6, 4])
           for (const y of [yTop, yBottom]) {
@@ -1050,8 +1099,9 @@ function buildSeries(p: Palette): uPlot.Series[] {
   for (const trace of visibleTraces.value) {
     series.push({
       label: traceLabel(trace.kind),
-      stroke: p.color(TRACE_COLORS[trace.kind]),
+      stroke: p.color(tracePair(trace.kind)),
       width,
+      dash: roleDash(TRACE_ROLES[trace.kind]),
       points: markerPoints(trace),
     })
   }
@@ -1060,9 +1110,9 @@ function buildSeries(p: Palette): uPlot.Series[] {
     series.push({
       label: phaseLabel.value,
       scale: 'phase',
-      stroke: p.color(PHASE_COLOR),
+      stroke: p.color(rolePair('resp.phase')),
       width,
-      dash: [4, 3],
+      dash: roleDash('resp.phase'),
       points: { show: false },
     })
   }
@@ -1071,9 +1121,9 @@ function buildSeries(p: Palette): uPlot.Series[] {
     series.push({
       label: 'Coherence',
       scale: 'coh',
-      stroke: p.color(COHERENCE_COLOR),
+      stroke: p.color(rolePair('resp.coherence')),
       width,
-      dash: [2, 2],
+      dash: roleDash('resp.coherence'),
       points: { show: false },
     })
   }
@@ -1082,9 +1132,9 @@ function buildSeries(p: Palette): uPlot.Series[] {
     series.push({
       label: delayLabelText.value,
       scale: 'delay',
-      stroke: p.color(DELAY_COLOR),
+      stroke: p.color(rolePair('resp.delay')),
       width,
-      dash: [10, 4],
+      dash: roleDash('resp.delay'),
       points: { show: false },
     })
   }
@@ -1094,13 +1144,11 @@ function buildSeries(p: Palette): uPlot.Series[] {
       label: overlay.name,
       // In the crosstalk view a stored curve keeps its direction's colour, so an overlay's L→R
       // reads as an L→R; elsewhere each history item has a colour of its own (historyColor).
-      stroke: historyColor(p, overlay.id, TRACE_COLORS[overlay.trace.kind]),
+      stroke: historyColor(p, overlay.id, tracePair(overlay.trace.kind)),
       // Scaled from the live trace's width, so Thick lines still reaches every curve, but a little
       // thinner: the dark full-width line is "now" and every coloured one a stored run.
       width: runColoured.value ? Math.max(1, width * RESPONSE_HISTORY_WIDTH) : width,
-      // Null screen: these overlays carry curves, not sweep points, so this is always undefined --
-      // a Bode plot tells its curves apart by position. The polar chart uses responseOverlayDash.
-      dash: sweepOverlayDash(props.overlays, overlay.id, liveDrawn.value, null) ?? undefined,
+      dash: historyDash(overlay.id),
       points: markerPoints(overlay.trace),
       alpha: runColoured.value ? 1 : liveDrawn.value ? 0.7 : 1,
     })
@@ -1113,11 +1161,11 @@ function buildSeries(p: Palette): uPlot.Series[] {
         scale: 'phase',
         // The run's own colour, dashed: matched to its magnitude by hue, and told from a
         // magnitude curve by the dash. Markers off, as on the live phase curve.
-        stroke: historyColor(p, overlay.id, PHASE_COLOR),
+        stroke: historyColor(p, overlay.id, rolePair('resp.phase')),
         width: runColoured.value ? Math.max(1, width * RESPONSE_HISTORY_WIDTH) : width,
         dash: runColoured.value
           ? [...RESPONSE_HISTORY_PHASE_DASH]
-          : (sweepOverlayDash(props.overlays, overlay.id, liveDrawn.value, null) ?? undefined),
+          : historyDash(overlay.id),
         points: { show: false },
         alpha: runColoured.value ? 1 : liveDrawn.value ? 0.7 : 1,
       })
@@ -1131,11 +1179,11 @@ function buildSeries(p: Palette): uPlot.Series[] {
         scale: 'delay',
         // The run's own colour with a denser dash than the live delay's, so it reads as this run's
         // delay rather than its phase. Markers stay off, as on the live delay curve.
-        stroke: historyColor(p, overlay.id, DELAY_COLOR),
+        stroke: historyColor(p, overlay.id, rolePair('resp.delay')),
         width: runColoured.value ? Math.max(1, width * RESPONSE_HISTORY_WIDTH) : width,
         dash: runColoured.value
           ? [...RESPONSE_HISTORY_DELAY_DASH]
-          : (sweepOverlayDash(props.overlays, overlay.id, liveDrawn.value, null) ?? undefined),
+          : historyDash(overlay.id),
         points: { show: false },
         alpha: runColoured.value ? 1 : liveDrawn.value ? 0.7 : 1,
       })
@@ -1145,9 +1193,9 @@ function buildSeries(p: Palette): uPlot.Series[] {
   if (targetOverlayOn.value) {
     series.push({
       label: targetLabel(props.target!),
-      stroke: p.color(TOLERANCE_COLOR),
+      stroke: p.color(rolePair('resp.target')),
       width,
-      dash: [8, 4],
+      dash: roleDash('resp.target'),
       points: { show: false },
     })
   }
@@ -1203,7 +1251,7 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
     row: `live-${trace.kind}`,
     rowName: liveRowName(trace.kind),
     rowTitle: liveRowName(trace.kind),
-    rowColor: p.color(TRACE_COLORS[trace.kind]),
+    rowColor: p.color(tracePair(trace.kind)),
   }))
   visibleTraces.value.forEach((trace, i) => {
     entries.push({ ...liveRows[i], key: `live-${trace.kind}`, column: 'mag', label: traceLabel(trace.kind), color: liveRows[i].rowColor, digits: 2 })
@@ -1211,16 +1259,16 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
 
   // The measurement's phase, coherence and delay are the measurement's, not a channel's (see
   // phaseTrace), so they go on its first row rather than one of their own.
-  const measurementRow: Row = liveRows[0] ?? { row: 'live', rowName: 'Measured', rowTitle: 'Measured', rowColor: p.color(PHASE_COLOR) }
+  const measurementRow: Row = liveRows[0] ?? { row: 'live', rowName: 'Measured', rowTitle: 'Measured', rowColor: p.color(rolePair('resp.phase')) }
   if (props.showPhase) {
-    entries.push({ ...measurementRow, key: 'phase', column: 'phase', label: phaseLabel.value, color: p.color(PHASE_COLOR), digits: 1 })
+    entries.push({ ...measurementRow, key: 'phase', column: 'phase', label: phaseLabel.value, color: p.color(rolePair('resp.phase')), digits: 1 })
   }
   if (props.showCoherence) {
-    entries.push({ ...measurementRow, key: 'coherence', column: 'coh', label: 'Coherence', color: p.color(COHERENCE_COLOR), digits: 3 })
+    entries.push({ ...measurementRow, key: 'coherence', column: 'coh', label: 'Coherence', color: p.color(rolePair('resp.coherence')), digits: 3 })
   }
   const delayDigits = delayUnit.value === 'ms' ? 3 : 1
   if (delayShown.value) {
-    entries.push({ ...measurementRow, key: 'delay', column: 'delay', label: delayLabelText.value, color: p.color(DELAY_COLOR), digits: delayDigits })
+    entries.push({ ...measurementRow, key: 'delay', column: 'delay', label: delayLabelText.value, color: p.color(rolePair('resp.delay')), digits: delayDigits })
   }
 
   const prefix = namePrefix.value
@@ -1228,7 +1276,7 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
     row: `overlay-${overlay.id}-${overlay.trace.kind}`,
     rowName: stripNamePrefix(overlay.name, prefix),
     rowTitle: overlay.name,
-    rowColor: historyColor(p, overlay.id, TRACE_COLORS[overlay.trace.kind]),
+    rowColor: historyColor(p, overlay.id, tracePair(overlay.trace.kind)),
   })
 
   for (const overlay of overlayCurves.value) {
@@ -1243,7 +1291,7 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
         key: `overlay-phase-${overlay.id}-${overlay.trace.kind}`,
         column: 'phase',
         label: `${overlay.name} ${phaseLabel.value.toLowerCase()}`,
-        color: historyColor(p, overlay.id, PHASE_COLOR),
+        color: historyColor(p, overlay.id, rolePair('resp.phase')),
         digits: 1,
       })
     }
@@ -1256,7 +1304,7 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
         key: `overlay-delay-${overlay.id}-${overlay.trace.kind}`,
         column: 'delay',
         label: `${overlay.name} ${delayLabelText.value.toLowerCase()}`,
-        color: historyColor(p, overlay.id, DELAY_COLOR),
+        color: historyColor(p, overlay.id, rolePair('resp.delay')),
         digits: delayDigits,
       })
     }
@@ -1264,7 +1312,7 @@ function buildReadoutSeries(p: Palette): ReadoutSeries[] {
 
   // The target's own row, last as its series is.
   if (targetOverlayOn.value) {
-    const color = p.color(TOLERANCE_COLOR)
+    const color = p.color(rolePair('resp.target'))
     const name = 'Target'
     entries.push({ row: 'target', rowName: name, rowTitle: targetLabel(props.target!), rowColor: color, key: 'target', column: 'mag', label: targetLabel(props.target!), color, digits: 2 })
   }
@@ -1420,13 +1468,13 @@ const headerChips = computed(() => {
     key: `live-${trace.kind}`,
     name: liveRowName(trace.kind),
     title: liveRowName(trace.kind),
-    color: p.color(TRACE_COLORS[trace.kind]),
+    color: p.color(tracePair(trace.kind)),
   }))
   const stored = overlayCurves.value.map((overlay) => ({
     key: `overlay-${overlay.id}-${overlay.trace.kind}`,
     name: stripNamePrefix(overlay.name, namePrefix.value),
     title: overlay.name,
-    color: historyColor(p, overlay.id, TRACE_COLORS[overlay.trace.kind]),
+    color: historyColor(p, overlay.id, tracePair(overlay.trace.kind)),
   }))
   return [...live, ...stored]
 })
@@ -1572,6 +1620,9 @@ const signature = computed(() =>
     props.thickLines,
     props.showDataPoints,
     isDark.value,
+    // Colours and dashes are baked into the series: a change of line style is a rebuild.
+    JSON.stringify(lineStyleSettings.value),
+    JSON.stringify(lineStyleOverridesNow.value),
     props.xFromHz,
     props.xToHz,
     activeYBottom.value,
@@ -1689,9 +1740,9 @@ function buildOptions(width: number, height: number, p: Palette, interactive: bo
         // tick generator told only about increments would label the empty top half as well.
         splits: () => [...PHASE_AXIS_SPLITS],
         values: (_u, vals) => vals.map((v) => `${v}°`),
-        stroke: p.color(PHASE_COLOR),
+        stroke: p.color(rolePair('resp.phase')),
         grid: { show: false },
-        ticks: { stroke: p.color(PHASE_COLOR), width: 1 },
+        ticks: { stroke: p.color(rolePair('resp.phase')), width: 1 },
       },
       {
         scale: 'coh',
@@ -1701,9 +1752,9 @@ function buildOptions(width: number, height: number, p: Palette, interactive: bo
         ...axisLabel(props.axisTitles ?? false, interactive, 'Coherence'),
         incrs: [0.1, 0.2, 0.25, 0.5],
         values: (_u, vals) => vals.map((v) => v.toFixed(1)),
-        stroke: p.color(COHERENCE_COLOR),
+        stroke: p.color(rolePair('resp.coherence')),
         grid: { show: false },
-        ticks: { stroke: p.color(COHERENCE_COLOR), width: 1 },
+        ticks: { stroke: p.color(rolePair('resp.coherence')), width: 1 },
       },
       {
         scale: 'delay',
@@ -1713,9 +1764,9 @@ function buildOptions(width: number, height: number, p: Palette, interactive: bo
         ...axisLabel(props.axisTitles ?? false, interactive, `${delayLabelText.value} (${delayUnit.value})`),
         incrs: DELAY_INCREMENTS,
         values: (_u, vals) => vals.map((v) => `${v}`),
-        stroke: p.color(DELAY_COLOR),
+        stroke: p.color(rolePair('resp.delay')),
         grid: { show: false },
-        ticks: { stroke: p.color(DELAY_COLOR), width: 1 },
+        ticks: { stroke: p.color(rolePair('resp.delay')), width: 1 },
       },
     ],
     series: buildSeries(p),
@@ -1883,12 +1934,7 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
     const legend: ExportLegendEntry[] = buildReadoutSeries(light).map((entry) => ({
       label: primaryLabel && !entry.key.startsWith('overlay-') ? `${primaryLabel} — ${entry.label}` : entry.label,
       color: entry.color,
-      dash:
-        entry.key === 'phase' ? [4, 3]
-        : entry.key === 'coherence' ? [2, 2]
-        : entry.key === 'delay' ? [10, 4]
-        : entry.key.startsWith('overlay-') ? [6, 3]
-        : undefined,
+      dash: exportLegendDash(entry.key),
     }))
 
     return await composeChartPng({

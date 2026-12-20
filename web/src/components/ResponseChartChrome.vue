@@ -5,9 +5,11 @@ import type { ZoomWindow } from '../charts/zoomHistory'
 import { useChartReadout } from '../composables/useChartReadout'
 import { useMeasurements, type OverlayEntry } from '../composables/useMeasurements'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
-import { visibleCurveOverlays } from '../measurements/responseOverlayColors'
+import { responseResultPair, visibleCurveOverlays } from '../measurements/responseOverlayColors'
+import { resolveLineStyle, resolvedDashName, resultLineKey, LINE_ROLES, type LineStyleOverride } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
+import LineStylePicker from './LineStylePicker.vue'
 import { curveOverlayScreen, type CurveOverlayScreen } from '../measurements/overlayScope'
-import { SWEEP_OVERLAY_DASH, responseOverlayDash } from '../measurements/sweepOverlayStyles'
 import type { StabilityMargins } from '../response/margins'
 import { formatHz } from '../response/format'
 import {
@@ -79,6 +81,11 @@ const props = withDefaults(
     rightIsReference: boolean
     overlays: OverlayEntry[]
     screen: CurveOverlayScreen
+    /**
+     * Whether the Bode view draws the Gain curve (the measurement) rather than the two inputs' levels
+     * — which samples the legend offers. Nyquist and Nichols always draw the gain.
+     */
+    gainView?: boolean
     /**
      * The curve the target readings are of, read against the target in force (response/target.ts's
      * `deviationReadings`, computed in App.vue from the curve the view is about) — the figures the
@@ -189,21 +196,57 @@ const targetChips = computed(() => {
   ]
 })
 
-/** Every stored result this screen can draw, drawn or not — the eye on each chip is the same as History's. */
+/**
+ * Every stored result this screen can draw, drawn or not — the eye on each chip is the same as
+ * History's. In the colour its curve is drawn in, solid: the Bode, Nyquist and Nichols views all
+ * tell a stored run by its colour (responseOverlayColors.ts). Until 2026-12-20 the chip showed a
+ * dash none of them drew.
+ */
 const historyChips = computed(() => {
   const drawn = visibleCurveOverlays(props.overlays, props.screen)
   return props.overlays
     .filter((o) => (o.responseTraces?.length ?? 0) > 0 && curveOverlayScreen(o.detail.kind) === props.screen)
-    .map((o) => ({
-      id: o.id,
-      name: o.detail.name,
-      visible: o.visible,
-      // The chart's own rule (responseOverlayDash over the drawn list), so a chip and its curve share a
-      // dash — none at all for a lone stored result drawn solid; a hidden one has no place in that
-      // list and is drawn as the first history dash.
-      dash: ((o.visible ? responseOverlayDash(drawn, o.id, props.hasData) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
-    }))
+    .map((o) => {
+      const key = resultLineKey(o.id, 'run')
+      const pair = responseResultPair(drawn, o.id, lineStyleSettings.value, storedOverrides.value)
+      return {
+        id: o.id,
+        name: o.detail.name,
+        visible: o.visible,
+        key,
+        color: o.visible ? pair[isDark.value ? 1 : 0] : null,
+        overridden: storedOverrides.value[key]?.color !== undefined,
+      }
+    })
 })
+
+/**
+ * The line styles (charts/lineStyles.ts): each sample on this row is its line's, from the open
+ * measurement's own choice, then the bench's, then the built-in — what the chart draws.
+ */
+const { settings: lineStyleSettings, overrides: storedOverrides, setOverride } = useLineStyles()
+function lineOf(role: string) {
+  const resolved = resolveLineStyle(role, isDark.value, lineStyleSettings.value, storedOverrides.value)
+  return {
+    role,
+    label: LINE_ROLES[role]?.label ?? role,
+    color: resolved.color,
+    dash: resolved.dash,
+    dashName: resolvedDashName(role, lineStyleSettings.value, storedOverrides.value),
+    overridden: storedOverrides.value[role] !== undefined,
+  }
+}
+const gainLine = computed(() => lineOf('resp.gain'))
+const leftLine = computed(() => lineOf('resp.left'))
+const rightLine = computed(() => lineOf('resp.right'))
+const phaseLine = computed(() => lineOf('resp.phase'))
+const coherenceLine = computed(() => lineOf('resp.coherence'))
+/** The L and R buttons' ink: the two input curves' own colours, which the right one's red was not. */
+const channelInk = computed(() => [leftLine.value.color, rightLine.value.color])
+const showGainSample = computed(() => (bode.value && props.gainView) || contour.value)
+function changeLine(key: string, override: LineStyleOverride) {
+  setOverride(key, { ...storedOverrides.value[key], ...override })
+}
 
 const legendMeta = computed(() => {
   switch (props.activeProjection) {
@@ -233,9 +276,6 @@ function applySetAxis(w: ZoomWindow) {
   void nextTick(() => emit('reset'))
 }
 
-const CHANNEL_COLOR = ['#2563eb', '#dc2626']
-const PHASE_COLOR = ['#7c3aed', '#a78bfa']
-const COHERENCE_COLOR = ['#059669', '#34d399']
 const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
 const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
@@ -473,16 +513,37 @@ const segClass = (on: boolean) =>
   <div class="flex min-h-[36px] shrink-0 flex-wrap items-center gap-1.5 px-2.5 pb-1.5" data-response-legend>
     <!-- The pole–zero map and the surface draw no trace chips, so the heading waits for something to head. -->
     <span v-if="bode || contour || historyChips.length > 0" class="mr-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-neutral-500">{{ bode ? 'Show' : 'Traces' }}</span>
+    <span v-if="showGainSample" :class="[CHIP, CHIP_ON, 'gap-1 pl-1']" title="The measured response's curve.">
+      <LineStylePicker
+        :label="gainLine.label"
+        :color="gainLine.color"
+        :dash="gainLine.dash"
+        :dash-name="gainLine.dashName"
+        :overridden="gainLine.overridden"
+        @change="changeLine('resp.gain', $event)"
+        @reset="setOverride('resp.gain', null)"
+      />
+      Gain
+    </span>
     <template v-if="bode">
+      <template v-for="ch in props.rightIsReference ? [0] : [0, 1]" :key="ch">
+      <LineStylePicker
+        v-if="!props.gainView"
+        :label="(ch === 0 ? leftLine : rightLine).label"
+        :color="(ch === 0 ? leftLine : rightLine).color"
+        :dash="(ch === 0 ? leftLine : rightLine).dash"
+        :dash-name="(ch === 0 ? leftLine : rightLine).dashName"
+        :overridden="(ch === 0 ? leftLine : rightLine).overridden"
+        @change="changeLine(ch === 0 ? 'resp.left' : 'resp.right', $event)"
+        @reset="setOverride(ch === 0 ? 'resp.left' : 'resp.right', null)"
+      />
       <button
-        v-for="ch in props.rightIsReference ? [0] : [0, 1]"
-        :key="ch"
         type="button"
         class="flex h-[26px] w-[30px] shrink-0 items-center justify-center rounded-md border text-[12px] font-bold"
         :style="
           (ch === 0 ? showLeft : showRight)
-            ? { backgroundColor: CHANNEL_COLOR[ch], borderColor: CHANNEL_COLOR[ch], color: '#ffffff' }
-            : { color: CHANNEL_COLOR[ch] }
+            ? { backgroundColor: channelInk[ch], borderColor: channelInk[ch], color: '#ffffff' }
+            : { color: channelInk[ch] }
         "
         :class="(ch === 0 ? showLeft : showRight) ? '' : 'border-neutral-200 dark:border-neutral-700'"
         :aria-pressed="ch === 0 ? showLeft : showRight"
@@ -492,29 +553,48 @@ const segClass = (on: boolean) =>
       >
         {{ ch === 0 ? 'L' : 'R' }}
       </button>
+      </template>
       <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
-      <button
-        v-if="props.phaseAvailable"
-        type="button"
-        :class="[CHIP, showPhase ? CHIP_ON : CHIP_OFF]"
-        :aria-pressed="showPhase"
-        :title="`${showPhase ? 'Hide' : 'Draw'} the phase, on the lower half of the plot.`"
-        @click="showPhase = !showPhase"
-      >
-        <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: PHASE_COLOR[isDark ? 1 : 0] }" aria-hidden="true"></span>
-        Phase
-      </button>
-      <button
-        v-if="props.allowCoherence"
-        type="button"
-        :class="[CHIP, showCoherence ? CHIP_ON : CHIP_OFF]"
-        :aria-pressed="showCoherence"
-        :title="`${showCoherence ? 'Hide' : 'Draw'} the coherence: how much of the output the stimulus explains.`"
-        @click="showCoherence = !showCoherence"
-      >
-        <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: COHERENCE_COLOR[isDark ? 1 : 0] }" aria-hidden="true"></span>
-        Coherence
-      </button>
+      <span v-if="props.phaseAvailable" :class="[CHIP, showPhase ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+        <LineStylePicker
+          :label="phaseLine.label"
+          :color="phaseLine.color"
+          :dash="phaseLine.dash"
+          :dash-name="phaseLine.dashName"
+          :overridden="phaseLine.overridden"
+          @change="changeLine('resp.phase', $event)"
+          @reset="setOverride('resp.phase', null)"
+        />
+        <button
+          type="button"
+          class="ml-1 h-full"
+          :aria-pressed="showPhase"
+          :title="`${showPhase ? 'Hide' : 'Draw'} the phase, on the lower half of the plot.`"
+          @click="showPhase = !showPhase"
+        >
+          Phase
+        </button>
+      </span>
+      <span v-if="props.allowCoherence" :class="[CHIP, showCoherence ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+        <LineStylePicker
+          :label="coherenceLine.label"
+          :color="coherenceLine.color"
+          :dash="coherenceLine.dash"
+          :dash-name="coherenceLine.dashName"
+          :overridden="coherenceLine.overridden"
+          @change="changeLine('resp.coherence', $event)"
+          @reset="setOverride('resp.coherence', null)"
+        />
+        <button
+          type="button"
+          class="ml-1 h-full"
+          :aria-pressed="showCoherence"
+          :title="`${showCoherence ? 'Hide' : 'Draw'} the coherence: how much of the output the stimulus explains.`"
+          @click="showCoherence = !showCoherence"
+        >
+          Coherence
+        </button>
+      </span>
     </template>
     <button
       v-else-if="contour"
@@ -532,20 +612,29 @@ const segClass = (on: boolean) =>
 
     <template v-if="historyChips.length > 0">
       <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
-      <button
-        v-for="chip in historyChips"
-        :key="chip.id"
-        type="button"
-        :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-        :aria-pressed="chip.visible"
-        :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
-        @click="setOverlayVisible(chip.id, !chip.visible)"
-      >
-        <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
-          <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
-        </svg>
-        <span class="truncate">{{ chip.name }}</span>
-      </button>
+      <span v-for="chip in historyChips" :key="chip.id" :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[240px] gap-0 pl-1']">
+        <LineStylePicker
+          v-if="chip.color !== null"
+          :label="chip.name"
+          :color="chip.color"
+          :dash="undefined"
+          dash-name="solid"
+          colour-only
+          :overridden="chip.overridden"
+          @change="changeLine(chip.key, { color: $event.color })"
+          @reset="setOverride(chip.key, null)"
+        />
+        <span v-else class="mx-1 h-[3px] w-4 shrink-0 rounded-full bg-current opacity-40" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="ml-1 h-full min-w-0 truncate"
+          :aria-pressed="chip.visible"
+          :title="`${chip.name} — a stored result on the chart, drawn in its own colour. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
+          @click="setOverlayVisible(chip.id, !chip.visible)"
+        >
+          {{ chip.name }}
+        </button>
+      </span>
     </template>
 
     <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>

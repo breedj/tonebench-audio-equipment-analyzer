@@ -82,7 +82,7 @@ function swatchDash(role: string): string | undefined {
               </span>
             </td>
             <td class="px-2 py-1">
-              <span v-if="role.styleOnly" class="text-[11px] text-neutral-500" title="Drawn in each quantity's own colour; told apart by its style.">By quantity</span>
+              <span v-if="role.styleOnly" class="text-[11px] text-neutral-500" :title="role.note?.title ?? 'Drawn in each quantity\'s own colour; told apart by its style.'">{{ role.note?.text ?? 'By quantity' }}</span>
               <input
                 v-else
                 type="color"
@@ -113,7 +113,7 @@ function swatchDash(role: string): string | undefined {
               >
                 <option v-for="d in LINE_DASHES" :key="d.id" :value="d.id">{{ d.label }}</option>
               </select>
-              <span v-else class="text-[11px] text-neutral-500" title="This line's style is set by what it shows, such as which input it is.">By channel</span>
+              <span v-else class="text-[11px] text-neutral-500" :title="role.note?.title ?? 'This line\'s style is set by what it shows, such as which input it is.'">{{ role.note?.text ?? 'By channel' }}</span>
             </td>
             <td class="px-2 py-1 text-right">
               <button

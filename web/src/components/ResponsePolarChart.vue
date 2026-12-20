@@ -60,7 +60,9 @@ import {
 import { formatHz } from '../response/format'
 import { useAppTheme } from '../composables/useAppTheme'
 import { EXPORT_GRID_WIDTH_SCALE, exportGridStroke } from '../charts/palette'
-import { responseHistoryColor } from '../measurements/responseOverlayColors'
+import { responseResultPair } from '../measurements/responseOverlayColors'
+import { lineStylePair, resolveLineStyle, type LineStyleOverrides } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import SegmentedToggle from './SegmentedToggle.vue'
 import type { SegmentedOption } from '../panels/segmented'
 import type { PlaneInsets } from '../charts/planeTransform'
@@ -122,6 +124,11 @@ const annotationList = defineModel<ChartAnnotation[]>('annotations', { default: 
 const props = withDefaults(defineProps<{
   /** Whether the ordinal badges are drawn; off in a report whose Annotations table was not included. */
   annotationNumbers?: boolean
+  /**
+   * The measurement's own line styles (charts/lineStyles.ts). Left out on screen, where the open
+   * measurement's are read from the store; a report passes the stored measurement's.
+   */
+  lineStyleOverrides?: LineStyleOverrides
   /**
    * The chart card's three rows above the plot (status strip, toolbar, legend), drawn by
    * ResponseChartChrome through the `chrome` slot: the chart drops its own frame padding, its expand
@@ -271,7 +278,14 @@ function plotInsets(): PlaneInsets {
   return props.projection === 'Nichols' ? NICHOLS_INSETS : PLANE_INSETS
 }
 
-const CURVE_COLOR = ['#111827', '#f3f4f6'] as const
+/**
+ * The curve's colour and dash: the Bode view's Gain line (`resp.gain`, charts/lineStyles.ts), the
+ * curve here being the gain. Read through the line styles like every curve on the response views.
+ */
+const { settings: lineStyleSettings, overrides: storedLineStyleOverrides } = useLineStyles()
+const lineStyleOverridesNow = computed(() => props.lineStyleOverrides ?? storedLineStyleOverrides.value)
+const CURVE_COLOR_PAIR = computed(() => lineStylePair('resp.gain', lineStyleSettings.value, lineStyleOverridesNow.value))
+const curveDash = computed(() => resolveLineStyle('resp.gain', false, lineStyleSettings.value, lineStyleOverridesNow.value).dash ?? [])
 /** Nichols' grid line on a critical phase, −180° + 360k. */
 const CRITICAL_GRID = ['#fecaca', 'rgba(248, 113, 113, 0.4)'] as const
 const UNIT_COLOR = ['#2563eb', '#60a5fa'] as const
@@ -740,9 +754,9 @@ function renderSceneCore(
     })
   }
   drawCurve(ctx, curve.value, t, {
-    stroke: color(CURVE_COLOR),
+    stroke: color(CURVE_COLOR_PAIR.value),
     width: thick ? 2.6 : 1.8,
-    dash: [],
+    dash: curveDash.value,
     alpha: 1,
     points: props.showDataPoints,
   })
@@ -762,12 +776,17 @@ function renderSceneCore(
 
 /** A history item's colour, by its place in the overlay list — `FrequencyResponseChart.historyColor`'s rule. */
 function overlayColor(id: number): string {
-  return color(responseHistoryColor(props.overlays.findIndex((o) => o.id === id)))
+  return color(overlayPair(id))
+}
+
+/** A history item's `[light, dark]` pair — `FrequencyResponseChart.historyColor`'s, through the line styles. */
+function overlayPair(id: number): [string, string] {
+  return responseResultPair(props.overlays, id, lineStyleSettings.value, lineStyleOverridesNow.value)
 }
 
 /** The same, for the DOM, which has no paint in progress to read the theme from. */
 function overlayCss(id: number): string {
-  const pair = responseHistoryColor(props.overlays.findIndex((o) => o.id === id))
+  const pair = overlayPair(id)
   return isDark.value ? pair[1] : pair[0]
 }
 
@@ -814,10 +833,10 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
           ...(allRoots.value.some((r) => r.singularity.isRhp) ? [{ label: 'Right half-plane', color: RHP_COLOR[0] }] : []),
         ]
       : [
-          ...(liveDrawn.value ? [{ label: primaryLabel ?? 'Response', color: CURVE_COLOR[0] }] : []),
+          ...(liveDrawn.value ? [{ label: primaryLabel ?? 'Response', color: CURVE_COLOR_PAIR.value[0] }] : []),
           ...overlayCurves.value.map((o) => ({
             label: o.name,
-            color: responseHistoryColor(props.overlays.findIndex((x) => x.id === o.id))[0],
+            color: overlayPair(o.id)[0],
           })),
           ...(props.fit && props.showFittedModel ? [{ label: 'Fitted model', color: FIT_COLOR[0], dash: [7, 4] }] : []),
         ]
@@ -1468,7 +1487,7 @@ interface DrawnTrace {
 function drawnTraces(): DrawnTrace[] {
   const out: DrawnTrace[] = []
   if (liveDrawn.value && curve.value.length > 0) {
-    out.push({ id: null, name: liveName.value, points: curve.value, color: color(CURVE_COLOR), css: themed(CURVE_COLOR) })
+    out.push({ id: null, name: liveName.value, points: curve.value, color: color(CURVE_COLOR_PAIR.value), css: themed(CURVE_COLOR_PAIR.value) })
   }
   for (const o of overlayCurves.value) {
     out.push({ id: o.id, name: o.name, points: o.points, color: overlayColor(o.id), css: overlayCss(o.id) })
@@ -2423,6 +2442,8 @@ watch(
     nicholsPhase.value,
     pinnedHz.value,
     isDark.value,
+    lineStyleSettings.value,
+    lineStyleOverridesNow.value,
   ],
   () => draw(),
   { deep: true },

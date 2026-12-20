@@ -797,15 +797,38 @@ const mathFlow = `flowchart TD
     </p>
     <ul>
       <li>
-        Under Bode: <strong>L</strong> (blue) and <strong>R</strong> (red). R is absent while the
-        right input is the reference. Then <strong>Phase</strong> and, on a chirp,
+        Under Bode: <strong>L</strong> (blue) and <strong>R</strong> (orange), in the colours of their curves. R
+        is absent while the right input is the reference. Then <strong>Phase</strong> and, on a chirp,
         <strong>Coherence</strong>. These chips draw or hide those curves.
       </li>
       <li>Under Nyquist and Nichols: a <strong>Fitted model</strong> chip.</li>
-      <li>On every view: a chip per stored result on the chart, in its own dash. It hides or shows that result.</li>
+      <li>On every view: a chip per stored result on the chart, in its own colour. It hides or shows that result.</li>
       <li>At the right end: a short note about what is drawn.</li>
     </ul>
     <p>Each chip writes the same setting as its checkbox in the Display panel. So the two always agree.</p>
+
+    <h3>Line colours</h3>
+    <p>
+      Each line has a small sample on the legend row. Click it to change that line's colour or style for this
+      measurement only.
+    </p>
+    <ul>
+      <li>
+        <strong>Gain</strong> has its sample on a chip of its own when the chart shows the gain: under Bode with
+        the gain view, and always under Nyquist and Nichols. <strong>L</strong> and <strong>R</strong> have
+        theirs just before the button. <strong>Phase</strong> and <strong>Coherence</strong> have theirs at the
+        start of their chip.
+      </li>
+      <li>
+        A stored result's sample changes its <strong>colour</strong>. Its magnitude stays solid and its phase and
+        delay dashed, in that colour. The colour stays with the result when you tick others on or off.
+      </li>
+      <li>
+        <strong>Reset</strong> puts the line back to the bench's own, which is set in Configuration &#9656;
+        <strong>Chart lines</strong>, in the <em>Frequency response</em> group.
+      </li>
+      <li>History, reports and screenshots use the same colours. So does the impulse screen's gated response.</li>
+    </ul>
 
     <h3>Bode</h3>
     <p>

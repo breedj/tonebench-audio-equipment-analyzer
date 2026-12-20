@@ -105,6 +105,8 @@ export interface ReportSubject {
 export type ReportSubjectData =
   | {
       kind: 'response'
+      /** The measurement's own line styles (charts/lineStyles.ts); absent reads as none. */
+      lineStyleOverrides?: LineStyleOverrides
       traces: ResponseTrace[]
       display: ResponseDisplay
       phaseKind: ResponsePhaseKindName
@@ -171,6 +173,8 @@ export type ReportSubjectData =
     }
   | {
       kind: 'impulse'
+      /** The measurement's own line styles (charts/lineStyles.ts); absent reads as none. */
+      lineStyleOverrides?: LineStyleOverrides
       impulse: ImpulseTraceJson | null
       /** The gated response — the impulse screen's Response view. */
       traces: ResponseTrace[]
@@ -255,6 +259,8 @@ export type ReportSubjectData =
     }
   | {
       kind: 'crosstalk'
+      /** The measurement's own line styles (charts/lineStyles.ts); absent reads as none. */
+      lineStyleOverrides?: LineStyleOverrides
       /** The crosstalk trace(s), one per direction measured — response traces of the crosstalk kinds. */
       traces: ResponseTrace[]
       display: CrosstalkDisplay

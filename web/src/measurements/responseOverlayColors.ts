@@ -1,5 +1,18 @@
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { curveOverlayScreen, type CurveOverlayScreen } from './overlayScope'
+import {
+  LINE_ROLES,
+  dashPattern,
+  isLineColor,
+  isLineDash,
+  lineStylePair,
+  resolveLineStyle,
+  resolvedDashName,
+  resultLineKey,
+  type LineDash,
+  type LineStyleOverrides,
+  type LineStyleSettings,
+} from '../charts/lineStyles'
 
 /**
  * Run colours for the history items on the frequency-response chart (FrequencyResponseChart.vue),
@@ -20,16 +33,12 @@ import { curveOverlayScreen, type CurveOverlayScreen } from './overlayScope'
  * <p>The crosstalk view does not use this: there a curve's colour says which channel was driving,
  * and the dash tells the runs apart.</p>
  */
-export const RESPONSE_HISTORY_COLORS: readonly (readonly [string, string])[] = [
-  ['#b91c1c', '#f87171'], // red -- deep enough to stay off the live right channel's orange
-  ['#0891b2', '#22d3ee'], // cyan
-  ['#eab308', '#facc15'], // gold
-  ['#84cc16', '#bef264'], // lime -- a green would sit on the coherence curve's emerald
-  ['#78350f', '#d6a06b'], // brown
-  ['#4d7c0f', '#a3e635'], // olive
-  ['#1e3a8a', '#93c5fd'], // navy
-  ['#64748b', '#94a3b8'], // slate
-]
+// The pairs themselves are the `resp.result.N` roles' built-in defaults (charts/lineStyles.ts), where
+// Configuration ▸ Chart lines can change them; this is the built-in list.
+export const RESPONSE_HISTORY_COLORS: readonly (readonly [string, string])[] = Array.from({ length: 8 }, (_, i) => {
+  const role = LINE_ROLES[`resp.result.${i + 1}`]!
+  return [role.light, role.dark] as const
+})
 
 /** A history item's line width relative to the live trace's: thinner, so "now" stays the strongest line. */
 export const RESPONSE_HISTORY_WIDTH = 0.8
@@ -64,4 +73,59 @@ export function visibleCurveOverlays(overlays: OverlayEntry[], screen: CurveOver
 export function responseHistoryColor(index: number): readonly [string, string] {
   const n = RESPONSE_HISTORY_COLORS.length
   return RESPONSE_HISTORY_COLORS[((index % n) + n) % n]
+}
+
+/**
+ * A stored result's `[light, dark]` colour on the response chart, through the line styles: its own
+ * (`result:<id>:run`, set from its legend chip) where the measurement set one, else the bench's for
+ * its slot (`resp.result.N`) among the drawn ones, which `drawn` lists in the chart's order.
+ */
+export function responseResultPair(
+  drawn: OverlayEntry[],
+  id: number,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): [string, string] {
+  const own = overrides?.[resultLineKey(id, 'run')]?.color
+  if (isLineColor(own)) return [own, own]
+  const n = RESPONSE_HISTORY_COLORS.length
+  const idx = drawn.findIndex((o) => o.id === id)
+  return lineStylePair(`resp.result.${(((idx < 0 ? 0 : idx) % n) + n) % n + 1}`, settings)
+}
+
+/**
+ * The dash a stored crosstalk run is drawn in: its own (`result:<id>:run`) where the measurement set
+ * one, else the bench's for its run slot (`xtalk.run.N`) — run 0, the curve being read when nothing
+ * live is drawn, being solid. Null for one not drawn.
+ */
+export function crosstalkRunDash(
+  drawn: OverlayEntry[],
+  id: number,
+  liveDrawn: boolean,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): number[] | undefined | null {
+  const idx = drawn.findIndex((o) => o.id === id)
+  if (idx < 0) return null
+  const own = overrides?.[resultLineKey(id, 'run')]?.dash
+  if (isLineDash(own)) return dashPattern(own)
+  const run = liveDrawn ? idx + 1 : idx
+  if (run <= 0) return undefined
+  return resolveLineStyle(`xtalk.run.${((run - 1) % 8) + 1}`, false, settings).dash
+}
+
+/** The named style {@link crosstalkRunDash} draws a run in, for the legend's picker. */
+export function crosstalkRunDashName(
+  drawn: OverlayEntry[],
+  id: number,
+  liveDrawn: boolean,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): LineDash {
+  const own = overrides?.[resultLineKey(id, 'run')]?.dash
+  if (isLineDash(own)) return own
+  const idx = drawn.findIndex((o) => o.id === id)
+  const run = liveDrawn ? idx + 1 : idx
+  if (idx < 0 || run <= 0) return 'solid'
+  return resolvedDashName(`xtalk.run.${((run - 1) % 8) + 1}`, settings)
 }

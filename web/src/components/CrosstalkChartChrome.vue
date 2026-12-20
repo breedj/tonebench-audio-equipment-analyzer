@@ -7,9 +7,11 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { useAppTheme } from '../composables/useAppTheme'
 import { crosstalkDirectionLabel, crosstalkReadings, flooredHzFor, formatCrosstalkDb } from '../crosstalk/readings'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
-import { visibleCurveOverlays } from '../measurements/responseOverlayColors'
+import { crosstalkRunDash, crosstalkRunDashName, visibleCurveOverlays } from '../measurements/responseOverlayColors'
+import { LINE_ROLES, resolveLineStyle, resolvedDashName, resultLineKey, type LineStyleOverride } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
+import LineStylePicker from './LineStylePicker.vue'
 import { curveOverlayScreen } from '../measurements/overlayScope'
-import { SWEEP_OVERLAY_DASH, responseOverlayDash } from '../measurements/sweepOverlayStyles'
 import { formatHz } from '../response/format'
 import ChartZoomControls from './ChartZoomControls.vue'
 import ExpandToggle from './ExpandToggle.vue'
@@ -70,10 +72,28 @@ const { setOverlayVisible } = useMeasurements()
 const runLook = computed(() => runToneLook(props.runTone))
 const runFraction = computed(() => progressFraction(props.runTone, props.runDone, props.runTotal))
 
-/** The chart's own two inks, light and dark (FrequencyResponseChart's crosstalk palette). */
-const DIRECTION_COLOR: Record<string, [string, string]> = {
-  CrosstalkLeftToRight: ['#2563eb', '#60a5fa'],
-  CrosstalkRightToLeft: ['#ea580c', '#fb923c'],
+/**
+ * The chart's two directions, through the line styles (charts/lineStyles.ts): the open measurement's
+ * own choice, then the bench's, then the built-in blue and orange — what the chart draws.
+ */
+const { settings: lineStyleSettings, overrides: storedOverrides, setOverride } = useLineStyles()
+const DIRECTION_ROLE: Record<string, string> = { CrosstalkLeftToRight: 'xtalk.lToR', CrosstalkRightToLeft: 'xtalk.rToL' }
+function lineOf(role: string) {
+  const resolved = resolveLineStyle(role, isDark.value, lineStyleSettings.value, storedOverrides.value)
+  return {
+    role,
+    label: LINE_ROLES[role]?.label ?? role,
+    color: resolved.color,
+    dash: resolved.dash,
+    dashName: resolvedDashName(role, lineStyleSettings.value, storedOverrides.value),
+    overridden: storedOverrides.value[role] !== undefined,
+  }
+}
+function directionLine(kind: string) {
+  return lineOf(DIRECTION_ROLE[kind] ?? 'xtalk.lToR')
+}
+function changeLine(key: string, override: LineStyleOverride) {
+  setOverride(key, { ...storedOverrides.value[key], ...override })
 }
 
 const directions = computed(() =>
@@ -86,7 +106,7 @@ const readoutChips = computed(() =>
     const r = crosstalkReadings(t, { flooredHz: flooredHzFor(t.kind, props.floored) })
     if (!r) return []
     const label = crosstalkDirectionLabel(t.kind)
-    const ink = DIRECTION_COLOR[t.kind][isDark.value ? 1 : 0]
+    const ink = directionLine(t.kind).color
     return [
       {
         key: `${t.kind}-at`,
@@ -113,12 +133,23 @@ const historyChips = computed(() => {
   const drawn = visibleCurveOverlays(props.overlays, 'Crosstalk')
   return props.overlays
     .filter((o) => (o.responseTraces?.length ?? 0) > 0 && curveOverlayScreen(o.detail.kind) === 'Crosstalk')
-    .map((o) => ({
-      id: o.id,
-      name: o.detail.name,
-      visible: o.visible,
-      dash: ((o.visible ? responseOverlayDash(drawn, o.id, directions.value.length > 0) : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
-    }))
+    .map((o) => {
+      // The chart's own rule, so a chip and its curves share a dash: the run's slot among the drawn
+      // ones, or the dash set on that result. A hidden one has no slot and shows the first.
+      const dash = o.visible ? crosstalkRunDash(drawn, o.id, directions.value.length > 0, lineStyleSettings.value, storedOverrides.value) : [10, 5]
+      const key = resultLineKey(o.id, 'run')
+      const own = storedOverrides.value[key]?.dash
+      return {
+        id: o.id,
+        name: o.detail.name,
+        visible: o.visible,
+        key,
+        dash: (dash ?? []).join(' '),
+        dashArray: dash ?? undefined,
+        dashName: crosstalkRunDashName(drawn, o.id, directions.value.length > 0, lineStyleSettings.value, storedOverrides.value),
+        overridden: own !== undefined,
+      }
+    })
 })
 
 // Set axis opens on the window on screen: the zoom when there is one, else the Range item's.
@@ -284,26 +315,45 @@ const MENU_HEAD = 'px-2.5 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase trac
       :class="[CHIP, CHIP_ON]"
       :title="`${crosstalkDirectionLabel(t.kind)}: what reaches the ${t.kind === 'CrosstalkLeftToRight' ? 'right' : 'left'} output with the ${t.kind === 'CrosstalkLeftToRight' ? 'left' : 'right'} channel driven, relative to that drive.`"
     >
-      <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: DIRECTION_COLOR[t.kind][isDark ? 1 : 0] }" aria-hidden="true"></span>
+      <LineStylePicker
+        :label="directionLine(t.kind).label"
+        :color="directionLine(t.kind).color"
+        :dash="directionLine(t.kind).dash"
+        :dash-name="directionLine(t.kind).dashName"
+        :overridden="directionLine(t.kind).overridden"
+        @change="changeLine(DIRECTION_ROLE[t.kind]!, $event)"
+        @reset="setOverride(DIRECTION_ROLE[t.kind]!, null)"
+      />
       {{ crosstalkDirectionLabel(t.kind) }}
     </span>
 
     <template v-if="historyChips.length > 0">
       <span v-if="directions.length > 0" class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
-      <button
-        v-for="chip in historyChips"
-        :key="chip.id"
-        type="button"
-        :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-        :aria-pressed="chip.visible"
-        :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
-        @click="setOverlayVisible(chip.id, !chip.visible)"
-      >
-        <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+      <span v-for="chip in historyChips" :key="chip.id" :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[240px] gap-0 pl-1']">
+        <LineStylePicker
+          v-if="chip.visible"
+          :label="chip.name"
+          color="currentColor"
+          :dash="chip.dashArray"
+          :dash-name="chip.dashName"
+          style-only
+          :overridden="chip.overridden"
+          @change="changeLine(chip.key, { dash: $event.dash })"
+          @reset="setOverride(chip.key, null)"
+        />
+        <svg v-else width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="mx-1 shrink-0 overflow-visible">
           <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
         </svg>
-        <span class="truncate">{{ chip.name }}</span>
-      </button>
+        <button
+          type="button"
+          class="ml-1 h-full min-w-0 truncate"
+          :aria-pressed="chip.visible"
+          :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
+          @click="setOverlayVisible(chip.id, !chip.visible)"
+        >
+          {{ chip.name }}
+        </button>
+      </span>
     </template>
 
     <span class="min-w-0 flex-1 basis-0 truncate pl-2 text-right text-[11.5px] text-slate-400 dark:text-neutral-500" data-legend-meta>

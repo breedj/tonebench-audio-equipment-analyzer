@@ -41,7 +41,8 @@ import { groupHistory, isSimulation, showsGroupHeaders } from '../measurements/h
 import { historySuspectTitle } from '../sweep/suspect'
 import { dashAttr, sweepOverlayStyledDash } from '../measurements/sweepOverlayStyles'
 import { curveOverlayScreen, sweepOverlayScreen } from '../measurements/overlayScope'
-import { responseHistoryColor, visibleCurveOverlays } from '../measurements/responseOverlayColors'
+import { crosstalkRunDash, responseResultPair, visibleCurveOverlays } from '../measurements/responseOverlayColors'
+import { useFrequencyResponse } from '../composables/useFrequencyResponse'
 import { fftOverlayColor } from '../measurements/spectrumOverlayColors'
 import { useLineStyles } from '../composables/useLineStyles'
 import { openSimulationImport } from '../measurements/simulationImport'
@@ -59,6 +60,7 @@ const { currentTypeId, types } = useProjects()
 const { items, overlays, filter, error, load, remove, reloadOverlay, addOverlay, setOverlayVisible, visibleOverlayCount } =
   useMeasurements()
 const { points: sweepPoints } = useSweep()
+const { traces: responseTraces } = useFrequencyResponse()
 const { source: annotationSource, show: showAnnotations } = useAnnotations()
 const { isDark } = useAppTheme()
 
@@ -122,11 +124,17 @@ function swatchFor(resultId: number): { color?: string; dash?: string } | null {
   }
   const screen = curveOverlayScreen(kind)
   if (screen === 'Response' || screen === 'SteppedResponse' || screen === 'ImpulseResponse') {
-    const index = visibleCurveOverlays(overlays.value, screen).findIndex((o) => o.id === resultId)
-    if (index >= 0) {
-      const pair = responseHistoryColor(index)
+    const drawn = visibleCurveOverlays(overlays.value, screen)
+    if (drawn.some((o) => o.id === resultId)) {
+      const pair = responseResultPair(drawn, resultId, lineStyles.settings.value, lineStyles.overrides.value)
       return { color: isDark.value ? pair[1] : pair[0] }
     }
+  }
+  if (screen === 'Crosstalk') {
+    // The crosstalk chart tells a stored run by its dash, the colour saying which channel drove.
+    const live = responseTraces.value.some((t) => t.kind === 'CrosstalkLeftToRight' || t.kind === 'CrosstalkRightToLeft')
+    const dash = crosstalkRunDash(visibleCurveOverlays(overlays.value, 'Crosstalk'), resultId, live, lineStyles.settings.value, lineStyles.overrides.value)
+    return { dash: dashAttr(dash) ?? '' }
   }
   return { dash: '' }
 }

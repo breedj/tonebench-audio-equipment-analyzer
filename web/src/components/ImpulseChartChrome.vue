@@ -6,7 +6,10 @@ import { useMeasurements, type OverlayEntry } from '../composables/useMeasuremen
 import { useAppTheme } from '../composables/useAppTheme'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { impulsePolarity, polarityLabel, polarityMeaning } from '../measurements/polarity'
-import { SWEEP_OVERLAY_DASH, responseOverlayDash, sweepOverlayDash } from '../measurements/sweepOverlayStyles'
+import { SWEEP_OVERLAY_DASH, sweepOverlayDash } from '../measurements/sweepOverlayStyles'
+import { responseResultPair } from '../measurements/responseOverlayColors'
+import { lineStylePair } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import { DECAY_DEPTH_PERCENT, DECAY_ROTATION_DEG, describeCsdFftLength } from '../measurements/decay'
 import {
   DECAY_EXPLODE_Z,
@@ -247,21 +250,27 @@ const readoutChips = computed(() => {
   return chips
 })
 
+const lineStyles = useLineStyles()
+
 /** Every stored impulse result, drawn or not; the eye on each chip is the same as History's. */
 const historyChips = computed(() =>
   props.overlays
     .filter((o) => o.detail.kind === 'ImpulseResponse')
     .map((o) => {
-      const drawnDash = decay.value
-        ? null
-        : view.value === 'Response'
-          ? responseOverlayDash(props.drawnOverlays, o.id, props.liveDrawn)
-          : sweepOverlayDash(props.drawnOverlays, o.id, props.liveDrawn, null)
+      // The gated response is the frequency-response chart, which tells a stored run by its colour
+      // (responseOverlayColors.ts), solid -- so its chip shows that colour, not a dash it never drew.
+      const response = !decay.value && view.value === 'Response'
+      const drawnDash = decay.value || response ? null : sweepOverlayDash(props.drawnOverlays, o.id, props.liveDrawn, null)
+      const color =
+        response && o.visible
+          ? responseResultPair(props.drawnOverlays, o.id, lineStyles.settings.value, lineStyles.overrides.value)[isDark.value ? 1 : 0]
+          : null
       return {
         id: o.id,
         name: o.detail.name,
         visible: o.visible,
-        dash: ((o.visible ? drawnDash : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
+        color,
+        dash: response ? '' : ((o.visible ? drawnDash : SWEEP_OVERLAY_DASH[0]) ?? []).join(' '),
       }
     }),
 )
@@ -338,8 +347,10 @@ const meta = computed(() => {
   return { text: 'Drag to zoom · double-click to reset', title: undefined }
 })
 
-const PHASE_COLOR = ['#7c3aed', '#a78bfa']
-const COHERENCE_COLOR = ['#059669', '#34d399']
+// The gated response's phase and coherence, in the colours that chart draws them in (`resp.phase`,
+// `resp.coherence`, charts/lineStyles.ts).
+const PHASE_COLOR = computed(() => lineStylePair('resp.phase', lineStyles.settings.value, lineStyles.overrides.value))
+const COHERENCE_COLOR = computed(() => lineStylePair('resp.coherence', lineStyles.settings.value, lineStyles.overrides.value))
 const CHIP = 'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium'
 const CHIP_ON = 'border-neutral-300 text-neutral-800 dark:border-neutral-600 dark:text-neutral-100'
 const CHIP_OFF = 'border-neutral-200 text-neutral-400 dark:border-neutral-800 dark:text-neutral-500'
@@ -709,7 +720,7 @@ const SLIDER_ROW = 'flex flex-col gap-1 px-2.5 py-1.5 text-[12.5px] text-neutral
         @click="setOverlayVisible(chip.id, !chip.visible)"
       >
         <svg v-if="!decay" width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
-          <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
+          <line x1="0" y1="3" x2="16" y2="3" :stroke="chip.color ?? 'currentColor'" :stroke-width="chip.color ? 2.5 : 1.5" :stroke-dasharray="chip.dash || undefined" />
         </svg>
         <span class="truncate">{{ chip.name }}</span>
       </button>

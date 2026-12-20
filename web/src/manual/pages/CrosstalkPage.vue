@@ -284,7 +284,9 @@ const maths = `flowchart TD
           <td>Legend row</td>
           <td>
             The word <strong>Traces</strong>, a chip for each direction on the chart, and a chip for
-            each stored result. At the right it says "Click to pin · drag to zoom".
+            each stored result. Each chip starts with a sample of its line. Click it to change the line
+            for this measurement: a direction's colour and style, or a stored result's dash. At the right it
+            says "Click to pin · drag to zoom".
           </td>
         </tr>
       </tbody>
@@ -601,8 +603,9 @@ const maths = `flowchart TD
 
     <h3>Stored results</h3>
     <p>
-      Stored results draw on the chart like any other: one dashed pair for each result, in its own
-      dash. The eye on a History row, or its chip in the legend row, shows or hides it.
+      Stored results draw on the chart like any other: one pair for each result, in its own dash, and in the
+      colour of the channel that drove. The eye on a History row, or its chip in the legend row, shows or hides
+      it. With nothing measured live, the first stored result is drawn solid, being the one you are reading.
       A saved crosstalk result exports and reports the way a response does. See
       <button type="button" class="manual-link" @click="showPage('saving')">Saving results</button>.
     </p>

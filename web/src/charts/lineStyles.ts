@@ -73,6 +73,11 @@ export interface LineRole {
    * Its `light`/`dark` are a neutral the swatch is drawn in, never a line's colour.
    */
   styleOnly?: boolean
+  /**
+   * What Configuration ▸ Chart lines shows in the column a colour-only or style-only row does not
+   * set, and its tooltip: "By channel" for the FFT's results, "By quantity" for the sweeps' runs.
+   */
+  note?: { text: string; title: string }
 }
 
 /** The neutral a style-only row's swatch is drawn in; never a line's colour. */
@@ -118,30 +123,88 @@ function sweepRoles(): Record<string, LineRole> {
     const [light, dark] = SWEEP_TRACE_COLORS[key]
     roles[`sweep.${key}`] = { label, group: 'Sweeps (THD and IMD)', light, dark, dash: 'solid' }
   }
-  // The eight stored-run dashes, which is what tells the runs apart on that chart. Exact patterns,
-  // named after the style each is closest to so the picker can show one.
-  const runs: [LineDash, number[]][] = [
-    ['dashed', [10, 5]],
-    ['dotted', [2, 4]],
-    ['dashdot', [12, 4, 2, 4]],
-    ['dashed', [20, 5]],
-    ['dashed', [5, 3]],
-    ['dashdot', [12, 3, 2, 3, 2, 3]],
-    ['dotted', [2, 8]],
-    ['dashdot', [24, 4, 6, 4]],
-  ]
-  runs.forEach(([dash, pattern], i) => {
-    roles[`sweep.run.${i + 1}`] = {
+  // The eight stored-run dashes, which is what tells the runs apart on that chart.
+  Object.assign(roles, runRoles('sweep', 'Sweeps (THD and IMD)'))
+  return roles
+}
+
+/**
+ * The frequency-response chart (Bode, Nyquist, Nichols, and the impulse screen's gated response):
+ * hue is the quantity, and each stored result a hue of its own (measurements/responseOverlayColors.ts).
+ */
+const RESPONSE_GROUP = 'Frequency response'
+const RESPONSE_RESULT_COLORS: readonly (readonly [string, string])[] = [
+  ['#b91c1c', '#f87171'], // red -- deep enough to stay off the live right channel's orange
+  ['#0891b2', '#22d3ee'], // cyan
+  ['#eab308', '#facc15'], // gold
+  ['#84cc16', '#bef264'], // lime -- a green would sit on the coherence curve's emerald
+  ['#78350f', '#d6a06b'], // brown
+  ['#4d7c0f', '#a3e635'], // olive
+  ['#1e3a8a', '#93c5fd'], // navy
+  ['#64748b', '#94a3b8'], // slate
+]
+
+/** The eight stored-run dashes the sweep and crosstalk charts tell runs apart by, with their nearest names. */
+const RUN_DASHES: readonly [LineDash, number[]][] = [
+  ['dashed', [10, 5]],
+  ['dotted', [2, 4]],
+  ['dashdot', [12, 4, 2, 4]],
+  ['dashed', [20, 5]],
+  ['dashed', [5, 3]],
+  ['dashdot', [12, 3, 2, 3, 2, 3]],
+  ['dotted', [2, 8]],
+  ['dashdot', [24, 4, 6, 4]],
+]
+
+function runRoles(prefix: string, group: string, note?: LineRole['note']): Record<string, LineRole> {
+  const roles: Record<string, LineRole> = {}
+  RUN_DASHES.forEach(([dash, pattern], i) => {
+    roles[`${prefix}.run.${i + 1}`] = {
       label: `Stored result ${i + 1}`,
-      group: 'Sweeps (THD and IMD)',
+      group,
       light: NEUTRAL[0],
       dark: NEUTRAL[1],
       dash,
-      pattern,
+      pattern: [...pattern],
       styleOnly: true,
+      ...(note ? { note } : {}),
     }
   })
   return roles
+}
+
+function responseRoles(): Record<string, LineRole> {
+  const roles: Record<string, LineRole> = {
+    'resp.gain': { label: 'Gain', group: RESPONSE_GROUP, light: '#111827', dark: '#f3f4f6', dash: 'solid' },
+    'resp.left': { label: 'Left input', group: RESPONSE_GROUP, light: '#2563eb', dark: '#60a5fa', dash: 'solid' },
+    'resp.right': { label: 'Right input', group: RESPONSE_GROUP, light: '#ea580c', dark: '#fb923c', dash: 'solid' },
+    'resp.phase': { label: 'Phase', group: RESPONSE_GROUP, light: '#7c3aed', dark: '#a78bfa', dash: 'dashed', pattern: [4, 3] },
+    'resp.coherence': { label: 'Coherence', group: RESPONSE_GROUP, light: '#059669', dark: '#34d399', dash: 'dotted' },
+    'resp.delay': { label: 'Delay', group: RESPONSE_GROUP, light: '#db2777', dark: '#f472b6', dash: 'dashed', pattern: [10, 4] },
+    'resp.target': { label: 'Target curve', group: RESPONSE_GROUP, light: '#0d9488', dark: '#2dd4bf', dash: 'dashed', pattern: [8, 4] },
+  }
+  RESPONSE_RESULT_COLORS.forEach(([light, dark], i) => {
+    // A stored result's magnitude is solid, its phase and delay a fixed dash: a colour per result.
+    roles[`resp.result.${i + 1}`] = {
+      label: `Stored result ${i + 1}`,
+      group: RESPONSE_GROUP,
+      light,
+      dark,
+      dash: 'solid',
+      colourOnly: true,
+      note: { text: 'Solid', title: "A stored result's magnitude is solid and its phase and delay dashed, all in its own colour." },
+    }
+  })
+  return roles
+}
+
+/** Crosstalk: colour is the driving channel, and a stored run is told apart by its dash. */
+function crosstalkRoles(): Record<string, LineRole> {
+  return {
+    'xtalk.lToR': { label: 'L → R (left driving)', group: 'Crosstalk', light: '#2563eb', dark: '#60a5fa', dash: 'solid' },
+    'xtalk.rToL': { label: 'R → L (right driving)', group: 'Crosstalk', light: '#ea580c', dark: '#fb923c', dash: 'solid' },
+    ...runRoles('xtalk', 'Crosstalk', { text: 'By direction', title: "Drawn in the driving channel's colour; told apart by its style." }),
+  }
 }
 
 export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
@@ -158,6 +221,8 @@ export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
   'fft.peakHold': { label: 'Peak hold', group: 'Spectrum', light: '#ca8a04', dark: '#ca8a04', dash: 'dotted' },
   ...resultRoles('fft', 'Spectrum', FFT_RESULT_COLORS),
   ...sweepRoles(),
+  ...responseRoles(),
+  ...crosstalkRoles(),
 }
 
 /** The sections of the configuration page, in the order their roles were declared. */
@@ -233,6 +298,22 @@ export function resolveLineStyle(
   const chosen = isLineDash(own?.dash) ? own.dash : isLineDash(global?.dash) && !base.colourOnly ? global.dash : null
   const dash = chosen !== null ? dashPattern(chosen) : base.pattern ? [...base.pattern] : dashPattern(base.dash)
   return { color, dash }
+}
+
+/**
+ * A role's colour as a `[light, dark]` pair, resolved through the three layers — for a chart that
+ * picks the half of a pair its palette is in (charts/palette.ts) rather than asking for a theme.
+ */
+export function lineStylePair(
+  role: string,
+  settings: LineStyleSettings | null | undefined,
+  overrides?: LineStyleOverrides | null,
+  overrideKey: string = role,
+): [string, string] {
+  return [
+    resolveLineStyle(role, false, settings, overrides, overrideKey).color,
+    resolveLineStyle(role, true, settings, overrides, overrideKey).color,
+  ]
 }
 
 /** The named style a line is drawn in now, for the pickers to show; a built-in pattern reads as its named style. */

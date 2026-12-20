@@ -6126,6 +6126,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = responseWarning.value
     subject.data = {
       kind: 'response',
+      lineStyleOverrides: lineStyleOverrides.value,
       traces: responseTraces.value,
       display: currentResponseDisplay(),
       phaseKind: effectiveResponsePhaseKind.value,
@@ -6163,7 +6164,13 @@ function buildLiveSubject(): ReportSubject | null {
     if (responseSampleRateHz.value > 0) facts.push({ label: 'Sample rate', value: `${responseSampleRateHz.value} Hz` })
     if (responseTraces.value.length > 0) facts.push({ label: 'Generator level', value: `${responseGeneratorAmpDbv.value.toFixed(2)} dBV` })
     subject.runWarning = responseWarning.value
-    subject.data = { kind: 'crosstalk', traces: responseTraces.value, display: currentCrosstalkDisplay(), floored: responseFloored.value }
+    subject.data = {
+      kind: 'crosstalk',
+      lineStyleOverrides: lineStyleOverrides.value,
+      traces: responseTraces.value,
+      display: currentCrosstalkDisplay(),
+      floored: responseFloored.value,
+    }
   } else if (isOutputImpedance.value) {
     subject.sampleRateHz = outputImpedanceSampleRateHz.value
     if (outputImpedanceSampleRateHz.value > 0) facts.push({ label: 'Sample rate', value: `${outputImpedanceSampleRateHz.value} Hz` })
@@ -6293,6 +6300,7 @@ function buildLiveSubject(): ReportSubject | null {
     subject.runWarning = impulseWarning.value
     subject.data = {
       kind: 'impulse',
+      lineStyleOverrides: lineStyleOverrides.value,
       impulse: impulseTrace.value,
       traces: impulseTraces.value,
       harmonics: impulseHarmonics.value,
@@ -10068,6 +10076,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :right-is-reference="responseRightChannelIsReference"
                       :overlays="overlays"
                       :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      :gain-view="responseView === 'Gain'"
                       :target-readings="responseTargetReadings"
                       v-model:target="responseTarget"
                       v-model:projection="responseProjection"
@@ -10139,6 +10148,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :right-is-reference="responseRightChannelIsReference"
                       :overlays="overlays"
                       :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      :gain-view="responseView === 'Gain'"
                       :target-readings="responseTargetReadings"
                       v-model:target="responseTarget"
                       v-model:projection="responseProjection"
@@ -10222,6 +10232,7 @@ onBeforeUnmount(() => stopLoadPolling?.())
                       :right-is-reference="responseRightChannelIsReference"
                       :overlays="overlays"
                       :screen="isSteppedResponse ? 'SteppedResponse' : 'Response'"
+                      :gain-view="responseView === 'Gain'"
                       :target-readings="responseTargetReadings"
                       v-model:target="responseTarget"
                       v-model:projection="responseProjection"

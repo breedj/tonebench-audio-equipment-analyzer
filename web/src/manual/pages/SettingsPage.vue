@@ -186,7 +186,8 @@ const { showPage } = useManual()
     <h3>Chart lines tab</h3>
     <p>
       This tab sets the colour and line style of each line the charts draw. The lines are grouped by chart. So far
-      the FFT chart's and the THD and IMD sweep charts' lines are here.
+      the lines of the FFT chart, the THD and IMD sweep charts, the frequency response charts and the crosstalk
+      chart are here.
     </p>
     <ul>
       <li>

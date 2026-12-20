@@ -13,6 +13,7 @@ import { fftOverlayStyle } from '../measurements/spectrumOverlayColors'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_SPECTRUM_KIND } from '../measurements/kinds'
 import { SWEEP_OVERLAY_DASH, sweepLineDash, sweepRunDashName } from '../measurements/sweepOverlayStyles'
+import { RESPONSE_HISTORY_COLORS, crosstalkRunDash, crosstalkRunDashName, responseResultPair } from '../measurements/responseOverlayColors'
 
 describe('the built-in defaults', () => {
   // The constants the FFT chart drew with before line styles existed, written out here rather than
@@ -182,5 +183,48 @@ describe('the sweep chart', () => {
   it('offers a stored run a style and no colour', () => {
     expect(LINE_ROLES['sweep.run.1']?.styleOnly).toBe(true)
     expect(LINE_ROLES['sweep.thd']?.styleOnly).toBeFalsy()
+  })
+})
+
+describe('the frequency-response and crosstalk charts', () => {
+  const overlay = (id: number) => ({ id, visible: true }) as unknown as OverlayEntry
+
+  // The constants FrequencyResponseChart drew with before line styles existed, written out.
+  it('keep their colours and dashes as they were', () => {
+    expect(resolveLineStyle('resp.gain', false, {})).toEqual({ color: '#111827', dash: undefined })
+    expect(resolveLineStyle('resp.gain', true, {}).color).toBe('#f3f4f6')
+    expect(resolveLineStyle('resp.left', false, {}).color).toBe('#2563eb')
+    expect(resolveLineStyle('resp.right', true, {}).color).toBe('#fb923c')
+    expect(resolveLineStyle('resp.phase', false, {})).toEqual({ color: '#7c3aed', dash: [4, 3] })
+    expect(resolveLineStyle('resp.coherence', false, {})).toEqual({ color: '#059669', dash: [2, 2] })
+    expect(resolveLineStyle('resp.delay', false, {})).toEqual({ color: '#db2777', dash: [10, 4] })
+    expect(resolveLineStyle('resp.target', true, {})).toEqual({ color: '#2dd4bf', dash: [8, 4] })
+    expect(RESPONSE_HISTORY_COLORS[0]).toEqual(['#b91c1c', '#f87171'])
+    expect(RESPONSE_HISTORY_COLORS[7]).toEqual(['#64748b', '#94a3b8'])
+    expect(resolveLineStyle('xtalk.lToR', false, {}).color).toBe('#2563eb')
+    expect(resolveLineStyle('xtalk.rToL', true, {}).color).toBe('#fb923c')
+  })
+
+  it('colours a stored result by its drawn slot, the bench’s colour for it, then its own', () => {
+    const drawn = [overlay(5), overlay(9)]
+    expect(responseResultPair(drawn, 9, {}, {})).toEqual(['#0891b2', '#22d3ee'])
+    expect(responseResultPair(drawn, 9, { 'resp.result.2': { light: '#000001' } }, {})).toEqual(['#000001', '#22d3ee'])
+    const own = { [resultLineKey(9, 'run')]: { color: '#abcdef' } }
+    expect(responseResultPair(drawn, 9, { 'resp.result.2': { light: '#000001' } }, own)).toEqual(['#abcdef', '#abcdef'])
+    // Its own colour follows it to whatever slot it lands in.
+    expect(responseResultPair([overlay(9)], 9, {}, own)).toEqual(['#abcdef', '#abcdef'])
+  })
+
+  it('dashes a stored crosstalk run by its slot, solid when it is the curve being read', () => {
+    const drawn = [overlay(5), overlay(9)]
+    expect(crosstalkRunDash(drawn, 5, true, {}, {})).toEqual([10, 5])
+    expect(crosstalkRunDash(drawn, 9, true, {}, {})).toEqual([2, 4])
+    expect(crosstalkRunDash(drawn, 5, false, {}, {})).toBeUndefined()
+    expect(crosstalkRunDash(drawn, 7, true, {}, {})).toBeNull()
+    expect(crosstalkRunDash(drawn, 9, true, { 'xtalk.run.2': { dash: 'dashdot' } }, {})).toEqual([8, 3, 2, 3])
+    const own = { [resultLineKey(9, 'run')]: { dash: 'dashed' as const } }
+    expect(crosstalkRunDash(drawn, 9, true, {}, own)).toEqual([6, 3])
+    expect(crosstalkRunDashName(drawn, 5, false, {}, {})).toBe('solid')
+    expect(crosstalkRunDashName(drawn, 9, true, {}, own)).toBe('dashed')
   })
 })

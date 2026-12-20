@@ -1,0 +1,237 @@
+/**
+ * The colour and dash of every chart line a user can restyle, and how the three layers that decide
+ * them are combined.
+ *
+ * <p><b>Three layers, most specific first.</b> A measurement's own override (set from the legend
+ * chip on its chart, stored in that measurement's <code>params_json</code> as
+ * <code>chartLineStyles</code>), then the bench's global setting (Configuration ▸ Chart lines,
+ * stored in the configuration database as <code>ui.lineStyles</code>), then the built-in default in
+ * {@link LINE_ROLES}. The built-in defaults are the constants each chart drew with before this
+ * existed, copied exactly — dash arrays included — so a bench that never opens the page sees no
+ * change at all, which <code>lineStyles.test.ts</code> pins.</p>
+ *
+ * <p><b>A global setting has a colour per theme; an override has one colour.</b> Reports and
+ * screenshots always draw in the light theme, so a global default chosen to read on the dark well
+ * could vanish on paper — the page shows both columns for that reason. An override is a choice made
+ * looking at one chart of one measurement, and asking for it twice would be a second question about
+ * a decision already made; it is used in both themes.</p>
+ *
+ * <p><b>A role names a line, not a series.</b> One role can be drawn by several series (the left
+ * and right peak-hold share one), and the stored-result roles are a palette indexed by the
+ * result's position among those drawn. An override's key is either a role id, or for a stored result
+ * <code>result:&lt;id&gt;:&lt;channel&gt;</code> — tied to the result rather than to its position,
+ * so ticking another result on or off does not move a colour somebody chose.</p>
+ *
+ * <p>Pure, so it can be tested: nothing in a <code>.vue</code> is, under the node environment vitest
+ * runs in.</p>
+ */
+
+/** The named line styles a user can pick. A built-in default may carry an exact pattern of its own. */
+export type LineDash = 'solid' | 'dashed' | 'dotted' | 'dashdot'
+
+export const LINE_DASHES: readonly { id: LineDash; label: string; pattern: number[] | undefined }[] = [
+  { id: 'solid', label: 'Solid', pattern: undefined },
+  { id: 'dashed', label: 'Dashed', pattern: [6, 3] },
+  { id: 'dotted', label: 'Dotted', pattern: [2, 2] },
+  { id: 'dashdot', label: 'Dash-dot', pattern: [8, 3, 2, 3] },
+]
+
+export function isLineDash(value: unknown): value is LineDash {
+  return typeof value === 'string' && LINE_DASHES.some((d) => d.id === value)
+}
+
+/** The pattern a named style is drawn with; undefined is a solid line, which is what uPlot takes. */
+export function dashPattern(dash: LineDash): number[] | undefined {
+  const pattern = LINE_DASHES.find((d) => d.id === dash)?.pattern
+  return pattern && [...pattern]
+}
+
+/** A built-in default: what a role draws with when nobody has said otherwise. */
+export interface LineRole {
+  /** The row's label on the configuration page. */
+  label: string
+  /** The section the row sits in on that page — one per chart family. */
+  group: string
+  light: string
+  dark: string
+  dash: LineDash
+  /**
+   * The exact pattern the chart drew before this existed, where it is not one of the four named
+   * ones. Used only while nobody has chosen a style, so the default stays pixel-identical.
+   */
+  pattern?: number[]
+  /**
+   * Whether the chart draws the dash from something else — a stored result's dash on the spectrum
+   * is its channel's — so the page offers a colour and no style for it.
+   */
+  colourOnly?: boolean
+}
+
+/** The colours the FFT screen's stored results take, in the order they are ticked. */
+const FFT_RESULT_COLORS = ['#E07B16', '#1A7A3C', '#C62828', '#7B3FB8', '#0F8B8D', '#8D5524', '#C2185B', '#7A8B1A']
+
+/** How many stored results a palette has before it wraps round. */
+export const RESULT_PALETTE_SIZE = FFT_RESULT_COLORS.length
+
+function resultRoles(prefix: string, group: string, colors: readonly string[]): Record<string, LineRole> {
+  const roles: Record<string, LineRole> = {}
+  colors.forEach((c, i) => {
+    roles[`${prefix}.result.${i + 1}`] = { label: `Stored result ${i + 1}`, group, light: c, dark: c, dash: 'solid', colourOnly: true }
+  })
+  return roles
+}
+
+export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
+  'fft.live.left': { label: 'Left input', group: 'Spectrum', light: '#1D6FD0', dark: '#1D6FD0', dash: 'solid' },
+  'fft.live.right': { label: 'Right input', group: 'Spectrum', light: '#1D6FD0', dark: '#1D6FD0', dash: 'dashed' },
+  // The per-column mean, drawn while the max line dims. On a noise floor the max sits 2-4 dB above
+  // the level the noise density reports, and the mean lands where the number is; the max is not
+  // hidden, being what finds a single-bin spur. Its own hue, not a shade of the live colour: it is
+  // a different statistic of the same capture.
+  'fft.mean.left': { label: 'Column mean, left', group: 'Spectrum', light: '#059669', dark: '#059669', dash: 'solid' },
+  'fft.mean.right': { label: 'Column mean, right', group: 'Spectrum', light: '#059669', dark: '#059669', dash: 'dashed' },
+  // Not a shade of either run colour, so it reads as its own thing. yellow-600 rather than 500
+  // (Joost, 2026-09-29): a 1 px dotted yellow-500 line was hard to follow over the light well.
+  'fft.peakHold': { label: 'Peak hold', group: 'Spectrum', light: '#ca8a04', dark: '#ca8a04', dash: 'dotted' },
+  ...resultRoles('fft', 'Spectrum', FFT_RESULT_COLORS),
+}
+
+/** The sections of the configuration page, in the order their roles were declared. */
+export function lineRoleGroups(): { group: string; roles: { id: string; role: LineRole }[] }[] {
+  const groups: { group: string; roles: { id: string; role: LineRole }[] }[] = []
+  for (const [id, role] of Object.entries(LINE_ROLES)) {
+    let entry = groups.find((g) => g.group === role.group)
+    if (!entry) groups.push((entry = { group: role.group, roles: [] }))
+    entry.roles.push({ id, role })
+  }
+  return groups
+}
+
+/** One row of the global document: anything left out follows the built-in default. */
+export interface LineStyleSetting {
+  light?: string | null
+  dark?: string | null
+  dash?: LineDash | null
+}
+
+/** One line's override on one measurement. */
+export interface LineStyleOverride {
+  color?: string | null
+  dash?: LineDash | null
+}
+
+export type LineStyleSettings = Record<string, LineStyleSetting>
+export type LineStyleOverrides = Record<string, LineStyleOverride>
+
+export interface ResolvedLineStyle {
+  color: string
+  /** The uPlot dash pattern, undefined for solid. A fresh array, so a caller may keep it. */
+  dash: number[] | undefined
+}
+
+const HEX = /^#[0-9a-f]{6}$/i
+
+/** A colour this module will draw: `#rrggbb` only, so a hand-edited document cannot inject CSS. */
+export function isLineColor(value: unknown): value is string {
+  return typeof value === 'string' && HEX.test(value)
+}
+
+/** The key a stored result's line is overridden under. */
+export function resultLineKey(resultId: number, channel: 'left' | 'right'): string {
+  return `result:${resultId}:${channel}`
+}
+
+/**
+ * Resolves one line.
+ *
+ * @param role The built-in role whose default and global setting apply.
+ * @param overrideKey The key the measurement's override is looked up under — the role itself for a
+ *   live line, {@link resultLineKey} for a stored result.
+ */
+export function resolveLineStyle(
+  role: string,
+  dark: boolean,
+  settings: LineStyleSettings | null | undefined,
+  overrides?: LineStyleOverrides | null,
+  overrideKey: string = role,
+): ResolvedLineStyle {
+  const base = LINE_ROLES[role]
+  if (!base) throw new Error(`No line role "${role}".`)
+  const global = settings?.[role]
+  const own = overrides?.[overrideKey]
+
+  const themed = dark ? global?.dark : global?.light
+  const color = isLineColor(own?.color) ? own.color : isLineColor(themed) ? themed : dark ? base.dark : base.light
+
+  const chosen = isLineDash(own?.dash) ? own.dash : isLineDash(global?.dash) && !base.colourOnly ? global.dash : null
+  const dash = chosen !== null ? dashPattern(chosen) : base.pattern ? [...base.pattern] : dashPattern(base.dash)
+  return { color, dash }
+}
+
+/** The named style a line is drawn in now, for the pickers to show; a built-in pattern reads as its named style. */
+export function resolvedDashName(
+  role: string,
+  settings: LineStyleSettings | null | undefined,
+  overrides?: LineStyleOverrides | null,
+  overrideKey: string = role,
+): LineDash {
+  const base = LINE_ROLES[role]
+  if (!base) throw new Error(`No line role "${role}".`)
+  const own = overrides?.[overrideKey]?.dash
+  if (isLineDash(own)) return own
+  const global = settings?.[role]?.dash
+  if (isLineDash(global) && !base.colourOnly) return global
+  return base.dash
+}
+
+/** A dash pattern as an SVG `stroke-dasharray`, for a swatch beside the line it stands for. */
+export function dashArrayAttr(dash: number[] | undefined): string | undefined {
+  return dash && dash.length > 0 ? dash.join(' ') : undefined
+}
+
+/**
+ * Keeps only what this build can draw: known roles, `#rrggbb` colours and named styles. Read on the
+ * way in from either store, the documents being reachable by hand and the overrides travelling with
+ * a project file that a newer build may have written.
+ */
+export function cleanLineStyleSettings(raw: unknown): LineStyleSettings {
+  const out: LineStyleSettings = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!LINE_ROLES[id] || !value || typeof value !== 'object') continue
+    const v = value as Record<string, unknown>
+    const entry: LineStyleSetting = {}
+    if (isLineColor(v.light)) entry.light = v.light
+    if (isLineColor(v.dark)) entry.dark = v.dark
+    if (isLineDash(v.dash)) entry.dash = v.dash
+    if (Object.keys(entry).length > 0) out[id] = entry
+  }
+  return out
+}
+
+/** As {@link cleanLineStyleSettings}, for a measurement's overrides; a key need not be a role. */
+export function cleanLineStyleOverrides(raw: unknown): LineStyleOverrides {
+  const out: LineStyleOverrides = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key.length === 0 || key.length > 80 || !value || typeof value !== 'object') continue
+    const v = value as Record<string, unknown>
+    const entry: LineStyleOverride = {}
+    if (isLineColor(v.color)) entry.color = v.color
+    if (isLineDash(v.dash)) entry.dash = v.dash
+    if (Object.keys(entry).length > 0) out[key] = entry
+  }
+  return out
+}
+
+/**
+ * One map with one key changed, and a key left with nothing in it removed — so "reset" leaves no
+ * empty entry behind for the dirty check or the stored document to carry.
+ */
+export function withEntry<T extends object>(map: Record<string, T>, key: string, entry: T | null): Record<string, T> {
+  const next = { ...map }
+  const kept = entry ? Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== null && v !== undefined)) : {}
+  if (Object.keys(kept).length === 0) delete next[key]
+  else next[key] = kept as T
+  return next
+}

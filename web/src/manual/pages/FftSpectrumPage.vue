@@ -1766,6 +1766,22 @@ const pipeline = `flowchart TD
       shows in the other at once.
     </p>
 
+    <h3>Line colours</h3>
+    <p>
+      Each pill on the legend row starts with a small sample of its line. <strong>FFT data</strong> and
+      <strong>Mean</strong> have two, left and right. Click a sample to change that line's colour or style. Click
+      the pill's name to show or hide the line, as before.
+    </p>
+    <ul>
+      <li>The change is saved with this measurement only. Other measurements keep their own colours.</li>
+      <li>A stored result gets a colour only. Its right input is always dashed, so you can tell L from R.</li>
+      <li>
+        <strong>Reset</strong> puts the line back to the bench's colour. The bench's colours are set in
+        Configuration ▸ <strong>Chart lines</strong>.
+      </li>
+      <li>Reports and screenshots draw the lines in the colours you chose.</li>
+    </ul>
+
     <h3>The results drawer</h3>
     <p>
       Everything that used to be listed under the chart is in a drawer at the foot of the chart column. It shows one

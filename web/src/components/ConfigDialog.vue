@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChartLinesSettings from './ChartLinesSettings.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import Modal from './Modal.vue'
 import PanelIcon from './PanelIcon.vue'
@@ -106,8 +107,8 @@ const lastRecordingSummary = computed(() => {
  * sound card's. A field that appears only when particular hardware is plugged in does not belong in
  * a dialog whose first line promises that nothing here depends on the device.
  */
-type ConfigTab = 'General' | 'Acquisition' | 'Impedance' | 'Diagnostics'
-const TABS: ConfigTab[] = ['General', 'Acquisition', 'Impedance', 'Diagnostics']
+type ConfigTab = 'General' | 'Chart lines' | 'Acquisition' | 'Impedance' | 'Diagnostics'
+const TABS: ConfigTab[] = ['General', 'Chart lines', 'Acquisition', 'Impedance', 'Diagnostics']
 
 /**
  * The glyph and hue the *selected* tab wears (2026-10-13 mockup). Only the selected one carries it:
@@ -116,6 +117,7 @@ const TABS: ConfigTab[] = ['General', 'Acquisition', 'Impedance', 'Diagnostics']
  */
 const TAB_LOOKS: Record<ConfigTab, { icon: PanelIconName; tone: MeasurementKindTone }> = {
   General: { icon: 'sliders', tone: 'violet' },
+  'Chart lines': { icon: 'sine', tone: 'pink' },
   Acquisition: { icon: 'signalIn', tone: 'blue' },
   Impedance: { icon: 'resistor', tone: 'teal' },
   Diagnostics: { icon: 'checklist', tone: 'red' },
@@ -502,7 +504,8 @@ async function clearStoredCalibration() {
       <!-- The four tabs the mockup does not draw keep every field they had, on one card so they sit
            on the ground the way the Impedance tab's two cards do. -->
       <div v-else class="dialog-card flex flex-col gap-5 p-3.5">
-        <template v-if="activeTab === 'General'">
+        <ChartLinesSettings v-if="activeTab === 'Chart lines'" />
+        <template v-else-if="activeTab === 'General'">
           <label class="flex flex-col gap-1">
             Style
             <select

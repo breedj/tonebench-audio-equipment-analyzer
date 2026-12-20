@@ -1486,6 +1486,44 @@ public static class ConfigEndpoints
             }
         });
 
+        // The chart line styles (Configuration ▸ Chart lines). The chart height's contract: an
+        // unreadable document is replaced by the default, which is the built-in colours.
+        group.MapGet("/line-styles", async (
+            ConfigRepository repo, CancellationToken ct) =>
+        {
+            string? stored = await repo.GetAsync(ConfigRepository.LineStylesKey, ct);
+            if (string.IsNullOrWhiteSpace(stored))
+                return Results.Ok(LineStylesConfig.Default);
+
+            try
+            {
+                var styles = JsonSerializer.Deserialize(stored, AppJsonContext.Default.LineStylesConfig);
+                return Results.Ok(styles is { IsValid: true } ? styles : LineStylesConfig.Default);
+            }
+            catch (JsonException)
+            {
+                return Results.Ok(LineStylesConfig.Default);
+            }
+        });
+
+        group.MapPut("/line-styles", async (
+            LineStylesConfig styles, ConfigRepository repo, CancellationToken ct) =>
+        {
+            if (!styles.IsValid)
+            {
+                return Results.BadRequest(
+                    "Every line style needs a non-empty key; a colour is #rrggbb and a style one of "
+                        + string.Join(", ", LineStylesConfig.Dashes) + ".");
+            }
+
+            await repo.SetAsync(
+                ConfigRepository.LineStylesKey,
+                JsonSerializer.Serialize(styles, AppJsonContext.Default.LineStylesConfig),
+                ct);
+
+            return Results.Ok(styles);
+        });
+
         group.MapPut("/chart-height", async (
             ChartHeightConfig heights, ConfigRepository repo, CancellationToken ct) =>
         {

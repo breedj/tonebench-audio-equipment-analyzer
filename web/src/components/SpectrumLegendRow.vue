@@ -4,8 +4,12 @@ import { useChartDisplay } from '../composables/useChartDisplay'
 import { useMeasurements } from '../composables/useMeasurements'
 import { useSpectrumConfig } from '../composables/useSpectrumConfig'
 import { CHANNEL_INK } from '../filters/chain'
-import { FFT_LIVE_COLOR, fftOverlayColor, fftOverlays } from '../measurements/spectrumOverlayColors'
+import { FFT_LIVE_COLOR, fftOverlayStyle, fftOverlays } from '../measurements/spectrumOverlayColors'
 import ToolbarIcon from './ToolbarIcon.vue'
+import LineStylePicker from './LineStylePicker.vue'
+import { useLineStyles } from '../composables/useLineStyles'
+import { useAppTheme } from '../composables/useAppTheme'
+import { LINE_ROLES, resolveLineStyle, resolvedDashName, resultLineKey, type LineStyleOverride } from '../charts/lineStyles'
 
 /**
  * The FFT chart's legend row (HANDOVER.md §2.6): SHOW, the two channel toggles, a pill per trace
@@ -41,9 +45,45 @@ const processRight = computed(() => spectrumConfig.value?.processRight ?? false)
 const { overlays, setOverlayVisible } = useMeasurements()
 const historyChips = computed(() => fftOverlays(overlays.value))
 
-/** The live traces' swatches, in the colours SpectrumChart draws them with. */
-const PEAK_HOLD_COLOR = '#ca8a04'
-const MEAN_COLOR = '#059669'
+/**
+ * Each pill's swatch is the line itself, resolved the way SpectrumChart resolves it, and a button
+ * that restyles that line on this measurement (LineStylePicker). The pill's name is still the
+ * switch that shows or hides it.
+ */
+const { settings, overrides, setOverride } = useLineStyles()
+const { isDark } = useAppTheme()
+function styleOf(role: string) {
+  return resolveLineStyle(role, isDark.value, settings.value, overrides.value)
+}
+function dashOf(role: string) {
+  return resolvedDashName(role, settings.value, overrides.value)
+}
+function labelOf(role: string) {
+  return LINE_ROLES[role]?.label ?? role
+}
+function change(key: string, override: LineStyleOverride) {
+  setOverride(key, { ...overrides.value[key], ...override })
+}
+
+/** A stored result is one colour on both channels, its dash being the channel's — so one picker writes both. */
+function resultStyle(id: number) {
+  return fftOverlayStyle(overlays.value, id, 0, isDark.value, settings.value, overrides.value)
+}
+function resultOverridden(id: number): boolean {
+  return [resultLineKey(id, 'left'), resultLineKey(id, 'right')].some((k) => overrides.value[k]?.color != null)
+}
+function changeResult(id: number, override: LineStyleOverride) {
+  for (const key of [resultLineKey(id, 'left'), resultLineKey(id, 'right')]) change(key, { color: override.color })
+}
+function resetResult(id: number) {
+  for (const key of [resultLineKey(id, 'left'), resultLineKey(id, 'right')]) {
+    setOverride(key, overrides.value[key] ? { ...overrides.value[key], color: null } : null)
+  }
+}
+// The min/max band keeps its own fixed blue/orange pair (see SpectrumChart's CHANNEL_BAND_COLORS), so
+// its swatch is the built-in blue and not the line's colour.
+const LIVE_ROLES = ['fft.live.left', 'fft.live.right'] as const
+const MEAN_ROLES = ['fft.mean.left', 'fft.mean.right'] as const
 
 const CHIP =
   'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors'
@@ -81,16 +121,28 @@ const CHIP_OFF = 'border-neutral-200 text-neutral-400 hover:bg-neutral-50 dark:b
 
     <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
 
-    <button
-      type="button"
-      :class="[CHIP, showFftTrace ? CHIP_ON : CHIP_OFF]"
-      :aria-pressed="showFftTrace"
-      title="The live capture: the spectrum line and the min/max band under it, which is the same data. Turning it off leaves the peak-hold trace on its own — a still picture of the worst case so far."
-      @click="showFftTrace = !showFftTrace"
-    >
-      <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: FFT_LIVE_COLOR }" aria-hidden="true"></span>
-      FFT data
-    </button>
+    <span :class="[CHIP, showFftTrace ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+      <LineStylePicker
+        v-for="role in LIVE_ROLES"
+        :key="role"
+        :label="labelOf(role)"
+        :color="styleOf(role).color"
+        :dash="styleOf(role).dash"
+        :dash-name="dashOf(role)"
+        :overridden="overrides[role] !== undefined"
+        @change="change(role, $event)"
+        @reset="setOverride(role, null)"
+      />
+      <button
+        type="button"
+        class="ml-1 h-full"
+        :aria-pressed="showFftTrace"
+        title="The live capture: the spectrum line and the min/max band under it, which is the same data. Turning it off leaves the peak-hold trace on its own — a still picture of the worst case so far."
+        @click="showFftTrace = !showFftTrace"
+      >
+        FFT data
+      </button>
+    </span>
     <button
       type="button"
       :class="[CHIP, showMinMax ? CHIP_ON : CHIP_OFF]"
@@ -101,27 +153,49 @@ const CHIP_OFF = 'border-neutral-200 text-neutral-400 hover:bg-neutral-50 dark:b
       <span class="h-2 w-4 rounded-sm opacity-30" :style="{ backgroundColor: FFT_LIVE_COLOR }" aria-hidden="true"></span>
       Min/max
     </button>
-    <button
-      type="button"
-      :class="[CHIP, showMean ? CHIP_ON : CHIP_OFF]"
-      :aria-pressed="showMean"
-      title="Each column's mean as a second line, which reads where Noise dBV/√Hz says on a noise floor. The max line dims while this is on but stays: a mean erases a single-bin spur."
-      @click="showMean = !showMean"
-    >
-      <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: MEAN_COLOR }" aria-hidden="true"></span>
-      Mean
-    </button>
-    <span class="inline-flex shrink-0 items-center">
+    <span :class="[CHIP, showMean ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+      <LineStylePicker
+        v-for="role in MEAN_ROLES"
+        :key="role"
+        :label="labelOf(role)"
+        :color="styleOf(role).color"
+        :dash="styleOf(role).dash"
+        :dash-name="dashOf(role)"
+        :overridden="overrides[role] !== undefined"
+        @change="change(role, $event)"
+        @reset="setOverride(role, null)"
+      />
       <button
         type="button"
-        :class="[CHIP, showPeakHold ? CHIP_ON : CHIP_OFF, showPeakHold ? 'rounded-r-none border-r-0 pr-2' : '']"
-        :aria-pressed="showPeakHold"
-        title="The highest level each column has reached since peak-hold was last reset, dotted."
-        @click="showPeakHold = !showPeakHold"
+        class="ml-1 h-full"
+        :aria-pressed="showMean"
+        title="Each column's mean as a second line, which reads where Noise dBV/√Hz says on a noise floor. The max line dims while this is on but stays: a mean erases a single-bin spur."
+        @click="showMean = !showMean"
       >
-        <span class="w-4 border-t-2 border-dotted" :style="{ borderColor: PEAK_HOLD_COLOR }" aria-hidden="true"></span>
-        Peak-hold
+        Mean
       </button>
+    </span>
+    <span class="inline-flex shrink-0 items-center">
+      <span :class="[CHIP, showPeakHold ? CHIP_ON : CHIP_OFF, showPeakHold ? 'rounded-r-none border-r-0 pr-2' : '', 'gap-0 pl-1']">
+        <LineStylePicker
+          :label="labelOf('fft.peakHold')"
+          :color="styleOf('fft.peakHold').color"
+          :dash="styleOf('fft.peakHold').dash"
+          :dash-name="dashOf('fft.peakHold')"
+          :overridden="overrides['fft.peakHold'] !== undefined"
+          @change="change('fft.peakHold', $event)"
+          @reset="setOverride('fft.peakHold', null)"
+        />
+        <button
+          type="button"
+          class="ml-1 h-full"
+          :aria-pressed="showPeakHold"
+          title="The highest level each column has reached since peak-hold was last reset, dotted."
+          @click="showPeakHold = !showPeakHold"
+        >
+          Peak-hold
+        </button>
+      </span>
       <button
         v-if="showPeakHold"
         type="button"
@@ -136,18 +210,31 @@ const CHIP_OFF = 'border-neutral-200 text-neutral-400 hover:bg-neutral-50 dark:b
 
     <template v-if="historyChips.length > 0">
       <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
-      <button
+      <span
         v-for="overlay in historyChips"
         :key="overlay.id"
-        type="button"
-        :class="[CHIP, overlay.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-        :aria-pressed="overlay.visible"
-        :title="`${overlay.detail.name} — a stored result on the chart. ${overlay.visible ? 'Hide' : 'Show'} it; History in the rail adds and removes them.`"
-        @click="setOverlayVisible(overlay.id, !overlay.visible)"
+        :class="[CHIP, overlay.visible ? CHIP_ON : CHIP_OFF, 'max-w-[240px] gap-0 pl-1']"
       >
-        <span class="h-[3px] w-4 shrink-0 rounded-full" :style="{ backgroundColor: fftOverlayColor(overlays, overlay.id) }" aria-hidden="true"></span>
-        <span class="truncate">{{ overlay.detail.name }}</span>
-      </button>
+        <LineStylePicker
+          :label="overlay.detail.name"
+          :color="resultStyle(overlay.id).color"
+          :dash="undefined"
+          dash-name="solid"
+          colour-only
+          :overridden="resultOverridden(overlay.id)"
+          @change="changeResult(overlay.id, $event)"
+          @reset="resetResult(overlay.id)"
+        />
+        <button
+          type="button"
+          class="ml-1 h-full min-w-0 truncate"
+          :aria-pressed="overlay.visible"
+          :title="`${overlay.detail.name} — a stored result on the chart. ${overlay.visible ? 'Hide' : 'Show'} it; History in the rail adds and removes them.`"
+          @click="setOverlayVisible(overlay.id, !overlay.visible)"
+        >
+          {{ overlay.detail.name }}
+        </button>
+      </span>
     </template>
 
     <span

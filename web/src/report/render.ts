@@ -309,7 +309,13 @@ export async function renderView(
       const provision: ChartProvision = { key: SPECTRUM_DISPLAY_KEY, value: data.display }
       const png = await renderChartPng(
         SpectrumChart,
-        { spectrum: data.spectrum, meters: data.meters, multitone: data.multitone ?? {}, overlays: overlayEntries },
+        {
+          spectrum: data.spectrum,
+          meters: data.meters,
+          multitone: data.multitone ?? {},
+          overlays: overlayEntries,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
+        },
         options,
         [provision],
       )

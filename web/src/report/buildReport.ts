@@ -64,6 +64,7 @@ import type { WeightingSpec } from '../streaming/protocol'
 import { NO_WEIGHTING, weightingFromStored, weightingLabel } from '../weighting'
 import { subjectLabel, type ReportPlan, type ReportSubject, type ReportSubjectData } from './types'
 import { reportViewsForKind } from './views'
+import { cleanLineStyleOverrides } from '../charts/lineStyles'
 
 /**
  * Assembles report documents. A *plan* — the subjects (from the screen or from History), the chosen
@@ -243,6 +244,9 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
         detail.channelsData.map((c) => c.channel),
         parseAnnotations(parseStoredDisplay(detail.paramsJson)?.chartAnnotations, LEGACY_SPECTRUM_FRAME),
       ),
+      // The measurement's, not the result's: a line style is set on the measurement and applies to
+      // every result drawn on it, a report printed later included.
+      lineStyleOverrides: cleanLineStyleOverrides((stored as { chartLineStyles?: unknown } | null)?.chartLineStyles),
       selectedMetrics:
         Array.isArray(selected) && selected.length > 0
           ? selected.filter((l): l is string => typeof l === 'string')

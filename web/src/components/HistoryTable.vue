@@ -43,6 +43,7 @@ import { dashAttr, sweepOverlayDash } from '../measurements/sweepOverlayStyles'
 import { curveOverlayScreen, sweepOverlayScreen } from '../measurements/overlayScope'
 import { responseHistoryColor, visibleCurveOverlays } from '../measurements/responseOverlayColors'
 import { fftOverlayColor } from '../measurements/spectrumOverlayColors'
+import { useLineStyles } from '../composables/useLineStyles'
 import { openSimulationImport } from '../measurements/simulationImport'
 import AnnotationToggle from './AnnotationToggle.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
@@ -94,6 +95,9 @@ async function toggleShown(item: MeasurementSummary) {
   }
 }
 
+// The chart line styles, so a swatch is the colour the chart draws its run in (charts/lineStyles.ts).
+const lineStyles = useLineStyles()
+
 /**
  * The swatch: how the chart tells this run apart — a colour on the FFT and response charts, a dash
  * on the sweep charts. Null while the run is not drawn, the slot staying so nothing shifts.
@@ -101,7 +105,9 @@ async function toggleShown(item: MeasurementSummary) {
 function swatchFor(resultId: number): { color?: string; dash?: string } | null {
   if (!isShown(resultId)) return null
   const kind = currentKind.value
-  if (kind === FFT_SPECTRUM_KIND) return { color: fftOverlayColor(overlays.value, resultId) }
+  if (kind === FFT_SPECTRUM_KIND) {
+    return { color: fftOverlayColor(overlays.value, resultId, isDark.value, lineStyles.settings.value, lineStyles.overrides.value) }
+  }
   if (isSweepKind(kind)) {
     return { dash: dashAttr(sweepOverlayDash(overlays.value, resultId, sweepPoints.value.length > 0, sweepOverlayScreen(kind))) ?? '' }
   }

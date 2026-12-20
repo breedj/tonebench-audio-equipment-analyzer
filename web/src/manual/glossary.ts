@@ -190,6 +190,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['imd-vs-amplitude'],
   },
   {
+    term: 'Chart lines',
+    aliases: ['Line colours', 'Line colour', 'Line style'],
+    definition:
+      'The colour and style each chart line is drawn in. The bench’s own are set in Configuration ▸ Chart lines; one measurement can change a line for itself from the sample on its chart’s legend.',
+    see: ['settings', 'fft-spectrum'],
+  },
+  {
     term: 'Checkpoint',
     definition:
       'A final tidy-up that writes all pending changes into the one project file. Export does it for you.',

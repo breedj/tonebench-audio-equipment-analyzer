@@ -54,7 +54,7 @@ const { showPage } = useManual()
       alt="The Configuration dialog on its General tab: Style, Decay surfaces, Date and time format, Panel shortcuts, and three ticked boxes for updates, the welcome page and autosave."
       caption="Configuration ▸ General."
     />
-    <p>The dialog has four tabs: <strong>General</strong>, <strong>Acquisition</strong>, <strong>Impedance</strong> and <strong>Diagnostics</strong>.</p>
+    <p>The dialog has five tabs: <strong>General</strong>, <strong>Chart lines</strong>, <strong>Acquisition</strong>, <strong>Impedance</strong> and <strong>Diagnostics</strong>.</p>
     <p>Two kinds of setting are not in this dialog:</p>
     <ul>
       <li>
@@ -182,6 +182,29 @@ const { showPage } = useManual()
         </tr>
       </tbody>
     </table>
+
+    <h3>Chart lines tab</h3>
+    <p>
+      This tab sets the colour and line style of each line the charts draw. The lines are grouped by chart. So far
+      only the FFT chart's lines are here.
+    </p>
+    <ul>
+      <li>
+        Each line has two colours: one for the <strong>Light</strong> theme and one for the <strong>Dark</strong>
+        theme. Reports and screenshots always use the light colour. Pick one that reads on white paper.
+      </li>
+      <li>
+        <strong>Style</strong> is Solid, Dashed, Dotted or Dash-dot. A stored result's style is not set here. It is
+        dashed on the right input and solid on the left, so the column says <em>By channel</em>.
+      </li>
+      <li>A change takes effect at once, on every chart that is open. There is no Save button.</li>
+      <li><strong>Reset</strong> puts one line back to its built-in colour. <strong>Reset all to built-in</strong> does all of them.</li>
+    </ul>
+    <p>
+      One measurement can still draw a line its own way. Click the line's sample on the chart's legend row. That
+      choice is saved with the measurement and wins over this tab. See
+      <button type="button" class="manual-link" @click="showPage('fft-spectrum')">FFT analysis</button>.
+    </p>
 
     <h3>Acquisition tab</h3>
     <table>

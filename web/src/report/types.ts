@@ -25,6 +25,7 @@ import type {
   ThdSweepPoint,
 } from '../api/client'
 import type { ResponseTrace } from '../composables/useFrequencyResponse'
+import type { LineStyleOverrides } from '../charts/lineStyles'
 import type { ImpedanceTrace } from '../composables/useImpedance'
 import type { ImpedanceAddedMassInputs } from '../impedance/addedMass'
 import type { DutType } from '../impedance/component'
@@ -124,6 +125,8 @@ export type ReportSubjectData =
       weightingLabel: string | null
       /** The chart's display state — the screen's singleton, or a stored type's own (see SPECTRUM_DISPLAY_KEY). */
       display: SpectrumDisplaySource
+      /** The measurement's own line styles (charts/lineStyles.ts): the open one's, or a stored type's. */
+      lineStyleOverrides?: LineStyleOverrides
       /** The metric tiles' labels in their order: the screen's selection, or the stored type's. */
       selectedMetrics: string[]
       /** The generator's tones, for the Gain tile; empty when nothing is known. */

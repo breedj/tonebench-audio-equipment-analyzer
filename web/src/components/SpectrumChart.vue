@@ -39,7 +39,9 @@ import type { ZoomWindow } from '../charts/zoomHistory'
 import { freqAxis } from '../freqAxis'
 import { resampleColumnMax } from '../measurements/resample'
 import type { OverlayEntry } from '../composables/useMeasurements'
-import { FFT_LIVE_COLOR, fftOverlayColor, soleBandOverlay, spectrumAxisOverlay } from '../measurements/spectrumOverlayColors'
+import { fftOverlayColor, fftOverlayStyle, soleBandOverlay, spectrumAxisOverlay } from '../measurements/spectrumOverlayColors'
+import { resolveLineStyle, type LineStyleOverrides, type ResolvedLineStyle } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import { overviewSpan, spanFrom } from '../measurements/overviewSpan'
 import { api, type MeasurementChannel, type MeasurementDetail, type WeightingCurveResponse } from '../api/client'
 import { harmonicMarkerLabel, unitAxisLabel, unitOffsetDb, unitSuffix } from '../spectrumUnits'
@@ -102,6 +104,12 @@ const props = withDefaults(
      * weighted trace is never mistaken for a flat one. See weighting.ts's weightingLabel.
      */
     weightingLabel?: string | null
+    /**
+     * The measurement's own line styles (charts/lineStyles.ts). Left out on screen, where the open
+     * measurement's are read from the store; a report passes the stored measurement's, so it can
+     * never draw the open one's.
+     */
+    lineStyleOverrides?: LineStyleOverrides
   }>(),
   // The report renders this chart headlessly, with no live run behind it — `idle` and an empty
   // track are the honest answer there, and a required prop would throw on the one path that has
@@ -306,42 +314,26 @@ const LIVE_SLOTS = 7
 // MAX_VISIBLE_OVERLAYS history items (see spectrumOverlayColors.ts for the fixed palette and why
 // it's fixed rather than tinted). Channel is told apart by dash instead: L solid, R dashed, the
 // same split ThdSweepChart uses for its own live L/R.
-const LIVE_COLOR = FFT_LIVE_COLOR
-const CHANNEL_DASH: (number[] | undefined)[] = [undefined, [6, 3]]
-// Deliberately not a shade of either run color — peak-hold needs to read as its own thing at a
-// glance, not a dimmer echo of whichever trace it belongs to. yellow-600 rather than yellow-500
-// (Joost, 2026-09-29): a 1 px dashed yellow-500 line was hard to follow over the light theme's white
-// plot, and it is the trace most often looked at on its own, with `FFT data` unchecked. Still light
-// enough to read against the dark theme's near-black well, and it is this constant the export legend
-// and the report's light palette take too.
-const PEAK_HOLD_COLOR = '#ca8a04'
+// The colours and dashes themselves live in charts/lineStyles.ts (roles fft.live.*, fft.mean.*,
+// fft.peakHold, fft.result.N), where Configuration ▸ Chart lines and a measurement's own legend
+// chips can change them; `lineStyle` below resolves one for this chart.
+const { settings: lineStyleSettings, overrides: storedLineStyleOverrides } = useLineStyles()
+const lineStyleOverridesNow = computed(() => props.lineStyleOverrides ?? storedLineStyleOverrides.value)
+function lineStyle(role: string, dark: boolean): ResolvedLineStyle {
+  return resolveLineStyle(role, dark, lineStyleSettings.value, lineStyleOverridesNow.value)
+}
 /**
- * The per-column mean, and the max line's weight while it is drawn.
- *
- * <p>The two are a pair and the dimming is half the feature. The solid line has always been a
- * column's <em>maximum</em>, which on a noise floor sits 2 to 4 dB above the level the noise
- * density reports — more at the right-hand end, where a column stands for hundreds of bins. That
- * gap is why "the floor looks worse than the number says" keeps being reported. The mean lands
- * where the number is, so when it is on it is the curve being read and the max steps back; two
- * lines of equal weight a few decibels apart would be a smear rather than a comparison.</p>
- *
- * <p>The max is <em>not</em> hidden, because it is the one that finds a spur — a mean erases a
- * single-bin spike into the floor around it, which is exactly why the decimator takes both.</p>
- *
- * <p>Its own hue rather than a shade of the live colour, for PEAK_HOLD_COLOR's reason: it is a
- * different statistic of the same capture, not a dimmer echo of the trace. Emerald reads against
- * both themes' wells and is used by nothing else on this chart.</p>
+ * The max line's colour at a third opacity while the mean is drawn — derived from the line's own
+ * colour, so the two cannot drift apart whatever it is set to. Why the max dims and stays: see the
+ * `fft.mean.*` roles in charts/lineStyles.ts.
  */
-const MEAN_COLOR = '#059669'
-/**
- * The live colour at a third opacity — derived from LIVE_COLOR rather than written out, so the two
- * cannot drift apart the day that hue is retuned.
- */
-const LIVE_COLOR_DIMMED = `${LIVE_COLOR}59`
+function dimmed(color: string): string {
+  return `${color}59`
+}
 // The min/max band is live-only (see minMaxBandPlugin — it never reads overlay data) and is drawn
 // as a filled stroke per column rather than a uPlot series, so it can't carry a dash the way the
 // line above it now does. It keeps its own two-hue blue/orange distinction rather than switching to
-// LIVE_COLOR for both, which is the only way left to tell an overlapping L band from an R band.
+// the live line's colour for both, which is the only way left to tell an overlapping L band from an R band.
 const CHANNEL_BAND_COLORS = ['rgba(59, 130, 246, 0.35)', 'rgba(249, 115, 22, 0.35)']
 // A stored overlay's band, when it earns one, is drawn in that run's own (opaque) colour with
 // this alpha instead — the live colours bake 0.35 in, and an overlay's comes from
@@ -449,6 +441,7 @@ let plotIsDark = isDark.value
 function minMaxBandPlugin(
   getSpectrum: () => Record<number, SpectrumFrame>,
   getOverlays: () => OverlayEntry[],
+  dark: boolean,
 ): uPlot.Plugin {
   return {
     hooks: {
@@ -500,7 +493,7 @@ function minMaxBandPlugin(
           const banded = soleBandOverlay(overlays)
           if (banded) {
             ctx.globalAlpha = OVERLAY_BAND_ALPHA
-            ctx.strokeStyle = fftOverlayColor(overlays, banded.id)
+            ctx.strokeStyle = fftOverlayColor(overlays, banded.id, dark, lineStyleSettings.value, lineStyleOverridesNow.value)
             ctx.lineWidth = 1
 
             for (let ch = 0; ch < CHANNEL_LABELS.length; ch++) {
@@ -851,26 +844,34 @@ function buildOptions(
   const points = { show: showDataPoints.value }
   // With the mean drawn, the max line steps back: the mean is then the curve being read, and two
   // lines of equal weight a few decibels apart over a noise floor is a smear rather than a
-  // comparison. The max stays visible because it is what finds a spur -- see MEAN_COLOR.
-  const maxStroke = showMean.value ? LIVE_COLOR_DIMMED : LIVE_COLOR
+  // comparison. The max stays visible because it is what finds a spur -- see `dimmed`.
+  // The export draws in the light theme whatever the screen is in -- the theme it is handed says so.
+  const dark = interactive && isDark.value
+  const liveL = lineStyle('fft.live.left', dark)
+  const liveR = lineStyle('fft.live.right', dark)
+  const meanL = lineStyle('fft.mean.left', dark)
+  const meanR = lineStyle('fft.mean.right', dark)
+  const peak = lineStyle('fft.peakHold', dark)
+  const maxStroke = (c: string) => (showMean.value ? dimmed(c) : c)
   const series: uPlot.Series[] = [
     {},
-    { label: CHANNEL_LABELS[0], stroke: maxStroke, width: liveWidth, dash: CHANNEL_DASH[0] && [...CHANNEL_DASH[0]], points },
-    { label: CHANNEL_LABELS[1], stroke: maxStroke, width: liveWidth, dash: CHANNEL_DASH[1] && [...CHANNEL_DASH[1]], points },
-    { label: `${CHANNEL_LABELS[0]} peak`, stroke: PEAK_HOLD_COLOR, width: 1, dash: [2, 2], points: { show: false } },
-    { label: `${CHANNEL_LABELS[1]} peak`, stroke: PEAK_HOLD_COLOR, width: 1, dash: [2, 2], points: { show: false } },
-    { label: `${CHANNEL_LABELS[0]} mean`, stroke: MEAN_COLOR, width: liveWidth, dash: CHANNEL_DASH[0] && [...CHANNEL_DASH[0]], points },
-    { label: `${CHANNEL_LABELS[1]} mean`, stroke: MEAN_COLOR, width: liveWidth, dash: CHANNEL_DASH[1] && [...CHANNEL_DASH[1]], points },
+    { label: CHANNEL_LABELS[0], stroke: maxStroke(liveL.color), width: liveWidth, dash: liveL.dash, points },
+    { label: CHANNEL_LABELS[1], stroke: maxStroke(liveR.color), width: liveWidth, dash: liveR.dash, points },
+    { label: `${CHANNEL_LABELS[0]} peak`, stroke: peak.color, width: 1, dash: peak.dash, points: { show: false } },
+    { label: `${CHANNEL_LABELS[1]} peak`, stroke: peak.color, width: 1, dash: peak.dash && [...peak.dash], points: { show: false } },
+    { label: `${CHANNEL_LABELS[0]} mean`, stroke: meanL.color, width: liveWidth, dash: meanL.dash, points },
+    { label: `${CHANNEL_LABELS[1]} mean`, stroke: meanR.color, width: liveWidth, dash: meanR.dash, points },
   ]
-  // Fixed per-run color (fftOverlayColor), not per-channel — see LIVE_COLOR's own comment. `overlays`
-  // here is ensurePlot's full, possibly-mixed-kind list; fftOverlayColor filters to FFT-kind and
+  // Per-run color (fftOverlayStyle), not per-channel — see the comment above LIVE_SLOTS. `overlays`
+  // here is ensurePlot's full, possibly-mixed-kind list; fftOverlayStyle filters to FFT-kind and
   // visible-only internally, so a stray sweep-kind entry just gets the hidden-swatch gray back
   // (harmless — its line stays null-filled regardless, same as before this change).
   for (const overlay of overlays) {
-    const color = fftOverlayColor(overlays, overlay.id)
+    const left = fftOverlayStyle(overlays, overlay.id, 0, dark, lineStyleSettings.value, lineStyleOverridesNow.value)
+    const right = fftOverlayStyle(overlays, overlay.id, 1, dark, lineStyleSettings.value, lineStyleOverridesNow.value)
     series.push(
-      { label: `${overlay.detail.name} L`, stroke: color, width: overlayWidth, dash: CHANNEL_DASH[0] && [...CHANNEL_DASH[0]], points },
-      { label: `${overlay.detail.name} R`, stroke: color, width: overlayWidth, dash: CHANNEL_DASH[1] && [...CHANNEL_DASH[1]], points },
+      { label: `${overlay.detail.name} L`, stroke: left.color, width: overlayWidth, dash: left.dash, points },
+      { label: `${overlay.detail.name} R`, stroke: right.color, width: overlayWidth, dash: right.dash, points },
     )
   }
 
@@ -962,7 +963,7 @@ function buildOptions(
     // uPlot's `show`, so there's exactly one place that decides what's visible.
     legend: { show: false },
     plugins: [
-      minMaxBandPlugin(() => props.spectrum, () => props.overlays),
+      minMaxBandPlugin(() => props.spectrum, () => props.overlays, dark),
       harmonicMarkersPlugin(theme, interactive),
       weightingCurvePlugin(),
       annotationsPlugin(annotationOverlay, ANNOTATION_AXES, () => theme, interactive),
@@ -1069,7 +1070,10 @@ function styleKey(): string {
   // canvas draw or a null-fill, where this one changes buildOptions itself -- the max line's
   // stroke dims while the mean is drawn. A flag that changes the options but is missing from this
   // key ticks and does nothing until something else happens to rebuild.
-  return `${thickLines.value}|${showDataPoints.value}|${spectrumUnit.value}|${showMean.value}`
+  //
+  // The line styles are baked into the series the same way, so both stores are in the key: a colour
+  // changed on the configuration page or a legend chip rebuilds the plot rather than waiting.
+  return `${thickLines.value}|${showDataPoints.value}|${spectrumUnit.value}|${showMean.value}|${JSON.stringify(lineStyleSettings.value)}|${JSON.stringify(lineStyleOverridesNow.value)}`
 }
 
 // nyquistHz is a rebuild *key*, not something buildOptions reads any more — the x window comes
@@ -1566,16 +1570,23 @@ async function exportPng({ width, height, captureZoom = false, primaryLabel }: C
 
     const own = (label: string) => (primaryLabel ? `${primaryLabel} — ${label}` : label)
     const legend: ExportLegendEntry[] = []
-    if (showFftTrace.value && props.spectrum[0] && channelVisible(0)) legend.push({ label: own('L'), color: LIVE_COLOR })
-    if (showFftTrace.value && props.spectrum[1] && channelVisible(1)) legend.push({ label: own('R'), color: LIVE_COLOR, dash: [6, 3] })
-    if (showPeakHold.value) legend.push({ label: own('Peak hold'), color: PEAK_HOLD_COLOR, dash: [2, 2] })
+    const liveL = lineStyle('fft.live.left', false)
+    const liveR = lineStyle('fft.live.right', false)
+    const peak = lineStyle('fft.peakHold', false)
+    if (showFftTrace.value && props.spectrum[0] && channelVisible(0)) legend.push({ label: own('L'), color: liveL.color, dash: liveL.dash })
+    if (showFftTrace.value && props.spectrum[1] && channelVisible(1)) legend.push({ label: own('R'), color: liveR.color, dash: liveR.dash })
+    if (showPeakHold.value) legend.push({ label: own('Peak hold'), color: peak.color, dash: peak.dash })
     // On paper the mean needs naming more than it does on screen: without a legend entry two
     // blue-ish curves a few decibels apart say nothing about which is which.
-    if (showMean.value) legend.push({ label: own('Column mean'), color: MEAN_COLOR })
+    if (showMean.value) {
+      const mean = lineStyle('fft.mean.left', false)
+      legend.push({ label: own('Column mean'), color: mean.color, dash: mean.dash })
+    }
     if (showWeightingCurve.value && weightingCurve.value) legend.push({ label: 'Weighting curve (0 dB at top − 20 dB)', color: WEIGHTING_CURVE_COLOR, dash: [6, 4] })
     for (const overlay of props.overlays) {
       if (!overlay.visible) continue
-      legend.push({ label: overlay.detail.name, color: fftOverlayColor(props.overlays, overlay.id) })
+      const style = fftOverlayStyle(props.overlays, overlay.id, 0, false, lineStyleSettings.value, lineStyleOverridesNow.value)
+      legend.push({ label: overlay.detail.name, color: style.color, dash: style.dash })
     }
 
     return await composeChartPng({
@@ -1627,6 +1638,9 @@ watch(visibleR, update)
 watch(showMinMax, update)
 watch(showPeakHold, update)
 watch(showMean, update)
+// A line's colour or style, from Configuration ▸ Chart lines or a legend chip: baked into the series,
+// so it is in styleKey and `update` rebuilds -- but nothing else would call it while stopped.
+watch(() => [lineStyleSettings.value, lineStyleOverridesNow.value], update)
 watch(showFftTrace, update)
 watch(showWeightingCurve, () => plot?.redraw())
 // A draw-hook-only flag, like the weighting curve's: nothing about the data or the scales changes,

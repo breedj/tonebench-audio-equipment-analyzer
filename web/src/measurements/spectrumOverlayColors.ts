@@ -1,5 +1,16 @@
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_SPECTRUM_KIND } from './kinds'
+import {
+  LINE_ROLES,
+  RESULT_PALETTE_SIZE,
+  dashPattern,
+  isLineDash,
+  resolveLineStyle,
+  resultLineKey,
+  type LineStyleOverrides,
+  type LineStyleSettings,
+  type ResolvedLineStyle,
+} from '../charts/lineStyles'
 
 /**
  * Fixed run colors for the FFT Spectrum chart (SpectrumChart.vue) and the swatch on each History row
@@ -13,8 +24,10 @@ import { FFT_SPECTRUM_KIND } from './kinds'
  * lightness = channel — see sweepOverlayStyles.ts): it draws up to eight quantities at once and has
  * no hue left to spend on identifying a run, whereas this chart draws one trace per channel.
  */
-export const FFT_LIVE_COLOR = '#1D6FD0'
-export const FFT_OVERLAY_COLORS = ['#E07B16', '#1A7A3C', '#C62828', '#7B3FB8', '#0F8B8D', '#8D5524', '#C2185B', '#7A8B1A']
+// The built-in defaults, which live in charts/lineStyles.ts with every other line's: a chart reads
+// them through resolveLineStyle, so a colour set on Configuration ▸ Chart lines reaches it.
+export const FFT_LIVE_COLOR = LINE_ROLES['fft.live.left']!.light
+export const FFT_OVERLAY_COLORS = Array.from({ length: RESULT_PALETTE_SIZE }, (_, i) => LINE_ROLES[`fft.result.${i + 1}`]!.light)
 /** Swatch color for a loaded-but-hidden overlay — it has no position among the visible set below, so no run color to show yet. */
 export const FFT_OVERLAY_HIDDEN_COLOR = '#9ca3af'
 
@@ -84,9 +97,49 @@ export function soleBandOverlay(overlays: OverlayEntry[]): OverlayEntry | null {
  * overlay at all) — SpectrumChart never plots that trace regardless, but a History row's swatch
  * still needs something to draw for a hidden row.
  */
-export function fftOverlayColor(overlays: OverlayEntry[], id: number): string {
+export function fftOverlayColor(
+  overlays: OverlayEntry[],
+  id: number,
+  dark = false,
+  settings?: LineStyleSettings | null,
+  overrides?: LineStyleOverrides | null,
+): string {
+  return fftOverlayStyle(overlays, id, 0, dark, settings, overrides).color
+}
+
+/**
+ * How one channel of a stored result is drawn on the spectrum chart (charts/lineStyles.ts).
+ *
+ * <p>The colour is the result's own: the measurement's override for that result, else the bench's
+ * colour for its position (<code>fft.result.N</code>). The dash is the channel's — this chart tells
+ * L from R by dash on a stored result exactly as on the live trace — so it follows the bench's
+ * setting for that live channel unless the measurement overrides this one line. A measurement's
+ * override of the live line itself is deliberately not followed: it was set on that one line.</p>
+ */
+export function fftOverlayStyle(
+  overlays: OverlayEntry[],
+  id: number,
+  channel: 0 | 1,
+  dark: boolean,
+  settings?: LineStyleSettings | null,
+  overrides?: LineStyleOverrides | null,
+): ResolvedLineStyle {
+  const side = channel === 0 ? 'left' : 'right'
+  const key = resultLineKey(id, side)
+  const own = overrides?.[key]?.dash
+  const dash = isLineDash(own) ? dashPattern(own) : resolveLineStyle(`fft.live.${side}`, dark, settings).dash
   const idx = fftOverlays(overlays)
     .filter((o) => o.visible)
     .findIndex((o) => o.id === id)
-  return idx >= 0 ? (FFT_OVERLAY_COLORS[idx % FFT_OVERLAY_COLORS.length] ?? FFT_OVERLAY_HIDDEN_COLOR) : FFT_OVERLAY_HIDDEN_COLOR
+  if (idx < 0) return { color: FFT_OVERLAY_HIDDEN_COLOR, dash }
+  const color = resolveLineStyle(`fft.result.${(idx % RESULT_PALETTE_SIZE) + 1}`, dark, settings, overrides, key).color
+  return { color, dash }
+}
+
+/** The role a visible stored result takes its colour from, or null when it is not drawn. */
+export function fftOverlayRole(overlays: OverlayEntry[], id: number): string | null {
+  const idx = fftOverlays(overlays)
+    .filter((o) => o.visible)
+    .findIndex((o) => o.id === id)
+  return idx < 0 ? null : `fft.result.${(idx % RESULT_PALETTE_SIZE) + 1}`
 }

@@ -438,6 +438,13 @@ public sealed record FftSpectrumParameters(
     /// means dBc, which is what the column always showed.
     /// </summary>
     public string? ChartHarmonicsUnit { get; init; }
+
+    /// <summary>
+    /// This measurement's own line colours and styles, set from the legend chips on its chart and
+    /// winning over the bench's global ones — see the client's <c>charts/lineStyles.ts</c>. Opaque
+    /// here, as an annotation is: the client cleans it on the way in. Null means none.
+    /// </summary>
+    public JsonElement? ChartLineStyles { get; init; }
 }
 
 /*

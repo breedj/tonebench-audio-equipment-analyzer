@@ -23,6 +23,12 @@ const props = defineProps<{
   role?: 'menu' | 'dialog'
   /** The panel's width in px. */
   width?: number
+  /**
+   * Which edge of the button the panel lines up with. Right by default, for a toolbar button at the
+   * right of a card; left for one near the card's left edge, a legend chip say, where a
+   * right-aligned panel would run off the card.
+   */
+  align?: 'left' | 'right'
 }>()
 
 const emit = defineEmits<{ opened: []; closed: [] }>()
@@ -90,7 +96,8 @@ defineExpose({ close })
       v-if="open"
       :role="props.role ?? 'dialog'"
       :aria-label="props.label"
-      class="toolbar-popover absolute right-0 top-full z-30 mt-1.5 rounded-xl border border-neutral-200 dark:border-neutral-700"
+      class="toolbar-popover absolute top-full z-30 mt-1.5 rounded-xl border border-neutral-200 dark:border-neutral-700"
+      :class="props.align === 'left' ? 'left-0' : 'right-0'"
       :style="{ width: `${props.width ?? 260}px`, backgroundColor: 'var(--surface-panel)' }"
     >
       <slot :close="close" />

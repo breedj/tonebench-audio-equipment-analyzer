@@ -334,6 +334,32 @@ public class ChartAnnotationParamsTests
                 () => h.SaveService.SetResultAnnotationsAsync(4242, [Hum], CancellationToken.None)));
     }
 
+    /// <summary>
+    /// A measurement's own line styles ride the annotations' path exactly -- staged onto the type,
+    /// handed back when it is applied -- and are as opaque to the server, so they are here beside
+    /// them. A field missing from the applied projection would be a silent default: the colours a
+    /// user set on a legend chip would be gone the next time the measurement was opened.
+    /// </summary>
+    [Fact]
+    public async Task LineStyles_AreStagedOntoTheType_AndHandedBackWhenItIsApplied()
+    {
+        await WithHarnessAsync(async h =>
+        {
+            JsonElement styles = Row("""{"fft.live.right":{"color":"#ff0000","dash":"solid"},"result:7:left":{"color":"#00ff00"}}""");
+            string json = h.SaveService.BuildCurrentParametersJson(Staged() with { ChartLineStyles = styles });
+            Assert.NotNull(Deserialize(json).ChartLineStyles);
+
+            long typeId = await h.CreateTypeAsync("FFTSpectrum", json);
+            var applied = await h.SaveService.ApplyAsync(typeId, CancellationToken.None);
+
+            Assert.NotNull(applied.ChartLineStyles);
+            AssertSameRow(styles, applied.ChartLineStyles!.Value);
+
+            // Nothing staged: none, which is also what every type saved before they existed says.
+            Assert.Null(Deserialize(h.SaveService.BuildCurrentParametersJson()).ChartLineStyles);
+        });
+    }
+
     private static StagedMeasurementConfig Staged(params JsonElement[] annotations) => new(
         48_000.0, 1, 0.0, true,
         new GeneratorChannelRequest(true, [new GeneratorToneRequest(1000.0, -10.0)]),

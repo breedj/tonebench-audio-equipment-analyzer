@@ -21,6 +21,7 @@ import { useTrash } from './composables/useTrash'
 import { useProjectSession } from './composables/useProjectSession'
 import { useSpectrumConfig } from './composables/useSpectrumConfig'
 import { useMetricSelection } from './composables/useMetricSelection'
+import { useLineStyles } from './composables/useLineStyles'
 import { useDiagnostics } from './composables/useDiagnostics'
 import { DEFAULT_LOAD_OHMS, useLoadOhms } from './composables/useLoadOhms'
 import { usePassthroughSettings } from './generator/passthrough'
@@ -458,6 +459,10 @@ const {
   setScopeOverlayWindow,
 } = useMeasurements()
 const { config: spectrumConfig, load: reloadSpectrumConfig } = useSpectrumConfig()
+// The chart line styles: the bench's own, loaded once, and the open measurement's overrides, which
+// the FFT restore below writes and buildStagedConfig saves. Above that restore, which is immediate.
+const { overrides: lineStyleOverrides, restoreOverrides: restoreLineStyleOverrides, load: loadLineStyles } = useLineStyles()
+void loadLineStyles()
 const { selectedMetrics, applyLoaded: applyLoadedMetrics } = useMetricSelection()
 // For the report's Metrics element — the power tiles need the load the Generator pane names.
 const { loadOhms } = useLoadOhms()
@@ -951,6 +956,9 @@ watch(
     // ApplyAsync hands back null for those kinds, which is what used to land here instead.
     if (kind === FFT_SPECTRUM_KIND) {
       applyLoadedAnnotations(parseAnnotations(params?.chartAnnotations, LEGACY_SPECTRUM_FRAME))
+      // The measurement's own line styles, on the same gate: the store is shared with every chart
+      // that has them, so it is written by the kind that owns the params it is read from.
+      restoreLineStyleOverrides(params?.chartLineStyles)
       // The generator's filter chains, on the same gate and for the same reason: the editor's
       // store is shared, so writing it for every kind would clear what a reader had composed the
       // moment they looked at a measurement that stores none.
@@ -6315,6 +6323,7 @@ function buildLiveSubject(): ReportSubject | null {
       noise: noise.value,
       weightingLabel: weightingAnnunciator.value,
       display: useChartDisplay(),
+      lineStyleOverrides: lineStyleOverrides.value,
       selectedMetrics: selectedMetrics.value,
       // The capture's own tones, held through Stop -- the live ones are silenced by then.
       generatorTones: captureTones.value[0] ?? [],
@@ -6952,6 +6961,7 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     chartShowHarmonicMarkers: chartShowHarmonicMarkers.value,
     chartHarmonicMarkerUnit: chartHarmonicMarkerUnit.value,
     chartAnnotations: liveAnnotations.value,
+    chartLineStyles: lineStyleOverrides.value,
     // The Generator panel's Load field. Shared with every sweep panel (useLoadOhms), but stored
     // per measurement like every other setting on screen -- until 2026-10-16 the FFT screen was
     // the one screen that read it and never wrote it, so the figure a measurement's power tiles

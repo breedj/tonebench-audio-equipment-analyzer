@@ -269,7 +269,9 @@ public sealed record StagedMeasurementConfig(
     /// <summary>The Dynamic range tab and its full scale -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartShowDynamicRange"/>.</summary>
     bool? ChartShowDynamicRange = null, double? ChartDynamicRangeFullScaleDbv = null,
     /// <summary>The Harmonics tab's last-column unit -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartHarmonicsUnit"/>.</summary>
-    string? ChartHarmonicsUnit = null);
+    string? ChartHarmonicsUnit = null,
+    /// <summary>The measurement's own line styles -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartLineStyles"/>.</summary>
+    JsonElement? ChartLineStyles = null);
 
 /// <param name="RunList">Its place in the run list, null when it is not listed -- see <see cref="RunListEntry"/>.</param>
 public sealed record MeasurementTypeResponse(
@@ -411,4 +413,6 @@ public sealed record MeasurementTypeAppliedResponse(
     bool? ChartShowDynamicRange = null,
     double? ChartDynamicRangeFullScaleDbv = null,
     /// <summary>The Harmonics tab's last-column unit -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartHarmonicsUnit"/>.</summary>
-    string? ChartHarmonicsUnit = null);
+    string? ChartHarmonicsUnit = null,
+    /// <summary>The measurement's own line styles -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartLineStyles"/>.</summary>
+    JsonElement? ChartLineStyles = null);

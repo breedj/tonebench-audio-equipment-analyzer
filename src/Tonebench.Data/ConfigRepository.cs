@@ -1325,6 +1325,45 @@ public sealed record ChartHeightConfig(Dictionary<string, int> Charts)
 }
 
 /// <summary>
+/// One chart line's global colour and style — see the client's <c>charts/lineStyles.ts</c>. Each
+/// field left null follows the built-in default.
+/// </summary>
+public sealed record LineStyleSetting(string? Light = null, string? Dark = null, string? Dash = null);
+
+/// <summary>
+/// The bench's chart line styles (Configuration ▸ Chart lines), keyed by the client's role id.
+///
+/// <para>The roles are the client's, so they are not checked against a list here: a role this
+/// build does not know is kept and ignored, as a rail pin's id is. What is checked is what would
+/// reach a canvas or a style attribute — a colour is <c>#rrggbb</c> and a style one of the four
+/// names — so a hand-edited document cannot put anything else on screen.</para>
+/// </summary>
+public sealed record LineStylesConfig(Dictionary<string, LineStyleSetting> Lines)
+{
+    public static readonly string[] Dashes = ["solid", "dashed", "dotted", "dashdot"];
+
+    /// <summary>More than every role there will ever be, and few enough to bound a document.</summary>
+    public const int MaxLines = 1000;
+
+    public static LineStylesConfig Default { get; } = new(new Dictionary<string, LineStyleSetting>());
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid =>
+        Lines is not null
+        && Lines.Count <= MaxLines
+        && Lines.All(line => !string.IsNullOrWhiteSpace(line.Key)
+                             && line.Key.Length <= 80
+                             && line.Value is not null
+                             && IsColor(line.Value.Light)
+                             && IsColor(line.Value.Dark)
+                             && (line.Value.Dash is null || Dashes.Contains(line.Value.Dash)));
+
+    private static bool IsColor(string? value) =>
+        value is null
+        || (value.Length == 7 && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit));
+}
+
+/// <summary>
 /// Reads and writes the configuration database's key/value documents.
 ///
 /// <para>Deliberately takes <see cref="ConfigConnectionFactory"/> and not
@@ -1414,6 +1453,9 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
 
     /// <summary>The dragged chart heights' key. One document, see <see cref="ChartHeightConfig"/>.</summary>
     public const string ChartHeightKey = "ui.chartHeight";
+
+    /// <summary>The chart line styles' key. One document, see <see cref="LineStylesConfig"/>.</summary>
+    public const string LineStylesKey = "ui.lineStyles";
 
     /// <summary>The recent-projects list's key. One document, see <see cref="RecentProjectsConfig"/>.</summary>
     public const string RecentProjectsKey = "projects.recent";

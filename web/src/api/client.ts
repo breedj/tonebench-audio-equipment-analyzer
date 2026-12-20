@@ -990,6 +990,11 @@ export interface ChartHeightConfig {
   charts: Record<string, number>
 }
 
+/** The bench's chart line styles — see charts/lineStyles.ts. Keyed by role id. */
+export interface LineStylesConfig {
+  lines: Record<string, { light?: string | null; dark?: string | null; dash?: string | null }>
+}
+
 /**
  * Which elements a PDF report includes, remembered per measurement kind (`report.settings` in the
  * configuration database). The ids are the client's own — see report/elements.ts; the server keeps
@@ -4033,6 +4038,8 @@ export interface MeasurementTypeAppliedResponse {
   chartShowFftTrace?: boolean | null
   /** Whether the chart draws each column's mean beside its maximum. Null means off. */
   chartShowMean?: boolean | null
+  /** This measurement's own line colours and styles — see charts/lineStyles.ts. Null means none. */
+  chartLineStyles?: Record<string, { color?: string | null; dash?: string | null }> | null
   /** Whether the harmonic markers are drawn over the spectrum — see ChartDisplayPanel.vue's "Harmonic markers" checkbox. Null means drawn. */
   chartShowHarmonicMarkers?: boolean | null
   /** How the Harmonics and Other peaks tables are sorted — see measurements/peakSort.ts. Null is each table's natural order. */
@@ -4283,6 +4290,8 @@ export interface StagedMeasurementConfig {
   chartShowFftTrace?: boolean | null
   /** Whether the chart draws each column's mean beside its maximum. Null means off. */
   chartShowMean?: boolean | null
+  /** This measurement's own line colours and styles — see charts/lineStyles.ts. Null means none. */
+  chartLineStyles?: Record<string, { color?: string | null; dash?: string | null }> | null
   /** Whether the harmonic markers are drawn over the spectrum — see ChartDisplayPanel.vue's "Harmonic markers" checkbox. Null means drawn. */
   chartShowHarmonicMarkers?: boolean | null
   /** How the Harmonics and Other peaks tables are sorted — see measurements/peakSort.ts. Null is each table's natural order. */
@@ -6757,6 +6766,7 @@ export const api = {
   getUiLayout: () => request<UiLayoutConfig>('/config/ui-layout'),
   getRailPins: () => request<RailPinsConfig>('/config/rail-pins'),
   getChartHeight: () => request<ChartHeightConfig>('/config/chart-height'),
+  getLineStyles: () => request<LineStylesConfig>('/config/line-styles'),
 
   getReportSettings: () => request<ReportSettingsConfig>('/config/report-settings'),
 
@@ -6788,6 +6798,8 @@ export const api = {
     request<RailPinsConfig>('/config/rail-pins', { method: 'PUT', body: JSON.stringify(pins) }),
   setChartHeight: (heights: ChartHeightConfig) =>
     request<ChartHeightConfig>('/config/chart-height', { method: 'PUT', body: JSON.stringify(heights) }),
+  setLineStyles: (styles: LineStylesConfig) =>
+    request<LineStylesConfig>('/config/line-styles', { method: 'PUT', body: JSON.stringify(styles) }),
 
   getCaptureDelay: () => request<CaptureDelayConfig>('/config/capture-delay'),
   getMainsFrequency: () => request<MainsFrequencyConfig>('/config/mains-frequency'),

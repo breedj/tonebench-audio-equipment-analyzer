@@ -44,7 +44,8 @@ public sealed class ProjectSessionService(
     IEnumerable<IMeasurementRun> runs,
     IOptions<JsonOptions> jsonOptions,
     ILogger<ProjectSessionService> logger,
-    RunListHold? runListHold = null)
+    RunListHold? runListHold = null,
+    ProjectBackups? backups = null)
 {
     private static readonly byte[] SqliteHeader = Encoding.ASCII.GetBytes("SQLite format 3\0");
 
@@ -66,10 +67,17 @@ public sealed class ProjectSessionService(
                 throw new ProjectFileException($"'{full}' does not exist.");
             if (!await LooksLikeSqliteAsync(full, ct))
                 throw new ProjectFileException($"'{full}' is not a Tonebench project file (not an SQLite database).");
+            if (backups?.IsBackup(full) == true)
+            {
+                throw new ProjectFileException(
+                    $"'{full}' is one of Tonebench's automatic backups. Restore it from Project ▸ Backups…, which opens a "
+                        + "copy of it, so the backup itself stays as it was.");
+            }
 
             await CloseCoreAsync(ct);
 
             string? problem = await SqliteConnectionFactory.QuickCheckAsync(full, ct);
+            await BackUpOnOpenAsync(full, problem, ct);
             ProjectRow row;
             await using (var connection = await SqliteConnectionFactory.OpenAtAsync(full, create: false, ct))
             {
@@ -218,6 +226,72 @@ public sealed class ProjectSessionService(
         finally
         {
             _lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Copies the open project into its backup set now, changed or not — the Backups dialog's
+    /// button, for before something the user is about to do that they are unsure of. No
+    /// <see cref="ThrowIfBusy"/>: it only reads, through SQLite's backup, which is consistent while
+    /// a save is landing.
+    /// </summary>
+    public async Task<ProjectBackupEntry> BackUpNowAsync(CancellationToken ct)
+    {
+        var store = backups ?? throw new InvalidOperationException("Project backups are not available here.");
+        await _lock.WaitAsync(ct);
+        try
+        {
+            var info = _current ?? throw new InvalidOperationException("No project is open.");
+            var settings = await ConfigEndpoints.ReadProjectBackupsAsync(config, ct);
+            var entry = await store.CreateAsync(info.Path, settings.Keep, ct);
+            logger.LogInformation("Project backed up on request: {Path} -> {Backup} ({Bytes} bytes)", info.Path, entry.Path, entry.Bytes);
+            return entry;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Copies a backup to <paramref name="targetPath"/> and opens the copy. Never the backup itself,
+    /// which <see cref="OpenAsync"/> refuses: opened in place it would be migrated, edited and in the
+    /// end pruned out from under the user while open.
+    /// </summary>
+    public async Task<ProjectSessionInfo> RestoreBackupAsync(string backupPath, string targetPath, CancellationToken ct)
+    {
+        var store = backups ?? throw new InvalidOperationException("Project backups are not available here.");
+        string source = ProjectPaths.Normalize(backupPath);
+        string target = ProjectPaths.EnsureExtension(ProjectPaths.Normalize(targetPath));
+
+        if (!store.IsBackup(source) || !File.Exists(source))
+            throw new ProjectFileException($"'{source}' is not one of Tonebench's automatic backups.");
+        if (File.Exists(target))
+            throw new InvalidOperationException($"'{target}' already exists. Choose another name.");
+        // Asked before the copy as well as by OpenAsync, so a refusal leaves no file behind.
+        ThrowIfBusy();
+
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Copy(source, target);
+        try
+        {
+            var info = await OpenAsync(target, ct);
+            logger.LogInformation("Project restored from backup {Backup} to {Path}", source, target);
+            return info;
+        }
+        catch
+        {
+            // A copy the user never got to see would be a stray file in their folder.
+            try
+            {
+                File.Delete(target);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(cleanup, "Could not remove {Path} after a failed restore", target);
+            }
+
+            throw;
         }
     }
 
@@ -548,6 +622,46 @@ public sealed class ProjectSessionService(
 
         logger.LogInformation("Project open: {Name} ({Path})", row.Name, path);
         return info;
+    }
+
+    /// <summary>
+    /// The backup an open takes, before the file is migrated — so a build whose migration turns out
+    /// to be wrong has a copy of the file as the previous build left it.
+    ///
+    /// <para>Skipped when nothing changed since the last backup, when the setting is off, and when
+    /// <c>quick_check</c> failed: a damaged file copied into the set would push a good copy out of it,
+    /// the one thing a backup must never do. Never throws, for the reason
+    /// <see cref="PurgeExpiredTrashAsync"/> gives.</para>
+    /// </summary>
+    private async Task BackUpOnOpenAsync(string path, string? problem, CancellationToken ct)
+    {
+        if (backups is null)
+            return;
+        try
+        {
+            var settings = await ConfigEndpoints.ReadProjectBackupsAsync(config, ct);
+            if (!settings.Enabled)
+                return;
+            if (problem is not null)
+            {
+                logger.LogWarning(
+                    "Project {Path} not backed up: it failed its integrity check, and its earlier backups are kept as they are", path);
+                return;
+            }
+
+            if (!backups.HasChangedSinceLastBackup(path))
+                return;
+
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var entry = await backups.CreateAsync(path, settings.Keep, ct);
+            logger.LogInformation(
+                "Project backed up: {Path} -> {Backup} ({Bytes} bytes, {Ms:F0} ms)",
+                path, entry.Path, entry.Bytes, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not back up the project; opening it anyway");
+        }
     }
 
     private static async Task<ProjectRow> CreateFileAsync(string path, string name, string? notes, CancellationToken ct)

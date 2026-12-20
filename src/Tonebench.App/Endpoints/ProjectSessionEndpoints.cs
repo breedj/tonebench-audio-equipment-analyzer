@@ -77,6 +77,38 @@ public static class ProjectSessionEndpoints
                 return ToResponse(await session.ImportAsync(request.Path, selection, onClash, ct));
             }));
 
+        // The automatic backups: every project that has any, the open one first. Not a 409 when
+        // nothing is open -- the welcome screen is exactly where a deleted project's copies are
+        // looked for.
+        project.MapGet("/backups", (ProjectSessionService session, ProjectBackups backups) =>
+        {
+            string? openDir = session.Current is { } open ? backups.DirectoryFor(open.Path) : null;
+            var sets = backups.ListAll()
+                .Select(set => new ProjectBackupSetResponse(
+                    set.Directory, set.ProjectPath, set.ProjectName,
+                    openDir is not null && RecentProjects.PathComparer.Equals(set.Directory, openDir),
+                    set.ProjectPath.Length > 0 && File.Exists(set.ProjectPath),
+                    [.. set.Entries.Select(ToResponse)]))
+                .OrderByDescending(set => set.IsOpenProject)
+                .ToList();
+            return Results.Ok(new ProjectBackupsResponse(backups.RootDirectory, sets));
+        });
+
+        project.MapPost("/backups", (ProjectSessionService session, CancellationToken ct) =>
+            RunAsync(async () => ToResponse(await session.BackUpNowAsync(ct))));
+
+        project.MapPost("/backups/restore", (RestoreProjectBackupRequest request, ProjectSessionService session, CancellationToken ct) =>
+            RunAsync(async () => ToResponse(await session.RestoreBackupAsync(request.BackupPath, request.Path, ct))));
+
+        // The open project's own folder of copies when it has one, the backups folder otherwise.
+        project.MapPost("/backups/open-folder", (ProjectSessionService session, ProjectBackups backups) =>
+        {
+            string folder = session.Current is { } open && Directory.Exists(backups.DirectoryFor(open.Path))
+                ? backups.DirectoryFor(open.Path)
+                : backups.RootDirectory;
+            return ConfigEndpoints.OpenInFileManager(folder);
+        });
+
         var projects = app.MapGroup("/api/projects");
 
         // Missing files are listed as missing, not pruned: the user decides whether an entry for a
@@ -199,6 +231,9 @@ public static class ProjectSessionEndpoints
             report.ResultsCopied,
             report.CapturesCopied);
 
+    private static ProjectBackupEntryResponse ToResponse(ProjectBackupEntry entry) =>
+        new(entry.Path, entry.FileName, entry.CreatedUtc, entry.Bytes);
+
     private static ProjectSessionResponse ToResponse(ProjectSessionInfo? info) =>
         info is null
             ? new ProjectSessionResponse(false, null, null)
@@ -293,6 +328,26 @@ public sealed record ProjectTransferResponse(
     IReadOnlyList<ProjectTransferTypeResponse> Types,
     int ResultsCopied,
     int CapturesCopied);
+
+public sealed record ProjectBackupEntryResponse(string Path, string FileName, DateTimeOffset CreatedUtc, long Bytes);
+
+/// <param name="ProjectPath">The file these are copies of, as it was called when the newest was made; empty when the set's record is unreadable.</param>
+/// <param name="IsOpenProject">These are copies of the project that is open now.</param>
+/// <param name="ProjectExists">That file is still there -- false for a project since deleted or moved, whose copies are then all that is left of it.</param>
+public sealed record ProjectBackupSetResponse(
+    string Directory,
+    string ProjectPath,
+    string ProjectName,
+    bool IsOpenProject,
+    bool ProjectExists,
+    IReadOnlyList<ProjectBackupEntryResponse> Entries);
+
+/// <summary>Every project's automatic backups, the open project's set first, then newest first.</summary>
+public sealed record ProjectBackupsResponse(string RootDirectory, IReadOnlyList<ProjectBackupSetResponse> Sets);
+
+/// <param name="BackupPath">The backup to restore, one of <see cref="ProjectBackupEntryResponse.Path"/>.</param>
+/// <param name="Path">Where to write the copy that is then opened; must not exist.</param>
+public sealed record RestoreProjectBackupRequest(string BackupPath, string Path);
 
 public sealed record FileBrowseEntry(string Name, string Path, DateTimeOffset? ModifiedUtc, long? SizeBytes);
 

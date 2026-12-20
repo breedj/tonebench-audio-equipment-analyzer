@@ -84,9 +84,22 @@ export function useProjectSession() {
     const path = (await api.getProjectSession()).path
     if (!path) return false
 
+    // The automatic backups survive a delete -- they are kept apart from the project -- so the
+    // warning names them where there are any, and says "cannot be undone" only where it is true.
+    let copies = 0
+    try {
+      copies = (await api.getProjectBackups()).sets.find((s) => s.isOpenProject)?.entries.length ?? 0
+    } catch {
+      // Not knowing is the case the old wording was written for.
+    }
+    const after =
+      copies > 0
+        ? `Its ${copies} automatic backup${copies === 1 ? ' is' : 's are'} kept, and can be restored from Project ▸ Backups….`
+        : 'This cannot be undone.'
+
     const ok = await useConfirm().confirm({
       title: 'Delete project',
-      message: `Delete "${project.name}" and its file ${path}? Every measurement stored in it is deleted with it. This cannot be undone.`,
+      message: `Delete "${project.name}" and its file ${path}? Every measurement stored in it is deleted with it. ${after}`,
       confirmLabel: 'Delete',
       danger: true,
     })
@@ -112,6 +125,17 @@ export function useProjectSession() {
     return true
   }
 
+  /**
+   * Opens a copy of an automatic backup, written to `path`. A switch like Open, so the same
+   * unsaved-changes question comes first; the backup itself is never opened or touched.
+   */
+  async function restoreBackup(backupPath: string, path: string): Promise<boolean> {
+    if (!(await prepareToLeave())) return false
+    await run(() => api.restoreProjectBackup(backupPath, path))
+    await afterChange()
+    return true
+  }
+
   async function updateProperties(req: ProjectPropertiesRequest): Promise<boolean> {
     if (!projects.currentProject.value) return false
     await run(() => api.updateProjectProperties(req))
@@ -126,6 +150,7 @@ export function useProjectSession() {
     close,
     remove,
     saveAs,
+    restoreBackup,
     updateProperties,
   }
 }

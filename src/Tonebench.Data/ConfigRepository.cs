@@ -1348,6 +1348,9 @@ public sealed class ConfigRepository(ConfigConnectionFactory factory)
     /// <summary>The trash retention's key. One document, see <see cref="TrashRetentionConfig"/>.</summary>
     public const string TrashRetentionKey = "trash.retention";
 
+    /// <summary>The automatic project backups' key. One document, see <c>Tonebench.App.Services.ProjectBackupConfig</c>.</summary>
+    public const string ProjectBackupsKey = "project.backups";
+
     /// <summary>
     /// The folders the file browser was last in, one per purpose — see
     /// <see cref="LastDirectoriesConfig"/>.

@@ -67,6 +67,13 @@ public static class TonebenchAppData
     /// </summary>
     public static string IssueReportsDirectory => Path.Combine(RootDirectory, "issue-reports");
 
+    /// <summary>
+    /// Where the automatic copies of project files go, one folder per project. Here and not beside
+    /// the project: a project lives wherever its user put it, often a synced folder, and ten copies
+    /// of it uploaded beside it would be ten files nobody asked for in two places.
+    /// </summary>
+    public static string ProjectBackupsDirectory => Path.Combine(RootDirectory, "backups");
+
     private static string LocalAppData =>
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 

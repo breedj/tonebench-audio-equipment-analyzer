@@ -302,6 +302,8 @@ try
     builder.Services.AddSingleton<CurrentProjectFile>();
     builder.Services.AddSingleton<SqliteConnectionFactory>();
     builder.Services.AddSingleton(startupProject);
+    // Automatic copies of each project, taken when it is opened -- see ProjectBackups.
+    builder.Services.AddSingleton(new ProjectBackups(TonebenchAppData.ProjectBackupsDirectory));
     builder.Services.AddSingleton<ProjectSessionService>();
     builder.Services.AddSingleton<FileBrowserService>();
 

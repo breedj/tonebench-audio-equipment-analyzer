@@ -9,7 +9,7 @@ const { showPage } = useManual()
 const menuMap = `flowchart TD
   M["Project menu"] --> F["File: New, Open, Save, Save As, Properties"]
   M --> W["Work: Run measurements, Report"]
-  M --> T["Transfer: Export, Import"]
+  M --> T["Transfer: Export, Import, Backups"]
   M --> E["End: Delete, Close"]`
 
 // The choice the Export and Import dialogs offer for each measurement whose name is already taken.
@@ -178,10 +178,16 @@ const nameClash = `flowchart TD
         project.
       </li>
       <li>
+        <strong>Backups…</strong> lists the copies the app makes of each project when you open it. You can
+        restore one, make one now, or change how many are kept. This item works with no project open too. See
+        <strong>Automatic backups</strong> below.
+      </li>
+      <li>
         <strong>Delete</strong> closes the project and deletes its file. A confirmation names the file first.
         Every measurement and result in it goes too, including anything in its trash. The trash lives inside the
         project file, so deleting the file is not the same as deleting one measurement.
-        <strong>Delete cannot be undone. The file does not go to a recycle bin.</strong>
+        <strong>The file does not go to a recycle bin.</strong> The project's automatic backups are kept, so the
+        confirmation says how many there are. Without any, Delete cannot be undone.
       </li>
       <li>
         <strong>Close</strong> closes the project and returns to the welcome screen.
@@ -432,6 +438,61 @@ const nameClash = `flowchart TD
         whatever is in that slot on this computer.
       </li>
     </ul>
+
+    <h2>Automatic backups</h2>
+    <p>
+      Each time you open a project, the app first copies its file, if the file changed since the last copy. Opening
+      an unchanged project again makes no new copy, so the copies you have are all different. The copy is made
+      before anything else touches the file. That includes bringing a file from an older version of the app up to
+      date, so you can always go back to the file as it was.
+    </p>
+    <ul>
+      <li>
+        The copies go in the app's own folder, not next to the project: <code>%LOCALAPPDATA%\Tonebench\backups</code>
+        on Windows, <code>~/.local/share/Tonebench/backups</code> on Linux and
+        <code>~/Library/Application Support/Tonebench/backups</code> on macOS. Each project has a folder of its own
+        there. A project in a synced folder (OneDrive, Nextcloud) therefore does not get its copies uploaded beside
+        it.
+      </li>
+      <li>
+        The newest 10 copies of each project are kept. The oldest goes when a new one arrives. You can change the
+        number in <strong>Project ▸ Backups…</strong>, from 1 to 100, or switch the copies off there.
+      </li>
+      <li>
+        A file that fails the integrity check when it is opened is not copied. A damaged copy would push a good one
+        out of the set, so the earlier copies are kept as they are.
+      </li>
+      <li>
+        Deleting a project does not delete its copies. They are listed under <strong>Projects</strong> in the
+        Backups dialog, marked <strong>file gone</strong>.
+      </li>
+    </ul>
+
+    <h3>The Backups dialog</h3>
+    <p>
+      <strong>Project ▸ Backups…</strong> shows the open project's copies first, newest at the top, with the date
+      and size of each. Copies of other projects are listed below it. Click a project's name to see its copies.
+    </p>
+    <ul>
+      <li>
+        <strong>Back up now</strong> copies the open project at once, even if it did not change. Use it before
+        something you are not sure about, such as a large import.
+      </li>
+      <li>
+        <strong>Restore…</strong> asks for a new file name, writes the copy there and opens it. The name suggested
+        is the project's own name with the copy's date, in the project's own folder. The original project file is
+        not touched, and neither is the copy in the backups folder. If the restored file is the one you want to keep,
+        close it and swap the files yourself.
+      </li>
+      <li>
+        <strong>Open folder</strong> shows the backups folder in the file manager.
+      </li>
+    </ul>
+    <p>
+      A copy cannot be opened from <strong>Open…</strong> directly; the app refuses it and points you to Restore.
+      Opened in place, the copy itself would change, and it could later be removed as one of the oldest while it was
+      open.
+    </p>
 
     <h2>What can be opened</h2>
     <p>

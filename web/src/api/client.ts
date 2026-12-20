@@ -3973,6 +3973,38 @@ export interface TrashRetentionConfig {
   days: number
 }
 
+/** Whether a project is copied when it is opened, and how many copies of each are kept. Mirrors Tonebench.App.Services.ProjectBackupConfig; keep 1–100. */
+export interface ProjectBackupConfig {
+  enabled: boolean
+  keep: number
+}
+
+/** One automatic copy of a project file. Mirrors Tonebench.App.Endpoints.ProjectBackupEntryResponse. */
+export interface ProjectBackupEntry {
+  path: string
+  fileName: string
+  createdUtc: string
+  bytes: number
+}
+
+/** One project's copies, newest first. Mirrors Tonebench.App.Endpoints.ProjectBackupSetResponse. */
+export interface ProjectBackupSet {
+  directory: string
+  /** The file these are copies of; empty when the set's own record could not be read. */
+  projectPath: string
+  projectName: string
+  isOpenProject: boolean
+  /** False for a project since deleted or moved, whose copies are then all that is left of it. */
+  projectExists: boolean
+  entries: ProjectBackupEntry[]
+}
+
+/** Every project's copies, the open project's first. Mirrors Tonebench.App.Endpoints.ProjectBackupsResponse. */
+export interface ProjectBackups {
+  rootDirectory: string
+  sets: ProjectBackupSet[]
+}
+
 /** What a measurement type's stored generator/acquisition config actually is — same shape as DeviceStatus's generatorLeft/Right, so the UI's existing form-sync logic works from either source. */
 export interface MeasurementTypeAppliedResponse {
   generatorLeft: GeneratorChannelState
@@ -6634,6 +6666,17 @@ export const api = {
   getActiveRunOwner: () => request<{ owner: string | null }>('/runs/active'),
   forgetRunOwners: (owners: string[]) =>
     request<void>('/runs/forget', { method: 'POST', body: JSON.stringify({ owners }) }),
+
+  getProjectBackups: () => request<ProjectBackups>('/project/backups'),
+  /** Copies the open project into its set now, whether it changed or not. */
+  backUpProjectNow: () => request<ProjectBackupEntry>('/project/backups', { method: 'POST' }),
+  /** Copies a backup to `path` (which must not exist) and opens the copy. */
+  restoreProjectBackup: (backupPath: string, path: string) =>
+    request<ProjectSession>('/project/backups/restore', { method: 'POST', body: JSON.stringify({ backupPath, path }) }),
+  openProjectBackupsFolder: () => request<void>('/project/backups/open-folder', { method: 'POST' }),
+  getProjectBackupConfig: () => request<ProjectBackupConfig>('/config/project-backups'),
+  setProjectBackupConfig: (config: ProjectBackupConfig) =>
+    request<ProjectBackupConfig>('/config/project-backups', { method: 'PUT', body: JSON.stringify(config) }),
 
   getTrashRetention: () => request<TrashRetentionConfig>('/config/trash-retention'),
   setTrashRetention: (config: TrashRetentionConfig) =>

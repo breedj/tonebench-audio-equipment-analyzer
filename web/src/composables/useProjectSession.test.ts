@@ -103,16 +103,52 @@ describe('useProjectSession', () => {
       current = session(null, null)
     })
 
+    vi.spyOn(api, 'getProjectBackups').mockResolvedValue({ rootDirectory: 'B', sets: [] })
+
     const pending = useProjectSession().remove()
-    await Promise.resolve()
-    await Promise.resolve()
+    await vi.waitFor(() => expect(useConfirm().state.value).not.toBeNull())
     expect(useConfirm().state.value?.danger).toBe(true)
     expect(useConfirm().state.value?.message).toContain('C:\\P\\amp.tbench')
+    expect(useConfirm().state.value?.message).toContain('This cannot be undone.')
     useConfirm().answer(true)
 
     expect(await pending).toBe(true)
     expect(del).toHaveBeenCalledWith('C:\\P\\amp.tbench')
     expect(useProjects().currentProject.value).toBeNull()
+  })
+
+  it('delete: where the project has automatic backups, says they are kept instead of "cannot be undone"', async () => {
+    current = session(amp, 'C:\\P\\amp.tbench')
+    await useProjects().refreshSession()
+    vi.spyOn(api, 'deleteProject').mockResolvedValue(undefined)
+    const entry = { path: 'B\\x.tbench', fileName: 'x.tbench', createdUtc: '2026-12-20T09:00:00Z', bytes: 1 }
+    vi.spyOn(api, 'getProjectBackups').mockResolvedValue({
+      rootDirectory: 'B',
+      sets: [{ directory: 'B\\amp-1', projectPath: 'C:\\P\\amp.tbench', projectName: 'GM70 amp', isOpenProject: true, projectExists: true, entries: [entry, entry, entry] }],
+    })
+
+    const pending = useProjectSession().remove()
+    await vi.waitFor(() => expect(useConfirm().state.value).not.toBeNull())
+    const message = useConfirm().state.value?.message ?? ''
+    expect(message).toContain('Its 3 automatic backups are kept')
+    expect(message).not.toContain('cannot be undone')
+    useConfirm().answer(false)
+    expect(await pending).toBe(false)
+  })
+
+  it('restore: a switch like Open, writing the copy where it was asked to', async () => {
+    current = session(amp, 'C:\\P\\amp.tbench')
+    await useProjects().refreshSession()
+    const restore = vi.spyOn(api, 'restoreProjectBackup').mockImplementation(async (_backup, path) => {
+      current = session({ ...amp, id: 2 }, path)
+      return current
+    })
+
+    expect(await useProjectSession().restoreBackup('B\\amp-1\\amp 2026.tbench', 'C:\\P\\amp (restored).tbench')).toBe(true)
+
+    expect(api.stopAcquisition).toHaveBeenCalled()
+    expect(restore).toHaveBeenCalledWith('B\\amp-1\\amp 2026.tbench', 'C:\\P\\amp (restored).tbench')
+    expect(useProjects().currentProjectId.value).toBe(2)
   })
 
   it('save as: saves dirty types first, then switches to the copy', async () => {

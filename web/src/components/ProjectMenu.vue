@@ -17,6 +17,7 @@ export type ProjectMenuAction =
   | 'report'
   | 'export'
   | 'import'
+  | 'backups'
   | 'delete'
   | 'close'
 
@@ -54,6 +55,9 @@ const items = computed<Item[]>(() => {
     // above while leaving Delete/Close as the bottom group they already were.
     { action: 'export', label: 'Export…', title: 'Write measurements and results into another project file, to send or copy elsewhere.', disabled: props.busy || !open, divider: true },
     { action: 'import', label: 'Import…', title: 'Copy measurements and results out of another project file into this one.', disabled: props.busy || !open },
+    // Not gated on a project being open: the copies of a project that was deleted are exactly
+    // what somebody comes here for, and they are reachable with nothing open.
+    { action: 'backups', label: 'Backups…', title: 'The automatic copies Tonebench makes of each project when it is opened: restore one, back up now, or change how many are kept.', disabled: props.busy },
     { action: 'delete', label: 'Delete', title: 'Close this project and delete its file.', disabled: props.busy || !open, divider: true },
     { action: 'close', label: 'Close', title: 'Close this project and return to the welcome screen.', disabled: props.busy || !open },
   ]

@@ -14,6 +14,11 @@ describe('commitRetentionDays', () => {
    * but none at all — the delete would be as irreversible as it was before the trash existed, while
    * the confirmation went on promising a restore.
    */
+  it('takes the number v-model hands back from the type="number" box, not only a string', () => {
+    expect(commitRetentionDays(30)).toBe(30)
+    expect(commitRetentionDays(0)).toBe(1)
+  })
+
   it('clamps zero and negatives up to a single day', () => {
     expect(commitRetentionDays('0')).toBe(1)
     expect(commitRetentionDays('-5')).toBe(1)

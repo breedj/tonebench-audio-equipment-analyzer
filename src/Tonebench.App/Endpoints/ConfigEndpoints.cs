@@ -97,6 +97,28 @@ public static class ConfigEndpoints
     }
 
     /// <summary>
+    /// The automatic project backup setting, or the default when nothing valid is stored. Read once
+    /// per project open, like the trash retention, so no singleton and no startup-loader entry.
+    /// </summary>
+    public static async Task<ProjectBackupConfig> ReadProjectBackupsAsync(
+        ConfigRepository repo, CancellationToken ct)
+    {
+        string? stored = await repo.GetAsync(ConfigRepository.ProjectBackupsKey, ct);
+        if (string.IsNullOrWhiteSpace(stored))
+            return ProjectBackupConfig.Default;
+
+        try
+        {
+            var config = JsonSerializer.Deserialize(stored, AppJsonContext.Default.ProjectBackupConfig);
+            return config is { IsValid: true } ? config : ProjectBackupConfig.Default;
+        }
+        catch (JsonException)
+        {
+            return ProjectBackupConfig.Default;
+        }
+    }
+
+    /// <summary>
     /// The folders the file browser was last in, or an empty map when nothing has been stored or
     /// the document cannot be read — the same contract as the capture delay, and for the same
     /// reason: a browse location is a convenience, and failing to open a dialog over one would be
@@ -654,6 +676,30 @@ public static class ConfigEndpoints
             await repo.SetAsync(
                 ConfigRepository.TrashRetentionKey,
                 JsonSerializer.Serialize(config, AppJsonContext.Default.TrashRetentionConfig),
+                ct);
+
+            return Results.Ok(config);
+        });
+
+        // The automatic project backups: on or off, and how many copies of each project to keep.
+        // Written from the Backups dialog, beside the copies it governs; ProjectSessionService reads
+        // it when it opens a project, which is the only moment it is used.
+        group.MapGet("/project-backups", async (
+            ConfigRepository repo, CancellationToken ct) =>
+            Results.Ok(await ReadProjectBackupsAsync(repo, ct)));
+
+        group.MapPut("/project-backups", async (
+            ProjectBackupConfig config, ConfigRepository repo, CancellationToken ct) =>
+        {
+            if (!config.IsValid)
+            {
+                return Results.BadRequest(
+                    $"The number of backups to keep must be between {ProjectBackupConfig.MinKeep} and {ProjectBackupConfig.MaxKeep}.");
+            }
+
+            await repo.SetAsync(
+                ConfigRepository.ProjectBackupsKey,
+                JsonSerializer.Serialize(config, AppJsonContext.Default.ProjectBackupConfig),
                 ct);
 
             return Results.Ok(config);

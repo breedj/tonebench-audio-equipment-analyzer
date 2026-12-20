@@ -290,6 +290,7 @@ import { createRunListDriver, type KindRunEntry } from './runList/driver'
 import { setRunListDriver, useRunList } from './runList/useRunList'
 import { benchFromStatus } from './wiring/bench'
 import ProjectExportDialog from './components/ProjectExportDialog.vue'
+import ProjectBackupsDialog from './components/ProjectBackupsDialog.vue'
 import ProjectImportDialog from './components/ProjectImportDialog.vue'
 import ToolbarIcon from './components/ToolbarIcon.vue'
 import ScreenshotDialog from './components/ScreenshotDialog.vue'
@@ -1080,6 +1081,8 @@ const projectReportOpen = ref(false)
 // rather than one mode, because the two dialogs ask different questions of different files.
 const projectExportOpen = ref(false)
 const projectImportOpen = ref(false)
+// Project ▸ Backups…: the automatic copies taken when a project is opened.
+const projectBackupsOpen = ref(false)
 const saveTypeAsOpen = ref(false)
 // The Project menu's dialogs: one form for New…/Save As…/Properties… (its mode says which), and
 // the file dialog for Open…. See useProjectSession for what each action does once confirmed.
@@ -7919,6 +7922,9 @@ function onProjectAction(action: ProjectMenuAction) {
     case 'import':
       projectImportOpen.value = true
       break
+    case 'backups':
+      projectBackupsOpen.value = true
+      break
     case 'delete':
       void withErrorReporting(async () => {
         await projectSession.remove()
@@ -12203,6 +12209,11 @@ onBeforeUnmount(() => stopLoadPolling?.())
       :open="projectExportOpen"
       :project="currentProject"
       @close="projectExportOpen = false"
+    />
+    <ProjectBackupsDialog
+      :open="projectBackupsOpen"
+      :project-open="currentProject !== null"
+      @close="projectBackupsOpen = false"
     />
     <ProjectImportDialog
       :open="projectImportOpen"

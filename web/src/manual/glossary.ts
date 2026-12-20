@@ -82,6 +82,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['fft-spectrum'],
   },
   {
+    term: 'Backups',
+    aliases: ['Automatic backups', 'Restore'],
+    definition:
+      'The copies the app makes of a project file each time it is opened, if the file changed. The newest ten of each project are kept in the app’s own folder; Project ▸ Backups… restores one as a new file.',
+    see: ['projects'],
+  },
+  {
     term: 'Balanced',
     aliases: ['balanced input'],
     definition:

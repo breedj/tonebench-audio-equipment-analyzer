@@ -304,7 +304,9 @@ const searchFlow = `flowchart TD
           <td>Third row</td>
           <td>
             After <strong>Show</strong> come <strong>L</strong> and <strong>R</strong>. Then come a chip per
-            trace, in its line colour, and a chip per stored result, in its dash.
+            trace, in its line colour, and a chip per stored result, in its dash. Each chip starts with a sample of
+            its line, which changes its colour or style. See <em>Line colours</em> on
+            <button type="button" class="manual-link" @click="showPage('thd-vs-frequency')">THD vs frequency</button>.
           </td>
         </tr>
       </tbody>

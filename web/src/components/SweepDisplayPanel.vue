@@ -40,7 +40,9 @@ import { SWEEP_ANNOTATION_VIEW } from '../charts/annotationViews'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useAppTheme } from '../composables/useAppTheme'
-import { sweepTraceColor, type SweepTraceColorKey } from '../sweep/traceColors'
+import type { SweepTraceColorKey } from '../sweep/traceColors'
+import { resolveLineStyle } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
 import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
 import { gainDeviations } from '../sweep/linearity'
 import type { SweepUnit } from '../sweep/readings'
@@ -555,8 +557,11 @@ function onXToChange(event: Event) {
 // The colour each Graph data row shows beside its checkbox — the chart's own, so the rail names the
 // line it is switching rather than leaving the reader to match them by eye.
 const { isDark } = useAppTheme()
+// Through the line styles (charts/lineStyles.ts), so a colour changed on Configuration ▸ Chart lines
+// or on this measurement's legend is the one shown here as well.
+const lineStyles = useLineStyles()
 function swatch(key: SweepTraceColorKey): string {
-  return sweepTraceColor(key, isDark.value)
+  return resolveLineStyle(`sweep.${key}`, isDark.value, lineStyles.settings.value, lineStyles.overrides.value).color
 }
 </script>
 

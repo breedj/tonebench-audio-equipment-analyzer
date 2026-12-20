@@ -166,6 +166,8 @@ export type ReportSubjectData =
       /** THD/D2.. or IMD/IM2.. — which measurement the points are, for the chart's labels (see imd/points.ts). */
       family: SweepTraceFamily
       display: SweepDisplay
+      /** The measurement's own line styles (charts/lineStyles.ts); absent reads as none. */
+      lineStyleOverrides?: LineStyleOverrides
     }
   | {
       kind: 'impulse'

@@ -39,7 +39,7 @@ import {
 } from '../measurements/kinds'
 import { groupHistory, isSimulation, showsGroupHeaders } from '../measurements/historyGroups'
 import { historySuspectTitle } from '../sweep/suspect'
-import { dashAttr, sweepOverlayDash } from '../measurements/sweepOverlayStyles'
+import { dashAttr, sweepOverlayStyledDash } from '../measurements/sweepOverlayStyles'
 import { curveOverlayScreen, sweepOverlayScreen } from '../measurements/overlayScope'
 import { responseHistoryColor, visibleCurveOverlays } from '../measurements/responseOverlayColors'
 import { fftOverlayColor } from '../measurements/spectrumOverlayColors'
@@ -109,7 +109,16 @@ function swatchFor(resultId: number): { color?: string; dash?: string } | null {
     return { color: fftOverlayColor(overlays.value, resultId, isDark.value, lineStyles.settings.value, lineStyles.overrides.value) }
   }
   if (isSweepKind(kind)) {
-    return { dash: dashAttr(sweepOverlayDash(overlays.value, resultId, sweepPoints.value.length > 0, sweepOverlayScreen(kind))) ?? '' }
+    const dash = sweepOverlayStyledDash(
+      overlays.value,
+      resultId,
+      sweepPoints.value.length > 0,
+      sweepOverlayScreen(kind),
+      isDark.value,
+      lineStyles.settings.value,
+      lineStyles.overrides.value,
+    )
+    return { dash: dashAttr(dash) ?? '' }
   }
   const screen = curveOverlayScreen(kind)
   if (screen === 'Response' || screen === 'SteppedResponse' || screen === 'ImpulseResponse') {

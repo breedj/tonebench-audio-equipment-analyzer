@@ -366,6 +366,7 @@ export async function renderView(
           xAxis: window.xAxis,
           // Which stored runs may be drawn under this one -- its own kind's, see overlayScope.ts.
           kind: primary.kind,
+          lineStyleOverrides: data.lineStyleOverrides ?? {},
           overlays: overlayEntries,
           selectedLeft: null,
           selectedRight: null,

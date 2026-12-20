@@ -26,6 +26,8 @@
  * runs in.</p>
  */
 
+import { SWEEP_TRACE_COLORS, type SweepTraceColorKey } from '../sweep/traceColors'
+
 /** The named line styles a user can pick. A built-in default may carry an exact pattern of its own. */
 export type LineDash = 'solid' | 'dashed' | 'dotted' | 'dashdot'
 
@@ -65,7 +67,16 @@ export interface LineRole {
    * is its channel's — so the page offers a colour and no style for it.
    */
   colourOnly?: boolean
+  /**
+   * The opposite: a line whose colour is decided by something else — a stored sweep is drawn in
+   * each quantity's own hue and told apart by its dash — so the page offers a style and no colour.
+   * Its `light`/`dark` are a neutral the swatch is drawn in, never a line's colour.
+   */
+  styleOnly?: boolean
 }
+
+/** The neutral a style-only row's swatch is drawn in; never a line's colour. */
+const NEUTRAL: [string, string] = ['#6b7280', '#9ca3af']
 
 /** The colours the FFT screen's stored results take, in the order they are ticked. */
 const FFT_RESULT_COLORS = ['#E07B16', '#1A7A3C', '#C62828', '#7B3FB8', '#0F8B8D', '#8D5524', '#C2185B', '#7A8B1A']
@@ -77,6 +88,58 @@ function resultRoles(prefix: string, group: string, colors: readonly string[]): 
   const roles: Record<string, LineRole> = {}
   colors.forEach((c, i) => {
     roles[`${prefix}.result.${i + 1}`] = { label: `Stored result ${i + 1}`, group, light: c, dark: c, dash: 'solid', colourOnly: true }
+  })
+  return roles
+}
+
+/**
+ * The sweep chart's quantities, hue = quantity (see measurements/sweepOverlayStyles.ts). Their style
+ * is the style of the curve being read — the live one, or the first stored result when nothing is
+ * live — the others being told apart by the `sweep.run.N` dashes.
+ */
+const SWEEP_QUANTITIES: readonly [SweepTraceColorKey, string][] = [
+  ['magnitude', 'Magnitude'],
+  ['thd', 'THD'],
+  ['thdn', 'THD+N'],
+  ['d2', 'D2'],
+  ['d3', 'D3'],
+  ['d4', 'D4'],
+  ['d5', 'D5'],
+  ['d6plus', 'D6+'],
+  ['noise', 'Noise'],
+  ['snr', 'SNR'],
+  ['sinad', 'SINAD'],
+  ['linearity', 'Gain deviation'],
+]
+
+function sweepRoles(): Record<string, LineRole> {
+  const roles: Record<string, LineRole> = {}
+  for (const [key, label] of SWEEP_QUANTITIES) {
+    const [light, dark] = SWEEP_TRACE_COLORS[key]
+    roles[`sweep.${key}`] = { label, group: 'Sweeps (THD and IMD)', light, dark, dash: 'solid' }
+  }
+  // The eight stored-run dashes, which is what tells the runs apart on that chart. Exact patterns,
+  // named after the style each is closest to so the picker can show one.
+  const runs: [LineDash, number[]][] = [
+    ['dashed', [10, 5]],
+    ['dotted', [2, 4]],
+    ['dashdot', [12, 4, 2, 4]],
+    ['dashed', [20, 5]],
+    ['dashed', [5, 3]],
+    ['dashdot', [12, 3, 2, 3, 2, 3]],
+    ['dotted', [2, 8]],
+    ['dashdot', [24, 4, 6, 4]],
+  ]
+  runs.forEach(([dash, pattern], i) => {
+    roles[`sweep.run.${i + 1}`] = {
+      label: `Stored result ${i + 1}`,
+      group: 'Sweeps (THD and IMD)',
+      light: NEUTRAL[0],
+      dark: NEUTRAL[1],
+      dash,
+      pattern,
+      styleOnly: true,
+    }
   })
   return roles
 }
@@ -94,6 +157,7 @@ export const LINE_ROLES: Readonly<Record<string, LineRole>> = {
   // (Joost, 2026-09-29): a 1 px dotted yellow-500 line was hard to follow over the light well.
   'fft.peakHold': { label: 'Peak hold', group: 'Spectrum', light: '#ca8a04', dark: '#ca8a04', dash: 'dotted' },
   ...resultRoles('fft', 'Spectrum', FFT_RESULT_COLORS),
+  ...sweepRoles(),
 }
 
 /** The sections of the configuration page, in the order their roles were declared. */
@@ -136,9 +200,12 @@ export function isLineColor(value: unknown): value is string {
   return typeof value === 'string' && HEX.test(value)
 }
 
-/** The key a stored result's line is overridden under. */
-export function resultLineKey(resultId: number, channel: 'left' | 'right'): string {
-  return `result:${resultId}:${channel}`
+/**
+ * The key a stored result's line is overridden under: one channel of it on a chart that tells
+ * channels apart by dash, or `run` on one that tells runs apart by dash.
+ */
+export function resultLineKey(resultId: number, part: 'left' | 'right' | 'run'): string {
+  return `result:${resultId}:${part}`
 }
 
 /**

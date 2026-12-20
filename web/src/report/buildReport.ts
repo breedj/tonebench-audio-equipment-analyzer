@@ -280,6 +280,7 @@ async function loadStoredData(detail: MeasurementDetail, type: MeasurementType |
       method: sweepMethodFromParams(detail.paramsJson),
       family: imd ? 'imd' : 'thd',
       display: withResultAnnotations(sweepDisplayFromParams(displayParams), detail),
+      lineStyleOverrides: storedLineStyleOverrides(displayParams),
     }
   }
 
@@ -831,5 +832,18 @@ async function appVersion(): Promise<string | null> {
     return `Tonebench ${splitVersion((await api.getAppInfo()).version).release}`
   } catch {
     return null
+  }
+}
+
+/**
+ * The measurement's own line styles (charts/lineStyles.ts), read off its type's params_json: set on
+ * the measurement and applied to every result drawn on it, a report printed later included.
+ */
+function storedLineStyleOverrides(paramsJson: string | null | undefined) {
+  if (!paramsJson) return {}
+  try {
+    return cleanLineStyleOverrides((JSON.parse(paramsJson) as { chartLineStyles?: unknown } | null)?.chartLineStyles)
+  } catch {
+    return {}
   }
 }

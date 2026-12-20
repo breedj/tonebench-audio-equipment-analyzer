@@ -2294,6 +2294,31 @@ function applyStoredSweepDisplay(paramsJson: string) {
   })
 }
 
+// The measurement's own line styles for every kind but the FFT screen, which restores them from
+// `loadedParams` with its other fields. One watcher rather than a line in each kind's restore,
+// because `buildTypeParamsJson` writes the store for every kind: a kind that did not restore would
+// save the previous measurement's colours under its own name. A type with none clears the store.
+// Keyed on the measurement and not on its params_json, which every autosave rewrites: an autosave
+// landing after a second change would otherwise put the first one back.
+watch(
+  () => {
+    const type = currentType.value
+    return type && type.kind !== FFT_SPECTRUM_KIND ? type.id : null
+  },
+  (id) => {
+    if (id === null) return
+    let stored: { chartLineStyles?: unknown } | null = null
+    try {
+      const json = currentType.value?.paramsJson
+      stored = json ? (JSON.parse(json) as { chartLineStyles?: unknown }) : null
+    } catch {
+      stored = null
+    }
+    restoreLineStyleOverrides(stored?.chartLineStyles)
+  },
+  { immediate: true },
+)
+
 // Gated on kind, not just "paramsJson is present": a handful of these field names (chartThickLines,
 // chartShowDataPoints, chartXFromHz, chartXToHz) are shared with FftSpectrumParameters' own chart
 // fields, so parsing an FFT type's params here would silently borrow its chart settings for the
@@ -6259,6 +6284,7 @@ function buildLiveSubject(): ReportSubject | null {
       method: sweepThdMethod.value,
       family: sweepTraceFamily.value,
       display: currentSweepDisplay(),
+      lineStyleOverrides: lineStyleOverrides.value,
     }
   } else if (isImpulseResponse.value) {
     subject.sampleRateHz = impulseStatus.value?.sampleRateHz ?? 0
@@ -7634,7 +7660,13 @@ function onLoopbackCaptured(id: number) {
 function buildTypeParamsJson(): string | undefined {
   const json = buildTypeParamsJsonCore()
   if (json === undefined) return undefined
-  return JSON.stringify({ ...JSON.parse(json), chartAnnotations: liveAnnotations.value })
+  return JSON.stringify({
+    ...JSON.parse(json),
+    chartAnnotations: liveAnnotations.value,
+    // The measurement's own line colours and styles (charts/lineStyles.ts), by the same seam and
+    // for the same reason; restored by the one watcher below `buildTypeParamsJson`'s callers.
+    chartLineStyles: lineStyleOverrides.value,
+  })
 }
 
 function buildTypeParamsJsonCore(): string | undefined {

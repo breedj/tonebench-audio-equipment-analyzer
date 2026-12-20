@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { LINE_DASHES, LINE_ROLES, dashArrayAttr, lineRoleGroups, resolveLineStyle, resolvedDashName, type LineDash } from '../charts/lineStyles'
 import { useLineStyles } from '../composables/useLineStyles'
+import { useAppTheme } from '../composables/useAppTheme'
 
 /**
  * Configuration ▸ Chart lines: the bench's own colour and style for every line a chart draws
@@ -13,6 +14,9 @@ import { useLineStyles } from '../composables/useLineStyles'
  * change is written at once — this is a list of independent settings, not a form with a Save.</p>
  */
 const { settings, setSetting, resetAll } = useLineStyles()
+// The sample beside each name is drawn in the theme on screen, a light-theme near-black THD being
+// invisible on the dark page; the two colour boxes beside it say both.
+const { isDark } = useAppTheme()
 const groups = lineRoleGroups()
 const error = ref<string | null>(null)
 const openGroups = ref<Record<string, boolean>>({ [groups[0]?.group ?? '']: true })
@@ -71,14 +75,16 @@ function swatchDash(role: string): string | undefined {
           <tr v-for="{ id, role } in g.roles" :key="id" class="border-t border-neutral-100 dark:border-neutral-800">
             <td class="px-3 py-1">
               <span class="inline-flex items-center gap-2">
-                <svg width="22" height="6" viewBox="0 0 22 6" aria-hidden="true" class="overflow-visible">
-                  <line x1="0" y1="3" x2="22" y2="3" :stroke="colorOf(id, false)" stroke-width="2.5" :stroke-dasharray="swatchDash(id)" />
+                <svg width="34" height="6" viewBox="0 0 34 6" aria-hidden="true" class="overflow-visible">
+                  <line x1="0" y1="3" x2="34" y2="3" :stroke="role.styleOnly ? 'currentColor' : colorOf(id, isDark)" :stroke-width="role.styleOnly ? 1.5 : 2.5" :stroke-dasharray="swatchDash(id)" />
                 </svg>
                 {{ role.label }}
               </span>
             </td>
             <td class="px-2 py-1">
+              <span v-if="role.styleOnly" class="text-[11px] text-neutral-500" title="Drawn in each quantity's own colour; told apart by its style.">By quantity</span>
               <input
+                v-else
                 type="color"
                 :value="colorOf(id, false)"
                 :aria-label="`${role.label}, light theme`"
@@ -87,7 +93,9 @@ function swatchDash(role: string): string | undefined {
               />
             </td>
             <td class="px-2 py-1">
+              <span v-if="role.styleOnly" class="text-[11px] text-neutral-500" title="Drawn in each quantity's own colour; told apart by its style."></span>
               <input
+                v-else
                 type="color"
                 :value="colorOf(id, true)"
                 :aria-label="`${role.label}, dark theme`"

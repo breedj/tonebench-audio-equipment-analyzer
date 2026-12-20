@@ -1,5 +1,16 @@
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { sweepOverlayScreen, type SweepOverlayScreen } from './overlayScope'
+import {
+  LINE_ROLES,
+  dashPattern,
+  isLineDash,
+  resolveLineStyle,
+  resolvedDashName,
+  type LineDash,
+  resultLineKey,
+  type LineStyleOverrides,
+  type LineStyleSettings,
+} from '../charts/lineStyles'
 
 /**
  * Line styling for the THD-vs-frequency chart (ThdSweepChart.vue), its legend, and the sweep
@@ -34,16 +45,10 @@ import { sweepOverlayScreen, type SweepOverlayScreen } from './overlayScope'
  * comparison of a few runs uses; the rest are longer or sparser variants. There is no cap on how
  * many history items may be shown (useMeasurements), so a ninth wraps round onto the first.
  */
-export const SWEEP_OVERLAY_DASH: number[][] = [
-  [10, 5],
-  [2, 4],
-  [12, 4, 2, 4],
-  [20, 5],
-  [5, 3],
-  [12, 3, 2, 3, 2, 3],
-  [2, 8],
-  [24, 4, 6, 4],
-]
+// The patterns themselves are the `sweep.run.N` roles' built-in defaults in charts/lineStyles.ts,
+// where Configuration ▸ Chart lines can change them; this is the built-in list, read by every caller
+// that does not go through the line styles.
+export const SWEEP_OVERLAY_DASH: number[][] = Array.from({ length: 8 }, (_, i) => [...LINE_ROLES[`sweep.run.${i + 1}`]!.pattern!])
 
 /**
  * The dash for the n-th drawn run. **Run 0 is always solid**, whatever it is.
@@ -176,6 +181,12 @@ export interface SweepLineStyleInput {
   traceWidth: number
   thickLines: boolean
   isDark: boolean
+  /**
+   * The dash already resolved through the line styles (charts/lineStyles.ts) — see
+   * {@link sweepLineDash}. Left out, the built-in run dash is used, which is what every caller that
+   * does not read the line styles wants.
+   */
+  dash?: number[] | undefined
 }
 
 export interface SweepLineStyle {
@@ -208,9 +219,63 @@ export function sweepLineStyle(input: SweepLineStyleInput): SweepLineStyle {
     MIN_WIDTH,
   )
 
-  const dash = runDash(runIdx)?.slice() ?? undefined
+  const dash = 'dash' in input ? input.dash?.slice() : (runDash(runIdx)?.slice() ?? undefined)
 
   return { stroke, width, dash }
+}
+
+/**
+ * The dash one sweep line is drawn with, through the line styles.
+ *
+ * <p>Run 0 — the curve being read — takes its quantity's style (<code>sweep.&lt;key&gt;</code>), a
+ * solid line unless somebody chose otherwise. Every other run takes the bench's dash for its slot
+ * (<code>sweep.run.N</code>), which is what tells the runs apart, unless the measurement set one on
+ * that result itself (<code>result:&lt;id&gt;:run</code>), which follows the result whatever slot it
+ * lands in. A result's own dash wins at run 0 too, it having been set on that result.</p>
+ */
+export function sweepLineDash(
+  runIdx: number,
+  quantityRole: string,
+  resultId: number | null,
+  dark: boolean,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): number[] | undefined {
+  const own = resultId === null ? undefined : overrides?.[resultLineKey(resultId, 'run')]?.dash
+  if (isLineDash(own)) return dashPattern(own)
+  if (runIdx <= 0) return resolveLineStyle(quantityRole, dark, settings, overrides).dash
+  return resolveLineStyle(`sweep.run.${((runIdx - 1) % SWEEP_OVERLAY_DASH.length) + 1}`, dark, settings).dash
+}
+
+/** The named style {@link sweepLineDash} draws a run's THD line in, for the legend's picker. */
+export function sweepRunDashName(
+  runIdx: number,
+  resultId: number | null,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): LineDash {
+  const own = resultId === null ? undefined : overrides?.[resultLineKey(resultId, 'run')]?.dash
+  if (isLineDash(own)) return own
+  if (runIdx <= 0) return resolvedDashName('sweep.thd', settings, overrides)
+  return resolvedDashName(`sweep.run.${((runIdx - 1) % SWEEP_OVERLAY_DASH.length) + 1}`, settings)
+}
+
+/**
+ * {@link sweepOverlayDash} through the line styles: the dash a stored sweep's History swatch and
+ * legend chip show, which is the dash its THD line is drawn with.
+ */
+export function sweepOverlayStyledDash(
+  overlays: OverlayEntry[],
+  id: number,
+  liveDrawn: boolean,
+  screen: SweepOverlayScreen | null,
+  dark: boolean,
+  settings: LineStyleSettings | null | undefined,
+  overrides: LineStyleOverrides | null | undefined,
+): number[] | undefined | null {
+  const idx = sweepOverlays(overlays, screen).findIndex((o) => o.id === id)
+  if (idx < 0) return null
+  return sweepLineDash(overlayRunIndex(idx, liveDrawn), 'sweep.thd', id, dark, settings, overrides)
 }
 
 /** `stroke-dasharray` for an SVG swatch, from the same dash array uPlot is given. Empty string = solid. */

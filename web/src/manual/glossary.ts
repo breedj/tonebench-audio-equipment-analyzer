@@ -194,7 +194,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     aliases: ['Line colours', 'Line colour', 'Line style'],
     definition:
       'The colour and style each chart line is drawn in. The bench’s own are set in Configuration ▸ Chart lines; one measurement can change a line for itself from the sample on its chart’s legend.',
-    see: ['settings', 'fft-spectrum'],
+    see: ['settings', 'fft-spectrum', 'thd-vs-frequency'],
   },
   {
     term: 'Checkpoint',

@@ -399,8 +399,9 @@ const maths = `flowchart TD
           <td>
             After <strong>SHOW</strong> come <strong>L</strong> and <strong>R</strong>. Then come one chip per trace
             (<strong>IMD</strong>, <strong>IM2</strong> to <strong>IM5</strong>, <strong>IM6+</strong> and
-            <strong>Noise</strong>), and a chip per stored result in its own dash. Click a chip to draw or hide
-            that trace.
+            <strong>Noise</strong>), and a chip per stored result in its own dash. Click a chip's name to draw or
+            hide that trace. Click the sample at its start to change its colour or style. See <em>Line colours</em> on
+            <button type="button" class="manual-link" @click="showPage('thd-vs-frequency')">THD vs frequency</button>.
           </td>
         </tr>
       </tbody>
@@ -704,7 +705,7 @@ const maths = `flowchart TD
         It shows IMD against level. Both axes are logarithmic in percent mode.
       </li>
       <li>
-        The colour names the trace. The total <strong>IMD</strong> is black. <strong>IM2</strong> is blue,
+        The colour names the trace. By default the total <strong>IMD</strong> is black. <strong>IM2</strong> is blue,
         <strong>IM3</strong> orange, <strong>IM4</strong> green, <strong>IM5</strong> red, <strong>IM6+</strong>
         purple and <strong>Noise</strong> teal.
       </li>

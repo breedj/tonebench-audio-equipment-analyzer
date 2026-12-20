@@ -186,7 +186,7 @@ const { showPage } = useManual()
     <h3>Chart lines tab</h3>
     <p>
       This tab sets the colour and line style of each line the charts draw. The lines are grouped by chart. So far
-      only the FFT chart's lines are here.
+      the FFT chart's and the THD and IMD sweep charts' lines are here.
     </p>
     <ul>
       <li>
@@ -196,6 +196,10 @@ const { showPage } = useManual()
       <li>
         <strong>Style</strong> is Solid, Dashed, Dotted or Dash-dot. A stored result's style is not set here. It is
         dashed on the right input and solid on the left, so the column says <em>By channel</em>.
+      </li>
+      <li>
+        On the sweep charts a trace's colour is its quantity's, so a <strong>Stored result</strong> row sets the
+        dash that tells that run apart and no colour. Its colour columns say <em>By quantity</em>.
       </li>
       <li>A change takes effect at once, on every chart that is open. There is no Save button.</li>
       <li><strong>Reset</strong> puts one line back to its built-in colour. <strong>Reset all to built-in</strong> does all of them.</li>

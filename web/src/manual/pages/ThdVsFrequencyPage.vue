@@ -533,6 +533,7 @@ const maths = `flowchart TD
           <td>Third row</td>
           <td>
             After <strong>Show</strong> come <strong>L</strong> and <strong>R</strong>. Then come a chip per trace, in its line colour, and a chip per stored result, in its dash.
+            Each chip starts with a sample of its line, which changes its colour or style. See <em>Line colours</em> below.
           </td>
         </tr>
       </tbody>
@@ -848,7 +849,10 @@ const maths = `flowchart TD
       <li>
         It shows distortion against frequency. Both axes are logarithmic in percent mode.
       </li>
-      <li>Each checked trace is drawn per channel: blue for left, red for right.</li>
+      <li>
+        Each trace has a colour of its own: THD black, D2 blue, D3 orange, D4 green, D5 red, D6+ purple, Noise teal.
+        The right channel is the same colour as the left, but paler and thinner.
+      </li>
       <li>Each overlaid history run gets its own dash pattern.</li>
       <li>
         The legend under the chart draws the real line style of every entry. You can always trace a curve
@@ -865,6 +869,27 @@ const maths = `flowchart TD
       that yet. This is not a stall. The conventional figures for the same point are already there. The point
       is updated in place as its references arrive.
     </p>
+
+    <h3>Line colours</h3>
+    <p>
+      Each chip on the legend row starts with a small sample of its line. Click a sample to change the line.
+    </p>
+    <ul>
+      <li>
+        A trace's sample changes its <strong>colour</strong> and the <strong>style</strong> of the curve you are
+        reading: the live sweep, or the first stored result when nothing is measured live. Both channels and every
+        stored run of that trace take the colour, so the same trace keeps one colour then and now.
+      </li>
+      <li>
+        A stored result's sample changes its <strong>dash</strong> only. Its traces keep their own colours, which is
+        what lets you compare the same trace between runs.
+      </li>
+      <li>
+        The change is saved with this measurement only. <strong>Reset</strong> puts the line back to the bench's
+        own, which is set in Configuration &#9656; <strong>Chart lines</strong>.
+      </li>
+      <li>The Display panel's swatches, History, reports and screenshots use the same colours.</li>
+    </ul>
 
     <h3>The readings table</h3>
     <p>

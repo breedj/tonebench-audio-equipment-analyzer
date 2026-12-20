@@ -12,6 +12,7 @@ import {
 import { fftOverlayStyle } from '../measurements/spectrumOverlayColors'
 import type { OverlayEntry } from '../composables/useMeasurements'
 import { FFT_SPECTRUM_KIND } from '../measurements/kinds'
+import { SWEEP_OVERLAY_DASH, sweepLineDash, sweepRunDashName } from '../measurements/sweepOverlayStyles'
 
 describe('the built-in defaults', () => {
   // The constants the FFT chart drew with before line styles existed, written out here rather than
@@ -132,5 +133,54 @@ describe('withEntry', () => {
     expect(withEntry({ a: { color: '#000000' } }, 'a', null)).toEqual({})
     expect(withEntry({ a: { color: '#000000', dash: 'solid' } }, 'a', { color: null, dash: 'solid' })).toEqual({ a: { dash: 'solid' } })
     expect(withEntry({ a: { color: '#000000' } }, 'a', { color: null })).toEqual({})
+  })
+})
+
+describe('the sweep chart', () => {
+  // The constants it drew with before line styles existed, written out: SWEEP_TRACE_COLORS and the
+  // eight SWEEP_OVERLAY_DASH patterns.
+  it('keeps its colours and run dashes as they were', () => {
+    expect(resolveLineStyle('sweep.thd', false, {})).toEqual({ color: '#111827', dash: undefined })
+    expect(resolveLineStyle('sweep.thd', true, {})).toEqual({ color: '#e5e7eb', dash: undefined })
+    expect(resolveLineStyle('sweep.d3', false, {}).color).toBe('#e07b16')
+    expect(resolveLineStyle('sweep.noise', true, {}).color).toBe('#2dd4bf')
+    expect(SWEEP_OVERLAY_DASH).toEqual([
+      [10, 5],
+      [2, 4],
+      [12, 4, 2, 4],
+      [20, 5],
+      [5, 3],
+      [12, 3, 2, 3, 2, 3],
+      [2, 8],
+      [24, 4, 6, 4],
+    ])
+    expect(sweepLineDash(0, 'sweep.d2', null, false, {}, {})).toBeUndefined()
+    expect(sweepLineDash(3, 'sweep.d2', 7, false, {}, {})).toEqual([12, 4, 2, 4])
+    expect(sweepLineDash(9, 'sweep.d2', 7, false, {}, {})).toEqual([10, 5])
+  })
+
+  it('takes a run’s dash from the bench, then from the result itself', () => {
+    const settings = { 'sweep.run.1': { dash: 'dotted' as const } }
+    expect(sweepLineDash(1, 'sweep.thd', 4, false, settings, {})).toEqual([2, 2])
+    const overrides = { [resultLineKey(4, 'run')]: { dash: 'dashdot' as const } }
+    expect(sweepLineDash(1, 'sweep.thd', 4, false, settings, overrides)).toEqual([8, 3, 2, 3])
+    // A result's own dash follows it to run 0, where nothing live is drawn and it would be solid.
+    expect(sweepLineDash(0, 'sweep.thd', 4, false, settings, overrides)).toEqual([8, 3, 2, 3])
+    expect(sweepRunDashName(0, 4, settings, overrides)).toBe('dashdot')
+    expect(sweepRunDashName(0, 5, settings, overrides)).toBe('solid')
+    expect(sweepRunDashName(1, 5, settings, overrides)).toBe('dotted')
+  })
+
+  it('colours a quantity from the measurement, then the bench, then the built-in', () => {
+    expect(resolveLineStyle('sweep.d2', false, { 'sweep.d2': { light: '#00ff00' } }).color).toBe('#00ff00')
+    expect(resolveLineStyle('sweep.d2', true, { 'sweep.d2': { light: '#00ff00' } }).color).toBe('#60a5fa')
+    expect(resolveLineStyle('sweep.d2', false, { 'sweep.d2': { light: '#00ff00' } }, { 'sweep.d2': { color: '#ff0000' } }).color).toBe('#ff0000')
+    // The live curve's style is the quantity's.
+    expect(sweepLineDash(0, 'sweep.d2', null, false, {}, { 'sweep.d2': { dash: 'dashed' } })).toEqual([6, 3])
+  })
+
+  it('offers a stored run a style and no colour', () => {
+    expect(LINE_ROLES['sweep.run.1']?.styleOnly).toBe(true)
+    expect(LINE_ROLES['sweep.thd']?.styleOnly).toBeFalsy()
   })
 })

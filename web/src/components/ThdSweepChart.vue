@@ -35,7 +35,10 @@ import ToggleSwitch from './ToggleSwitch.vue'
 import SweepSetAxisPopover from './SweepSetAxisPopover.vue'
 import { progressFraction, runToneLook, type RunTone } from '../measurements/runStatus'
 import { sweepReadoutChips } from '../sweep/readoutChips'
-import { sweepTraceColor } from '../sweep/traceColors'
+import type { SweepTraceColorKey } from '../sweep/traceColors'
+import { resolveLineStyle, resolvedDashName, resultLineKey, LINE_ROLES, type LineStyleOverride, type LineStyleOverrides } from '../charts/lineStyles'
+import { useLineStyles } from '../composables/useLineStyles'
+import LineStylePicker from './LineStylePicker.vue'
 import { useMeasurements } from '../composables/useMeasurements'
 import type { ZoomWindow } from '../charts/zoomHistory'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -65,7 +68,7 @@ import {
 } from '../sweep/xAxis'
 import { interpolateOnGrid } from '../sweep/align'
 import type { OverlayEntry } from '../composables/useMeasurements'
-import { dashAttr, overlayRunIndex, sweepLineStyle, sweepOverlays } from '../measurements/sweepOverlayStyles'
+import { dashAttr, overlayRunIndex, sweepLineDash, sweepLineStyle, sweepOverlays, sweepRunDashName } from '../measurements/sweepOverlayStyles'
 import { sweepOverlayScreen } from '../measurements/overlayScope'
 import { useZoomBounds } from '../composables/useZoomBounds'
 import type { ThdMethodName, ThdSweepPoint } from '../api/client'
@@ -226,6 +229,11 @@ const props = withDefaults(defineProps<{
    * from `traceFamily`, which only names the traces.
    */
   kind: string
+  /**
+   * The measurement's own line styles (charts/lineStyles.ts). Left out on screen, where the open
+   * measurement's are read from the store; a report passes the stored measurement's.
+   */
+  lineStyleOverrides?: LineStyleOverrides
   /**
    * The pinned cursor's x value, or null when nothing is pinned — one of this chart's own grid
    * values, emitted by `cursorPin` below and owned by the parent (App.vue), which is what makes it
@@ -478,15 +486,37 @@ function minorGridAxis(
  * place stroke/width/dash is decided, shared with the legend below the chart so the two can never
  * disagree about what a line looks like — see sweepLineStyle's own note on why that matters.
  */
-function styleOf(runIdx: number, channel: number, trace: (typeof TRACES)[number], dark: boolean) {
+function styleOf(runIdx: number, channel: number, trace: (typeof TRACES)[number], dark: boolean, resultId: number | null = null) {
+  const color = traceColor(trace.key, dark)
   return sweepLineStyle({
     runIdx,
     channel,
-    color: trace.color,
+    color: [color, color],
     traceWidth: trace.width,
     thickLines: props.thickLines,
     isDark: dark,
+    dash: sweepLineDash(runIdx, `sweep.${trace.key}`, resultId, dark, lineStyleSettings.value, lineStyleOverridesNow.value),
   })
+}
+
+/**
+ * The line styles (charts/lineStyles.ts): a quantity's colour from `sweep.<key>`, its style for the
+ * curve being read, and each stored run's dash from `sweep.run.N` or the result's own. Hue still
+ * means the quantity and dash the run; only what the hues and dashes are became a setting.
+ */
+const { settings: lineStyleSettings, overrides: storedLineStyleOverrides, setOverride } = useLineStyles()
+const lineStyleOverridesNow = computed(() => props.lineStyleOverrides ?? storedLineStyleOverrides.value)
+function traceColor(key: SweepTraceColorKey, dark: boolean): string {
+  return resolveLineStyle(`sweep.${key}`, dark, lineStyleSettings.value, lineStyleOverridesNow.value).color
+}
+function changeLine(key: string, override: LineStyleOverride) {
+  setOverride(key, { ...storedLineStyleOverrides.value[key], ...override })
+}
+function traceDash(key: SweepTraceColorKey) {
+  return resolveLineStyle(`sweep.${key}`, isDark.value, lineStyleSettings.value, lineStyleOverridesNow.value).dash
+}
+function traceDashName(key: SweepTraceColorKey) {
+  return resolvedDashName(`sweep.${key}`, lineStyleSettings.value, lineStyleOverridesNow.value)
 }
 
 /**
@@ -967,7 +997,7 @@ const maxOutputChips = computed(() => {
     value: formatMaxOutputPower(e.result),
     at: maxOutputCriterionLabel(spec),
     title: `Maximum output${both ? ` (${e.channel === 0 ? 'left' : 'right'})` : ''} at ${maxOutputCriterionLabel(spec)}: ${maxOutputSentence(e.result, spec)}`,
-    color: sweepTraceColor(spec.criterion, isDark.value),
+    color: traceColor(spec.criterion, isDark.value),
   }))
 })
 
@@ -1041,7 +1071,7 @@ function buildOptions(width: number, height: number, dark: boolean, interactive:
       for (const trace of activeTraces.value) {
         series.push({
           label: `${overlay.detail.name} ${CHANNEL_LABELS[ch]} ${sweepTraceLabel(trace.key, methodOf(overlay), familyOf(overlay))}`,
-          ...styleOf(overlayRun(overlayIdx), ch, trace, dark),
+          ...styleOf(overlayRun(overlayIdx), ch, trace, dark, overlay.id),
           points,
           scale: 'y',
         })
@@ -1270,7 +1300,7 @@ const metricGroups = computed(() => {
         key,
         name,
         columns: metricColumns(method, traceFamily, highestOrder),
-        colors: sweepMetricColumnColors(method, traceFamily, props.xAxis, highestOrder).map((c) => (c ? sweepTraceColor(c, isDark.value) : null)),
+        colors: sweepMetricColumnColors(method, traceFamily, props.xAxis, highestOrder).map((c) => (c ? traceColor(c, isDark.value) : null)),
         lines: metricLines(method, traceFamily, highestOrder),
         rows,
       })
@@ -1300,18 +1330,18 @@ const metricGroups = computed(() => {
  */
 function legendGroupsFor(dark: boolean) {
   // No "Live sweep" group when none was measured: it would name a run with no line on the chart.
-  const groups = liveDrawn.value
-    ? [{ key: 'live', name: 'Live sweep', runIdx: 0, method: thdMethod.value, family: family.value }]
+  const groups: { key: string; name: string; runIdx: number; method: typeof thdMethod.value; family: typeof family.value; resultId: number | null }[] = liveDrawn.value
+    ? [{ key: 'live', name: 'Live sweep', runIdx: 0, method: thdMethod.value, family: family.value, resultId: null }]
     : []
   activeOverlays.value.forEach((overlay, i) =>
-    groups.push({ key: `o${overlay.id}`, name: overlay.detail.name, runIdx: overlayRun(i), method: methodOf(overlay), family: familyOf(overlay) }),
+    groups.push({ key: `o${overlay.id}`, name: overlay.detail.name, runIdx: overlayRun(i), method: methodOf(overlay), family: familyOf(overlay), resultId: overlay.id }),
   )
 
   return groups.map((group) => ({
     ...group,
     entries: activeChannels.value.flatMap((ch) =>
       activeTraces.value.map((trace) => {
-        const style = styleOf(group.runIdx, ch, trace, dark)
+        const style = styleOf(group.runIdx, ch, trace, dark, group.resultId)
         // nTHD, nD2 … on a frequency-normalized run: the figures are a different measurement
         // from a conventional run's, and the legend is where the two are told apart.
         const label = sweepTraceLabel(trace.key, group.method, group.family)
@@ -1374,11 +1404,11 @@ const legendTraces = computed(() =>
     show: t.show as TraceToggle,
     on: props[t.show as TraceToggle],
     label: sweepTraceLabel(t.key, thdMethod.value, family.value),
-    color: sweepTraceColor(t.key, isDark.value),
+    color: traceColor(t.key, isDark.value),
   })),
 )
-const sinadSwatch = computed(() => sweepTraceColor('sinad', isDark.value))
-const linearitySwatch = computed(() => sweepTraceColor('linearity', isDark.value))
+const sinadSwatch = computed(() => traceColor('sinad', isDark.value))
+const linearitySwatch = computed(() => traceColor('linearity', isDark.value))
 
 /**
  * One chip per stored result of this screen that is loaded, drawn or not, with the dash its run is
@@ -1394,8 +1424,18 @@ const historyChips = computed(() => {
     .filter((o) => o.sweepPoints?.length && sweepOverlayScreen(o.detail.kind) === screen)
     .map((o) => {
       const i = activeOverlays.value.findIndex((a) => a.id === o.id)
-      const style = i >= 0 ? styleOf(overlayRun(i), 0, THD_TRACE, isDark.value) : null
-      return { id: o.id, name: o.detail.name, visible: o.visible, dash: style ? dashAttr(style.dash) : undefined }
+      const style = i >= 0 ? styleOf(overlayRun(i), 0, THD_TRACE, isDark.value, o.id) : null
+      const runKey = resultLineKey(o.id, 'run')
+      return {
+        id: o.id,
+        name: o.detail.name,
+        visible: o.visible,
+        dash: style ? dashAttr(style.dash) : undefined,
+        dashArray: style?.dash,
+        runKey,
+        dashName: sweepRunDashName(i >= 0 ? overlayRun(i) : 1, o.id, lineStyleSettings.value, lineStyleOverridesNow.value),
+        overridden: lineStyleOverridesNow.value[runKey] !== undefined,
+      }
     })
 })
 
@@ -1441,6 +1481,10 @@ function signature(): string {
     props.thickLines,
     props.showDataPoints,
     isDark.value,
+    // Colours and dashes are baked into the series too: a change on Configuration ▸ Chart lines or a
+    // legend sample rebuilds the plot, as a theme change does.
+    JSON.stringify(lineStyleSettings.value),
+    JSON.stringify(lineStyleOverridesNow.value),
     // The range functions above close over props and would return the new bounds on their own, but
     // uPlot only calls them on setData/setScale -- so a dropdown change has to force a rebuild to
     // be visible. A sweep is ~50 points; rebuilding costs nothing next to tracking scale updates.
@@ -1882,10 +1926,10 @@ onBeforeUnmount(() => {
             v-for="chip in readoutChips"
             :key="chip.key"
             class="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-l-[3px] border-neutral-200 px-2 dark:border-neutral-700"
-            :style="{ borderLeftColor: sweepTraceColor(chip.color, isDark) }"
+            :style="{ borderLeftColor: traceColor(chip.color, isDark) }"
             :title="`${chip.label}${chip.channel ? ` (${chip.channel === 'L' ? 'left' : 'right'})` : ''} at the selected point: the one being measured while a sweep runs, else the one under the cursor or pinned.`"
           >
-            <span class="text-[11px] font-semibold" :style="{ color: sweepTraceColor(chip.color, isDark) }">
+            <span class="text-[11px] font-semibold" :style="{ color: traceColor(chip.color, isDark) }">
               <span v-if="chip.channel" :style="{ color: CHANNEL_COLOR[chip.channel === 'L' ? 0 : 1] }">{{ chip.channel }} </span>{{ chip.label }}
             </span>
             <span class="font-mono text-[13.5px] font-semibold text-neutral-900 dark:text-neutral-100">{{ chip.value }}</span>
@@ -2063,36 +2107,56 @@ onBeforeUnmount(() => {
           Gain dev.
         </span>
         <template v-else>
-          <button
-            v-for="trace in legendTraces"
-            :key="trace.key"
-            type="button"
-            :class="[CHIP, trace.on ? CHIP_ON : CHIP_OFF]"
-            :aria-pressed="trace.on"
-            :title="`${trace.on ? 'Hide' : 'Draw'} ${trace.label}.`"
-            @click="setToggle(trace.show, !trace.on)"
-          >
-            <span class="h-[3px] w-4 rounded-full" :style="{ backgroundColor: trace.color }" aria-hidden="true"></span>
-            {{ trace.label }}
-          </button>
+          <span v-for="trace in legendTraces" :key="trace.key" :class="[CHIP, trace.on ? CHIP_ON : CHIP_OFF, 'gap-0 pl-1']">
+            <LineStylePicker
+              v-if="lineStyleOverrides === undefined"
+              :label="LINE_ROLES[`sweep.${trace.key}`]?.label ?? trace.label"
+              :color="trace.color"
+              :dash="traceDash(trace.key)"
+              :dash-name="traceDashName(trace.key)"
+              :overridden="storedLineStyleOverrides[`sweep.${trace.key}`] !== undefined"
+              @change="changeLine(`sweep.${trace.key}`, $event)"
+              @reset="setOverride(`sweep.${trace.key}`, null)"
+            />
+            <button
+              type="button"
+              class="ml-1 h-full"
+              :aria-pressed="trace.on"
+              :title="`${trace.on ? 'Hide' : 'Draw'} ${trace.label}.`"
+              @click="setToggle(trace.show, !trace.on)"
+            >
+              {{ trace.label }}
+            </button>
+          </span>
         </template>
 
         <template v-if="historyChips.length > 0">
           <span class="mx-1 h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true"></span>
-          <button
-            v-for="chip in historyChips"
-            :key="chip.id"
-            type="button"
-            :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[220px]']"
-            :aria-pressed="chip.visible"
-            :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
-            @click="setOverlayVisible(chip.id, !chip.visible)"
-          >
-            <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="shrink-0 overflow-visible">
+          <span v-for="chip in historyChips" :key="chip.id" :class="[CHIP, chip.visible ? CHIP_ON : CHIP_OFF, 'max-w-[240px] gap-0 pl-1']">
+            <LineStylePicker
+              v-if="lineStyleOverrides === undefined && chip.visible"
+              :label="chip.name"
+              color="currentColor"
+              :dash="chip.dashArray"
+              :dash-name="chip.dashName"
+              style-only
+              :overridden="chip.overridden"
+              @change="changeLine(chip.runKey, { dash: $event.dash })"
+              @reset="setOverride(chip.runKey, null)"
+            />
+            <svg v-else width="16" height="6" viewBox="0 0 16 6" aria-hidden="true" class="mx-1 shrink-0 overflow-visible">
               <line x1="0" y1="3" x2="16" y2="3" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="chip.dash" />
             </svg>
-            <span class="truncate">{{ chip.name }}</span>
-          </button>
+            <button
+              type="button"
+              class="ml-1 h-full min-w-0 truncate"
+              :aria-pressed="chip.visible"
+              :title="`${chip.name} — a stored result on the chart, drawn in its own dash. ${chip.visible ? 'Hide' : 'Show'} it; History in the drawer adds and removes them.`"
+              @click="setOverlayVisible(chip.id, !chip.visible)"
+            >
+              {{ chip.name }}
+            </button>
+          </span>
         </template>
 
         <!-- Only while something is pinned, and it is also the way out. -->

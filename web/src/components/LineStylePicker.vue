@@ -29,7 +29,15 @@ const props = defineProps<{
   overridden: boolean
   /** A line whose dash is decided by something else — it is offered a colour only. */
   colourOnly?: boolean
+  /**
+   * A line whose colour is decided by something else — a stored sweep, drawn in each quantity's
+   * own hue — so it is offered a style only, and its sample is drawn in the text colour.
+   */
+  styleOnly?: boolean
 }>()
+
+/** What the button changes, said as the line's own popover offers it. */
+const what = computed(() => (props.styleOnly ? 'Line style' : props.colourOnly ? 'Colour' : 'Colour and line style'))
 
 const emit = defineEmits<{ change: [override: LineStyleOverride]; reset: [] }>()
 
@@ -50,8 +58,8 @@ function onDash(event: Event) {
         type="button"
         class="flex h-[22px] w-[26px] shrink-0 items-center justify-center rounded hover:bg-neutral-100 dark:hover:bg-neutral-800"
         :class="open ? 'bg-neutral-100 dark:bg-neutral-800' : ''"
-        :aria-label="`Colour and style of ${label}`"
-        :title="`${label}: change its colour or line style on this measurement.`"
+        :aria-label="`${what} of ${label}`"
+        :title="`${label}: change its ${what.toLowerCase()} on this measurement.`"
         :aria-expanded="open"
         @click.stop="toggle"
       >
@@ -62,7 +70,7 @@ function onDash(event: Event) {
     </template>
     <div class="flex flex-col gap-2.5 p-3 text-[12px]" data-line-style-picker>
       <div class="font-semibold text-neutral-800 dark:text-neutral-100">{{ label }}</div>
-      <label class="flex items-center justify-between gap-2">
+      <label v-if="!styleOnly" class="flex items-center justify-between gap-2">
         Colour
         <input
           type="color"

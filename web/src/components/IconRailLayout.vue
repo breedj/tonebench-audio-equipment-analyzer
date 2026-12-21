@@ -314,6 +314,49 @@ function pinnedBodyUnder(event: DragEvent): HTMLElement | null {
   return body && id && pinned.value.includes(id) && columnOf(body) ? body : null
 }
 
+/**
+ * Where a drop lands in the column under the pointer: before the first pinned panel whose middle is
+ * below it, or after the last (2026-12-21).
+ *
+ * <p><b>Measured on the item's wrapper, never on the body.</b> A body is `display: contents`, which
+ * has no box, so its `getBoundingClientRect()` is all zeros: the midpoint test read `clientY > 0`,
+ * always true, and every drop landed <em>after</em> the panel under it — which is why no panel
+ * could be put above the top one. And the panels are placed by CSS `order` (the pin list), not by
+ * DOM order, so they are sorted by where they are on screen before the pointer is compared.</p>
+ *
+ * <p>From the pointer's height rather than from the panel under it, so a gap between two cards and
+ * the space below the last also take a drop. Null over the dragged panel itself, which is no move,
+ * and outside both columns.</p>
+ */
+function dropPlace(event: DragEvent): { body: HTMLElement; after: boolean } | null {
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest(`[data-rail-item-body="${dragging.value}"]`)) return null
+  const side = columnOf(target)
+  const host = side === 'right' ? rightColumn.value : side === 'left' ? column.value : null
+  if (!host) return null
+  const placed = [...host.querySelectorAll<HTMLElement>('[data-rail-item-body]')]
+    .filter((body) => {
+      const id = body.dataset.railItemBody
+      return !!id && id !== dragging.value && pinned.value.includes(id) && columnOf(body) === side
+    })
+    .map((body) => ({ body, box: boxOf(body) }))
+    .filter((entry): entry is { body: HTMLElement; box: DOMRect } => entry.box !== null)
+    .sort((a, b) => a.box.top - b.box.top)
+  for (const { body, box } of placed) {
+    if (event.clientY < box.top + box.height / 2) return { body, after: false }
+  }
+  const last = placed.at(-1)
+  return last ? { body: last.body, after: true } : null
+}
+
+/** A body's on-screen box: its item wrapper's, the body itself having none. Null while hidden. */
+function boxOf(body: HTMLElement): DOMRect | null {
+  const wrapper = body.closest<HTMLElement>('[data-rail-item]') ?? body
+  if (wrapper.getClientRects().length === 0) return null
+  const box = wrapper.getBoundingClientRect()
+  return box.height > 0 ? box : null
+}
+
 function markOf(body: HTMLElement): HTMLElement {
   // The section, not the body: the body's inset shadow would be painted under the section's own
   // background and never seen.
@@ -336,17 +379,17 @@ function onDragStart(event: DragEvent) {
 
 function onDragOver(event: DragEvent) {
   if (!dragging.value) return
-  const body = pinnedBodyUnder(event)
-  if (!body || body.dataset.railItemBody === dragging.value) {
+  const place = dropPlace(event)
+  if (!place) {
     unmark()
-    // Over a column but not over a panel: still a drop, at the end of that column.
+    // Over a column but not beside a panel (an empty one, or over the dragged panel itself):
+    // still a drop, which puts a panel into an empty column.
     if (columnOf(event.target as Element | null)) event.preventDefault()
     return
   }
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  const box = body.getBoundingClientRect()
-  const after = event.clientY > box.top + box.height / 2
+  const { body, after } = place
   const mark = markOf(body)
   if (marked !== mark) unmark()
   marked = mark
@@ -357,18 +400,16 @@ function onDragOver(event: DragEvent) {
 function onDrop(event: DragEvent) {
   const id = dragging.value
   if (!id) return
-  const body = pinnedBodyUnder(event)
-  const side = columnOf(body ?? (event.target as Element | null))
+  const place = dropPlace(event)
+  const side = columnOf(place?.body ?? (event.target as Element | null))
   unmark()
   if (!side) return
   event.preventDefault()
-  const over = body?.dataset.railItemBody
+  const over = place?.body.dataset.railItemBody
   const fromSide = zoneOfItem(id) === 'right' ? 'right' : 'left'
   if (side !== fromSide) writeItemDock(docked(itemDock.value, itemKey(id), side === 'right' ? 'right' : 'home'))
   if (over && over !== id) {
-    const box = body!.getBoundingClientRect()
-    const after = event.clientY > box.top + box.height / 2
-    void setPins(currentKind.value, panelOrderAfterDrop(pinned.value, id, over, after))
+    void setPins(currentKind.value, panelOrderAfterDrop(pinned.value, id, over, place!.after))
   } else if (!over && side !== fromSide) {
     // Dropped on the column itself: the end of it, which in the one pin list is the end.
     void setPins(currentKind.value, [...pinned.value.filter((p) => p !== id), id])

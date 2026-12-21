@@ -116,9 +116,12 @@ import ScopeMeasurementPickerDialog from './components/ScopeMeasurementPickerDia
 import { useOscilloscope } from './composables/useOscilloscope'
 import { useScopeStimulus } from './composables/useScopeStimulus'
 import {
+  applyScopeLevelFromParams,
   scopeGeneratorFilterFromParams,
   scopeGeneratorFromParams,
   scopeGeneratorToParams,
+  scopeLevelBandHz,
+  scopeLevelToParams,
 } from './scope/generator'
 import {
   capturedScopeChannels,
@@ -3719,6 +3722,18 @@ watch(
     // analysis pair is deliberately not touched -- this screen stores none, and its capture is
     // taken before the pipeline, so there is nothing one could filter.
     if (isOscilloscope.value) applyStoredGeneratorFilter(scopeGeneratorFilterFromParams(paramsJson))
+  },
+  { immediate: true },
+)
+
+// The Set level mode, target and load, over the defaults: the store is this screen's, and a
+// measurement that states none must not open on the previous one's target. Keyed on the type id
+// rather than on its params_json, which every autosave rewrites -- an autosave landing after a
+// second edit would otherwise put the first one back (the chart line styles' lesson).
+watch(
+  () => (isOscilloscope.value ? currentType.value?.id : undefined),
+  (id) => {
+    if (id !== undefined) applyScopeLevelFromParams(scopeStimulus, currentType.value?.paramsJson)
   },
   { immediate: true },
 )
@@ -7834,6 +7849,9 @@ function buildTypeParamsJsonCore(): string | undefined {
         scopeGeneratorRestore.value,
         scopeGeneratorFilterRestore.value,
       ),
+      // The level mode and its target. From the store rather than the panel, which owns no copy,
+      // so a save from another screen writes back what this measurement already had.
+      ...scopeLevelToParams(scopeStimulus),
     })
   }
 
@@ -8899,8 +8917,12 @@ onBeforeUnmount(() => stopLoadPolling?.())
               <button
                 type="button"
                 class="btn-run-go h-9 flex-none px-4"
-                :disabled="scopeRunning || !!scopeConfigPanel?.invalid"
-                :title="scopeConfigPanel?.invalid ?? 'Arms the trigger in the staged mode and keeps capturing.'"
+                :disabled="scopeRunning || scopeStimulus.levelProbe.settling || !!scopeConfigPanel?.invalid"
+                :title="
+                  scopeStimulus.levelProbe.settling
+                    ? 'Setting the level…'
+                    : (scopeConfigPanel?.invalid ?? 'Arms the trigger in the staged mode and keeps capturing.')
+                "
                 @click="scopeConfigPanel?.run()"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8V4z" /></svg>
@@ -8909,8 +8931,12 @@ onBeforeUnmount(() => stopLoadPolling?.())
               <button
                 type="button"
                 class="btn-run-single h-9 flex-none px-4"
-                :disabled="scopeRunning || !!scopeConfigPanel?.invalid"
-                :title="scopeConfigPanel?.invalid ?? 'Captures one record and holds it, whatever the Mode dropdown says.'"
+                :disabled="scopeRunning || scopeStimulus.levelProbe.settling || !!scopeConfigPanel?.invalid"
+                :title="
+                  scopeStimulus.levelProbe.settling
+                    ? 'Setting the level…'
+                    : (scopeConfigPanel?.invalid ?? 'Captures one record and holds it, whatever the Mode dropdown says.')
+                "
                 @click="scopeConfigPanel?.run(true)"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
@@ -10409,6 +10435,9 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :show-load="false"
                     :staged-sample-rate-hz="scopeStagedSampleRateHz"
                     filtered
+                    level-modes
+                    :level-band-hz="scopeLevelBandHz(scopeStagedSampleRateHz)"
+                    :acquiring="scopeRunning"
                     @change="applyScopeGeneratorLive"
                   />
               </template>

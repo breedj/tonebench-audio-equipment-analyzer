@@ -618,6 +618,13 @@ export interface StimulusLevelStartRequest {
   measuredChannel?: 'Left' | 'Right'
   levelMode?: SweepLevelMode
   levelUnit?: SweepLevelUnit
+  /**
+   * The band a non-tone stimulus's RMS is read over, both ends or neither. The oscilloscope sends
+   * its whole captured band (scope/generator.ts's `scopeLevelBandHz`); the FFT screen sends
+   * nothing and gets its own measurement band.
+   */
+  bandLoHz?: number
+  bandHiHz?: number
 }
 
 /**
@@ -2444,6 +2451,19 @@ export interface OscilloscopeParameters {
   autoscaleVolts?: boolean | null
   /** And the Time/div knob's own, which re-tunes the capture when it moves. */
   autoscaleTimebase?: boolean | null
+  /**
+   * The Generator panel's level mode and target, as on the FFT screen (2026-12-21) — provenance,
+   * the device always playing the stimulus's own dBV. `loadOhms` is this screen's own, read by a
+   * power target alone; null reads as 8 Ω.
+   */
+  levelMode?: SweepLevelMode | null
+  levelValue?: number | null
+  levelUnit?: SweepLevelUnit | null
+  levelByMode?: LevelByModeParams | null
+  loadOhms?: number | null
+  settledStimulusLevelDbv?: number | null
+  settledMeasuredDbv?: number | null
+  settledLevelReading?: string | null
 }
 
 /** A crosstalk type's stored settings — see CrosstalkParameters server-side. */

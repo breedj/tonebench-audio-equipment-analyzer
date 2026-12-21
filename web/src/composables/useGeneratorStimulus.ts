@@ -3,6 +3,7 @@ import type { ArbitraryChannel, DcLevelSettings, GeneratorKind, PassthroughSetti
 import type { ImdAnalysisMode, ImdPresetId } from '../imd/presets'
 import type { GeneratorLevelUnit } from '../generatorLevel'
 import { createLevelForm, type LevelForm } from '../measurements/levelMode'
+import { DEFAULT_LOAD_OHMS } from './useLoadOhms'
 
 /**
  * One screen's *staged* generator form — what is typed into GeneratorChannelPanel, not what
@@ -120,9 +121,15 @@ export function createGeneratorStimulus() {
     settling: boolean
   }>({ stimulusLevelDbv: null, measuredDbv: null, reading: null, settling: false })
 
+  // The load a DUT output power target is reckoned into, for a screen that does not show the shared
+  // Load box (GeneratorPanel's `showLoad`). The FFT screen reads `useLoadOhms` instead, its Load
+  // being the figure its power tiles divide by; the oscilloscope has no power reading, so its load
+  // belongs to the target alone and is stored with that measurement (OscilloscopeParameters.LoadOhms).
+  const targetLoadOhms = ref(DEFAULT_LOAD_OHMS)
+
   return {
     kind, tones, multitone, noise, wave, burst, dc, arbitrary, passthrough, chirp, imd, levelUnit,
-    levelMode, levelProbe,
+    levelMode, levelProbe, targetLoadOhms,
   }
 }
 

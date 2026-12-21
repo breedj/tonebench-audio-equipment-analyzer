@@ -1174,6 +1174,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['impedance'],
   },
   {
+    term: 'Set level',
+    aliases: ['Level mode', 'DUT output voltage', 'DUT output power'],
+    definition:
+      'A button on the FFT and oscilloscope generators. You name the level or power you want out of the DUT. The button plays the stimulus, reads what comes back and corrects the generator level until the DUT gives it.',
+    see: ['fft-spectrum', 'oscilloscope'],
+  },
+  {
     term: 'Settled',
     definition:
       'In a Monitor run, the time the DUT took to come within the tolerance of its final value for good.',

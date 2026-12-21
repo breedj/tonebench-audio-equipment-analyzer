@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { GeneratorChannelRequest, StoredGeneratorConfig } from '../api/client'
+import { createGeneratorStimulus } from '../composables/useGeneratorStimulus'
 import {
+  applyScopeLevelFromParams,
   scopeGeneratorFilterFromParams,
   scopeGeneratorFromParams,
   scopeGeneratorToParams,
+  scopeLevelBandHz,
+  scopeLevelToParams,
 } from './generator'
 
 const lowPass = {
@@ -171,5 +175,60 @@ describe('the scope pushes a generator edit only while it is running', () => {
   it('still pushes something once it is running, so the gate is not the whole function', () => {
     expect(handler()).toContain('api.setGenerator')
     expect(handler()).toContain('markDirty()')
+  })
+})
+
+describe('the Set level mode on the oscilloscope (2026-12-21)', () => {
+  it('reads a level over the whole captured band, not a band set on another screen', () => {
+    expect(scopeLevelBandHz(48_000)).toEqual({ loHz: 10, hiHz: 23_040 })
+    expect(scopeLevelBandHz(192_000)?.hiHz).toBe(92_160)
+    // Below the probe's own refusal, which allows at most half the rate.
+    expect(scopeLevelBandHz(384_000)!.hiHz).toBeLessThan(192_000)
+    expect(scopeLevelBandHz(0)).toBeNull()
+  })
+
+  it('round-trips the mode, every mode’s target, its own load and the probe result', () => {
+    const out = createGeneratorStimulus()
+    out.levelMode.mode = 'OutputPower'
+    out.levelMode.outputPowerValue = 2
+    out.levelMode.outputVoltageValue = 1.5
+    out.targetLoadOhms.value = 4
+    Object.assign(out.levelProbe, { stimulusLevelDbv: -3.2, measuredDbv: 9.03, reading: 'Fundamental' })
+
+    const back = createGeneratorStimulus()
+    applyScopeLevelFromParams(back, JSON.stringify(scopeLevelToParams(out)))
+
+    expect(back.levelMode.mode).toBe('OutputPower')
+    expect(back.levelMode.outputPowerValue).toBe(2)
+    expect(back.levelMode.outputVoltageValue).toBe(1.5)
+    expect(back.targetLoadOhms.value).toBe(4)
+    expect(back.levelProbe.stimulusLevelDbv).toBe(-3.2)
+    expect(back.levelProbe.reading).toBe('Fundamental')
+  })
+
+  it('opens a measurement that states none on the defaults, never on the previous one’s target', () => {
+    const store = createGeneratorStimulus()
+    store.levelMode.mode = 'OutputPower'
+    store.levelMode.outputPowerValue = 25
+    store.targetLoadOhms.value = 4
+    store.levelProbe.stimulusLevelDbv = 1
+
+    // A scope measurement saved before the control existed.
+    applyScopeLevelFromParams(store, JSON.stringify({ sampleRateHz: 192_000 }))
+
+    const fresh = createGeneratorStimulus()
+    expect(store.levelMode).toEqual(fresh.levelMode)
+    expect(store.targetLoadOhms.value).toBe(8)
+    expect(store.levelProbe.stimulusLevelDbv).toBeNull()
+  })
+
+  it('is offered on the scope’s Generator panel, with the band and the run state', () => {
+    const app = readFileSync(new URL('../App.vue', import.meta.url), 'utf8')
+    const panel = app.slice(app.indexOf('ref="scopeGeneratorPanel"'), app.indexOf('@change="applyScopeGeneratorLive"'))
+    expect(panel).toContain('level-modes')
+    expect(panel).toContain(':level-band-hz="scopeLevelBandHz(scopeStagedSampleRateHz)"')
+    expect(panel).toContain(':acquiring="scopeRunning"')
+    // And saved with the measurement.
+    expect(app).toContain('...scopeLevelToParams(scopeStimulus)')
   })
 })

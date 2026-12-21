@@ -1999,7 +1999,44 @@ public sealed record OscilloscopeParameters(
     /// </summary>
     ScopeSimulationParameters? Simulation = null,
     /// <summary>The microphone in force on each input when this was measured, as provenance — see <see cref="MicrophoneProvenance"/>. Null where none was.</summary>
-    MicrophoneProvenance? Microphones = null);
+    MicrophoneProvenance? Microphones = null)
+{
+    /// <summary>
+    /// How the generator level was set: <c>GeneratorVoltage</c>, <c>OutputVoltage</c> or
+    /// <c>OutputPower</c> — the FFT screen's <see cref="FftSpectrumParameters.LevelMode"/>, which
+    /// this screen took on 2026-12-21 with its Set level button. Provenance, as it is there: the
+    /// mode arms the button and the button writes the solved levels into the stimulus, so what is
+    /// played is always the stimulus's own dBV. Written by the browser into the type's document,
+    /// which the server stores as it is; null on anything saved before, which reads as the plain
+    /// generator-voltage mode.
+    /// </summary>
+    public string? LevelMode { get; init; }
+
+    /// <inheritdoc cref="LevelMode"/>
+    public double? LevelValue { get; init; }
+
+    /// <inheritdoc cref="LevelMode"/>
+    public string? LevelUnit { get; init; }
+
+    /// <summary>The value and unit each mode keeps while another is selected — see <see cref="PerModeLevels"/>.</summary>
+    public PerModeLevels? LevelByMode { get; init; }
+
+    /// <summary>
+    /// The load a DUT output power target is reckoned into, in ohms. This screen's own, unlike the
+    /// FFT screen's, which shares one figure with every sweep panel: the scope has no power reading
+    /// for it to feed, so it is a property of the target alone. Null reads as 8 ohms.
+    /// </summary>
+    public double? LoadOhms { get; init; }
+
+    /// <inheritdoc cref="FftSpectrumParameters.SettledStimulusLevelDbv"/>
+    public double? SettledStimulusLevelDbv { get; init; }
+
+    /// <inheritdoc cref="FftSpectrumParameters.SettledStimulusLevelDbv"/>
+    public double? SettledMeasuredDbv { get; init; }
+
+    /// <inheritdoc cref="FftSpectrumParameters.SettledLevelReading"/>
+    public string? SettledLevelReading { get; init; }
+}
 
 /// <summary>
 /// How an LTspice or QSpice transient run became a stored oscilloscope waveform. Provenance only:

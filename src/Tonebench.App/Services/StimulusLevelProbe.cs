@@ -15,6 +15,13 @@ namespace Tonebench.App.Services;
 /// so its shape, its tone spacing, its duty and its crest factor are what the probe measures through.
 /// </param>
 /// <param name="MeasuredChannel">Which analyzer input the DUT's output is on.</param>
+/// <param name="BandLoHz">
+/// The band a non-tone stimulus's RMS is read over, or null for the session's own measurement band.
+/// The FFT screen passes nothing, its band being a control on that screen; the oscilloscope has no
+/// band of its own and passes the whole band it captures (2026-12-21), so a square's level is read
+/// the way its RMS reading on the scope is -- not through a band set on another screen.
+/// </param>
+/// <param name="BandHiHz">The top of that band, likewise.</param>
 /// <param name="GeneratorFilter">
 /// The stimulus chain in force, or null. Carried because it changes what the DAC plays: see
 /// <see cref="SteppedCaptureSupport.CaptureWithStimulusAsync"/>'s own parameter.
@@ -27,7 +34,9 @@ public sealed record StimulusLevelRequest(
     ThdSweepLevelUnit LevelUnit,
     double LoadOhms,
     double SampleRateHz,
-    ChannelFilterSpec? GeneratorFilter = null);
+    ChannelFilterSpec? GeneratorFilter = null,
+    double? BandLoHz = null,
+    double? BandHiHz = null);
 
 /// <summary>
 /// What the probe settled on. <see cref="Settled"/> is the stimulus to play and to stage back into
@@ -126,9 +135,12 @@ public sealed class StimulusLevelProbe(
             // the probe nothing in accuracy and does not need the tone re-snapped to it.
             int probeFftSize = Math.Min(savedOptions.FftSize, SteppedCaptureSupport.MaxProbeFftSize);
 
+            double bandLoHz = request.BandLoHz ?? savedOptions.MeasurementLoFreqHz;
+            double bandHiHz = request.BandHiHz ?? savedOptions.MeasurementHiFreqHz;
+
             double searchFloorHz = reading == StimulusLevelReading.Fundamental && drive.Tones.Count == 1
                 ? drive.Tones[0].FrequencyHz
-                : savedOptions.MeasurementLoFreqHz;
+                : bandLoHz;
 
             logger.LogInformation(
                 "Level probe starting: {Kind} on {Channel}, target {LevelValue:0.###} {LevelUnit} ({LevelMode}), "
@@ -140,7 +152,11 @@ public sealed class StimulusLevelProbe(
 
             pipeline.Options = SteppedCaptureSupport.BuildSteppedOptions(
                 savedOptions, probeFftSize, savedOptions.Window, averageCount: 1,
-                startFreqHz: searchFloorHz, sampleRateHz: request.SampleRateHz);
+                startFreqHz: searchFloorHz, sampleRateHz: request.SampleRateHz) with
+            {
+                MeasurementLoFreqHz = bandLoHz,
+                MeasurementHiFreqHz = bandHiHz,
+            };
 
             if (!session.Acquiring)
             {
@@ -309,6 +325,18 @@ public sealed class StimulusLevelProbe(
 
         if (!double.IsFinite(request.SampleRateHz) || request.SampleRateHz <= 0.0)
             throw new InvalidOperationException("The sample rate must be positive.");
+
+        // Both ends or neither: half a band would read one end off this request and the other off
+        // a screen the reader is not looking at.
+        if ((request.BandLoHz is null) != (request.BandHiHz is null))
+            throw new InvalidOperationException("A band to read the level over needs both ends.");
+
+        if (request.BandLoHz is { } lo && request.BandHiHz is { } hi
+            && (!double.IsFinite(lo) || !double.IsFinite(hi) || lo <= 0.0 || hi <= lo || hi > request.SampleRateHz / 2.0))
+        {
+            throw new InvalidOperationException(
+                $"The band to read the level over must run upwards from above 0 Hz to at most {request.SampleRateHz / 2.0:0} Hz.");
+        }
 
         // Refused rather than silently probing around it: taking the options and the input range
         // over would flush the record on screen, and the user would watch a measurement they were

@@ -123,11 +123,17 @@ const props = withDefaults(
      *
      * <p>A prop and off by default for the reason <code>showLoad</code> and
      * <code>filtered</code> are: <b>only a screen that stores the mode may offer it</b>. The FFT
-     * screen does (<code>FftSpectrumParameters.LevelMode</code>); the oscilloscope renders this
-     * same panel, stores no level mode, and has no analysed band for the probe to read a band rms
-     * over — so a control there would solve a level the measurement could not record.</p>
+     * screen does (<code>FftSpectrumParameters.LevelMode</code>) and, since 2026-12-21, the
+     * oscilloscope (<code>OscilloscopeParameters.LevelMode</code>), which has no analysed band and
+     * so passes <code>levelBandHz</code>.</p>
      */
     levelModes?: boolean
+    /**
+     * The band Set level reads a non-tone stimulus's RMS over, or null for the session's own
+     * measurement band. Only a screen with no band of its own passes one: the oscilloscope, whose
+     * level is read over everything it captures, as its RMS reading is.
+     */
+    levelBandHz?: { loHz: number; hiHz: number } | null
     /**
      * Whether the session is acquiring, read only to disable Set level with its reason.
      *
@@ -147,7 +153,23 @@ const props = withDefaults(
 )
 
 // Shared with both channels' Metrics panels — one amplifier load, edited here instead of twice.
-const { loadOhms } = useLoadOhms()
+const { loadOhms: sharedLoadOhms } = useLoadOhms()
+
+/**
+ * The load a power target is reckoned into: the shared Load where this screen shows it, and the
+ * stimulus store's own where it does not -- the oscilloscope, whose load feeds nothing but the
+ * target, so it is drawn beside the target instead.
+ */
+const loadOhms = computed<number>({
+  get: () => (props.showLoad ? sharedLoadOhms.value : props.stimulus.targetLoadOhms.value),
+  set: (ohms) => {
+    if (props.showLoad) sharedLoadOhms.value = ohms
+    else props.stimulus.targetLoadOhms.value = ohms
+  },
+})
+
+/** Whether the target's own Load box is drawn: a power target, on a screen without the shared one. */
+const showsTargetLoad = computed(() => !props.showLoad && levelForm.value.mode === 'OutputPower')
 
 // The filter editor's own chains, read only where this screen is the one that stores them.
 const { generatorRequest: generatorFilterRequest, passthroughRequest: passthroughFilterRequest } =
@@ -365,6 +387,23 @@ const measuredChannel = computed<'Left' | 'Right'>(() => (leftEnabled.value ? 'L
 const settling = computed(() => props.stimulus.levelProbe.settling)
 const probeError = ref<string | null>(null)
 
+/**
+ * A load typed beside the target. A figure that is not a positive number is put back rather than
+ * stored: `levelInvalid` would refuse it anyway, and a box left showing it would be a load nothing
+ * is using.
+ */
+function onTargetLoadChange(input: HTMLInputElement) {
+  const ohms = Number(input.value)
+  if (!Number.isFinite(ohms) || ohms <= 0) {
+    // The binding has not changed, so nothing would re-render the box: put it back by hand.
+    input.value = String(loadOhms.value)
+    return
+  }
+  loadOhms.value = ohms
+  clearProbeReading()
+  emit('change')
+}
+
 function clearProbeReading() {
   const probe = props.stimulus.levelProbe
   probe.stimulusLevelDbv = null
@@ -435,6 +474,7 @@ async function settleLevel() {
       levelValue: value,
       levelUnit: unit,
       loadOhms: loadOhms.value,
+      ...(props.levelBandHz ? { bandLoHz: props.levelBandHz.loHz, bandHiHz: props.levelBandHz.hiHz } : {}),
     })
 
     offsetStimulusLevels(props.stimulus, result.offsetDb)
@@ -538,6 +578,26 @@ const probeSummary = computed(() => {
                 {{ unit.label }}
               </option>
             </select>
+          </div>
+          <!-- The load a power target is reckoned into, where the screen has no shared Load row
+               (the oscilloscope). Only under a power target, the one place it is read. -->
+          <div v-if="showsTargetLoad" class="flex items-center gap-2">
+            <label
+              class="tb-check-row shrink-0"
+              for="gen-level-load"
+              title="The load the DUT drives, which turns the power target into a voltage. Saved with the measurement."
+            >
+              Load
+            </label>
+            <input
+              id="gen-level-load"
+              type="number"
+              step="0.1"
+              :value="loadOhms"
+              class="tb-input w-20 shrink-0"
+              @change="onTargetLoadChange($event.target as HTMLInputElement)"
+            />
+            <span class="text-neutral-600 dark:text-neutral-400">Ω</span>
           </div>
           <div class="flex">
             <button

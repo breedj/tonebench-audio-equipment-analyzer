@@ -150,7 +150,9 @@ public static class GeneratorEndpoints
                         levelUnit,
                         request.LoadOhms,
                         request.SampleRateHz ?? 0.0,
-                        filter),
+                        filter,
+                        request.BandLoHz,
+                        request.BandHiHz),
                     ct);
 
                 return Results.Ok(new StimulusLevelResponse(
@@ -1071,7 +1073,8 @@ public sealed record GeneratorRequest(
     bool? PassthroughLowLatency = null);
 
 /// <summary>
-/// <c>POST /api/generator/settle-level</c> — the FFT screen's Set level press.
+/// <c>POST /api/generator/settle-level</c> — the Set level press on the FFT screen and, since
+/// 2026-12-21, the oscilloscope's.
 ///
 /// <para>Carries the staged stimulus (the same two channel blocks an ordinary generator write
 /// carries, filter chains included, so what the probe plays is what the measurement will play) plus
@@ -1080,6 +1083,12 @@ public sealed record GeneratorRequest(
 /// </summary>
 /// <param name="MeasuredChannel">Which analyzer input the DUT's output is on. "Left" when absent.</param>
 /// <param name="LoadOhms">Only read for a power target, but validated whenever the mode is output-referred.</param>
+/// <param name="BandLoHz">
+/// The band a non-tone stimulus is read over, both ends or neither — see
+/// <see cref="StimulusLevelRequest"/>. The oscilloscope sends its whole captured band; the FFT
+/// screen sends nothing and gets its own measurement band.
+/// </param>
+/// <param name="BandHiHz">The top of that band.</param>
 public sealed record StimulusLevelStartRequest(
     GeneratorChannelRequest Left, GeneratorChannelRequest Right,
     double LevelValue, double LoadOhms,
@@ -1087,7 +1096,9 @@ public sealed record StimulusLevelStartRequest(
     bool? SnapToBin = null,
     string? MeasuredChannel = null,
     string? LevelMode = null,
-    string? LevelUnit = null);
+    string? LevelUnit = null,
+    double? BandLoHz = null,
+    double? BandHiHz = null);
 
 /// <summary>
 /// What the probe settled on.

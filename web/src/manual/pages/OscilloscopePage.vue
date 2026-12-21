@@ -774,11 +774,29 @@ const displayChain = `flowchart TD
       shared generator panel. They matter on the FFT screen. See
       <button type="button" class="manual-link" @click="showPage('fft-spectrum')">FFT analysis</button>.
     </p>
+    <h3>Level mode and Set level</h3>
     <p>
-      There is <strong>no Load</strong> here, unlike the FFT screen's generator. A load in ohms turns volts into
-      watts. Nothing on this screen reads a power. The oscilloscope measures and stores volts. Set the load on
-      <strong>FFT analysis</strong>, or on whichever sweep will quote the watts.
+      <strong>Level mode</strong> works as it does on the
+      <button type="button" class="manual-link" @click="showPage('fft-spectrum')">FFT analysis</button> screen.
     </p>
+    <ul>
+      <li>On <strong>Generator voltage</strong>, you type the level yourself.</li>
+      <li>
+        On <strong>DUT output voltage</strong> or <strong>DUT output power</strong>, you name what you want out of
+        the DUT. Press <strong>Set level</strong>. It plays the stimulus, reads the input and corrects the level
+        boxes until the DUT gives what you asked for.
+      </li>
+      <li>
+        A power target has a <strong>Load</strong> box under it. This load belongs to the scope measurement alone.
+        It only turns the watts into volts. It is saved with the measurement.
+      </li>
+      <li>
+        One tone is read at the tone itself. Any other stimulus, such as a square, is read as the RMS of
+        everything the capture holds, from 10 Hz to just under half the sample rate. That is the same signal the
+        <strong>RMS</strong> reading measures.
+      </li>
+      <li>Set level cannot run while the scope runs. Press <strong>Stop</strong> first.</li>
+    </ul>
 
     <h3>Filters</h3>
     <p>

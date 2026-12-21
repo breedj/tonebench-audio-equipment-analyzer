@@ -4,6 +4,9 @@ import type {
   StoredGeneratorConfig,
   StoredGeneratorFilter,
 } from '../api/client'
+import type { GeneratorStimulusStore } from '../composables/useGeneratorStimulus'
+import { DEFAULT_LOAD_OHMS } from '../composables/useLoadOhms'
+import { activeLevel, applyStoredLevel, createLevelForm, levelByModeOf } from '../measurements/levelMode'
 
 /**
  * The oscilloscope measurement's own staged stimulus, in and out of its `params_json`.
@@ -106,4 +109,69 @@ export function scopeGeneratorFilterFromParams(
 
   const filter = stored?.generatorFilter
   return filter && typeof filter === 'object' ? filter : undefined
+}
+
+/**
+ * The band the oscilloscope's Set level reads a non-tone stimulus over: everything the capture
+ * holds, from 10 Hz to just under Nyquist.
+ *
+ * <p>The scope has no measurement band of its own, and borrowing the FFT screen's would set a
+ * square's level by a band chosen on another screen — 20 Hz to 20 kHz drops every harmonic above
+ * the 19th, so the level settled on would play louder than the scope's own RMS reading says it
+ * should. The whole captured band is what that reading integrates, both inputs being AC-coupled
+ * near 0.2 Hz; 10 Hz rather than lower keeps the bottom inside the probe's first bins at every
+ * rate, and 0.48 of the rate keeps the top below the ADC's own anti-alias roll-off.</p>
+ */
+export function scopeLevelBandHz(sampleRateHz: number): { loHz: number; hiHz: number } | null {
+  if (!Number.isFinite(sampleRateHz) || sampleRateHz <= 0) return null
+  return { loHz: 10, hiHz: sampleRateHz * 0.48 }
+}
+
+/** The Generator panel's level mode, target, load and last probe result, into the type's document. */
+export function scopeLevelToParams(stimulus: GeneratorStimulusStore): Partial<OscilloscopeParameters> {
+  const form = stimulus.levelMode
+  const { value, unit } = activeLevel(form)
+  return {
+    levelMode: form.mode,
+    levelValue: value,
+    levelUnit: unit,
+    levelByMode: levelByModeOf(form),
+    loadOhms: stimulus.targetLoadOhms.value,
+    settledStimulusLevelDbv: stimulus.levelProbe.stimulusLevelDbv,
+    settledMeasuredDbv: stimulus.levelProbe.measuredDbv,
+    settledLevelReading: stimulus.levelProbe.reading,
+  }
+}
+
+/**
+ * Restores those, over this build's defaults rather than over whatever the previous measurement
+ * left: a scope measurement saved before the control existed (or a new one) states none of them,
+ * and must open on Generator voltage, 8 Ω and no probe result.
+ */
+export function applyScopeLevelFromParams(stimulus: GeneratorStimulusStore, paramsJson: string | null | undefined): void {
+  let stored: Partial<OscilloscopeParameters> = {}
+  if (paramsJson) {
+    try {
+      stored = (JSON.parse(paramsJson) as Partial<OscilloscopeParameters>) ?? {}
+    } catch {
+      stored = {}
+    }
+  }
+
+  Object.assign(stimulus.levelMode, createLevelForm())
+  applyStoredLevel(stimulus.levelMode, {
+    levelMode: stored.levelMode ?? null,
+    levelValue: stored.levelValue ?? null,
+    levelUnit: stored.levelUnit ?? null,
+    levelByMode: stored.levelByMode ?? null,
+  })
+
+  const load = stored.loadOhms
+  stimulus.targetLoadOhms.value = typeof load === 'number' && Number.isFinite(load) && load > 0 ? load : DEFAULT_LOAD_OHMS
+
+  Object.assign(stimulus.levelProbe, {
+    stimulusLevelDbv: stored.settledStimulusLevelDbv ?? null,
+    measuredDbv: stored.settledMeasuredDbv ?? null,
+    reading: stored.settledLevelReading ?? null,
+  })
 }

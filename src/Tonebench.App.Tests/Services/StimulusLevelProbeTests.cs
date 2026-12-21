@@ -269,6 +269,55 @@ public class StimulusLevelProbeTests
     }
 
     /// <summary>
+    /// A band passed with the request is the band a non-tone stimulus is read over, whatever the
+    /// session's own measurement band says. The oscilloscope passes its whole captured band
+    /// (2026-12-21), having none of its own; borrowed from the FFT screen, a square read over a band
+    /// that holds only its fundamental is settled about 0.9 dB louder than its RMS reading says.
+    /// </summary>
+    [Fact]
+    public async Task ABandPassedWithTheRequest_IsTheBandTheLevelIsReadOver()
+    {
+        var harness = await CreateAsync();
+        // An FFT screen whose band stops below the square's third harmonic.
+        harness.Pipeline.Options = harness.Pipeline.Options with { MeasurementLoFreqHz = 20.0, MeasurementHiFreqHz = 2_500.0 };
+        var before = harness.Pipeline.Options;
+
+        var square = new ChannelGeneratorConfig(true, [])
+        {
+            Kind = GeneratorKind.Square,
+            Wave = new PeriodicWaveSettings { FrequencyHz = 1_000.0, LevelDbv = -20.0 },
+        };
+        var staged = new GeneratorConfig(square, square) { SnapToBin = true };
+
+        var narrow = await harness.Probe.SettleAsync(Request(staged, levelValue: -6.0), CancellationToken.None);
+        var whole = await harness.Probe.SettleAsync(
+            Request(staged, levelValue: -6.0) with { BandLoHz = 10.0, BandHiHz = 23_040.0 },
+            CancellationToken.None);
+
+        Assert.Equal(StimulusLevelReading.BandRms, whole.Reading);
+        // Read over everything, the square's own total RMS is the target.
+        Assert.Equal(-6.0, whole.StimulusLevelDbv, 0.2);
+        // Read over its fundamental alone, the total has to be about 0.9 dB louder to put that line
+        // at the target -- the difference the band exists for.
+        Assert.InRange(narrow.StimulusLevelDbv - whole.StimulusLevelDbv, 0.6, 1.2);
+        // And the session's band is put back as it was.
+        Assert.Equal(before, harness.Pipeline.Options);
+    }
+
+    [Theory]
+    [InlineData(10.0, null)]
+    [InlineData(null, 20_000.0)]
+    [InlineData(1_000.0, 500.0)]
+    [InlineData(10.0, 30_000.0)]
+    public async Task ABandThatIsHalfStatedOrUpsideDownOrPastNyquist_IsRefused(double? loHz, double? hiHz)
+    {
+        var harness = await CreateAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Probe.SettleAsync(Request() with { BandLoHz = loHz, BandHiHz = hiHz }, CancellationToken.None));
+    }
+
+    /// <summary>
     /// The probe leaves the pipeline options and the acquisition exactly as it found them, and
     /// stops claiming to be running. It owns both for its duration like a runner, so a probe that
     /// did not put them back would change the measurement the user runs next.

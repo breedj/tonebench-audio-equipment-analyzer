@@ -89,10 +89,18 @@ export const ohmsLawCalculator: CalculatorSpec = {
       symbol: 'V', tone: 'blue',
       label: 'Voltage',
       unit: 'V',
-      default: 10,
+      // Empty, so the calculator opens on the question a bench asks most: this many watts into
+      // this load is what voltage (2026-12-21). With a default here as well it opened holding three
+      // figures, and typing a power solved for the resistance.
+      default: Number.NaN,
       step: 'any',
       blankable: true,
-      help: 'Across the resistance, in volts. Clear a box to solve for it.',
+      help: 'Across the resistance. Clear a box to solve for it.',
+      units: [
+        { label: 'V', fromBase: (v) => v, toBase: (v) => v },
+        { label: 'mV', fromBase: (v) => v * 1000, toBase: (v) => v / 1000 },
+        { label: 'dBV', fromBase: (v) => (v > 0 ? 20 * Math.log10(v) : Number.NaN), toBase: (dbv) => 10 ** (dbv / 20) },
+      ],
     },
     {
       id: 'currentA',
@@ -119,7 +127,7 @@ export const ohmsLawCalculator: CalculatorSpec = {
       symbol: 'P', tone: 'red',
       label: 'Power',
       unit: 'W',
-      default: Number.NaN,
+      default: 1,
       step: 'any',
       blankable: true,
       help: 'Dissipated in the resistance, in watts.',

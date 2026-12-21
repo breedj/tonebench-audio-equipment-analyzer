@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { boxText, fieldUnitIndex, typedToBase, unitKey } from './spec'
 import {
   ohmsLawCalculator,
   ohmsLawRelation,
@@ -38,11 +39,43 @@ describe("Ohm's law", () => {
     expect(solution.values.powerW).toBeCloseTo(12, 9)
   })
 
-  it('opens showing an answer rather than a refusal', () => {
+  it('opens on a power into a load, solving the voltage', () => {
+    // The question a bench asks most (2026-12-21): 1 W into 8 ohms is 2.828 V, 9.03 dBV. The
+    // voltage box opens empty, or a typed power would have solved for the resistance instead.
     const values = defaultValues(ohmsLawCalculator)
+    expect(values.voltageV).toBeNaN()
     const solution = solveRelation(ohmsLawRelation, values)
     expect(solution.refusal).toBeNull()
-    expect(solution.values.currentA).toBeCloseTo(1.25, 9)
+    expect(solution.values.voltageV).toBeCloseTo(Math.sqrt(8), 9)
+    expect(ohmsLawCalculator.evaluate({ ...values, voltageV: solution.values.voltageV! }).dbv).toBeCloseTo(9.03, 2)
+  })
+
+  it('shows and takes the voltage in V, mV or dBV, holding it in volts', () => {
+    const voltage = ohmsLawCalculator.fields.find((field) => field.id === 'voltageV')!
+    expect(voltage.units!.map((unit) => unit.label)).toEqual(['V', 'mV', 'dBV'])
+    expect(voltage.min).toBeUndefined()
+    expect(voltage.max).toBeUndefined()
+    // Solved: four significant figures in whichever unit is chosen.
+    expect(boxText(voltage, 0, Math.sqrt(8), true)).toBe('2.828')
+    expect(boxText(voltage, 1, Math.sqrt(8), true)).toBe('2828')
+    expect(boxText(voltage, 2, Math.sqrt(8), true)).toBe('9.031')
+    // Typed in dBV, held in volts, and given back as typed rather than as a float's last digit.
+    const held = typedToBase(voltage, 2, 9.03)
+    expect(held).toBeCloseTo(10 ** (9.03 / 20), 12)
+    expect(boxText(voltage, 2, held, false)).toBe('9.03')
+    expect(typedToBase(voltage, 1, 500)).toBeCloseTo(0.5, 12)
+    // No volts, no level: an empty box rather than -Infinity.
+    expect(boxText(voltage, 2, 0, true)).toBe('')
+  })
+
+  it('keeps the chosen unit beside the figures, and reads an unknown one as the first', () => {
+    const voltage = ohmsLawCalculator.fields.find((field) => field.id === 'voltageV')!
+    expect(unitKey('voltageV')).toBe('voltageV.unit')
+    expect(fieldUnitIndex(voltage, { 'voltageV.unit': 2 })).toBe(2)
+    expect(fieldUnitIndex(voltage, {})).toBe(0)
+    expect(fieldUnitIndex(voltage, { 'voltageV.unit': 7 })).toBe(0)
+    // A unit key is no field, so it can never be mistaken for a quantity's figure.
+    expect(ohmsLawCalculator.fields.some((field) => field.id === unitKey('voltageV'))).toBe(false)
   })
 
   it('declares a box for every quantity, all of them clearable', () => {

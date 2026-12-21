@@ -59,6 +59,62 @@ export interface CalcFieldOption {
   badge?: string
 }
 
+/**
+ * One unit a number box can be read and typed in, where a quantity is written more than one way --
+ * a voltage as V, mV or dBV (2026-12-21).
+ *
+ * <p><b>The box's value is always held in the field's own `unit`</b>, which is also the first entry
+ * of `units`; these two convert for display and typing only. That is what keeps a unit change from
+ * being an edit: it moves no figure and touches no box, so it cannot change which boxes a relation
+ * calculator treats as the knowns, and every solver, figure and result goes on reading one unit.</p>
+ */
+export interface CalcFieldUnit {
+  label: string
+  /** The figure in this unit, from the field's own unit. NaN where it has none (0 V in dBV). */
+  fromBase(value: number): number
+  /** The figure in the field's own unit, from this one. */
+  toBase(value: number): number
+}
+
+/**
+ * Where a field's chosen unit is kept: beside its figure in the calculator's values, under a key no
+ * field can have, so the hand-over to a pop-out carries it with no second record. Absent is the
+ * first unit.
+ */
+export function unitKey(fieldId: string): string {
+  return `${fieldId}.unit`
+}
+
+/** The unit a field is shown in now, as an index into its `units`. 0 for a field without them. */
+export function fieldUnitIndex(field: CalcField, values: Readonly<Record<string, number>>): number {
+  const count = field.units?.length ?? 0
+  const picked = Math.round(values[unitKey(field.id)] ?? 0)
+  return picked >= 0 && picked < count ? picked : 0
+}
+
+/**
+ * What a number box shows, from the figure it holds in its own unit.
+ *
+ * <p>A solved figure is rounded to four significant figures, as it always was. A typed one is shown
+ * as typed in the field's own unit; in another unit it went through a conversion and back, so it is
+ * rounded to twelve -- enough to give 9.03 back as 9.03 rather than 9.030000000000001, and far past
+ * anything a bench types.</p>
+ */
+export function boxText(field: CalcField, unitIndex: number, value: number, solved: boolean): string {
+  if (!Number.isFinite(value)) return ''
+  const unit = field.units?.[unitIndex]
+  const shown = unit && unitIndex > 0 ? unit.fromBase(value) : value
+  if (!Number.isFinite(shown)) return ''
+  if (solved) return String(roundToPrecision(shown))
+  return String(unitIndex > 0 ? roundToPrecision(shown, 12) : shown)
+}
+
+/** A typed figure, in the unit the box is shown in, brought back to the field's own unit. */
+export function typedToBase(field: CalcField, unitIndex: number, typed: number): number {
+  const unit = field.units?.[unitIndex]
+  return unit && unitIndex > 0 && Number.isFinite(typed) ? unit.toBase(typed) : typed
+}
+
 /** One press that fills a number box with a figure worth knowing. */
 export interface CalcFieldPreset {
   label: string
@@ -156,6 +212,12 @@ export interface CalcField {
   presets?: readonly CalcFieldPreset[]
   /** True for a relation calculator's boxes: an empty one means "solve for this". */
   blankable?: boolean
+  /**
+   * The units the box can be shown in, the field's own `unit` first: a dropdown where the unit is
+   * written. See `CalcFieldUnit`. A field with these carries no `min` or `max`, which would be in
+   * one unit and read in another -- `catalogue.test.ts` holds that.
+   */
+  units?: readonly CalcFieldUnit[]
 }
 
 /** One figure the calculator answers. */

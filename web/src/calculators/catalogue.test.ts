@@ -192,6 +192,26 @@ describe('every calculator in the catalogue', () => {
     }
   })
 
+  /**
+   * A field with a unit choice holds its figure in its own unit, which is the first entry, and has
+   * no bounds: a floor typed in one unit would be clamped against in another (2026-12-21).
+   */
+  it('lists a field\'s own unit first among its units, and bounds none of them', () => {
+    for (const entry of CALCULATORS) {
+      for (const field of entry.spec.fields) {
+        if (!field.units) continue
+        const where = `${entry.id}.${field.id}`
+        expect(field.units[0].label, where).toBe(field.unit)
+        expect(field.min, where).toBeUndefined()
+        expect(field.max, where).toBeUndefined()
+        expect(field.options, where).toBeUndefined()
+        for (const unit of field.units) {
+          expect(unit.toBase(unit.fromBase(2.5)), `${where} ${unit.label}`).toBeCloseTo(2.5, 12)
+        }
+      }
+    }
+  })
+
   it('opens at defaults that are inside its own bounds', () => {
     for (const entry of CALCULATORS) {
       for (const field of entry.spec.fields) {

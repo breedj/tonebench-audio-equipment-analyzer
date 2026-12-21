@@ -40,9 +40,11 @@ const props = defineProps<{
   value: string
   /** The solver filled this one, so it is tinted and pilled rather than disabled. */
   solved: boolean
+  /** Which of `field.units` the box is shown in. The figure in `value` is already in it. */
+  unitIndex?: number
 }>()
 
-const emit = defineEmits<{ set: [value: number] }>()
+const emit = defineEmits<{ set: [value: number]; unit: [index: number] }>()
 
 const drafts = useNumberDrafts()
 
@@ -308,7 +310,18 @@ function commit(event: Event) {
         @input="drafts.type(props.field.id, $event)"
         @change="commit"
       />
-      <span v-if="props.field.unit" class="calc-unit">{{ props.field.unit }}</span>
+      <!-- A quantity written more than one way picks its unit where the unit is written. The value
+           is the box's figure in that unit; changing it moves nothing (see CalcFieldUnit). -->
+      <select
+        v-if="props.field.units"
+        class="calc-unit cursor-pointer border-none bg-transparent p-0 text-right outline-none"
+        :aria-label="`${props.field.label} unit`"
+        :value="props.unitIndex ?? 0"
+        @change="emit('unit', Number(($event.target as HTMLSelectElement).value))"
+      >
+        <option v-for="(unit, index) in props.field.units" :key="unit.label" :value="index">{{ unit.label }}</option>
+      </select>
+      <span v-else-if="props.field.unit" class="calc-unit">{{ props.field.unit }}</span>
     </div>
 
     <!-- One press each, under the box rather than replacing it: the three named waveforms are what

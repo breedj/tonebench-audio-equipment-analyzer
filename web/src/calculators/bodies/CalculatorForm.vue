@@ -21,7 +21,7 @@ import type { CalculatorEntry } from '../catalogue'
 import CalculatorFigure from '../figures/CalculatorFigure.vue'
 import { displacedNote, knownsFrom, knownValues } from '../solve/known'
 import { solveRelation } from '../solve/relation'
-import { formatCalcResult, resultLabel, roundToPrecision, type CalcField } from '../spec'
+import { boxText, fieldUnitIndex, formatCalcResult, resultLabel, typedToBase, unitKey, type CalcField } from '../spec'
 import CalcFieldCard from './CalcFieldCard.vue'
 import CalcFormulaCard from './CalcFormulaCard.vue'
 import CalcResultTable, { type CalcReading } from './CalcResultTable.vue'
@@ -97,9 +97,12 @@ const notes = computed(() => {
  * A box the reader typed into is left exactly as they left it.
  */
 function boxValue(field: CalcField): string {
-  const value = effective.value[field.id]
-  if (!Number.isFinite(value)) return ''
-  return String(derived.value.has(field.id) ? roundToPrecision(value) : value)
+  return boxText(field, fieldUnitIndex(field, props.values), effective.value[field.id], derived.value.has(field.id))
+}
+
+/** A typed figure arrives in the unit the box is shown in; the values hold the field's own. */
+function setField(field: CalcField, typed: number) {
+  emit('set', field.id, typedToBase(field, fieldUnitIndex(field, props.values), typed))
 }
 
 const readings = computed<CalcReading[]>(() =>
@@ -144,7 +147,9 @@ const readings = computed<CalcReading[]>(() =>
         :field="field"
         :value="boxValue(field)"
         :solved="derived.has(field.id)"
-        @set="emit('set', field.id, $event)"
+        :unit-index="fieldUnitIndex(field, props.values)"
+        @set="setField(field, $event)"
+        @unit="emit('set', unitKey(field.id), $event)"
       />
     </div>
 

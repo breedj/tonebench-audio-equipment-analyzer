@@ -245,6 +245,13 @@ import ManualShot from '../components/ManualShot.vue'
       A solved box shows four significant figures. A box you typed into stays exactly as you typed it.
     </p>
     <p>
+      Ohm's law opens with 1 W into 8 Ω, so it shows the voltage that power needs: 2.828 V. Type your own
+      power and load to get theirs. The voltage box has a unit menu where its unit is written: V, mV or
+      dBV. Pick dBV to read the voltage as a level, or to type a level and get the power it makes. Changing
+      the unit changes only how the box is written. It does not count as typing, so it never changes which
+      boxes are solved.
+    </p>
+    <p>
       <strong>Formulas used</strong> sits above the boxes. It lists the arithmetic that calculator knows. It
       also marks the lines it has just used, each in the colour of the quantity it answered.
     </p>

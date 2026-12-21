@@ -82,9 +82,9 @@ const props = withDefaults(
      * because this chart is also rendered headlessly for a report, where there is no live run at
      * all and `idle` is the honest answer.</p>
      */
-    runTone: RunTone
+    runTone?: RunTone
     /** The word beside the dot: "Acquiring", "Single capture", "Stopped", "Idle". */
-    runLabel: string
+    runLabel?: string
     /** How many averages are in, out of how many are asked for. Zero total = an empty track. */
     runDone?: number
     runTotal?: number

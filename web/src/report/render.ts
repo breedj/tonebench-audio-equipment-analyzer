@@ -39,7 +39,8 @@ import { sweepEndFreqHzFromParams } from '../sweep/points'
 import { sweepXLabel } from '../sweep/xAxis'
 import type { FrequencyResponseParameters } from '../api/client'
 import type { ReportElementId } from './elements'
-import { renderChartPng, type ChartProvision } from './renderChart'
+import { renderChartPng, type ChartProps, type ChartProvision } from './renderChart'
+import { DEFAULT_CURSOR_BOX_POSITION } from '../scope/cursorOverlay'
 import { subjectLabel, type ReportSubject } from './types'
 import { reportViewsForKind } from './views'
 
@@ -434,8 +435,6 @@ export async function renderView(
               yBottomDbv: display.responseYBottomDb,
               xFromHz: display.freqFromHz,
               xToHz: display.freqToHz,
-              phaseTopDeg: display.phaseTopDeg,
-              phaseBottomDeg: display.phaseBottomDeg,
               delayView: display.delayView,
               delayTopUs: display.delayTopUs,
               delayBottomUs: display.delayBottomUs,
@@ -482,9 +481,11 @@ export async function renderView(
           const component = uses3d
             ? (await import('../components/DecaySurface3dChart.vue')).default
             : DecaySurfaceChart
-          const png = await renderChartPng(
-            component,
-            {
+          // Typed as BOTH charts' props: the 3D chart's extra four ride along to the flat one, and
+          // whichever is drawn, a prop it requires cannot be left out.
+          type DecayProps = ChartProps<typeof DecaySurfaceChart>
+            & ChartProps<typeof import('../components/DecaySurface3dChart.vue').default>
+          const decayProps: DecayProps = {
               surface,
               mode: display.decayMode,
               palette: display.decayPalette,
@@ -506,9 +507,8 @@ export async function renderView(
               computing: false,
               error: null,
               emptyMessage: '',
-            },
-            options,
-          )
+          }
+          const png = await renderChartPng(component, decayProps, options)
           return { png, caption: view === 'Csd' ? 'Cumulative spectral decay' : 'Burst decay' }
         }
         case 'Step':
@@ -689,8 +689,14 @@ export async function renderView(
           showLeft: display.showLeft,
           showRight: display.showRight,
           // The math traces are on the record, so a report draws whichever ones were fetched --
-          // no second flag to keep in step, the way the residual needs none.
+          // no second flag to keep in step, the way the residual needs none. Each on the vertical
+          // the screen gave it.
           maths: display.maths,
+          mathAxes: display.mathAxes,
+          // A report draws no cursors, by construction, so these two decide nothing drawn; they are
+          // required props, and the stored style is the honest value to hand over.
+          cursorStyle: display.cursorStyle,
+          cursorBox: { ...DEFAULT_CURSOR_BOX_POSITION },
           drawing: display.drawing,
           triggerLevelV: data.triggerLevelV,
           triggerHysteresisV: data.triggerHysteresisV,
@@ -737,8 +743,6 @@ export async function renderView(
           yBottomDbv: -140,
           xFromHz: display.xFromHz,
           xToHz: display.xToHz,
-          phaseTopDeg: 180,
-          phaseBottomDeg: -180,
           phaseKind: 'None',
         },
         options,

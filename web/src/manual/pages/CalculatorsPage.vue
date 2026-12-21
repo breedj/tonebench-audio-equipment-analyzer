@@ -7,7 +7,7 @@ import ManualShot from '../components/ManualShot.vue'
     <h1>The calculators</h1>
 
     <p>
-      The calculators are a window of thirty-seven conversions and formulas. They cover audio, amplifier,
+      The calculators are a window of thirty-nine conversions and formulas. They cover audio, amplifier,
       loudspeaker and electronics work. They do the arithmetic a bench needs and the analyzer does not.
     </p>
 
@@ -140,7 +140,7 @@ import ManualShot from '../components/ManualShot.vue'
       </li>
     </ul>
     <p>
-      Thirty-three of the thirty-seven have a figure. Four do not: level units, the two dB ratios and adding
+      Thirty-five of the thirty-nine have a figure. Four do not: level units, the two dB ratios and adding
       levels. They have nothing to draw that their own boxes do not already say.
     </p>
     <p>
@@ -296,6 +296,13 @@ import ManualShot from '../components/ManualShot.vue'
               <li>Reactance and impedance against frequency.</li>
               <li>Time constants and corner frequencies.</li>
               <li>Q against bandwidth.</li>
+              <li>
+                A first-order RC filter and a second-order LC filter, each as a low pass or a high pass
+                (<em>RC filter</em>, <em>LC filter</em>). Swapping the two parts swaps low for high at the same
+                corner, so the switch changes only the drawing and the response, never a box. The LC filter
+                takes the load across its output too, because the load sets its Q. It also gives the L and C
+                for a wanted Q, such as Butterworth.
+              </li>
             </ul>
           </td>
         </tr>

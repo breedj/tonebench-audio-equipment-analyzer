@@ -878,7 +878,7 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     id: 'calculators',
     title: 'The calculators',
     summary:
-      'The teal button in the header: thirty-seven standalone conversions and formulas, and why none of them touches the analyzer.',
+      'The teal button in the header: thirty-nine standalone conversions and formulas, and why none of them touches the analyzer.',
     group: 'Reference',
     component: manualPage(() => import('./pages/CalculatorsPage.vue')),
   },

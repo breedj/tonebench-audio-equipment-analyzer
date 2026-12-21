@@ -31,6 +31,8 @@ const REFERENCE_TUPLES: Record<string, Record<string, number>> = {
   'opt-load': { turnsRatio: 25, primaryOhms: 5000, secondaryOhms: 8 },
   // A Q of two at a kilohertz occupies 500 Hz.
   'q-bandwidth': { centreHz: 1000, q: 2, bandwidthHz: 500 },
+  // 1 mH with 25.33 uF resonates at a kilohertz: (2pi * 1000)^2 * 1e-3 * 25.33e-6 = 1.
+  'lc-resonance': { inductanceMh: 1, capacitanceUf: 1e6 / (4 * Math.PI ** 2 * 1e6 * 1e-3), cornerHz: 1000 },
 }
 
 const RELATIONS: Relation<string>[] = CALCULATORS.flatMap((entry) =>

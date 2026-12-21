@@ -37,7 +37,9 @@ import NyquistFigure from './NyquistFigure.vue'
 import OptLoadFigure from './OptLoadFigure.vue'
 import PlateDissipationFigure from './PlateDissipationFigure.vue'
 import PsuRippleFigure from './PsuRippleFigure.vue'
+import LcFilterFigure from './LcFilterFigure.vue'
 import QBellFigure from './QBellFigure.vue'
+import RcFilterFigure from './RcFilterFigure.vue'
 import RatioScalesFigure from './RatioScalesFigure.vue'
 import ReactanceFigure from './ReactanceFigure.vue'
 import ResistorsTogetherFigure from './ResistorsTogetherFigure.vue'
@@ -94,6 +96,16 @@ const props = defineProps<FigureProps & { figure: FigureName }>()
   />
   <TimeConstantFigure
     v-else-if="props.figure === 'time-constant'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <RcFilterFigure
+    v-else-if="props.figure === 'rc-filter'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <LcFilterFigure
+    v-else-if="props.figure === 'lc-filter'"
     :values="props.values"
     :outputs="props.outputs"
   />

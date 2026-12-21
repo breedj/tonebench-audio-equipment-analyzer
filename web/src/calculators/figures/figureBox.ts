@@ -32,7 +32,7 @@ export const FIGURE_WIDTH = 750
 /**
  * Every figure the calculators draw, against its own box.
  *
- * <p>Thirty-three of the thirty-seven calculators earn one. The four that do not — level units, the
+ * <p>Thirty-five of the thirty-nine calculators earn one. The four that do not — level units, the
  * two dB ratios and adding levels — have nothing to draw that their own boxes do not already say,
  * and the designs give them no figure either.</p>
  *
@@ -58,6 +58,8 @@ export const FIGURE_BOXES = Object.freeze({
   reactance: { width: FIGURE_WIDTH, height: 220 },
   'time-constant': { width: FIGURE_WIDTH, height: 240 },
   'q-bell': { width: FIGURE_WIDTH, height: 230 },
+  'rc-filter': { width: FIGURE_WIDTH, height: 240 },
+  'lc-filter': { width: FIGURE_WIDTH, height: 240 },
   // Acoustics
   'inverse-square': { width: FIGURE_WIDTH, height: 296 },
   wavelength: { width: FIGURE_WIDTH, height: 190 },

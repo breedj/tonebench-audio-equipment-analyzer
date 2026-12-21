@@ -38,6 +38,7 @@ import {
   voltageDividerCalculator,
 } from './electrical'
 import type { FigureName } from './figures/figureBox'
+import { lcFilterCalculator, rcFilterCalculator } from './filters'
 import {
   amplitudeFormsCalculator,
   dbPowerRatioCalculator,
@@ -254,6 +255,28 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     figure: 'q-bell',
     spec: qBandwidthCalculator,
     keywords: ['resonance', 'bandwidth', 'octaves', 'filter', 'notch', 'peaking'],
+  }),
+  Object.freeze({
+    id: 'rc-filter',
+    label: 'RC filter',
+    section: 'electrical',
+    blurb: 'A first-order low or high pass: R, C and the corner, and the response at a frequency.',
+    formula: 'fc = 1 / 2πRC',
+    icon: 'component',
+    figure: 'rc-filter',
+    spec: rcFilterCalculator,
+    keywords: ['low pass', 'high pass', 'lowpass', 'highpass', 'first order', 'cutoff', 'corner', 'rc network', '6 db'],
+  }),
+  Object.freeze({
+    id: 'lc-filter',
+    label: 'LC filter',
+    section: 'electrical',
+    blurb: 'A second-order low or high pass into a load: L, C, the corner and the Q the load makes.',
+    formula: 'f₀ = 1 / 2π√LC',
+    icon: 'gate',
+    figure: 'lc-filter',
+    spec: lcFilterCalculator,
+    keywords: ['low pass', 'high pass', 'lowpass', 'highpass', 'second order', 'crossover', 'butterworth', 'linkwitz', 'bessel', '12 db', 'coil'],
   }),
 
   // ---- Acoustics ----------------------------------------------------------------------------

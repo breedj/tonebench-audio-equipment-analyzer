@@ -752,6 +752,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['wiring-loopback'],
   },
   {
+    term: 'Low pass and high pass',
+    aliases: ['low-pass filter', 'high-pass filter', 'RC filter', 'LC filter', 'corner frequency', 'crossover'],
+    definition:
+      'A low pass lets through what is below its corner and cuts what is above it; a high pass does the opposite. One resistor and one capacitor make a first-order filter that falls 6 dB an octave. A coil and a capacitor into a load make a second-order one that falls 12 dB an octave, and the load sets its Q. The RC filter and LC filter calculators work out either.',
+    see: ['calculators'],
+  },
+  {
     term: 'Lower bound',
     definition:
       'A figure that means at least this. A reading that sits on the noise floor gives only a bound on the rejection, not a value.',

@@ -15,6 +15,12 @@
  * is the typing and the recent list — both keyed in a component mounted for the life of the app, so
  * Back and forward does not wipe the figures you just entered, while a reload clears everything. The
  * arithmetic is cheap to redo; the typing is not.
+ *
+ * <p><b>All calculators goes back to where the grid was scrolled</b> (asked for 2026-12-21). The grid
+ * is long enough that a calculator in the lower sections is two screens down, and coming back to it
+ * at the top meant scrolling down again for every calculator tried in turn. The filter is left as it
+ * was too, so the grid comes back the same height and the position still means the same tiles.
+ * Reopening the dialog still starts at the top, by the rule above.</p>
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import Modal from '../components/Modal.vue'
@@ -52,12 +58,25 @@ const recentEntries = computed(() =>
 
 const filterRef = ref<HTMLInputElement | null>(null)
 
+/**
+ * The body's own content, whose parent is the element that scrolls: `Modal` puts its default slot
+ * directly inside its one `overflow-y-auto` box. Read through the parent rather than a ref into
+ * `Modal`, so nothing about this dialog's scrolling leaks into the twenty other dialogs.
+ */
+const contentRef = ref<HTMLElement | null>(null)
+let gridScrollTop = 0
+
+function scroller(): HTMLElement | null {
+  return contentRef.value?.parentElement ?? null
+}
+
 watch(
   () => props.open,
   (open) => {
     if (!open) return
     openId.value = null
     query.value = ''
+    gridScrollTop = 0
     // The filter is the one thing on the grid that is typed into, so it takes the caret.
     nextTick(() => filterRef.value?.focus())
   },
@@ -104,8 +123,25 @@ function openCalculator(entry: CalculatorEntry) {
   if (!values.value[entry.id]) {
     values.value = { ...values.value, [entry.id]: defaultValues(entry.spec) }
   }
+  // Opened from the grid (a tile or a Recent chip): remember where it was scrolled, and start the
+  // calculator at its own top rather than wherever the grid had been.
+  const box = scroller()
+  if (openId.value === null && box) gridScrollTop = box.scrollTop
   openId.value = entry.id
+  nextTick(() => {
+    const opened = scroller()
+    if (opened) opened.scrollTop = 0
+  })
   recent.value = [entry.id, ...recent.value.filter((id) => id !== entry.id)].slice(0, RECENT_MAX)
+}
+
+/** All calculators: the grid, scrolled back to where it was when the calculator was opened. */
+function backToGrid() {
+  openId.value = null
+  nextTick(() => {
+    const box = scroller()
+    if (box) box.scrollTop = gridScrollTop
+  })
 }
 
 function set(entryId: string, fieldId: string, value: number) {
@@ -172,7 +208,7 @@ function set(entryId: string, fieldId: string, value: number) {
          invisible. The two utilities after it narrow it to the header row's height: Tailwind orders
          utilities after components, so they beat what the class @applies. -->
     <template v-if="current" #header-right>
-      <button type="button" class="btn-primary mr-1 h-8 px-2.5" @click="openId = null">
+      <button type="button" class="btn-primary mr-1 h-8 px-2.5" @click="backToGrid">
         <svg
           width="14"
           height="14"
@@ -192,7 +228,7 @@ function set(entryId: string, fieldId: string, value: number) {
 
     <!-- Gated on `open`: the dialog is mounted for the life of the app, as every dialog here is, so
          without this the whole grid and its figures would render on every start for nothing. -->
-    <div v-if="props.open" class="flex flex-col gap-3.5 p-4">
+    <div v-if="props.open" ref="contentRef" class="flex flex-col gap-3.5 p-4">
       <CalculatorForm
         v-if="current"
         :key="current.id"

@@ -92,7 +92,8 @@ import ManualShot from '../components/ManualShot.vue'
     <ol>
       <li>Click a tile to open that calculator.</li>
       <li>
-        To go back to the grid, press <strong>All calculators</strong> at the top right of the window.
+        To go back to the grid, press <strong>All calculators</strong> at the top right of the window. The grid
+        comes back scrolled to where it was, so the next calculator near the one you used is still in view.
       </li>
       <li>To close the window, use the close button or press <kbd>Esc</kbd>.</li>
     </ol>

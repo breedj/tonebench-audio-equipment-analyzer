@@ -105,8 +105,13 @@ function setField(field: CalcField, typed: number) {
   emit('set', field.id, typedToBase(field, fieldUnitIndex(field, props.values), typed))
 }
 
+/** The boxes the current settings use; see `CalcField.shownWhen`. */
+const shownFields = computed(() =>
+  props.entry.spec.fields.filter((field) => field.shownWhen?.(effective.value) ?? true),
+)
+
 const readings = computed<CalcReading[]>(() =>
-  props.entry.spec.results.map((result) => {
+  props.entry.spec.results.filter((result) => result.shownWhen?.(effective.value) ?? true).map((result) => {
     const split = splitUnit(formatCalcResult(outputs.value[result.id] ?? null, result))
     return {
       id: result.id,
@@ -141,7 +146,7 @@ const readings = computed<CalcReading[]>(() =>
            the field's: seven tiles across half a dialog is 55 pixels each, where the shape is a
            smudge and "Blackman-Harris" is three dots. -->
       <CalcFieldCard
-        v-for="field in props.entry.spec.fields"
+        v-for="field in shownFields"
         :key="field.id"
         :class="field.control === 'tiles' ? 'sm:col-span-2' : ''"
         :field="field"

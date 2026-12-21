@@ -218,6 +218,12 @@ export interface CalcField {
    * one unit and read in another -- `catalogue.test.ts` holds that.
    */
   units?: readonly CalcFieldUnit[]
+  /**
+   * Whether the box is drawn, for a field that only some settings of another field use — the third
+   * digit of a five-band resistor (2026-12-21). Absent is always. A hidden field keeps its value, so
+   * switching back finds it where it was; `evaluate` must not read it while it is hidden.
+   */
+  shownWhen?: (values: CalcValues) => boolean
 }
 
 /** One figure the calculator answers. */
@@ -249,6 +255,8 @@ export interface CalcResult {
   /** At most one per calculator, drawn larger — the figure the calculator exists to produce. */
   primary?: boolean
   help?: string
+  /** Whether the row is drawn — see `CalcField.shownWhen`. Absent is always. */
+  shownWhen?: (values: CalcValues) => boolean
 }
 
 export type CalcValues = Readonly<Record<string, number>>

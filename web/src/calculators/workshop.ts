@@ -644,6 +644,10 @@ export const MULTIPLIER_COLOURS: readonly { label: string; power: number }[] = O
   Object.freeze({ label: 'Silver', power: -2 }),
 ])
 
+/**
+ * The tolerance band, IEC 60062. The last three are the precision colours a five- or six-band part
+ * uses, appended rather than sorted in so the positions of the first seven do not move.
+ */
 export const TOLERANCE_COLOURS: readonly { label: string; percent: number }[] = Object.freeze([
   Object.freeze({ label: 'Brown', percent: 1 }),
   Object.freeze({ label: 'Red', percent: 2 }),
@@ -652,10 +656,71 @@ export const TOLERANCE_COLOURS: readonly { label: string; percent: number }[] = 
   Object.freeze({ label: 'Violet', percent: 0.1 }),
   Object.freeze({ label: 'Gold', percent: 5 }),
   Object.freeze({ label: 'Silver', percent: 10 }),
+  Object.freeze({ label: 'Grey', percent: 0.01 }),
+  Object.freeze({ label: 'Orange', percent: 0.05 }),
+  Object.freeze({ label: 'Yellow', percent: 0.02 }),
 ])
 
+/** The sixth band of a six-band part: the temperature coefficient, IEC 60062, in ppm/K. */
+export const TEMPCO_COLOURS: readonly { label: string; ppm: number }[] = Object.freeze([
+  Object.freeze({ label: 'Black', ppm: 250 }),
+  Object.freeze({ label: 'Brown', ppm: 100 }),
+  Object.freeze({ label: 'Red', ppm: 50 }),
+  Object.freeze({ label: 'Orange', ppm: 15 }),
+  Object.freeze({ label: 'Yellow', ppm: 25 }),
+  Object.freeze({ label: 'Green', ppm: 20 }),
+  Object.freeze({ label: 'Blue', ppm: 10 }),
+  Object.freeze({ label: 'Violet', ppm: 5 }),
+  Object.freeze({ label: 'Grey', ppm: 1 }),
+])
+
+/** How many bands a part has: 3 to 6. */
+export const BAND_COUNTS: readonly number[] = Object.freeze([3, 4, 5, 6])
+
+/** A three-band part has no tolerance band, and is ±20 %. */
+export const NO_BAND_TOLERANCE_PERCENT = 20
+
+/** The band count a set of values names, 4 for anything else. */
+export function bandCountOf(values: Readonly<Record<string, number>>): number {
+  const count = Math.round(values.bands)
+  return BAND_COUNTS.includes(count) ? count : 4
+}
+
+/** The resistor a set of values describes, read the way its band count says. */
+export function readResistorBands(values: Readonly<Record<string, number>>): {
+  bands: number
+  digits: number[]
+  power: number
+  tolerancePercent: number
+  tempcoPpm: number | null
+  ohms: number
+} {
+  const digit = (id: string) => {
+    const raw = Math.round(values[id])
+    return BAND_COLOURS[raw] === undefined ? 0 : raw
+  }
+  const bands = bandCountOf(values)
+  const digits = bands >= 5 ? [digit('band1'), digit('band2'), digit('band3')] : [digit('band1'), digit('band2')]
+  const multiplier = MULTIPLIER_COLOURS[Math.round(values.multiplier)] ?? MULTIPLIER_COLOURS[0]
+  const tolerance = TOLERANCE_COLOURS[Math.round(values.tolerance)] ?? TOLERANCE_COLOURS[5]
+  const tempco = TEMPCO_COLOURS[Math.round(values.tempco)] ?? TEMPCO_COLOURS[1]
+  const significand = digits.reduce((sum, d) => sum * 10 + d, 0)
+  return {
+    bands,
+    digits,
+    power: multiplier.power,
+    tolerancePercent: bands === 3 ? NO_BAND_TOLERANCE_PERCENT : tolerance.percent,
+    tempcoPpm: bands === 6 ? tempco.ppm : null,
+    ohms: significand * Math.pow(10, multiplier.power),
+  }
+}
+
 /**
- * A four-band resistor read off its colours.
+ * A resistor of three to six bands read off its colours (three, five and six since 2026-12-21).
+ *
+ * <p>The band count decides what the bands mean, so it is a field of its own and the others are
+ * shown only where it uses them: a third digit on five and six, no tolerance band on three (±20 %),
+ * a temperature coefficient on six.</p>
  *
  * <p>Dropdowns of colour <em>names</em> rather than swatches, which is the one place this feature
  * gives something up for being generic: a swatch row would need a body component of its own. The
@@ -669,9 +734,17 @@ export const resistorColourCalculator: CalculatorSpec = {
       'black 0, brown 1, red 2, orange 3, yellow 4,',
       'green 5, blue 6, violet 7, grey 8, white 9',
     ],
-    text: 'Two digits and a power of ten. The multiplier band uses the same colours as the digits and adds gold for a tenth and silver for a hundredth, which is how values below 10 Ω are written. The tolerance band has its own list, which is why gold means a multiplier in one position and five per cent in the other.',
+    text: 'Two digits and a power of ten, or three digits on a five- or six-band part. The multiplier band uses the same colours as the digits and adds gold for a tenth and silver for a hundredth, which is how values below 10 Ω are written. The tolerance band has its own list, which is why gold means a multiplier in one position and five per cent in the other. A three-band part has no tolerance band and is ±20 %; a six-band part adds a temperature coefficient.',
+    source: 'IEC 60062. The precision tolerance colours (grey 0.01 %, yellow 0.02 %, orange 0.05 %) and the temperature-coefficient colours are that standard\'s; some charts give grey as 0.05 %.',
   },
   fields: [
+    {
+      id: 'bands',
+      label: 'Bands',
+      default: 4,
+      options: BAND_COUNTS.map((count) => ({ value: count, label: String(count) })),
+      note: 'Count the bands, including the tolerance band set apart at one end.',
+    },
     {
       id: 'band1',
       label: 'First band',
@@ -685,6 +758,13 @@ export const resistorColourCalculator: CalculatorSpec = {
       options: BAND_COLOURS.map((label, index) => ({ value: index, label })),
     },
     {
+      id: 'band3',
+      label: 'Third band',
+      default: 0,
+      options: BAND_COLOURS.map((label, index) => ({ value: index, label })),
+      shownWhen: (values) => bandCountOf(values) >= 5,
+    },
+    {
       id: 'multiplier',
       label: 'Multiplier',
       default: 2,
@@ -695,6 +775,14 @@ export const resistorColourCalculator: CalculatorSpec = {
       label: 'Tolerance',
       default: 5,
       options: TOLERANCE_COLOURS.map((entry, index) => ({ value: index, label: entry.label })),
+      shownWhen: (values) => bandCountOf(values) >= 4,
+    },
+    {
+      id: 'tempco',
+      label: 'Temperature coefficient',
+      default: 1,
+      options: TEMPCO_COLOURS.map((entry, index) => ({ value: index, label: entry.label })),
+      shownWhen: (values) => bandCountOf(values) === 6,
     },
   ],
   results: [
@@ -702,20 +790,24 @@ export const resistorColourCalculator: CalculatorSpec = {
     { id: 'tolerancePercent', tone: 'amber', label: 'Tolerance', format: 'percent' },
     { id: 'lowOhms', tone: 'slate', label: 'As low as', format: 'ohms' },
     { id: 'highOhms', tone: 'slate', label: 'As high as', format: 'ohms' },
+    {
+      id: 'tempcoPpm',
+      tone: 'red',
+      label: 'Temperature coefficient',
+      format: 'int',
+      unit: 'ppm/K',
+      shownWhen: (values) => bandCountOf(values) === 6,
+    },
   ],
   evaluate(values) {
-    const first = BAND_COLOURS[Math.round(values.band1)] === undefined ? 0 : Math.round(values.band1)
-    const second = BAND_COLOURS[Math.round(values.band2)] === undefined ? 0 : Math.round(values.band2)
-    const multiplier = MULTIPLIER_COLOURS[Math.round(values.multiplier)] ?? MULTIPLIER_COLOURS[0]
-    const tolerance = TOLERANCE_COLOURS[Math.round(values.tolerance)] ?? TOLERANCE_COLOURS[5]
-
-    const ohms = (first * 10 + second) * Math.pow(10, multiplier.power)
-    const spread = (ohms * tolerance.percent) / 100
+    const read = readResistorBands(values)
+    const spread = (read.ohms * read.tolerancePercent) / 100
     return {
-      ohms,
-      tolerancePercent: tolerance.percent,
-      lowOhms: ohms - spread,
-      highOhms: ohms + spread,
+      ohms: read.ohms,
+      tolerancePercent: read.tolerancePercent,
+      lowOhms: read.ohms - spread,
+      highOhms: read.ohms + spread,
+      tempcoPpm: read.tempcoPpm,
     }
   },
 }

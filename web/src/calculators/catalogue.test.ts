@@ -419,7 +419,9 @@ describe('the form that renders them', () => {
    */
   it('draws one field card per field, so no two selects share a render slot', () => {
     expect(form).toContain('<CalcFieldCard')
-    expect(form).toContain('v-for="field in props.entry.spec.fields"')
+    // The fields a band count or a mode leaves out are filtered first (CalcField.shownWhen), and
+    // each one that is left still gets a card of its own.
+    expect(form).toContain('v-for="field in shownFields"')
   })
 
   it('does not cache its option lists, which would give every select the first one', () => {

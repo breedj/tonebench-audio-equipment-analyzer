@@ -11,9 +11,12 @@ import { formatCalcValue } from '../spec'
 import {
   BAND_COLOURS,
   MULTIPLIER_COLOURS,
+  NO_BAND_TOLERANCE_PERCENT,
   ONE_PASCAL_DB_SPL,
+  TEMPCO_COLOURS,
   TOLERANCE_COLOURS,
   WINDOW_ENBW,
+  bandCountOf,
 } from '../workshop'
 import { figureNumber } from './figureBox'
 import type { FigureProps } from './figureBox'
@@ -517,13 +520,16 @@ export function resistorColourFigure(props: FigureProps): ResistorColourFigure {
     const raw = Math.round(figureNumber(props, id) ?? 0)
     return raw >= 0 && raw < length ? raw : 0
   }
+  const bandCount = bandCountOf({ bands: figureNumber(props, 'bands') ?? 4 })
   const first = index('band1', BAND_COLOURS.length)
   const second = index('band2', BAND_COLOURS.length)
+  const third = index('band3', BAND_COLOURS.length)
   const multiplier = index('multiplier', MULTIPLIER_COLOURS.length)
   const tolerance = index('tolerance', TOLERANCE_COLOURS.length)
+  const tempco = index('tempco', TEMPCO_COLOURS.length)
 
   const power = MULTIPLIER_COLOURS[multiplier].power
-  const percent = TOLERANCE_COLOURS[tolerance].percent
+  const percent = bandCount === 3 ? NO_BAND_TOLERANCE_PERCENT : TOLERANCE_COLOURS[tolerance].percent
   const ohms = figureNumber(props, 'ohms')
 
   const band = (x: number, label: string, reading: string, role: string): DrawnBand => ({
@@ -533,15 +539,29 @@ export function resistorColourFigure(props: FigureProps): ResistorColourFigure {
     role,
   })
 
-  return {
-    bands: [
-      band(232, BAND_COLOURS[first], String(first), '1st'),
-      band(282, BAND_COLOURS[second], String(second), '2nd'),
-      band(332, MULTIPLIER_COLOURS[multiplier].label, multiplierLabel(power), 'multiplier'),
-      band(474, TOLERANCE_COLOURS[tolerance].label, `± ${percent} %`, 'tolerance'),
-    ],
-    value: ohms === null ? '' : `${formatCalcValue(ohms, 'ohms')} ± ${percent} %`,
+  const value = ohms === null ? '' : `${formatCalcValue(ohms, 'ohms')} ± ${percent} %`
+  // Three digits close up to make room; the last bands sit apart at the far end, which is how a
+  // reader tells the ends of a part apart.
+  if (bandCount >= 5) {
+    const bands = [
+      band(222, BAND_COLOURS[first], String(first), '1st'),
+      band(262, BAND_COLOURS[second], String(second), '2nd'),
+      band(302, BAND_COLOURS[third], String(third), '3rd'),
+      band(342, MULTIPLIER_COLOURS[multiplier].label, multiplierLabel(power), 'multiplier'),
+      band(bandCount === 6 ? 424 : 474, TOLERANCE_COLOURS[tolerance].label, `± ${percent} %`, 'tolerance'),
+    ]
+    if (bandCount === 6) {
+      bands.push(band(512, TEMPCO_COLOURS[tempco].label, `${TEMPCO_COLOURS[tempco].ppm} ppm/K`, 'tempco'))
+    }
+    return { bands, value }
   }
+  const bands = [
+    band(232, BAND_COLOURS[first], String(first), '1st'),
+    band(282, BAND_COLOURS[second], String(second), '2nd'),
+    band(332, MULTIPLIER_COLOURS[multiplier].label, multiplierLabel(power), 'multiplier'),
+  ]
+  if (bandCount === 4) bands.push(band(474, TOLERANCE_COLOURS[tolerance].label, `± ${percent} %`, 'tolerance'))
+  return { bands, value }
 }
 
 /**

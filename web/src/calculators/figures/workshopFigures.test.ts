@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { insideFigureBox } from './figureBox'
 import {
   BAND_INK,
+  BODY_LEFT_X,
+  BODY_RIGHT_X,
   BAND_LEFT_X,
   BAND_RIGHT_X,
   BIN_BASE_Y,
@@ -279,5 +281,19 @@ describe('the resistor', () => {
     for (const label of ['Black', 'Brown', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Violet', 'Grey', 'White', 'Gold', 'Silver']) {
       expect(BAND_INK[label], label).toBeTruthy()
     }
+  })
+
+  it('draws as many bands as the part has, left to right, the tolerance set apart', () => {
+    const count = (bands: number) => resistorColourFigure(props({ bands, band1: 1, band2: 0, band3: 0, multiplier: 1, tolerance: 0, tempco: 2 }))
+    expect(count(3).bands.map((band) => band.role)).toEqual(['1st', '2nd', 'multiplier'])
+    expect(count(3).value).toBe('')
+    const six = count(6)
+    expect(six.bands.map((band) => band.role)).toEqual(['1st', '2nd', '3rd', 'multiplier', 'tolerance', 'tempco'])
+    expect(six.bands.at(-1)!.reading).toBe('50 ppm/K')
+    const xs = six.bands.map((band) => band.x)
+    expect([...xs].sort((a, b) => a - b)).toEqual(xs)
+    // Every band fits on the body.
+    for (const x of xs) expect(x).toBeGreaterThan(BODY_LEFT_X + 20)
+    for (const x of xs) expect(x + 22).toBeLessThan(BODY_RIGHT_X - 20)
   })
 })

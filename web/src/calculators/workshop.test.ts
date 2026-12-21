@@ -16,6 +16,8 @@ import {
   resistorColourCalculator,
   USABLE_FRACTION_OF_NYQUIST,
   WINDOW_ENBW,
+  TEMPCO_COLOURS,
+  TOLERANCE_COLOURS,
 } from './workshop'
 
 describe('FFT settings', () => {
@@ -288,5 +290,56 @@ describe('the resistor colour code', () => {
     expect(BAND_COLOURS[0]).toBe('Black')
     expect(BAND_COLOURS[9]).toBe('White')
     expect(BAND_COLOURS).toHaveLength(10)
+  })
+
+  // 2026-12-21: three, five and six bands, IEC 60062.
+  const tolerance = (label: string) => TOLERANCE_COLOURS.findIndex((entry) => entry.label === label)
+
+  it('reads a three-band part as two digits and a multiplier, at ±20 %', () => {
+    const outputs = resistorColourCalculator.evaluate({ bands: 3, band1: 4, band2: 7, multiplier: 2, tolerance: 0 })
+    expect(outputs.ohms).toBeCloseTo(4700, 9)
+    expect(outputs.tolerancePercent).toBe(20)
+    expect(outputs.lowOhms).toBeCloseTo(3760, 6)
+    expect(outputs.tempcoPpm).toBeNull()
+  })
+
+  it('reads a five-band part as three digits: brown-black-black-brown is 1 k', () => {
+    const outputs = resistorColourCalculator.evaluate({
+      bands: 5, band1: 1, band2: 0, band3: 0, multiplier: 1, tolerance: tolerance('Brown'),
+    })
+    expect(outputs.ohms).toBeCloseTo(1000, 9)
+    expect(outputs.tolerancePercent).toBe(1)
+    // Orange-white-violet-black is 397 ohm.
+    expect(resistorColourCalculator.evaluate({ bands: 5, band1: 3, band2: 9, band3: 7, multiplier: 0, tolerance: 0 }).ohms)
+      .toBeCloseTo(397, 9)
+  })
+
+  it('adds a temperature coefficient on six bands, and none on four', () => {
+    const red = TEMPCO_COLOURS.findIndex((entry) => entry.label === 'Red')
+    const six = resistorColourCalculator.evaluate({
+      bands: 6, band1: 2, band2: 4, band3: 9, multiplier: 2, tolerance: tolerance('Grey'), tempco: red,
+    })
+    expect(six.ohms).toBeCloseTo(24900, 9)
+    expect(six.tolerancePercent).toBe(0.01)
+    expect(six.tempcoPpm).toBe(50)
+    expect(resistorColourCalculator.evaluate({ bands: 4, band1: 1, band2: 0, multiplier: 2, tolerance: 5, tempco: red }).tempcoPpm)
+      .toBeNull()
+  })
+
+  it('shows the third digit, the tolerance and the tempco only where the band count uses them', () => {
+    const shown = (bands: number) =>
+      resistorColourCalculator.fields
+        .filter((field) => field.shownWhen?.({ bands }) ?? true)
+        .map((field) => field.id)
+    expect(shown(3)).toEqual(['bands', 'band1', 'band2', 'multiplier'])
+    expect(shown(4)).toEqual(['bands', 'band1', 'band2', 'multiplier', 'tolerance'])
+    expect(shown(5)).toEqual(['bands', 'band1', 'band2', 'band3', 'multiplier', 'tolerance'])
+    expect(shown(6)).toEqual(['bands', 'band1', 'band2', 'band3', 'multiplier', 'tolerance', 'tempco'])
+  })
+
+  it('keeps the first seven tolerance colours where they were', () => {
+    expect(TOLERANCE_COLOURS.slice(0, 7).map((entry) => entry.label)).toEqual([
+      'Brown', 'Red', 'Green', 'Blue', 'Violet', 'Gold', 'Silver',
+    ])
   })
 })

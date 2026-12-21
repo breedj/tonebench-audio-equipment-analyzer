@@ -519,11 +519,11 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     id: 'resistor-colour',
     label: 'Resistor colour code',
     section: 'workshop',
-    blurb: 'Four bands read off as a value and a tolerance.',
+    blurb: 'Three to six bands read off as a value, a tolerance and a temperature coefficient.',
     icon: 'resistor',
     figure: 'colour-bands',
     spec: resistorColourCalculator,
-    keywords: ['bands', 'colour', 'color', 'stripes', 'parts bin', 'tolerance'],
+    keywords: ['bands', 'colour', 'color', 'stripes', 'parts bin', 'tolerance', '3 band', '4 band', '5 band', '6 band', 'tempco', 'ppm', 'temperature coefficient'],
   }),
 
 ]) as readonly CalculatorEntry[]

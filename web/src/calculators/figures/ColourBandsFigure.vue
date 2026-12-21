@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * A four-band resistor with the bands drawn in their own colours.
+ * A resistor of three to six bands, drawn in their own colours.
  *
  * <p>The one figure here that is a picture of a physical object rather than of a quantity, which
  * is why it is the one that names literal colours and the one that does not follow the theme: a
@@ -31,7 +31,7 @@ const figure = computed(() => resistorColourFigure(props))
     <svg
       viewBox="0 0 750 194"
       role="img"
-      aria-label="A four-band resistor with its bands drawn in their own colours, each labelled with what it means, and the value they come to."
+      aria-label="A resistor of three to six bands, drawn in their own colours, each labelled with what it means, and the value they come to."
     >
       <path :d="`M60 100 H${BODY_LEFT_X} M${BODY_RIGHT_X} 100 H690`" class="faint" stroke-width="3" />
       <rect

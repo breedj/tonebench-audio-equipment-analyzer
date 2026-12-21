@@ -7,7 +7,7 @@ import ManualShot from '../components/ManualShot.vue'
     <h1>The calculators</h1>
 
     <p>
-      The calculators are a window of thirty-nine conversions and formulas. They cover audio, amplifier,
+      The calculators are a window of forty conversions and formulas. They cover audio, amplifier,
       loudspeaker and electronics work. They do the arithmetic a bench needs and the analyzer does not.
     </p>
 
@@ -140,7 +140,7 @@ import ManualShot from '../components/ManualShot.vue'
       </li>
     </ul>
     <p>
-      Thirty-five of the thirty-nine have a figure. Four do not: level units, the two dB ratios and adding
+      Thirty-six of the forty have a figure. Four do not: level units, the two dB ratios and adding
       levels. They have nothing to draw that their own boxes do not already say.
     </p>
     <p>
@@ -341,6 +341,12 @@ import ManualShot from '../components/ManualShot.vue'
               <li>Output transformer loads.</li>
               <li>Plate dissipation.</li>
               <li>Cathode bias resistors.</li>
+              <li>
+                A rectifier and its filter (<em>Rectifier and transformer</em>). Pick half wave, full wave with a
+                centre tap, or a bridge, and a resistive, capacitor-input or choke-input load, and the circuit is
+                drawn. Work from the transformer to the DC it gives, or back from the DC you want to the secondary
+                it needs. The factors are Hammond's, from its rectifier design guide.
+              </li>
               <li>Supply smoothing.</li>
               <li>Heater dropping resistors.</li>
             </ul>
@@ -436,6 +442,19 @@ import ManualShot from '../components/ManualShot.vue'
           <td>
             It uses half-space, which is how a sensitivity specification is measured. The same driver in free
             air reads about 3 dB less.
+          </td>
+        </tr>
+        <tr>
+          <td>Rectifier and transformer</td>
+          <td>
+            <p>
+              No losses: the rectifier's own drop and the transformer's regulation both come off the DC. A
+              centre-tapped secondary is the whole winding, so 350-0-350 is 700 V.
+            </p>
+            <p>
+              A capacitor-input supply gives two DC figures, the unloaded peak and the loaded average. A real
+              supply sits between them.
+            </p>
           </td>
         </tr>
         <tr>

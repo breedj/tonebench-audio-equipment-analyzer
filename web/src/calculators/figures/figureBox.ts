@@ -32,7 +32,7 @@ export const FIGURE_WIDTH = 750
 /**
  * Every figure the calculators draw, against its own box.
  *
- * <p>Thirty-five of the thirty-nine calculators earn one. The four that do not — level units, the
+ * <p>Thirty-six of the forty calculators earn one. The four that do not — level units, the
  * two dB ratios and adding levels — have nothing to draw that their own boxes do not already say,
  * and the designs give them no figure either.</p>
  *
@@ -77,6 +77,7 @@ export const FIGURE_BOXES = Object.freeze({
   'opt-load': { width: FIGURE_WIDTH, height: 226 },
   'plate-dissipation': { width: FIGURE_WIDTH, height: 160 },
   'cathode-bias': { width: FIGURE_WIDTH, height: 246 },
+  rectifier: { width: FIGURE_WIDTH, height: 232 },
   'psu-ripple': { width: FIGURE_WIDTH, height: 196 },
   'filament-dropper': { width: FIGURE_WIDTH, height: 232 },
   // Analyzer & workshop

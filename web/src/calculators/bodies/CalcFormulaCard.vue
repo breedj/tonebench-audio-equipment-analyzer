@@ -19,7 +19,7 @@
  * standing scheme — a tone belongs to a quantity and runs through its badge, its solved tint, its
  * result dot and its marks in the figure — so a line glowing in the current's orange says "this is
  * what filled the I box" without a word. The designs draw every used row violet, which is one card
- * seen on its own; across thirty-nine cards the quantity's own hue is worth more.</p>
+ * seen on its own; across forty cards the quantity's own hue is worth more.</p>
  *
  * <p>Shown for a relation calculator and no other: a one-directional `evaluate` has no steps to
  * mark, and a card listing formulas with nothing ever marked would be the explanation panel again

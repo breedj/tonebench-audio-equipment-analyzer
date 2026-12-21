@@ -39,6 +39,7 @@ import {
 } from './electrical'
 import type { FigureName } from './figures/figureBox'
 import { lcFilterCalculator, rcFilterCalculator } from './filters'
+import { rectifierCalculator } from './rectifier'
 import {
   amplitudeFormsCalculator,
   dbPowerRatioCalculator,
@@ -436,6 +437,17 @@ export const CALCULATORS: readonly CalculatorEntry[] = Object.freeze([
     spec: cathodeBiasCalculator,
     figure: 'cathode-bias',
     keywords: ['rk', 'self bias', 'bypass', 'cathode', 'valve'],
+  }),
+  Object.freeze({
+    id: 'rectifier',
+    label: 'Rectifier and transformer',
+    section: 'tube',
+    blurb: 'Pick the rectifier and its filter: the secondary a DC supply needs, or the DC a secondary gives.',
+    formula: 'V DC = k · V AC',
+    icon: 'plug',
+    spec: rectifierCalculator,
+    figure: 'rectifier',
+    keywords: ['psu', 'power supply', 'half wave', 'full wave', 'bridge', 'centre tap', 'center tap', 'choke input', 'capacitor input', 'hammond', 'diode', 'piv', 'secondary', 'b+'],
   }),
   Object.freeze({
     id: 'psu-ripple',

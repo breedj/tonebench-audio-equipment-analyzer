@@ -1058,6 +1058,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['fft-spectrum'],
   },
   {
+    term: 'Rectifier',
+    aliases: ['half wave', 'full wave', 'bridge rectifier', 'centre tap', 'center tap', 'choke input', 'capacitor input', 'PIV'],
+    definition:
+      'The diodes or valve that turn a transformer’s AC into DC. Half wave uses one half of each cycle, full wave both. A full-wave centre-tapped secondary counts as the whole winding. A capacitor after the rectifier charges to the peak; a choke first holds the DC near the average. The Rectifier and transformer calculator works out either end.',
+    see: ['calculators'],
+  },
+  {
     term: 'Reference',
     definition:
       'The signal you divide the output by. In a response measurement it is the sweep or the right input.',

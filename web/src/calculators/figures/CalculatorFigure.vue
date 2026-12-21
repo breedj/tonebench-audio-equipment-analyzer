@@ -37,6 +37,7 @@ import NyquistFigure from './NyquistFigure.vue'
 import OptLoadFigure from './OptLoadFigure.vue'
 import PlateDissipationFigure from './PlateDissipationFigure.vue'
 import PsuRippleFigure from './PsuRippleFigure.vue'
+import RectifierFigure from './RectifierFigure.vue'
 import LcFilterFigure from './LcFilterFigure.vue'
 import QBellFigure from './QBellFigure.vue'
 import RcFilterFigure from './RcFilterFigure.vue'
@@ -176,6 +177,11 @@ const props = defineProps<FigureProps & { figure: FigureName }>()
   />
   <CathodeBiasFigure
     v-else-if="props.figure === 'cathode-bias'"
+    :values="props.values"
+    :outputs="props.outputs"
+  />
+  <RectifierFigure
+    v-else-if="props.figure === 'rectifier'"
     :values="props.values"
     :outputs="props.outputs"
   />

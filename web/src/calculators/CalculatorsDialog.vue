@@ -21,8 +21,12 @@
  * at the top meant scrolling down again for every calculator tried in turn. The filter is left as it
  * was too, so the grid comes back the same height and the position still means the same tiles.
  * Reopening the dialog still starts at the top, by the rule above.</p>
+ *
+ * <p><b>It can be moved into a tab or a window of its own</b>, as the manual can (2026-12-21) --
+ * `standalone` is that page, mounted alone by main.ts for `?calculators=`. See popOut.ts, which is
+ * also how the figures typed so far go with it.</p>
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Modal from '../components/Modal.vue'
 import PanelIcon from '../components/PanelIcon.vue'
 import PickerSectionHeading from '../components/PickerSectionHeading.vue'
@@ -31,8 +35,17 @@ import CalculatorForm from './bodies/CalculatorForm.vue'
 import { CALCULATORS, calculatorById, matchesQuery, type CalculatorEntry } from './catalogue'
 import { CALCULATOR_SECTIONS, calculatorSection } from './sections'
 import { defaultValues } from './spec'
+import {
+  CALCULATORS_QUERY,
+  CALCULATORS_WINDOW,
+  CALCULATORS_WINDOW_FEATURES,
+  calculatorIdFrom,
+  calculatorsUrl,
+  takeHandoff,
+  writeHandoff,
+} from './popOut'
 
-const props = defineProps<{ open: boolean }>()
+const props = withDefaults(defineProps<{ open?: boolean; standalone?: boolean }>(), { open: false, standalone: false })
 const emit = defineEmits<{ close: [] }>()
 
 /** Null is the launcher grid. */
@@ -84,6 +97,55 @@ watch(
 
 const current = computed(() => (openId.value === null ? null : (calculatorById(openId.value) ?? null)))
 
+/** Shown: the dialog while open, the page always. */
+const shown = computed(() => props.open || props.standalone)
+
+/**
+ * Moves the calculators out of the app, at the calculator that is open (or the grid), carrying the
+ * figures typed so far. A blocked pop-up leaves the dialog where it is, rather than closing it on
+ * nothing -- the manual's rule.
+ */
+function popOut(as: 'tab' | 'window') {
+  writeHandoff({ values: values.value, touched: touched.value, recent: recent.value })
+  const url = calculatorsUrl(window.location.href, openId.value)
+  const opened = as === 'tab' ? window.open(url, '_blank') : window.open(url, CALCULATORS_WINDOW, CALCULATORS_WINDOW_FEATURES)
+  if (!opened) return
+  opened.focus()
+  emit('close')
+}
+
+if (props.standalone) {
+  const handoff = takeHandoff()
+  if (handoff) {
+    values.value = handoff.values
+    touched.value = handoff.touched
+    recent.value = handoff.recent.filter((id) => calculatorById(id)).slice(0, RECENT_MAX)
+  }
+  const wanted = calculatorIdFrom(window.location.search)
+  const entry = wanted ? calculatorById(wanted) : undefined
+  if (entry) openCalculator(entry)
+
+  // The address follows the calculator, so a reload or a bookmark lands where the reader was.
+  watch(
+    current,
+    (entry) => {
+      const url = new URL(window.location.href)
+      url.searchParams.set(CALCULATORS_QUERY, entry?.id ?? '')
+      window.history.replaceState(null, '', url)
+      document.title = entry ? `${entry.label} – Tonebench calculators` : 'Tonebench calculators'
+    },
+    { immediate: true },
+  )
+
+  // On a page of its own there is no dialog for the key to bubble to, so Ctrl K is the window's.
+  const onWindowKeydown = (event: KeyboardEvent) => onKeydown(event)
+  onMounted(() => {
+    window.addEventListener('keydown', onWindowKeydown)
+    if (openId.value === null) nextTick(() => filterRef.value?.focus())
+  })
+  onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown))
+}
+
 const matching = computed(() => CALCULATORS.filter((entry) => matchesQuery(entry, query.value)))
 
 const sections = computed(() =>
@@ -110,6 +172,7 @@ const LAUNCHER_SUBTITLE =
  * did nothing at all until the pointer had been inside the grid.</p>
  */
 function onKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented) return
   if (!(event.key === 'k' || event.key === 'K')) return
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return
   if (openId.value !== null) return
@@ -160,6 +223,7 @@ function set(entryId: string, fieldId: string, value: number) {
 <template>
   <Modal
     :open="props.open"
+    :page="props.standalone"
     size="xl"
     ground
     flush
@@ -207,8 +271,35 @@ function set(entryId: string, fieldId: string, value: number) {
          light one, inverted in the dark, where a black button on a near-black header would be
          invisible. The two utilities after it narrow it to the header row's height: Tailwind orders
          utilities after components, so they beat what the class @applies. -->
-    <template v-if="current" #header-right>
-      <button type="button" class="btn-primary mr-1 h-8 px-2.5" @click="backToGrid">
+    <template #header-right>
+      <!-- Move the calculators out of the app, as the manual's header does. Not offered once out. -->
+      <template v-if="!props.standalone">
+        <button
+          type="button"
+          class="flex size-10 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+          aria-label="Open the calculators in a new tab"
+          title="Open in a new tab"
+          @click="popOut('tab')"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            <path d="M12 11v5M9.5 13.5h5" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="flex size-10 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+          aria-label="Open the calculators in a new window"
+          title="Open in a new window"
+          @click="popOut('window')"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 4h6v6M20 4l-8 8" />
+            <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+          </svg>
+        </button>
+      </template>
+      <button v-if="current" type="button" class="btn-primary mr-1 ml-1 h-8 px-2.5" @click="backToGrid">
         <svg
           width="14"
           height="14"
@@ -228,7 +319,7 @@ function set(entryId: string, fieldId: string, value: number) {
 
     <!-- Gated on `open`: the dialog is mounted for the life of the app, as every dialog here is, so
          without this the whole grid and its figures would render on every start for nothing. -->
-    <div v-if="props.open" ref="contentRef" class="flex flex-col gap-3.5 p-4">
+    <div v-if="shown" ref="contentRef" class="flex flex-col gap-3.5 p-4">
       <CalculatorForm
         v-if="current"
         :key="current.id"

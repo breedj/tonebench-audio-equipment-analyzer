@@ -42,8 +42,14 @@ const props = withDefaults(
      * ground tone, which is what makes a card read as a card.
      */
     flush?: boolean
+    /**
+     * Draw the same header and body as a whole browser page rather than a dialog -- a tool moved
+     * out of the app into a tab or a window of its own (the calculators, `?calculators=`). No
+     * close button, there being nothing to return to, and `open` is not read.
+     */
+    page?: boolean
   }>(),
-  { subtitle: undefined, size: 'md', flush: false, icon: undefined, tone: 'blue', ground: false },
+  { subtitle: undefined, size: 'md', flush: false, icon: undefined, tone: 'blue', ground: false, page: false },
 )
 const emit = defineEmits<{ close: [] }>()
 
@@ -72,7 +78,7 @@ const WIDTHS = { md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-[800px]', full: 'ma
  */
 function syncOpen(open: boolean) {
   const dialog = dialogRef.value
-  if (!dialog) return
+  if (!dialog || props.page) return
   if (open && !dialog.open) dialog.showModal()
   else if (!open && dialog.open) dialog.close()
 }
@@ -97,10 +103,14 @@ function onCancel(e: Event) {
 </script>
 
 <template>
-  <dialog
+  <component
+    :is="props.page ? 'div' : 'dialog'"
     ref="dialogRef"
-    class="m-auto w-full overflow-hidden rounded-2xl border border-neutral-200 bg-[var(--surface-panel)] p-0 text-neutral-900 backdrop:bg-black/40 open:flex open:flex-col dark:border-neutral-800 dark:text-neutral-100"
-    :class="WIDTHS[props.size]"
+    :class="
+      props.page
+        ? 'flex h-dvh w-full flex-col overflow-hidden bg-[var(--surface-panel)] text-neutral-900 dark:text-neutral-100'
+        : ['m-auto w-full overflow-hidden rounded-2xl border border-neutral-200 bg-[var(--surface-panel)] p-0 text-neutral-900 backdrop:bg-black/40 open:flex open:flex-col dark:border-neutral-800 dark:text-neutral-100', WIDTHS[props.size]]
+    "
     @cancel="onCancel"
   >
     <div
@@ -127,6 +137,7 @@ function onCancel(e: Event) {
       </div>
       <slot name="header-right" />
       <button
+        v-if="!props.page"
         type="button"
         class="shrink-0 rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
         :class="titled ? 'flex size-10 items-center justify-center' : ''"
@@ -179,5 +190,5 @@ function onCancel(e: Event) {
     >
       <slot name="footer" />
     </div>
-  </dialog>
+  </component>
 </template>

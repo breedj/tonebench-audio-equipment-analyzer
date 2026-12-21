@@ -98,6 +98,12 @@ import ManualShot from '../components/ManualShot.vue'
       <li>To close the window, use the close button or press <kbd>Esc</kbd>.</li>
     </ol>
     <p>
+      The two buttons beside the close button move the calculators out of the app, into a new browser tab or a
+      window of their own, the same as the manual's. That is useful on a second monitor, or to keep a calculator
+      open while you measure. The calculator that is open goes with them, and so do the figures you have typed.
+      The tab or window keeps its address, so a reload or a bookmark comes back to the same calculator.
+    </p>
+    <p>
       The filter box at the top matches names, descriptions and the units each calculator deals in. Press
       <kbd>Ctrl</kbd> <kbd>K</kbd> to reach it. Typing <code>dBu</code> finds <em>Level units</em>. Typing
       <code>AWG</code> finds <em>Cable resistance</em>.

@@ -9,9 +9,16 @@ import './composables/useAppTheme'
 // nothing from the bench, so a second copy of the app there would only open a second stream and
 // restore a second set of settings for a page nobody is measuring on. The page id is read by the
 // dialog itself; an empty or unknown one is the contents.
-if (new URLSearchParams(window.location.search).has('manual')) {
+//
+// `?calculators=<id>` is the calculators the same way (calculators/popOut.ts), for the same reason:
+// they read nothing from the bench either.
+const query = new URLSearchParams(window.location.search)
+if (query.has('manual')) {
   const { default: ManualDialog } = await import('./manual/ManualDialog.vue')
   createApp(ManualDialog, { standalone: true }).mount('#app')
+} else if (query.has('calculators')) {
+  const { default: CalculatorsDialog } = await import('./calculators/CalculatorsDialog.vue')
+  createApp(CalculatorsDialog, { standalone: true }).mount('#app')
 } else {
   const { default: App } = await import('./App.vue')
   createApp(App).mount('#app')

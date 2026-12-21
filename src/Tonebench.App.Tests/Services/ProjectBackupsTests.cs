@@ -292,4 +292,41 @@ public class ProjectBackupsTests : IDisposable
         Assert.Equal(ProjectBackupConfig.DefaultKeep, ProjectBackupConfig.Default.Keep);
         Assert.Equal(10, ProjectBackupConfig.DefaultKeep);
     }
+
+    /// <summary>
+    /// A project replaced by New or deleted from the recent list is copied into its backups first,
+    /// which is what the question put to the user says -- so its last state can be restored.
+    /// </summary>
+    [Fact]
+    public async Task Replacing_OrDeletingAProject_KeepsACopyOfItFirst()
+    {
+        var replaced = await _session.CreateAsync(In("replaced"), "replaced", null, Ct);
+        await new ProjectRepository(_factory).CreateTypeAsync(replaced.Id, "FftSpectrum", "before", null, "{}", Ct);
+        var deleted = await _session.CreateAsync(In("deleted"), "deleted", null, Ct);
+        await new ProjectRepository(_factory).CreateTypeAsync(deleted.Id, "FftSpectrum", "last", null, "{}", Ct);
+        await _session.CloseAsync(Ct);
+
+        Assert.True((await _session.InspectTargetAsync(replaced.Path, Ct)).KeepsBackup);
+
+        await _session.CreateAsync(replaced.Path, "new", null, Ct, overwrite: true);
+        await _session.CloseAsync(Ct);
+        await _session.DeleteProjectFileAsync(deleted.Path, Ct);
+
+        Assert.Equal(["before"], await TypeNamesInAsync(Assert.Single(_backups.List(replaced.Path)).Path));
+        Assert.Equal(["last"], await TypeNamesInAsync(Assert.Single(_backups.List(deleted.Path)).Path));
+        Assert.False(File.Exists(deleted.Path));
+    }
+
+    [Fact]
+    public async Task SwitchedOff_AReplacedProjectIsNotCopied_AndTheTargetSaysSo()
+    {
+        await _config.SetAsync(ConfigRepository.ProjectBackupsKey, """{"enabled":false,"keep":10}""", Ct);
+        var info = await _session.CreateAsync(In("plain"), "plain", null, Ct);
+        await _session.CloseAsync(Ct);
+
+        Assert.False((await _session.InspectTargetAsync(info.Path, Ct)).KeepsBackup);
+        await _session.DeleteProjectFileAsync(info.Path, Ct);
+
+        Assert.Empty(_backups.List(info.Path));
+    }
 }

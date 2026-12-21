@@ -216,6 +216,7 @@ namespace Tonebench.App.Json;
 [JsonSerializable(typeof(RecentProjectResponse))]
 [JsonSerializable(typeof(IEnumerable<RecentProjectResponse>))]
 [JsonSerializable(typeof(RemoveRecentProjectRequest))]
+[JsonSerializable(typeof(ProjectFileTarget))]
 // The transfer surface. Only the four roots: the nested records are reachable from them, which is
 // the question the generated context actually answers on a trimmed build (see AppJsonContextTests).
 [JsonSerializable(typeof(ProjectContentsResponse))]

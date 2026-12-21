@@ -3665,6 +3665,8 @@ export interface CreateProjectRequest {
   notes: string | null
   /** Absolute; `.tbench` is appended when missing. */
   path: string
+  /** Replace a project file already at `path` -- only after the user has been asked. */
+  overwrite?: boolean
 }
 
 export interface SaveProjectAsRequest extends CreateProjectRequest {
@@ -3758,6 +3760,19 @@ export interface ProjectTransfer {
 export interface ProjectPropertiesRequest {
   name: string
   notes: string | null
+}
+
+/** What a file would be to New, Save As or the recent list's delete -- asked before the question is put to the user. */
+export interface ProjectFileTarget {
+  /** The path the action would use, with the project extension added where it was missing. */
+  path: string
+  exists: boolean
+  /** A Tonebench project file -- the only kind of file the app replaces or deletes. */
+  isProject: boolean
+  /** The project that is open now, which neither action may replace. */
+  isOpen: boolean
+  /** A copy goes into its automatic backups first. */
+  keepsBackup: boolean
 }
 
 export interface RecentProject {
@@ -6365,7 +6380,12 @@ export const api = {
 
   listRecentProjects: () => request<RecentProject[]>('/projects/recent'),
 
-  removeRecentProject: (path: string) => request<void>('/projects/recent/remove', { method: 'POST', body: JSON.stringify({ path }) }),
+  /** With `deleteFile`, the project file is deleted as well; refused for the open project and for anything that is not one. */
+  removeRecentProject: (path: string, deleteFile = false) =>
+    request<void>('/projects/recent/remove', { method: 'POST', body: JSON.stringify({ path, deleteFile }) }),
+
+  /** What the file at `path` would be to New, Save As or the recent list's delete. Advice only: each action checks again. */
+  inspectProjectTarget: (path: string) => request<ProjectFileTarget>(`/project/target?path=${encodeURIComponent(path)}`),
 
   getStartupConfig: () => request<StartupConfig>('/config/startup'),
 

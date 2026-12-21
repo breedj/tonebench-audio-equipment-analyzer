@@ -14,7 +14,7 @@ import TonebenchLogo from './TonebenchLogo.vue'
 
 const emit = defineEmits<{ open: []; new: []; openRecent: [path: string] }>()
 
-const { recent, error: recentError, load: loadRecent, remove: removeRecent } = useRecentProjects()
+const { recent, error: recentError, load: loadRecent, removeAsking: removeRecent } = useRecentProjects()
 const { showWelcomeOnStartup, load: loadStartup, setShowWelcomeOnStartup } = useStartupConfig()
 const { openManual } = useManual()
 const version = ref<string | null>(null)
@@ -198,9 +198,9 @@ onMounted(async () => {
             <button
               type="button"
               class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
-              title="Remove from this list (the file is not touched)"
+              :title="entry.exists ? 'Remove from this list, or delete the file as well' : 'Remove from this list'"
               aria-label="Remove from recent projects"
-              @click="removeRecent(entry.path)"
+              @click="removeRecent(entry)"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                 <path d="M6 6l12 12M18 6L6 18" />

@@ -25,7 +25,12 @@ public static class ProjectSessionEndpoints
             RunAsync(async () => ToResponse(await session.OpenAsync(request.Path, ct))));
 
         project.MapPost("/create", (CreateProjectRequest request, ProjectSessionService session, CancellationToken ct) =>
-            RunAsync(async () => ToResponse(await session.CreateAsync(request.Path, request.Name, request.Notes, ct))));
+            RunAsync(async () => ToResponse(await session.CreateAsync(request.Path, request.Name, request.Notes, ct, request.Overwrite))));
+
+        // What a file would be to New, Save As or the recent list's delete, so the question put to
+        // the user can say what will happen. Advice only: each of those checks again itself.
+        project.MapGet("/target", (string path, ProjectSessionService session, CancellationToken ct) =>
+            RunAsync<ProjectFileTarget>(async () => await session.InspectTargetAsync(path, ct)));
 
         project.MapPost("/close", (ProjectSessionService session, CancellationToken ct) =>
             RunAsync(async () =>
@@ -47,7 +52,8 @@ public static class ProjectSessionEndpoints
             }));
 
         project.MapPost("/save-as", (SaveProjectAsRequest request, ProjectSessionService session, CancellationToken ct) =>
-            RunAsync(async () => ToResponse(await session.SaveAsAsync(request.Path, request.Name, request.Notes, request.IncludeResults, ct))));
+            RunAsync(async () => ToResponse(await session.SaveAsAsync(
+                request.Path, request.Name, request.Notes, request.IncludeResults, ct, request.Overwrite))));
 
         project.MapPut("/properties", (ProjectPropertiesRequest request, ProjectSessionService session, CancellationToken ct) =>
             RunAsync(async () => ToResponse(await session.UpdatePropertiesAsync(request.Name, request.Notes, ct))));
@@ -120,11 +126,17 @@ public static class ProjectSessionEndpoints
                 new RecentProjectResponse(e.Path, e.Name, e.LastOpenedUtc, File.Exists(e.Path))));
         });
 
-        projects.MapPost("/recent/remove", async (RemoveRecentProjectRequest request, ProjectSessionService session, CancellationToken ct) =>
-        {
-            await session.RemoveRecentAsync(request.Path, ct);
-            return Results.NoContent();
-        });
+        // DeleteFile deletes the file as well -- the user's answer to the question the welcome
+        // screen asks -- and is refused for the open project and for anything that is not one.
+        projects.MapPost("/recent/remove", (RemoveRecentProjectRequest request, ProjectSessionService session, CancellationToken ct) =>
+            RunAsync(async () =>
+            {
+                if (request.DeleteFile)
+                    await session.DeleteProjectFileAsync(request.Path, ct);
+                else
+                    await session.RemoveRecentAsync(request.Path, ct);
+                return (ProjectSessionResponse?)null;
+            }));
 
         app.MapGet("/api/files/browse", (string? path, string? ext, FileBrowserService browser) =>
         {
@@ -245,18 +257,21 @@ public sealed record ProjectSessionResponse(bool Open, string? Path, ProjectResp
 
 public sealed record OpenProjectRequest(string Path);
 
-public sealed record CreateProjectRequest(string Name, string? Notes, string Path);
+/// <param name="Overwrite">Replace a project file already at <paramref name="Path"/>; the user has been asked.</param>
+public sealed record CreateProjectRequest(string Name, string? Notes, string Path, bool Overwrite = false);
 
 public sealed record DeleteProjectRequest(string Path);
 
 /// <param name="IncludeResults">Copy the whole file (results included) rather than a fresh file with the measurement types only.</param>
-public sealed record SaveProjectAsRequest(string Name, string? Notes, string Path, bool IncludeResults);
+/// <param name="Overwrite">Replace a project file already at <paramref name="Path"/>; the user has been asked.</param>
+public sealed record SaveProjectAsRequest(string Name, string? Notes, string Path, bool IncludeResults, bool Overwrite = false);
 
 public sealed record ProjectPropertiesRequest(string Name, string? Notes);
 
 public sealed record RecentProjectResponse(string Path, string Name, DateTimeOffset LastOpenedUtc, bool Exists);
 
-public sealed record RemoveRecentProjectRequest(string Path);
+/// <param name="DeleteFile">Delete the project file as well as forgetting it.</param>
+public sealed record RemoveRecentProjectRequest(string Path, bool DeleteFile = false);
 
 /// <summary>
 /// One project file's measurements and saved results. <paramref name="Path"/> is always the file

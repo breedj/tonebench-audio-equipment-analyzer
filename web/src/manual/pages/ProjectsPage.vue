@@ -102,8 +102,14 @@ const nameClash = `flowchart TD
         <strong>file not found</strong>.
       </li>
       <li>
-        The ✕ beside an entry removes it from the list. It does not touch the file. A file on a drive that is
-        unplugged right now is not gone, so the choice is yours.
+        The ✕ beside an entry asks what to do. <strong>Remove from list</strong> takes it off the list and leaves
+        the file alone. It is the default, so <kbd>Enter</kbd> picks it. <strong>Delete file</strong> deletes the
+        project file as well. When automatic backups are on, a copy goes into the backups first, so you can get it
+        back from <strong>Project ▸ Backups…</strong>.
+      </li>
+      <li>
+        An entry marked <strong>file not found</strong> is only taken off the list, with no question. A file on a
+        drive that is unplugged right now is not gone, so the app never deletes anything for that entry.
       </li>
     </ul>
     <p>
@@ -251,8 +257,10 @@ const nameClash = `flowchart TD
       into it.
     </p>
     <p>
-      The app adds <code>.tbench</code> if you leave it off. It refuses a name that is already taken in that
-      folder. It does not overwrite. The <strong>Create</strong> button stays grey until the dialog has a name and
+      The app adds <code>.tbench</code> if you leave it off. If a project file with that name is already in that
+      folder, the app asks whether to replace it. <strong>Replace</strong> deletes the old project and every
+      measurement in it. When automatic backups are on, a copy of the old file goes into the backups first. The app
+      never replaces the project you have open, or a file that is not a Tonebench project. The <strong>Create</strong> button stays grey until the dialog has a name and
       an absolute path (one that starts at a drive or at <code>/</code>). A line beside the buttons says what is
       missing.
     </p>
@@ -283,7 +291,8 @@ const nameClash = `flowchart TD
     <p>
       The dialog is titled <strong>Save project as…</strong>. It starts with the current name and description. The
       location starts empty on purpose, because you choose where the copy goes. It cannot be the file you have
-      open. The app saves changed measurements first, so the copy is what you see on screen.
+      open. The app saves changed measurements first, so the copy is what you see on screen. If a project file is
+      already at that location, the app asks before it replaces it, the same as <strong>New…</strong> does.
     </p>
     <p>
       <strong>Include results</strong> is ticked by default. Ticked, the app copies the whole file, stored results

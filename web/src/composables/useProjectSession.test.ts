@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, type Project, type ProjectSession } from '../api/client'
+import { api, type Project, type ProjectFileTarget, type ProjectSession } from '../api/client'
 import { useConfirm } from './useConfirm'
 import { useProjects } from './useProjects'
 import { useProjectSession } from './useProjectSession'
 
 const amp: Project = { id: 1, name: 'GM70 amp', notes: null, createdUtc: '2026-09-19T10:00:00Z' }
+
+function free(path: string): ProjectFileTarget {
+  return { path, exists: false, isProject: false, isOpen: false, keepsBackup: false }
+}
 
 function session(project: Project | null, path: string | null): ProjectSession {
   return { open: project !== null, path, project }
@@ -27,6 +31,7 @@ describe('useProjectSession', () => {
     vi.spyOn(api, 'cancelRuns').mockResolvedValue(undefined as never)
     vi.spyOn(api, 'stopAcquisition').mockResolvedValue(undefined as never)
     vi.spyOn(api, 'setGenerator').mockResolvedValue(undefined as never)
+    vi.spyOn(api, 'inspectProjectTarget').mockImplementation(async (path) => free(path))
     await useProjects().refreshSession()
   })
 
@@ -170,7 +175,7 @@ describe('useProjectSession', () => {
 
     expect(done).toBe(true)
     expect(order).toEqual(['saveDirty', 'saveAs'])
-    expect(saveAs).toHaveBeenCalledWith({ name: 'copy', notes: null, path: 'C:\\P\\copy.tbench', includeResults: true })
+    expect(saveAs).toHaveBeenCalledWith({ name: 'copy', notes: null, path: 'C:\\P\\copy.tbench', includeResults: true, overwrite: false })
     expect(useProjects().currentProject.value?.name).toBe('copy')
   })
 
@@ -187,5 +192,66 @@ describe('useProjectSession', () => {
 
     expect(useProjects().currentProject.value?.name).toBe('renamed')
     expect(listTypes).not.toHaveBeenCalled()
+  })
+  describe('a project file already at the path', () => {
+    const taken = (keepsBackup: boolean): ProjectFileTarget =>
+      ({ path: 'C:\\P\\amp.tbench', exists: true, isProject: true, isOpen: false, keepsBackup })
+
+    it('new: asks before replacing it, and sends overwrite only once Replace is pressed', async () => {
+      vi.spyOn(api, 'inspectProjectTarget').mockResolvedValue(taken(true))
+      const create = vi.spyOn(api, 'createProject').mockImplementation(async (req) => {
+        current = session(amp, req.path)
+        return current
+      })
+
+      const pending = useProjectSession().create({ name: 'new', notes: null, path: 'C:\\P\\amp' })
+      await vi.waitFor(() => expect(useConfirm().state.value?.title).toBe('Replace project'))
+      expect(useConfirm().state.value?.danger).toBe(true)
+      expect(useConfirm().state.value?.message).toContain('C:\\P\\amp.tbench already exists')
+      expect(useConfirm().state.value?.message).toContain('Project ▸ Backups')
+      useConfirm().answer(true)
+
+      expect(await pending).toBe(true)
+      expect(create).toHaveBeenCalledWith({ name: 'new', notes: null, path: 'C:\\P\\amp', overwrite: true })
+    })
+
+    it('new: cancelling the question creates nothing', async () => {
+      vi.spyOn(api, 'inspectProjectTarget').mockResolvedValue(taken(false))
+      const create = vi.spyOn(api, 'createProject')
+
+      const pending = useProjectSession().create({ name: 'new', notes: null, path: 'C:\\P\\amp' })
+      await vi.waitFor(() => expect(useConfirm().state.value).not.toBeNull())
+      expect(useConfirm().state.value?.message).toContain('This cannot be undone.')
+      useConfirm().answer(false)
+
+      expect(await pending).toBe(false)
+      expect(create).not.toHaveBeenCalled()
+    })
+
+    it('save as: asks before anything is saved or stopped', async () => {
+      current = session(amp, 'C:\\P\\open.tbench')
+      await useProjects().refreshSession()
+      vi.spyOn(api, 'inspectProjectTarget').mockResolvedValue(taken(true))
+      const saveAs = vi.spyOn(api, 'saveProjectAs')
+      const saveDirty = vi.fn(async () => {})
+
+      const pending = useProjectSession().saveAs(
+        { name: 'copy', notes: null, path: 'C:\\P\\amp', includeResults: true }, saveDirty)
+      await vi.waitFor(() => expect(useConfirm().state.value).not.toBeNull())
+      useConfirm().answer(false)
+
+      expect(await pending).toBe(false)
+      expect(saveDirty).not.toHaveBeenCalled()
+      expect(saveAs).not.toHaveBeenCalled()
+    })
+
+    it('is not asked about where it cannot be replaced -- the server says why instead', async () => {
+      vi.spyOn(api, 'inspectProjectTarget').mockResolvedValue({ ...taken(true), isProject: false })
+      const create = vi.spyOn(api, 'createProject').mockRejectedValue(new Error('not a Tonebench project file'))
+
+      await expect(useProjectSession().create({ name: 'n', notes: null, path: 'C:\\P\\amp' })).rejects.toThrow('not a Tonebench')
+      expect(useConfirm().state.value).toBeNull()
+      expect(create).toHaveBeenCalledWith({ name: 'n', notes: null, path: 'C:\\P\\amp', overwrite: false })
+    })
   })
 })

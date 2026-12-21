@@ -7,10 +7,19 @@ export interface ConfirmOptions {
   cancelLabel?: string
   /** Red confirm button, for the one thing here that cannot be undone. */
   danger?: boolean
+  /**
+   * A third button between Cancel and confirm, for a question with two ways forward -- the recent
+   * list's "Remove from list" beside "Delete file". It takes the focus, so Enter does the milder
+   * of the two. Only `choose` can tell it apart from Cancel.
+   */
+  alternativeLabel?: string
 }
 
+/** Which button answered a `choose` question. Escape and the dialog's close are `cancel`. */
+export type ConfirmChoice = 'confirm' | 'alternative' | 'cancel'
+
 interface ConfirmState extends ConfirmOptions {
-  resolve: (confirmed: boolean) => void
+  resolve: (choice: ConfirmChoice) => void
 }
 
 /**
@@ -23,18 +32,23 @@ interface ConfirmState extends ConfirmOptions {
 const state = ref<ConfirmState | null>(null)
 
 export function useConfirm() {
-  function confirm(options: ConfirmOptions): Promise<boolean> {
-    state.value?.resolve(false)
-    return new Promise<boolean>((resolve) => {
+  function choose(options: ConfirmOptions): Promise<ConfirmChoice> {
+    state.value?.resolve('cancel')
+    return new Promise<ConfirmChoice>((resolve) => {
       state.value = { ...options, resolve }
     })
   }
 
-  function answer(confirmed: boolean) {
-    const pending = state.value
-    state.value = null
-    pending?.resolve(confirmed)
+  async function confirm(options: ConfirmOptions): Promise<boolean> {
+    return (await choose(options)) === 'confirm'
   }
 
-  return { state, confirm, answer }
+  /** `true` and `false` are the two-button dialog's answers; a choice names any of the three. */
+  function answer(choice: boolean | ConfirmChoice) {
+    const pending = state.value
+    state.value = null
+    pending?.resolve(choice === true ? 'confirm' : choice === false ? 'cancel' : choice)
+  }
+
+  return { state, choose, confirm, answer }
 }

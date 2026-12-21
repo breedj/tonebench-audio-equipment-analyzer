@@ -315,6 +315,116 @@ public class ProjectSessionServiceTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => _session.CreateAsync(In("one"), "again", null, CancellationToken.None));
     }
 
+    /// <summary>
+    /// New over a project file that exists, the user having said Replace: the old file's contents
+    /// are gone and the new project is open at its path. Checked on the measurement types, the old
+    /// project's own row being what a half-done replace would leave behind.
+    /// </summary>
+    [Fact]
+    public async Task Create_WithOverwrite_ReplacesAProjectThatIsNotOpen()
+    {
+        var old = await _session.CreateAsync(In("amp"), "old", null, CancellationToken.None);
+        await new ProjectRepository(_factory).CreateTypeAsync(old.Id, "FftSpectrum", "noise", null, "{}", CancellationToken.None);
+        await _session.CreateAsync(In("other"), "other", null, CancellationToken.None);
+
+        var info = await _session.CreateAsync(In("amp"), "new", null, CancellationToken.None, overwrite: true);
+
+        Assert.Equal(In("amp.tbench"), info.Path);
+        Assert.Equal("new", info.Name);
+        Assert.Empty(await new ProjectRepository(_factory).ListTypesAsync(info.Id, CancellationToken.None));
+        Assert.Equal(
+            [In("amp.tbench"), In("other.tbench")],
+            (await _session.ReadRecentAsync(CancellationToken.None)).Entries.Select(e => e.Path));
+    }
+
+    /// <summary>
+    /// What Replace never reaches: the project that is open (closing it to replace it would be a
+    /// delete the user never asked for), and a file that is not a project at all -- the path came
+    /// from a form, and the app deletes nothing it cannot recognise. Both are left as they were.
+    /// </summary>
+    [Fact]
+    public async Task Overwrite_RefusesTheOpenProject_AndAFileThatIsNotAProject()
+    {
+        var open = await _session.CreateAsync(In("open"), "open", null, CancellationToken.None);
+        await File.WriteAllTextAsync(In("notes.tbench"), "not a database");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _session.CreateAsync(In("open"), "again", null, CancellationToken.None, overwrite: true));
+        await Assert.ThrowsAsync<ProjectFileException>(
+            () => _session.CreateAsync(In("notes"), "n", null, CancellationToken.None, overwrite: true));
+        await Assert.ThrowsAsync<ProjectFileException>(
+            () => _session.SaveAsAsync(In("notes"), "n", null, true, CancellationToken.None, overwrite: true));
+
+        Assert.Equal(open.Path, _current.Path);
+        Assert.Equal("open", (await _session.ReadRecentAsync(CancellationToken.None)).Entries.Single().Name);
+        Assert.Equal("not a database", await File.ReadAllTextAsync(In("notes.tbench")));
+    }
+
+    [Fact]
+    public async Task SaveAs_WithOverwrite_ReplacesAProjectThatIsNotOpen()
+    {
+        var target = await _session.CreateAsync(In("target"), "target", null, CancellationToken.None);
+        await new ProjectRepository(_factory).CreateTypeAsync(target.Id, "FftSpectrum", "stale", null, "{}", CancellationToken.None);
+        var source = await _session.CreateAsync(In("source"), "source", null, CancellationToken.None);
+        await new ProjectRepository(_factory).CreateTypeAsync(source.Id, "FftSpectrum", "fresh", null, "{}", CancellationToken.None);
+
+        var copy = await _session.SaveAsAsync(In("target"), "copy", null, includeResults: true, CancellationToken.None, overwrite: true);
+
+        Assert.Equal(In("target.tbench"), _current.Path);
+        Assert.Equal(["fresh"], (await new ProjectRepository(_factory).ListTypesAsync(copy.Id, CancellationToken.None)).Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task DeleteProjectFile_DeletesAProjectThatIsNotOpen_AndForgetsIt()
+    {
+        await _session.CreateAsync(In("gone"), "gone", null, CancellationToken.None);
+        var kept = await _session.CreateAsync(In("kept"), "kept", null, CancellationToken.None);
+        await _session.CloseAsync(CancellationToken.None);
+
+        await _session.DeleteProjectFileAsync(In("gone.tbench"), CancellationToken.None);
+
+        Assert.False(File.Exists(In("gone.tbench")));
+        Assert.True(File.Exists(kept.Path));
+        Assert.Equal([kept.Path], (await _session.ReadRecentAsync(CancellationToken.None)).Entries.Select(e => e.Path));
+    }
+
+    /// <summary>
+    /// The open project goes through Project ▸ Delete, which closes it first; a file that is not a
+    /// project is never deleted; and an entry whose file is already gone is simply forgotten.
+    /// </summary>
+    [Fact]
+    public async Task DeleteProjectFile_RefusesTheOpenProject_AndAFileThatIsNotAProject_AndForgetsAMissingOne()
+    {
+        await _session.CreateAsync(In("missing"), "missing", null, CancellationToken.None);
+        var open = await _session.CreateAsync(In("open"), "open", null, CancellationToken.None);
+        File.Delete(In("missing.tbench"));
+        await File.WriteAllTextAsync(In("notes.tbench"), "not a database");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _session.DeleteProjectFileAsync(open.Path, CancellationToken.None));
+        await Assert.ThrowsAsync<ProjectFileException>(() => _session.DeleteProjectFileAsync(In("notes.tbench"), CancellationToken.None));
+        await _session.DeleteProjectFileAsync(In("missing.tbench"), CancellationToken.None);
+
+        Assert.True(File.Exists(open.Path));
+        Assert.True(File.Exists(In("notes.tbench")));
+        Assert.Equal([open.Path], (await _session.ReadRecentAsync(CancellationToken.None)).Entries.Select(e => e.Path));
+    }
+
+    [Fact]
+    public async Task InspectTarget_SaysWhatAFileWouldBe_WithTheExtensionAdded()
+    {
+        var open = await _session.CreateAsync(In("open"), "open", null, CancellationToken.None);
+        await File.WriteAllTextAsync(In("notes.tbench"), "not a database");
+
+        var free = await _session.InspectTargetAsync(In("free"), CancellationToken.None);
+        Assert.Equal(new ProjectFileTarget(In("free.tbench"), false, false, false, false), free);
+
+        var self = await _session.InspectTargetAsync(In("open"), CancellationToken.None);
+        Assert.Equal(new ProjectFileTarget(open.Path, true, true, true, false), self);
+
+        var other = await _session.InspectTargetAsync(In("notes.tbench"), CancellationToken.None);
+        Assert.Equal(new ProjectFileTarget(In("notes.tbench"), true, false, false, false), other);
+    }
+
     [Fact]
     public async Task UpdateProperties_RenamesTheProject_InTheFileAndTheRecentList()
     {

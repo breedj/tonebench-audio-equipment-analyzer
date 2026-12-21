@@ -63,9 +63,33 @@ export function useProjectSession() {
     return true
   }
 
+  /**
+   * Asks before New or Save As replaces a project file that is already there. `null` is "do not
+   * go on"; otherwise whether to send `overwrite`. A file that cannot be replaced -- the open
+   * project, or something that is not a project -- is not asked about: the server refuses it with
+   * a message saying why, which is better than a Replace button that then fails.
+   */
+  async function askToReplace(path: string): Promise<boolean | null> {
+    const target = await api.inspectProjectTarget(path)
+    if (!target.exists || !target.isProject || target.isOpen) return false
+
+    const after = target.keepsBackup
+      ? 'A copy of it is kept in its automatic backups, and can be restored from Project ▸ Backups….'
+      : 'This cannot be undone.'
+    const ok = await useConfirm().confirm({
+      title: 'Replace project',
+      message: `${target.path} already exists. Replace it? Every measurement stored in it is deleted. ${after}`,
+      confirmLabel: 'Replace',
+      danger: true,
+    })
+    return ok ? true : null
+  }
+
   async function create(req: CreateProjectRequest): Promise<boolean> {
+    const overwrite = await askToReplace(req.path)
+    if (overwrite === null) return false
     if (!(await prepareToLeave())) return false
-    await run(() => api.createProject(req))
+    await run(() => api.createProject({ ...req, overwrite }))
     await afterChange()
     return true
   }
@@ -118,9 +142,11 @@ export function useProjectSession() {
    */
   async function saveAs(req: SaveProjectAsRequest, saveDirty: () => Promise<void>): Promise<boolean> {
     if (!projects.currentProject.value) return false
+    const overwrite = await askToReplace(req.path)
+    if (overwrite === null) return false
     await saveDirty()
     await stopRun()
-    await run(() => api.saveProjectAs(req))
+    await run(() => api.saveProjectAs({ ...req, overwrite }))
     await afterChange()
     return true
   }

@@ -14,6 +14,16 @@ namespace Tonebench.App.Services;
 public sealed record ProjectSessionInfo(string Path, long Id, string Name, string? Notes, DateTimeOffset CreatedUtc);
 
 /// <summary>
+/// What a file would be to New, Save As or the recent list's delete, asked before the question is
+/// put to the user so the question can say what will happen.
+/// </summary>
+/// <param name="Path">The path the action would use: normalized, with the project extension added where it is missing.</param>
+/// <param name="IsProject">It exists and is a Tonebench project file -- the only kind of file this app replaces or deletes.</param>
+/// <param name="IsOpen">It is the project that is open now, which neither action may replace.</param>
+/// <param name="KeepsBackup">A copy goes into its automatic backups before it is replaced or deleted.</param>
+public sealed record ProjectFileTarget(string Path, bool Exists, bool IsProject, bool IsOpen, bool KeepsBackup);
+
+/// <summary>
 /// The open project file: opens, creates, closes, deletes and copies them, and is the only writer
 /// of <see cref="CurrentProjectFile"/>.
 ///
@@ -97,7 +107,11 @@ public sealed class ProjectSessionService(
         }
     }
 
-    public async Task<ProjectSessionInfo> CreateAsync(string path, string name, string? notes, CancellationToken ct)
+    /// <param name="overwrite">
+    /// Replace a project file already at <paramref name="path"/>, the user having been asked. Never
+    /// the open project and never a file that is not a project; a copy goes to its backups first.
+    /// </param>
+    public async Task<ProjectSessionInfo> CreateAsync(string path, string name, string? notes, CancellationToken ct, bool overwrite = false)
     {
         string full = ProjectPaths.EnsureExtension(ProjectPaths.Normalize(path));
         name = RequireName(name);
@@ -107,7 +121,15 @@ public sealed class ProjectSessionService(
         {
             ThrowIfBusy();
             if (File.Exists(full))
-                throw new InvalidOperationException($"'{full}' already exists. Open it, or choose another name.");
+            {
+                if (!overwrite)
+                    throw new InvalidOperationException($"'{full}' already exists. Open it, or choose another name.");
+                if (_current is { } open && RecentProjects.PathComparer.Equals(open.Path, full))
+                    throw new InvalidOperationException("That is the project that is open now; it cannot be replaced. Choose another name.");
+
+                // Before the close: a refusal here leaves the user in the project they had open.
+                await DestroyProjectFileAsync(full, "replaced by a new project", ct);
+            }
 
             await CloseCoreAsync(ct);
 
@@ -146,19 +168,8 @@ public sealed class ProjectSessionService(
 
             await CloseCoreAsync(ct);
 
-            foreach (string candidate in new[] { info.Path, info.Path + "-wal", info.Path + "-shm" })
-            {
-                if (File.Exists(candidate))
-                    File.Delete(candidate);
-            }
-
-            await WriteDocumentAsync(
-                ConfigRepository.RecentProjectsKey,
-                new RecentProjectsConfig(RecentProjects.Remove((await ReadRecentAsync(ct)).Entries, info.Path)), ct);
-
-            var last = await ReadDocumentAsync(ConfigRepository.LastOpenedProjectKey, LastOpenedProjectConfig.Default, ct);
-            if (last.Path is not null && RecentProjects.PathComparer.Equals(last.Path, info.Path))
-                await WriteDocumentAsync(ConfigRepository.LastOpenedProjectKey, LastOpenedProjectConfig.Default, ct);
+            DeleteFiles(info.Path);
+            await ForgetAsync(info.Path, ct);
 
             logger.LogInformation("Project deleted: {Path}", info.Path);
         }
@@ -175,7 +186,9 @@ public sealed class ProjectSessionService(
     /// project row and the measurement types only. The caller saves dirty types first — this copies
     /// what is stored.
     /// </summary>
-    public async Task<ProjectSessionInfo> SaveAsAsync(string path, string name, string? notes, bool includeResults, CancellationToken ct)
+    /// <param name="overwrite">Replace a project file already there, as <see cref="CreateAsync"/>'s does.</param>
+    public async Task<ProjectSessionInfo> SaveAsAsync(
+        string path, string name, string? notes, bool includeResults, CancellationToken ct, bool overwrite = false)
     {
         string full = ProjectPaths.EnsureExtension(ProjectPaths.Normalize(path));
         name = RequireName(name);
@@ -188,7 +201,11 @@ public sealed class ProjectSessionService(
             if (RecentProjects.PathComparer.Equals(full, source.Path))
                 throw new InvalidOperationException("Choose a different file: that is the project that is open now.");
             if (File.Exists(full))
-                throw new InvalidOperationException($"'{full}' already exists. Choose another name.");
+            {
+                if (!overwrite)
+                    throw new InvalidOperationException($"'{full}' already exists. Choose another name.");
+                await DestroyProjectFileAsync(full, "replaced by Save As", ct);
+            }
 
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
 
@@ -515,6 +532,49 @@ public sealed class ProjectSessionService(
     public Task<RecentProjectsConfig> ReadRecentAsync(CancellationToken ct) =>
         ReadDocumentAsync(ConfigRepository.RecentProjectsKey, RecentProjectsConfig.Default, ct);
 
+    /// <summary>
+    /// What the file at <paramref name="path"/> is, for the question New, Save As and the recent
+    /// list's delete put to the user. Outside <c>_lock</c> for the reason the other-file
+    /// <see cref="ReadContentsAsync(string, CancellationToken)"/> gives: it reads a file that is
+    /// not this session's, and the answer is advice -- each action checks again under the lock.
+    /// </summary>
+    public async Task<ProjectFileTarget> InspectTargetAsync(string path, CancellationToken ct)
+    {
+        string full = ProjectPaths.EnsureExtension(ProjectPaths.Normalize(path));
+        bool exists = File.Exists(full);
+        bool isOpen = Current is { } open && RecentProjects.PathComparer.Equals(open.Path, full);
+        bool isProject = exists && backups?.IsBackup(full) != true && await IsProjectFileAsync(full, ct);
+        bool keepsBackup = isProject && backups is not null
+            && (await ConfigEndpoints.ReadProjectBackupsAsync(config, ct)).Enabled;
+        return new ProjectFileTarget(full, exists, isProject, isOpen, keepsBackup);
+    }
+
+    /// <summary>
+    /// Deletes a project file that is not open -- the recent list's "Delete file", asked from the
+    /// welcome screen -- and forgets it. A file already gone is only forgotten. The open project is
+    /// refused: Project ▸ Delete is the one place that closes and deletes it, and asks how.
+    /// </summary>
+    public async Task DeleteProjectFileAsync(string path, CancellationToken ct)
+    {
+        string full = ProjectPaths.Normalize(path);
+
+        await _lock.WaitAsync(ct);
+        try
+        {
+            if (_current is { } open && RecentProjects.PathComparer.Equals(open.Path, full))
+                throw new InvalidOperationException("That is the project that is open now. Delete it with Project ▸ Delete….");
+
+            if (File.Exists(full))
+                await DestroyProjectFileAsync(full, "deleted from the recent projects list", ct);
+            else
+                await ForgetAsync(full, ct);
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     public async Task RemoveRecentAsync(string path, CancellationToken ct)
     {
         await _lock.WaitAsync(ct);
@@ -728,6 +788,94 @@ public sealed class ProjectSessionService(
                 $"'{path}' holds {projects.Count} projects ({string.Join(", ", projects.Select(p => $"'{p.Name}'"))}). "
                     + "That is a database from before projects were one file each, not a project file; it cannot be opened here."),
         };
+    }
+
+    /// <summary>
+    /// Deletes a project file that is not open, after keeping a copy of it in its backups where they
+    /// are on. Called under <c>_lock</c>. Refuses anything that is not a Tonebench project file --
+    /// the path came from a form or a list, and this is the one place the app deletes a file it did
+    /// not just create -- and refuses outright if the promised copy cannot be made, the question the
+    /// user answered having said one would be.
+    /// </summary>
+    private async Task DestroyProjectFileAsync(string full, string reason, CancellationToken ct)
+    {
+        if (backups?.IsBackup(full) == true)
+            throw new ProjectFileException($"'{full}' is one of Tonebench's automatic backups; it is left alone.");
+        if (!await IsProjectFileAsync(full, ct))
+            throw new ProjectFileException($"'{full}' is not a Tonebench project file, so it is left alone. Choose another name.");
+
+        var settings = await ConfigEndpoints.ReadProjectBackupsAsync(config, ct);
+        if (backups is not null && settings.Enabled && backups.HasChangedSinceLastBackup(full))
+        {
+            // Not skipped when the file fails quick_check, unlike the open's backup: this copy may be
+            // the last of the file, which outweighs pushing an older copy out of the set.
+            try
+            {
+                var entry = await backups.CreateAsync(full, settings.Keep, ct);
+                logger.LogInformation("Project backed up before it was {Reason}: {Path} -> {Backup}", reason, full, entry.Path);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Could not back up {Path} before it was {Reason}; it is left alone", full, reason);
+                throw new InvalidOperationException($"Could not keep a copy of '{full}' first, so it was left alone: {ex.Message}");
+            }
+        }
+
+        // The backup reads the file through a pooled connection, and an idle pooled handle keeps it
+        // undeletable on Windows. Process-wide, as CloseCoreAsync's is: the open project's own
+        // repositories simply open fresh connections.
+        SqliteConnection.ClearAllPools();
+        DeleteFiles(full);
+        await ForgetAsync(full, ct);
+        logger.LogInformation("Project file {Reason}: {Path}", reason, full);
+    }
+
+    /// <summary>The file, its WAL and its shared-memory file. Nothing goes to a recycle bin.</summary>
+    private static void DeleteFiles(string full)
+    {
+        foreach (string candidate in new[] { full, full + "-wal", full + "-shm" })
+        {
+            if (File.Exists(candidate))
+                File.Delete(candidate);
+        }
+    }
+
+    /// <summary>Takes a file that is gone off the recent list, and off the last-opened document if it is the one named there.</summary>
+    private async Task ForgetAsync(string full, CancellationToken ct)
+    {
+        await WriteDocumentAsync(
+            ConfigRepository.RecentProjectsKey,
+            new RecentProjectsConfig(RecentProjects.Remove((await ReadRecentAsync(ct)).Entries, full)), ct);
+
+        var last = await ReadDocumentAsync(ConfigRepository.LastOpenedProjectKey, LastOpenedProjectConfig.Default, ct);
+        if (last.Path is not null && RecentProjects.PathComparer.Equals(last.Path, full))
+            await WriteDocumentAsync(ConfigRepository.LastOpenedProjectKey, LastOpenedProjectConfig.Default, ct);
+    }
+
+    /// <summary>
+    /// The file has SQLite's header and a <c>schema_version</c> table. Read through a plain unpooled
+    /// connection -- no pragmas, no migration -- so asking changes nothing and leaves nothing open.
+    /// </summary>
+    private static async Task<bool> IsProjectFileAsync(string full, CancellationToken ct)
+    {
+        if (!File.Exists(full) || !await LooksLikeSqliteAsync(full, ct))
+            return false;
+        try
+        {
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = full,
+                Mode = SqliteOpenMode.ReadWrite,
+                Pooling = false,
+            }.ToString();
+            await using var connection = new SqliteConnection(connectionString);
+            await connection.OpenAsync(ct);
+            return await TableExistsAsync(connection, "schema_version");
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
     }
 
     internal static async Task<bool> LooksLikeSqliteAsync(string path, CancellationToken ct)

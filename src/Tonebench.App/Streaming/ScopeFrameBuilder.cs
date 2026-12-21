@@ -112,6 +112,11 @@ public sealed record ScopeResidual(
 /// for it rather than with its position in the list.
 /// </param>
 /// <param name="SourceA">The record channel operand A reads, and <paramref name="SourceB"/> B's.</param>
+/// <param name="ConstantA">
+/// The number operand A is instead of an input, or null where it reads <paramref name="SourceA"/>;
+/// <paramref name="ConstantB"/> the same for B. See <see cref="WaveformMath.UnitOf(WaveformOperation, bool, bool)"/>
+/// for what the number is in.
+/// </param>
 public sealed record ScopeMath(
     int Slot,
     WaveformOperation Operation,
@@ -121,7 +126,9 @@ public sealed record ScopeMath(
     MinMax[]? Columns,
     float[]? Samples,
     ScopeSliceMeasurements Measurements,
-    int ClampedSamples);
+    int ClampedSamples,
+    double? ConstantA = null,
+    double? ConstantB = null);
 
 /// <summary>
 /// The X–Y figure — one channel against the other, with time thrown away. A goniometer, a
@@ -337,14 +344,17 @@ public static class ScopeFrameBuilder
         WaveformOperation operation,
         int sourceA,
         int sourceB,
-        int maxColumns = DefaultMaxColumns)
+        int maxColumns = DefaultMaxColumns,
+        double? constantA = null,
+        double? constantB = null)
     {
-        var (values, clamped) = Combine(record, operation, sourceA, sourceB, slice.FirstFrame, slice.FrameCount);
+        var (values, clamped) = Combine(
+            record, operation, sourceA, sourceB, slice.FirstFrame, slice.FrameCount, constantA, constantB);
         if (values is null)
             return null;
 
         var measurements = ScopeSliceMeasurements.Of(values, record.SampleRateHz, slice.X0);
-        var unit = WaveformMath.UnitOf(operation);
+        var unit = WaveformMath.UnitOf(operation, constantA is not null, constantB is not null);
 
         // The same shape as the slice by construction rather than by repeating its own test: two
         // traces on one x array cannot be one raw and the other decimated.
@@ -353,12 +363,14 @@ public static class ScopeFrameBuilder
             var samples = new float[values.Length];
             for (int i = 0; i < values.Length; i++)
                 samples[i] = (float)values[i];
-            return new ScopeMath(slot, operation, sourceA, sourceB, unit, Columns: null, samples, measurements, clamped);
+            return new ScopeMath(
+                slot, operation, sourceA, sourceB, unit, Columns: null, samples, measurements, clamped, constantA, constantB);
         }
 
         var columns = new MinMax[slice.Columns!.Length];
         SpectrumDecimator.DecimateLinear(values, columns);
-        return new ScopeMath(slot, operation, sourceA, sourceB, unit, columns, Samples: null, measurements, clamped);
+        return new ScopeMath(
+            slot, operation, sourceA, sourceB, unit, columns, Samples: null, measurements, clamped, constantA, constantB);
     }
 
     /// <summary>
@@ -366,12 +378,19 @@ public static class ScopeFrameBuilder
     /// counterpart, and absent on a window that names nothing for the same reason.
     /// </summary>
     public static ScopeSliceMeasurements? MathGate(
-        ScopeRecord record, WaveformOperation operation, int sourceA, int sourceB, double fromS, double toS)
+        ScopeRecord record,
+        WaveformOperation operation,
+        int sourceA,
+        int sourceB,
+        double fromS,
+        double toS,
+        double? constantA = null,
+        double? constantB = null)
     {
         if (FrameRange(record, fromS, toS) is not { } range)
             return null;
 
-        var (values, _) = Combine(record, operation, sourceA, sourceB, range.First, range.Count);
+        var (values, _) = Combine(record, operation, sourceA, sourceB, range.First, range.Count, constantA, constantB);
         if (values is null)
             return null;
 
@@ -392,7 +411,14 @@ public static class ScopeFrameBuilder
     /// names that the record has not is refused only where it would really have been used.</para>
     /// </remarks>
     private static (double[]? Values, int Clamped) Combine(
-        ScopeRecord record, WaveformOperation operation, int sourceA, int sourceB, int firstFrame, int frameCount)
+        ScopeRecord record,
+        WaveformOperation operation,
+        int sourceA,
+        int sourceB,
+        int firstFrame,
+        int frameCount,
+        double? constantA = null,
+        double? constantB = null)
     {
         if (frameCount <= 0)
             return (null, 0);
@@ -400,21 +426,38 @@ public static class ScopeFrameBuilder
         // were never signals, and A - B of them would read as a differential measurement.
         if (record.IsEnvelope)
             return (null, 0);
-        if (WaveformMath.NeedsA(operation) && !HasChannel(record, sourceA))
+        // A typed number stands in for an operand of an operation that combines two, and never for
+        // both: a one-operand operation of a number is a flat line, and two numbers are not a trace.
+        if ((constantA is not null || constantB is not null)
+            && (!WaveformMath.TakesConstant(operation) || (constantA is not null && constantB is not null)))
             return (null, 0);
-        if (WaveformMath.NeedsB(operation) && !HasChannel(record, sourceB))
+        if (WaveformMath.NeedsA(operation) && constantA is null && !HasChannel(record, sourceA))
+            return (null, 0);
+        if (WaveformMath.NeedsB(operation) && constantB is null && !HasChannel(record, sourceB))
             return (null, 0);
 
-        var a = WaveformMath.NeedsA(operation)
-            ? record.Channels[sourceA].AsSpan(firstFrame, frameCount)
-            : ReadOnlySpan<double>.Empty;
-        var b = WaveformMath.NeedsB(operation)
-            ? record.Channels[sourceB].AsSpan(firstFrame, frameCount)
-            : ReadOnlySpan<double>.Empty;
+        var a = !WaveformMath.NeedsA(operation)
+            ? ReadOnlySpan<double>.Empty
+            : constantA is { } ka
+                ? Filled(ka, frameCount)
+                : record.Channels[sourceA].AsSpan(firstFrame, frameCount);
+        var b = !WaveformMath.NeedsB(operation)
+            ? ReadOnlySpan<double>.Empty
+            : constantB is { } kb
+                ? Filled(kb, frameCount)
+                : record.Channels[sourceB].AsSpan(firstFrame, frameCount);
 
         var values = new double[frameCount];
         int clamped = WaveformMath.Apply(operation, a, b, record.SampleRateHz, values);
         return (values, clamped);
+    }
+
+    /// <summary>A typed number as an operand: the same figure at every sample.</summary>
+    private static double[] Filled(double value, int frameCount)
+    {
+        var filled = new double[frameCount];
+        Array.Fill(filled, value);
+        return filled;
     }
 
     /// <summary>Whether the record holds the channel a source names.</summary>

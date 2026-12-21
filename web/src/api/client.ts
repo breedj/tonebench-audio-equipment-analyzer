@@ -1917,6 +1917,9 @@ export interface ScopeMathSlice {
   gated: ScopeSliceMeasurements | null
   /** How many samples A / B railed on at ±1000; zero for every other operation. */
   clampedSamples: number
+  /** The number operand A was instead of an input, or null; `constantB` B's. Absent from older servers. */
+  constantA?: number | null
+  constantB?: number | null
 }
 
 /**

@@ -7,7 +7,7 @@ import type {
 import { formatHz } from '../response/format'
 import { formatScopeTime, toChartMs } from './timeAxis'
 import { formatVolts } from './voltAxis'
-import { formatMathValue, mathLabel, mathUnitOf, type ScopeMathOperation } from './math'
+import { formatMathValue, mathLabel, mathUnitOf, type ScopeMathOperation, type ScopeMathUnit } from './math'
 
 /**
  * One channel's readings as the Measurements panel and the report both print them — one function,
@@ -161,7 +161,8 @@ export function mathReadings(
   source: ScopeReadingSource = 'window',
 ): ScopeReading[] {
   if (!math) return []
-  const unit = mathUnitOf(math.operation as ScopeMathOperation)
+  // The slice's own unit, which the server works out with its operands: A x 10 is volts, not V².
+  const unit = (math.unit as ScopeMathUnit | undefined) ?? mathUnitOf(math.operation as ScopeMathOperation)
   const measurements = source === 'gate' ? math.gated : math.measurements
   const rows = scopeReadings(measurements, 1, (value) => formatMathValue(value, unit))
 

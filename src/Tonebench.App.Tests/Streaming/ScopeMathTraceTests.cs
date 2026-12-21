@@ -296,4 +296,115 @@ public class ScopeMathTraceTests
         using var document = JsonDocument.Parse(json);
         Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("periodS").ValueKind);
     }
+
+    // -----------------------------------------------------------------------
+    // A typed number for an operand (2026-12-21)
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// A number in place of an input: added or subtracted it is an offset in volts, multiplying it
+    /// is a plain factor that keeps the trace in volts, and so is dividing by it -- while a number
+    /// divided by a trace is the ratio of that many volts to it.
+    /// </summary>
+    [Theory]
+    [InlineData(WaveformOperation.AMinusB, 0.5, null, WaveformMathUnit.Volt)]
+    [InlineData(WaveformOperation.APlusB, null, 0.25, WaveformMathUnit.Volt)]
+    [InlineData(WaveformOperation.ATimesB, null, 10.0, WaveformMathUnit.Volt)]
+    [InlineData(WaveformOperation.ADivB, null, 4.0, WaveformMathUnit.Volt)]
+    [InlineData(WaveformOperation.ADivB, 2.0, null, WaveformMathUnit.Ratio)]
+    [InlineData(WaveformOperation.BMinusA, 0.5, null, WaveformMathUnit.Volt)]
+    public void ANumberForAnOperand_IsThatNumberAtEverySample_InTheUnitTheOperationMeans(
+        WaveformOperation operation, double? constantA, double? constantB, WaveformMathUnit unit)
+    {
+        var record = DifferentialPair(4_800);
+        var slice = ScopeFrameBuilder.Window(record, channel: 0, fromS: 0.0, toS: 0.001);
+        var math = ScopeFrameBuilder.MathTrace(
+            record, slice, 1, operation, 0, 1, constantA: constantA, constantB: constantB);
+
+        Assert.NotNull(math);
+        Assert.Equal(unit, math!.Unit);
+        Assert.Equal(constantA, math.ConstantA);
+        Assert.Equal(constantB, math.ConstantB);
+
+        // Against arithmetic on the record's own samples, sample for sample.
+        int first = slice.FirstFrame;
+        for (int i = 0; i < math.Samples!.Length; i++)
+        {
+            double a = constantA ?? record.Channels[0][first + i];
+            double b = constantB ?? record.Channels[1][first + i];
+            double expected = operation switch
+            {
+                WaveformOperation.AMinusB => a - b,
+                WaveformOperation.BMinusA => b - a,
+                WaveformOperation.APlusB => a + b,
+                WaveformOperation.ATimesB => a * b,
+                WaveformOperation.ADivB => Math.Clamp(a / b, -WaveformMath.DivisionLimit, WaveformMath.DivisionLimit),
+                _ => throw new InvalidOperationException(),
+            };
+            Assert.Equal(expected, math.Samples[i], 5);
+        }
+    }
+
+    /// <summary>
+    /// A number reads no input, so a measurement capturing only the left input can still draw
+    /// L - 0.5, and the gate is computed the same way as the trace.
+    /// </summary>
+    [Fact]
+    public void ANumberForAnOperand_NeedsNoSecondInput_AndGatesLikeTheTrace()
+    {
+        var mono = new ScopeRecord(
+            [Enumerable.Repeat(1.0, 4_800).ToArray()], SampleRateHz, FirstIndex: 0, TriggerPosition: 0, Epoch: 0,
+            Spliced: false, Forced: false);
+        var slice = ScopeFrameBuilder.Overview(mono, channel: 0);
+
+        var math = ScopeFrameBuilder.MathTrace(mono, slice, 1, WaveformOperation.AMinusB, 0, 1, constantB: 0.25);
+        Assert.NotNull(math);
+        Assert.Equal(0.75, math!.Measurements.MeanV, 9);
+
+        var gated = ScopeFrameBuilder.MathGate(mono, WaveformOperation.AMinusB, 0, 1, 0.01, 0.02, constantB: 0.25);
+        Assert.NotNull(gated);
+        Assert.Equal(0.75, gated!.MeanV, 9);
+    }
+
+    /// <summary>
+    /// Never on an operation that reads one input, where the trace would be a flat line nobody
+    /// asked for, and never for both operands at once.
+    /// </summary>
+    [Fact]
+    public void ANumber_IsRefusedForAOneInputOperation_AndForBothOperands()
+    {
+        var record = DifferentialPair(4_800);
+        var slice = ScopeFrameBuilder.Overview(record, channel: 0);
+
+        Assert.Null(ScopeFrameBuilder.MathTrace(record, slice, 1, WaveformOperation.NegateA, 0, 1, constantA: 1.0));
+        Assert.Null(ScopeFrameBuilder.MathTrace(record, slice, 1, WaveformOperation.AMinusB, 0, 1, constantA: 1.0, constantB: 2.0));
+    }
+
+    /// <summary>The query token: k and a number, in the invariant culture, and refused where it cannot apply.</summary>
+    [Fact]
+    public void TheQuery_ReadsANumberAsKAndTheNumber()
+    {
+        Assert.True(OscilloscopeEndpoints.TryParseMath("ATimesB:ch0:k10", 1, out var times, out _));
+        Assert.Equal(10.0, times!.Value.ConstantB);
+        Assert.Null(times.Value.ConstantA);
+        Assert.Equal(0, times.Value.SourceA);
+
+        Assert.True(OscilloscopeEndpoints.TryParseMath("AMinusB:k-1.5e-3:ch1", 2, out var minus, out _));
+        Assert.Equal(-0.0015, minus!.Value.ConstantA);
+        Assert.Equal(1, minus.Value.SourceB);
+
+        Assert.False(OscilloscopeEndpoints.TryParseMath("AMinusB:ch0:k", 1, out _, out var empty));
+        Assert.NotNull(empty);
+        Assert.False(OscilloscopeEndpoints.TryParseMath("AMinusB:ch0:kNaN", 1, out _, out _));
+        Assert.False(OscilloscopeEndpoints.TryParseMath("AMinusB:ch0:kabc", 1, out _, out _));
+        Assert.False(OscilloscopeEndpoints.TryParseMath("AMinusB:k1:k2", 1, out _, out var both));
+        Assert.Contains("one operand", both);
+        Assert.False(OscilloscopeEndpoints.TryParseMath("DerivativeA:k1:ch1", 1, out _, out var unary));
+        Assert.Contains("one input", unary);
+
+        // An old query, with channels only, reads as it always did.
+        Assert.True(OscilloscopeEndpoints.TryParseMath("AMinusB:ch1:ch0", 1, out var old, out _));
+        Assert.Null(old!.Value.ConstantA);
+        Assert.Null(old.Value.ConstantB);
+    }
 }

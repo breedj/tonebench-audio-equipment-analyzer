@@ -429,13 +429,13 @@ public static class OscilloscopeEndpoints
 
             // Per operand and per source: an operation that does not read B is not refused for
             // a B pointing at an input this run is not capturing.
-            bool haveA = !WaveformMath.NeedsA(m.Operation) || WasCaptured(lastRequest, m.SourceA);
-            bool haveB = !WaveformMath.NeedsB(m.Operation) || WasCaptured(lastRequest, m.SourceB);
+            bool haveA = !WaveformMath.NeedsA(m.Operation) || m.ConstantA is not null || WasCaptured(lastRequest, m.SourceA);
+            bool haveB = !WaveformMath.NeedsB(m.Operation) || m.ConstantB is not null || WasCaptured(lastRequest, m.SourceB);
             if (!haveA || !haveB)
                 continue;
 
             var built = ScopeFrameBuilder.MathTrace(
-                record, reference, m.Slot, m.Operation, m.SourceA, m.SourceB, columns);
+                record, reference, m.Slot, m.Operation, m.SourceA, m.SourceB, columns, m.ConstantA, m.ConstantB);
             if (built is null)
                 continue;
 
@@ -450,9 +450,12 @@ public static class OscilloscopeEndpoints
                 built.Columns?.Select(c => (float)c.Max).ToArray(),
                 built.Measurements,
                 q.GateFromS is { } mathGateFrom && q.GateToS is { } mathGateTo
-                    ? ScopeFrameBuilder.MathGate(record, m.Operation, m.SourceA, m.SourceB, mathGateFrom, mathGateTo)
+                    ? ScopeFrameBuilder.MathGate(
+                        record, m.Operation, m.SourceA, m.SourceB, mathGateFrom, mathGateTo, m.ConstantA, m.ConstantB)
                     : null,
-                built.ClampedSamples));
+                built.ClampedSamples,
+                built.ConstantA,
+                built.ConstantB));
         }
 
         // The X-Y figure, when the chart is in that view. Asked for by name like the two
@@ -524,7 +527,8 @@ public static class OscilloscopeEndpoints
     }
 
     /// <summary>One math channel, as the query names it.</summary>
-    internal readonly record struct MathSpec(int Slot, WaveformOperation Operation, int SourceA, int SourceB);
+    internal readonly record struct MathSpec(
+        int Slot, WaveformOperation Operation, int SourceA, int SourceB, double? ConstantA = null, double? ConstantB = null);
 
     /// <summary>
     /// Reads one math channel's query token — <c>operation:sourceA:sourceB</c>.
@@ -535,7 +539,7 @@ public static class OscilloscopeEndpoints
     /// are optional and default to the left and right inputs, which is what the operation names
     /// meant before they could be chosen.</para>
     /// </summary>
-    private static bool TryParseMath(string? value, int slot, out MathSpec? spec, out string? error)
+    internal static bool TryParseMath(string? value, int slot, out MathSpec? spec, out string? error)
     {
         spec = null;
         error = null;
@@ -548,20 +552,59 @@ public static class OscilloscopeEndpoints
 
         int sourceA = 0;
         int sourceB = 1;
-        if (parts.Length > 1 && !TryParseMathSource(parts[1], out sourceA, out error))
+        double? constantA = null;
+        double? constantB = null;
+        if (parts.Length > 1 && !TryParseMathSource(parts[1], out sourceA, out constantA, out error))
             return false;
-        if (parts.Length > 2 && !TryParseMathSource(parts[2], out sourceB, out error))
+        if (parts.Length > 2 && !TryParseMathSource(parts[2], out sourceB, out constantB, out error))
             return false;
 
-        spec = new MathSpec(slot, operation, sourceA, sourceB);
+        // Refused rather than drawn as a flat line, the trace that would come back being nothing
+        // the reader asked for.
+        if ((constantA is not null || constantB is not null) && !WaveformMath.TakesConstant(operation))
+        {
+            error = $"{operation} reads one input, so neither operand can be a number.";
+            return false;
+        }
+        if (constantA is not null && constantB is not null)
+        {
+            error = "Only one operand of a math channel can be a number.";
+            return false;
+        }
+
+        spec = new MathSpec(slot, operation, sourceA, sourceB, constantA, constantB);
         return true;
     }
 
-    /// <summary>A source name — <c>ch0</c> or <c>ch1</c> — as a record channel index.</summary>
-    private static bool TryParseMathSource(string value, out int channel, out string? error)
+    /// <summary>
+    /// A source — <c>ch0</c> or <c>ch1</c> as a record channel index, or <c>k</c> and a number for
+    /// an operand that is that number instead of an input (<c>k0.5</c>, <c>k-2</c>, <c>k1e-3</c>),
+    /// written in the invariant culture.
+    /// </summary>
+    private static bool TryParseMathSource(string value, out int channel, out double? constant, out string? error)
     {
         error = null;
-        switch (value.Trim().ToLowerInvariant())
+        constant = null;
+        var trimmed = value.Trim();
+        if (trimmed.Length > 1 && (trimmed[0] == 'k' || trimmed[0] == 'K'))
+        {
+            channel = 0;
+            if (double.TryParse(
+                    trimmed.AsSpan(1),
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out double parsed)
+                && double.IsFinite(parsed))
+            {
+                constant = parsed;
+                return true;
+            }
+
+            error = $"'{value}' is not a number. Write it as k and a number, such as k0.5.";
+            return false;
+        }
+
+        switch (trimmed.ToLowerInvariant())
         {
             case "ch0":
                 channel = 0;
@@ -571,7 +614,7 @@ public static class OscilloscopeEndpoints
                 return true;
             default:
                 channel = 0;
-                error = $"'{value}' is not a math source. Use ch0 or ch1.";
+                error = $"'{value}' is not a math source. Use ch0, ch1 or k and a number.";
                 return false;
         }
     }
@@ -795,6 +838,7 @@ public sealed record ScopeRecordResponse(
 /// <param name="Measurements">Every reading of it, measured on the derived samples at full resolution.</param>
 /// <param name="Gated">The same over the cursor gate, or null when none was asked for or it named nothing.</param>
 /// <param name="ClampedSamples">How many samples A / B railed on; zero for every other operation.</param>
+/// <param name="ConstantA">The number operand A is instead of an input, or null; <paramref name="ConstantB"/> B's.</param>
 public sealed record ScopeMathSlice(
     int Slot,
     string Operation,
@@ -806,7 +850,9 @@ public sealed record ScopeMathSlice(
     float[]? Max,
     ScopeSliceMeasurements Measurements,
     ScopeSliceMeasurements? Gated,
-    int ClampedSamples);
+    int ClampedSamples,
+    double? ConstantA = null,
+    double? ConstantB = null);
 
 /// <summary>
 /// The X–Y figure as the client draws it: one channel against the other, with time thrown away.

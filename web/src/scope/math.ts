@@ -321,19 +321,65 @@ export function mathQueryValue(operation: ScopeMathOperation): string | null {
 // ---------------------------------------------------------------------------
 
 /** Which captured input an operand reads. */
-export type ScopeMathSource = 'ch0' | 'ch1'
+export type ScopeMathChannel = 'ch0' | 'ch1'
 
-export const SCOPE_MATH_SOURCES: readonly ScopeMathSource[] = Object.freeze(['ch0', 'ch1'])
+/**
+ * What an operand is: a captured input, or a typed number in its place (2026-12-21), written `k`
+ * and the number — `k0.5`, `k-2`, `k1e-3`.
+ *
+ * <p><b>One token for both, so a number goes everywhere a source already goes</b>: the record query
+ * (`AMinusB:ch0:k0.5`), the stored `chartMathSourceA`/`B`, and the swap a stored `BMinusA` is read
+ * back through. What the number is in depends on the operation — see `mathSpecUnit`.</p>
+ */
+export type ScopeMathSource = ScopeMathChannel | `k${number}`
+
+export const SCOPE_MATH_SOURCES: readonly ScopeMathChannel[] = Object.freeze(['ch0', 'ch1'])
 
 /** What a source is called in an expression. The socket, which is what the reader chose. */
-export const SCOPE_MATH_SOURCE_LABELS: Readonly<Record<ScopeMathSource, string>> = Object.freeze({
+export const SCOPE_MATH_SOURCE_LABELS: Readonly<Record<ScopeMathChannel, string>> = Object.freeze({
   ch0: 'L',
   ch1: 'R',
 })
 
-/** Which record channel a source is. */
+/** Whether an operand reads an input rather than being a number. */
+export function isMathChannel(source: ScopeMathSource): source is ScopeMathChannel {
+  return source === 'ch0' || source === 'ch1'
+}
+
+/** A typed number as an operand. */
+export function mathConstantSource(value: number): ScopeMathSource {
+  return `k${value}` as ScopeMathSource
+}
+
+/** The number an operand is, or null where it reads an input or the token is not a finite number. */
+export function mathSourceConstant(source: unknown): number | null {
+  if (typeof source !== 'string' || source.length < 2 || source[0] !== 'k') return null
+  const text = source.slice(1).trim()
+  if (text === '') return null
+  const value = Number(text)
+  return Number.isFinite(value) ? value : null
+}
+
+/** A number as an expression writes it: as typed, to six significant figures at most. */
+export function formatMathConstant(value: number): string {
+  return String(Number(value.toPrecision(6)))
+}
+
+/** What an operand is called in an expression: its socket, or its number. */
+export function mathSourceLabel(source: ScopeMathSource): string {
+  if (isMathChannel(source)) return SCOPE_MATH_SOURCE_LABELS[source]
+  const value = mathSourceConstant(source)
+  return value === null ? '?' : formatMathConstant(value)
+}
+
+/** Which record channel a source is. A number reads none, and answers the left as a placeholder. */
 export function mathSourceChannel(source: ScopeMathSource): number {
   return source === 'ch1' ? 1 : 0
+}
+
+/** Whether an operation combines two operands, so either one may be a number instead. */
+export function mathTakesConstant(operation: ScopeMathOperation): boolean {
+  return mathNeedsA(operation) && mathNeedsB(operation)
 }
 
 /**
@@ -349,7 +395,39 @@ export function mathSourceOfChannel(channel: number): ScopeMathSource {
 }
 
 export function isScopeMathSource(value: unknown): value is ScopeMathSource {
-  return value === 'ch0' || value === 'ch1'
+  return value === 'ch0' || value === 'ch1' || mathSourceConstant(value) !== null
+}
+
+/**
+ * The unit a channel's numbers are in, with its operands as they are — the server's
+ * `WaveformMath.UnitOf(operation, constantA, constantB)`, which this must agree with.
+ *
+ * <p>A number added or subtracted is a voltage, an offset. Multiplying, it is a plain factor, so
+ * A × 10 stays in volts rather than V². Dividing A by it, likewise. A number divided <em>by</em> a
+ * trace is the one case it is a voltage again, so k ÷ B is the ratio of k volts to B.</p>
+ */
+export function mathSpecUnit(spec: ScopeMathSpec): ScopeMathUnit {
+  const constantA = !isMathChannel(spec.sourceA)
+  const constantB = !isMathChannel(spec.sourceB)
+  if (constantA || constantB) {
+    if (spec.operation === 'ATimesB') return 'Volt'
+    if (spec.operation === 'ADivB' && constantB) return 'Volt'
+  }
+  return mathUnitOf(spec.operation)
+}
+
+/** What a number in this operand's place means, for the line beside the box. */
+export function mathConstantMeaning(operation: ScopeMathOperation, which: 'A' | 'B'): string {
+  switch (operation) {
+    case 'ATimesB':
+      return 'A plain factor: the trace stays in volts.'
+    case 'ADivB':
+      return which === 'B'
+        ? 'A plain number to divide by: the trace stays in volts.'
+        : 'In volts: the trace is the ratio of this many volts to B.'
+    default:
+      return 'In volts: an offset.'
+  }
 }
 
 /** One math channel: what it does, and to which two inputs. */
@@ -528,6 +606,14 @@ export function mathSpecFromStored(
   let a: ScopeMathSource = isScopeMathSource(sourceA) ? sourceA : 'ch0'
   let b: ScopeMathSource = isScopeMathSource(sourceB) ? sourceB : 'ch1'
   if (stored.swapped) [a, b] = [b, a]
+  // A number only where the operation combines two operands, and for one of them: anything else
+  // is a stored value the server would refuse, so it reads back as the input that slot defaults to.
+  if (!mathTakesConstant(stored.tile.operation)) {
+    if (!isMathChannel(a)) a = 'ch0'
+    if (!isMathChannel(b)) b = 'ch1'
+  } else if (!isMathChannel(a) && !isMathChannel(b)) {
+    b = 'ch1'
+  }
   return { operation: stored.tile.operation, sourceA: a, sourceB: b }
 }
 
@@ -549,8 +635,8 @@ export function mathSpecLabel(spec: ScopeMathSpec): string {
   if (!resolved) return 'Off'
   // A stored mirrored operation keeps its own operand order, so its label reads the same way round
   // as the trace it draws.
-  const a = SCOPE_MATH_SOURCE_LABELS[resolved.swapped ? spec.sourceB : spec.sourceA]
-  const b = SCOPE_MATH_SOURCE_LABELS[resolved.swapped ? spec.sourceA : spec.sourceB]
+  const a = mathSourceLabel(resolved.swapped ? spec.sourceB : spec.sourceA)
+  const b = mathSourceLabel(resolved.swapped ? spec.sourceA : spec.sourceB)
   // Substituted into the tile's own label rather than matched out of it with a word-boundary
   // regex, which cannot see the A in "dA/dt" — the letter sits against a word character there.
   return resolved.tile.label.replace('A', a).replace('B', b)
@@ -568,17 +654,19 @@ export function mathSliceAxisLabel(slice: {
   operation: string
   sourceA: number
   sourceB: number
+  constantA?: number | null
+  constantB?: number | null
 }): string {
   return mathSpecAxisLabel({
     operation: slice.operation as ScopeMathOperation,
-    sourceA: mathSourceOfChannel(slice.sourceA),
-    sourceB: mathSourceOfChannel(slice.sourceB),
+    sourceA: typeof slice.constantA === 'number' ? mathConstantSource(slice.constantA) : mathSourceOfChannel(slice.sourceA),
+    sourceB: typeof slice.constantB === 'number' ? mathConstantSource(slice.constantB) : mathSourceOfChannel(slice.sourceB),
   })
 }
 
 /** The axis a math trace is read against — the expression with its sources, and its unit. */
 export function mathSpecAxisLabel(spec: ScopeMathSpec): string {
-  const unit = mathUnitSuffix(mathUnitOf(spec.operation))
+  const unit = mathUnitSuffix(mathSpecUnit(spec))
   const label = mathSpecLabel(spec)
   return unit ? `${label} (${unit})` : label
 }
@@ -594,10 +682,12 @@ export function mathSpecMissing(
   capturedLeft: boolean,
   capturedRight: boolean,
 ): string[] {
-  const has = (source: ScopeMathSource) => (source === 'ch1' ? capturedRight : capturedLeft)
+  // A number reads no input, so it is never missing.
+  const has = (source: ScopeMathSource) =>
+    !isMathChannel(source) || (source === 'ch1' ? capturedRight : capturedLeft)
   const missing = new Set<string>()
-  if (mathNeedsA(spec.operation) && !has(spec.sourceA)) missing.add(SCOPE_MATH_SOURCE_LABELS[spec.sourceA])
-  if (mathNeedsB(spec.operation) && !has(spec.sourceB)) missing.add(SCOPE_MATH_SOURCE_LABELS[spec.sourceB])
+  if (mathNeedsA(spec.operation) && !has(spec.sourceA)) missing.add(mathSourceLabel(spec.sourceA))
+  if (mathNeedsB(spec.operation) && !has(spec.sourceB)) missing.add(mathSourceLabel(spec.sourceB))
   return [...missing]
 }
 

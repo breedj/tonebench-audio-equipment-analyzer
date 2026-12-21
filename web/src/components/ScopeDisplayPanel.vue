@@ -57,7 +57,7 @@ import {
   mathSpecDraws,
   mathSpecLabel,
   mathSpecMissing,
-  mathUnitOf,
+  mathSpecUnit,
   scopeMathSlice,
   type ScopeMathSlot,
   type ScopeMathSpec,
@@ -338,7 +338,7 @@ const mathRows = computed(() =>
       /** The division in the operation's own unit — V, V², a bare ratio, V/µs or V·s. */
       perDivisionLabel: formatMathPerDivision(
         mathAxes.value[slot - 1].perDivision,
-        mathUnitOf(spec.operation),
+        mathSpecUnit(spec),
       ),
     }
   }),

@@ -17,7 +17,7 @@ import {
   mathSliceAxisLabel,
   mathSpecAxisLabel,
   mathSpecDraws,
-  mathUnitOf,
+  mathSpecUnit,
   type ScopeMathSpec,
   SCOPE_MATH_SLOTS,
   scopeMathSlice,
@@ -354,7 +354,7 @@ export function scopeMeasurementPlaceholderRows(
   SCOPE_MATH_SLOTS.forEach((slot, i) => {
     const spec = options.maths[i]
     if (!spec || !mathSpecDraws(spec)) return
-    sources.push({ kind: 'math', slot, label: mathSpecAxisLabel(spec), unit: mathUnitOf(spec.operation), key: `math${slot}` })
+    sources.push({ kind: 'math', slot, label: mathSpecAxisLabel(spec), unit: mathSpecUnit(spec), key: `math${slot}` })
   })
 
   const rows: ScopeMeasurementRow[] = []

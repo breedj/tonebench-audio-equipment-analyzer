@@ -2365,6 +2365,19 @@ const displayChain = `flowchart TD
       <li>Nothing is applied until you press <strong>Apply</strong>. <strong>Turn off</strong> is how a channel goes away.</li>
     </ul>
     <p>
+      <strong>An operand can be a number instead of an input.</strong> On a Two traces operation, pick
+      <strong>Number</strong> under Source A or Source B and type it in the box that appears. The button, the axis and
+      the footer then write the number: <em>L × 2</em>, <em>L − 0.5</em>, <em>1 ÷ R</em>. Only one operand can be a
+      number, and only on a Two traces operation: −A of a number would be a flat line. What the number means
+      depends on the operation, and a line under the box says which:
+    </p>
+    <ul>
+      <li><strong>A − B and A + B:</strong> it is in volts, an offset. L − 0.5 moves the trace down by half a volt.</li>
+      <li><strong>A × B:</strong> it is a plain factor, and the trace stays in volts. L × 10 is L scaled up ten times, the way you would undo a 10:1 probe, not volts squared.</li>
+      <li><strong>A ÷ number:</strong> also a plain number, and the trace stays in volts. L ÷ 0.1 reads the current through a 0.1 Ω shunt, in amps although the axis says V.</li>
+      <li><strong>Number ÷ B:</strong> the number is in volts, so the trace is a ratio, as A ÷ B is. Like A ÷ B, it rails at ±1000 each time B crosses zero.</li>
+    </ul>
+    <p>
       Each derived trace has <strong>its own axis on the right</strong>. That is not a nicety. A differential reading is often a thousandth of what it came from. An example is the millivolts of difference between two ten-volt signals. On the waveforms' own axis that is a flat line on zero. Several operations are not in volts at all,
       and the axis says which unit it is in. Math 1 is violet and Math 2 is <strong>dashed</strong> pink. Neither is
       a shade of an input's, because a derived trace belongs to neither. The dash tells the two apart in a

@@ -99,7 +99,7 @@ import {
   mathSpecAxisLabel,
   mathSpecDraws,
   mathSpecLabel,
-  mathUnitOf,
+  mathSpecUnit,
   scopeMathSlice,
   type ScopeMathSpec,
 } from '../scope/math'
@@ -1950,7 +1950,7 @@ function buildOptions(width: number, height: number, t: Theme, interactive: bool
         grid: { show: false },
         ticks: { stroke: t.grid, width: t.gridWidth },
         values: (_u: uPlot, splits: number[]) =>
-          splits.map((v) => formatMathValue(v, mathUnitOf(props.maths[slot - 1].operation))),
+          splits.map((v) => formatMathValue(v, mathSpecUnit(props.maths[slot - 1]))),
       })),
     ],
     series: [

@@ -119,6 +119,34 @@ public static class WaveformMath
     /// </summary>
     public const double DivisionLimit = 1000.0;
 
+    /// <summary>
+    /// The unit an operation's numbers are in when one operand is a typed number rather than an
+    /// input (2026-12-21).
+    ///
+    /// <para><b>What the number is depends on the operation, and that is chosen so the trace keeps
+    /// the unit a reader means.</b> Added or subtracted it is a voltage, an offset, so the result is
+    /// volts. Multiplying, it is a plain factor -- A x 10 is A scaled, not A times ten volts -- so
+    /// the result stays volts rather than V-squared. Dividing A by it, likewise a plain number and
+    /// volts. A number divided <i>by</i> a trace is the one case it is a voltage again, so that
+    /// k / B is the ratio of k volts to B, a unit this app has, where a plain number over volts
+    /// would be one it has not.</para>
+    /// </summary>
+    public static WaveformMathUnit UnitOf(WaveformOperation operation, bool constantA, bool constantB)
+    {
+        if (constantA || constantB)
+        {
+            if (operation == WaveformOperation.ATimesB)
+                return WaveformMathUnit.Volt;
+            if (operation == WaveformOperation.ADivB && constantB)
+                return WaveformMathUnit.Volt;
+        }
+
+        return UnitOf(operation);
+    }
+
+    /// <summary>Whether an operation combines two operands, so either may be a typed number.</summary>
+    public static bool TakesConstant(WaveformOperation operation) => NeedsA(operation) && NeedsB(operation);
+
     /// <summary>The unit an operation's numbers are in.</summary>
     public static WaveformMathUnit UnitOf(WaveformOperation operation) => operation switch
     {

@@ -16,7 +16,7 @@
  * <p>The same shape as <code>ScopeMeasurementPickerDialog</code> — tiles in headed sections, staged
  * and committed on Apply so Cancel really discards.</p>
  */
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useScopeInks } from '../composables/useScopeInks'
 import Modal from './Modal.vue'
 import PickerFigureWell from './PickerFigureWell.vue'
@@ -28,9 +28,16 @@ import {
   SCOPE_MATH_SOURCES,
   SCOPE_MATH_SOURCE_LABELS,
   DEFAULT_SCOPE_MATH_SPEC,
+  isMathChannel,
+  mathConstantMeaning,
+  mathConstantSource,
+  mathSourceConstant,
+  mathSourceLabel,
   mathSpecLabel,
+  mathTakesConstant,
   mathTileFor,
   scopeMathSections,
+  type ScopeMathChannel,
   type ScopeMathSlot,
   type ScopeMathSource,
   type ScopeMathSpec,
@@ -48,8 +55,31 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; apply: [spec: ScopeMathSpec] }>()
 
 const operation = ref<ScopeMathSpec['operation']>(props.spec.operation)
-const sourceA = ref<ScopeMathSource>(props.spec.sourceA)
-const sourceB = ref<ScopeMathSource>(props.spec.sourceB)
+
+/**
+ * Each operand as the dialog stages it: an input, or a typed number in its place (2026-12-21).
+ *
+ * <p>The number is kept while the toggle is on an input, so flipping to L and back to Number does
+ * not lose what was typed. `number` is what `v-model.number` leaves, which is a string while the
+ * box is empty — so it is checked before it is used.</p>
+ */
+type OperandKind = ScopeMathChannel | 'k'
+interface StagedOperand {
+  kind: OperandKind
+  number: number | string
+}
+const operands = reactive<Record<'A' | 'B', StagedOperand>>({
+  A: { kind: 'ch0', number: 1 },
+  B: { kind: 'ch1', number: 1 },
+})
+
+function seed(which: 'A' | 'B', source: ScopeMathSource) {
+  const value = mathSourceConstant(source)
+  operands[which].kind = isMathChannel(source) ? source : 'k'
+  operands[which].number = value ?? 1
+}
+seed('A', props.spec.sourceA)
+seed('B', props.spec.sourceB)
 
 // Re-seeded on every open, never watched continuously: a dialog that opened holding what was
 // staged last time reads as having lost its place.
@@ -58,9 +88,42 @@ watch(
   (open) => {
     if (!open) return
     operation.value = props.spec.operation
-    sourceA.value = props.spec.sourceA
-    sourceB.value = props.spec.sourceB
+    seed('A', props.spec.sourceA)
+    seed('B', props.spec.sourceB)
   },
+)
+
+/** A number only where the operation combines two operands: −A of a number is a flat line. */
+const takesConstant = computed(() => mathTakesConstant(operation.value))
+watch(takesConstant, (takes) => {
+  if (takes) return
+  if (operands.A.kind === 'k') operands.A.kind = 'ch0'
+  if (operands.B.kind === 'k') operands.B.kind = 'ch1'
+})
+
+/** And never both: two numbers are not a trace. Choosing one puts the other back on its input. */
+function setKind(which: 'A' | 'B', kind: OperandKind) {
+  operands[which].kind = kind
+  const other = which === 'A' ? 'B' : 'A'
+  if (kind === 'k' && operands[other].kind === 'k') operands[other].kind = other === 'A' ? 'ch0' : 'ch1'
+}
+
+const numberOf = (which: 'A' | 'B'): number | null => {
+  const value = operands[which].number
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+const sourceOf = (which: 'A' | 'B'): ScopeMathSource => {
+  const operand = operands[which]
+  if (operand.kind !== 'k') return operand.kind
+  return mathConstantSource(numberOf(which) ?? 0)
+}
+const sourceA = computed(() => sourceOf('A'))
+const sourceB = computed(() => sourceOf('B'))
+
+/** An operand set to Number with nothing usable in its box, which keeps Apply off. */
+const badNumber = computed(() =>
+  (['A', 'B'] as const).some((which) => operands[which].kind === 'k' && numberOf(which) === null),
 )
 
 const sections = scopeMathSections()
@@ -89,26 +152,41 @@ const CHANNEL_INK = computed(() => ({ ch0: scopeInk.value.channel[0], ch1: scope
 
 const resultColor = computed(() => MATH_INK.value[props.slot - 1] ?? MATH_INK.value[0])
 
-const sourceOptions = computed(() =>
-  SCOPE_MATH_SOURCES.map((source) => ({
-    value: source,
+const sourceOptions = computed(() => [
+  ...SCOPE_MATH_SOURCES.map((source) => ({
+    value: source as OperandKind,
     label: SCOPE_MATH_SOURCE_LABELS[source],
     dot: CHANNEL_INK.value[source],
     // Never disabled for being absent from the capture: a math channel outlives one run, and the
     // note below says it instead. The picker dialog's own rule.
     title: source === 'ch0' ? 'The left input.' : 'The right input.',
+    disabled: false,
   })),
-)
+  {
+    value: 'k' as OperandKind,
+    label: 'Number',
+    dot: undefined,
+    title: takesConstant.value
+      ? 'A number you type instead of an input: an offset, a factor or a divisor.'
+      : 'Only an operation on two traces can take a number: this one reads one input.',
+    disabled: !takesConstant.value,
+  },
+])
 
-/** Which chosen sources this measurement is not capturing, by their own labels. */
+/** Which chosen sources this measurement is not capturing, by their own labels. A number reads none. */
 const absent = computed(() => {
   if (!chosen.value) return []
-  const has = (source: ScopeMathSource) => (source === 'ch1' ? props.capturedRight : props.capturedLeft)
+  const has = (source: ScopeMathSource) =>
+    !isMathChannel(source) || (source === 'ch1' ? props.capturedRight : props.capturedLeft)
   const names = new Set<string>()
-  if (!has(sourceA.value)) names.add(SCOPE_MATH_SOURCE_LABELS[sourceA.value])
-  if (usesB.value && !has(sourceB.value)) names.add(SCOPE_MATH_SOURCE_LABELS[sourceB.value])
+  if (!has(sourceA.value)) names.add(mathSourceLabel(sourceA.value))
+  if (usesB.value && !has(sourceB.value)) names.add(mathSourceLabel(sourceB.value))
   return [...names]
 })
+
+/** An operand's ink in the result pill: its input's, or none for a number. */
+const inkOf = (source: ScopeMathSource): string | null =>
+  isMathChannel(source) ? CHANNEL_INK.value[source] : null
 
 /**
  * The expression the footer writes, in pieces, so each operand takes its own trace's ink.
@@ -127,10 +205,10 @@ const resultParts = computed(() => {
     .filter((piece) => piece.length > 0)
     .map((piece) => {
       if (piece === 'A') {
-        return { text: SCOPE_MATH_SOURCE_LABELS[sourceA.value], color: CHANNEL_INK.value[sourceA.value] }
+        return { text: mathSourceLabel(sourceA.value), color: inkOf(sourceA.value) }
       }
       if (piece === 'B') {
-        return { text: SCOPE_MATH_SOURCE_LABELS[sourceB.value], color: CHANNEL_INK.value[sourceB.value] }
+        return { text: mathSourceLabel(sourceB.value), color: inkOf(sourceB.value) }
       }
       return { text: piece, color: null as string | null }
     })
@@ -219,12 +297,26 @@ function apply() {
             </span>
           </span>
           <SegmentedToggle
-            v-if="which === 'A'"
-            v-model="sourceA"
+            :model-value="operands[which].kind"
             :options="sourceOptions"
-            group-label="Source A"
+            :group-label="`Source ${which}`"
+            @update:model-value="setKind(which, $event)"
           />
-          <SegmentedToggle v-else v-model="sourceB" :options="sourceOptions" group-label="Source B" />
+          <!-- A number in place of an input. What it is in is the operation's: volts added or
+               subtracted, a plain factor or divisor otherwise (scope/math.ts, mathSpecUnit). -->
+          <template v-if="operands[which].kind === 'k' && (which === 'A' || usesB)">
+            <input
+              v-model.number="operands[which].number"
+              type="number"
+              step="any"
+              inputmode="decimal"
+              class="tb-input font-mono"
+              :aria-label="`Source ${which} number`"
+            />
+            <span class="text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
+              {{ mathConstantMeaning(operation, which) }}
+            </span>
+          </template>
         </div>
       </div>
 
@@ -279,7 +371,7 @@ function apply() {
         </span>
       </span>
       <button type="button" class="btn-secondary" @click="emit('close')">Cancel</button>
-      <button type="button" class="btn-primary" :disabled="!chosen" @click="apply">Apply</button>
+      <button type="button" class="btn-primary" :disabled="!chosen || badNumber" @click="apply">Apply</button>
     </template>
   </Modal>
 </template>

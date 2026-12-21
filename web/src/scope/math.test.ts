@@ -25,6 +25,12 @@ import {
   scopeMathSlice,
   type ScopeMathSpec,
   scopeMathSections,
+  isScopeMathSource,
+  mathConstantMeaning,
+  mathConstantSource,
+  mathSourceConstant,
+  mathSpecUnit,
+  mathTakesConstant,
 } from './math'
 import {
   MATH_FIGURE_HEIGHT,
@@ -423,5 +429,64 @@ describe('mathSliceAxisLabel', () => {
     expect(mathSourceOfChannel(1)).toBe('ch1')
     // Anything else is the left input, the same way round as mathSourceChannel.
     expect(mathSourceOfChannel(7)).toBe('ch0')
+  })
+})
+
+describe('a typed number for an operand (2026-12-21)', () => {
+  const spec = (operation: ScopeMathSpec['operation'], sourceA: string, sourceB: string): ScopeMathSpec => ({
+    operation,
+    sourceA: sourceA as ScopeMathSpec['sourceA'],
+    sourceB: sourceB as ScopeMathSpec['sourceB'],
+  })
+
+  it('travels as k and the number, through the query the server parses', () => {
+    expect(mathConstantSource(0.5)).toBe('k0.5')
+    expect(mathSourceConstant('k-1.5e-3')).toBe(-0.0015)
+    expect(mathSourceConstant('ch0')).toBeNull()
+    expect(mathSourceConstant('k')).toBeNull()
+    expect(mathSourceConstant('kNaN')).toBeNull()
+    expect(mathSpecQuery(spec('ATimesB', 'ch0', 'k10'))).toBe('ATimesB:ch0:k10')
+    expect(isScopeMathSource('k2')).toBe(true)
+    expect(isScopeMathSource('kabc')).toBe(false)
+  })
+
+  it('is written as its number in the label, and keeps the unit a reader means', () => {
+    expect(mathSpecLabel(spec('AMinusB', 'ch0', 'k0.5'))).toBe('L − 0.5')
+    expect(mathSpecLabel(spec('ATimesB', 'k10', 'ch1'))).toBe('10 × R')
+    // Added or subtracted it is volts; multiplying or dividing by it, a plain number.
+    expect(mathSpecUnit(spec('AMinusB', 'ch0', 'k0.5'))).toBe('Volt')
+    expect(mathSpecUnit(spec('ATimesB', 'ch0', 'k10'))).toBe('Volt')
+    expect(mathSpecUnit(spec('ADivB', 'ch0', 'k4'))).toBe('Volt')
+    // A number divided by a trace is a ratio of volts to volts.
+    expect(mathSpecUnit(spec('ADivB', 'k1', 'ch1'))).toBe('Ratio')
+    // Two inputs keep the operation's own unit.
+    expect(mathSpecUnit(spec('ATimesB', 'ch0', 'ch1'))).toBe('VoltSquared')
+    expect(mathSpecAxisLabel(spec('ATimesB', 'ch0', 'k10'))).toBe('L × 10 (V)')
+    expect(mathConstantMeaning('ATimesB', 'B')).toMatch(/factor/)
+    expect(mathConstantMeaning('AMinusB', 'A')).toMatch(/volts/)
+  })
+
+  it('labels a slice from the numbers the server sends back', () => {
+    expect(
+      mathSliceAxisLabel({ operation: 'AMinusB', sourceA: 0, sourceB: 1, constantB: 0.25 }),
+    ).toBe('L − 0.25 (V)')
+    // A slice from an older server, with no constants, reads as it did.
+    expect(mathSliceAxisLabel({ operation: 'AMinusB', sourceA: 0, sourceB: 1 })).toBe('L − R (V)')
+  })
+
+  it('needs no input of its own, so it is never missing from a capture', () => {
+    expect(mathSpecMissing(spec('AMinusB', 'ch0', 'k1'), true, false)).toEqual([])
+    expect(mathSpecMissing(spec('AMinusB', 'ch1', 'k1'), true, false)).toEqual(['R'])
+  })
+
+  it('reads back only where the server would take it: two traces, and one operand', () => {
+    expect(mathTakesConstant('AMinusB')).toBe(true)
+    expect(mathTakesConstant('NegateA')).toBe(false)
+    // A stored BMinusA is swapped back onto the A − B tile, number and all.
+    expect(mathSpecFromStored('BMinusA', 'ch0', 'k2')).toEqual(spec('AMinusB', 'k2', 'ch0'))
+    // On a one-input operation a stored number is put back on the input.
+    expect(mathSpecFromStored('DerivativeA', 'k2', 'ch1')).toEqual(spec('DerivativeA', 'ch0', 'ch1'))
+    // Two numbers: B goes back to its input.
+    expect(mathSpecFromStored('APlusB', 'k1', 'k2')).toEqual(spec('APlusB', 'k1', 'ch1'))
   })
 })

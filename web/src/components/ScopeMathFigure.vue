@@ -14,7 +14,7 @@
 import { computed } from 'vue'
 import { useScopeInks } from '../composables/useScopeInks'
 import { MATH_FIGURE_HEIGHT, MATH_FIGURE_WIDTH, scopeMathFigure } from '../scope/mathFigures'
-import type { ScopeMathSource } from '../scope/math'
+import { isMathChannel, type ScopeMathSource } from '../scope/math'
 
 const props = defineProps<{
   /** The tile's own operation, which is what picks the figure. */
@@ -34,6 +34,10 @@ const props = defineProps<{
 // The traces' own inks, through the line styles (scope/traceInks.ts).
 const scopeInk = useScopeInks()
 const CHANNEL_INK = computed(() => ({ ch0: scopeInk.value.channel[0], ch1: scopeInk.value.channel[1] }))
+
+/** An operand's ink: its input's, or the well's own grey for a typed number, which is no trace. */
+const inkOf = (source: ScopeMathSource): string =>
+  isMathChannel(source) ? CHANNEL_INK.value[source] : 'currentColor'
 
 const figure = computed(() => scopeMathFigure(props.operation))
 </script>
@@ -56,11 +60,11 @@ const figure = computed(() => scopeMathFigure(props.operation))
       stroke-opacity="0.45"
       stroke-dasharray="1.6 1.8"
     />
-    <path :d="figure.a" :stroke="CHANNEL_INK[props.sourceA]" stroke-width="1.2" stroke-opacity="0.8" />
+    <path :d="figure.a" :stroke="inkOf(props.sourceA)" stroke-width="1.2" stroke-opacity="0.8" />
     <path
       v-if="figure.b"
       :d="figure.b"
-      :stroke="CHANNEL_INK[props.sourceB]"
+      :stroke="inkOf(props.sourceB)"
       stroke-width="1.2"
       stroke-opacity="0.8"
     />

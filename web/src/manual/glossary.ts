@@ -765,6 +765,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['frequency-response'],
   },
   {
+    term: 'Math channel',
+    aliases: ['Math 1', 'Math 2', 'math trace', 'scope math', 'constant', 'offset', 'scale factor'],
+    definition:
+      'An extra oscilloscope trace computed from the captured waveforms: A − B, A + B, A × B, A ÷ B, −A, dA/dt or ∫A dt. A and B are each an input, or on the two-trace operations one of them can be a number you type, such as L × 10 or L − 0.5.',
+    see: ['oscilloscope'],
+  },
+  {
     term: 'Measured band',
     definition:
       'The stretch of frequency that the plotted curve covers. Only that stretch can speak for the fit.',

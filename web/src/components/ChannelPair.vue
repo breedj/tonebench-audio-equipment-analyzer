@@ -2,10 +2,11 @@
 /**
  * The two inputs as a pair of lit segments — a scope's CH1 and CH2 buttons.
  *
- * <p><b>One control for the three places that mean the same thing.</b> The display rail's pair of
- * <em>which is drawn</em>, the Acquisition panel's <em>which is captured</em> and the Generator's
- * <em>which plays</em> were a segmented pair and two rows of tick boxes, which read as three
- * different kinds of setting when they are one: left, right, or both.</p>
+ * <p><b>One control for the four places that mean the same thing.</b> The display rail's pair of
+ * <em>which is drawn</em>, the Acquisition panel's <em>which is captured</em>, the Generator's
+ * <em>which plays</em> and the FFT settings' <em>which is analysed</em> were a segmented pair and
+ * three rows of tick boxes, which read as different kinds of setting when they are one: left,
+ * right, or both.</p>
  *
  * <p><b>Why not <code>SegmentedToggle</code>.</b> Two reasons, both visible in the markup it would
  * have to grow: these are two independent toggles rather than one choice of several — both on and

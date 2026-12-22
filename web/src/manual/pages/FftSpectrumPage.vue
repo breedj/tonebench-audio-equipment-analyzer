@@ -367,8 +367,8 @@ const pipeline = `flowchart TD
 
     <h2>Generator panel</h2>
     <p>
-      Left and right play the <em>same</em> stimulus. The two checkboxes at the top only decide which outputs
-      are driven.
+      Left and right play the <em>same</em> stimulus. The two buttons at the top, <strong>L</strong> and
+      <strong>R</strong>, only decide which outputs are driven.
     </p>
     <ul>
       <li>
@@ -1264,9 +1264,9 @@ const pipeline = `flowchart TD
       </thead>
       <tbody>
         <tr>
-          <td>Left / Right</td>
+          <td>Analyse, L / R</td>
           <td>
-            Which inputs are processed and drawn. The ADC (analog-to-digital converter) always samples both.
+            Which inputs are analysed and drawn. A lit button is on. The ADC (analog-to-digital converter) always samples both.
             This decides what is analysed. Processing one channel instead of two costs half the work.
           </td>
         </tr>

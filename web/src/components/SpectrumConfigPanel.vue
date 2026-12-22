@@ -6,6 +6,7 @@ import { useProjects } from '../composables/useProjects'
 import { useStagedSampleRate } from '../composables/useStagedSampleRate'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { formatSingleSeconds, singleCaptureSeconds } from '../measurements/singleCapture'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 
@@ -133,17 +134,12 @@ defineExpose({ getSampleRateHz })
 <template>
   <CollapsibleSection title="FFT settings" padding="p-4">
     <div v-if="loaded" class="flex flex-col gap-3 text-sm">
-      <fieldset class="flex items-center gap-2" title="Which channel(s) to process and display, and which the Run button's generators can actually play — the ADC always samples both.">
-        <legend class="sr-only">Channels</legend>
-        <label class="flex items-center gap-1">
-          <input type="checkbox" v-model="processLeft" />
-          Left
-        </label>
-        <label class="flex items-center gap-1">
-          <input type="checkbox" v-model="processRight" />
-          Right
-        </label>
-      </fieldset>
+      <!-- The Generator panel's own control, one panel up on the same rail: there it says which
+           outputs play, here which inputs are analysed. -->
+      <div class="tb-field" title="Which inputs are analysed and drawn. The ADC always samples both.">
+        <span class="tb-group">Analyse</span>
+        <ChannelPair v-model:left="processLeft" v-model:right="processRight" group-label="Analyse" />
+      </div>
 
       <div class="flex flex-wrap items-end gap-3">
         <label class="tb-field">

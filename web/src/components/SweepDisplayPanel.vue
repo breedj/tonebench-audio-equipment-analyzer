@@ -37,6 +37,7 @@ import {
 import type { ThdMethodName, ThdSweepPoint } from '../api/client'
 import AnnotationsPanel from './AnnotationsPanel.vue'
 import { SWEEP_ANNOTATION_VIEW } from '../charts/annotationViews'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { useAppTheme } from '../composables/useAppTheme'
@@ -723,16 +724,7 @@ function swatch(key: SweepTraceColorKey): string {
     </label>
 
     <span class="tb-group pt-1">Channels</span>
-    <div class="flex gap-5">
-      <label class="tb-check-row">
-        <input v-model="showLeft" type="checkbox" class="tb-check" />
-        Left
-      </label>
-      <label class="tb-check-row">
-        <input v-model="showRight" type="checkbox" class="tb-check" />
-        Right
-      </label>
-    </div>
+    <ChannelPair v-model:left="showLeft" v-model:right="showRight" group-label="Draw" />
 
     <span class="tb-group pt-1">Graph data</span>
     <div

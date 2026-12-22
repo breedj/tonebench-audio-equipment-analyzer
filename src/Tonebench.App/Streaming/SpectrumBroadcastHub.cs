@@ -107,6 +107,9 @@ public sealed class SpectrumBroadcastHub(int capacityPerClient = SpectrumBroadca
         /// that never asks has no meters to draw. See <see cref="AnyClientShowsMeters"/>.
         /// </summary>
         public volatile bool MetersShown;
+
+        /// <summary>Whether this client has the goniometer on screen; <c>false</c> until it says so, as for the meters.</summary>
+        public volatile bool GoniometerShown;
     }
 
     private readonly ConcurrentDictionary<Guid, Client> _clients = new();
@@ -235,6 +238,25 @@ public sealed class SpectrumBroadcastHub(int capacityPerClient = SpectrumBroadca
         }
     }
 
+    /// <summary>Records whether the client has the goniometer on screen. Unknown ids are ignored.</summary>
+    public void SetGoniometerShown(Guid id, bool shown)
+    {
+        if (_clients.TryGetValue(id, out var client))
+            client.GoniometerShown = shown;
+    }
+
+    /// <summary>Whether any connected client draws the goniometer, i.e. whether it is worked out at all. See <see cref="GoniometerTap"/>.</summary>
+    public bool AnyClientShowsGoniometer
+    {
+        get
+        {
+            foreach (var (_, client) in _clients)
+                if (client.GoniometerShown)
+                    return true;
+            return false;
+        }
+    }
+
     /// <summary>
     /// Snapshot of every connected client and the zoom window it last asked for. Used by the
     /// pipeline to decide which frames it has to encode this tick.
@@ -261,6 +283,14 @@ public sealed class SpectrumBroadcastHub(int capacityPerClient = SpectrumBroadca
     {
         foreach (var (_, client) in _clients)
             if (client.MetersShown)
+                client.Channel.Writer.TryWrite(frame);
+    }
+
+    /// <summary>Sends <paramref name="frame"/> to the clients that have the goniometer on screen, on <see cref="Broadcast"/>'s terms.</summary>
+    public void SendToGoniometerClients(byte[] frame)
+    {
+        foreach (var (_, client) in _clients)
+            if (client.GoniometerShown)
                 client.Channel.Writer.TryWrite(frame);
     }
 

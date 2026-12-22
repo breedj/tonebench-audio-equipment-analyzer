@@ -69,7 +69,7 @@ const db = (v: number) => `${v.toFixed(1)} dB`
         rather than quote it.
       </li>
       <li>
-        In the <strong>FFT</strong> item on the icon rail, tick both <strong>Left</strong> and <strong>Right</strong>.
+        In the <strong>FFT</strong> item on the icon rail, switch on both <strong>L</strong> and <strong>R</strong>.
         A new measurement analyses the left input only, and the tab needs both.
       </li>
       <li>

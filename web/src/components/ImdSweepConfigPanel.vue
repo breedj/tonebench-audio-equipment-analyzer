@@ -36,6 +36,7 @@ import {
   squareHarmonicCount,
   type ImdPresetId,
 } from '../imd/presets'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
@@ -629,15 +630,9 @@ function run() {
       />
     </label>
 
-    <div class="flex gap-5">
-      <label class="tb-check-row">
-        <input v-model="form.processLeft" type="checkbox" :disabled="running" />
-        Left
-      </label>
-      <label class="tb-check-row">
-        <input v-model="form.processRight" type="checkbox" :disabled="running" />
-        Right
-      </label>
+    <div class="tb-field" title="Which inputs are analysed. Both are always sampled.">
+      <span class="tb-group">Analyse</span>
+      <ChannelPair v-model:left="form.processLeft" v-model:right="form.processRight" group-label="Analyse" :locked="running" />
     </div>
 
     <div class="text-xs">

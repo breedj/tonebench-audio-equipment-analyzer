@@ -86,6 +86,8 @@ export const StreamMsgType = {
   MainsLines: 16,
   /** One input's level meters, about every 40 ms, for the Meters tab. See decodeLevelMetersFrame. */
   LevelMeters: 17,
+  /** Both inputs' level per direction and their correlation, for the Goniometer tab. See decodeGoniometerFrame. */
+  Goniometer: 18,
 } as const
 export type StreamMsgType = (typeof StreamMsgType)[keyof typeof StreamMsgType]
 
@@ -167,6 +169,7 @@ export const ClientControlType = {
   SetViewport: 1,
   SetScopeShown: 2,
   SetMetersShown: 3,
+  SetGoniometerShown: 4,
 } as const
 
 /**
@@ -201,6 +204,11 @@ export function encodeSetScopeShown(shown: boolean): ArrayBuffer {
  */
 export function encodeSetMetersShown(shown: boolean): ArrayBuffer {
   return new Uint8Array([ClientControlType.SetMetersShown, shown ? 1 : 0]).buffer
+}
+
+/** The same for the Goniometer tab. */
+export function encodeSetGoniometerShown(shown: boolean): ArrayBuffer {
+  return new Uint8Array([ClientControlType.SetGoniometerShown, shown ? 1 : 0]).buffer
 }
 
 export interface StreamFrameHeader {
@@ -637,6 +645,38 @@ export function decodeMainsLinesFrame(buffer: ArrayBuffer): MainsLinesFrame {
     requiredBinHz,
     lines,
     held: (header.flags & STREAM_FLAG_HELD) !== 0,
+  }
+}
+
+/** Both inputs as a goniometer sees them; every level sine-equivalent RMS dBV, -200 where there is nothing. */
+export interface GoniometerFrame {
+  header: StreamFrameHeader
+  /** How long this frame covers, seconds. */
+  intervalS: number
+  leftDbv: number
+  rightDbv: number
+  /** (L + R) / 2 and (L − R) / 2. */
+  midDbv: number
+  sideDbv: number
+  /** −1 to +1; null where an input is exactly silent. */
+  correlation: number | null
+  /** The highest level in each direction, clockwise from mono over the whole circle. */
+  directionsDbv: number[]
+}
+
+/** Header dx = seconds covered, nPoints = directions; 20 f32 × 5 figures, then f32 × nPoints. See EncodeGoniometer server-side. */
+export function decodeGoniometerFrame(buffer: ArrayBuffer): GoniometerFrame {
+  const header = decodeHeader(buffer)
+  const values = new Float32Array(buffer, HEADER_LENGTH, 5 + header.nPoints)
+  return {
+    header,
+    intervalS: header.dx,
+    leftDbv: values[0]!,
+    rightDbv: values[1]!,
+    midDbv: values[2]!,
+    sideDbv: values[3]!,
+    correlation: Number.isNaN(values[4]!) ? null : values[4]!,
+    directionsDbv: Array.from(values.subarray(5)),
   }
 }
 

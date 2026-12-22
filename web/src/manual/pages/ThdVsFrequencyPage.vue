@@ -419,7 +419,7 @@ const maths = `flowchart TD
       <li>Set <strong>Start (Hz)</strong>, <strong>End (Hz)</strong> and <strong>Steps per octave</strong>.</li>
       <li>Choose a <strong>Level mode</strong>. Type the <strong>Level</strong>, or the <strong>Power</strong> in an output-power mode.</li>
       <li>If you use a power target, type the <strong>Load (Ω)</strong>.</li>
-      <li>Tick <strong>Left</strong>, <strong>Right</strong> or both.</li>
+      <li>Under <strong>Analyse</strong>, switch on <strong>L</strong>, <strong>R</strong> or both.</li>
       <li>
         In an output-referred level mode, set <strong>Ranging</strong> to Auto in the status bar. The sweep
         will not start while Ranging is Manual.
@@ -716,7 +716,7 @@ const maths = `flowchart TD
           </td>
         </tr>
         <tr>
-          <td>Left / Right</td>
+          <td>Analyse: L, R</td>
           <td>Which inputs are analysed at each point.</td>
         </tr>
         <tr>

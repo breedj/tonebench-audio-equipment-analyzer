@@ -88,6 +88,8 @@ export const DRAWER_ICON = {
   peaks: ['M3 20h18', 'M6 20V10', 'M12 20V5', 'M18 20v-7'],
   readouts: ['M12 14l4-4', 'M3.34 19a10 10 0 1 1 17.32 0'],
   // A needle on its scale: the VU meter's face.
+  // The circle, its axes and a lobe leaning to the right.
+  goniometer: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0', 'M12 3v18', 'M3 12h18', 'M12 12l4-6'],
   meters: ['M3 17a9.5 9.5 0 0 1 18 0', 'M12 19l4-9', 'M3 21h18'],
   // A rectified supply's ripple: a reservoir charged at each peak and sagging between them.
   ripple: ['M3 8l3 8V8l5 8V8l5 8V8l5 8'],

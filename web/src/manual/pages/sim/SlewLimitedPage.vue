@@ -161,7 +161,7 @@ const gainSeries = computed<ManualSeries[]>(() => {
         ['Start (Hz) / End (Hz)', '200 / 20000'],
         ['Steps per octave', '5'],
         ['Level mode', 'Generator voltage, 0 dBV — the onset moves with the level, so a quieter sweep pushes it off the top'],
-        ['Left / Right', 'Left'],
+        ['Analyse', 'L only'],
         ['Averages per point', '4'],
         ['Sample rate', '192 kS/s, so the harmonics of a 16 kHz tone are still in the band'],
         ['Display', 'Units %, THD and D3 checked'],

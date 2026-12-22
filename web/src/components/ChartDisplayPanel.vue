@@ -14,6 +14,7 @@ import {
 } from '../charts/annotationViews'
 import { DEFAULT_ANNOTATION_STYLES, type AnnotationStyle } from '../measurements/chartAnnotations'
 import AnnotationsDrawerPanel, { type AnnotationTableView } from './AnnotationsDrawerPanel.vue'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
@@ -56,6 +57,7 @@ const {
   showRipple,
   showDynamicRange,
   showMeters,
+  showGoniometer,
   spectrumUnit,
   dutGainDb,
   showWeightingCurve,
@@ -192,7 +194,7 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
     </CollapsibleSection>
 
     <!-- text-xs throughout, the same size SweepDisplayPanel uses, so the two screens' display
-         rails read alike; the Channels row is that panel's too (caption, then Left/Right side by side). -->
+         rails read alike; the Channels row is that panel's too (caption, then the L and R buttons). -->
     <CollapsibleSection v-if="section === 'display'" title="Display">
       <section class="flex flex-col gap-2">
         <label class="tb-check-row">
@@ -211,16 +213,15 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
 
       <div class="flex flex-col gap-2">
         <span class="tb-group">Channels</span>
-        <div class="flex gap-3">
-          <label class="tb-check-row" :class="{ 'opacity-40': !processLeft }">
-            <input v-model="visibleL" type="checkbox" :disabled="!processLeft" />
-            Left
-          </label>
-          <label class="tb-check-row" :class="{ 'opacity-40': !processRight }">
-            <input v-model="visibleR" type="checkbox" :disabled="!processRight" />
-            Right
-          </label>
-        </div>
+        <ChannelPair
+          v-model:left="visibleL"
+          v-model:right="visibleR"
+          group-label="Draw"
+          :left-disabled="!processLeft"
+          :right-disabled="!processRight"
+          left-disabled-title="The left input is not analysed: switch L on under Analyse in the FFT settings."
+          right-disabled-title="The right input is not analysed: switch R on under Analyse in the FFT settings."
+        />
       </div>
 
       <section class="flex flex-col gap-2">
@@ -311,6 +312,10 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
         <label class="tb-check-row" title="Live level meters on both inputs: dBFS, dBV, VU and programme (PPM).">
           <input v-model="showMeters" type="checkbox" class="tb-check" />
           Meters (dBFS, dBV, VU, PPM)
+        </label>
+        <label class="tb-check-row" title="How loud the inputs are between left, mono, right and out of phase, with their correlation.">
+          <input v-model="showGoniometer" type="checkbox" class="tb-check" />
+          Goniometer
         </label>
       </section>
     </CollapsibleSection>

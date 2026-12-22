@@ -159,8 +159,8 @@ const frSeries = computed<ManualSeries[]>(() => {
     <h2>FFT analysis</h2>
     <SettingsTable
       :rows="[
-        ['Generator', 'Both channel checkboxes off — nothing driven, so the oscillation stands alone'],
-        ['Left / Right', 'Both'],
+        ['Generator', 'L and R both off — nothing driven, so the oscillation stands alone'],
+        ['Analyse', 'L and R'],
         ['Sample rate', '192000'],
         ['FFT size', '65536'],
         ['Window', 'Hann'],

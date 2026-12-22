@@ -2,6 +2,7 @@
 import type { MonitorPoint } from '../api/client'
 import { MONITOR_METRICS, monitorMetric, monitorSeries, type MonitorMetric } from '../monitor/readings'
 import { columnExtent, MIN_SPAN, monitorChartSeries, paddedWindow } from '../monitor/series'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 
 /**
@@ -115,9 +116,9 @@ defineExpose({ autofitAll })
         </select>
       </label>
     </div>
-    <div class="flex flex-wrap gap-x-4 gap-y-1">
-      <label class="tb-check-row"><input v-model="showLeft" type="checkbox" class="tb-check" /> Left input</label>
-      <label class="tb-check-row"><input v-model="showRight" type="checkbox" class="tb-check" /> Right input</label>
+    <div class="tb-field">
+      <span class="tb-group">Channels</span>
+      <ChannelPair v-model:left="showLeft" v-model:right="showRight" group-label="Draw" />
     </div>
     <div class="grid grid-cols-[1fr_auto] items-center gap-x-2.5 gap-y-1.5 text-xs" title="Settled is from the first reading after which every reading stays within ± this of the newest, once it has stayed there as long as it took to get there.">
       <template v-for="m in offered()" :key="m.id">

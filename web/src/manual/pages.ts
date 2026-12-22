@@ -411,6 +411,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/LevelMetersPage.vue')),
   },
   {
+    id: 'goniometer',
+    title: 'Goniometer and correlation',
+    summary: 'The stereo picture on the FFT screen: how loud the sound is between left, mono, right and out of phase, and the correlation of the inputs.',
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/GoniometerPage.vue')),
+  },
+  {
     id: 'thd-vs-frequency',
     title: 'THD vs frequency',
     summary: 'Distortion against frequency at one drive level.',

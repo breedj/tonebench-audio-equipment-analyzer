@@ -130,7 +130,7 @@ const transferSeries = computed<ManualSeries[]>(() => {
         ['Frequency (Hz)', '1000'],
         ['Start / End (V)', '0.001 / 1'],
         ['Steps per octave', '5'],
-        ['Left / Right', 'Left only'],
+        ['Analyse', 'L only'],
         ['Averages per point', '4'],
         ['Measure noise floor first', 'On'],
         ['Display', 'Units %, with THD and D3 ticked. In the Voltage item, X axis is Output voltage.'],

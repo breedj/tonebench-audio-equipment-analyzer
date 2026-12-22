@@ -140,7 +140,7 @@ const { showPage } = useManual()
         ],
         [
           'Stepped sine response',
-          'Tick Right channel is reference. This locks Generator channels ▸ Right on. The app assumes the right output feeds the reference. It will not let you ask for a reference with no stimulus on it.',
+          'Tick Right channel is reference. This locks Generator channels ▸ R on. The app assumes the right output feeds the reference. It will not let you ask for a reference with no stimulus on it.',
         ],
         [
           'Impulse response',

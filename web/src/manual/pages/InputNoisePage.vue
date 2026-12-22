@@ -283,7 +283,7 @@ const mathFlow = `flowchart TD
         ['Steps per octave', 'Points per octave, from 1 to 48. The gain is interpolated between them. Default 3.'],
         ['Averages per point', 'Records averaged at each point, from 1 to 64. Default 1.'],
         ['Level and Unit', 'The generator level for the gain pass, in dBV, V or mV. Default −46 dBV, which is 5 mV: a moving-magnet cartridge’s nominal output. Use −66 dBV (0.5 mV) for a moving-coil stage. Use the DUT’s own rated input for anything else.'],
-        ['Left, Right', 'Switches for the inputs that are measured. The left output drives the left input and the right output drives the right input. Switch on at least one.'],
+        ['Measure: L, R', 'Which inputs are measured. The left output drives the left input and the right output drives the right input. Switch on at least one.'],
       ]"
     />
     <p>
@@ -327,7 +327,7 @@ const mathFlow = `flowchart TD
         ['Top, Bottom', 'The density window in dBV/√Hz, whatever unit the chart uses: −160 is 10 nV/√Hz and −180 is 1 nV/√Hz. Dimmed while Fit always is on. A figure on the wrong side of the other edge is refused.'],
         ['Display: Density', 'Input-referred (the noise divided by the gain) or Output (as measured at the DUT’s output). The chart’s toolbar calls them Input and Output.'],
         ['Display: Unit', 'nV/√Hz, linear volts on a log axis, as a datasheet quotes it. Or dBV/√Hz, decibels on a linear axis.'],
-        ['Left input, Right input', 'Which inputs are drawn. Left is blue and right is orange.'],
+        ['Channels: L, R', 'Which inputs are drawn. Left is blue and right is orange.'],
         ['Gain', 'Draws the gain the density was divided by, dashed, on the right axis.'],
         ['Analyzer floor', 'Draws the analyzer’s own floor, dotted, where the run captured it.'],
         ['Thick lines', 'Draws the density curves two pixels wide instead of one.'],
@@ -629,7 +629,7 @@ const mathFlow = `flowchart TD
       shot="input-noise-gain-panel"
       :width="1600"
       :height="430"
-      alt="The Gain panel open over the chart: Start, End, Steps per octave, Averages per point, Level, Unit and the Left and Right switches. The footer reads Analysis: 48 kHz, 30 points, about 24 s."
+      alt="The Gain panel open over the chart: Start, End, Steps per octave, Averages per point, Level, Unit and the L and R buttons. The footer reads Analysis: 48 kHz, 30 points, about 24 s."
       caption="The Gain item (Alt+1) at its defaults. The footer is the estimate for the gain pass."
     />
     <ManualShot

@@ -159,7 +159,7 @@ const loud = computed(() => harmonicsOfSine(quantise, 0.1 * Math.SQRT2, 1000, RA
         ['Start (V) / End (V)', '0.001 / 0.7 — stopping below the rail, or the top of the sweep is clipping rather than quantising'],
         ['Frequency (Hz)', '1000'],
         ['Steps per octave', '5'],
-        ['Left / Right', 'Left'],
+        ['Analyse', 'L only'],
         ['Averages per point', '4'],
         ['Display', 'Units %, THD and D3 checked'],
       ]"

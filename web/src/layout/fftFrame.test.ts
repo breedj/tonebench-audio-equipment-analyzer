@@ -92,7 +92,7 @@ describe('FFT_RAIL_ITEMS', () => {
 })
 
 describe('the FFT screen results drawer', () => {
-  const ALL_VIEWS_ON = { spectrogram: true, oscilloscope: true, harmonics: true, otherPeaks: true, ripple: true, dynamicRange: true, meters: true }
+  const ALL_VIEWS_ON = { spectrogram: true, oscilloscope: true, harmonics: true, otherPeaks: true, ripple: true, dynamicRange: true, meters: true, goniometer: true }
 
   it('fills a slot for every drawer tab, and no slot nobody asked for', () => {
     const branch = fftBranch()
@@ -104,7 +104,7 @@ describe('the FFT screen results drawer', () => {
   it('puts Notes, History and the extra views in the drawer, not under the chart', () => {
     const branch = fftBranch()
     const drawer = branch.indexOf('<ResultsDrawer')
-    for (const tag of ['<ReadoutsPanel', '<SpectrogramChart', '<OscilloscopeChart', '<HarmonicsTable', '<OtherPeaksTable', '<RippleTable', '<DynamicRangePanel', '<LevelMetersPanel', '<MeasurementNotesPanel', '<HistoryTable', 'section="annotations"']) {
+    for (const tag of ['<ReadoutsPanel', '<SpectrogramChart', '<OscilloscopeChart', '<HarmonicsTable', '<OtherPeaksTable', '<RippleTable', '<DynamicRangePanel', '<LevelMetersPanel', '<GoniometerPanel', '<MeasurementNotesPanel', '<HistoryTable', 'section="annotations"']) {
       expect(branch.indexOf(tag), tag).toBeGreaterThan(drawer)
     }
   })
@@ -118,7 +118,7 @@ describe('the FFT screen results drawer', () => {
 
   it('offers every tab when every view is on, and hides only the views that are off', () => {
     expect(fftDrawerTabs(ALL_VIEWS_ON).filter((tab) => tab.hidden)).toEqual([])
-    const none = fftDrawerTabs({ spectrogram: false, oscilloscope: false, harmonics: false, otherPeaks: false, ripple: false, dynamicRange: false, meters: false })
+    const none = fftDrawerTabs({ spectrogram: false, oscilloscope: false, harmonics: false, otherPeaks: false, ripple: false, dynamicRange: false, meters: false, goniometer: false })
     expect(none.filter((tab) => !tab.hidden).map((tab) => tab.id)).toEqual(['readouts', 'annotations', 'notes', 'history'])
     // Hidden, not absent: the spectrogram's body stays mounted and keeps its history.
     expect(none.map((tab) => tab.id)).toContain('spectrogram')

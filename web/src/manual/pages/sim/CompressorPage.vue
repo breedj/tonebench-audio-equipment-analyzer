@@ -169,7 +169,7 @@ function outAt(inDbv: number): number {
         ['Frequency (Hz)', '1000'],
         ['Start (V) / End (V)', '0.01 / 2'],
         ['Steps per octave', '2'],
-        ['Left / Right', 'Left only'],
+        ['Analyse', 'L only'],
         ['Averages per point', '4'],
         ['Measure noise floor first', 'off'],
       ]"
@@ -358,7 +358,7 @@ function outAt(inDbv: number): number {
         ['IMD preset', 'SMPTE 60 Hz + 7 kHz (4:1), then DIN, then CCIF/ITU-R 19 kHz + 20 kHz (1:1)'],
         ['Start (V sine-eq.) / End (V sine-eq.)', '0.5 / 1'],
         ['Steps per octave', '1'],
-        ['Left / Right', 'Left only'],
+        ['Analyse', 'L only'],
         ['Averages per point', '4'],
       ]"
     />

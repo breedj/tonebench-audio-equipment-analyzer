@@ -48,7 +48,7 @@ const { showPage } = useManual()
         <tr>
           <td>RUN does nothing visible</td>
           <td>
-            Check the generator's <strong>Left</strong> / <strong>Right</strong> tick boxes, and that the
+            Check the generator's <strong>L</strong> and <strong>R</strong> buttons, and that the
             channel you are measuring is the one you cabled. Driving left and measuring right shows
             nothing but crosstalk.
           </td>

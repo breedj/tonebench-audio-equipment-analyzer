@@ -180,7 +180,7 @@ const searchFlow = `flowchart TD
         ladder.
       </li>
       <li>Type the <strong>Load (Ω)</strong>. The power axis needs it.</li>
-      <li>Tick <strong>Left</strong>, <strong>Right</strong> or both.</li>
+      <li>Under <strong>Analyse</strong>, switch on <strong>L</strong>, <strong>R</strong> or both.</li>
       <li>
         Set <strong>Ranging</strong> to <strong>Auto</strong> in the status bar. The sweep refuses to start
         while Ranging is Manual.
@@ -430,7 +430,7 @@ const searchFlow = `flowchart TD
           </td>
         </tr>
         <tr>
-          <td>Left / Right</td>
+          <td>Analyse: L, R</td>
           <td>Which inputs are analysed at each point. Left is on by default.</td>
         </tr>
         <tr>
@@ -917,7 +917,7 @@ const searchFlow = `flowchart TD
         </tr>
         <tr>
           <td>Channels</td>
-          <td><strong>Left</strong> and <strong>Right</strong>: which channels are drawn.</td>
+          <td><strong>L</strong> and <strong>R</strong>: which channels are drawn.</td>
         </tr>
         <tr>
           <td>Graph data</td>
@@ -1094,8 +1094,8 @@ const searchFlow = `flowchart TD
     <p>
       Every example changes two settings from the defaults, to keep the run short:
       <strong>Steps per octave</strong> is 3 and <strong>Averages per point</strong> is 1. Everything else is
-      the default: <strong>Frequency (Hz)</strong> is 1000. <strong>Generator voltage</strong> runs from 0.001 V to 1 V. <strong>Load (Ω)</strong> is 8. <strong>Left</strong> only is on. <strong>Measure noise floor first</strong> is on.
-      That is 30 points and takes about 35 seconds.
+      the default: <strong>Frequency (Hz)</strong> is 1000. <strong>Generator voltage</strong> runs from 0.001 V to 1 V. <strong>Load (Ω)</strong> is 8. Only <strong>L</strong> is on. <strong>Measure noise floor first</strong> is on.
+      That is 30 points and takes about 37 seconds.
     </p>
     <p>
       The low-level figures depend on the noise the simulator draws. They change in the third digit from run
@@ -1106,13 +1106,13 @@ const searchFlow = `flowchart TD
     <ManualShot
       shot="thd-amp-panel"
       :width="1030"
-      :height="830"
-      alt="The Sweep panel open over the chart. Frequency 1000 Hz, Generator voltage, Start 0.001 V, End 1 V, 3 steps per octave, 1 average per point, load 8 ohm, Left on, with the estimate of 30 points and 35 seconds."
-      caption="The Sweep panel with the two changed settings. The foot shows 30 points and 35 s."
+      :height="880"
+      alt="The Sweep panel open over the chart. Frequency 1000 Hz, Generator voltage, Start 0.001 V, End 1 V, 3 steps per octave, 1 average per point, load 8 ohm, L on and R off, with the estimate of 30 points and 37 seconds."
+      caption="The Sweep panel with the two changed settings. The foot shows 30 points and 37 s."
     />
     <p>
       Open it with <strong>Alt+1</strong>, or press <strong>Sweep</strong> in the icon rail. The badges at the
-      foot show the estimate: <strong>≈ 30 points</strong> and <strong>≈ 35 s</strong>. The run took 35
+      foot show the estimate: <strong>≈ 30 points</strong> and <strong>≈ 37 s</strong>. The run took 35
       seconds. Press <strong>Run sweep</strong> to start.
     </p>
 

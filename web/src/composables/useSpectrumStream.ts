@@ -17,7 +17,9 @@ import {
   decodeMultitoneFrame,
   decodeMainsLinesFrame,
   decodeLevelMetersFrame,
+  decodeGoniometerFrame,
   encodeSetMetersShown,
+  encodeSetGoniometerShown,
   encodeSetScopeShown,
   encodeSetViewport,
   STREAM_FLAG_IMD_SWEEP,
@@ -31,6 +33,7 @@ import {
   type MultitoneFrame,
   type MainsLinesFrame,
   type LevelMetersFrame,
+  type GoniometerFrame,
   type NoiseFiguresFrame,
   type ScopeFrame,
   type SpectrumFrame,
@@ -111,6 +114,7 @@ export function useSpectrumStream() {
   // The Meters tab's, on their own clock. Not part of a measurement's display and so not parked with
   // it (captureFftDisplay): they say what the inputs are doing now.
   const levelMeters = shallowRef<Record<number, LevelMetersFrame>>({})
+  const goniometer = shallowRef<GoniometerFrame | null>(null)
   const scope = shallowRef<Record<number, ScopeFrame>>({})
   // The same tick's scope tails with the fundamental removed (STREAM_FLAG_SCOPE_RESIDUAL); empty
   // unless the pipeline's ScopeResidual option is on and a fundamental was found. Published as one
@@ -142,6 +146,7 @@ const outputImpedance = useOutputImpedance()
   let scopeShown = true
   let scopeShownAtMs = -Infinity
   let metersShown = false
+  let goniometerShown = false
   let pendingGroupWhileHidden = false
 
   // Scope frames are published a whole tick at a time, never channel by channel. The server sends
@@ -284,6 +289,18 @@ const outputImpedance = useOutputImpedance()
     sendMetersShown()
   }
 
+  function sendGoniometerShown() {
+    if (socket?.readyState !== WebSocket.OPEN) return
+    socket.send(encodeSetGoniometerShown(goniometerShown))
+  }
+
+  /** The same for the Goniometer tab. */
+  function setGoniometerShown(shown: boolean) {
+    goniometerShown = shown
+    if (!shown) goniometer.value = null
+    sendGoniometerShown()
+  }
+
   function connect() {
     if (stopped) return
 
@@ -302,6 +319,7 @@ const outputImpedance = useOutputImpedance()
       // Only a "no" needs saying: a client that never says is taken to show it.
       if (!scopeShown) sendScopeShown()
       if (metersShown) sendMetersShown()
+      if (goniometerShown) sendGoniometerShown()
     }
 
     socket.onmessage = (event: MessageEvent<ArrayBuffer>) => {
@@ -339,6 +357,8 @@ const outputImpedance = useOutputImpedance()
       } else if (header.msgType === StreamMsgType.LevelMeters) {
         // One already on its way when the tab was switched off is not put back.
         if (metersShown) levelMeters.value = { ...levelMeters.value, [header.channel]: decodeLevelMetersFrame(event.data) }
+      } else if (header.msgType === StreamMsgType.Goniometer) {
+        if (goniometerShown) goniometer.value = decodeGoniometerFrame(event.data)
       } else if (header.msgType === StreamMsgType.Scope) {
         ingestScopeFrame(header.seq, header.channel, decodeScopeFrame(event.data), (header.flags & STREAM_FLAG_SCOPE_RESIDUAL) !== 0)
       } else if (header.msgType === StreamMsgType.SweepPoint) {
@@ -460,6 +480,8 @@ const outputImpedance = useOutputImpedance()
     setScopeShown,
     levelMeters,
     setMetersShown,
+    goniometer,
+    setGoniometerShown,
     clearScope,
     captureFftDisplay,
     restoreFftDisplay,

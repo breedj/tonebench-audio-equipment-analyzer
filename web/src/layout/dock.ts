@@ -138,6 +138,7 @@ export const WINDOW_TABS: ReadonlySet<string> = new Set([
   'ripple',
   'dynamic-range',
   'meters',
+  'goniometer',
   'noise-modulation',
   'annotations',
   'notes',

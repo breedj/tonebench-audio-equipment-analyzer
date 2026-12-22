@@ -22,6 +22,7 @@ import { useBandwidthReference } from '../composables/useBandwidthReference'
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { useProjects } from '../composables/useProjects'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import { MAX_AVERAGE_COUNT } from '../measurements/averaging'
 import EstimateBadge from './EstimateBadge.vue'
@@ -524,30 +525,20 @@ function run() {
          a ratio between them, so the two have to come from the same capture. -->
     <div class="tb-field">
       <span class="tb-group">Generator channels</span>
-      <div class="flex gap-3">
-        <label class="tb-check-row" title="Play the tone on the left output — the one feeding the DUT.">
-          <input v-model="form.generateLeft" type="checkbox" :disabled="running" />
-          Left
-        </label>
-        <!-- Locked on while the right input is the reference: that is the signal the left channel is
-             compared against, so it has to be generated. Disabled rather than merely watched back
-             on, so the checkbox states why it cannot move instead of springing back. -->
-        <label
-          class="tb-check-row"
-          :title="
-            form.rightChannelIsReference
-              ? 'Locked on because the right input is the reference — it has to be fed the tone it is compared against. Turn the reference off to measure something else on the right input.'
-              : 'Play the tone on the right output. Turn this on to measure a second path and get a phase difference between the two inputs.'
-          "
-        >
-          <input
-            v-model="form.generateRight"
-            type="checkbox"
-            :disabled="running || form.rightChannelIsReference"
-          />
-          Right
-        </label>
-      </div>
+      <!-- The right one is locked on while the right input is the reference: that is the signal the
+           left channel is compared against, so it has to be generated. Locked rather than merely
+           watched back on, so the button states why it cannot move instead of springing back. -->
+      <ChannelPair
+        v-model:left="form.generateLeft"
+        v-model:right="form.generateRight"
+        group-label="Play on"
+        :locked="running"
+        :right-locked-title="
+          form.rightChannelIsReference
+            ? 'Locked on because the right input is the reference — it has to be fed the tone it is compared against. Turn the reference off to measure something else on the right input.'
+            : ''
+        "
+      />
     </div>
 
     <label

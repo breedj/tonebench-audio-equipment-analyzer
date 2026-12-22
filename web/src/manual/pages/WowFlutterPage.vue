@@ -231,7 +231,7 @@ const analysisFlow = `flowchart TD
       shot="wow-flutter-tone-record"
       :width="1600"
       :height="800"
-      alt="The Test tone panel open over the chart with Source set to Record. Tone (Hz) 3150 with the 3150 button lit, Duration 30 seconds, Until Stop off, Left on and Right off."
+      alt="The Test tone panel open over the chart with Source set to Record. Tone (Hz) 3150 with the 3150 button lit, Duration 30 seconds, Until Stop off, L on and R off."
       caption="The Test tone panel at its defaults: 3150 Hz, Source Record, 30 s, left input."
     />
 
@@ -285,9 +285,9 @@ const analysisFlow = `flowchart TD
           <td>Read until you press <strong>Stop</strong>, for ten minutes at most. It greys out Duration.</td>
         </tr>
         <tr>
-          <td><strong>Left</strong>, <strong>Right</strong></td>
+          <td><strong>Read</strong>: <strong>L</strong>, <strong>R</strong></td>
           <td>
-            Which inputs read the tone. Both read the same stream. The default is Left. You must read
+            Which inputs read the tone. Both read the same stream. The default is L. You must read
             at least one.
           </td>
         </tr>
@@ -562,7 +562,7 @@ const analysisFlow = `flowchart TD
       shot="wow-flutter-display-panel"
       :width="1600"
       :height="560"
-      alt="The Display panel open over the chart. View is set to Spectrum. Weighted, Left input and Right input are on. Rotation markers is None. Thick lines is off."
+      alt="The Display panel open over the chart. View is set to Spectrum. Weighted is on, and so are L and R under Channels. Rotation markers is None. Thick lines is off."
       caption="The Display panel."
     />
     <table class="manual-wrap">
@@ -580,7 +580,7 @@ const analysisFlow = `flowchart TD
             It acts on the Speed view only.
           </td>
         </tr>
-        <tr><td><strong>Left input</strong>, <strong>Right input</strong></td><td>Which inputs the chart draws. They are the L and R chips.</td></tr>
+        <tr><td><strong>Channels</strong>: <strong>L</strong>, <strong>R</strong></td><td>Which inputs the chart draws. They are the L and R chips above the chart too.</td></tr>
         <tr>
           <td><strong>Rotation markers</strong></td>
           <td>None, 33⅓ rpm, 45 rpm or 78 rpm. Marks the rotation rate and its harmonics on the spectrum, and names the lines that sit on them.</td>

@@ -442,7 +442,7 @@ function db(v: number, digits = 1): string {
       </thead>
       <tbody>
         <tr><td>Stimulus</td><td>Sine tones, one row: 1000 Hz, −6 dBV, Snap to bin on</td></tr>
-        <tr><td>Left / Right</td><td>Both</td></tr>
+        <tr><td>Analyse</td><td>L and R</td></tr>
         <tr><td>Sample rate</td><td>192000</td></tr>
         <tr><td>FFT size</td><td>65536</td></tr>
         <tr><td>Window</td><td>Hann</td></tr>

@@ -2,6 +2,7 @@
 import type { InputNoiseCurves } from '../api/client'
 import type { InputNoiseTrace, InputNoiseUnit } from '../inputNoise/display'
 import { densityWindow, inputNoiseChartSeries } from '../inputNoise/series'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
@@ -110,9 +111,9 @@ defineExpose({ autofitAll })
       Unit
       <SegmentedToggle v-model="unit" group-label="Unit" :options="UNITS" />
     </div>
-    <div class="flex flex-wrap gap-x-4 gap-y-1">
-      <label class="tb-check-row"><input v-model="showLeft" type="checkbox" class="tb-check" /> Left input</label>
-      <label class="tb-check-row"><input v-model="showRight" type="checkbox" class="tb-check" /> Right input</label>
+    <div class="tb-field">
+      <span class="tb-group">Channels</span>
+      <ChannelPair v-model:left="showLeft" v-model:right="showRight" group-label="Draw" />
     </div>
     <label class="tb-check-row" title="The gain the density was divided by, dashed, on the right axis.">
       <input v-model="showGain" type="checkbox" class="tb-check" /> Gain

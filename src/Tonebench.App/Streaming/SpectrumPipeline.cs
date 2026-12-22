@@ -251,6 +251,12 @@ public sealed class SpectrumPipeline(
     private bool _levelMetersRunning;
     private uint _levelMeterSeq;
     private int _levelMetersRestart;
+
+    // The goniometer, on the same terms and for a client with that tab on screen.
+    private readonly GoniometerTap _goniometer = new();
+    private bool _goniometerRunning;
+    private uint _goniometerSeq;
+    private int _goniometerRestart;
     private uint _seq;
     private CancellationTokenSource? _cts;
     private Task? _worker;
@@ -307,6 +313,7 @@ public sealed class SpectrumPipeline(
         EnsureRingBuffers(_options.FftSize);
 
         Interlocked.Exchange(ref _levelMetersRestart, 1);
+        Interlocked.Exchange(ref _goniometerRestart, 1);
 
         // Per acquisition, like the device's own two drop counters and for the same reason: the
         // number is only ever asked whether the measurement on screen can be trusted, which a
@@ -1182,6 +1189,7 @@ public sealed class SpectrumPipeline(
                 FlushOnFilterChange();
 
             bool metering = BeginLevelMeters(block, streamBroke);
+            bool goniometer = BeginGoniometer(block, streamBroke);
 
             // One lock around the whole set, so a snapshot never sees this block in some channels'
             // buffers and not others -- see _sampleSetLock. Taken after EnsureRingBuffers, which
@@ -1210,14 +1218,18 @@ public sealed class SpectrumPipeline(
                     // The inputs being analysed, like every other reading on that screen, and the
                     // filtered samples where there is a filter: they are in the scratch until the
                     // next channel takes it.
+                    bool filtered = processors?[ch] is not null && ringBuffers[ch] is not null;
+                    var analysed = filtered ? _inputScratch.AsSpan(0, block.FrameCount) : default;
                     if (metering && (ch == 0 ? _options.ProcessLeft : _options.ProcessRight))
                     {
-                        bool filtered = processors?[ch] is not null && ringBuffers[ch] is not null;
                         _levelMeters.Write(
-                            ch, block.Samples, block.ChannelCount, scale,
-                            filtered ? _inputScratch.AsSpan(0, block.FrameCount) : default,
+                            ch, block.Samples, block.ChannelCount, scale, analysed,
                             ch < inputFullScaleDbv.Length ? inputFullScaleDbv[ch] : 0.0);
                     }
+
+                    // Both inputs whichever are analysed: a direction takes two. See GoniometerTap.
+                    if (goniometer)
+                        _goniometer.Write(ch, block.Samples, block.ChannelCount, scale, analysed);
                 }
 
                 // Counted whether or not a discard swallowed them, and whether or not any channel is
@@ -1230,6 +1242,12 @@ public sealed class SpectrumPipeline(
             {
                 _levelMeters.EndBlock(block.FrameCount, (ch, figures) =>
                     hub.SendToMeterClients(StreamFrame.EncodeLevelMeters((StreamChannel)ch, _levelMeterSeq++, figures)));
+            }
+
+            if (goniometer)
+            {
+                _goniometer.EndBlock(block.FrameCount, (reading, intervalS) =>
+                    hub.SendToGoniometerClients(StreamFrame.EncodeGoniometer(_goniometerSeq++, reading, intervalS)));
             }
         }
     }
@@ -1252,6 +1270,23 @@ public sealed class SpectrumPipeline(
         _levelMeters.BeginBlock(block.SampleRateHz);
         if (streamBroke)
             _levelMeters.Break();
+        return true;
+    }
+
+    /// <summary><see cref="BeginLevelMeters"/> for the goniometer, which needs two inputs besides.</summary>
+    private bool BeginGoniometer(PcmBlock block, bool streamBroke)
+    {
+        bool shown = hub.AnyClientShowsGoniometer && block.ChannelCount >= 2 && block.SampleRateHz >= 8000.0;
+        bool restart = Interlocked.Exchange(ref _goniometerRestart, 0) != 0;
+        if (shown && (restart || !_goniometerRunning))
+            _goniometer.Reset();
+        _goniometerRunning = shown;
+        if (!shown)
+            return false;
+
+        _goniometer.BeginBlock(block.SampleRateHz);
+        if (streamBroke)
+            _goniometer.Break();
         return true;
     }
 

@@ -1861,7 +1861,9 @@ const displayChain = `flowchart TD
       <strong>View ▸ X–Y</strong> throws the time axis away and plots the left input against the right. The same
       picture has three names: a goniometer, a vectorscope and a Lissajous figure. Two channels become a
       <em>shape</em>, not two traces. You read the shape at a glance. On a time axis the same information is
-      &ldquo;two traces that look similar&rdquo;.
+      &ldquo;two traces that look similar&rdquo;. For the round display that audio engineers use, with a
+      correlation meter, see
+      <button type="button" class="manual-link" @click="showPage('goniometer')">Goniometer and correlation</button>.
     </p>
     <table>
       <thead>

@@ -2,6 +2,7 @@
 import type { CmrrCurves } from '../api/client'
 import type { CmrrTrace } from '../cmrr/display'
 import { cmrrChartSeries, cmrrWindow } from '../cmrr/series'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import FrequencyRangeBoxes from './FrequencyRangeBoxes.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
@@ -95,9 +96,9 @@ defineExpose({ autofitAll })
       Trace
       <SegmentedToggle v-model="trace" group-label="Trace" :options="TRACES" />
     </div>
-    <div class="flex flex-wrap gap-x-4 gap-y-1">
-      <label class="tb-check-row"><input v-model="showLeft" type="checkbox" class="tb-check" /> Left input</label>
-      <label class="tb-check-row"><input v-model="showRight" type="checkbox" class="tb-check" /> Right input</label>
+    <div class="tb-field">
+      <span class="tb-group">Channels</span>
+      <ChannelPair v-model:left="showLeft" v-model:right="showRight" group-label="Draw" />
     </div>
     <label class="tb-check-row"><input v-model="thickLines" type="checkbox" class="tb-check" /> Thick lines</label>
   </CollapsibleSection>

@@ -59,8 +59,8 @@ function row(
 const KIND_LABEL = new Map(MEASUREMENT_KINDS.map((k) => [k.kind, k.label]))
 const name = (kind: string) => KIND_LABEL.get(kind) ?? kind
 
-const fftAll = fftDrawerTabs({ spectrogram: true, oscilloscope: true, harmonics: true, otherPeaks: true, ripple: true, dynamicRange: true, meters: true })
-const fftSome = fftDrawerTabs({ spectrogram: false, oscilloscope: false, harmonics: false, otherPeaks: false, ripple: false, dynamicRange: false, meters: false })
+const fftAll = fftDrawerTabs({ spectrogram: true, oscilloscope: true, harmonics: true, otherPeaks: true, ripple: true, dynamicRange: true, meters: true, goniometer: true })
+const fftSome = fftDrawerTabs({ spectrogram: false, oscilloscope: false, harmonics: false, otherPeaks: false, ripple: false, dynamicRange: false, meters: false, goniometer: false })
 const responseAll = (stepped: boolean) => responseDrawerTabs({ stepped, fitted: true })
 const responseSome = (stepped: boolean) => responseDrawerTabs({ stepped, fitted: false })
 

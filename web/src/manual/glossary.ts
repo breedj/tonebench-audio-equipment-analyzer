@@ -1433,6 +1433,27 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['level-meters'],
   },
   {
+    term: 'Goniometer',
+    aliases: ['stereo image', 'stereo picture', 'phase meter'],
+    definition:
+      'A round display that shows how loud a stereo signal is in each direction: mono at the top, left and right at the sides, and out-of-phase sound at the bottom. It shows a reversed lead or a missing channel at a glance. On the FFT screen’s Goniometer tab, switched on in the chart’s View menu.',
+    see: ['goniometer'],
+  },
+  {
+    term: 'Correlation',
+    aliases: ['correlation meter', 'correlator'],
+    definition:
+      'A number from −1 to +1 that says how alike two channels are. +1 means the same signal, 0 means nothing in common, and −1 means the same signal inverted on one of them. Two channels near −1 cancel when they are added to mono. It is on the FFT screen’s Goniometer tab.',
+    see: ['goniometer'],
+  },
+  {
+    term: 'Mid and side',
+    aliases: ['mid', 'side', 'M/S'],
+    definition:
+      'Two ways of adding a stereo pair. Mid is half the sum of left and right: what you hear in mono. Side is half the difference: what mono loses.',
+    see: ['goniometer'],
+  },
+  {
     term: 'Programme meter (PPM)',
     aliases: ['programme meter', 'program meter', 'peak programme meter', 'quasi-peak'],
     definition:

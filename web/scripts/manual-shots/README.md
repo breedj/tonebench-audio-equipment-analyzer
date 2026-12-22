@@ -53,6 +53,11 @@ to stop moving and crops to the viewport it was launched with: a tall panel need
 half way: a run left waiting in the app keeps the demo project open and the next `launch({ reset: true })`
 fails with EPERM until it is cancelled (`POST /api/<kind>/cancel`).
 
+## The L and R buttons (`m-lr-buttons.mjs`)
+
+The ten panel pictures that show those buttons, under the manual's own names: `node m-lr-buttons.mjs thd cmrr`
+takes some, no arguments all of them (about 5 minutes, `monitor` holding a 2.5-minute run).
+
 ## The microphone page (`ui-microphone.mjs`)
 
 Imports the two example files from `testbench/microphone/`, assigns the first to the left input, and takes the Mic

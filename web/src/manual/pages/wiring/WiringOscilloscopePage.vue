@@ -79,7 +79,7 @@ const { showPage } = useManual()
     </ol>
 
     <p>
-      In the Acquisition panel, tick <strong>Left</strong> and <strong>Right</strong> under
+      In the Acquisition panel, switch on <strong>L</strong> and <strong>R</strong> under
       <strong>Channels</strong>. The scope then captures, draws and measures both traces together.
       The difference between them is the DUT. You can read it directly:
     </p>

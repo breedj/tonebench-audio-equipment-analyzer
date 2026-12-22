@@ -25,6 +25,7 @@ import {
 } from '../response/delayAxis'
 import { seedNicholsGain, seedPoleZeroWindow, type ResponseAutoWindow } from '../response/autoWindow'
 import AnnotationsPanel from './AnnotationsPanel.vue'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { parseResponseLevelUnit, type ResponseLevelUnit } from '../response/splTrace'
@@ -963,12 +964,15 @@ watch(running, (isRunning, wasRunning) => {
 
     <div v-if="bodeShowing && view === 'Dbv'" class="tb-field">
       <span class="tb-group">Channels</span>
-      <label class="tb-check-row"><input v-model="showLeft" type="checkbox" class="tb-check" /> Left</label>
-      <!-- Not offered when the right input is the reference: what its dBV trace shows then is the
-           generator, not a measurement of anything. -->
-      <label v-if="!rightChannelIsReference" class="tb-check-row">
-        <input v-model="showRight" type="checkbox" class="tb-check" /> Right
-      </label>
+      <!-- The right one is off while the right input is the reference: what its dBV trace shows then
+           is the generator, not a measurement of anything. -->
+      <ChannelPair
+        v-model:left="showLeft"
+        v-model:right="showRight"
+        group-label="Draw"
+        :right-disabled="rightChannelIsReference"
+        right-disabled-title="The right input is the reference, so its trace would be the generator’s signal and not a measurement."
+      />
     </div>
 
     <div v-if="bodeShowing" class="tb-field">

@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, watch } from 'vue'
 import type { InputNoiseParameters, InputNoiseStartRequest } from '../api/client'
 import { useProjects } from '../composables/useProjects'
 import { estimateAdaptiveDurationSeconds, logPerOctave } from '../sweep/points'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import RailItemPortal from './RailItemPortal.vue'
 import { vFrequency } from '../directives/frequency'
@@ -222,11 +223,9 @@ defineExpose({ run, invalid, buildParamsJson })
         </select>
       </label>
     </div>
-    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-700 dark:text-neutral-300">
-      <label class="inline-flex items-center gap-1.5" title="The left output drives the DUT's left input; its output comes back on the left input.">
-        <input v-model="form.measureLeft" type="checkbox" :disabled="running" /> Left
-      </label>
-      <label class="inline-flex items-center gap-1.5"><input v-model="form.measureRight" type="checkbox" :disabled="running" /> Right</label>
+    <div class="tb-field" title="Which channels are measured: the left output drives the DUT's left input and its output comes back on the left input, and the same on the right.">
+      <span class="tb-group">Measure</span>
+      <ChannelPair v-model:left="form.measureLeft" v-model:right="form.measureRight" group-label="Measure" :locked="running" />
     </div>
     <p v-if="invalid" class="text-xs text-red-600 dark:text-red-400" data-input-noise-invalid>{{ invalid }}</p>
     <template #footer>

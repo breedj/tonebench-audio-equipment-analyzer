@@ -18,6 +18,7 @@ import {
   parseRippleSupplyChannel,
   type RippleSupplyChannel,
 } from '../ripple/psrr'
+import { defaultGoniometerSettings, parseGoniometerSettings, type GoniometerSettings } from '../goniometer/settings'
 import { defaultLevelMeterSettings, parseLevelMeterSettings, type LevelMeterSettings } from '../levelMeters/settings'
 import { DEFAULT_HARMONICS_UNIT, parseHarmonicsUnit, type HarmonicsUnit } from '../measurements/harmonicsCard'
 
@@ -92,6 +93,9 @@ const dynamicRangeFullScaleDbv = ref<number | null>(null)
 // default, the server running their ballistics only while it is on.
 const showMeters = ref(false)
 const levelMeterSettings = ref<LevelMeterSettings>(defaultLevelMeterSettings())
+// The Goniometer tab, on the same terms (goniometer/).
+const showGoniometer = ref(false)
+const goniometerSettings = ref<GoniometerSettings>(defaultGoniometerSettings())
 
 // The chart's level unit (see spectrumUnits.ts) and the DUT gain the input-referred unit and the
 // "Noise in" tile divide by. Both are edited in ChartDisplayPanel's Level range section, the gain
@@ -162,7 +166,7 @@ watch([
   yTop, yBottom, xFrom, xTo, thickLines, showDataPoints, showMinMax, showPeakHold, showMean, showFftTrace,
   autofitOnDone,
   showSpectrogram, showOscilloscope, showHarmonics, showOtherPeaks, showRipple, rippleSupplyChannel, rippleDivider,
-  showDynamicRange, dynamicRangeFullScaleDbv, showMeters, levelMeterSettings,
+  showDynamicRange, dynamicRangeFullScaleDbv, showMeters, levelMeterSettings, showGoniometer, goniometerSettings,
   spectrumUnit, dutGainDb, showWeightingCurve,
   showHarmonicMarkers, harmonicMarkerUnit,
   harmonicsSort, harmonicsUnit, otherPeaksSort, liveAnnotations,
@@ -246,6 +250,9 @@ export interface StoredSpectrumDisplay {
   /** The Meters tab, and its settings in levelMeters/settings.ts's form. */
   chartShowMeters?: boolean | null
   chartMeters?: unknown
+  /** The Goniometer tab, and its settings in goniometer/settings.ts's form. */
+  chartShowGoniometer?: boolean | null
+  chartGoniometer?: unknown
   chartUnit?: string | null
   dutGainDb?: number | null
   chartShowWeightingCurve?: boolean | null
@@ -419,6 +426,8 @@ export function useChartDisplay() {
       : null
     showMeters.value = loaded?.chartShowMeters ?? false
     levelMeterSettings.value = parseLevelMeterSettings(loaded?.chartMeters)
+    showGoniometer.value = loaded?.chartShowGoniometer ?? false
+    goniometerSettings.value = parseGoniometerSettings(loaded?.chartGoniometer)
     spectrumUnit.value = parseSpectrumUnit(loaded?.chartUnit)
     dutGainDb.value = loaded?.dutGainDb ?? 0
     showWeightingCurve.value = loaded?.chartShowWeightingCurve ?? false
@@ -483,6 +492,8 @@ export function useChartDisplay() {
     dynamicRangeFullScaleDbv,
     showMeters,
     levelMeterSettings,
+    showGoniometer,
+    goniometerSettings,
     spectrumUnit,
     dutGainDb,
     showWeightingCurve,

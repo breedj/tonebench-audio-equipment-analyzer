@@ -237,7 +237,7 @@ const fftSeries = computed<ManualSeries[]>(() => [
     <SettingsTable
       :rows="[
         ['Stimulus', 'Sine tones: 1000 Hz at −6 dBV, then a second run with 20 Hz at −20 dBV'],
-        ['Left / Right', 'Both'],
+        ['Analyse', 'L and R'],
         ['Sample rate / FFT size / Window', '192000 / 65536 / Hann'],
         ['Averaging', 'Linear, 8 spectra'],
       ]"

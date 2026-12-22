@@ -848,8 +848,8 @@ const mathFlow = `flowchart TD
         <strong>Level (dBV)</strong> or <strong>Gain (dB)</strong>.
       </li>
       <li>
-        In the FR (dBV) view, the <strong>Channels</strong> checkboxes <strong>Left</strong> and
-        <strong>Right</strong> choose which input is drawn. <strong>Right</strong> is not offered
+        In the FR (dBV) view, the <strong>Channels</strong> buttons <strong>L</strong> and
+        <strong>R</strong> choose which input is drawn. <strong>R</strong> is greyed out
         when the right input is the reference. What its dBV trace would show then is the generator,
         not a measurement.
       </li>
@@ -1550,7 +1550,7 @@ const mathFlow = `flowchart TD
       </li>
       <li>Under Bode, <strong>View</strong>: <strong>FR (dBV)</strong> or <strong>Gain (dB)</strong>.</li>
       <li><strong>Autofit when measurement done</strong>: refits at the end of every pass, the delay window included.</li>
-      <li>Under FR (dBV), <strong>Channels</strong>: <strong>Left</strong> and <strong>Right</strong>.</li>
+      <li>Under FR (dBV), <strong>Channels</strong>: <strong>L</strong> and <strong>R</strong>.</li>
       <li>
         <strong>Extra traces</strong>: <strong>Phase</strong>, <strong>Restore removed delay</strong>,
         the <strong>Delay</strong> selector and <strong>Coherence</strong>.

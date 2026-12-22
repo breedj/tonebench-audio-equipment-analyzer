@@ -273,7 +273,9 @@ public sealed record StagedMeasurementConfig(
     /// <summary>The measurement's own line styles -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartLineStyles"/>.</summary>
     JsonElement? ChartLineStyles = null,
     /// <summary>The Meters tab and its settings -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartMeters"/>.</summary>
-    bool? ChartShowMeters = null, JsonElement? ChartMeters = null);
+    bool? ChartShowMeters = null, JsonElement? ChartMeters = null,
+    /// <summary>The Goniometer tab and its settings -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartGoniometer"/>.</summary>
+    bool? ChartShowGoniometer = null, JsonElement? ChartGoniometer = null);
 
 /// <param name="RunList">Its place in the run list, null when it is not listed -- see <see cref="RunListEntry"/>.</param>
 public sealed record MeasurementTypeResponse(
@@ -419,4 +421,6 @@ public sealed record MeasurementTypeAppliedResponse(
     /// <summary>The measurement's own line styles -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartLineStyles"/>.</summary>
     JsonElement? ChartLineStyles = null,
     /// <summary>The Meters tab and its settings -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartMeters"/>.</summary>
-    bool? ChartShowMeters = null, JsonElement? ChartMeters = null);
+    bool? ChartShowMeters = null, JsonElement? ChartMeters = null,
+    /// <summary>The Goniometer tab and its settings -- see <see cref="Tonebench.Data.FftSpectrumParameters.ChartGoniometer"/>.</summary>
+    bool? ChartShowGoniometer = null, JsonElement? ChartGoniometer = null);

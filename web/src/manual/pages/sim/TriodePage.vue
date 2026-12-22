@@ -128,7 +128,7 @@ const transferSeries = computed<ManualSeries[]>(() => {
         ['Frequency (Hz)', '1000'],
         ['Start / End (V)', '0.001 / 1'],
         ['Steps per octave', '5'],
-        ['Left / Right', 'Left only'],
+        ['Analyse', 'L only'],
         ['Averages per point', '4'],
         ['Measure noise floor first', 'On'],
         ['Display', 'Units %, with THD, D2 and D3 ticked'],
@@ -196,7 +196,7 @@ const transferSeries = computed<ManualSeries[]>(() => {
         ['Start / End (Hz)', '20 / 20000'],
         ['Steps per octave', '5'],
         ['Level mode', 'Generator voltage, 0 dBV'],
-        ['Left / Right', 'Left only'],
+        ['Analyse', 'L only'],
         ['Averages per point', '4'],
         ['Adaptive resolution', 'On'],
       ]"

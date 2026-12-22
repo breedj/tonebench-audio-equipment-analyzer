@@ -4105,6 +4105,9 @@ export interface MeasurementTypeAppliedResponse {
   /** The Meters tab and its settings (levelMeters/settings.ts). */
   chartShowMeters?: boolean | null
   chartMeters?: unknown
+  /** The Goniometer tab and its settings (goniometer/settings.ts). */
+  chartShowGoniometer?: boolean | null
+  chartGoniometer?: unknown
   chartShowDynamicRange?: boolean | null
   chartDynamicRangeFullScaleDbv?: number | null
   /** This type's stored IMD template and analysis choice — null for a type without two-tone IMD. See useGeneratorStimulus.ts. */
@@ -4360,6 +4363,9 @@ export interface StagedMeasurementConfig {
   /** The Meters tab and its settings (levelMeters/settings.ts). */
   chartShowMeters?: boolean | null
   chartMeters?: unknown
+  /** The Goniometer tab and its settings (goniometer/settings.ts). */
+  chartShowGoniometer?: boolean | null
+  chartGoniometer?: unknown
   chartShowDynamicRange?: boolean | null
   chartDynamicRangeFullScaleDbv?: number | null
   /** The generator panel's IMD template and analysis choice — see useGeneratorStimulus.ts. */

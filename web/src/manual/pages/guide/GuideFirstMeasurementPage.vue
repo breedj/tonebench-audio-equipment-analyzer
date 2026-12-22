@@ -70,8 +70,8 @@ const { showPage } = useManual()
           <td>−20 dBV (that is 0.1 V — small and safe)</td>
         </tr>
         <tr>
-          <td>Left / Right outputs</td>
-          <td>Left ticked</td>
+          <td>Play on</td>
+          <td>L</td>
         </tr>
         <tr>
           <td>Sample rate</td>

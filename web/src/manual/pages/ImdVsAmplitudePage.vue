@@ -155,7 +155,7 @@ const maths = `flowchart TD
       <li>Choose an <strong>IMD preset</strong>. SMPTE is the default.</li>
       <li>Set <strong>Start</strong> and <strong>End</strong>, then <strong>Steps per octave</strong>.</li>
       <li>Type the <strong>Load (Ω)</strong> if you want power figures.</li>
-      <li>Tick <strong>Left</strong>, <strong>Right</strong> or both.</li>
+      <li>Under <strong>Analyse</strong>, switch on <strong>L</strong>, <strong>R</strong> or both.</li>
       <li>Press <strong>Run sweep</strong> in the bar above the chart.</li>
       <li>Watch the progress. Press <strong>Cancel</strong> to stop early. The points so far are kept.</li>
       <li>Read the chart and the Live sweep tab. Press <strong>Save sweep result</strong> to keep the run.</li>
@@ -588,7 +588,7 @@ const maths = `flowchart TD
           <td>The amplifier's load, for the output-power figures and axis. Every other screen's power figures share it.</td>
         </tr>
         <tr>
-          <td>Left / Right</td>
+          <td>Analyse: L, R</td>
           <td>Which inputs are analysed at each point. The pair plays on every enabled channel.</td>
         </tr>
         <tr>
@@ -862,7 +862,7 @@ const maths = `flowchart TD
                 <strong>Autofit when measurement done</strong>. It is off unless you tick it.
               </li>
               <li>
-                <strong>Channels</strong>: <strong>Left</strong> and <strong>Right</strong>.
+                <strong>Channels</strong>: <strong>L</strong> and <strong>R</strong>.
               </li>
               <li>
                 <strong>Graph data</strong>: <strong>IMD</strong>, <strong>IM2</strong> to <strong>IM5</strong>,

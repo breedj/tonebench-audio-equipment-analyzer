@@ -212,7 +212,7 @@ const pathFlow = `flowchart TD
     <SettingsTable
       :rows="[
         ['Stimulus', 'Sine tones, one row: 1000 Hz, −6 dBV, Snap to bin on'],
-        ['Left / Right', 'Both'],
+        ['Analyse', 'L and R'],
         ['Sample rate', '192000'],
         ['FFT size', '65536'],
         ['Window', 'Hann'],

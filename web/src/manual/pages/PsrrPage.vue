@@ -21,7 +21,7 @@ const { showPage } = useManual()
         <strong>Extra views</strong>. It is off in every new measurement.
       </li>
       <li>A <strong>Ripple</strong> tab appears in the results drawer under the chart. Open it.</li>
-      <li>In the FFT panel, tick both <strong>Left</strong> and <strong>Right</strong>.</li>
+      <li>In the FFT panel, switch on both <strong>L</strong> and <strong>R</strong>.</li>
       <li>
         Cable the DUT's output to one input and its supply rail, through a probe, to the other. Read the safety
         note below first.
@@ -39,7 +39,7 @@ const { showPage } = useManual()
       output, the other reads its supply rail through a probe, and one capture holds both.
     </p>
     <p>
-      Both inputs have to be analysed: tick <strong>Left</strong> and <strong>Right</strong> in the FFT panel. Until
+      Both inputs have to be analysed: switch on <strong>L</strong> and <strong>R</strong> in the FFT panel. Until
       both are, the tab names the one that is missing.
     </p>
     <p>

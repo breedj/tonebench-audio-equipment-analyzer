@@ -23,6 +23,7 @@ import { sweepOverheadSeconds } from '../sweep/estimate'
 import { useLoadOhms } from '../composables/useLoadOhms'
 import { useCaptureDelay } from '../composables/useCaptureDelay'
 import { useProjects } from '../composables/useProjects'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import EstimateBadge from './EstimateBadge.vue'
 import BandwidthField from './BandwidthField.vue'
@@ -546,15 +547,9 @@ function run() {
       <input v-model.number="loadOhms" type="number" step="any" min="0.1" :disabled="running" class="tb-input" />
     </label>
 
-    <div class="flex gap-5">
-      <label class="tb-check-row">
-        <input v-model="form.processLeft" type="checkbox" :disabled="running" class="tb-check" />
-        Left
-      </label>
-      <label class="tb-check-row">
-        <input v-model="form.processRight" type="checkbox" :disabled="running" class="tb-check" />
-        Right
-      </label>
+    <div class="tb-field" title="Which inputs are analysed. Both are always sampled.">
+      <span class="tb-group">Analyse</span>
+      <ChannelPair v-model:left="form.processLeft" v-model:right="form.processRight" group-label="Analyse" :locked="running" />
     </div>
 
     <label

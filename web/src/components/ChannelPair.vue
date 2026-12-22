@@ -2,11 +2,10 @@
 /**
  * The two inputs as a pair of lit segments — a scope's CH1 and CH2 buttons.
  *
- * <p><b>One control for the four places that mean the same thing.</b> The display rail's pair of
- * <em>which is drawn</em>, the Acquisition panel's <em>which is captured</em>, the Generator's
- * <em>which plays</em> and the FFT settings' <em>which is analysed</em> were a segmented pair and
- * three rows of tick boxes, which read as different kinds of setting when they are one: left,
- * right, or both.</p>
+ * <p><b>One control for every place that means the same thing.</b> Which input is drawn, which is
+ * captured, which is analysed and which output plays were a segmented pair on one screen and tick
+ * boxes on the others, which read as different kinds of setting when they are one: left, right, or
+ * both. Every measurement's panels use this one.</p>
  *
  * <p><b>Why not <code>SegmentedToggle</code>.</b> Two reasons, both visible in the markup it would
  * have to grow: these are two independent toggles rather than one choice of several — both on and
@@ -40,6 +39,15 @@ const props = withDefaults(
      */
     leftDisabled?: boolean
     rightDisabled?: boolean
+    /**
+     * The whole pair held as it is, as every setting is while its run is on.
+     *
+     * <p>Not <em>disabled</em>: the channel is available and in use, so a lit button stays lit and
+     * only stops answering.</p>
+     */
+    locked?: boolean
+    /** The right one alone held as it is, and why: a stepped response's reference output. */
+    rightLockedTitle?: string
     /** Why a disabled button is disabled, since a dimmed control with no reason is a dead end. */
     leftDisabledTitle?: string
     rightDisabledTitle?: string
@@ -49,6 +57,8 @@ const props = withDefaults(
     rightLabel: 'Right',
     leftDisabled: false,
     rightDisabled: false,
+    locked: false,
+    rightLockedTitle: '',
     leftDisabledTitle: '',
     rightDisabledTitle: '',
   },
@@ -72,7 +82,7 @@ function lit(on: boolean, disabled: boolean): boolean {
       class="tb-segment font-semibold"
       :class="lit(left, props.leftDisabled) ? 'tb-segment-on' : ''"
       :style="lit(left, props.leftDisabled) ? { color: CHANNEL_INK[0] } : undefined"
-      :disabled="props.leftDisabled"
+      :disabled="props.leftDisabled || props.locked"
       :aria-pressed="lit(left, props.leftDisabled)"
       :aria-label="`${props.groupLabel} ${props.leftLabel.toLowerCase()}`"
       :title="props.leftDisabled ? props.leftDisabledTitle : `${props.groupLabel} ${props.leftLabel.toLowerCase()}.`"
@@ -85,10 +95,10 @@ function lit(on: boolean, disabled: boolean): boolean {
       class="tb-segment font-semibold"
       :class="lit(right, props.rightDisabled) ? 'tb-segment-on' : ''"
       :style="lit(right, props.rightDisabled) ? { color: CHANNEL_INK[1] } : undefined"
-      :disabled="props.rightDisabled"
+      :disabled="props.rightDisabled || props.locked || props.rightLockedTitle !== ''"
       :aria-pressed="lit(right, props.rightDisabled)"
       :aria-label="`${props.groupLabel} ${props.rightLabel.toLowerCase()}`"
-      :title="props.rightDisabled ? props.rightDisabledTitle : `${props.groupLabel} ${props.rightLabel.toLowerCase()}.`"
+      :title="props.rightDisabled ? props.rightDisabledTitle : props.rightLockedTitle || `${props.groupLabel} ${props.rightLabel.toLowerCase()}.`"
       @click="right = !right"
     >
       R

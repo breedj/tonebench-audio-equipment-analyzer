@@ -286,10 +286,10 @@ const maths = `flowchart TD
           </td>
         </tr>
         <tr>
-          <td>Left, Right</td>
+          <td>Measure: L, R</td>
           <td>
-            Which of the DUT's inputs you measure, from the same captures. Default Left. Left reads the
-            analyzer's left input. Right reads the right input.
+            Which of the DUT's inputs you measure, from the same captures. Default L. L reads the
+            analyzer's left input. R reads the right input.
           </td>
         </tr>
       </tbody>
@@ -312,7 +312,7 @@ const maths = `flowchart TD
       <tbody>
         <tr><td>The sweep must run upwards from above 0 Hz.</td><td>Make Start positive and End larger than Start.</td></tr>
         <tr><td>Steps per octave must be a whole number from 1 to 48.</td><td>Type a whole number in range.</td></tr>
-        <tr><td>Measure at least one input.</td><td>Tick Left, Right or both.</td></tr>
+        <tr><td>Measure at least one input.</td><td>Switch on L, R or both.</td></tr>
         <tr><td>The differential level must be a positive voltage.</td><td>In V or mV the level must be above zero.</td></tr>
         <tr><td>The common-mode level must be a positive voltage.</td><td>The same, for the second level.</td></tr>
         <tr>
@@ -392,7 +392,7 @@ const maths = `flowchart TD
             difference of. The common-mode gain is dashed.
           </td>
         </tr>
-        <tr><td>Left input, Right input</td><td>Draw each input's curve. Both are on by default. A curve you did not measure has nothing to draw.</td></tr>
+        <tr><td>Channels: L, R</td><td>Draw each input's curve. Both are on by default. A curve you did not measure has nothing to draw.</td></tr>
         <tr><td>Thick lines</td><td>Draws 2 px lines instead of 1 px. On by default.</td></tr>
       </tbody>
     </table>
@@ -694,7 +694,7 @@ const maths = `flowchart TD
       shot="cmrr-sweep-panel"
       :width="1600"
       :height="640"
-      alt="The Sweep panel open over the chart. Start 20, End 20000, Steps per octave 3, Averages per point 1, Differential level −20 dBV, Common-mode level 0 dBV, Left on and Right off. The foot reads Analysis: 48 kHz, 30 points a pass, about 48 s for both."
+      alt="The Sweep panel open over the chart. Start 20, End 20000, Steps per octave 3, Averages per point 1, Differential level −20 dBV, Common-mode level 0 dBV, L on and R off. The foot reads Analysis: 48 kHz, 30 points a pass, about 48 s for both."
       caption="The Sweep panel at its defaults. Press Alt+1 to open it."
     />
     <ul>
@@ -703,7 +703,7 @@ const maths = `flowchart TD
         The foot of the panel reads <strong>Analysis: 48 kHz · 30 points a pass, about 48 s for both</strong>.
         The first point is at 19.0 Hz. The run snaps each tone onto the centre of an FFT bin.
       </li>
-      <li>Only <strong>Left</strong> is on. The simulator's DUT models sit on the left input.</li>
+      <li>Only <strong>L</strong> is on. The simulator's DUT models sit on the left input.</li>
     </ul>
 
     <h3>Example 2: the pause</h3>

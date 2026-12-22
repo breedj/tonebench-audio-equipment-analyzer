@@ -1752,8 +1752,8 @@ const pipeline = `flowchart TD
       </li>
       <li>
         Whether the <strong>Spectrogram</strong>, <strong>Oscilloscope</strong>, <strong>Harmonics</strong>,
-        <strong>Other peaks</strong>, <strong>Ripple (PSRR)</strong>, <strong>Dynamic range (AES17)</strong> and
-        <strong>Meters</strong> have a tab in the results drawer. Turning one
+        <strong>Other peaks</strong>, <strong>Ripple (PSRR)</strong>, <strong>Dynamic range (AES17)</strong>,
+        <strong>Meters</strong> and <strong>Goniometer</strong> have a tab in the results drawer. Turning one
         on opens the drawer on it.
       </li>
       <li><strong>Autofit when measurement done</strong>.</li>
@@ -1845,6 +1845,14 @@ const pipeline = `flowchart TD
             Live level meters on the inputs: dBFS, dBV, VU and programme (PPM). A tab only while the View menu has
             <strong>Meters</strong> on. See
             <button type="button" class="manual-link" @click="showPage('level-meters')">Level meters</button>.
+          </td>
+        </tr>
+        <tr>
+          <td>Goniometer</td>
+          <td>
+            The stereo picture: how loud the sound is between left, mono, right and out of phase, with the correlation
+            of the two inputs. A tab only while the View menu has <strong>Goniometer</strong> on. See
+            <button type="button" class="manual-link" @click="showPage('goniometer')">Goniometer and correlation</button>.
           </td>
         </tr>
         <tr>
@@ -1957,7 +1965,7 @@ const pipeline = `flowchart TD
       </li>
     </ul>
     <p>
-      These panels can also go into <strong>a window of their own</strong>: Readouts, Meters, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Ripple, Dynamic range, Annotations, Notes and History. Use a window for a second monitor.
+      These panels can also go into <strong>a window of their own</strong>: Readouts, Meters, Goniometer, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Ripple, Dynamic range, Annotations, Notes and History. Use a window for a second monitor.
     </p>
     <ul>
       <li>
@@ -2728,9 +2736,9 @@ const pipeline = `flowchart TD
       </li>
     </ul>
 
-    <h3>The Ripple, Dynamic range and Meters tabs</h3>
+    <h3>The Ripple, Dynamic range, Meters and Goniometer tabs</h3>
     <p>
-      Three more tabs. The first two read figures off the same capture, and the third shows the live levels. All are
+      Four more tabs. The first two read figures off the same capture, and the last two show the inputs live. All are
       off until you switch them on in the chart's
       <strong>View</strong> menu, under <strong>Extra views</strong>. Each has a chapter of its own:
     </p>
@@ -2746,6 +2754,10 @@ const pipeline = `flowchart TD
       <li>
         <button type="button" class="manual-link" @click="showPage('level-meters')">Level meters (dBFS, dBV, VU, PPM)</button>:
         the <strong>Meters</strong> switch.
+      </li>
+      <li>
+        <button type="button" class="manual-link" @click="showPage('goniometer')">Goniometer and correlation</button>:
+        the <strong>Goniometer</strong> switch.
       </li>
     </ul>
 

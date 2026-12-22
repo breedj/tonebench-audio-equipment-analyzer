@@ -128,7 +128,7 @@ const maths = `flowchart TD
       <li>
         Choose the <strong>Stimulus</strong>: <strong>Tone</strong>, or <strong>Generator off</strong>. For a
         tone, type the <strong>Tone (Hz)</strong> and the <strong>Level</strong>. Pick the
-        <strong>Unit</strong>. Tick <strong>Play on left</strong>, <strong>Play on right</strong> or both.
+        <strong>Unit</strong>. Under <strong>Play on</strong>, switch on <strong>L</strong>, <strong>R</strong> or both.
       </li>
       <li>
         Set the <strong>Interval (s)</strong>. Then set the <strong>Duration (min)</strong>, or switch on
@@ -350,7 +350,7 @@ const maths = `flowchart TD
           </td>
         </tr>
         <tr>
-          <td>Play on left / Play on right</td>
+          <td>Play on: L, R</td>
           <td>Which outputs carry the tone. Play it on at least one.</td>
         </tr>
         <tr>
@@ -430,7 +430,7 @@ const maths = `flowchart TD
           </td>
         </tr>
         <tr>
-          <td>Figures · Left input / Right input</td>
+          <td>Figures · Channels: L, R</td>
           <td>Which inputs the chart draws. Both are read in every run.</td>
         </tr>
         <tr>
@@ -682,7 +682,7 @@ const maths = `flowchart TD
       <tbody>
         <tr><td>DUT (status bar)</td><td>Warming amplifier (τ 60 s)</td></tr>
         <tr><td>Stimulus, Tone (Hz), Level</td><td>Tone, 1000 Hz, −20 dBV (the defaults)</td></tr>
-        <tr><td>Play on left, Play on right</td><td>Both on (the defaults)</td></tr>
+        <tr><td>Play on</td><td>L and R both on (the defaults)</td></tr>
         <tr><td>Interval (s)</td><td>5 (the default)</td></tr>
         <tr><td>Duration (min)</td><td>2.5 (the default is 30)</td></tr>
         <tr><td>Record (points), Averages</td><td>32768, 4 (the defaults)</td></tr>
@@ -880,7 +880,7 @@ const maths = `flowchart TD
     <h3>Example 4: a second figure on the right axis</h3>
     <p>
       Use the 1-minute run of example 2. Open <strong>Figures</strong>. Set <strong>Right axis</strong> to
-      H2, and switch <strong>Right input</strong> off.
+      H2, and switch <strong>R</strong> off.
     </p>
     <ManualShot
       shot="monitor-rightaxis-rebuilt"
@@ -916,7 +916,7 @@ const maths = `flowchart TD
       <li>Press <strong>Run</strong>. When it has finished, press <strong>Save monitor result</strong>. Name it <em>Drive −20 dBV</em>.</li>
       <li>Set <strong>Level</strong> to −10 and press <strong>Run</strong> again. Wait for the end.</li>
       <li>Open the <strong>History</strong> tab and tick the eye on the stored run.</li>
-      <li>Choose <strong>THD</strong> in the <strong>Figure on the chart</strong> dropdown. Switch <strong>Right input</strong> off in Figures.</li>
+      <li>Choose <strong>THD</strong> in the <strong>Figure on the chart</strong> dropdown. Switch <strong>R</strong> off in Figures.</li>
     </ol>
     <ManualShot
       shot="monitor-stored-overlay"

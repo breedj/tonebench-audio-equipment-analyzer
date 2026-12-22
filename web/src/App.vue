@@ -73,6 +73,7 @@ import RippleTable from './components/RippleTable.vue'
 import NoiseModulationPanel from './components/NoiseModulationPanel.vue'
 import DynamicRangePanel from './components/DynamicRangePanel.vue'
 import LevelMetersPanel from './components/LevelMetersPanel.vue'
+import GoniometerPanel from './components/GoniometerPanel.vue'
 import { averagesFromParams } from './sweep/noiseModulation'
 import MeasurementNotesPanel from './components/MeasurementNotesPanel.vue'
 import CollapsibleSection from './components/CollapsibleSection.vue'
@@ -443,6 +444,8 @@ const {
   setScopeShown,
   levelMeters,
   setMetersShown,
+  goniometer: goniometerFrame,
+  setGoniometerShown,
   captureFftDisplay,
   restoreFftDisplay,
 } = useSpectrumStream()
@@ -540,6 +543,8 @@ const {
   showDynamicRange: chartShowDynamicRange,
   showMeters: chartShowMeters,
   levelMeterSettings: chartLevelMeterSettings,
+  showGoniometer: chartShowGoniometer,
+  goniometerSettings: chartGoniometerSettings,
   dynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv,
   visibleL: chartVisibleL,
   visibleR: chartVisibleR,
@@ -584,6 +589,7 @@ const fftDrawerTabList = computed(() =>
     ripple: chartShowRipple.value,
     dynamicRange: chartShowDynamicRange.value,
     meters: chartShowMeters.value,
+    goniometer: chartShowGoniometer.value,
   }),
 )
 const drawerBadges = computed(() => ({
@@ -1598,6 +1604,11 @@ watch(
 watch(
   () => currentType.value?.kind === FFT_SPECTRUM_KIND && chartShowMeters.value,
   (shown) => setMetersShown(shown),
+  { immediate: true },
+)
+watch(
+  () => currentType.value?.kind === FFT_SPECTRUM_KIND && chartShowGoniometer.value,
+  (shown) => setGoniometerShown(shown),
   { immediate: true },
 )
 
@@ -7056,6 +7067,8 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     chartShowDynamicRange: chartShowDynamicRange.value,
     chartShowMeters: chartShowMeters.value,
     chartMeters: chartLevelMeterSettings.value,
+    chartShowGoniometer: chartShowGoniometer.value,
+    chartGoniometer: chartGoniometerSettings.value,
     chartDynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv.value,
     // How the harmonics and other-peaks tables are sorted -- display only, like the toggles above.
     chartHarmonicsSort: chartStoredHarmonicsSort(),
@@ -12103,6 +12116,16 @@ onBeforeUnmount(() => stopLoadPolling?.())
                     :frames="levelMeters"
                     :running="status?.acquiring ?? false"
                     :channels="meteredChannels"
+                    :subject="currentType?.id ?? null"
+                  />
+                </div>
+              </template>
+              <template #tab-goniometer>
+                <div class="p-3">
+                  <GoniometerPanel
+                    v-model:settings="chartGoniometerSettings"
+                    :frame="goniometerFrame"
+                    :running="status?.acquiring ?? false"
                     :subject="currentType?.id ?? null"
                   />
                 </div>

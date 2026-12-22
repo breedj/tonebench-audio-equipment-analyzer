@@ -121,6 +121,9 @@ public static class StreamingEndpoints
         /// <see cref="SpectrumBroadcastHub.AnyClientShowsMeters"/>.
         /// </summary>
         SetMetersShown = 3,
+
+        /// <summary><c>u8 type, u8 shown</c> (2 bytes) — the same for the FFT screen's goniometer.</summary>
+        SetGoniometerShown = 4,
     }
 
     private const int SetViewportMessageLength = 9;
@@ -128,7 +131,7 @@ public static class StreamingEndpoints
 
     /// <summary>
     /// Handles the control messages this stream accepts (viewport updates and whether the
-    /// oscilloscope and the level meters are shown — see <see cref="ClientControlType"/>; everything else is REST),
+    /// oscilloscope, the level meters and the goniometer are shown — see <see cref="ClientControlType"/>; everything else is REST),
     /// ignores anything unrecognized,
     /// and notices a client-initiated close so <see cref="PumpFramesAsync"/> stops promptly
     /// instead of blocking on a dead connection.
@@ -170,6 +173,12 @@ public static class StreamingEndpoints
             if (result.Count == SetScopeShownMessageLength && buffer[0] == (byte)ClientControlType.SetMetersShown)
             {
                 hub.SetMetersShown(clientId, buffer[1] != 0);
+                continue;
+            }
+
+            if (result.Count == SetScopeShownMessageLength && buffer[0] == (byte)ClientControlType.SetGoniometerShown)
+            {
+                hub.SetGoniometerShown(clientId, buffer[1] != 0);
                 continue;
             }
 

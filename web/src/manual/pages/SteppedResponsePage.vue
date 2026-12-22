@@ -409,14 +409,14 @@ const maths = `flowchart TD
           </td>
         </tr>
         <tr>
-          <td>Generator channels: Left, Right</td>
+          <td>Generator channels: L, R</td>
           <td>
             <p>Which outputs play the tone.</p>
             <ul>
               <li>Both inputs are always analysed. The gain is a ratio between them, so the two must come from one capture.</li>
               <li>At least one output must play.</li>
               <li>
-                <strong>Right</strong> is locked on while the right input is the reference. The reference has to
+                <strong>R</strong> is locked on while the right input is the reference. The reference has to
                 be fed the signal it is compared against.
               </li>
             </ul>
@@ -709,7 +709,7 @@ const maths = `flowchart TD
       shot="stepped-response-panel"
       :width="1600"
       :height="900"
-      alt="The Stepped sweep panel open over an empty chart. Start 20, End 20000, Steps per octave 3, Averages per point 1, Level mode Generator voltage, Level minus 20 dBV, Left and Right both on, Right channel is reference on, Adaptive resolution on. The foot of the panel reads Analysis 48 kHz, 32768 to 1024 points, 1.465 to 46.88 Hz per bin, about 30 points and about 32 seconds."
+      alt="The Stepped sweep panel open over an empty chart. Start 20, End 20000, Steps per octave 3, Averages per point 1, Level mode Generator voltage, Level minus 20 dBV, L on and R off and not available, Right channel is reference on, Adaptive resolution on. The foot of the panel reads Analysis 48 kHz, 32768 to 1024 points, 1.465 to 46.88 Hz per bin, about 30 points and about 32 seconds."
       caption="The settings of example 1. Read the foot of the panel: 30 points and about 32 s."
     />
 
@@ -862,7 +862,7 @@ const maths = `flowchart TD
     <p>
       This example shows the tone check. Set <strong>DUT</strong> to <strong>Straight wire</strong>, and put <strong>Zout</strong> and
       <strong>Load</strong> back to none. In the panel, set <strong>Steps per octave</strong> to 1. Set <strong>Level mode</strong>
-      to Generator voltage, with <strong>Level</strong> −20 dBV. Then switch off <strong>Left</strong> under
+      to Generator voltage, with <strong>Level</strong> −20 dBV. Then switch off <strong>L</strong> under
       <strong>Generator channels</strong>. The left input now has nothing at all to measure.
     </p>
 

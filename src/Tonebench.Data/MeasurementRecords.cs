@@ -443,6 +443,12 @@ public sealed record FftSpectrumParameters(
     /// </summary>
     public JsonElement? ChartMeters { get; init; }
 
+    /// <summary>Whether the FFT screen draws its Goniometer tab. Display only; null means hidden.</summary>
+    public bool? ChartShowGoniometer { get; init; }
+
+    /// <summary>The Goniometer tab's own settings (web/src/goniometer/settings.ts). Opaque here, like <see cref="ChartMeters"/>.</summary>
+    public JsonElement? ChartGoniometer { get; init; }
+
     /// <summary>
     /// The unit of the Harmonics tab's last column: "dbc", "dbv" or "percent". Display only; null
     /// means dBc, which is what the column always showed.

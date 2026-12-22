@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, watch } from 'vue'
 import type { CmrrParameters, CmrrStartRequest } from '../api/client'
 import { useProjects } from '../composables/useProjects'
 import { estimateAdaptiveDurationSeconds, logPerOctave } from '../sweep/points'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import { vFrequency } from '../directives/frequency'
 
@@ -227,13 +228,9 @@ defineExpose({ run, invalid, buildParamsJson })
     <p v-if="props.outputBalanced && Number.isFinite(tiedNodeDbv)" class="text-xs text-neutral-500 dark:text-neutral-400" data-cmrr-balanced-note>
       The output is balanced, so the tied pair is driven from OUT+ alone at {{ tiedNodeDbv.toFixed(1) }} dBV; the run divides by that.
     </p>
-    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-700 dark:text-neutral-300">
-      <label class="inline-flex items-center gap-1.5" title="The DUT's left input, its output read on the analyzer's left input.">
-        <input v-model="form.measureLeft" type="checkbox" :disabled="running" /> Left
-      </label>
-      <label class="inline-flex items-center gap-1.5" title="The DUT's right input, from the same captures.">
-        <input v-model="form.measureRight" type="checkbox" :disabled="running" /> Right
-      </label>
+    <div class="tb-field" title="Which of the DUT's inputs are measured: each one's output is read on the analyzer input of the same side, both from the same captures.">
+      <span class="tb-group">Measure</span>
+      <ChannelPair v-model:left="form.measureLeft" v-model:right="form.measureRight" group-label="Measure" :locked="running" />
     </div>
     <p v-if="invalid" class="text-xs text-red-600 dark:text-red-400" data-cmrr-invalid>{{ invalid }}</p>
     <template #footer>

@@ -378,6 +378,23 @@ public class ChartAnnotationParamsTests
         });
     }
 
+    [Fact]
+    public async Task TheGoniometer_IsStagedOntoTheType_AndHandedBackWhenItIsApplied()
+    {
+        await WithHarnessAsync(async h =>
+        {
+            JsonElement goniometer = Row("""{"rangeDb":60,"topDbv":-10,"showHighest":false}""");
+            string json = h.SaveService.BuildCurrentParametersJson(Staged() with { ChartShowGoniometer = true, ChartGoniometer = goniometer });
+
+            long typeId = await h.CreateTypeAsync("FFTSpectrum", json);
+            var applied = await h.SaveService.ApplyAsync(typeId, CancellationToken.None);
+
+            Assert.True(applied.ChartShowGoniometer);
+            AssertSameRow(goniometer, applied.ChartGoniometer!.Value);
+            Assert.Null(Deserialize(h.SaveService.BuildCurrentParametersJson()).ChartShowGoniometer);
+        });
+    }
+
     private static StagedMeasurementConfig Staged(params JsonElement[] annotations) => new(
         48_000.0, 1, 0.0, true,
         new GeneratorChannelRequest(true, [new GeneratorToneRequest(1000.0, -10.0)]),

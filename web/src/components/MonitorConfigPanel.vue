@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, watch } from 'vue'
 import type { MonitorParameters, MonitorStartRequest, MonitorStimulus } from '../api/client'
 import { useProjects } from '../composables/useProjects'
 import { formatElapsed } from '../composables/useMonitor'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { vFrequency } from '../directives/frequency'
@@ -215,9 +216,9 @@ defineExpose({ run, invalid, buildParamsJson, toneOn })
         </label>
       </div>
 
-      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-700 dark:text-neutral-300">
-        <label class="inline-flex items-center gap-1.5"><input v-model="form.generateLeft" type="checkbox" :disabled="running" /> Play on left</label>
-        <label class="inline-flex items-center gap-1.5"><input v-model="form.generateRight" type="checkbox" :disabled="running" /> Play on right</label>
+      <div class="tb-field">
+        <span class="tb-group">Play on</span>
+        <ChannelPair v-model:left="form.generateLeft" v-model:right="form.generateRight" group-label="Play on" :locked="running" />
       </div>
     </template>
 

@@ -106,6 +106,13 @@ public enum StreamMsgType : byte
     /// Meters tab on screen. See <see cref="StreamFrame.EncodeLevelMeters"/>.
     /// </summary>
     LevelMeters = 17,
+
+    /// <summary>
+    /// The goniometer: both inputs' level in each direction and their correlation, about every
+    /// 40 ms. Sent only to a client that has that tab on screen. See
+    /// <see cref="StreamFrame.EncodeGoniometer"/>.
+    /// </summary>
+    Goniometer = 18,
 }
 
 public enum StreamChannel : byte
@@ -1545,6 +1552,45 @@ public static class StreamFrame
         return new LevelMeterFigures(
             header.X0, levels[0], frame[HeaderLength + 24] != 0,
             new LevelMeterReading(levels[1], levels[2], levels[3], levels[4], levels[5]), header.Dx);
+    }
+
+    /// <summary>
+    /// Encodes a <see cref="StreamMsgType.Goniometer"/> frame. Header: channel 0, dx = the time this
+    /// frame covers (s), nPoints = the number of directions. Payload:
+    /// <code>
+    /// 20  f32  leftDbv, rightDbv, midDbv, sideDbv  -- RMS over 300 ms
+    /// 36  f32  correlation                         -- NaN where an input is exactly silent
+    /// 40  f32  directionDbv[nPoints]               -- clockwise from mono, the highest in the interval
+    /// </code>
+    /// </summary>
+    public static byte[] EncodeGoniometer(uint seq, GoniometerReading reading, double intervalS)
+    {
+        int directions = reading.DirectionsDbv.Length;
+        byte[] buffer = new byte[HeaderLength + ((5 + directions) * sizeof(float))];
+        WriteHeader(buffer, StreamMsgType.Goniometer, StreamChannel.Left, StreamFlags.None, seq, 0f, (float)intervalS, (uint)directions);
+
+        var payload = buffer.AsSpan(HeaderLength);
+        ReadOnlySpan<double> figures =
+            [reading.LeftDbv, reading.RightDbv, reading.MidDbv, reading.SideDbv, reading.Correlation ?? double.NaN];
+        for (int i = 0; i < figures.Length; i++)
+            BinaryPrimitives.WriteSingleLittleEndian(payload[(4 * i)..], (float)figures[i]);
+        for (int i = 0; i < directions; i++)
+            BinaryPrimitives.WriteSingleLittleEndian(payload[(4 * (figures.Length + i))..], (float)reading.DirectionsDbv[i]);
+        return buffer;
+    }
+
+    /// <summary>Decodes a <see cref="StreamMsgType.Goniometer"/> frame -- see <see cref="EncodeGoniometer"/> for the layout.</summary>
+    public static GoniometerReading DecodeGoniometer(byte[] frame)
+    {
+        var header = DecodeHeader(frame);
+        if (header.MsgType != StreamMsgType.Goniometer)
+            throw new ArgumentException("Frame is not a goniometer frame.", nameof(frame));
+
+        double At(int i) => BinaryPrimitives.ReadSingleLittleEndian(frame.AsSpan(HeaderLength + (4 * i), 4));
+        double correlation = At(4);
+        return new GoniometerReading(
+            [.. Enumerable.Range(0, (int)header.NPoints).Select(i => At(5 + i))],
+            At(0), At(1), At(2), At(3), double.IsNaN(correlation) ? null : correlation);
     }
 
     /// <summary>Decodes a <see cref="StreamMsgType.MainsLines"/> frame -- see <see cref="EncodeMainsLines"/> for the layout.</summary>

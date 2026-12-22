@@ -2,6 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import type { WowFlutterParameters, WowFlutterSource, WowFlutterStartRequest } from '../api/client'
 import { useProjects } from '../composables/useProjects'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import FileBrowserDialog from './FileBrowserDialog.vue'
@@ -247,13 +248,9 @@ defineExpose({ run, invalid, buildParamsJson })
         <input v-model="form.untilStop" type="checkbox" :disabled="running" /> Until Stop
       </label>
     </div>
-    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-700 dark:text-neutral-300">
-      <label class="inline-flex items-center gap-1.5" title="Read the tone on the left input.">
-        <input v-model="form.readLeft" type="checkbox" :disabled="running" /> Left
-      </label>
-      <label class="inline-flex items-center gap-1.5" title="Read the tone on the right input, from the same stream.">
-        <input v-model="form.readRight" type="checkbox" :disabled="running" /> Right
-      </label>
+    <div class="tb-field" title="Which inputs the tone is read on, both from the same stream.">
+      <span class="tb-group">Read</span>
+      <ChannelPair v-model:left="form.readLeft" v-model:right="form.readRight" group-label="Read" :locked="running" />
     </div>
     <p v-if="invalid" class="text-xs text-red-600 dark:text-red-400" data-wow-flutter-invalid>{{ invalid }}</p>
     <template #footer>

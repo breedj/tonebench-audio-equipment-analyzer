@@ -142,7 +142,7 @@ const amplitudeSeries = computed<ManualSeries[]>(() => {
         ['Start / End (Hz)', '20 / 20000'],
         ['Steps per octave', '5'],
         ['Level mode', 'Generator voltage, 0 dBV. At the default −20 dBV the curve is under 0.05 % everywhere.'],
-        ['Left / Right', 'Left only'],
+        ['Analyse', 'L only'],
         ['Averages per point', '4'],
         ['Adaptive resolution', 'On'],
         ['Measure noise floor first', 'On'],

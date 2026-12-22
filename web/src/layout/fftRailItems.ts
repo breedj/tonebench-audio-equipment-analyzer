@@ -36,6 +36,7 @@ export interface FftDrawerViews {
   ripple: boolean
   dynamicRange: boolean
   meters: boolean
+  goniometer: boolean
 }
 
 /**
@@ -59,6 +60,7 @@ export function fftDrawerTabs(views: FftDrawerViews): DrawerTabSpec[] {
   return [
     { id: 'readouts', label: 'Readouts', paths: DRAWER_ICON.readouts, ink: '#059669' },
     { id: 'meters', label: 'Meters', paths: DRAWER_ICON.meters, ink: '#65a30d', hidden: !views.meters },
+    { id: 'goniometer', label: 'Goniometer', paths: DRAWER_ICON.goniometer, ink: '#0d9488', hidden: !views.goniometer },
     { id: 'spectrogram', label: 'Spectrogram', paths: DRAWER_ICON.spectrogram, ink: '#0e7490', hidden: !views.spectrogram },
     { id: 'oscilloscope', label: 'Oscilloscope', paths: DRAWER_ICON.oscilloscope, ink: '#2563eb', hidden: !views.oscilloscope },
     { id: 'harmonics', label: 'Harmonics', paths: DRAWER_ICON.harmonics, ink: '#db2777', hidden: !views.harmonics },

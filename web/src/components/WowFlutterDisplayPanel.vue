@@ -2,6 +2,7 @@
 import type { WowFlutterChannel } from '../api/client'
 import { RPM_LABELS, type WowFlutterDisplay, type WowFlutterRpm, type WowFlutterView } from '../wowFlutter/display'
 import { niceCeiling, wowFlutterChartSeries, wowFlutterWindow } from '../wowFlutter/series'
+import ChannelPair from './ChannelPair.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import SegmentedToggle from './SegmentedToggle.vue'
 import { vFrequency } from '../directives/frequency'
@@ -136,9 +137,9 @@ defineExpose({ autofitAll })
     <label class="tb-check-row" title="Draw the speed through the CCIR 409 weighting, the deviation the weighted figures are read from. Off: unweighted, 0.2–200 Hz.">
       <input v-model="weighted" type="checkbox" class="tb-check" /> Weighted
     </label>
-    <div class="flex flex-wrap gap-x-4 gap-y-1">
-      <label class="tb-check-row"><input v-model="showLeft" type="checkbox" class="tb-check" /> Left input</label>
-      <label class="tb-check-row"><input v-model="showRight" type="checkbox" class="tb-check" /> Right input</label>
+    <div class="tb-field">
+      <span class="tb-group">Channels</span>
+      <ChannelPair v-model:left="showLeft" v-model:right="showRight" group-label="Draw" />
     </div>
     <label class="tb-field" title="Marks the turntable's rotation rate and its harmonics on the spectrum, and names the lines that sit on them: an eccentric record or spindle is the 1× line, a warp the 2×.">
       Rotation markers

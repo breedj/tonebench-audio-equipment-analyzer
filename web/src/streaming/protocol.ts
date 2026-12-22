@@ -84,6 +84,8 @@ export const StreamMsgType = {
    * See decodeMainsLinesFrame.
    */
   MainsLines: 16,
+  /** One input's level meters, about every 40 ms, for the Meters tab. See decodeLevelMetersFrame. */
+  LevelMeters: 17,
 } as const
 export type StreamMsgType = (typeof StreamMsgType)[keyof typeof StreamMsgType]
 
@@ -164,6 +166,7 @@ export const STREAM_FLAG_WARNING_CHANGED = 1 << 15
 export const ClientControlType = {
   SetViewport: 1,
   SetScopeShown: 2,
+  SetMetersShown: 3,
 } as const
 
 /**
@@ -190,6 +193,14 @@ export function encodeSetScopeShown(shown: boolean): ArrayBuffer {
   view.setUint8(0, ClientControlType.SetScopeShown)
   view.setUint8(1, shown ? 1 : 0)
   return buffer
+}
+
+/**
+ * Encodes whether this client has the FFT screen's Meters tab on: `u8 type, u8 shown`. The server
+ * runs the meters' ballistics only while some client says yes, and counts one that never says as no.
+ */
+export function encodeSetMetersShown(shown: boolean): ArrayBuffer {
+  return new Uint8Array([ClientControlType.SetMetersShown, shown ? 1 : 0]).buffer
 }
 
 export interface StreamFrameHeader {
@@ -626,6 +637,42 @@ export function decodeMainsLinesFrame(buffer: ArrayBuffer): MainsLinesFrame {
     requiredBinHz,
     lines,
     held: (header.flags & STREAM_FLAG_HELD) !== 0,
+  }
+}
+
+/** One input's level meters: dBV figures are sine-equivalent RMS (a 1 V rms sine reads 0 on each). */
+export interface LevelMetersFrame {
+  header: StreamFrameHeader
+  /** The input's digital full scale on the range in force, dBV. */
+  fullScaleDbv: number
+  /** How long this frame covers, seconds. */
+  intervalS: number
+  peakDbfs: number
+  rmsFastDbv: number
+  rmsSlowDbv: number
+  vuDbv: number
+  ppmTypeIDbv: number
+  ppmTypeIIDbv: number
+  /** A sample reached full scale. */
+  over: boolean
+}
+
+/** Header x0 = full scale dBV, dx = seconds covered; 20 f32 × 6 in the interface's order, 44 u8 over. See EncodeLevelMeters server-side. */
+export function decodeLevelMetersFrame(buffer: ArrayBuffer): LevelMetersFrame {
+  const header = decodeHeader(buffer)
+  const view = new DataView(buffer)
+  const f = (i: number) => view.getFloat32(HEADER_LENGTH + 4 * i, true)
+  return {
+    header,
+    fullScaleDbv: header.x0,
+    intervalS: header.dx,
+    peakDbfs: f(0),
+    rmsFastDbv: f(1),
+    rmsSlowDbv: f(2),
+    vuDbv: f(3),
+    ppmTypeIDbv: f(4),
+    ppmTypeIIDbv: f(5),
+    over: view.getUint8(HEADER_LENGTH + 24) !== 0,
   }
 }
 

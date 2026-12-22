@@ -31,6 +31,7 @@ const {
   showOtherPeaks,
   showRipple,
   showDynamicRange,
+  showMeters,
   showWeightingCurve,
   showHarmonicMarkers,
   harmonicMarkerUnit,
@@ -82,6 +83,7 @@ const HARMONIC_MARKER_UNIT_OPTIONS: SegmentedOption<HarmonicMarkerUnit>[] = [
     <ToggleSwitch v-model="showOtherPeaks" hint="tab" @update:model-value="shown('other-peaks')($event)">Other peaks</ToggleSwitch>
     <ToggleSwitch v-model="showRipple" hint="tab" @update:model-value="shown('ripple')($event)">Ripple (PSRR)</ToggleSwitch>
     <ToggleSwitch v-model="showDynamicRange" hint="tab" @update:model-value="shown('dynamic-range')($event)">Dynamic range (AES17)</ToggleSwitch>
+    <ToggleSwitch v-model="showMeters" hint="tab" @update:model-value="shown('meters')($event)">Meters</ToggleSwitch>
 
     <div class="mx-1 my-1.5 h-px bg-neutral-100 dark:bg-neutral-800" aria-hidden="true"></div>
     <ToggleSwitch v-model="autofitOnDone">Autofit when measurement done</ToggleSwitch>

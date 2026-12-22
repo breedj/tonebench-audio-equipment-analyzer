@@ -3582,6 +3582,13 @@ public sealed class DeviceSessionService(
             bool streamBroke = block.StartsAfterDiscontinuity || state.BreakOwed;
             state.BreakOwed = false;
 
+            // The range these samples were taken on, for the level meters' dBFS. A device that
+            // ranges itself moves its own figure at the register write, tens of milliseconds before
+            // the first block captured on the new range arrives flagged, so there it is the range as
+            // of that flag. Otherwise it is the range now — read before the ranger below, which may
+            // move it on the strength of this very block, whose overload would then not show.
+            double samplesRangeDbv = _device.HasInputAutoRanging ? state.RangeAtLastBreakDbv : _device.InputRangeDbv;
+
             // The ranger for a device that has none of its own, fed the same way the
             // hardware one is: block by block, off the peak the block carries. Before the
             // enqueue, for the same reason the recorder is — the pipeline disposes it.
@@ -3628,7 +3635,10 @@ public sealed class DeviceSessionService(
                 flutterEngine?.Write(block.Samples, scopeGains, streamBroke);
             }
 
-            spectrumPipeline.Enqueue(block); // takes ownership — disposes the block itself
+            ReadOnlySpan<double> fullScaleDbv =
+                [_device.InputFullScaleDbv(samplesRangeDbv, 0), _device.InputFullScaleDbv(samplesRangeDbv, 1)];
+
+            spectrumPipeline.Enqueue(block, fullScaleDbv, streamBroke); // takes ownership — disposes the block itself
         }
         else
         {

@@ -220,6 +220,9 @@ public sealed class SoundCardDevice : IAnalyzerDevice, IDisposable
 
     public double InputRangeDbv => _calibration.InputRangeDbv;
 
+    /// <inheritdoc />
+    public double InputFullScaleDbv(double rangeDbv, int channel) => _calibration.InputFullScaleDbv(channel);
+
     public bool AutoRangeEnabled { get => false; set { } }
 
     public double AutoRangeStepDownDelayMs { get; set; } = Qa40xAutoRanger.DefaultStepDownDelayMs;

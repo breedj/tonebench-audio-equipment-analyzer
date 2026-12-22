@@ -244,6 +244,13 @@ public sealed class SpectrumPipeline(
     private long _inputFilterSettlingFrames;
     private double[]? _inputScratch;
     private int _channelCount;
+
+    // The FFT screen's level meters. Fed by Enqueue, i.e. by the stream thread alone, and only while
+    // a client has the Meters tab on screen.
+    private readonly LevelMeterTap _levelMeters = new();
+    private bool _levelMetersRunning;
+    private uint _levelMeterSeq;
+    private int _levelMetersRestart;
     private uint _seq;
     private CancellationTokenSource? _cts;
     private Task? _worker;
@@ -298,6 +305,8 @@ public sealed class SpectrumPipeline(
         _channelCount = Math.Clamp(channelCount, 1, MaxChannels);
         _seq = 0;
         EnsureRingBuffers(_options.FftSize);
+
+        Interlocked.Exchange(ref _levelMetersRestart, 1);
 
         // Per acquisition, like the device's own two drop counters and for the same reason: the
         // number is only ever asked whether the measurement on screen can be trusted, which a
@@ -1148,7 +1157,12 @@ public sealed class SpectrumPipeline(
     /// Feeds one acquisition block's samples into the per-channel ring buffers. Takes ownership
     /// of <paramref name="block"/> — disposes it before returning, per <c>PcmBlock</c>'s contract.
     /// </summary>
-    public void Enqueue(PcmBlock block)
+    /// <param name="inputFullScaleDbv">
+    /// Each input's digital full scale on the range these samples were taken on, RMS-referenced, for
+    /// the level meters' dBFS. Empty where the caller has none, and dBFS then reads against 0 dBV.
+    /// </param>
+    /// <param name="streamBroke">The first sample does not follow the last one of the block before.</param>
+    public void Enqueue(PcmBlock block, ReadOnlySpan<double> inputFullScaleDbv = default, bool streamBroke = false)
     {
         using (block)
         {
@@ -1166,6 +1180,8 @@ public sealed class SpectrumPipeline(
             // FlushOnFilterChange.
             if (filterChanged)
                 FlushOnFilterChange();
+
+            bool metering = BeginLevelMeters(block, streamBroke);
 
             // One lock around the whole set, so a snapshot never sees this block in some channels'
             // buffers and not others -- see _sampleSetLock. Taken after EnsureRingBuffers, which
@@ -1190,6 +1206,18 @@ public sealed class SpectrumPipeline(
                         AppendFiltered(ringBuffers[ch], processor, block, ch, scale);
                     else
                         ringBuffers[ch]?.AppendInterleaved(block.Samples, ch, block.ChannelCount, scale);
+
+                    // The inputs being analysed, like every other reading on that screen, and the
+                    // filtered samples where there is a filter: they are in the scratch until the
+                    // next channel takes it.
+                    if (metering && (ch == 0 ? _options.ProcessLeft : _options.ProcessRight))
+                    {
+                        bool filtered = processors?[ch] is not null && ringBuffers[ch] is not null;
+                        _levelMeters.Write(
+                            ch, block.Samples, block.ChannelCount, scale,
+                            filtered ? _inputScratch.AsSpan(0, block.FrameCount) : default,
+                            ch < inputFullScaleDbv.Length ? inputFullScaleDbv[ch] : 0.0);
+                    }
                 }
 
                 // Counted whether or not a discard swallowed them, and whether or not any channel is
@@ -1197,9 +1225,35 @@ public sealed class SpectrumPipeline(
                 Interlocked.Add(ref _framesSinceFlush, block.FrameCount);
                 _framesEnqueuedTotal += block.FrameCount;
             }
+
+            if (metering)
+            {
+                _levelMeters.EndBlock(block.FrameCount, (ch, figures) =>
+                    hub.SendToMeterClients(StreamFrame.EncodeLevelMeters((StreamChannel)ch, _levelMeterSeq++, figures)));
+            }
         }
     }
 
+    /// <summary>
+    /// Whether this block goes to the level meters, with them put in order for it: from rest at the
+    /// start of an acquisition and when the tab comes back on screen, since nobody watched the
+    /// stream in between, and told where the stream broke.
+    /// </summary>
+    private bool BeginLevelMeters(PcmBlock block, bool streamBroke)
+    {
+        bool shown = hub.AnyClientShowsMeters && block.SampleRateHz >= 8000.0;
+        bool restart = Interlocked.Exchange(ref _levelMetersRestart, 0) != 0;
+        if (shown && (restart || !_levelMetersRunning))
+            _levelMeters.Reset();
+        _levelMetersRunning = shown;
+        if (!shown)
+            return false;
+
+        _levelMeters.BeginBlock(block.SampleRateHz);
+        if (streamBroke)
+            _levelMeters.Break();
+        return true;
+    }
 
     /// <summary>
     /// De-interleaves, scales and filters one channel of a block, then appends it.

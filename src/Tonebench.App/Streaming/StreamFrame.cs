@@ -99,6 +99,13 @@ public enum StreamMsgType : byte
     /// the reading being taken with the generator off. See <see cref="StreamFrame.EncodeMainsLines"/>.
     /// </summary>
     MainsLines = 16,
+
+    /// <summary>
+    /// One input's level meters -- dBFS, dBV, VU and the two programme-meter types -- about every
+    /// 40 ms, on its own clock rather than the analysis tick's. Sent only to a client that has the
+    /// Meters tab on screen. See <see cref="StreamFrame.EncodeLevelMeters"/>.
+    /// </summary>
+    LevelMeters = 17,
 }
 
 public enum StreamChannel : byte
@@ -1486,6 +1493,58 @@ public static class StreamFrame
         }
 
         return buffer;
+    }
+
+    /// <summary>
+    /// Encodes a <see cref="StreamMsgType.LevelMeters"/> frame. Header: x0 = the input's digital full
+    /// scale on the range in force (RMS-referenced dBV), dx = the time this frame covers (s),
+    /// nPoints = 0. Payload:
+    /// <code>
+    /// 20  f32  peakDbfs     -- sample peak, falling 20 dB in 1.7 s
+    /// 24  f32  rmsFastDbv
+    /// 28  f32  rmsSlowDbv
+    /// 32  f32  vuDbv
+    /// 36  f32  ppmTypeIDbv  -- the highest in the interval, as is the next
+    /// 40  f32  ppmTypeIIDbv
+    /// 44  u8   over         -- a sample reached full scale in the interval
+    /// 45  u8[3] reserved
+    /// </code>
+    /// </summary>
+    public static byte[] EncodeLevelMeters(StreamChannel channel, uint seq, in LevelMeterFigures figures)
+    {
+        byte[] buffer = new byte[HeaderLength + (6 * sizeof(float)) + 4];
+        WriteHeader(buffer, StreamMsgType.LevelMeters, channel, StreamFlags.None, seq, (float)figures.FullScaleDbv, (float)figures.IntervalS, 0);
+
+        ReadOnlySpan<double> levels =
+        [
+            figures.PeakDbfs, figures.Levels.RmsFastDbv, figures.Levels.RmsSlowDbv, figures.Levels.VuDbv,
+            figures.Levels.PpmTypeIDbv, figures.Levels.PpmTypeIIDbv,
+        ];
+        int offset = HeaderLength;
+        foreach (double level in levels)
+        {
+            BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(offset, 4), (float)level);
+            offset += 4;
+        }
+
+        buffer[offset] = figures.Over ? (byte)1 : (byte)0;
+        return buffer;
+    }
+
+    /// <summary>Decodes a <see cref="StreamMsgType.LevelMeters"/> frame -- see <see cref="EncodeLevelMeters"/> for the layout.</summary>
+    public static LevelMeterFigures DecodeLevelMeters(ReadOnlySpan<byte> frame)
+    {
+        var header = DecodeHeader(frame);
+        if (header.MsgType != StreamMsgType.LevelMeters)
+            throw new ArgumentException("Frame is not a level-meters frame.", nameof(frame));
+
+        Span<float> levels = stackalloc float[6];
+        for (int i = 0; i < levels.Length; i++)
+            levels[i] = BinaryPrimitives.ReadSingleLittleEndian(frame.Slice(HeaderLength + (4 * i), 4));
+
+        return new LevelMeterFigures(
+            header.X0, levels[0], frame[HeaderLength + 24] != 0,
+            new LevelMeterReading(levels[1], levels[2], levels[3], levels[4], levels[5]), header.Dx);
     }
 
     /// <summary>Decodes a <see cref="StreamMsgType.MainsLines"/> frame -- see <see cref="EncodeMainsLines"/> for the layout.</summary>

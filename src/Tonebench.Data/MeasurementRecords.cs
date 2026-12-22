@@ -433,6 +433,16 @@ public sealed record FftSpectrumParameters(
     /// </summary>
     public double? ChartDynamicRangeFullScaleDbv { get; init; }
 
+    /// <summary>Whether the FFT screen draws its Meters tab. Display only; null means hidden.</summary>
+    public bool? ChartShowMeters { get; init; }
+
+    /// <summary>
+    /// The Meters tab's own settings -- which meters, their scales and reference levels -- as the
+    /// client wrote them (web/src/levelMeters/settings.ts). Opaque here, like
+    /// <see cref="ChartLineStyles"/>: nothing on the server reads it.
+    /// </summary>
+    public JsonElement? ChartMeters { get; init; }
+
     /// <summary>
     /// The unit of the Harmonics tab's last column: "dbc", "dbv" or "percent". Display only; null
     /// means dBc, which is what the column always showed.

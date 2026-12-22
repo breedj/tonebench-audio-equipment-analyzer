@@ -110,6 +110,14 @@ internal sealed class Qa40xCalibration
     public AdcScale AdcScaleFor(double inputRangeDbv, int channel) =>
         new(GetAdcLinear(inputRangeDbv, channel), Math.Pow(10.0, (inputRangeDbv - 6.0) / 20.0));
 
+    /// <summary>
+    /// The RMS of the sine that just reaches the ADC's last code on this range, in dBV: what
+    /// <see cref="RawToVolts"/> makes of int32.MaxValue, over the root of two. About 0.58 dB above
+    /// the range's label on the unit measured in docs/protocol.md §5.
+    /// </summary>
+    public double InputFullScaleDbv(double inputRangeDbv, int channel) =>
+        20.0 * Math.Log10(AdcScaleFor(inputRangeDbv, channel).ToVolts(int.MaxValue) / Math.Sqrt(2.0));
+
     /// <summary>See <see cref="AdcScaleFor"/>.</summary>
     internal readonly record struct AdcScale(double CalLinear, double DbfsCorrection)
     {

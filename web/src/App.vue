@@ -72,6 +72,7 @@ import OtherPeaksToolbar from './components/OtherPeaksToolbar.vue'
 import RippleTable from './components/RippleTable.vue'
 import NoiseModulationPanel from './components/NoiseModulationPanel.vue'
 import DynamicRangePanel from './components/DynamicRangePanel.vue'
+import LevelMetersPanel from './components/LevelMetersPanel.vue'
 import { averagesFromParams } from './sweep/noiseModulation'
 import MeasurementNotesPanel from './components/MeasurementNotesPanel.vue'
 import CollapsibleSection from './components/CollapsibleSection.vue'
@@ -440,6 +441,8 @@ const {
   captureTones,
   setViewport,
   setScopeShown,
+  levelMeters,
+  setMetersShown,
   captureFftDisplay,
   restoreFftDisplay,
 } = useSpectrumStream()
@@ -462,6 +465,14 @@ const {
   setScopeOverlayWindow,
 } = useMeasurements()
 const { config: spectrumConfig, load: reloadSpectrumConfig } = useSpectrumConfig()
+// The inputs the Meters tab has a needle for: the ones being analysed, like the rest of the screen.
+const meteredChannels = computed(() => {
+  const channels = [
+    ...((spectrumConfig.value?.processLeft ?? true) ? [0] : []),
+    ...((spectrumConfig.value?.processRight ?? false) ? [1] : []),
+  ]
+  return channels.length > 0 ? channels : [0]
+})
 // The chart line styles: the bench's own, loaded once, and the open measurement's overrides, which
 // the FFT restore below writes and buildStagedConfig saves. Above that restore, which is immediate.
 const { settings: lineStyleSettings, overrides: lineStyleOverrides, restoreOverrides: restoreLineStyleOverrides, load: loadLineStyles } = useLineStyles()
@@ -527,6 +538,8 @@ const {
   rippleSupplyChannel: chartRippleSupplyChannel,
   rippleDivider: chartRippleDivider,
   showDynamicRange: chartShowDynamicRange,
+  showMeters: chartShowMeters,
+  levelMeterSettings: chartLevelMeterSettings,
   dynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv,
   visibleL: chartVisibleL,
   visibleR: chartVisibleR,
@@ -570,6 +583,7 @@ const fftDrawerTabList = computed(() =>
     otherPeaks: chartShowOtherPeaks.value,
     ripple: chartShowRipple.value,
     dynamicRange: chartShowDynamicRange.value,
+    meters: chartShowMeters.value,
   }),
 )
 const drawerBadges = computed(() => ({
@@ -1577,6 +1591,13 @@ const isFftScreen = computed(
 watch(
   () => currentType.value?.kind === FFT_SPECTRUM_KIND && chartShowOscilloscope.value,
   (shown) => setScopeShown(shown),
+  { immediate: true },
+)
+// And whether the Meters tab is on: the server runs the meters' ballistics only while some client
+// draws them.
+watch(
+  () => currentType.value?.kind === FFT_SPECTRUM_KIND && chartShowMeters.value,
+  (shown) => setMetersShown(shown),
   { immediate: true },
 )
 
@@ -7033,6 +7054,8 @@ function buildStagedConfig(): StagedMeasurementConfig | undefined {
     chartRippleSupplyChannel: chartRippleSupplyChannel.value,
     chartRippleDivider: chartRippleDivider.value,
     chartShowDynamicRange: chartShowDynamicRange.value,
+    chartShowMeters: chartShowMeters.value,
+    chartMeters: chartLevelMeterSettings.value,
     chartDynamicRangeFullScaleDbv: chartDynamicRangeFullScaleDbv.value,
     // How the harmonics and other-peaks tables are sorted -- display only, like the toggles above.
     chartHarmonicsSort: chartStoredHarmonicsSort(),
@@ -12073,7 +12096,18 @@ onBeforeUnmount(() => stopLoadPolling?.())
                   :multitone="multitone"
                 />
               </template>
-              <!-- The four extra views are tabs the View menu shows or hides; a hidden one's body
+              <template #tab-meters>
+                <div class="p-3">
+                  <LevelMetersPanel
+                    v-model:settings="chartLevelMeterSettings"
+                    :frames="levelMeters"
+                    :running="status?.acquiring ?? false"
+                    :channels="meteredChannels"
+                    :subject="currentType?.id ?? null"
+                  />
+                </div>
+              </template>
+              <!-- The extra views are tabs the View menu shows or hides; a hidden one's body
                    stays mounted, so the spectrogram keeps its history (layout/fftRailItems.ts). -->
               <template #tab-spectrogram>
                 <div class="p-3">

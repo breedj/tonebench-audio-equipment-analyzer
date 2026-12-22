@@ -336,6 +336,10 @@ public sealed class Qa40xUsbDevice(ILogger<Qa40xUsbDevice> logger) : IAnalyzerDe
     public double InputRangeDbv => Volatile.Read(ref _inputRangeDbv);
 
     /// <inheritdoc />
+    public double InputFullScaleDbv(double rangeDbv, int channel) =>
+        _calibration?.InputFullScaleDbv(rangeDbv, channel) ?? rangeDbv;
+
+    /// <inheritdoc />
     public IStimulusTap? StimulusTap
     {
         get => _stimulusTap;

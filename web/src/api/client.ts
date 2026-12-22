@@ -4102,6 +4102,9 @@ export interface MeasurementTypeAppliedResponse {
   chartRippleSupplyChannel?: number | null
   chartRippleDivider?: number | null
   /** The Dynamic range tab and the DUT's full scale in dBV — null means hidden and not set. */
+  /** The Meters tab and its settings (levelMeters/settings.ts). */
+  chartShowMeters?: boolean | null
+  chartMeters?: unknown
   chartShowDynamicRange?: boolean | null
   chartDynamicRangeFullScaleDbv?: number | null
   /** This type's stored IMD template and analysis choice — null for a type without two-tone IMD. See useGeneratorStimulus.ts. */
@@ -4354,6 +4357,9 @@ export interface StagedMeasurementConfig {
   chartRippleSupplyChannel?: number | null
   chartRippleDivider?: number | null
   /** The Dynamic range tab and the DUT's full scale in dBV — null means hidden and not set. */
+  /** The Meters tab and its settings (levelMeters/settings.ts). */
+  chartShowMeters?: boolean | null
+  chartMeters?: unknown
   chartShowDynamicRange?: boolean | null
   chartDynamicRangeFullScaleDbv?: number | null
   /** The generator panel's IMD template and analysis choice — see useGeneratorStimulus.ts. */

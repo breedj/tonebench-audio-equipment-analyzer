@@ -17,6 +17,16 @@ public class SoundCardCalibrationTests
             InputFullScalePeakVRight = inRightV,
         };
 
+    /// <summary>Per input, where the card's one input range has to be the lower of the two.</summary>
+    [Fact]
+    public void InputFullScaleDbv_IsEachInputsOwn()
+    {
+        var cal = Calibrated(inLeftV: Math.Sqrt(2.0), inRightV: 10.0 * Math.Sqrt(2.0));
+
+        Assert.Equal(0.0, cal.InputFullScaleDbv(0), Tolerance);
+        Assert.Equal(20.0, cal.InputFullScaleDbv(1), Tolerance);
+    }
+
     [Fact]
     public void SampleToVolts_AtFullScale_ReturnsTheCalibratedFullScalePeak()
     {

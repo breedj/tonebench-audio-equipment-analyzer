@@ -1752,8 +1752,8 @@ const pipeline = `flowchart TD
       </li>
       <li>
         Whether the <strong>Spectrogram</strong>, <strong>Oscilloscope</strong>, <strong>Harmonics</strong>,
-        <strong>Other peaks</strong>, <strong>Ripple (PSRR)</strong> and <strong>Dynamic range (AES17)</strong> have a
-        tab in the results drawer. Turning one
+        <strong>Other peaks</strong>, <strong>Ripple (PSRR)</strong>, <strong>Dynamic range (AES17)</strong> and
+        <strong>Meters</strong> have a tab in the results drawer. Turning one
         on opens the drawer on it.
       </li>
       <li><strong>Autofit when measurement done</strong>.</li>
@@ -1837,6 +1837,14 @@ const pipeline = `flowchart TD
             Power-supply rejection read off the mains lines of an output and a supply rail. A tab only while the View
             menu has <strong>Ripple (PSRR)</strong> on. See
             <button type="button" class="manual-link" @click="showPage('psrr')">Power-supply rejection (PSRR)</button>.
+          </td>
+        </tr>
+        <tr>
+          <td>Meters</td>
+          <td>
+            Live level meters on the inputs: dBFS, dBV, VU and programme (PPM). A tab only while the View menu has
+            <strong>Meters</strong> on. See
+            <button type="button" class="manual-link" @click="showPage('level-meters')">Level meters</button>.
           </td>
         </tr>
         <tr>
@@ -1949,7 +1957,7 @@ const pipeline = `flowchart TD
       </li>
     </ul>
     <p>
-      These panels can also go into <strong>a window of their own</strong>: Readouts, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Ripple, Dynamic range, Annotations, Notes and History. Use a window for a second monitor.
+      These panels can also go into <strong>a window of their own</strong>: Readouts, Meters, the Spectrogram, the Oscilloscope, Harmonics, Other peaks, Ripple, Dynamic range, Annotations, Notes and History. Use a window for a second monitor.
     </p>
     <ul>
       <li>
@@ -2720,9 +2728,10 @@ const pipeline = `flowchart TD
       </li>
     </ul>
 
-    <h3>The Ripple and Dynamic range tabs</h3>
+    <h3>The Ripple, Dynamic range and Meters tabs</h3>
     <p>
-      Two more tabs read figures off the same capture. Both are off until you switch them on in the chart's
+      Three more tabs. The first two read figures off the same capture, and the third shows the live levels. All are
+      off until you switch them on in the chart's
       <strong>View</strong> menu, under <strong>Extra views</strong>. Each has a chapter of its own:
     </p>
     <ul>
@@ -2733,6 +2742,10 @@ const pipeline = `flowchart TD
       <li>
         <button type="button" class="manual-link" @click="showPage('dynamic-range')">Dynamic range (AES17)</button>:
         the <strong>Dynamic range (AES17)</strong> switch.
+      </li>
+      <li>
+        <button type="button" class="manual-link" @click="showPage('level-meters')">Level meters (dBFS, dBV, VU, PPM)</button>:
+        the <strong>Meters</strong> switch.
       </li>
     </ul>
 

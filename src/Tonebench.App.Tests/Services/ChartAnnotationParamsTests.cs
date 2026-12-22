@@ -360,6 +360,24 @@ public class ChartAnnotationParamsTests
         });
     }
 
+    /// <summary>The Meters tab's switch and settings make the same trip: staged, stored, handed back as they were.</summary>
+    [Fact]
+    public async Task Meters_AreStagedOntoTheType_AndHandedBackWhenItIsApplied()
+    {
+        await WithHarnessAsync(async h =>
+        {
+            JsonElement meters = Row("""{"shown":["vu","ppm"],"ppmScale":"bbc","vuReferenceDbu":4}""");
+            string json = h.SaveService.BuildCurrentParametersJson(Staged() with { ChartShowMeters = true, ChartMeters = meters });
+
+            long typeId = await h.CreateTypeAsync("FFTSpectrum", json);
+            var applied = await h.SaveService.ApplyAsync(typeId, CancellationToken.None);
+
+            Assert.True(applied.ChartShowMeters);
+            AssertSameRow(meters, applied.ChartMeters!.Value);
+            Assert.Null(Deserialize(h.SaveService.BuildCurrentParametersJson()).ChartShowMeters);
+        });
+    }
+
     private static StagedMeasurementConfig Staged(params JsonElement[] annotations) => new(
         48_000.0, 1, 0.0, true,
         new GeneratorChannelRequest(true, [new GeneratorToneRequest(1000.0, -10.0)]),

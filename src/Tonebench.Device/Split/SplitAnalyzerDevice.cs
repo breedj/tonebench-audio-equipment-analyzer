@@ -241,6 +241,8 @@ public sealed class SplitAnalyzerDevice : IAnalyzerDevice, IDisposable
 
     public double InputRangeDbv => _input.InputRangeDbv;
 
+    public double InputFullScaleDbv(double rangeDbv, int channel) => _input.InputFullScaleDbv(rangeDbv, channel);
+
     public Task SetInputRangeAsync(double dbv, CancellationToken ct) =>
         _input.SetInputRangeAsync(dbv, ct);
 

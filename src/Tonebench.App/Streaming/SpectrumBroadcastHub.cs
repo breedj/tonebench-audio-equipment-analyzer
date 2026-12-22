@@ -100,6 +100,13 @@ public sealed class SpectrumBroadcastHub(int capacityPerClient = SpectrumBroadca
         /// existed. See <see cref="AnyClientShowsScope"/>.
         /// </summary>
         public volatile bool ScopeShown = true;
+
+        /// <summary>
+        /// Whether this client has the FFT screen's level meters on screen. <c>false</c> until it
+        /// says so -- the opposite default, because nothing is lost by not sending them: a client
+        /// that never asks has no meters to draw. See <see cref="AnyClientShowsMeters"/>.
+        /// </summary>
+        public volatile bool MetersShown;
     }
 
     private readonly ConcurrentDictionary<Guid, Client> _clients = new();
@@ -206,6 +213,28 @@ public sealed class SpectrumBroadcastHub(int capacityPerClient = SpectrumBroadca
         }
     }
 
+    /// <summary>Records whether the client has the level meters on screen. Unknown ids are ignored.</summary>
+    public void SetMetersShown(Guid id, bool shown)
+    {
+        if (_clients.TryGetValue(id, out var client))
+            client.MetersShown = shown;
+    }
+
+    /// <summary>
+    /// Whether any connected client draws the level meters -- what decides whether the stream thread
+    /// runs their ballistics at all. See <see cref="LevelMeterTap"/>.
+    /// </summary>
+    public bool AnyClientShowsMeters
+    {
+        get
+        {
+            foreach (var (_, client) in _clients)
+                if (client.MetersShown)
+                    return true;
+            return false;
+        }
+    }
+
     /// <summary>
     /// Snapshot of every connected client and the zoom window it last asked for. Used by the
     /// pipeline to decide which frames it has to encode this tick.
@@ -225,6 +254,14 @@ public sealed class SpectrumBroadcastHub(int capacityPerClient = SpectrumBroadca
     {
         if (_clients.TryGetValue(id, out var client))
             client.Channel.Writer.TryWrite(frame);
+    }
+
+    /// <summary>Sends <paramref name="frame"/> to the clients that have the level meters on screen, on <see cref="Broadcast"/>'s terms.</summary>
+    public void SendToMeterClients(byte[] frame)
+    {
+        foreach (var (_, client) in _clients)
+            if (client.MetersShown)
+                client.Channel.Writer.TryWrite(frame);
     }
 
     /// <summary>

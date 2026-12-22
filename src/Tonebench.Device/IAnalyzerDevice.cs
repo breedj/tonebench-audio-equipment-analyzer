@@ -132,6 +132,16 @@ public interface IAnalyzerDevice
     double InputRangeDbv { get; }
 
     /// <summary>
+    /// The level at which an input's converter runs out of codes on <paramref name="rangeDbv"/>: the
+    /// RMS of the largest sine it can take, analyzer volts. What 0 dBFS is on the level meters.
+    ///
+    /// <para>The range's own label by default. The QA40x answers from its calibration page, which
+    /// puts it about half a decibel over the label, and a sound card per input, its range being the
+    /// lower of the two.</para>
+    /// </summary>
+    double InputFullScaleDbv(double rangeDbv, int channel) => rangeDbv;
+
+    /// <summary>
     /// Whether the device may step <see cref="InputRangeDbv"/> on its own. Settable while connected;
     /// <c>false</c> means an explicit <see cref="SetInputRangeAsync"/> stays put. Always false (and
     /// ignored) on devices with no autoranging of their own, e.g. the simulator.

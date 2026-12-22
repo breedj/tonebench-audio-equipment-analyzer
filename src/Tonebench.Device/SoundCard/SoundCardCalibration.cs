@@ -86,6 +86,9 @@ public sealed record SoundCardCalibration
     public double InputRangeDbv =>
         PeakVoltsToDbv(Math.Min(InputFullScalePeakV(0), InputFullScalePeakV(1)));
 
+    /// <summary>One input's own full scale, same convention.</summary>
+    public double InputFullScaleDbv(int channel) => PeakVoltsToDbv(InputFullScalePeakV(channel));
+
     /// <summary>The one output rung, same convention.</summary>
     public double OutputRangeDbv => PeakVoltsToDbv(OutputFullScaleV);
 

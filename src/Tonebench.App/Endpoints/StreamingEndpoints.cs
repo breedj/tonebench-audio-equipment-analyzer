@@ -114,14 +114,21 @@ public static class StreamingEndpoints
         /// <see cref="SpectrumBroadcastHub.AnyClientShowsScope"/> for what it decides.
         /// </summary>
         SetScopeShown = 2,
+
+        /// <summary>
+        /// <c>u8 type, u8 shown</c> (2 bytes) — whether this client has the FFT screen's level
+        /// meters on screen. Until a client says yes it is taken not to; see
+        /// <see cref="SpectrumBroadcastHub.AnyClientShowsMeters"/>.
+        /// </summary>
+        SetMetersShown = 3,
     }
 
     private const int SetViewportMessageLength = 9;
     private const int SetScopeShownMessageLength = 2;
 
     /// <summary>
-    /// Handles the two control messages this stream accepts (viewport updates and whether the
-    /// oscilloscope is shown — see <see cref="ClientControlType"/>; everything else is REST),
+    /// Handles the control messages this stream accepts (viewport updates and whether the
+    /// oscilloscope and the level meters are shown — see <see cref="ClientControlType"/>; everything else is REST),
     /// ignores anything unrecognized,
     /// and notices a client-initiated close so <see cref="PumpFramesAsync"/> stops promptly
     /// instead of blocking on a dead connection.
@@ -157,6 +164,12 @@ public static class StreamingEndpoints
                     "Stream client {Id}: oscilloscope {State}; residual fit {Fit}",
                     clientId.ToString(), shown ? "shown" : "hidden",
                     hub.AnyClientShowsScope ? "taken (a client shows the scope)" : "skipped (no client shows the scope)");
+                continue;
+            }
+
+            if (result.Count == SetScopeShownMessageLength && buffer[0] == (byte)ClientControlType.SetMetersShown)
+            {
+                hub.SetMetersShown(clientId, buffer[1] != 0);
                 continue;
             }
 

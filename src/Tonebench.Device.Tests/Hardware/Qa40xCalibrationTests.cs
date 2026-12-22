@@ -22,6 +22,26 @@ public class Qa40xCalibrationTests
         Assert.Equal(Math.Pow(10.0, -3.0 / 20.0), cal.GetAdcLinear(6.0, channel: 1), precision: 9);
     }
 
+    /// <summary>
+    /// 0 dBFS on the level meters: the RMS of the sine that ends on the last code. Tied to the
+    /// conversion itself rather than to the range's label, which sits below it by the calibration.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void InputFullScaleDbv_IsTheSineThatEndsOnTheLastCode(int channel)
+    {
+        byte[] page = NewPage();
+        WriteRecord(page, 36, correctionDb: 9.6f);
+        WriteRecord(page, 42, correctionDb: 9.5f);
+        var cal = Qa40xCalibration.FromPage(page);
+
+        double fullScale = cal.InputFullScaleDbv(6.0, channel);
+
+        Assert.Equal(cal.RawToVolts(int.MaxValue, 6.0, channel), Math.Sqrt(2.0) * Math.Pow(10.0, fullScale / 20.0), precision: 9);
+        Assert.Equal((channel == 0 ? 9.6 : 9.5) - (20.0 * Math.Log10(Math.Sqrt(2.0))), fullScale, precision: 5);
+    }
+
     [Fact]
     public void GetDacLinear_ReadsTheDbCorrectionAtTheDocumentedOffset()
     {

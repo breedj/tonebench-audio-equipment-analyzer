@@ -87,6 +87,8 @@ export const DRAWER_ICON = {
   harmonics: ['M5 20V8', 'M10 20V12', 'M15 20v-5', 'M20 20v-3'],
   peaks: ['M3 20h18', 'M6 20V10', 'M12 20V5', 'M18 20v-7'],
   readouts: ['M12 14l4-4', 'M3.34 19a10 10 0 1 1 17.32 0'],
+  // A needle on its scale: the VU meter's face.
+  meters: ['M3 17a9.5 9.5 0 0 1 18 0', 'M12 19l4-9', 'M3 21h18'],
   // A rectified supply's ripple: a reservoir charged at each peak and sagging between them.
   ripple: ['M3 8l3 8V8l5 8V8l5 8V8l5 8'],
   // Full scale at the top, the noise floor at the bottom, and the span between them.

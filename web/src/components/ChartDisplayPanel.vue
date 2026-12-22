@@ -55,6 +55,7 @@ const {
   showOtherPeaks,
   showRipple,
   showDynamicRange,
+  showMeters,
   spectrumUnit,
   dutGainDb,
   showWeightingCurve,
@@ -306,6 +307,10 @@ const showDutGain = computed(() => spectrumUnit.value === 'dBVPerRootHzInput' ||
         <label class="tb-check-row" title="AES17 dynamic range: full scale over the noise and distortion left with a tone 60 dB below it.">
           <input v-model="showDynamicRange" type="checkbox" class="tb-check" />
           Dynamic range (AES17)
+        </label>
+        <label class="tb-check-row" title="Live level meters on both inputs: dBFS, dBV, VU and programme (PPM).">
+          <input v-model="showMeters" type="checkbox" class="tb-check" />
+          Meters (dBFS, dBV, VU, PPM)
         </label>
       </section>
     </CollapsibleSection>

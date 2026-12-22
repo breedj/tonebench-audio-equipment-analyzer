@@ -404,6 +404,13 @@ const REFERENCE_PAGES: ManualPageEntry[] = [
     component: manualPage(() => import('./pages/DynamicRangePage.vue')),
   },
   {
+    id: 'level-meters',
+    title: 'Level meters (dBFS, dBV, VU, PPM)',
+    summary: 'Live level meters on both inputs: the FFT screen’s Meters tab, its scales, and how to switch it on.',
+    group: 'Measurements',
+    component: manualPage(() => import('./pages/LevelMetersPage.vue')),
+  },
+  {
     id: 'thd-vs-frequency',
     title: 'THD vs frequency',
     summary: 'Distortion against frequency at one drive level.',

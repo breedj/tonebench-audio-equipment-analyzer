@@ -16,6 +16,8 @@ import {
   decodeImpedanceProgressFrame,
   decodeMultitoneFrame,
   decodeMainsLinesFrame,
+  decodeLevelMetersFrame,
+  encodeSetMetersShown,
   encodeSetScopeShown,
   encodeSetViewport,
   STREAM_FLAG_IMD_SWEEP,
@@ -28,6 +30,7 @@ import {
   type MetersFrame,
   type MultitoneFrame,
   type MainsLinesFrame,
+  type LevelMetersFrame,
   type NoiseFiguresFrame,
   type ScopeFrame,
   type SpectrumFrame,
@@ -105,6 +108,9 @@ export function useSpectrumStream() {
   // Every tick on the FFT screen, like `noise`: the mains frequency and its multiples on each
   // channel, which the Ripple tab compares between a DUT's output and its supply rail.
   const mainsLines = shallowRef<Record<number, MainsLinesFrame>>({})
+  // The Meters tab's, on their own clock. Not part of a measurement's display and so not parked with
+  // it (captureFftDisplay): they say what the inputs are doing now.
+  const levelMeters = shallowRef<Record<number, LevelMetersFrame>>({})
   const scope = shallowRef<Record<number, ScopeFrame>>({})
   // The same tick's scope tails with the fundamental removed (STREAM_FLAG_SCOPE_RESIDUAL); empty
   // unless the pipeline's ScopeResidual option is on and a fundamental was found. Published as one
@@ -135,6 +141,7 @@ const outputImpedance = useOutputImpedance()
   // streaming/residualWithheld.ts for what the two decide.
   let scopeShown = true
   let scopeShownAtMs = -Infinity
+  let metersShown = false
   let pendingGroupWhileHidden = false
 
   // Scope frames are published a whole tick at a time, never channel by channel. The server sends
@@ -265,6 +272,18 @@ const outputImpedance = useOutputImpedance()
     sendScopeShown()
   }
 
+  function sendMetersShown() {
+    if (socket?.readyState !== WebSocket.OPEN) return
+    socket.send(encodeSetMetersShown(metersShown))
+  }
+
+  /** Tells the server whether the Meters tab is on; it sends the meters' frames, and works them out, only then. */
+  function setMetersShown(shown: boolean) {
+    metersShown = shown
+    if (!shown) levelMeters.value = {}
+    sendMetersShown()
+  }
+
   function connect() {
     if (stopped) return
 
@@ -282,6 +301,7 @@ const outputImpedance = useOutputImpedance()
       if (viewport) sendViewport()
       // Only a "no" needs saying: a client that never says is taken to show it.
       if (!scopeShown) sendScopeShown()
+      if (metersShown) sendMetersShown()
     }
 
     socket.onmessage = (event: MessageEvent<ArrayBuffer>) => {
@@ -316,6 +336,9 @@ const outputImpedance = useOutputImpedance()
         multitone.value = { ...multitone.value, [header.channel]: decodeMultitoneFrame(event.data) }
       } else if (header.msgType === StreamMsgType.MainsLines) {
         mainsLines.value = { ...mainsLines.value, [header.channel]: decodeMainsLinesFrame(event.data) }
+      } else if (header.msgType === StreamMsgType.LevelMeters) {
+        // One already on its way when the tab was switched off is not put back.
+        if (metersShown) levelMeters.value = { ...levelMeters.value, [header.channel]: decodeLevelMetersFrame(event.data) }
       } else if (header.msgType === StreamMsgType.Scope) {
         ingestScopeFrame(header.seq, header.channel, decodeScopeFrame(event.data), (header.flags & STREAM_FLAG_SCOPE_RESIDUAL) !== 0)
       } else if (header.msgType === StreamMsgType.SweepPoint) {
@@ -435,6 +458,8 @@ const outputImpedance = useOutputImpedance()
     connected,
     setViewport,
     setScopeShown,
+    levelMeters,
+    setMetersShown,
     clearScope,
     captureFftDisplay,
     restoreFftDisplay,

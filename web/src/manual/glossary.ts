@@ -1426,6 +1426,20 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['charts'],
   },
   {
+    term: 'VU meter',
+    aliases: ['VU', 'volume unit', 'volume units', 'level meter'],
+    definition:
+      'The classic needle meter that shows the average level of a signal. It takes 300 ms to reach a new level, so it follows loudness and misses short peaks. 0 VU is usually +4 dBu (1.228 V). On the FFT screen’s Meters tab, switched on in the chart’s View menu.',
+    see: ['level-meters'],
+  },
+  {
+    term: 'Programme meter (PPM)',
+    aliases: ['programme meter', 'program meter', 'peak programme meter', 'quasi-peak'],
+    definition:
+      'The broadcaster’s level meter. It rises in about 10 ms and falls slowly, so the peaks of music and speech can be read. The BBC, EBU, DIN and Nordic meters differ in their scale and a little in their speed. On the FFT screen’s Meters tab, switched on in the chart’s View menu.',
+    see: ['level-meters'],
+  },
+  {
     term: 'Dynamic range',
     aliases: ['AES17', 'DR', 'dynamic range (AES17)'],
     definition:

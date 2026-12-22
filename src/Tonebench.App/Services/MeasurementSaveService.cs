@@ -2795,7 +2795,9 @@ public sealed class MeasurementSaveService(
             parameters.ChartShowDynamicRange,
             parameters.ChartDynamicRangeFullScaleDbv,
             parameters.ChartHarmonicsUnit,
-            parameters.ChartLineStyles);
+            parameters.ChartLineStyles,
+            parameters.ChartShowMeters,
+            parameters.ChartMeters);
 
     /// <summary>
     /// A type's stored FFT parameters, read so that a filter block of a kind this build does not
@@ -2935,6 +2937,8 @@ public sealed class MeasurementSaveService(
             ChartDynamicRangeFullScaleDbv = staged?.ChartDynamicRangeFullScaleDbv,
             ChartHarmonicsUnit = staged?.ChartHarmonicsUnit,
             ChartLineStyles = staged?.ChartLineStyles,
+            ChartShowMeters = staged?.ChartShowMeters,
+            ChartMeters = staged?.ChartMeters,
             ChartAnnotations = staged?.ChartAnnotations,
             GeneratorLevelUnit = staged?.GeneratorLevelUnit,
             // Live pipeline state, like the IMD spec: the oscilloscope's Residual checkbox pushes

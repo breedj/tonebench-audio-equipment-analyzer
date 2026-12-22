@@ -83,7 +83,7 @@ const { showPage } = useManual()
       shot="ui-fft-panel"
       :width="1030"
       :height="790"
-      alt="The FFT settings panel open beside the column of icons, showing Left and Right switches, Sample rate, FFT size, Window and Averaging."
+      alt="The FFT settings panel open beside the column of icons, showing the L and R buttons, Sample rate, FFT size, Window and Averaging."
       caption="Press an icon and its panel opens over the chart."
     />
     <p>

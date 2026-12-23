@@ -83,16 +83,32 @@ const { showPage } = useManual()
       </p>
     </div>
 
-    <h2>The imbalance test</h2>
+    <h2>The 10 Ω imbalance test</h2>
     <p>
-      A CMRR measured with both legs driven from a stiff source shows the best case. It shows how well
-      the input rejects at its best. Real sources are not symmetrical. So a common variant repeats the measurement with a
-      small resistor in series with one leg, in both passes. 10 Ω is usual.
+      With hot and cold tied together, both legs see the same source impedance. That shows the best case.
+      Real sources are not that equal, and many inputs reject much less when the two legs differ. IEC 60268-3
+      has therefore asked for a 10 Ω imbalance since its third edition, in 2000. You put it first in one line,
+      then in the other, and quote the lower CMRR.
     </p>
+    <ol>
+      <li>
+        <strong>Put a 10 Ω resistor in series with the hot input.</strong> It goes between the point where hot
+        and cold are tied together and the DUT. Before that point it does nothing useful, because both legs then
+        share it.
+      </li>
+      <li>
+        <strong>Do a complete run.</strong> You can leave the resistor in for both passes. It hardly changes the
+        differential pass: about 0.01 dB for an input of 10 kΩ.
+      </li>
+      <li><strong>Save the result</strong>, and put “10 Ω in hot” in its name.</li>
+      <li><strong>Move the resistor to the cold input</strong>, do a second complete run and save that too.</li>
+      <li>
+        <strong>Compare the two runs in the History tab.</strong> Quote the lower CMRR at each frequency.
+      </li>
+    </ol>
     <p>
-      The difference between the two runs shows how quickly the rejection falls when the source
-      impedances of the legs differ. That is where inputs differ most. Run the measurement twice, and
-      compare the two runs in the History tab.
+      A third run without the resistor shows how much the imbalance costs. An input with a high common-mode
+      impedance, such as a good input transformer, loses little.
     </p>
 
     <p>

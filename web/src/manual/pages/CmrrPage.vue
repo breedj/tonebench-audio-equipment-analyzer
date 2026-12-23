@@ -43,8 +43,7 @@ const maths = `flowchart TD
       It is given in decibels, against frequency. A larger number is better.
     </p>
     <p>
-      The method is the one in IEC 60268-3 (the standard for sound system equipment), and it needs one
-      re-cabling. One run has two stepped sines with a pause between them:
+      The measurement needs one re-cabling. One run has two stepped sines with a pause between them:
     </p>
     <ol>
       <li>The first pass drives the DUT wired the way you use it.</li>
@@ -52,6 +51,15 @@ const maths = `flowchart TD
       <li>The second pass measures what leaks through.</li>
     </ol>
     <p>CMRR is the first pass's gain minus the second pass's gain.</p>
+    <div class="manual-note">
+      <p>
+        <strong>One run shows the best case.</strong> Hot and cold are tied together, so both see the same
+        source impedance. Real sources are not that equal. IEC 60268-3 (the standard for amplifiers in sound
+        systems) has asked for a 10 Ω imbalance in the source since its third edition, in 2000. You can do that
+        test with two runs and one resistor. See <strong>The 10 Ω imbalance test</strong> on the
+        <button type="button" class="manual-link" @click="showPage('wiring-cmrr')">wiring page</button>.
+      </p>
+    </div>
 
     <p class="manual-wiring-links">
       <strong>How to wire it:</strong>
@@ -1039,8 +1047,8 @@ const maths = `flowchart TD
 
     <h3>1. The method</h3>
     <p>
-      IEC 60268-3 defines the common-mode rejection ratio of a balanced input as the ratio of its gain for a
-      differential signal to its gain for a common-mode signal. In decibels:
+      The common-mode rejection ratio of a balanced input is the ratio of its gain for a differential signal to
+      its gain for a common-mode signal. In decibels:
     </p>
     <ManualMath display tex="\mathrm{CMRR}(f)=20\log_{10}\frac{|A_d(f)|}{|A_{cm}(f)|}=G_d(f)-G_{cm}(f)\ \ [\mathrm{dB}]" />
     <p>
@@ -1164,6 +1172,18 @@ const maths = `flowchart TD
       tied and driven from one output, the analyzer's own balance sets what you read. That is what the run with no DUT
       measures. A figure within 10 dB of the floor is a bound. The measured CMRR depends on the source impedance
       each leg sees, and on how the shield is connected, so keep the shield and ground as they were between passes.
+    </p>
+    <p>
+      <strong>Source imbalance sets a limit of its own.</strong> Each leg of an input has an impedance to ground,
+      its common-mode impedance <ManualMath tex="Z_{cm}" />. Extra resistance <ManualMath tex="\Delta R" /> in one
+      leg forms a voltage divider with it. The two legs then no longer carry the same voltage, and the input
+      passes the difference as signal. When <ManualMath tex="\Delta R" /> is much smaller than
+      <ManualMath tex="Z_{cm}" />, the best CMRR left is about:
+    </p>
+    <ManualMath display tex="\mathrm{CMRR}_{\max}\approx 20\log_{10}\frac{|Z_{cm}|}{\Delta R}\ \ [\mathrm{dB}]" />
+    <p>
+      With 10 Ω, that is about 60 dB for an input of 10 kΩ per leg, and about 120 dB for one of 10 MΩ. A run with hot
+      and cold simply tied together does not show this limit.
     </p>
   </div>
 </template>

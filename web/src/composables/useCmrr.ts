@@ -11,7 +11,7 @@ import { responseRunToneByName, type RunTone } from '../measurements/runStatus'
 /** How long the analyzer may hold a poll -- CmrrEndpoints.MaxPollWaitMs. */
 export const CMRR_POLL_WAIT_MS = 2000
 
-/** What the run waits for between its passes: the re-cabling, IEC 60268-3's method. */
+/** What the run waits for between its passes: the re-cabling into a tied pair. */
 export const CMRR_RECABLE_INSTRUCTION =
   'Tie the DUT’s hot and cold inputs together and drive both from OUT+; leave the shield and ground as they were. Then press Continue.'
 

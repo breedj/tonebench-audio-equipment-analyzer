@@ -6,10 +6,14 @@ using Tonebench.Dsp;
 namespace Tonebench.App.Services;
 
 /// <summary>
-/// Measures the common-mode rejection of a DUT's balanced input against frequency, IEC 60268-3's
-/// way: its differential gain wired as it is used, then -- after a pause in which its hot and cold
-/// are tied together and driven from OUT+ -- its common-mode gain on the same grid. CMRR is the
-/// first less the second.
+/// Measures the common-mode rejection of a DUT's balanced input against frequency: its
+/// differential gain wired as it is used, then -- after a pause in which its hot and cold are tied
+/// together and driven from OUT+ -- its common-mode gain on the same grid. CMRR is the first less
+/// the second.
+///
+/// <para><b>One run is the best case, not IEC 60268-3's test.</b> Since its third edition (2000)
+/// that standard asks for a 10 ohm source imbalance, in one line and then the other, and the lower
+/// CMRR. That is two runs with a resistor the user fits; nothing here knows about it.</para>
 ///
 /// <para><b>Two stepped passes and one pause.</b> Each pass runs through
 /// <see cref="SteppedPointEngine"/>, as the stepped response does; the pause is the output
